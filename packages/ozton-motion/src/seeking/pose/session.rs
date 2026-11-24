@@ -7,7 +7,7 @@ use ozton_math::{
 };
 use ozton_runtime::{clock::CommandClock, competition::autonomous_active, log_row};
 
-use super::{PoseDrive, PoseMotionError};
+use super::{PoseDrive, PoseMotionError, safety::{limit_wall_command, safe_feedback}};
 use crate::basic::differential::{
     DifferentialFeedback, DifferentialTarget, DriveOptions, TerminalPose,
 };
@@ -147,12 +147,13 @@ impl<'a, D: PoseDrive> PoseSession<'a, D> {
             {
                 return Err(PoseMotionError::UntrustedPose);
             }
-            if super::approach::clearance(self.drive, self.config.clearance)?
-                .is_some_and(|field| !safe_feedback(field, feedback, self.config))
-            {
+            let clearance = super::approach::clearance(self.drive, self.config.clearance)?;
+            let uncertainty = self.drive.velocity_uncertainty();
+            if clearance.is_some_and(|field| !safe_feedback(field, feedback, self.config, uncertainty)) {
                 return Err(PoseMotionError::InsufficientClearance);
             }
             let (wheels, ready) = controller.step(target, feedback, dt, self.options);
+            let wheels = limit_wall_command(clearance, feedback, wheels, self.options, self.config, uncertainty);
             settled = if ready { settled + dt } else { Duration::ZERO };
             let complete = ready && settled >= self.options.settle;
             if complete {
@@ -261,7 +262,8 @@ impl<'a, D: PoseDrive> PoseSession<'a, D> {
             if !self.drive.pose_trusted() {
                 return Err(PoseMotionError::UntrustedPose);
             }
-            if clearance.is_some_and(|field| !safe_feedback(field, feedback, self.config)) {
+            let uncertainty = self.drive.velocity_uncertainty();
+            if clearance.is_some_and(|field| !safe_feedback(field, feedback, self.config, uncertainty)) {
                 return Err(PoseMotionError::InsufficientClearance);
             }
             progress.update(
@@ -319,6 +321,7 @@ impl<'a, D: PoseDrive> PoseSession<'a, D> {
                 let (wheels, ready) = controller.limit_step(desired, false, dt, options);
                 (wheels, ready, end.distance - progress.distance(), false)
             };
+            let wheels = limit_wall_command(clearance, feedback, wheels, options, self.config, uncertainty);
             if phase_changed {
                 best = f64::INFINITY;
                 no_progress = Duration::ZERO;
@@ -410,42 +413,6 @@ impl<D: PoseDrive> Drop for PoseSession<'_, D> {
             let _ = self.drive.brake();
         }
     }
-}
-
-fn safe_feedback(
-    field: ozton_math::path::clearance::RectangularClearance,
-    feedback: Feedback,
-    config: crate::MotionConfig,
-) -> bool {
-    let v = feedback.forward_velocity.value;
-    let w = feedback.angular_velocity.value;
-    let travel = v.signum() * (v * v / (2.0 * config.deceleration.value) + v.abs() * 0.15);
-    let yaw = w * 0.15 + w.signum() * w * w / (2.0 * config.angular_deceleration.value);
-    let translation = ozton_math::geometry::direction(feedback.pose.heading) * travel
-        + ozton_math::geometry::direction(feedback.pose.heading - ozton_math::qty!(90 deg))
-            * feedback.lateral_velocity.value
-            * 0.15;
-    let rotation = ozton_math::qty!((yaw) rad);
-    let reason = if !field.contains_pose(feedback.pose) {
-        "current_footprint"
-    } else if !field.wall_stop_clear(feedback.pose, translation, rotation) {
-        "wall_stopping_envelope"
-    } else if !field.obstacle_stop_clear(feedback.pose, translation, rotation) {
-        "obstacle_stopping_envelope"
-    } else {
-        return true;
-    };
-    log_row!(
-        Warn,
-        "CLEARANCE_FAULT",
-        "reason={reason},x_m={:.5},y_m={:.5},heading_rad={:.5},forward_mps={v:.5},yaw_radps={w:.5},stop_x_m={:.5},stop_y_m={:.5},stop_yaw_rad={yaw:.5}",
-        feedback.pose.position.x,
-        feedback.pose.position.y,
-        feedback.pose.heading.value,
-        translation.x,
-        translation.y
-    );
-    false
 }
 
 fn valid_feedback(feedback: Feedback) -> bool {
