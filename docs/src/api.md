@@ -10,6 +10,10 @@ Start with the ozton facade crate. It re-exports the workspace modules, macros a
 - [localization](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-localization/src/lib.rs): estimator types, feedback, field maps and LocalizationBuilder.
 - [control](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-math/src/control/mod.rs): PID, feedforward and mechanism control helpers.
 
+`ozton::Direction` represents a forward, neutral, or back command. Use
+`Direction::from_buttons(forward, back)` to decode opposing buttons and
+`sign()` to scale a command by `1`, `0`, or `-1`.
+
 ## Motion and competition
 
 - [motion](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-motion/src/lib.rs): Capability traits, Basic, Boomerang and typed trajectory followers.
