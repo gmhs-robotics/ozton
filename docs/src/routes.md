@@ -17,6 +17,28 @@ const ROUTES: &'static [RobotRoute<Self>] = &[
 ];
 ```
 
+For a robot with distinct match and skills layouts, implement
+`runtime::competition::FieldRoutes` and use field-bound entries:
+
+```rust,ignore
+use ozton::runtime::competition::{FieldRoutes, RouteField};
+
+// Inside impl OztonCompete for Robot:
+const ROUTES: &'static [RobotRoute<Self>] = &[
+    route!("Disable", async |_| Ok(())),
+    route!("Match", field = RouteField::Match, Self::match_auton),
+    route!("Skills", field = RouteField::Skills, Self::skills),
+];
+```
+
+The field-bound macro calls `prepare_route_field` on the robot before the
+handler. If preparation fails, the route is not run and ordinary fault
+cleanup applies. The application chooses its game-specific geometry and
+physical perimeter independently. If switching optical geometry, use
+`Localization::set_surface_map` while stopped; it recompiles sensor masks
+and invalidates the old pose. Register the route's known starting pose
+before motion. Untagged routes such as Disable remain available.
+
 Use distinct menu labels. The Brain menu displays the registered routes in order and starts on the first one. Add a no-op route explicitly to offer a Disable option. A driver-only robot can omit `ROUTES` to skip the selector. The selected route future is boxed once per autonomous activation so routines with different future types fit in the same static list.
 
 Build and attach the UI in the async startup block passed to `ozton::run`.

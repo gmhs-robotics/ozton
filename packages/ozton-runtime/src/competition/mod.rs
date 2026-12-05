@@ -9,7 +9,7 @@ mod runtime;
 mod selector_task;
 mod session;
 
-pub use routes::RobotRoute;
+pub use routes::{FieldRoutes, RobotRoute, RouteField};
 pub use runtime::{OztonCompete, Runtime};
 pub(crate) use session::while_in_mode;
 

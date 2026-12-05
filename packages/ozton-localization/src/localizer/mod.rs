@@ -643,6 +643,46 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
 }
 
 impl Localizer<'_> {
+    /// Replace the optical geometry using the original, uncompiled sensor mounts.
+    /// A successful change invalidates pose trust and all old-map filter state.
+    pub(crate) fn replace_map(&mut self, map: Vec<Surface>, mounts: &[RangeSensorConfig]) -> bool {
+        if map.len() > u128::BITS as usize
+            || mounts.len() != self.sensors.len()
+            || map.iter().any(|surface| !surface.is_valid())
+            || mounts.iter().any(|sensor| !sensor.valid(&map))
+        {
+            return false;
+        }
+        let sensors: Vec<_> = mounts
+            .iter()
+            .map(|sensor| sensor.with_visible_surfaces(&map))
+            .collect();
+        let masks = RangeMasks::new(&sensors);
+        let Some(filter) = Filter::new(self.pose, self.config.estimator) else {
+            return false;
+        };
+        let roles = filter.range_roles();
+        let ranges = masks.for_roles(roles);
+        if (self.filter_ranges != 0 && ranges == 0)
+            || (self.range_masks.reset() != 0 && masks.reset() == 0)
+        {
+            return false;
+        }
+        self.invalidate_pose();
+        self.map = Cow::Owned(map);
+        self.sensors = Cow::Owned(sensors);
+        self.range_masks = masks;
+        self.filter_ranges = if matches!(self.config.estimator, Estimator::Odometry) {
+            0
+        } else {
+            ranges
+        };
+        self.filter = filter;
+        self.filter_pose = self.pose;
+        self.range_times = [None; MAX_RANGES];
+        true
+    }
+
     /// Switch estimator without changing the sensor model or claiming pose recovery.
     pub fn set_estimator(&mut self, estimator: Estimator, shadow: bool) -> bool {
         let Some(mut filter) = Filter::new(self.pose, estimator) else {
