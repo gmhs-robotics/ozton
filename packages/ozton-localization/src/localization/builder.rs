@@ -166,7 +166,7 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
             Config::new(self.odometry.maximum_gap, self.estimator, false),
             Pose::default(),
             map,
-            mounts,
+            mounts.clone(),
         )?;
         if require_ranges {
             let roles = match self.estimator {
@@ -192,6 +192,7 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
         Some(Localization {
             localizer,
             boundary: self.boundary,
+            range_mounts: mounts,
             wheels: WheelOdometry::new(layout.wheels.iter().map(|&(_, projection)| projection)),
             observations: super::observations::Observations::new(layout),
             drive: self.odometry.drive,
@@ -251,6 +252,42 @@ mod tests {
                 ranges: &self.0,
             }
         }
+    }
+
+    #[test]
+    fn map_switch_recompiles_mounts_and_invalidates_pose() {
+        use ozton_math::qty;
+
+        let ranges = Ranges([(
+            0,
+            RangeSensorConfig::at_mount(position_xyzh!(0 in, 0 in, 4 in, 0 deg)),
+        )]);
+        let mut localization = LocalizationBuilder::new()
+            .with_surface_map(Field::METAL.surface_map().unwrap())
+            .build(&ranges)
+            .unwrap();
+        assert!(localization.set_pose(Pose::default()));
+        assert!(localization.pose_trusted());
+        assert_eq!(
+            localization.localizer.range_config(0).unwrap().surface_mask,
+            0b1111
+        );
+        let mut map = Field::METAL.surface_map().unwrap();
+        let obstacle = crate::field::Surface::rectangle(
+            DVec2::new(-0.1, 0.4),
+            DVec2::new(0.1, 0.6),
+            qty!(10 in),
+        )
+        .unwrap();
+        assert!(map.add(obstacle));
+        assert!(localization.set_surface_map(map));
+        assert!(!localization.pose_trusted());
+        assert_eq!(
+            localization.localizer.range_config(0).unwrap().surface_mask,
+            0xff
+        );
+        assert!(localization.set_pose(Pose::default()));
+        assert!(localization.pose_trusted());
     }
 
     #[test]
