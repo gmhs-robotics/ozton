@@ -1,7 +1,10 @@
 use vex_sdk_mock as _;
 
 use super::*;
-use crate::route;
+use crate::{
+    competition::{FieldRoutes, RouteField},
+    route,
+};
 
 #[derive(Default)]
 struct Application {
@@ -104,22 +107,20 @@ fn route_choice_is_read_once_at_autonomous_entry() {
     });
 }
 
-#[test]
-fn field_bound_route_prepares_before_handler_and_propagates_failure() {
-    use crate::competition::{FieldRoutes, RouteField};
-
-    impl FieldRoutes for Application {
-        fn prepare_route_field(&mut self, field: RouteField) -> Result<(), Self::Error> {
-            match field {
-                RouteField::Match => {
-                    self.outputs.push("match field");
-                    Ok(())
-                }
-                RouteField::Skills => Err("field unavailable"),
+impl FieldRoutes for Application {
+    fn prepare_route_field(&mut self, field: RouteField) -> Result<(), Self::Error> {
+        match field {
+            RouteField::Match => {
+                self.outputs.push("match field");
+                Ok(())
             }
+            RouteField::Skills => Err("field unavailable"),
         }
     }
+}
 
+#[test]
+fn field_bound_route_prepares_before_handler_and_propagates_failure() {
     let mut robot = Application::default();
     let match_route = route!("Match", field = RouteField::Match, Application::practice);
     let skills_route = route!("Skills", field = RouteField::Skills, Application::practice);
