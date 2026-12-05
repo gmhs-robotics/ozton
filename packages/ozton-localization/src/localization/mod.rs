@@ -37,6 +37,8 @@ pub use builder::{LocalizationBuilder, OdometrySettings, RangeRequired};
 pub struct Localization<B = ()> {
     localizer: Localizer<'static>,
     boundary: B,
+    // Original sensor masks must survive height compilation for map changes.
+    range_mounts: Vec<crate::RangeSensorConfig>,
     wheels: WheelOdometry,
     observations: observations::Observations,
     drive: Option<DriveEncoderUse>,
@@ -95,6 +97,21 @@ impl Localization<FieldBoundary> {
 }
 
 impl<B: Boundary> Localization<B> {
+    /// Install new optical geometry without changing hardware or perimeter.
+    /// Call while stopped, then register a known pose before autonomous motion.
+    pub fn set_surface_map(&mut self, map: crate::field::SurfaceMap) -> bool {
+        if !self
+            .localizer
+            .replace_map(map.faces().collect(), &self.range_mounts)
+        {
+            return false;
+        }
+        self.last_reset = DistanceReset::Idle;
+        self.feedback = Ok(None);
+        self.wheels.observe(&[]);
+        true
+    }
+
     /// Surveyed contact registration bounds, or unit when not configured.
     pub fn boundary(&self) -> B {
         self.boundary

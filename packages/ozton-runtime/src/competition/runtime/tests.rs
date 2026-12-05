@@ -103,3 +103,32 @@ fn route_choice_is_read_once_at_autonomous_entry() {
         assert_eq!(runtime.robot.outputs.last(), Some(&"practice"));
     });
 }
+
+#[test]
+fn field_bound_route_prepares_before_handler_and_propagates_failure() {
+    use crate::competition::{FieldRoutes, RouteField};
+
+    impl FieldRoutes for Application {
+        fn prepare_route_field(&mut self, field: RouteField) -> Result<(), Self::Error> {
+            match field {
+                RouteField::Match => {
+                    self.outputs.push("match field");
+                    Ok(())
+                }
+                RouteField::Skills => Err("field unavailable"),
+            }
+        }
+    }
+
+    let mut robot = Application::default();
+    let match_route = route!("Match", field = RouteField::Match, Application::practice);
+    let skills_route = route!("Skills", field = RouteField::Skills, Application::practice);
+    assert_eq!(match_route.field, Some(RouteField::Match));
+    assert_eq!(skills_route.field, Some(RouteField::Skills));
+    vexide::runtime::block_on(async {
+        assert_eq!(match_route.run(&mut robot).await, Err("practice fault"));
+        assert_eq!(robot.outputs, ["match field", "practice"]);
+        assert_eq!(skills_route.run(&mut robot).await, Err("field unavailable"));
+        assert_eq!(robot.outputs, ["match field", "practice"]);
+    });
+}
