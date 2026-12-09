@@ -34,7 +34,7 @@ impl PathBuilder {
             self.error = Some(PathError::InvalidPoint(self.points.len()));
             return;
         }
-        let count = (length / self.spacing).ceil() as usize;
+        let count = libm::ceil(length / self.spacing) as usize;
         if count > MAX_POINTS - self.points.len() {
             self.error = Some(PathError::TooManyPoints);
             return;
@@ -58,7 +58,7 @@ impl PathBuilder {
         let length = a.distance(b) + b.distance(c) + c.distance(d);
         self.append(length, |t, _| {
             let u = 1.0 - t;
-            a * u.powi(3) + b * (3.0 * u * u * t) + c * (3.0 * u * t * t) + d * t.powi(3)
+            a * (u * u * u) + b * (3.0 * u * u * t) + c * (3.0 * u * t * t) + d * (t * t * t)
         });
         self
     }
@@ -68,14 +68,13 @@ impl PathBuilder {
         let start = self.last();
         let radial = start - center;
         let radians = sweep.value;
-        let full_turn =
-            (radians / core::f64::consts::TAU - (radians / core::f64::consts::TAU).round()).abs()
-                < 1e-10;
+        let turns = radians / core::f64::consts::TAU;
+        let full_turn = (turns - libm::round(turns)).abs() < 1e-10;
         self.append(radial.length() * radians.abs(), |t, end| {
             if end && full_turn {
                 start
             } else {
-                let (sin, cos) = (radians * t).sin_cos();
+                let (sin, cos) = libm::sincos(radians * t);
                 center
                     + DVec2::new(
                         radial.x * cos - radial.y * sin,
