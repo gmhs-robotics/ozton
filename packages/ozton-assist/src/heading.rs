@@ -31,6 +31,15 @@ impl HeadingHoldAssist {
     pub const fn with_pid(pid: Pid, maximum_turn: f64) -> Self {
         Self(HeadingCorrector::with_pid(pid, maximum_turn))
     }
+
+    /// Learn drivetrain differential effort in memory across driver commands.
+    pub const fn with_adaptive_feedforward(self) -> Self {
+        Self(self.0.with_adaptive_feedforward())
+    }
+
+    pub fn clear_learning(&mut self) {
+        self.0.clear_learning();
+    }
 }
 
 impl<D: Drive + ReadHeading + ?Sized> DriveAssist<D> for HeadingHoldAssist {

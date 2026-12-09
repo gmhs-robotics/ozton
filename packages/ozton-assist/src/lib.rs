@@ -73,6 +73,21 @@ pub trait DriveAssist<D: Drive + ?Sized> {
 
 impl<D: Drive + ?Sized> DriveAssist<D> for () {}
 
+// Allow a robot to own an assist across driver-mode activations.
+impl<D: Drive + ?Sized, A: DriveAssist<D> + ?Sized> DriveAssist<D> for &mut A {
+    fn apply(&mut self, axes: &mut [f64; 2], context: &AssistContext<'_, D>) {
+        (**self).apply(axes, context);
+    }
+
+    fn wheels(&mut self, context: &AssistContext<'_, D>, wheels: &mut [f64; 2]) -> Result<(), D::Error> {
+        (**self).wheels(context, wheels)
+    }
+
+    fn reset(&mut self) {
+        (**self).reset();
+    }
+}
+
 macro_rules! tuple_assists {
     ($($index:tt : $assist:ident),+ $(,)?) => {
         impl<Host: Drive + ?Sized, $($assist: DriveAssist<Host>),+> DriveAssist<Host>
