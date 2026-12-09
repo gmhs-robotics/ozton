@@ -59,9 +59,19 @@ impl<R: OztonCompete> Runtime<R> {
     /// Give the runtime a selector for the robot's registered routes.
     /// An empty route list leaves the runtime without a selector.
     #[must_use]
-    pub fn with_ui(mut self, ui: impl RouteUi<Option<RobotRoute<R>>>) -> Self {
-        if !R::ROUTES.is_empty() {
-            let routes = R::ROUTES.iter().map(|route| (route.label, Some(*route)));
+    pub fn with_ui(self, ui: impl RouteUi<Option<RobotRoute<R>>>) -> Self {
+        self.with_routes(ui, R::ROUTES)
+    }
+
+    /// Register the route menu at runtime construction rather than on the robot trait.
+    #[must_use]
+    pub fn with_routes(
+        mut self,
+        ui: impl RouteUi<Option<RobotRoute<R>>>,
+        routes: &[RobotRoute<R>],
+    ) -> Self {
+        if !routes.is_empty() {
+            let routes = routes.iter().map(|route| (route.label, Some(*route)));
             self.selector = TaskSelector::new(Box::new(ui.into_selector(routes)));
         }
         self

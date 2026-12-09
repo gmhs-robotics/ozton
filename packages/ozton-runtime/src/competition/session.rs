@@ -173,7 +173,12 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
                 .status(&format!("Autonomous: {}", route.label));
             crate::log_event!(Info, "autonomous", "Starting route {:?}", route.label);
             let Some(result) =
-                while_in_mode(route.run(&mut runtime.robot), mode, R::CONTROL_PERIOD).await
+                while_in_mode(
+                    route_deadline(route.run(&mut runtime.robot), route.timeout),
+                    mode,
+                    R::CONTROL_PERIOD,
+                )
+                .await
             else {
                 return;
             };
@@ -183,7 +188,7 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
             }
             activation.renew();
             let completed = match result {
-                Ok(()) => match runtime.robot.stop() {
+                Some(Ok(())) => match runtime.robot.stop() {
                     Ok(()) => {
                         crate::log_event!(Info, "autonomous", "Completed route {:?}", route.label);
                         true
@@ -193,12 +198,20 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
                         false
                     }
                 },
-                Err(error) => {
+                Some(Err(error)) => {
                     let stopped = runtime.robot.fault_stop();
                     runtime.route_failed(route.label, error);
                     if let Err(error) = stopped {
                         runtime.route_failed(route.label, error);
                     }
+                    false
+                }
+                None => {
+                    if let Err(error) = runtime.robot.fault_stop() {
+                        runtime.route_failed(route.label, error);
+                    }
+                    crate::log_event!(Error, "autonomous", "Route deadline expired");
+                    runtime.selector.status("Autonomous timed out");
                     false
                 }
             };
@@ -220,6 +233,22 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
         }
         while_in_mode(pending::<()>(), mode, R::CONTROL_PERIOD).await;
     }
+}
+
+async fn route_deadline<T>(work: impl Future<Output = T>, timeout: Option<Duration>) -> Option<T> {
+    let Some(timeout) = timeout else {
+        return Some(work.await);
+    };
+    let mut work = pin!(work);
+    let mut deadline = pin!(sleep(timeout));
+    poll_fn(|cx| {
+        if deadline.as_mut().poll(cx).is_ready() {
+            Poll::Ready(None)
+        } else {
+            work.as_mut().poll(cx).map(Some)
+        }
+    })
+    .await
 }
 
 pub(crate) async fn while_in_mode<T>(
