@@ -369,7 +369,11 @@ impl PurePursuit {
 
     #[must_use]
     pub const fn with_maximum_cross_track_error(mut self, error: Length) -> Self {
-        self.engine.config.path = self.engine.config.path.with_maximum_cross_track_error(error);
+        self.engine.config.path = self
+            .engine
+            .config
+            .path
+            .with_maximum_cross_track_error(error);
         self
     }
 
@@ -384,9 +388,8 @@ impl PurePursuit {
     ) -> MotionResult<D, Path>
     where
         B: ozton_localization::field::Boundary,
-        D: MotionExecution + ozton_drivetrain::HasLocalization<
-            Localization = ozton_localization::Localization<B>,
-        >,
+        D: MotionExecution
+            + ozton_drivetrain::HasLocalization<Localization = ozton_localization::Localization<B>>,
     {
         let path = self.engine.prepare_path(drive, samples, limits)?;
         drive.brake().map_err(PoseMotionError::StopFailed)?;
@@ -394,7 +397,9 @@ impl PurePursuit {
             return Err(PoseMotionError::Configuration);
         }
         *drive.localization_mut() = localization;
-        self.engine.settle(drive, Duration::from_millis(500)).await?;
+        self.engine
+            .settle(drive, Duration::from_millis(500))
+            .await?;
         let start = path.start().pose;
         let actual = drive.localization().pose();
         if !actual.is_finite()

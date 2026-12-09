@@ -172,13 +172,12 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
                 .selector
                 .status(&format!("Autonomous: {}", route.label));
             crate::log_event!(Info, "autonomous", "Starting route {:?}", route.label);
-            let Some(result) =
-                while_in_mode(
-                    route_deadline(route.run(&mut runtime.robot), route.timeout),
-                    mode,
-                    R::CONTROL_PERIOD,
-                )
-                .await
+            let Some(result) = while_in_mode(
+                route_deadline(route.run(&mut runtime.robot), route.timeout),
+                mode,
+                R::CONTROL_PERIOD,
+            )
+            .await
             else {
                 return;
             };
