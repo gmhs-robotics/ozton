@@ -29,7 +29,8 @@ impl PathBuilder {
         if self.error.is_some() {
             return;
         }
-        if !length.is_finite() || length <= 0.0 || !self.spacing.is_finite() || self.spacing <= 0.0 {
+        if !length.is_finite() || length <= 0.0 || !self.spacing.is_finite() || self.spacing <= 0.0
+        {
             self.error = Some(PathError::InvalidPoint(self.points.len()));
             return;
         }
@@ -39,7 +40,10 @@ impl PathBuilder {
             return;
         }
         for i in 1..=count {
-            self.points.push(Waypoint::new(sample(i as f64 / count as f64, i == count), 1.0));
+            self.points.push(Waypoint::new(
+                sample(i as f64 / count as f64, i == count),
+                1.0,
+            ));
         }
     }
 
@@ -64,13 +68,19 @@ impl PathBuilder {
         let start = self.last();
         let radial = start - center;
         let radians = sweep.value;
-        let full_turn = (radians / core::f64::consts::TAU - (radians / core::f64::consts::TAU).round()).abs() < 1e-10;
+        let full_turn =
+            (radians / core::f64::consts::TAU - (radians / core::f64::consts::TAU).round()).abs()
+                < 1e-10;
         self.append(radial.length() * radians.abs(), |t, end| {
             if end && full_turn {
                 start
             } else {
                 let (sin, cos) = (radians * t).sin_cos();
-                center + DVec2::new(radial.x * cos - radial.y * sin, radial.x * sin + radial.y * cos)
+                center
+                    + DVec2::new(
+                        radial.x * cos - radial.y * sin,
+                        radial.x * sin + radial.y * cos,
+                    )
             }
         });
         self

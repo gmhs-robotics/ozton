@@ -22,10 +22,22 @@ pub struct OverrideField {
 }
 
 impl OverrideField {
-    pub const MATCH_PORTABLE: Self = Self { layout: OVERRIDE, perimeter: Field::PORTABLE };
-    pub const MATCH_METAL: Self = Self { layout: OVERRIDE, perimeter: Field::METAL };
-    pub const SKILLS_PORTABLE: Self = Self { layout: OVERRIDE_SKILLS, perimeter: Field::PORTABLE };
-    pub const SKILLS_METAL: Self = Self { layout: OVERRIDE_SKILLS, perimeter: Field::METAL };
+    pub const MATCH_PORTABLE: Self = Self {
+        layout: OVERRIDE,
+        perimeter: Field::PORTABLE,
+    };
+    pub const MATCH_METAL: Self = Self {
+        layout: OVERRIDE,
+        perimeter: Field::METAL,
+    };
+    pub const SKILLS_PORTABLE: Self = Self {
+        layout: OVERRIDE_SKILLS,
+        perimeter: Field::PORTABLE,
+    };
+    pub const SKILLS_METAL: Self = Self {
+        layout: OVERRIDE_SKILLS,
+        perimeter: Field::METAL,
+    };
 
     pub fn surface_map(self) -> Option<SurfaceMap> {
         self.layout.surface_map(self.perimeter)
