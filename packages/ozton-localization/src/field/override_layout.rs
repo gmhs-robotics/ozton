@@ -14,6 +14,32 @@ pub enum OverrideLayout {
 pub const OVERRIDE: OverrideLayout = OverrideLayout::Match;
 pub const OVERRIDE_SKILLS: OverrideLayout = OverrideLayout::Skills;
 
+/// Complete seasonal field presets: layout and physical perimeter together.
+#[derive(Clone, Copy, Debug)]
+pub struct OverrideField {
+    pub layout: OverrideLayout,
+    pub perimeter: Field,
+}
+
+impl OverrideField {
+    pub const MATCH_PORTABLE: Self = Self { layout: OVERRIDE, perimeter: Field::PORTABLE };
+    pub const MATCH_METAL: Self = Self { layout: OVERRIDE, perimeter: Field::METAL };
+    pub const SKILLS_PORTABLE: Self = Self { layout: OVERRIDE_SKILLS, perimeter: Field::PORTABLE };
+    pub const SKILLS_METAL: Self = Self { layout: OVERRIDE_SKILLS, perimeter: Field::METAL };
+
+    pub fn surface_map(self) -> Option<SurfaceMap> {
+        self.layout.surface_map(self.perimeter)
+    }
+
+    pub fn contact_bounds(self) -> Option<super::FieldBoundary> {
+        self.perimeter.contact_bounds()
+    }
+
+    pub fn motion_map(self) -> Option<MotionMap> {
+        self.layout.motion_map()
+    }
+}
+
 /// Static Override goal types, including the alliance of low goals.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GoalKind {

@@ -391,6 +391,7 @@ async fn run_paths<D: MotionExecution>(
         .end_distance = path.end().distance;
     drive.localization_mut().release_wall_contact();
     let mut session = PoseSession::new(drive, options, stages[0].config)?;
+    let started = std::time::Instant::now();
     let result = session
         .follow_group(
             Trajectory {
@@ -403,7 +404,21 @@ async fn run_paths<D: MotionExecution>(
             plan.arrival,
         )
         .await;
-    session.finish(result)
+    let result = session.finish(result);
+    let actual = drive.localization().pose();
+    let elapsed = started.elapsed().as_secs_f64();
+    let error = actual.position.distance(target.position);
+    let heading_error = wrap_heading(actual.heading - target.heading).value;
+    ozton_diagnostics::log_row!(
+        Info,
+        "PATH_RESULT",
+        "complete={},length_m={:.6},planned_s={:.6},actual_s={elapsed:.6},end_error_m={error:.6},heading_error_rad={heading_error:.6}",
+        result.is_ok(),
+        path.end().distance,
+        path.end().time
+    );
+    let _ = (elapsed, error, heading_error);
+    result
 }
 
 #[cfg(all(test, not(target_os = "vexos")))]

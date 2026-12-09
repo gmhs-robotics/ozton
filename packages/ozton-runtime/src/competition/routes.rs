@@ -25,6 +25,7 @@ pub struct RobotRoute<R: OztonCompete> {
     pub label: &'static str,
     pub field: Option<RouteField>,
     handler: RouteHandler<R>,
+    pub(super) timeout: Option<std::time::Duration>,
 }
 
 impl<R: OztonCompete> RobotRoute<R> {
@@ -34,6 +35,7 @@ impl<R: OztonCompete> RobotRoute<R> {
             label,
             field: None,
             handler,
+            timeout: None,
         }
     }
 
@@ -47,7 +49,14 @@ impl<R: OztonCompete> RobotRoute<R> {
             label,
             field: Some(field),
             handler,
+            timeout: None,
         }
+    }
+
+    /// Hard deadline for the entire selected route, including preparation.
+    pub const fn with_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
     }
 
     pub(super) async fn run(self, robot: &mut R) -> Result<(), R::Error> {
@@ -73,6 +82,11 @@ macro_rules! route {
                 $crate::competition::FieldRoutes::prepare_route_field(robot, $field)?;
                 ($handler)(robot).await
             })
+        })
+    };
+    ($label:expr, $handler:expr, $argument:expr $(,)?) => {
+        $crate::competition::RobotRoute::new($label, |robot| {
+            ::std::boxed::Box::pin(($handler)(robot, $argument))
         })
     };
     ($label:expr, $handler:expr $(,)?) => {
