@@ -79,7 +79,11 @@ impl<D: Drive + ?Sized, A: DriveAssist<D> + ?Sized> DriveAssist<D> for &mut A {
         (**self).apply(axes, context);
     }
 
-    fn wheels(&mut self, context: &AssistContext<'_, D>, wheels: &mut [f64; 2]) -> Result<(), D::Error> {
+    fn wheels(
+        &mut self,
+        context: &AssistContext<'_, D>,
+        wheels: &mut [f64; 2],
+    ) -> Result<(), D::Error> {
         (**self).wheels(context, wheels)
     }
 
