@@ -31,6 +31,17 @@ impl Direction {
     }
 }
 
+/// Stateful rising-edge detector for controller buttons.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ButtonEdge(bool);
+
+impl ButtonEdge {
+    pub fn pressed(&mut self, down: bool) -> bool {
+        let previous = core::mem::replace(&mut self.0, down);
+        down && !previous
+    }
+}
+
 /// Zero non-finite or neutral inputs while preserving stick magnitude outside the deadzone.
 pub fn deadzone(value: f64, threshold: f64) -> f64 {
     if value.is_finite() && value.abs() > threshold {

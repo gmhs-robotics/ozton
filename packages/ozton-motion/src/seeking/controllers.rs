@@ -153,6 +153,24 @@ macro_rules! controller {
             }
 
             #[must_use]
+            pub const fn with_rates(mut self, rates: crate::RateFilters) -> Self {
+                self.engine.config.rates = rates;
+                self
+            }
+
+            #[must_use]
+            pub const fn with_timing(mut self, timing: crate::MotionTiming) -> Self {
+                self.engine.config.timing = timing;
+                self
+            }
+
+            #[must_use]
+            pub const fn with_approach(mut self, approach: crate::ApproachConfig) -> Self {
+                self.engine.config.approach = approach;
+                self
+            }
+
+            #[must_use]
             pub const fn with_wheel_speed(mut self, speed: Velocity) -> Self {
                 self.engine.config.limits = self.engine.config.limits.with_wheel_speed(speed);
                 self
@@ -337,6 +355,58 @@ impl PurePursuit {
     pub const fn without_prediction(mut self) -> Self {
         self.engine.config.path = self.engine.config.path.without_prediction();
         self
+    }
+
+    #[must_use]
+    pub const fn with_terminal_alignment_tolerance(mut self, tolerance: Angle) -> Self {
+        self.engine.config.path = self
+            .engine
+            .config
+            .path
+            .with_terminal_alignment_tolerance(tolerance);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_maximum_cross_track_error(mut self, error: Length) -> Self {
+        self.engine.config.path = self.engine.config.path.with_maximum_cross_track_error(error);
+        self
+    }
+
+    /// Install the selected field localization and the authored start pose as
+    /// one operation, then check stationary alignment before allowing motion.
+    pub async fn initialize_path<D, B>(
+        self,
+        drive: &mut D,
+        mut localization: ozton_localization::Localization<B>,
+        samples: &'static [PathSample],
+        limits: [f64; 7],
+    ) -> MotionResult<D, Path>
+    where
+        B: ozton_localization::field::Boundary,
+        D: MotionExecution + ozton_drivetrain::HasLocalization<
+            Localization = ozton_localization::Localization<B>,
+        >,
+    {
+        let path = self.engine.prepare_path(drive, samples, limits)?;
+        drive.brake().map_err(PoseMotionError::StopFailed)?;
+        if !localization.set_pose(path.start().pose) {
+            return Err(PoseMotionError::Configuration);
+        }
+        *drive.localization_mut() = localization;
+        self.engine.settle(drive, Duration::from_millis(500)).await?;
+        let start = path.start().pose;
+        let actual = drive.localization().pose();
+        if !actual.is_finite()
+            || actual.position.distance(start.position) > ozton_math::qty!(1 in).value
+            || ozton_math::geometry::wrap_heading(actual.heading - start.heading)
+                .value
+                .abs()
+                > ozton_math::qty!(3 deg).value
+        {
+            return Err(PoseMotionError::UntrustedPose);
+        }
+        Ok(path)
     }
 
     /// Optional PID alignment when the pursuit target is behind the robot.

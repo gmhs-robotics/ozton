@@ -10,6 +10,10 @@ use crate::geometry::Pose;
 
 pub mod braking;
 #[cfg(not(target_os = "vexos"))]
+mod builder;
+#[cfg(not(target_os = "vexos"))]
+pub use builder::PathBuilder;
+#[cfg(not(target_os = "vexos"))]
 mod chain;
 #[cfg(not(target_os = "vexos"))]
 pub use chain::PathChain;
