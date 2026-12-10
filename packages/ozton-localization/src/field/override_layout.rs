@@ -105,6 +105,16 @@ impl Goal {
         }
     }
 
+    /// A yellow/yellow pin is initially seated in each neutral goal in Match.
+    /// Approximate the exposed half as a square prism: midpoint of the
+    /// 59.6 mm body diameter and 35.6 mm tip, and half of the 165 mm pin.
+    /// Appendix A dimensions; seating depth is nominal, not CAD measured.
+    fn initial_pin(self) -> Option<Surface> {
+        let half = DVec2::splat(qty!(23.8 mm).value);
+        Surface::rectangle(self.center - half, self.center + half, qty!(82.5 mm))?
+            .with_base_height(self.kind.height())
+    }
+
     /// Full nominal plan-view housing envelope for motion clearance.
     pub fn footprint(self) -> Option<Surface> {
         self.band(qty!(142.5 mm), Length::default(), self.kind.height())
@@ -165,11 +175,23 @@ impl OverrideLayout {
         Some(map)
     }
 
+    /// Match (FO-2) starts with a pin in every neutral goal, including midfield.
+    /// Skills (RSC4) starts with all goals empty.
+    pub const fn initial_pin_count(self) -> usize {
+        match self {
+            Self::Match => 5,
+            Self::Skills => 0,
+        }
+    }
+
     /// Nominal perimeter and height-filtered goal faces for horizontal range sensors.
     ///
     /// Each tapered section uses the midpoint of its 142.5 mm and 88.8 mm widths.
     /// The octagonal envelope approximates housings with openings and sloped faces.
-    /// Movable game objects and robots are omitted.
+    /// Include initially placed neutral-goal pins in Match only (SG10 protects
+    /// these); omit loose scoring objects and robots. Short neutral risers use
+    /// square envelopes to fit the existing 128-face mask without increasing
+    /// per-ray overhead. Their 64 mm band is below the Override sensor mounts.
     pub fn surface_map(self, field: Field) -> Option<SurfaceMap> {
         let half = field.contact_bounds()?.half_extents();
         let mut map = field.surface_map()?;
@@ -181,10 +203,24 @@ impl OverrideLayout {
                 return None;
             }
             let riser = goal.kind.riser_height();
-            if riser.value > 0.0 && !map.add(goal.band(qty!(142.5 mm), Length::default(), riser)?) {
-                return None;
+            if riser.value > 0.0 {
+                let base = if goal.kind == GoalKind::Neutral {
+                    let half = DVec2::splat(qty!(71.25 mm).value);
+                    Surface::rectangle(goal.center - half, goal.center + half, riser)?
+                } else {
+                    goal.band(qty!(142.5 mm), Length::default(), riser)?
+                };
+                if !map.add(base) {
+                    return None;
+                }
             }
             if !map.add(goal.band(qty!(115.65 mm), riser, goal.kind.height())?) {
+                return None;
+            }
+            if self == Self::Match
+                && matches!(goal.kind, GoalKind::Neutral | GoalKind::Midfield)
+                && !map.add(goal.initial_pin()?)
+            {
                 return None;
             }
         }
@@ -212,9 +248,15 @@ mod tests {
                     assert!(!clearance.contains_pose(Pose::new(goal.center, Default::default())));
                 }
                 assert!(clearance.contains_pose(Pose::new(DVec2::splat(0.3), Default::default())));
-                assert_eq!(map.faces().count(), 116);
+                assert_eq!(map.faces().count(), 100 + 4 * layout.initial_pin_count());
                 assert_eq!(layout.goals()[4].center, DVec2::ZERO);
-                for (height, count) in [(50., 76), (92., 44), (206., 12), (240., 4)] {
+                let match_pins = usize::from(layout == OverrideLayout::Match);
+                for (height, count) in [
+                    (50., 60),
+                    (92., 44),
+                    (206., 12 + 16 * match_pins),
+                    (240., 4 + 4 * match_pins),
+                ] {
                     assert_eq!(
                         map.faces()
                             .filter(|face| face.visible_at(qty!((height) mm)))
@@ -225,7 +267,34 @@ mod tests {
             }
         }
         assert_ne!(OVERRIDE.name(), OVERRIDE_SKILLS.name());
+        assert_eq!(OVERRIDE.initial_pin_count(), 5);
+        assert_eq!(OVERRIDE_SKILLS.initial_pin_count(), 0);
         let too_small = Field::rectangle(qty!(1 m), qty!(1 m), qty!(30 cm)).unwrap();
         assert!(OVERRIDE.surface_map(too_small).is_none());
+    }
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+    use ozton_math::{geometry::Pose, localization::range::cast_masked};
+
+    #[test]
+    fn elevated_sensor_sees_match_pin_but_not_empty_skills_goal() {
+        let goal = GOALS[0];
+        let pose = Pose::new(goal.center - DVec2::Y * 0.30, Default::default());
+        for (layout, expected) in [(OVERRIDE, true), (OVERRIDE_SKILLS, false)] {
+            let map = layout.surface_map(Field::PORTABLE).unwrap();
+            let faces: Vec<_> = map.faces().collect();
+            let mask = faces.iter().enumerate().fold(0u128, |mask, (index, face)| {
+                if face.visible_at(qty!(8.125 in)) {
+                    mask | (1u128 << index)
+                } else {
+                    mask
+                }
+            });
+            let hit = cast_masked(pose, Pose::default(), &faces, mask).unwrap();
+            assert_eq!((hit.distance - (0.30 - 0.0238)).abs() < 1e-9, expected);
+        }
     }
 }
