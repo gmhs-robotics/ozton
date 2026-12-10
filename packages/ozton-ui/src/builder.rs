@@ -2,6 +2,7 @@ use vexide::display::Display;
 
 use crate::{
     RouteChoice, RouteMenu, RouteSelector,
+    menu::ExpectedPort,
     selector::{Background, SimpleSelectTheme, THEME_DARK},
 };
 
@@ -24,6 +25,7 @@ impl Ui {
             display,
             theme: THEME_DARK,
             background: None,
+            ports: None,
         }
     }
 }
@@ -34,6 +36,7 @@ pub struct UiBuilder {
     display: Display,
     theme: SimpleSelectTheme,
     background: Option<Background>,
+    ports: Option<&'static [ExpectedPort]>,
 }
 
 impl UiBuilder {
@@ -44,6 +47,13 @@ impl UiBuilder {
 
     pub fn with_background(mut self, draw: Background) -> Self {
         self.background = Some(draw);
+        self
+    }
+
+    /// Show all smart ports and compare them with the robot's expected wiring.
+    /// Hardware scans occur only during Disabled mode.
+    pub fn with_port_inventory(mut self, wiring: &'static [ExpectedPort]) -> Self {
+        self.ports = Some(wiring);
         self
     }
 
@@ -62,8 +72,9 @@ impl<A: Copy + 'static> RouteUi<A> for Ui {
             display,
             theme,
             background,
+            ports,
         } = self.0;
-        RouteMenu::with_style(display, routes, empty, theme, background)
+        RouteMenu::with_style(display, routes, empty, theme, background).with_port_inventory(ports)
     }
 }
 
