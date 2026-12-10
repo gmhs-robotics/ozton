@@ -155,13 +155,28 @@ pub fn simulate_path_with_schedule(
     maximum_time: Duration,
     clear: impl FnMut(Pose) -> bool,
 ) -> Option<SimulationReport> {
-    if schedule.is_empty() || schedule[0].distance.value != 0.0
-        || !schedule.iter().all(|p| p.distance.value.is_finite() && p.radius.value.is_finite() && p.radius.value > 0.0)
-        || !schedule.windows(2).all(|pair| pair[0].distance < pair[1].distance)
+    if schedule.is_empty()
+        || schedule[0].distance.value != 0.0
+        || !schedule.iter().all(|p| {
+            p.distance.value.is_finite() && p.radius.value.is_finite() && p.radius.value > 0.0
+        })
+        || !schedule
+            .windows(2)
+            .all(|pair| pair[0].distance < pair[1].distance)
     {
         return None;
     }
-    simulate_profile(path, &[(path.end().distance, config)], Some(schedule), response, lateral, initial_pose, reverse, maximum_time, clear)
+    simulate_profile(
+        path,
+        &[(path.end().distance, config)],
+        Some(schedule),
+        response,
+        lateral,
+        initial_pose,
+        reverse,
+        maximum_time,
+        clear,
+    )
 }
 
 /// Simulate compatible, same-direction path stages without stopping at their

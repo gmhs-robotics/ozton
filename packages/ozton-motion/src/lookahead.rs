@@ -181,30 +181,25 @@ impl Lookahead {
                     minimum
                 }
             }
-            Self::Profiled(points) => {
-                Self::interpolate(points, state.progress)
-            }
+            Self::Profiled(points) => Self::interpolate(points, state.progress),
         }
     }
     pub(crate) fn interpolate(points: &[LookaheadPoint], distance: Length) -> Length {
-                
-                let index = points.partition_point(|point| point.distance <= distance);
-                match (
-                    index.checked_sub(1).and_then(|i| points.get(i)),
-                    points.get(index),
-                ) {
-                    (Some(a), Some(b)) => {
-                        let fraction = ((distance - a.distance).value
-                            / (b.distance - a.distance).value)
-                            .clamp(0.0, 1.0);
-                        a.radius + (b.radius - a.radius) * fraction
-                    }
-                    (Some(a), None) => a.radius,
-                    (None, Some(b)) => b.radius,
-                    (None, None) => Length::default(),
-                }
+        let index = points.partition_point(|point| point.distance <= distance);
+        match (
+            index.checked_sub(1).and_then(|i| points.get(i)),
+            points.get(index),
+        ) {
+            (Some(a), Some(b)) => {
+                let fraction = ((distance - a.distance).value / (b.distance - a.distance).value)
+                    .clamp(0.0, 1.0);
+                a.radius + (b.radius - a.radius) * fraction
+            }
+            (Some(a), None) => a.radius,
+            (None, Some(b)) => b.radius,
+            (None, None) => Length::default(),
+        }
     }
-
 }
 
 #[cfg(test)]

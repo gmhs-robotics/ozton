@@ -9,11 +9,11 @@ pub use config::{
 mod lookahead;
 pub use lookahead::{Lookahead, LookaheadContext, LookaheadPoint};
 mod pursuit;
+#[cfg(not(target_os = "vexos"))]
+pub mod racing;
 mod seeking;
 #[cfg(not(target_os = "vexos"))]
 pub mod simulation;
-#[cfg(not(target_os = "vexos"))]
-pub mod racing;
 
 pub use basic::differential::DriveTuning;
 pub use seeking::*;
