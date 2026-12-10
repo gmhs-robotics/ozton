@@ -404,7 +404,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 continue;
             }
             let follower =
-                ProfiledFollower::new(path, config.path.lookahead, config.tuning.angular)
+                ProfiledFollower::new(path, config.path.lookahead.nominal(), config.tuning.angular)
                     .with_config(config.path)
                     .and_then(|follower| follower.prepare(config.timing.period, reverse))
                     .ok_or(PoseMotionError::Configuration)?;
@@ -433,7 +433,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             target.position.y,
             target.heading.value,
             path.samples().len(),
-            config.path.lookahead.value,
+            config.path.lookahead.nominal().value,
             config.path.guidance
         );
         let started = Instant::now();

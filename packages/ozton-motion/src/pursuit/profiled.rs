@@ -15,6 +15,7 @@ use ozton_math::{
 };
 
 use super::unicycle::Guidance;
+use crate::{Lookahead, LookaheadContext};
 
 /// Progress and nominal remaining duration for nonblocking mechanism actions.
 pub(crate) struct PathObservation {
@@ -28,11 +29,10 @@ pub(crate) struct PathObservation {
 pub(crate) struct ProfiledFollower<'path> {
     progress: Progress<'path>,
     geometric: PathSample,
-    lookahead: Length,
+    lookahead: Lookahead,
     yaw: Pid,
     guidance: Guidance,
     prediction_latency: Option<[core::time::Duration; 2]>,
-    adaptive_lookahead: Option<core::time::Duration>,
     heading_recovery: bool,
     elapsed: f64,
     reference_speed_scale: f64,
@@ -45,11 +45,10 @@ impl<'path> ProfiledFollower<'path> {
         Self {
             progress: Progress::new(path),
             geometric: path.start(),
-            lookahead,
+            lookahead: Lookahead::fixed(lookahead),
             yaw,
             guidance: Guidance::PurePursuit,
             prediction_latency: None,
-            adaptive_lookahead: None,
             heading_recovery: false,
             elapsed: 0.0,
             reference_speed_scale: 1.0,
@@ -72,7 +71,10 @@ impl<'path> ProfiledFollower<'path> {
         self.guidance = Guidance::new(config.guidance)?;
         self.reference_speed_scale = config.reference_speed_scale;
         self.prediction_latency = config.prediction_latency;
-        self.adaptive_lookahead = config.adaptive_lookahead;
+        if !config.lookahead.valid() {
+            return None;
+        }
+        self.lookahead = config.lookahead;
         self.heading_recovery = config.heading_recovery;
         Some(self)
     }
@@ -218,13 +220,16 @@ impl<'path> ProfiledFollower<'path> {
         let [forward_delay, yaw_delay] = self
             .prediction_latency
             .unwrap_or([core::time::Duration::ZERO; 2]);
-        let lookahead = self
-            .adaptive_lookahead
-            .map_or(self.lookahead.value, |horizon| {
-                self.lookahead
-                    .value
-                    .max(measured_speed.value.abs() * horizon.as_secs_f64())
-            });
+        let lookahead = self.lookahead.radius(LookaheadContext {
+            velocity: measured_speed,
+            lateral_velocity: measured_lateral,
+            angular_velocity: measured_yaw,
+            curvature: self.geometric.curvature,
+            cross_track_error: ozton_math::qty!((self.geometric.pose.position.distance(pose.position)) m),
+            remaining_distance: ozton_math::qty!((remaining) m),
+            progress: ozton_math::qty!((self.geometric.distance) m),
+            reference_velocity: ozton_math::qty!((self.geometric.speed * if reverse { -1.0 } else { 1.0 }) m/s),
+        }).value;
         // Optional constant-twist prediction, independent of lookahead.
         let predicted = if yaw_delay.is_zero() {
             pose

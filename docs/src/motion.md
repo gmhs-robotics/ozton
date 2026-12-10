@@ -144,15 +144,24 @@ robot settings:
 
 ```rust,ignore
 use std::time::Duration;
-use ozton::{qty, motion::PurePursuit};
-let classical = PurePursuit::new().with_config(MOTION).with_lookahead(qty!(0.23 m));
-let adaptive = classical.with_adaptive_lookahead(Duration::from_millis(320));
+use ozton::{qty, motion::{Lookahead, PurePursuit}};
+let classical = PurePursuit::new().with_config(MOTION)
+    .with_lookahead(Lookahead::fixed(qty!(0.23 m)));
+let adaptive = classical.with_lookahead(
+    Lookahead::adaptive(qty!(0.23 m), Duration::from_millis(320), qty!(0.45 m)),
+);
 let predictive = adaptive
     .with_prediction_latency(Duration::from_millis(125), Duration::from_millis(160))
     .with_heading_recovery(true);
 ```
 
-The corresponding PathConfig builders are available for shared configuration
+Other policies use the same builder: `Lookahead::profiled` interpolates a static
+arc-length schedule (generated or tuned offline), and `Lookahead::custom` accepts
+an allocation-free function pointer with measured body velocity, yaw rate,
+reference curvature, progress and cross-track error. Custom results are bounded;
+invalid results fall back to the configured minimum. A profiled schedule must start
+at zero distance and contain strictly increasing distances and positive radii.
+The corresponding PathConfig builder is available for shared configuration
 and host simulation. Adaptive lookahead is expressed as a time horizon rather
 than a multiplier of prediction latency. RAMSETE and LTV-LQR use their own
 gain and weight builders and do not use pursuit-specific extensions. Endpoint

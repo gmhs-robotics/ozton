@@ -6,7 +6,7 @@ use ozton_math::{
     uom::si::f64::{Acceleration, Angle, AngularAcceleration, AngularVelocity, Length, Velocity},
 };
 
-use crate::basic::differential::{DriveOptions, DriveTuning};
+use crate::{Lookahead, basic::differential::{DriveOptions, DriveTuning}};
 
 /// Kinematic limits and optional breakaway compensation.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -383,13 +383,11 @@ impl TerminalGuidance {
 pub struct PathConfig {
     pub guidance: PathGuidance,
     pub terminal: TerminalGuidance,
-    pub lookahead: Length,
+    pub lookahead: Lookahead,
     /// Uniform time dilation for timed reference trajectories; pure pursuit is unaffected.
     pub reference_speed_scale: f64,
     /// Intermediate point-capture bearing tolerance; final heading tolerance is unchanged.
     pub terminal_alignment_tolerance: Option<Angle>,
-    /// Optional speed-dependent lookahead horizon, independent of prediction.
-    pub adaptive_lookahead: Option<Duration>,
     /// Optional forward/yaw prediction horizons; disabled by default.
     /// Timed trajectory followers use the forward horizon for both pose and
     /// reference so their feedback errors are evaluated at a common time.
@@ -410,10 +408,9 @@ impl PathConfig {
     pub const DEFAULT: Self = Self {
         guidance: PathGuidance::PurePursuit,
         terminal: TerminalGuidance::Point,
-        lookahead: ozton_math::qty!(0.16 m),
+        lookahead: Lookahead::fixed(ozton_math::qty!(0.16 m)),
         reference_speed_scale: 1.0,
         terminal_alignment_tolerance: None,
-        adaptive_lookahead: None,
         prediction_latency: None,
         heading_recovery: false,
         maximum_cross_track_error: ozton_math::qty!(0.20 m),
@@ -436,7 +433,7 @@ impl PathConfig {
     }
 
     #[must_use]
-    pub const fn with_lookahead(mut self, value: Length) -> Self {
+    pub const fn with_lookahead(mut self, value: Lookahead) -> Self {
         self.lookahead = value;
         self
     }
@@ -450,18 +447,6 @@ impl PathConfig {
     #[must_use]
     pub const fn with_terminal_alignment_tolerance(mut self, tolerance: Angle) -> Self {
         self.terminal_alignment_tolerance = Some(tolerance);
-        self
-    }
-
-    #[must_use]
-    pub const fn with_adaptive_lookahead(mut self, horizon: Duration) -> Self {
-        self.adaptive_lookahead = Some(horizon);
-        self
-    }
-
-    #[must_use]
-    pub const fn without_adaptive_lookahead(mut self) -> Self {
-        self.adaptive_lookahead = None;
         self
     }
 
@@ -638,6 +623,7 @@ impl MotionConfig {
         self.tuning.valid()
             && self.path.guidance.valid()
             && self.path.terminal.valid()
+            && self.path.lookahead.valid()
             && (0.1..=1.0).contains(&self.path.reference_speed_scale)
             && self.path.terminal_alignment_tolerance.is_none_or(|angle| {
                 angle.value.is_finite()
@@ -656,7 +642,6 @@ impl MotionConfig {
                 self.settling.heading_tolerance.value,
                 self.settling.velocity_tolerance.value,
                 self.settling.angular_velocity_tolerance.value,
-                self.path.lookahead.value,
                 self.path.maximum_cross_track_error.value,
                 self.approach.reversal_heading.value,
                 self.approach.reversal_distance_factor,
