@@ -109,9 +109,9 @@ impl<R: OztonCompete> RobotRoute<R> {
     /// Bind a registered route to a compatible selector choice.
     pub fn selected(mut self, field: RouteField, alliance: Alliance) -> Option<Self> {
         if self.field.is_some_and(|configured| configured != field)
-            || self.alliance.is_some_and(|configured| {
-                field == RouteField::Skills || configured != alliance
-            })
+            || self
+                .alliance
+                .is_some_and(|configured| field == RouteField::Skills || configured != alliance)
         {
             return None;
         }
