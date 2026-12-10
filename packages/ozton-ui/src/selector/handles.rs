@@ -25,12 +25,6 @@ impl<I: SelectorItem + 'static> StatusHandle<I> {
         true
     }
 
-    pub(crate) fn add_option(&self, option: I) {
-        let mut state = self.state.borrow_mut();
-        state.options.push(Rc::new(option));
-        state.options_dirty = true;
-    }
-
     pub fn show_status(&self, text: impl Into<String>) {
         let text = text.into();
         let mut state = self.state.borrow_mut();
