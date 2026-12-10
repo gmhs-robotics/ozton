@@ -11,3 +11,4 @@ workspace = true
 
 [dependencies]
 vexide = { workspace = true }
+vex-sdk = "0.29.0"
