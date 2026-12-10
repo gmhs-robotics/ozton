@@ -1,4 +1,6 @@
 //! Stock competition route selector with alliance and match/skills filters.
+use std::time::{Duration, Instant};
+
 use vexide::{
     color::Color,
     competition::{self, CompetitionMode},
@@ -22,6 +24,228 @@ pub struct RouteChoice<A> {
     pub variants: [[Option<A>; 2]; 2],
 }
 
+/// Expected device type on a V5 smart port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortDevice {
+    Motor,
+    Rotation,
+    Inertial,
+    Distance,
+    Radio,
+}
+
+impl PortDevice {
+    const fn code(self) -> u32 {
+        match self {
+            Self::Motor => 2,
+            Self::Rotation => 4,
+            Self::Inertial => 6,
+            Self::Distance => 7,
+            Self::Radio => 8,
+        }
+    }
+
+    const fn checks_packets(self) -> bool {
+        matches!(self, Self::Rotation | Self::Inertial | Self::Distance)
+    }
+}
+
+/// Application-owned wiring description. Port numbers are one-based.
+#[derive(Clone, Copy, Debug)]
+pub struct ExpectedPort {
+    pub port: u8,
+    pub device: PortDevice,
+    pub label: &'static str,
+}
+
+impl ExpectedPort {
+    pub const fn new(port: u8, device: PortDevice, label: &'static str) -> Self {
+        Self { port, device, label }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PortState {
+    Empty,
+    Connected,
+    Checking,
+    Stale,
+    Missing,
+    Wrong,
+    Unexpected,
+    Unavailable,
+}
+
+impl PortState {
+    fn classify(expected: Option<PortDevice>, actual: u32, packet: Option<bool>) -> Self {
+        match expected {
+            None if actual == 0 => Self::Empty,
+            None => Self::Unexpected,
+            Some(_) if actual == 0 => Self::Missing,
+            Some(kind) if kind.code() != actual => Self::Wrong,
+            Some(kind) if kind.checks_packets() => match packet {
+                Some(true) => Self::Connected,
+                Some(false) => Self::Stale,
+                None => Self::Checking,
+            },
+            Some(_) => Self::Connected,
+        }
+    }
+
+    const fn fault(self) -> bool {
+        matches!(self, Self::Missing | Self::Wrong | Self::Stale | Self::Unavailable)
+    }
+
+    const fn text(self) -> &'static str {
+        match self {
+            Self::Empty => "Empty",
+            Self::Connected => "OK",
+            Self::Checking => "Checking",
+            Self::Stale => "No packets",
+            Self::Missing => "Missing",
+            Self::Wrong => "Wrong type",
+            Self::Unexpected => "Unexpected",
+            Self::Unavailable => "Unavailable",
+        }
+    }
+
+    const fn color(self) -> Color {
+        match self {
+            Self::Connected => Color::new(110, 224, 155),
+            Self::Empty => Color::new(145, 145, 145),
+            Self::Checking | Self::Unexpected => Color::new(255, 194, 90),
+            _ => Color::new(255, 115, 115),
+        }
+    }
+}
+
+struct PortInventory {
+    expected: [Option<ExpectedPort>; 21],
+    state: [PortState; 21],
+    actual: [u32; 21],
+    timestamp: [Option<u32>; 21],
+    last_packet: [Option<Instant>; 21],
+    last_scan: Option<Instant>,
+    open: bool,
+}
+
+impl PortInventory {
+    fn new(wiring: &'static [ExpectedPort]) -> Self {
+        let mut expected = [None; 21];
+        for &entry in wiring {
+            if (1..=21).contains(&entry.port) {
+                expected[usize::from(entry.port - 1)] = Some(entry);
+            }
+        }
+        Self {
+            expected,
+            state: [PortState::Checking; 21],
+            actual: [0; 21],
+            timestamp: [None; 21],
+            last_packet: [None; 21],
+            last_scan: None,
+            open: true,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.last_scan = None;
+        self.timestamp = [None; 21];
+        self.last_packet = [None; 21];
+    }
+
+    fn scan(&mut self) -> bool {
+        // Never poll the hardware in an enabled competition mode.
+        if competition::mode() != CompetitionMode::Disabled {
+            return false;
+        }
+        let now = Instant::now();
+        if self.last_scan.is_some_and(|last| now.saturating_duration_since(last) < Duration::from_millis(250)) {
+            return false;
+        }
+        self.last_scan = Some(now);
+        let old = self.state;
+        let old_actual = self.actual;
+        #[cfg(target_os = "vexos")]
+        {
+            use vex_sdk::{V5_DeviceType, V5_MAX_DEVICE_PORTS, vexDeviceGetByIndex, vexDeviceGetStatus, vexDeviceGetTimestamp};
+            let mut devices = [V5_DeviceType::kDeviceTypeNoSensor; V5_MAX_DEVICE_PORTS];
+            // SAFETY: this is a read-only SDK inventory with the SDK-sized buffer.
+            // No duplicate SmartPort owners are constructed.
+            let count = unsafe { vexDeviceGetStatus(devices.as_mut_ptr()) };
+            if count < 0 {
+                self.state = [PortState::Unavailable; 21];
+                return old != self.state;
+            }
+            for (i, device) in devices.iter().take(21).enumerate() {
+                if competition::mode() != CompetitionMode::Disabled {
+                    break;
+                }
+                let actual = u32::from(device.0);
+                self.actual[i] = actual;
+                let expected = self.expected[i].map(|entry| entry.device);
+                let mut packet = None;
+                if expected.is_some_and(|kind| kind.code() == actual && kind.checks_packets()) {
+                    // SAFETY: valid smart-port index and matching device table entry.
+                    // Read packet timestamp only; do not modify the device.
+                    let stamp = unsafe {
+                        let handle = vexDeviceGetByIndex(i as u32);
+                        (!handle.is_null()).then(|| vexDeviceGetTimestamp(handle))
+                    };
+                    if let Some(stamp) = stamp {
+                        if self.timestamp[i].is_some_and(|last| last != stamp) {
+                            self.last_packet[i] = Some(now);
+                            packet = Some(true);
+                        } else if let Some(last) = self.last_packet[i] {
+                            packet = Some(now.saturating_duration_since(last) < Duration::from_secs(1));
+                        }
+                        if self.timestamp[i].is_none() {
+                            self.last_packet[i] = Some(now);
+                        }
+                        self.timestamp[i] = Some(stamp);
+                    } else {
+                        packet = Some(false);
+                    }
+                } else {
+                    self.timestamp[i] = None;
+                    self.last_packet[i] = None;
+                }
+                self.state[i] = PortState::classify(expected, actual, packet);
+            }
+        }
+        #[cfg(not(target_os = "vexos"))]
+        {
+            self.state = [PortState::Unavailable; 21];
+        }
+        old != self.state || old_actual != self.actual
+    }
+
+    fn faults(&self) -> usize {
+        self.expected.iter().zip(self.state).filter(|(expected, state)| expected.is_some() && state.fault()).count()
+    }
+
+    fn pending(&self) -> usize {
+        self.expected.iter().zip(self.state).filter(|(expected, state)| expected.is_some() && *state == PortState::Checking).count()
+    }
+
+    fn device_label(code: u32) -> &'static str {
+        match code {
+            0 => "Unused",
+            2 => "Motor",
+            4 => "Rotation",
+            6 => "Inertial",
+            7 => "Distance",
+            8 => "Radio",
+            11 => "Vision",
+            12 => "ADI",
+            16 => "Optical",
+            20 => "GPS",
+            29 => "AI Vision",
+            _ => "Other",
+        }
+    }
+}
+
 pub struct RouteMenu<A: Copy + 'static> {
     display: Display,
     routes: Vec<RouteChoice<A>>,
@@ -36,6 +260,7 @@ pub struct RouteMenu<A: Copy + 'static> {
     enabled: bool,
     dirty: bool,
     status: String,
+    ports: Option<PortInventory>,
 }
 
 impl<A: Copy + 'static> RouteMenu<A> {
@@ -68,10 +293,17 @@ impl<A: Copy + 'static> RouteMenu<A> {
             enabled: competition::mode() == CompetitionMode::Disabled,
             dirty: true,
             status: String::new(),
+            ports: None,
         };
         menu.select_first();
         menu.draw();
         menu
+    }
+
+    pub(crate) fn with_port_inventory(mut self, wiring: Option<&'static [ExpectedPort]>) -> Self {
+        self.ports = wiring.map(PortInventory::new);
+        self.dirty = true;
+        self
     }
 
     fn visible(&self) -> impl Iterator<Item = (usize, &RouteChoice<A>)> {
@@ -99,6 +331,16 @@ impl<A: Copy + 'static> RouteMenu<A> {
     fn touch(&mut self, x: i16, y: i16) -> bool {
         if !(0..Display::HORIZONTAL_RESOLUTION).contains(&x) || y < 0 {
             return false;
+        }
+        if let Some(ports) = &mut self.ports {
+            if y >= Self::STATUS && x >= Display::HORIZONTAL_RESOLUTION * 2 / 3 {
+                ports.open = !ports.open;
+                self.dirty = true;
+                return false;
+            }
+            if ports.open {
+                return false;
+            }
         }
         if y < Self::HEADER {
             let tab = (x / (Display::HORIZONTAL_RESOLUTION / 4)) as usize;
@@ -151,7 +393,44 @@ impl<A: Copy + 'static> RouteMenu<A> {
         );
     }
 
+    fn draw_ports(&mut self) {
+        let Some(ports) = &self.ports else { return; };
+        let width = Display::HORIZONTAL_RESOLUTION;
+        let theme = self.theme;
+        self.display.fill(&Rect::new([0, 0], [width, Display::VERTICAL_RESOLUTION]), theme.background_default);
+        let faults = ports.faults();
+        let title = if faults != 0 {
+            format!("SMART PORTS | {faults} fault(s)")
+        } else if ports.pending() != 0 {
+            "SMART PORTS | Checking".into()
+        } else {
+            "SMART PORTS | All expected OK".into()
+        };
+        Self::text(&mut self.display, &title, 8, 5, if faults == 0 { theme.text_default } else { PortState::Missing.color() });
+        let col_width = width / 3;
+        for i in 0..21 {
+            let x = (i / 7) as i16 * col_width;
+            let y = 27 + (i % 7) as i16 * 25;
+            let state = ports.state[i];
+            let label = ports.expected[i].map_or(PortInventory::device_label(ports.actual[i]), |entry| entry.label);
+            let end = label.char_indices().nth(12).map_or(label.len(), |(offset, _)| offset);
+            self.display.fill(&Rect::new([x + 2, y], [x + col_width - 2, y + 23]), Color::new(41, 41, 41));
+            let line = format!("{:02} {}", i + 1, &label[..end]);
+            self.display.draw_text(&Text::from_string(&line, Font::new(FontSize::SMALL, FontFamily::Monospace), [x + 5, y + 1]), theme.text_default, None);
+            self.display.draw_text(&Text::from_string(state.text(), Font::new(FontSize::SMALL, FontFamily::Monospace), [x + 5, y + 12]), state.color(), None);
+        }
+        self.display.fill(&Rect::new([width * 2 / 3, Self::STATUS], [width - 2, Display::VERTICAL_RESOLUTION - 2]), theme.background_active);
+        Self::text(&mut self.display, "Routes", width * 2 / 3 + 8, Self::STATUS + 3, theme.text_selected);
+        Self::text(&mut self.display, "Disabled-only check", 8, Self::STATUS + 3, theme.text_default);
+        self.display.render();
+        self.dirty = false;
+    }
+
     fn draw(&mut self) {
+        if self.enabled && self.ports.as_ref().is_some_and(|ports| ports.open) {
+            self.draw_ports();
+            return;
+        }
         let width = Display::HORIZONTAL_RESOLUTION;
         let theme = self.theme;
         let area = Rect::new([0, 0], [width, Display::VERTICAL_RESOLUTION]);
@@ -260,7 +539,7 @@ impl<A: Copy + 'static> RouteMenu<A> {
         };
         let end = status
             .char_indices()
-            .nth(32)
+            .nth(if self.enabled && self.ports.is_some() { 26 } else { 32 })
             .map_or(status.len(), |(i, _)| i);
         Self::text(
             &mut self.display,
@@ -269,6 +548,12 @@ impl<A: Copy + 'static> RouteMenu<A> {
             Self::STATUS + 3,
             theme.text_default,
         );
+        if self.enabled && let Some(ports) = &self.ports {
+            let faults = ports.faults();
+            let label = if faults != 0 { format!("Ports: {faults} bad") } else if ports.pending() != 0 { "Ports: checking".into() } else { "Ports: OK".into() };
+            self.display.fill(&Rect::new([width * 2 / 3, Self::STATUS], [width - 2, Display::VERTICAL_RESOLUTION - 2]), theme.background_active);
+            Self::text(&mut self.display, &label, width * 2 / 3 + 5, Self::STATUS + 3, if faults != 0 { PortState::Missing.color() } else { theme.text_selected });
+        }
         self.display.render();
         self.dirty = false;
     }
@@ -286,8 +571,14 @@ impl<A: Copy + 'static> RouteSelector<A> for RouteMenu<A> {
             self.enabled = enabled;
             self.dirty = true;
             self.last_press = self.display.touch_status().press_count;
+            if enabled && let Some(ports) = &mut self.ports {
+                ports.reset();
+            }
         }
         if enabled {
+            if let Some(ports) = &mut self.ports {
+                self.dirty |= ports.scan();
+            }
             let touch = self.display.touch_status();
             if touch.press_count != self.last_press
                 && matches!(touch.state, TouchState::Pressed | TouchState::Held)
@@ -308,5 +599,22 @@ impl<A: Copy + 'static> RouteSelector<A> for RouteMenu<A> {
             self.status.push_str(message);
             self.dirty = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::*;
+
+    #[test]
+    fn distinguishes_missing_wrong_type_and_stalled_tracking() {
+        let expected = Some(PortDevice::Distance);
+        assert_eq!(PortState::classify(expected, 0, None), PortState::Missing);
+        assert_eq!(PortState::classify(expected, 2, None), PortState::Wrong);
+        assert_eq!(PortState::classify(expected, 7, None), PortState::Checking);
+        assert_eq!(PortState::classify(expected, 7, Some(false)), PortState::Stale);
+        assert_eq!(PortState::classify(expected, 7, Some(true)), PortState::Connected);
+        assert_eq!(PortState::classify(None, 0, None), PortState::Empty);
+        assert_eq!(PortState::classify(None, 2, None), PortState::Unexpected);
     }
 }
