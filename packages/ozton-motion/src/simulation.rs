@@ -76,6 +76,7 @@ pub struct SimulationReport {
     pub progress_m: f64,
     pub cross_track_rms_m: f64,
     pub maximum_cross_track_m: f64,
+    pub maximum_cross_track_progress_m: f64,
     pub final_position_error_m: f64,
     pub final_heading_error_rad: f64,
     pub absolute_rotation_rad: f64,
@@ -333,6 +334,7 @@ fn simulate_profile(
     let mut saturated = 0_u32;
     let mut squared_cross = 0.0;
     let mut max_cross: f64 = 0.0;
+    let mut max_cross_progress = 0.0;
     let mut samples = 0_u32;
     let mut progress = 0.0;
     let mut first_violation = (!clear(pose)).then_some(elapsed);
@@ -378,7 +380,10 @@ fn simulate_profile(
         } else {
             samples += 1;
             squared_cross += observation.cross_track.powi(2);
-            max_cross = max_cross.max(observation.cross_track);
+            if observation.cross_track > max_cross {
+                max_cross = observation.cross_track;
+                max_cross_progress = observation.distance;
+            }
             // Check tangent across a full lookahead-sized neighborhood, so
             // intentional entry/exit steering does not count as wobble.
             let radius = config.path.lookahead.nominal().value.max(0.35);
@@ -477,6 +482,7 @@ fn simulate_profile(
         progress_m: progress,
         cross_track_rms_m: (squared_cross / f64::from(samples.max(1))).sqrt(),
         maximum_cross_track_m: max_cross,
+        maximum_cross_track_progress_m: max_cross_progress,
         final_position_error_m: pose.position.distance(target.position),
         final_heading_error_rad: wrap_heading(target.heading - pose.heading).value.abs(),
         absolute_rotation_rad: rotation,
