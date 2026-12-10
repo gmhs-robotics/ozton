@@ -34,6 +34,7 @@ pub enum PortDevice {
     Radio,
 }
 
+#[cfg_attr(not(target_os = "vexos"), allow(dead_code))]
 impl PortDevice {
     const fn code(self) -> u32 {
         match self {
@@ -69,6 +70,7 @@ impl ExpectedPort {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "vexos"), allow(dead_code))]
 enum PortState {
     Empty,
     Connected,
@@ -81,6 +83,7 @@ enum PortState {
 }
 
 impl PortState {
+    #[cfg_attr(not(target_os = "vexos"), allow(dead_code))]
     fn classify(expected: Option<PortDevice>, actual: u32, packet: Option<bool>) -> Self {
         match expected {
             None if actual == 0 => Self::Empty,
