@@ -31,6 +31,7 @@ pub struct RacingScore {
     pub unfinished: usize,
     pub worst_time: f64,
     pub peak_error: f64,
+    pub peak_error_progress: f64,
     pub rms_error: f64,
     pub earliest_contact: f64,
     pub first_contact_pose: Option<Pose>,
@@ -127,6 +128,7 @@ pub fn optimize(
     let extent = path.end().distance;
     let count = ((extent / options.knot_spacing.value).ceil() as usize).clamp(1, 64);
     let hardware = path.limits().wheel_speed.value;
+    let minimum_speed = 0.08_f64.min(hardware);
     let minimum = options.minimum_lookahead.value;
     let maximum = options.maximum_lookahead.value;
     let distances: Vec<_> = (0..=count)
@@ -163,11 +165,14 @@ pub fn optimize(
             score.contacts += usize::from(row.first_clearance_violation.is_some());
             score.unfinished += usize::from(!row.settled);
             score.worst_time = score.worst_time.max(row.elapsed.as_secs_f64());
-            score.peak_error = score.peak_error.max(row.maximum_cross_track_m);
+            if row.maximum_cross_track_m > score.peak_error {
+                score.peak_error = row.maximum_cross_track_m;
+                score.peak_error_progress = row.maximum_cross_track_progress_m;
+            }
             score.rms_error = score.rms_error.max(row.cross_track_rms_m);
             if let Some(time) = row.first_clearance_violation {
-                if time.as_secs_f64() < score.earliest_contact {
-                    score.earliest_contact = time.as_secs_f64();
+                score.earliest_contact = score.earliest_contact.min(time.as_secs_f64());
+                if score.first_contact_progress.is_none_or(|old| row.first_violation_progress.unwrap_or(0.0) < old) {
                     score.first_contact_pose = row.first_violation_pose;
                     score.first_contact_progress = row.first_violation_progress;
                     score.first_contact_terminal = row.first_violation_terminal;
@@ -196,7 +201,7 @@ pub fn optimize(
                     Knot {
                         distance,
                         radius,
-                        ceiling: (bend * factor).min(hardware).max(0.08),
+                        ceiling: (bend * factor).min(hardware).max(minimum_speed),
                     }
                 })
                 .collect();
@@ -212,6 +217,40 @@ pub fn optimize(
         }
     }
     let (mut knots, mut plan) = best?;
+    // Repair a worst-error or first-contact neighborhood together, then use
+    // coordinate descent. A single-knot edit can be too local to slow the
+    // vehicle before a curvature transition under the acceleration constraints.
+    for _ in 0..3 {
+        if plan.score.feasible(options) {
+            break;
+        }
+        let location = plan.score.first_contact_progress.unwrap_or(plan.score.peak_error_progress);
+        let mut improved = false;
+        for span in [options.knot_spacing.value, 2.0 * options.knot_spacing.value] {
+            for radius in [minimum, 0.5 * (minimum + maximum), maximum] {
+                for scale in [0.65, 0.85, 1.0] {
+                    let mut trial = knots.clone();
+                    for k in &mut trial {
+                        if (k.distance - location).abs() <= span {
+                            k.radius = radius;
+                            k.ceiling = (k.ceiling * scale).max(0.08_f64.min(hardware));
+                        }
+                    }
+                    let Some(candidate) = evaluate(&trial) else {
+                        continue;
+                    };
+                    if candidate.score.better(plan.score, options) {
+                        knots = trial;
+                        plan = candidate;
+                        improved = true;
+                    }
+                }
+            }
+        }
+        if !improved {
+            break;
+        }
+    }
     // Coordinate descent over independent spatial knots, reducing the step
     // after every pass. Full-route simulation captures curvature transitions,
     // actuator delay, speed/lookahead interaction and fitted lateral motion.
@@ -228,7 +267,7 @@ pub fn optimize(
             ] {
                 let mut trial = knots.clone();
                 trial[index].radius = (trial[index].radius + dr).clamp(minimum, maximum);
-                trial[index].ceiling = (trial[index].ceiling + dv).clamp(0.08, hardware);
+                trial[index].ceiling = (trial[index].ceiling + dv).clamp(minimum_speed, hardware);
                 if trial[index].radius == knots[index].radius
                     && trial[index].ceiling == knots[index].ceiling
                 {
