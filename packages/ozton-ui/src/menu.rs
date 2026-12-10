@@ -125,6 +125,7 @@ struct PortInventory {
     actual: [u32; 21],
     timestamp: [Option<u32>; 21],
     last_packet: [Option<Instant>; 21],
+    seen_packet: [bool; 21],
     last_scan: Option<Instant>,
     open: bool,
 }
@@ -143,6 +144,7 @@ impl PortInventory {
             actual: [0; 21],
             timestamp: [None; 21],
             last_packet: [None; 21],
+            seen_packet: [false; 21],
             last_scan: None,
             open: true,
         }
@@ -152,6 +154,8 @@ impl PortInventory {
         self.last_scan = None;
         self.timestamp = [None; 21];
         self.last_packet = [None; 21];
+        self.seen_packet = [false; 21];
+        self.state = [PortState::Checking; 21];
     }
 
     fn scan(&mut self) -> bool {
@@ -181,7 +185,7 @@ impl PortInventory {
                 if competition::mode() != CompetitionMode::Disabled {
                     break;
                 }
-                let actual = u32::from(device.0);
+                let actual = device.0 as u32;
                 self.actual[i] = actual;
                 let expected = self.expected[i].map(|entry| entry.device);
                 let mut packet = None;
@@ -195,9 +199,14 @@ impl PortInventory {
                     if let Some(stamp) = stamp {
                         if self.timestamp[i].is_some_and(|last| last != stamp) {
                             self.last_packet[i] = Some(now);
+                            self.seen_packet[i] = true;
                             packet = Some(true);
                         } else if let Some(last) = self.last_packet[i] {
-                            packet = Some(now.saturating_duration_since(last) < Duration::from_secs(1));
+                            if now.saturating_duration_since(last) >= Duration::from_secs(1) {
+                                packet = Some(false);
+                            } else if self.seen_packet[i] {
+                                packet = Some(true);
+                            }
                         }
                         if self.timestamp[i].is_none() {
                             self.last_packet[i] = Some(now);
@@ -209,6 +218,7 @@ impl PortInventory {
                 } else {
                     self.timestamp[i] = None;
                     self.last_packet[i] = None;
+                    self.seen_packet[i] = false;
                 }
                 self.state[i] = PortState::classify(expected, actual, packet);
             }
@@ -416,8 +426,11 @@ impl<A: Copy + 'static> RouteMenu<A> {
             let end = label.char_indices().nth(12).map_or(label.len(), |(offset, _)| offset);
             self.display.fill(&Rect::new([x + 2, y], [x + col_width - 2, y + 23]), Color::new(41, 41, 41));
             let line = format!("{:02} {}", i + 1, &label[..end]);
-            self.display.draw_text(&Text::from_string(&line, Font::new(FontSize::SMALL, FontFamily::Monospace), [x + 5, y + 1]), theme.text_default, None);
-            self.display.draw_text(&Text::from_string(state.text(), Font::new(FontSize::SMALL, FontFamily::Monospace), [x + 5, y + 12]), state.color(), None);
+            self.display.draw_text(&Text::from_string(&line, Font::new(FontSize::SMALL, FontFamily::Proportional), [x + 5, y + 1]), theme.text_default, None);
+            let detail = if state == PortState::Wrong {
+                format!("Wrong: {}", PortInventory::device_label(ports.actual[i]))
+            } else { state.text().into() };
+            self.display.draw_text(&Text::from_string(&detail, Font::new(FontSize::SMALL, FontFamily::Monospace), [x + 5, y + 12]), state.color(), None);
         }
         self.display.fill(&Rect::new([width * 2 / 3, Self::STATUS], [width - 2, Display::VERTICAL_RESOLUTION - 2]), theme.background_active);
         Self::text(&mut self.display, "Routes", width * 2 / 3 + 8, Self::STATUS + 3, theme.text_selected);
