@@ -88,6 +88,9 @@ pub struct SimulationReport {
     /// Fraction of moving commands exceeding wheel or lateral acceleration limits.
     pub saturation_fraction: f64,
     pub first_clearance_violation: Option<Duration>,
+    pub first_violation_pose: Option<Pose>,
+    pub first_violation_progress: Option<f64>,
+    pub first_violation_terminal: bool,
 }
 
 /// Run the production follower, wheel limiter and terminal controller against
@@ -333,6 +336,9 @@ fn simulate_profile(
     let mut samples = 0_u32;
     let mut progress = 0.0;
     let mut first_violation = (!clear(pose)).then_some(elapsed);
+    let mut first_violation_pose = first_violation.map(|_| pose);
+    let mut first_violation_progress = first_violation.map(|_| 0.0);
+    let mut first_violation_terminal = false;
 
     while elapsed < maximum_time {
         let observation =
@@ -459,6 +465,9 @@ fn simulate_profile(
             && (1..=4).any(|i| !clear(previous.interpolate(pose, f64::from(i) / 4.0)))
         {
             first_violation = Some(elapsed);
+            first_violation_pose = Some(pose);
+            first_violation_progress = Some(progress);
+            first_violation_terminal = terminal;
         }
     }
 
@@ -477,6 +486,9 @@ fn simulate_profile(
         straight_samples,
         saturation_fraction: f64::from(saturated) / f64::from(samples.max(1)),
         first_clearance_violation: first_violation,
+        first_violation_pose,
+        first_violation_progress,
+        first_violation_terminal,
     })
 }
 
