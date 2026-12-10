@@ -32,7 +32,7 @@ pub struct RouteMenu<A: Copy + 'static> {
     field: usize,
     selected: Option<usize>,
     page: usize,
-    last_press: u32,
+    last_press: i32,
     enabled: bool,
     dirty: bool,
     status: String,
@@ -82,7 +82,8 @@ impl<A: Copy + 'static> RouteMenu<A> {
     }
 
     fn select_first(&mut self) {
-        self.selected = self.visible().next().map(|(index, _)| index);
+        let selected = self.visible().next().map(|(index, _)| index);
+        self.selected = selected;
         self.page = 0;
         self.status.clear();
         self.dirty = true;
@@ -192,7 +193,7 @@ impl<A: Copy + 'static> RouteMenu<A> {
             }
         }
         // Copy only the visible labels, avoiding any allocation on redraw.
-        let mut rows = [None; Self::PAGE_SIZE];
+        let mut rows = [None; 4];
         for (slot, (index, route)) in rows.iter_mut().zip(
             self.visible()
                 .skip(self.page * Self::PAGE_SIZE)
