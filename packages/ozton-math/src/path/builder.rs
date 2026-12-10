@@ -53,11 +53,7 @@ impl PathBuilder {
         // Weighted-endpoint interpolation can introduce tiny artificial yaw
         // changes that invalidate flush-wall clearance.
         self.append(start.distance(end), |t, last| {
-            if last {
-                end
-            } else {
-                start + (end - start) * t
-            }
+            if last { end } else { start + (end - start) * t }
         });
         self
     }
