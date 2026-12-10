@@ -165,6 +165,87 @@ impl OverrideLayout {
         }
     }
 
+    /// Nominal initial scoring-object layout for host-side clearance checks.
+    /// Appendix A, Scoring Object Locations and Field Element Locations (2026-04-27).
+    /// Match and Skills differ in goal contents, not loose-object footprints.
+    /// These movable objects must never enter the persistent optical map.
+    #[cfg(not(target_os = "vexos"))]
+    pub fn initial_motion_map(self) -> Option<MotionMap> {
+        let mut map = self.motion_map()?;
+        let a = qty!(598.1 mm).value;
+        let b = qty!(1196.1 mm).value;
+        let wall = qty!(1783.2 mm).value;
+        let prism = |center: DVec2, half: DVec2, height: Length| {
+            Surface::rectangle(center - half, center + half, height)
+        };
+        // Conservative octagonal envelope of the maximum pin/cup diameter.
+        let round = |center: DVec2| {
+            let half = qty!(40.15 mm).value;
+            let tip = half * (core::f64::consts::SQRT_2 - 1.0);
+            let vertices = [
+                DVec2::new(half, tip),
+                DVec2::new(tip, half),
+                DVec2::new(-tip, half),
+                DVec2::new(-half, tip),
+                DVec2::new(-half, -tip),
+                DVec2::new(-tip, -half),
+                DVec2::new(tip, -half),
+                DVec2::new(half, -tip),
+            ];
+            Surface::polygon(&vertices.map(|offset| center + offset), qty!(165 mm))
+        };
+        // Four cross-shaped groups of horizontal pins and nested cups.
+        for (x, y) in [(-b, b), (-a, a), (a, -a), (b, -b)] {
+            let center = DVec2::new(x, y);
+            let long = qty!(8 in).value;
+            let short = qty!(1.8 in).value;
+            map.add(prism(center, DVec2::new(long, short), qty!(165 mm))?);
+            map.add(prism(center, DVec2::new(short, long), qty!(165 mm))?);
+        }
+        // Eight isolated starting objects, including all four Midfield corners.
+        for (x, y) in [
+            (b, b),
+            (a, a),
+            (-b, -b),
+            (-a, -a),
+            (-a, 0.0),
+            (a, 0.0),
+            (0.0, a),
+            (0.0, -a),
+        ] {
+            map.add(round(DVec2::new(x, y))?);
+        }
+        // Eight wall stacks of three cups, including their initial pins.
+        // Their centers are 40.1 mm from the inner wall; spacing is 80.2 mm.
+        let edge = wall - qty!(40.1 mm).value;
+        let spacing = qty!(80.2 mm).value;
+        for side in [-1.0, 1.0] {
+            for along in [-1.0, 1.0] {
+                for offset in [-1.0, 0.0, 1.0] {
+                    let t = along * a + offset * spacing;
+                    map.add(round(DVec2::new(side * edge, t))?);
+                    map.add(round(DVec2::new(t, side * edge))?);
+                }
+                // Loader envelopes: 95 mm inward depth, 107 mm conservative
+                // width, 290.6 mm from the adjacent perpendicular wall.
+                let depth = qty!(95 mm).value;
+                let loader = DVec2::new(
+                    side * (wall - depth * 0.5),
+                    along * (wall - qty!(290.6 mm).value),
+                );
+                map.add(prism(
+                    loader,
+                    DVec2::new(depth * 0.5, qty!(53.5 mm).value),
+                    qty!(583.5 mm),
+                )?);
+            }
+        }
+        // Toggle bars are mounted atop the perimeter. The wall footprint
+        // already bounds their nominal horizontal location; flush registration
+        // assumes the stowed robot physically clears the overhead hardware.
+        Some(map)
+    }
+
     /// One full-size footprint per goal for host-side route clearance.
     /// Use the chosen field's contact bounds for containment.
     pub fn motion_map(self) -> Option<MotionMap> {
@@ -268,6 +349,8 @@ mod tests {
         }
         assert_ne!(OVERRIDE.name(), OVERRIDE_SKILLS.name());
         assert_eq!(OVERRIDE.initial_pin_count(), 5);
+        assert_eq!(OVERRIDE.initial_motion_map().unwrap().surfaces().len(), 53);
+        assert_eq!(OVERRIDE_SKILLS.initial_motion_map().unwrap().surfaces().len(), 53);
         assert_eq!(OVERRIDE_SKILLS.initial_pin_count(), 0);
         let too_small = Field::rectangle(qty!(1 m), qty!(1 m), qty!(30 cm)).unwrap();
         assert!(OVERRIDE.surface_map(too_small).is_none());
