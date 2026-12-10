@@ -2,7 +2,7 @@ use vex_sdk_mock as _;
 
 use super::*;
 use crate::{
-    competition::{FieldRoutes, RouteField},
+    competition::{Alliance, FieldRoutes, RouteField},
     route,
 };
 
@@ -132,4 +132,33 @@ fn field_bound_route_prepares_before_handler_and_propagates_failure() {
         assert_eq!(skills_route.run(&mut robot).await, Err("field unavailable"));
         assert_eq!(robot.outputs, ["match field", "practice"]);
     });
+}
+
+#[test]
+fn alliance_is_optional_and_passed_to_shared_handler() {
+    async fn shared(
+        robot: &mut Application,
+        alliance: Alliance,
+        command: &'static str,
+    ) -> Result<(), &'static str> {
+        robot.outputs.push(match alliance {
+            Alliance::Red => "red",
+            Alliance::Blue => "blue",
+        });
+        robot.outputs.push(command);
+        Ok(())
+    }
+
+    let red = route!("Red", alliance = Alliance::Red, shared, "drive");
+    let blue = route!("Blue", alliance = Alliance::Blue, shared, "drive");
+    let mut robot = Application::default();
+    assert_eq!(red.alliance, Some(Alliance::Red));
+    assert_eq!(blue.alliance, Some(Alliance::Blue));
+    assert_eq!(Alliance::Red.opponent(), Alliance::Blue);
+    assert_eq!(Application::ROUTES[0].alliance, None);
+    vexide::runtime::block_on(async {
+        assert_eq!(red.run(&mut robot).await, Ok(()));
+        assert_eq!(blue.run(&mut robot).await, Ok(()));
+    });
+    assert_eq!(robot.outputs, ["red", "drive", "blue", "drive"]);
 }
