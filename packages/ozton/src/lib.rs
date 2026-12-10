@@ -30,7 +30,7 @@ pub mod prelude {
             MotorAddress, WheelActuation, WheelCommand, model::DriveConfigError,
         },
         motion::{
-            Basic, Boomerang, DriveTuning, LtvLqr, PurePursuit, Ramsete, RunMotion,
+            Basic, Boomerang, DriveTuning, Lookahead, LookaheadContext, LookaheadPoint, LtvLqr, PurePursuit, Ramsete, RunMotion,
             TravelDirection, capabilities::*,
         },
         route,
