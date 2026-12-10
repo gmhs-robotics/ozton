@@ -569,7 +569,11 @@ impl DifferentialFeedback {
                             yaw_rate,
                             options.heading_tolerance.value,
                             options.angular_speed_tolerance.value,
-                            if config.path.predictive_endpoint_braking { config.limits.minimum_angular_speed.value } else { 0.0 },
+                            if config.path.predictive_endpoint_braking {
+                                config.limits.minimum_angular_speed.value
+                            } else {
+                                0.0
+                            },
                             correction_limit.min(
                                 config
                                     .tuning
