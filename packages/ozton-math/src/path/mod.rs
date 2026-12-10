@@ -341,6 +341,32 @@ impl Path {
         })
     }
 
+    /// Reparameterize identical geometry with additional spatial speed ceilings.
+    /// The original authored ceiling and physical constraints remain authoritative.
+    #[cfg(not(target_os = "vexos"))]
+    pub fn with_speed_caps(&self, mut cap: impl FnMut(PathSample) -> Velocity) -> Result<Self, PathError> {
+        let limits = self.limits;
+        let mut samples = self.samples.to_vec();
+        for (index, sample) in samples.iter_mut().enumerate() {
+            let ceiling = cap(*sample).value;
+            if !ceiling.is_finite() || ceiling <= 0.0 {
+                return Err(PathError::InvalidPoint(index));
+            }
+            sample.speed_cap = sample.speed_cap.min(ceiling);
+            sample.speed = sample.speed_cap.min(limits.linear_speed.value).min(
+                limits.wheel_speed.value / (1.0 + sample.curvature.abs() * limits.track_width.value / 2.0),
+            );
+            if sample.curvature != 0.0 {
+                sample.speed = sample.speed.min(crate::numeric::sqrt(
+                    limits.lateral_acceleration.value / sample.curvature.abs(),
+                ));
+            }
+            sample.time = 0.0;
+        }
+        complete_ready(parameterize(&mut samples, limits, &mut (async || true)))?;
+        Ok(Self { samples: Cow::Owned(samples), limits })
+    }
+
     /// Borrow a host-generated trajectory without allocating or parameterizing
     /// it on the controller. The producer must use the same physical limits
     /// and path algorithm; this checks the serialized sample invariants.

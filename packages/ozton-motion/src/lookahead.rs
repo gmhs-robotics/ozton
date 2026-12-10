@@ -182,7 +182,12 @@ impl Lookahead {
                 }
             }
             Self::Profiled(points) => {
-                let distance = state.progress;
+                Self::interpolate(points, state.progress)
+            }
+        }
+    }
+    pub(crate) fn interpolate(points: &[LookaheadPoint], distance: Length) -> Length {
+                
                 let index = points.partition_point(|point| point.distance <= distance);
                 match (
                     index.checked_sub(1).and_then(|i| points.get(i)),
@@ -198,9 +203,8 @@ impl Lookahead {
                     (None, Some(b)) => b.radius,
                     (None, None) => Length::default(),
                 }
-            }
-        }
     }
+
 }
 
 #[cfg(test)]

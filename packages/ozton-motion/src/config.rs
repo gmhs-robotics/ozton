@@ -395,6 +395,8 @@ pub struct PathConfig {
     /// Timed trajectory followers use the forward horizon for both pose and
     /// reference so their feedback errors are evaluated at a common time.
     pub prediction_latency: Option<[Duration; 2]>,
+    /// Optional runtime stopping-distance governor during Pure Pursuit tracking.
+    pub predictive_endpoint_braking: bool,
     /// Opt-in stationary PID recovery when the pursuit target is behind the robot.
     pub heading_recovery: bool,
     /// Cross-track error threshold for a diagnostic warning, not an abort.
@@ -415,6 +417,7 @@ impl PathConfig {
         reference_speed_scale: 1.0,
         terminal_alignment_tolerance: None,
         prediction_latency: None,
+        predictive_endpoint_braking: true,
         heading_recovery: false,
         maximum_cross_track_error: ozton_math::qty!(0.20 m),
     };
@@ -450,6 +453,12 @@ impl PathConfig {
     #[must_use]
     pub const fn with_terminal_alignment_tolerance(mut self, tolerance: Angle) -> Self {
         self.terminal_alignment_tolerance = Some(tolerance);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_predictive_endpoint_braking(mut self, enabled: bool) -> Self {
+        self.predictive_endpoint_braking = enabled;
         self
     }
 
