@@ -2,7 +2,7 @@
 
 use ozton_math::{geometry::DVec2, qty, uom::si::f64::Length};
 
-use super::{Field, MotionMap, Surface, SurfaceMap};
+use super::{Alliance, Field, MotionMap, Surface, SurfaceMap};
 
 /// A VEX V5 Override match or Robot Skills field layout.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,6 +62,15 @@ pub enum GoalKind {
 }
 
 impl GoalKind {
+    /// Ownership of a colored goal; neutral and midfield goals have no alliance.
+    pub const fn alliance(self) -> Option<Alliance> {
+        match self {
+            Self::Red => Some(Alliance::Red),
+            Self::Blue => Some(Alliance::Blue),
+            Self::Neutral | Self::Midfield => None,
+        }
+    }
+
     /// Nominal top of the housing, measured from the tiles.
     pub const fn height(self) -> Length {
         match self {

@@ -1,5 +1,6 @@
 //! Competition routes and lifecycle for application-owned robots.
 
+pub use ozton_localization::field::Alliance;
 pub use ozton_ui::Ui;
 use vexide::competition::CompetitionMode;
 
