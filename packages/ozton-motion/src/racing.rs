@@ -33,6 +33,9 @@ pub struct RacingScore {
     pub peak_error: f64,
     pub rms_error: f64,
     pub earliest_contact: f64,
+    pub first_contact_pose: Option<Pose>,
+    pub first_contact_progress: Option<f64>,
+    pub first_contact_terminal: bool,
 }
 
 impl RacingScore {
@@ -46,12 +49,12 @@ impl RacingScore {
             [
                 s.contacts as f64,
                 s.unfinished as f64,
-                excess,
                 if s.contacts > 0 {
-                    -s.earliest_contact
+                    -s.first_contact_progress.unwrap_or(0.0)
                 } else {
                     0.0
                 },
+                excess,
                 if s.feasible(options) {
                     s.worst_time
                 } else {
@@ -163,7 +166,12 @@ pub fn optimize(
             score.peak_error = score.peak_error.max(row.maximum_cross_track_m);
             score.rms_error = score.rms_error.max(row.cross_track_rms_m);
             if let Some(time) = row.first_clearance_violation {
-                score.earliest_contact = score.earliest_contact.min(time.as_secs_f64());
+                if time.as_secs_f64() < score.earliest_contact {
+                    score.earliest_contact = time.as_secs_f64();
+                    score.first_contact_pose = row.first_violation_pose;
+                    score.first_contact_progress = row.first_violation_progress;
+                    score.first_contact_terminal = row.first_violation_terminal;
+                }
             }
         }
         Some(RacingPlan {
