@@ -60,7 +60,11 @@ pub struct ExpectedPort {
 
 impl ExpectedPort {
     pub const fn new(port: u8, device: PortDevice, label: &'static str) -> Self {
-        Self { port, device, label }
+        Self {
+            port,
+            device,
+            label,
+        }
     }
 }
 
@@ -93,7 +97,10 @@ impl PortState {
     }
 
     const fn fault(self) -> bool {
-        matches!(self, Self::Missing | Self::Wrong | Self::Stale | Self::Unavailable)
+        matches!(
+            self,
+            Self::Missing | Self::Wrong | Self::Stale | Self::Unavailable
+        )
     }
 
     const fn text(self) -> &'static str {
@@ -164,7 +171,10 @@ impl PortInventory {
             return false;
         }
         let now = Instant::now();
-        if self.last_scan.is_some_and(|last| now.saturating_duration_since(last) < Duration::from_millis(250)) {
+        if self
+            .last_scan
+            .is_some_and(|last| now.saturating_duration_since(last) < Duration::from_millis(250))
+        {
             return false;
         }
         self.last_scan = Some(now);
@@ -172,7 +182,10 @@ impl PortInventory {
         let old_actual = self.actual;
         #[cfg(target_os = "vexos")]
         {
-            use vex_sdk::{V5_DeviceType, V5_MAX_DEVICE_PORTS, vexDeviceGetByIndex, vexDeviceGetStatus, vexDeviceGetTimestamp};
+            use vex_sdk::{
+                V5_DeviceType, V5_MAX_DEVICE_PORTS, vexDeviceGetByIndex, vexDeviceGetStatus,
+                vexDeviceGetTimestamp,
+            };
             let mut devices = [V5_DeviceType::kDeviceTypeNoSensor; V5_MAX_DEVICE_PORTS];
             // SAFETY: this is a read-only SDK inventory with the SDK-sized buffer.
             // No duplicate SmartPort owners are constructed.
@@ -231,11 +244,19 @@ impl PortInventory {
     }
 
     fn faults(&self) -> usize {
-        self.expected.iter().zip(self.state).filter(|(expected, state)| expected.is_some() && state.fault()).count()
+        self.expected
+            .iter()
+            .zip(self.state)
+            .filter(|(expected, state)| expected.is_some() && state.fault())
+            .count()
     }
 
     fn pending(&self) -> usize {
-        self.expected.iter().zip(self.state).filter(|(expected, state)| expected.is_some() && *state == PortState::Checking).count()
+        self.expected
+            .iter()
+            .zip(self.state)
+            .filter(|(expected, state)| expected.is_some() && *state == PortState::Checking)
+            .count()
     }
 
     fn device_label(code: u32) -> &'static str {
@@ -404,10 +425,15 @@ impl<A: Copy + 'static> RouteMenu<A> {
     }
 
     fn draw_ports(&mut self) {
-        let Some(ports) = &self.ports else { return; };
+        let Some(ports) = &self.ports else {
+            return;
+        };
         let width = Display::HORIZONTAL_RESOLUTION;
         let theme = self.theme;
-        self.display.fill(&Rect::new([0, 0], [width, Display::VERTICAL_RESOLUTION]), theme.background_default);
+        self.display.fill(
+            &Rect::new([0, 0], [width, Display::VERTICAL_RESOLUTION]),
+            theme.background_default,
+        );
         let faults = ports.faults();
         let title = if faults != 0 {
             format!("SMART PORTS | {faults} fault(s)")
@@ -416,25 +442,80 @@ impl<A: Copy + 'static> RouteMenu<A> {
         } else {
             "SMART PORTS | All expected OK".into()
         };
-        Self::text(&mut self.display, &title, 8, 5, if faults == 0 { theme.text_default } else { PortState::Missing.color() });
+        Self::text(
+            &mut self.display,
+            &title,
+            8,
+            5,
+            if faults == 0 {
+                theme.text_default
+            } else {
+                PortState::Missing.color()
+            },
+        );
         let col_width = width / 3;
         for i in 0..21 {
             let x = (i / 7) as i16 * col_width;
             let y = 27 + (i % 7) as i16 * 25;
             let state = ports.state[i];
-            let label = ports.expected[i].map_or(PortInventory::device_label(ports.actual[i]), |entry| entry.label);
-            let end = label.char_indices().nth(12).map_or(label.len(), |(offset, _)| offset);
-            self.display.fill(&Rect::new([x + 2, y], [x + col_width - 2, y + 23]), Color::new(41, 41, 41));
+            let label = ports.expected[i]
+                .map_or(PortInventory::device_label(ports.actual[i]), |entry| {
+                    entry.label
+                });
+            let end = label
+                .char_indices()
+                .nth(12)
+                .map_or(label.len(), |(offset, _)| offset);
+            self.display.fill(
+                &Rect::new([x + 2, y], [x + col_width - 2, y + 23]),
+                Color::new(41, 41, 41),
+            );
             let line = format!("{:02} {}", i + 1, &label[..end]);
-            self.display.draw_text(&Text::from_string(&line, Font::new(FontSize::SMALL, FontFamily::Proportional), [x + 5, y + 1]), theme.text_default, None);
+            self.display.draw_text(
+                &Text::from_string(
+                    &line,
+                    Font::new(FontSize::SMALL, FontFamily::Proportional),
+                    [x + 5, y + 1],
+                ),
+                theme.text_default,
+                None,
+            );
             let detail = if state == PortState::Wrong {
                 format!("Wrong: {}", PortInventory::device_label(ports.actual[i]))
-            } else { state.text().into() };
-            self.display.draw_text(&Text::from_string(&detail, Font::new(FontSize::SMALL, FontFamily::Monospace), [x + 5, y + 12]), state.color(), None);
+            } else {
+                state.text().into()
+            };
+            self.display.draw_text(
+                &Text::from_string(
+                    &detail,
+                    Font::new(FontSize::SMALL, FontFamily::Monospace),
+                    [x + 5, y + 12],
+                ),
+                state.color(),
+                None,
+            );
         }
-        self.display.fill(&Rect::new([width * 2 / 3, Self::STATUS], [width - 2, Display::VERTICAL_RESOLUTION - 2]), theme.background_active);
-        Self::text(&mut self.display, "Routes", width * 2 / 3 + 8, Self::STATUS + 3, theme.text_selected);
-        Self::text(&mut self.display, "Disabled-only check", 8, Self::STATUS + 3, theme.text_default);
+        self.display.fill(
+            &Rect::new(
+                [width * 2 / 3, Self::STATUS],
+                [width - 2, Display::VERTICAL_RESOLUTION - 2],
+            ),
+            theme.background_active,
+        );
+        Self::text(
+            &mut self.display,
+            "Routes",
+            width * 2 / 3 + 8,
+            Self::STATUS + 3,
+            theme.text_selected,
+        );
+        Self::text(
+            &mut self.display,
+            "Disabled-only check",
+            8,
+            Self::STATUS + 3,
+            theme.text_default,
+        );
         self.display.render();
         self.dirty = false;
     }
@@ -552,7 +633,11 @@ impl<A: Copy + 'static> RouteMenu<A> {
         };
         let end = status
             .char_indices()
-            .nth(if self.enabled && self.ports.is_some() { 26 } else { 32 })
+            .nth(if self.enabled && self.ports.is_some() {
+                26
+            } else {
+                32
+            })
             .map_or(status.len(), |(i, _)| i);
         Self::text(
             &mut self.display,
@@ -561,11 +646,35 @@ impl<A: Copy + 'static> RouteMenu<A> {
             Self::STATUS + 3,
             theme.text_default,
         );
-        if self.enabled && let Some(ports) = &self.ports {
+        if self.enabled
+            && let Some(ports) = &self.ports
+        {
             let faults = ports.faults();
-            let label = if faults != 0 { format!("Ports: {faults} bad") } else if ports.pending() != 0 { "Ports: checking".into() } else { "Ports: OK".into() };
-            self.display.fill(&Rect::new([width * 2 / 3, Self::STATUS], [width - 2, Display::VERTICAL_RESOLUTION - 2]), theme.background_active);
-            Self::text(&mut self.display, &label, width * 2 / 3 + 5, Self::STATUS + 3, if faults != 0 { PortState::Missing.color() } else { theme.text_selected });
+            let label = if faults != 0 {
+                format!("Ports: {faults} bad")
+            } else if ports.pending() != 0 {
+                "Ports: checking".into()
+            } else {
+                "Ports: OK".into()
+            };
+            self.display.fill(
+                &Rect::new(
+                    [width * 2 / 3, Self::STATUS],
+                    [width - 2, Display::VERTICAL_RESOLUTION - 2],
+                ),
+                theme.background_active,
+            );
+            Self::text(
+                &mut self.display,
+                &label,
+                width * 2 / 3 + 5,
+                Self::STATUS + 3,
+                if faults != 0 {
+                    PortState::Missing.color()
+                } else {
+                    theme.text_selected
+                },
+            );
         }
         self.display.render();
         self.dirty = false;
@@ -625,8 +734,14 @@ mod port_tests {
         assert_eq!(PortState::classify(expected, 0, None), PortState::Missing);
         assert_eq!(PortState::classify(expected, 2, None), PortState::Wrong);
         assert_eq!(PortState::classify(expected, 7, None), PortState::Checking);
-        assert_eq!(PortState::classify(expected, 7, Some(false)), PortState::Stale);
-        assert_eq!(PortState::classify(expected, 7, Some(true)), PortState::Connected);
+        assert_eq!(
+            PortState::classify(expected, 7, Some(false)),
+            PortState::Stale
+        );
+        assert_eq!(
+            PortState::classify(expected, 7, Some(true)),
+            PortState::Connected
+        );
         assert_eq!(PortState::classify(None, 0, None), PortState::Empty);
         assert_eq!(PortState::classify(None, 2, None), PortState::Unexpected);
     }
