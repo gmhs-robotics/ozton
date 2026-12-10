@@ -350,7 +350,14 @@ mod tests {
         assert_ne!(OVERRIDE.name(), OVERRIDE_SKILLS.name());
         assert_eq!(OVERRIDE.initial_pin_count(), 5);
         assert_eq!(OVERRIDE.initial_motion_map().unwrap().surfaces().len(), 53);
-        assert_eq!(OVERRIDE_SKILLS.initial_motion_map().unwrap().surfaces().len(), 53);
+        assert_eq!(
+            OVERRIDE_SKILLS
+                .initial_motion_map()
+                .unwrap()
+                .surfaces()
+                .len(),
+            53
+        );
         assert_eq!(OVERRIDE_SKILLS.initial_pin_count(), 0);
         let too_small = Field::rectangle(qty!(1 m), qty!(1 m), qty!(30 cm)).unwrap();
         assert!(OVERRIDE.surface_map(too_small).is_none());
