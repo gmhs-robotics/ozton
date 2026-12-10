@@ -257,6 +257,9 @@ impl DifferentialFeedback {
             .min(config.limits.angular_deceleration.value);
         // Keep bounded damping authority inside the arrival tolerance.
         let stopping_limit = |distance: f64, maximum: f64| {
+            if !config.path.predictive_endpoint_braking {
+                return maximum;
+            }
             stoppable_speed(
                 distance.abs().max(options.position_tolerance.value),
                 reaction,
@@ -267,6 +270,9 @@ impl DifferentialFeedback {
         };
         let forward = |pid: &mut MotionPid, error: f64, limit: f64| {
             let output = pid.forward(error, forward_rate, limit, dt);
+            if !config.path.predictive_endpoint_braking {
+                return output;
+            }
             compensate_breakaway(
                 output,
                 error,
@@ -280,14 +286,21 @@ impl DifferentialFeedback {
             )
         };
         let angular = |pid: &mut MotionPid, error: f64| {
-            let limit = stoppable_speed(
-                error.abs().max(options.heading_tolerance.value),
-                reaction,
-                yaw_braking,
-            )
-            .unwrap_or(0.0)
-            .min(yaw_limit);
+            let limit = if config.path.predictive_endpoint_braking {
+                stoppable_speed(
+                    error.abs().max(options.heading_tolerance.value),
+                    reaction,
+                    yaw_braking,
+                )
+                .unwrap_or(0.0)
+                .min(yaw_limit)
+            } else {
+                yaw_limit
+            };
             let output = pid.yaw(error, yaw_rate, 0.0, limit, dt);
+            if !config.path.predictive_endpoint_braking {
+                return output;
+            }
             compensate_breakaway(
                 output,
                 error,
@@ -556,7 +569,7 @@ impl DifferentialFeedback {
                             yaw_rate,
                             options.heading_tolerance.value,
                             options.angular_speed_tolerance.value,
-                            config.limits.minimum_angular_speed.value,
+                            if config.path.predictive_endpoint_braking { config.limits.minimum_angular_speed.value } else { 0.0 },
                             correction_limit.min(
                                 config
                                     .tuning

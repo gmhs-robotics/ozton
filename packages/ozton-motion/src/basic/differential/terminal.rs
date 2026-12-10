@@ -177,7 +177,7 @@ impl TerminalPose {
                 },
             ) => {
                 let backing = self.approach_reverse.unwrap_or(reverse);
-                let max_speed = stoppable_speed(
+                let max_speed = if controller.config.path.predictive_endpoint_braking { stoppable_speed(
                     distance,
                     controller.config.limits.brake_latency.as_secs_f64(),
                     controller
@@ -187,7 +187,7 @@ impl TerminalPose {
                         .unwrap_or(controller.config.limits.deceleration)
                         .value,
                 )
-                .unwrap_or(0.0);
+                .unwrap_or(0.0) } else { options.maximum_wheel_speed.value };
                 let Some(polar) = ozton_math::following::PolarPose::new(k_rho, k_alpha, k_beta)
                 else {
                     return ([0.0; 2], false, distance, changed);
