@@ -4,6 +4,11 @@
 use glam::DVec2;
 
 pub const MAX_POLYGON_VERTICES: usize = 16;
+/// Host-side course validation can include an entire populated competition field.
+#[cfg(not(target_os = "vexos"))]
+pub const MAX_OBSTACLES: usize = 64;
+/// Keep the embedded clearance footprint bounded for live wall/contact checks.
+#[cfg(target_os = "vexos")]
 pub const MAX_OBSTACLES: usize = 12;
 pub type Obstacles = [Option<ConvexPolygon>; MAX_OBSTACLES];
 
