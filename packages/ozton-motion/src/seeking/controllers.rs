@@ -10,7 +10,8 @@ use ozton_math::{
 
 use super::{Engine, MotionSegment, PoseMotionError, RunMotion, TravelDirection, pose::Command};
 use crate::{
-    DriveTuning, Lookahead, MotionConfig, MotionLimits, PathGuidance, SettlingConfig, TerminalGuidance,
+    DriveTuning, Lookahead, MotionConfig, MotionLimits, PathGuidance, SettlingConfig,
+    TerminalGuidance,
 };
 
 pub type MotionResult<D, T = ()> = Result<T, PoseMotionError<<D as MotionExecution>::Error>>;

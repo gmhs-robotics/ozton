@@ -6,7 +6,10 @@ use ozton_math::{
     uom::si::f64::{Acceleration, Angle, AngularAcceleration, AngularVelocity, Length, Velocity},
 };
 
-use crate::{Lookahead, basic::differential::{DriveOptions, DriveTuning}};
+use crate::{
+    Lookahead,
+    basic::differential::{DriveOptions, DriveTuning},
+};
 
 /// Kinematic limits and optional breakaway compensation.
 #[derive(Debug, Clone, Copy, PartialEq)]

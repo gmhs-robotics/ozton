@@ -53,13 +53,29 @@ impl PartialEq for Lookahead {
         match (*self, *other) {
             (Self::Fixed(a), Self::Fixed(b)) => a == b,
             (
-                Self::Adaptive { minimum: a, maximum: b, horizon: c },
-                Self::Adaptive { minimum: d, maximum: e, horizon: f },
+                Self::Adaptive {
+                    minimum: a,
+                    maximum: b,
+                    horizon: c,
+                },
+                Self::Adaptive {
+                    minimum: d,
+                    maximum: e,
+                    horizon: f,
+                },
             ) => a == d && b == e && c == f,
             (Self::Profiled(a), Self::Profiled(b)) => a == b,
             (
-                Self::Custom { minimum: a, maximum: b, function: f },
-                Self::Custom { minimum: c, maximum: d, function: g },
+                Self::Custom {
+                    minimum: a,
+                    maximum: b,
+                    function: f,
+                },
+                Self::Custom {
+                    minimum: c,
+                    maximum: d,
+                    function: g,
+                },
             ) => a == c && b == d && core::ptr::fn_addr_eq(f, g),
             _ => false,
         }
@@ -73,7 +89,11 @@ impl Lookahead {
 
     /// Standard velocity-scaled lookahead, clamped to the specified bounds.
     pub const fn adaptive(minimum: Length, horizon: Duration, maximum: Length) -> Self {
-        Self::Adaptive { minimum, maximum, horizon }
+        Self::Adaptive {
+            minimum,
+            maximum,
+            horizon,
+        }
     }
 
     /// Interpolate a precomputed schedule by measured arc-length progress.
@@ -88,24 +108,37 @@ impl Lookahead {
         maximum: Length,
         function: fn(LookaheadContext) -> Length,
     ) -> Self {
-        Self::Custom { minimum, maximum, function }
+        Self::Custom {
+            minimum,
+            maximum,
+            function,
+        }
     }
 
     pub fn valid(self) -> bool {
         let positive = |length: Length| length.value.is_finite() && length.value > 0.0;
-        let bounds = |minimum, maximum| positive(minimum) && positive(maximum) && minimum <= maximum;
+        let bounds =
+            |minimum, maximum| positive(minimum) && positive(maximum) && minimum <= maximum;
         match self {
             Self::Fixed(radius) => positive(radius),
-            Self::Adaptive { minimum, maximum, horizon } => {
-                bounds(minimum, maximum) && !horizon.is_zero()
-            }
-            Self::Custom { minimum, maximum, .. } => bounds(minimum, maximum),
+            Self::Adaptive {
+                minimum,
+                maximum,
+                horizon,
+            } => bounds(minimum, maximum) && !horizon.is_zero(),
+            Self::Custom {
+                minimum, maximum, ..
+            } => bounds(minimum, maximum),
             Self::Profiled(points) => {
-                points.first().is_some_and(|point| point.distance.value == 0.0)
-                    && points.iter().all(|point| {
-                        point.distance.value.is_finite() && positive(point.radius)
-                    })
-                    && points.windows(2).all(|pair| pair[0].distance < pair[1].distance)
+                points
+                    .first()
+                    .is_some_and(|point| point.distance.value == 0.0)
+                    && points
+                        .iter()
+                        .all(|point| point.distance.value.is_finite() && positive(point.radius))
+                    && points
+                        .windows(2)
+                        .all(|pair| pair[0].distance < pair[1].distance)
             }
         }
     }
@@ -115,14 +148,20 @@ impl Lookahead {
         match self {
             Self::Fixed(radius) => radius,
             Self::Adaptive { minimum, .. } | Self::Custom { minimum, .. } => minimum,
-            Self::Profiled(points) => points.first().map_or(Length::default(), |point| point.radius),
+            Self::Profiled(points) => points
+                .first()
+                .map_or(Length::default(), |point| point.radius),
         }
     }
 
     pub fn radius(self, state: LookaheadContext) -> Length {
         match self {
             Self::Fixed(radius) => radius,
-            Self::Adaptive { minimum, maximum, horizon } => {
+            Self::Adaptive {
+                minimum,
+                maximum,
+                horizon,
+            } => {
                 let value = state.velocity.value.abs() * horizon.as_secs_f64();
                 if value.is_finite() {
                     ozton_math::qty!((value.clamp(minimum.value, maximum.value)) m)
@@ -130,7 +169,11 @@ impl Lookahead {
                     minimum
                 }
             }
-            Self::Custom { minimum, maximum, function } => {
+            Self::Custom {
+                minimum,
+                maximum,
+                function,
+            } => {
                 let value = function(state).value;
                 if value.is_finite() && value > 0.0 {
                     ozton_math::qty!((value.clamp(minimum.value, maximum.value)) m)
@@ -141,9 +184,13 @@ impl Lookahead {
             Self::Profiled(points) => {
                 let distance = state.progress;
                 let index = points.partition_point(|point| point.distance <= distance);
-                match (index.checked_sub(1).and_then(|i| points.get(i)), points.get(index)) {
+                match (
+                    index.checked_sub(1).and_then(|i| points.get(i)),
+                    points.get(index),
+                ) {
                     (Some(a), Some(b)) => {
-                        let fraction = ((distance - a.distance).value / (b.distance - a.distance).value)
+                        let fraction = ((distance - a.distance).value
+                            / (b.distance - a.distance).value)
                             .clamp(0.0, 1.0);
                         a.radius + (b.radius - a.radius) * fraction
                     }
@@ -201,9 +248,7 @@ mod tests {
 
     #[test]
     fn custom_is_bounded_and_invalid_output_is_safe() {
-        let policy = Lookahead::custom(qty!(0.2 m), qty!(0.5 m), |s| {
-            qty!((s.velocity.value) m)
-        });
+        let policy = Lookahead::custom(qty!(0.2 m), qty!(0.5 m), |s| qty!((s.velocity.value) m));
         assert!(policy.valid());
         assert_eq!(policy.radius(state(1.0, 0.0)), qty!(0.5 m));
         assert_eq!(policy.radius(state(-1.0, 0.0)), qty!(0.2 m));
