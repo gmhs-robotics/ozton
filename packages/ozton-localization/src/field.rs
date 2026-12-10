@@ -6,6 +6,23 @@ pub use override_layout::{
 pub use ozton_math::localization::surface::{MotionMap, Surface, SurfaceMap};
 use ozton_math::{geometry::DVec2, uom::si::f64::Length};
 
+/// The team's competition alliance, independent of the surveyed field frame.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Alliance {
+    Red,
+    Blue,
+}
+
+impl Alliance {
+    /// The opposing alliance.
+    pub const fn opponent(self) -> Self {
+        match self {
+            Self::Red => Self::Blue,
+            Self::Blue => Self::Red,
+        }
+    }
+}
+
 /// Optional dimensions of a centered rectangular physical perimeter.
 /// A preset creates no geometry until explicitly converted into a surface map.
 #[derive(Clone, Copy, Debug)]

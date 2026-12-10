@@ -6,6 +6,7 @@ pub use ozton_assist as assist;
 pub use ozton_diagnostics as diagnostics;
 pub use ozton_drivetrain as drivetrain;
 pub use ozton_localization as localization;
+pub use ozton_localization::field::Alliance;
 pub use ozton_math as math;
 pub use ozton_math::{
     control, control::Direction, position_xy, position_xyh, position_xyz, position_xyzh, qty,
@@ -21,6 +22,7 @@ pub mod autonomous;
 
 pub mod prelude {
     pub use crate::{
+        Alliance,
         assist::{CurvatureDrive, DriveAssist, DriveAssists},
         autonomous::{ControlError, ControlResult},
         drivetrain::{

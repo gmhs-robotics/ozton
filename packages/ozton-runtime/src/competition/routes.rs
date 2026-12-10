@@ -1,6 +1,6 @@
 use std::{future::Future, pin::Pin};
 
-use super::OztonCompete;
+use super::{Alliance, OztonCompete};
 
 type RouteHandler<R> =
     for<'a> fn(
@@ -24,6 +24,7 @@ pub trait FieldRoutes: OztonCompete {
 pub struct RobotRoute<R: OztonCompete> {
     pub label: &'static str,
     pub field: Option<RouteField>,
+    pub alliance: Option<Alliance>,
     handler: RouteHandler<R>,
     pub(super) timeout: Option<std::time::Duration>,
 }
@@ -34,6 +35,7 @@ impl<R: OztonCompete> RobotRoute<R> {
         Self {
             label,
             field: None,
+            alliance: None,
             handler,
             timeout: None,
         }
@@ -48,6 +50,22 @@ impl<R: OztonCompete> RobotRoute<R> {
         Self {
             label,
             field: Some(field),
+            alliance: None,
+            handler,
+            timeout: None,
+        }
+    }
+
+    #[doc(hidden)]
+    pub const fn for_alliance(
+        label: &'static str,
+        alliance: Alliance,
+        handler: RouteHandler<R>,
+    ) -> Self {
+        Self {
+            label,
+            field: None,
+            alliance: Some(alliance),
             handler,
             timeout: None,
         }
@@ -74,8 +92,15 @@ impl<R: OztonCompete> Clone for RobotRoute<R> {
 
 /// Register an async function, method, or closure, such as `route!("Skills", Self::skills)`.
 /// The handler takes `&mut R` and returns `Result<(), R::Error>`.
+/// An optional `alliance = Alliance::Red` passes that alliance to the handler
+/// immediately after the robot argument, before any additional arguments.
 #[macro_export]
 macro_rules! route {
+    ($label:expr, alliance = $alliance:expr, $handler:expr $(, $argument:expr)* $(,)?) => {
+        $crate::competition::RobotRoute::for_alliance($label, $alliance, |robot| {
+            ::std::boxed::Box::pin(($handler)(robot, $alliance $(, $argument)*))
+        })
+    };
     ($label:expr, field = $field:expr, $handler:expr $(,)?) => {
         $crate::competition::RobotRoute::for_field($label, $field, |robot| {
             ::std::boxed::Box::pin(async move {
