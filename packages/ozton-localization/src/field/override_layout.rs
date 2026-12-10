@@ -276,8 +276,9 @@ mod tests {
 
 #[cfg(test)]
 mod pin_tests {
-    use super::*;
     use ozton_math::{geometry::Pose, localization::range::cast_masked};
+
+    use super::*;
 
     #[test]
     fn elevated_sensor_sees_match_pin_but_not_empty_skills_goal() {
