@@ -162,3 +162,55 @@ fn alliance_is_optional_and_passed_to_shared_handler() {
     });
     assert_eq!(robot.outputs, ["red", "drive", "blue", "drive"]);
 }
+
+#[test]
+fn contextual_routes_filter_and_forward_selected_alliance() {
+    async fn context_route(
+        robot: &mut Application,
+        context: super::super::RouteContext,
+    ) -> Result<(), &'static str> {
+        robot.outputs.push(match (context.field, context.alliance) {
+            (RouteField::Match, Some(Alliance::Red)) => "match red",
+            (RouteField::Match, Some(Alliance::Blue)) => "match blue",
+            (RouteField::Skills, None) => "skills",
+            _ => "invalid context",
+        });
+        Ok(())
+    }
+
+    let shared = route!(
+        "Shared",
+        field = RouteField::Match,
+        alliance = any,
+        context_route
+    );
+    let red = route!(
+        "Red",
+        field = RouteField::Match,
+        alliance = Alliance::Red,
+        context_route
+    );
+    let skills = route!(
+        "Skills",
+        field = RouteField::Skills,
+        alliance = any,
+        context_route
+    );
+    assert!(red.selected(RouteField::Match, Alliance::Blue).is_none());
+    assert!(shared.selected(RouteField::Skills, Alliance::Red).is_none());
+    assert!(skills.selected(RouteField::Match, Alliance::Blue).is_none());
+
+    let mut robot = Application::default();
+    vexide::runtime::block_on(async {
+        for route in [
+            shared.selected(RouteField::Match, Alliance::Red),
+            shared.selected(RouteField::Match, Alliance::Blue),
+            skills.selected(RouteField::Skills, Alliance::Blue),
+        ] {
+            if let Some(route) = route {
+                assert_eq!(route.run(&mut robot).await, Ok(()));
+            }
+        }
+    });
+    assert_eq!(robot.outputs, ["match red", "match blue", "skills"]);
+}
