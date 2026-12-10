@@ -306,6 +306,7 @@ dependencies = [
 name = "ozton-ui"
 version = "0.4.0"
 dependencies = [
+ "vex-sdk",
  "vexide",
 ]
 
