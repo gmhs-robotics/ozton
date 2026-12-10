@@ -172,7 +172,10 @@ pub fn optimize(
             score.rms_error = score.rms_error.max(row.cross_track_rms_m);
             if let Some(time) = row.first_clearance_violation {
                 score.earliest_contact = score.earliest_contact.min(time.as_secs_f64());
-                if score.first_contact_progress.is_none_or(|old| row.first_violation_progress.unwrap_or(0.0) < old) {
+                if score
+                    .first_contact_progress
+                    .is_none_or(|old| row.first_violation_progress.unwrap_or(0.0) < old)
+                {
                     score.first_contact_pose = row.first_violation_pose;
                     score.first_contact_progress = row.first_violation_progress;
                     score.first_contact_terminal = row.first_violation_terminal;
@@ -224,7 +227,10 @@ pub fn optimize(
         if plan.score.feasible(options) {
             break;
         }
-        let location = plan.score.first_contact_progress.unwrap_or(plan.score.peak_error_progress);
+        let location = plan
+            .score
+            .first_contact_progress
+            .unwrap_or(plan.score.peak_error_progress);
         let mut improved = false;
         for span in [options.knot_spacing.value, 2.0 * options.knot_spacing.value] {
             for radius in [minimum, 0.5 * (minimum + maximum), maximum] {
