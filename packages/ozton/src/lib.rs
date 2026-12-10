@@ -36,7 +36,7 @@ pub mod prelude {
         route,
         runtime::{
             OztonCompete, Runtime,
-            competition::{RobotRoute, Ui},
+            competition::{RobotRoute, RouteContext, RouteField, Ui},
         },
         tracking::{
             HasDriveWheels, HasRange, Measurement, MeasurementSink, NoTracking, ReadHeading,

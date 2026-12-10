@@ -2,10 +2,10 @@
 
 use std::{fmt::Display, time::Duration};
 
-use ozton_ui::{RouteSelector, RouteUi};
+use ozton_ui::{RouteChoice, RouteSelector, RouteUi};
 use vexide::competition::CompetitionMode;
 
-use super::{RobotRoute, selector_task::TaskSelector, session};
+use super::{Alliance, RobotRoute, RouteField, selector_task::TaskSelector, session};
 use crate::{clock::CONTROL_PERIOD, localization::LocalizationWorker};
 
 /// Hardware and behavior supplied by an application to the competition runtime.
@@ -71,8 +71,18 @@ impl<R: OztonCompete> Runtime<R> {
         routes: &[RobotRoute<R>],
     ) -> Self {
         if !routes.is_empty() {
-            let routes = routes.iter().map(|route| (route.label, Some(*route)));
-            self.selector = TaskSelector::new(Box::new(ui.into_selector(routes)));
+            let choices = routes.iter().map(|route| {
+                let variants = [RouteField::Match, RouteField::Skills].map(|field| {
+                    [Alliance::Red, Alliance::Blue]
+                        .map(|alliance| route.selected(field, alliance).map(Some))
+                });
+                RouteChoice {
+                    label: route.label,
+                    action: Some(*route),
+                    variants,
+                }
+            });
+            self.selector = TaskSelector::new(Box::new(ui.into_selector(choices, None)));
         }
         self
     }

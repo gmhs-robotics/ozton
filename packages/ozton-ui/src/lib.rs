@@ -5,4 +5,4 @@ pub mod menu;
 pub mod selector;
 
 pub use builder::{RouteUi, Ui, UiBuilder};
-pub use menu::{RouteMenu, RouteSelector};
+pub use menu::{RouteChoice, RouteMenu, RouteSelector};

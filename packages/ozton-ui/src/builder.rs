@@ -1,16 +1,17 @@
 use vexide::display::Display;
 
 use crate::{
-    RouteMenu, RouteSelector,
+    RouteChoice, RouteMenu, RouteSelector,
     selector::{Background, SimpleSelectTheme, THEME_DARK},
 };
 
 /// A competition UI component that turns the runtime's routes into a selector.
 pub trait RouteUi<A> {
-    /// Present the supplied nonempty route list in order and select the first route.
+    /// Present routes with their available alliance and competition selections.
     fn into_selector(
         self,
-        routes: impl Iterator<Item = (&'static str, A)>,
+        routes: impl Iterator<Item = RouteChoice<A>>,
+        empty: A,
     ) -> impl RouteSelector<A> + 'static;
 }
 
@@ -54,14 +55,15 @@ impl UiBuilder {
 impl<A: Copy + 'static> RouteUi<A> for Ui {
     fn into_selector(
         self,
-        routes: impl Iterator<Item = (&'static str, A)>,
+        routes: impl Iterator<Item = RouteChoice<A>>,
+        empty: A,
     ) -> impl RouteSelector<A> + 'static {
         let UiBuilder {
             display,
             theme,
             background,
         } = self.0;
-        RouteMenu::with_style(display, routes, theme, background)
+        RouteMenu::with_style(display, routes, empty, theme, background)
     }
 }
 
@@ -74,10 +76,11 @@ where
 {
     fn into_selector(
         self,
-        routes: impl Iterator<Item = (&'static str, A)>,
+        routes: impl Iterator<Item = RouteChoice<A>>,
+        _empty: A,
     ) -> impl RouteSelector<A> + 'static {
         let choices = routes
-            .map(|(label, action)| (label.into(), action))
+            .map(|route| (route.label.into(), route.action))
             .collect();
         self(choices)
     }
