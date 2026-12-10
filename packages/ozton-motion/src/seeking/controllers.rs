@@ -10,7 +10,7 @@ use ozton_math::{
 
 use super::{Engine, MotionSegment, PoseMotionError, RunMotion, TravelDirection, pose::Command};
 use crate::{
-    DriveTuning, MotionConfig, MotionLimits, PathGuidance, SettlingConfig, TerminalGuidance,
+    DriveTuning, Lookahead, MotionConfig, MotionLimits, PathGuidance, SettlingConfig, TerminalGuidance,
 };
 
 pub type MotionResult<D, T = ()> = Result<T, PoseMotionError<<D as MotionExecution>::Error>>;
@@ -320,23 +320,10 @@ impl MoveToPose for Boomerang {
 }
 
 impl PurePursuit {
-    /// Fixed lookahead radius. Classical pursuit always needs a target radius.
+    /// Choose the geometric lookahead policy used by Pure Pursuit.
     #[must_use]
-    pub const fn with_lookahead(mut self, radius: Length) -> Self {
+    pub const fn with_lookahead(mut self, radius: Lookahead) -> Self {
         self.engine.config.path = self.engine.config.path.with_lookahead(radius);
-        self
-    }
-
-    /// Optional velocity-scaled lookahead, bounded below by the fixed radius.
-    #[must_use]
-    pub const fn with_adaptive_lookahead(mut self, horizon: Duration) -> Self {
-        self.engine.config.path = self.engine.config.path.with_adaptive_lookahead(horizon);
-        self
-    }
-
-    #[must_use]
-    pub const fn without_adaptive_lookahead(mut self) -> Self {
-        self.engine.config.path = self.engine.config.path.without_adaptive_lookahead();
         self
     }
 

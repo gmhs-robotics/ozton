@@ -259,7 +259,7 @@ fn simulate_profile(
             continue;
         }
         followers.push(Some(
-            ProfiledFollower::new(path, config.path.lookahead, config.tuning.angular)
+            ProfiledFollower::new(path, config.path.lookahead.nominal(), config.tuning.angular)
                 .with_config(config.path)?
                 .prepare(tick, reverse)?,
         ));
@@ -333,7 +333,7 @@ fn simulate_profile(
             max_cross = max_cross.max(observation.cross_track);
             // Check tangent across a full lookahead-sized neighborhood, so
             // intentional entry/exit steering does not count as wobble.
-            let radius = config.path.lookahead.value.max(0.35);
+            let radius = config.path.lookahead.nominal().value.max(0.35);
             let distance = observation.distance;
             let extent = path.end().distance;
             if distance > radius && distance + radius < extent && velocity.abs() > 0.15 {
