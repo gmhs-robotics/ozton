@@ -15,9 +15,9 @@ use ozton_math::{
 };
 
 use super::unicycle::Guidance;
-use crate::{Lookahead, LookaheadContext};
 #[cfg(not(target_os = "vexos"))]
 use crate::LookaheadPoint;
+use crate::{Lookahead, LookaheadContext};
 
 /// Progress and nominal remaining duration for nonblocking mechanism actions.
 pub(crate) struct PathObservation {
@@ -247,7 +247,9 @@ impl<'path> ProfiledFollower<'path> {
         };
         let lookahead = self.lookahead.radius(context).value;
         #[cfg(not(target_os = "vexos"))]
-        let lookahead = self.host_schedule.map_or(lookahead, |points| Lookahead::interpolate(points, context.progress).value);
+        let lookahead = self.host_schedule.map_or(lookahead, |points| {
+            Lookahead::interpolate(points, context.progress).value
+        });
         // Optional constant-twist prediction, independent of lookahead.
         let predicted = if yaw_delay.is_zero() {
             pose
@@ -269,12 +271,16 @@ impl<'path> ProfiledFollower<'path> {
             .min(remaining * 0.5);
         // The spatial profile assumes immediate braking. Account for the
         // measured reaction interval before entering terminal pose capture.
-        let endpoint_limit = if self.predictive_endpoint_braking { stoppable_speed(
-            remaining,
-            horizon.max(brake_latency.as_secs_f64()),
-            limits.deceleration.value,
-        )
-        .unwrap_or(0.0) } else { f64::INFINITY };
+        let endpoint_limit = if self.predictive_endpoint_braking {
+            stoppable_speed(
+                remaining,
+                horizon.max(brake_latency.as_secs_f64()),
+                limits.deceleration.value,
+            )
+            .unwrap_or(0.0)
+        } else {
+            f64::INFINITY
+        };
         let speed = path
             .at_distance(ozton_math::qty!((self.geometric.distance + preview) m))
             .speed

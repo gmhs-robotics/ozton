@@ -331,7 +331,11 @@ impl PurePursuit {
     /// Enable or disable the separate runtime endpoint speed governor.
     #[must_use]
     pub const fn with_predictive_endpoint_braking(mut self, enabled: bool) -> Self {
-        self.engine.config.path = self.engine.config.path.with_predictive_endpoint_braking(enabled);
+        self.engine.config.path = self
+            .engine
+            .config
+            .path
+            .with_predictive_endpoint_braking(enabled);
         self
     }
 

@@ -2,12 +2,7 @@
 //! The deployed controller remains ordinary Pure Pursuit.
 use std::time::Duration;
 
-use ozton_math::{
-    geometry::Pose,
-    path::Path,
-    qty,
-    uom::si::f64::Length,
-};
+use ozton_math::{geometry::Pose, path::Path, qty, uom::si::f64::Length};
 
 use crate::{
     LookaheadPoint, MotionConfig, PathGuidance,
@@ -52,8 +47,16 @@ impl RacingScore {
                 s.contacts as f64,
                 s.unfinished as f64,
                 excess,
-                if s.contacts > 0 { -s.earliest_contact } else { 0.0 },
-                if s.feasible(options) { s.worst_time } else { s.peak_error },
+                if s.contacts > 0 {
+                    -s.earliest_contact
+                } else {
+                    0.0
+                },
+                if s.feasible(options) {
+                    s.worst_time
+                } else {
+                    s.peak_error
+                },
                 s.rms_error,
             ]
         };
@@ -105,8 +108,14 @@ pub fn optimize(
 ) -> Option<RacingPlan> {
     if cases.is_empty()
         || config.path.guidance != PathGuidance::PurePursuit
-        || ![options.knot_spacing, options.minimum_lookahead, options.maximum_lookahead, options.maximum_error]
-            .iter().all(|q| q.value.is_finite() && q.value > 0.0)
+        || ![
+            options.knot_spacing,
+            options.minimum_lookahead,
+            options.maximum_lookahead,
+            options.maximum_error,
+        ]
+        .iter()
+        .all(|q| q.value.is_finite() && q.value > 0.0)
         || options.maximum_lookahead < options.minimum_lookahead
         || options.maximum_time.is_zero()
     {
@@ -117,21 +126,36 @@ pub fn optimize(
     let hardware = path.limits().wheel_speed.value;
     let minimum = options.minimum_lookahead.value;
     let maximum = options.maximum_lookahead.value;
-    let distances: Vec<_> = (0..=count).map(|i| extent * i as f64 / count as f64).collect();
+    let distances: Vec<_> = (0..=count)
+        .map(|i| extent * i as f64 / count as f64)
+        .collect();
     let mut evaluations = 0;
     let mut evaluate = |knots: &[Knot]| -> Option<RacingPlan> {
         evaluations += 1;
-        let trajectory = path.with_speed_caps(|sample| {
-            qty!((interpolate(knots, sample.distance, |k| k.ceiling)) m/s)
-        }).ok()?;
-        let schedule: Vec<_> = knots.iter().map(|k| LookaheadPoint::new(
-            qty!((k.distance) m), qty!((k.radius) m)
-        )).collect();
-        let mut score = RacingScore { earliest_contact: options.maximum_time.as_secs_f64(), ..RacingScore::default() };
+        let trajectory = path
+            .with_speed_caps(
+                |sample| qty!((interpolate(knots, sample.distance, |k| k.ceiling)) m/s),
+            )
+            .ok()?;
+        let schedule: Vec<_> = knots
+            .iter()
+            .map(|k| LookaheadPoint::new(qty!((k.distance) m), qty!((k.radius) m)))
+            .collect();
+        let mut score = RacingScore {
+            earliest_contact: options.maximum_time.as_secs_f64(),
+            ..RacingScore::default()
+        };
         for case in cases {
             let row = simulate_path_with_schedule(
-                &trajectory, config, &schedule, case.chassis, case.lateral,
-                trajectory.start().pose, false, options.maximum_time, &clear,
+                &trajectory,
+                config,
+                &schedule,
+                case.chassis,
+                case.lateral,
+                trajectory.start().pose,
+                false,
+                options.maximum_time,
+                &clear,
             )?;
             score.contacts += usize::from(row.first_clearance_violation.is_some());
             score.unfinished += usize::from(!row.settled);
@@ -142,7 +166,12 @@ pub fn optimize(
                 score.earliest_contact = score.earliest_contact.min(time.as_secs_f64());
             }
         }
-        Some(RacingPlan { path: trajectory, lookahead: schedule, score, evaluations: 0 })
+        Some(RacingPlan {
+            path: trajectory,
+            lookahead: schedule,
+            score,
+            evaluations: 0,
+        })
     };
     let mut best: Option<(Vec<Knot>, RacingPlan)> = None;
     // Seed with multiple classic fixed radii and curvature-dependent local
@@ -150,13 +179,26 @@ pub fn optimize(
     for fraction in [0.0, 0.25, 0.5, 0.75, 1.0] {
         let radius = minimum + (maximum - minimum) * fraction;
         for factor in [1.0, 0.75, 0.50, 0.30] {
-            let knots: Vec<_> = distances.iter().map(|&distance| {
-                let sample = path.at_distance(qty!((distance) m));
-                let bend = (path.limits().lateral_acceleration.value / sample.curvature.abs()).sqrt();
-                Knot { distance, radius, ceiling: (bend * factor).min(hardware).max(0.08) }
-            }).collect();
-            let Some(plan) = evaluate(&knots) else { continue };
-            if best.as_ref().is_none_or(|(_, old)| plan.score.better(old.score, options)) {
+            let knots: Vec<_> = distances
+                .iter()
+                .map(|&distance| {
+                    let sample = path.at_distance(qty!((distance) m));
+                    let bend =
+                        (path.limits().lateral_acceleration.value / sample.curvature.abs()).sqrt();
+                    Knot {
+                        distance,
+                        radius,
+                        ceiling: (bend * factor).min(hardware).max(0.08),
+                    }
+                })
+                .collect();
+            let Some(plan) = evaluate(&knots) else {
+                continue;
+            };
+            if best
+                .as_ref()
+                .is_none_or(|(_, old)| plan.score.better(old.score, options))
+            {
                 best = Some((knots, plan));
             }
         }
@@ -170,14 +212,23 @@ pub fn optimize(
         for index in 0..knots.len() {
             let radius_delta = (maximum - minimum) * 0.25 * step;
             let speed_delta = hardware * 0.20 * step;
-            for (dr, dv) in [(-radius_delta, 0.0), (radius_delta, 0.0), (0.0, -speed_delta), (0.0, speed_delta)] {
+            for (dr, dv) in [
+                (-radius_delta, 0.0),
+                (radius_delta, 0.0),
+                (0.0, -speed_delta),
+                (0.0, speed_delta),
+            ] {
                 let mut trial = knots.clone();
                 trial[index].radius = (trial[index].radius + dr).clamp(minimum, maximum);
                 trial[index].ceiling = (trial[index].ceiling + dv).clamp(0.08, hardware);
-                if trial[index].radius == knots[index].radius && trial[index].ceiling == knots[index].ceiling {
+                if trial[index].radius == knots[index].radius
+                    && trial[index].ceiling == knots[index].ceiling
+                {
                     continue;
                 }
-                let Some(candidate) = evaluate(&trial) else { continue };
+                let Some(candidate) = evaluate(&trial) else {
+                    continue;
+                };
                 if candidate.score.better(plan.score, options) {
                     knots = trial;
                     plan = candidate;
