@@ -12,6 +12,8 @@ mod pursuit;
 mod seeking;
 #[cfg(not(target_os = "vexos"))]
 pub mod simulation;
+#[cfg(not(target_os = "vexos"))]
+pub mod racing;
 
 pub use basic::differential::DriveTuning;
 pub use seeking::*;
