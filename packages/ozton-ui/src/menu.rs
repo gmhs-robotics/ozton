@@ -75,9 +75,10 @@ impl<A: Copy + 'static> RouteMenu<A> {
     }
 
     fn visible(&self) -> impl Iterator<Item = (usize, &RouteChoice<A>)> {
-        self.routes.iter().enumerate().filter(|(_, route)| {
-            route.variants[self.field][self.alliance].is_some()
-        })
+        self.routes
+            .iter()
+            .enumerate()
+            .filter(|(_, route)| route.variants[self.field][self.alliance].is_some())
     }
 
     fn select_first(&mut self) {
@@ -112,7 +113,10 @@ impl<A: Copy + 'static> RouteMenu<A> {
             }
         } else if y < Self::NAV {
             let row = ((y - Self::HEADER) / Self::ROW) as usize;
-            let selected = self.visible().nth(self.page * Self::PAGE_SIZE + row).map(|(i, _)| i);
+            let selected = self
+                .visible()
+                .nth(self.page * Self::PAGE_SIZE + row)
+                .map(|(i, _)| i);
             if let Some(index) = selected {
                 self.selected = Some(index);
                 self.status.clear();
@@ -180,14 +184,19 @@ impl<A: Copy + 'static> RouteMenu<A> {
             };
             Self::text(&mut self.display, label, x + 12, 12, text_color);
             if selected {
-                let marker = Rect::new([x + 4, Self::HEADER - 7], [x + tab_width - 4, Self::HEADER - 4]);
+                let marker = Rect::new(
+                    [x + 4, Self::HEADER - 7],
+                    [x + tab_width - 4, Self::HEADER - 4],
+                );
                 self.display.fill(&marker, white);
             }
         }
         // Copy only the visible labels, avoiding any allocation on redraw.
         let mut rows = [None; Self::PAGE_SIZE];
         for (slot, (index, route)) in rows.iter_mut().zip(
-            self.visible().skip(self.page * Self::PAGE_SIZE).take(Self::PAGE_SIZE),
+            self.visible()
+                .skip(self.page * Self::PAGE_SIZE)
+                .take(Self::PAGE_SIZE),
         ) {
             *slot = Some((index, route.label));
         }
@@ -207,17 +216,39 @@ impl<A: Copy + 'static> RouteMenu<A> {
                     &label[..end],
                     12,
                     y + 7,
-                    if selected { theme.text_selected } else { theme.text_default },
+                    if selected {
+                        theme.text_selected
+                    } else {
+                        theme.text_default
+                    },
                 );
             }
         }
         let count = self.visible().count();
         if count == 0 {
-            Self::text(&mut self.display, "No routes available", 12, Self::HEADER + 12, theme.text_default);
+            Self::text(
+                &mut self.display,
+                "No routes available",
+                12,
+                Self::HEADER + 12,
+                theme.text_default,
+            );
         }
         if count > Self::PAGE_SIZE {
-            Self::text(&mut self.display, "Prev", 12, Self::NAV + 5, theme.text_default);
-            Self::text(&mut self.display, "Next", width / 2 + 12, Self::NAV + 5, theme.text_default);
+            Self::text(
+                &mut self.display,
+                "Prev",
+                12,
+                Self::NAV + 5,
+                theme.text_default,
+            );
+            Self::text(
+                &mut self.display,
+                "Next",
+                width / 2 + 12,
+                Self::NAV + 5,
+                theme.text_default,
+            );
         }
         let status = if !self.status.is_empty() {
             self.status.as_str()
@@ -226,8 +257,17 @@ impl<A: Copy + 'static> RouteMenu<A> {
         } else {
             "Portable | Route selected"
         };
-        let end = status.char_indices().nth(32).map_or(status.len(), |(i, _)| i);
-        Self::text(&mut self.display, &status[..end], 8, Self::STATUS + 3, theme.text_default);
+        let end = status
+            .char_indices()
+            .nth(32)
+            .map_or(status.len(), |(i, _)| i);
+        Self::text(
+            &mut self.display,
+            &status[..end],
+            8,
+            Self::STATUS + 3,
+            theme.text_default,
+        );
         self.display.render();
         self.dirty = false;
     }
