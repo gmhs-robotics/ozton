@@ -9,7 +9,7 @@ use ozton_math::{
 };
 
 use crate::{
-    MotionConfig,
+    LookaheadPoint, MotionConfig,
     basic::differential::{DifferentialFeedback, TerminalPose},
     config::blended_limits,
     pursuit::profiled::ProfiledFollower,
@@ -131,6 +131,7 @@ pub fn simulate_path_with_lateral(
     simulate_profile(
         path,
         &[(path.end().distance, config)],
+        None,
         response,
         lateral,
         initial_pose,
@@ -138,6 +139,29 @@ pub fn simulate_path_with_lateral(
         maximum_time,
         clear,
     )
+}
+
+/// Evaluate a borrowed lookahead schedule on the production follower without
+/// allocating or leaking static storage for every host optimization candidate.
+#[allow(clippy::too_many_arguments)]
+pub fn simulate_path_with_schedule(
+    path: &Path,
+    config: MotionConfig,
+    schedule: &[LookaheadPoint],
+    response: ChassisResponse,
+    lateral: LateralResponse,
+    initial_pose: Pose,
+    reverse: bool,
+    maximum_time: Duration,
+    clear: impl FnMut(Pose) -> bool,
+) -> Option<SimulationReport> {
+    if schedule.is_empty() || schedule[0].distance.value != 0.0
+        || !schedule.iter().all(|p| p.distance.value.is_finite() && p.radius.value.is_finite() && p.radius.value > 0.0)
+        || !schedule.windows(2).all(|pair| pair[0].distance < pair[1].distance)
+    {
+        return None;
+    }
+    simulate_profile(path, &[(path.end().distance, config)], Some(schedule), response, lateral, initial_pose, reverse, maximum_time, clear)
 }
 
 /// Simulate compatible, same-direction path stages without stopping at their
@@ -205,6 +229,7 @@ pub fn simulate_path_group_with_lateral(
     simulate_profile(
         &joined,
         &stages,
+        None,
         response,
         lateral,
         initial_pose,
@@ -218,6 +243,7 @@ pub fn simulate_path_group_with_lateral(
 fn simulate_profile(
     path: &Path,
     stages: &[(f64, MotionConfig)],
+    schedule: Option<&[LookaheadPoint]>,
     response: ChassisResponse,
     lateral: LateralResponse,
     initial_pose: Pose,
@@ -261,6 +287,7 @@ fn simulate_profile(
         followers.push(Some(
             ProfiledFollower::new(path, config.path.lookahead.nominal(), config.tuning.angular)
                 .with_config(config.path)?
+                .with_host_schedule(schedule)
                 .prepare(tick, reverse)?,
         ));
     }
