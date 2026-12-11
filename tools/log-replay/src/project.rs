@@ -132,8 +132,21 @@ impl Project {
         Ok(warnings)
     }
 }
+/// A Rust application directory is the project; metadata is optional.
+pub fn manifest_for(path:&Path)->PathBuf{
+    if path.is_dir()||path.file_name().is_some_and(|n|n=="Cargo.toml"){
+        let root=if path.is_dir(){path}else{path.parent().unwrap_or(Path::new("."))};
+        let new=root.join("ozton.json");let legacy=root.join("robot.json");
+        if new.exists()||!legacy.exists(){new}else{legacy}
+    }else{path.to_owned()}
+}
 pub fn load(path:&Path)->Result<Project,String>{
-    let p:Project=serde_json::from_reader(fs::File::open(path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    let path=manifest_for(path);
+    if !path.exists()&&path.file_name().is_some_and(|n|n=="ozton.json"){
+        let firmware=crate::deploy::discover(path.parent().unwrap_or(Path::new(".")))?;
+        return Ok(Project::new(firmware.package));
+    }
+    let p:Project=serde_json::from_reader(fs::File::open(&path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
     p.validate()?;Ok(p)
 }
 pub fn read_scene(path:&Path)->Result<Config,String>{
@@ -144,18 +157,21 @@ pub fn read_scene(path:&Path)->Result<Config,String>{
     Ok(scene)
 }
 pub fn init(root:&Path,name:String)->Result<Value,String>{
+    crate::deploy::discover(root)?;
     let p=Project::new(name);
     p.validate()?;
     fs::create_dir_all(root.join("runs")).map_err(|e|e.to_string())?;
     fs::create_dir_all(root.join("cad")).map_err(|e|e.to_string())?;
-    let path=root.join("robot.json");
+    let path=manifest_for(root);
+    if path.exists(){return Err("Project metadata already exists".into());}
     let file=fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e|e.to_string())?;
     serde_json::to_writer_pretty(file,&p).map_err(|e|e.to_string())?;
     Ok(json!({"project":path,"warnings":p.validate()?}))
 }
 pub fn runs(root:&Path)->Result<Value,String>{
-    load(&root.join("robot.json"))?;
+    load(root)?;
     let mut files=Vec::new();
+    if !root.join("runs").exists(){return Ok(json!({"runs":files}));}
     for entry in fs::read_dir(root.join("runs")).map_err(|e|e.to_string())?{
         let e=entry.map_err(|e|e.to_string())?;let p=e.path();
         if e.file_type().map_err(|e|e.to_string())?.is_file()&&p.extension().and_then(|v|v.to_str()).is_some_and(|v|v.eq_ignore_ascii_case("log")){
@@ -166,13 +182,14 @@ pub fn runs(root:&Path)->Result<Value,String>{
     Ok(json!({"runs":files}))
 }
 pub fn import(root:&Path,input:&Path)->Result<Value,String>{
-    load(&root.join("robot.json"))?;
+    load(root)?;
     if !input.extension().and_then(|v|v.to_str()).is_some_and(|v|v.eq_ignore_ascii_case("log")){return Err("Expected a .log file".into());}
     let sessions=crate::log::read(input).map_err(|e|e.to_string())?;
     if !sessions.iter().any(|s|s.rows.iter().any(|r|r.kind=="SESSION"||r.kind=="BUILD"||r.kind=="LOCALIZATION_POSE"||r.kind=="MOTOR"||r.kind=="EVENT")){
         return Err("No recognized robot records".into());
     }
     let name=input.file_name().ok_or("Missing filename")?;
+    fs::create_dir_all(root.join("runs")).map_err(|e|e.to_string())?;
     let destination=root.join("runs").join(name);
     let mut src=fs::File::open(input).map_err(|e|e.to_string())?;
     let mut dst=fs::OpenOptions::new().write(true).create_new(true).open(&destination).map_err(|e|e.to_string())?;
