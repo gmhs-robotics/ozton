@@ -78,3 +78,13 @@ Example scene configuration:
 ```
 
 The robot is a solid cuboid aligned with the logged heading; its white arrow points forward. Press M to toggle detailed and schematic field rendering. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. Full PBR, textures, exact field assembly, moving scoring objects and all-season field assembly are not implemented. Optional initial_objects shows only a nominal subset of starting pin positions, not measured object locations. Verify alignment against surveyed field data. The GLB integration has been source-reviewed but not compiled or GUI-tested.
+
+## NixOS desktop development
+
+From the repository root:
+
+```sh
+nix develop .#replay -c cargo run --release --manifest-path tools/log-replay/Cargo.toml -- /path/to/run.log
+```
+
+The `replay` shell includes desktop runtime libraries without building cargo-v5. The default shell also supplies the libraries for existing workflows. Miniquad dynamically opens X11 and GLX/EGL libraries, so the shell sets LD_LIBRARY_PATH and preserves the existing value. On NixOS the host OpenGL driver directory is preferred when present. Run the application inside one of these shells, including when launching an already-built binary. The default Miniquad backend is X11 (XWayland on Wayland desktops); native Wayland is not enabled by this change. No flake inputs were changed.
