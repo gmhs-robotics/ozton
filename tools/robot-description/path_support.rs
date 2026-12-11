@@ -1,6 +1,6 @@
 //! Shared host-side precomputed trajectory output.
-use std::io::Write;
 use ozton_math::path::Path;
+use std::io::Write;
 
 pub fn write_path(out: &mut impl Write, name: &str, path: &Path) -> std::io::Result<()> {
     writeln!(out, "static {name}: &[ozton_math::path::PathSample] = &[")?;
@@ -23,15 +23,31 @@ pub fn write_path(out: &mut impl Write, name: &str, path: &Path) -> std::io::Res
     // reconstructed by the desktop and this file never enters robot memory.
     if let Some(dir) = std::env::var_os("OUT_DIR") {
         if !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
-            let file = std::fs::File::create(std::path::PathBuf::from(dir).join(format!("ozton-path-{name}.json")))?;
+            let file = std::fs::File::create(
+                std::path::PathBuf::from(dir).join(format!("ozton-path-{name}.json")),
+            )?;
             let mut json = std::io::BufWriter::new(file);
             write!(json, "{{\"name\":\"{name}\",\"samples\":[")?;
             for (i, s) in path.samples().iter().enumerate() {
-                let values = [s.pose.position.x, s.pose.position.y, s.pose.heading.value, s.curvature, s.distance, s.speed, s.speed_cap, s.time];
+                let values = [
+                    s.pose.position.x,
+                    s.pose.position.y,
+                    s.pose.heading.value,
+                    s.curvature,
+                    s.distance,
+                    s.speed,
+                    s.speed_cap,
+                    s.time,
+                ];
                 if values.iter().any(|v| !v.is_finite()) {
-                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Nonfinite generated path sample"));
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        "Nonfinite generated path sample",
+                    ));
                 }
-                if i != 0 { write!(json, ",")?; }
+                if i != 0 {
+                    write!(json, ",")?;
+                }
                 write!(json, "{values:?}")?;
             }
             writeln!(json, "]}}")?;
@@ -40,4 +56,3 @@ pub fn write_path(out: &mut impl Write, name: &str, path: &Path) -> std::io::Res
     }
     Ok(())
 }
-
