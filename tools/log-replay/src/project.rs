@@ -132,7 +132,7 @@ pub fn read_scene(path:&Path)->Result<Config,String>{
     let data:Value=serde_json::from_reader(fs::File::open(path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
     let mut scene=if data.get("schema_version").is_some(){let p:Project=serde_json::from_value(data).map_err(|e|e.to_string())?;p.validate()?;p.scene}else{serde_json::from_value(data).map_err(|e|e.to_string())?};
     scene.validate()?;
-    if let Some(dir)=&mut scene.asset_dir {let p=Path::new(dir);if p.is_relative(){*dir=path.parent().unwrap_or(Path::new(".")).join(p).to_string_lossy().into_owned();}}
+    if let Some(dir)=&mut scene.asset_dir {let p=Path::new(dir.as_str());if p.is_relative(){*dir=path.parent().unwrap_or(Path::new(".")).join(p).to_string_lossy().into_owned();}}
     Ok(scene)
 }
 pub fn init(root:&Path,name:String)->Result<Value,String>{
