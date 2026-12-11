@@ -1,5 +1,5 @@
 mod dashboard;
-mod log;
+pub use ozton_hub::log;
 mod layout;
 mod models;
 mod scene;
@@ -70,14 +70,14 @@ fn is_event(r:&log::Row)->bool {
     (r.kind=="DSR" && r.text("status")=="applied") ||
     (matches!(r.kind.as_str(),"MOTION_STEP"|"PATH_TICK") && r.text("complete")=="true")
 }
-fn conf()->Conf {Conf{window_title:"Ozton Log Replay".into(),window_width:1500,window_height:900,high_dpi:true,..Default::default()}}
+fn conf()->Conf {Conf{window_title:"Ozton Robot Hub".into(),window_width:1500,window_height:900,high_dpi:true,..Default::default()}}
 #[macroquad::main(conf)]
 async fn main() {
     configure_font();
     let mut args=std::env::args_os().skip(1);
-    let Some(path)=args.next().map(PathBuf::from) else {eprintln!("Usage: ozton-log-replay <run.log> [scene.json]");return;};
+    let Some(path)=args.next().map(PathBuf::from) else {eprintln!("Usage: ozton-replay <run.log> [robot.json or scene.json]");return;};
     let cfg=if let Some(file)=args.next() {
-        match std::fs::read_to_string(file).map_err(|e|e.to_string()).and_then(|s|serde_json::from_str::<scene::Config>(&s).map_err(|e|e.to_string())) {
+        match ozton_hub::project::read_scene(&PathBuf::from(file)) {
             Ok(c)=>c,Err(e)=>{eprintln!("Invalid scene: {e}");return;}
         }
     } else {scene::Config::default()};
@@ -168,7 +168,7 @@ async fn main() {
             }}
         }
         draw_rectangle(0.0,0.0,left,66.0,Color::new(0.07,0.08,0.12,1.0));
-        label(if use_models {"OZTON / LOG REPLAY / CAD"}else{"OZTON / LOG REPLAY / SCHEMATIC"},12.0,20.0,20.0,WHITE);
+        label(if use_models {"OZTON HUB / REPLAY / CAD"}else{"OZTON HUB / REPLAY / SCHEMATIC"},12.0,20.0,20.0,WHITE);
         label(&format!("{} | session {}/{} | {} rows | {} invalid/truncated",path.display(),selected+1,sessions.len(),s.rows.len(),s.skipped),12.0,36.0,15.0,LIGHTGRAY);
         if button("Top",12.0,39.0,48.0,top){top=!top;}
         if button("Follow",64.0,39.0,65.0,follow){follow=!follow;pan=Vec3::ZERO;}
