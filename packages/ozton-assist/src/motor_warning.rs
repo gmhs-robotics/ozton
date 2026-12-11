@@ -3,10 +3,11 @@ use std::time::{Duration, Instant};
 
 use ozton_diagnostics::log_event;
 use ozton_drivetrain::Drive;
-use crate::{AssistContext, DriveAssist};
 
 #[cfg(feature = "vex")]
 use vexide::prelude::{Controller, Motor};
+
+use crate::{AssistContext, DriveAssist};
 
 const SAMPLE_PERIOD: Duration = Duration::from_millis(100);
 const OVERLOAD_TIME: Duration = Duration::from_millis(500);
