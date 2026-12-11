@@ -38,12 +38,19 @@ jobs:
       - name: Verify platform-independent dependency boundaries
         run: |
           for package in ozton-assist ozton-math ozton-localization ozton-motion ozton-diagnostics; do
-            tree="$(cargo tree --locked -p "$package" --all-features -e normal)"
+            # Assist has an explicitly opt-in VEX controller/motor adapter.
+            # Its generic core must remain SDK-free; other core crates must
+            # satisfy the boundary even with all of their features enabled.
+            features=--all-features
+            if [ "$package" = ozton-assist ]; then features=--no-default-features; fi
+            tree="$(cargo tree --locked -p "$package" "$features" -e normal)"
             if grep -E 'vexide v|vex-sdk v' <<< "$tree"; then
               echo "$package must not depend on the VEX SDK"
               exit 1
             fi
           done
+          cargo test --locked -p ozton-assist --no-default-features
+          cargo check --locked -p ozton-assist --features vex
           cargo check --locked -p ozton-motion --all-features
           cargo check --locked -p ozton-localization --all-features
       - run: cargo test -p ozton-diagnostics --locked
