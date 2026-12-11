@@ -92,7 +92,7 @@ impl App{
     }
     fn save(&mut self)->bool{
         let (Some(p),Some(path))=(&self.project,&self.manifest)else{return true;};
-        match p.validate().and_then(|_|write_json(path,p)){
+        match p.validate().and_then(|_|project::metadata_value(p,path)).and_then(|value|write_json(path,&value)){
             Ok(())=>{self.dirty=false;self.status="Project saved".into();true}
             Err(e)=>{self.fail(e);false}
         }
@@ -301,10 +301,13 @@ impl App{
     }
     fn robot_ui(&mut self,ui:&mut eg::Ui){
         theme::section(ui,"Robot setup","Survey your robot and configure its hardware.");
-        ui.horizontal(|ui|{if self.dirty{if theme::primary(ui,"Save project").clicked(){self.save();}}else{ui.label(eg::RichText::new("ALL CHANGES SAVED").color(theme::Palette::from_ui(ui).green));}});
+        ui.horizontal(|ui|{if self.dirty{if theme::primary(ui,"Save project").clicked(){self.save();}}else if self.description.has_changes(){ui.label(eg::RichText::new("ROBOT DESCRIPTION UNSAVED").color(theme::Palette::from_ui(ui).yellow));}else{ui.label(eg::RichText::new("ALL CHANGES SAVED").color(theme::Palette::from_ui(ui).green));}});
         if self.description.active(){
             if self.deployment.busy(){ui.label("Finish the active build or transfer before editing hardware configuration.");return;}
             if let Some(robot)=self.description.ui(ui){if let Some(project)=&mut self.project{if let Err(e)=project::apply_description(project,&robot){self.fail(e);}else{self.assets_key.clear();self.status="Robot description saved; Rust regenerated".into();}}}
+            if let Some(p)=&mut self.project{
+                ui.collapsing("Field and visualization metadata",|ui|{if self.editor.metadata_ui(ui,p){self.dirty=true;}});
+            }
         }else if self.project.is_some(){
             if ui.button("Create authoritative robot.ron").clicked(){if let (Some(root),Some(p))=(self.root().map(Path::to_path_buf),self.project.as_ref()){self.description.create(&root,p.name.clone());}}
             ui.small("Legacy project metadata remains available; create a measured RON description for Rust generation.");
