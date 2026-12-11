@@ -11,6 +11,14 @@ fn main()->std::process::ExitCode {
             if serde_json::to_writer(&mut out,&result).is_err()||writeln!(out).is_err()||out.flush().is_err(){return std::process::ExitCode::FAILURE;}
         }
         Ok(())
+    } else if args.first().is_some_and(|v|v=="upload"){
+        let result=(||{
+            if !(args.len()==5||args.len()==6&&args[5]=="cold")||args[4]!="--confirm"{return Err("Usage: ozton-hub upload DIRECTORY ID SLOT --confirm [cold]".into());}
+            let slot=args[3].parse::<u8>().map_err(|e|e.to_string())?;
+            let a=ozton_hub::deploy::upload(std::path::Path::new(&args[1]),&args[2],slot,args.len()==6,|s|eprintln!("{s}"))?;
+            serde_json::to_writer_pretty(&mut out,&serde_json::json!({"schema_version":1,"uploaded":a,"slot":slot})).map_err(|e|e.to_string())?;
+            writeln!(out).map_err(|e|e.to_string())
+        })();result
     } else if matches!(args.first().map(String::as_str),Some("export")) {
         match args.as_slice(){
             [_,path,format]=>ozton_hub::log::export(std::path::Path::new(path),format,&mut out),
