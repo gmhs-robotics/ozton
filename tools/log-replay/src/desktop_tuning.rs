@@ -16,9 +16,9 @@ fn parameter(ui:&mut eg::Ui,name:&str,v:&mut f64,unit:&str){
     ui.horizontal(|ui|{ui.label(name);ui.add(eg::DragValue::new(v).speed(0.01).suffix(unit).fixed_decimals(4));});
 }
 impl Tuning{
-    pub fn ui(&mut self,ui:&mut eg::Ui,session:Option<&Session>){
+    pub fn ui(&mut self,ui:&mut eg::Ui,session:Option<&Session>,root:Option<&std::path::Path>){
         crate::theme::section(ui,"Calibration & tuning","Choose a measured experiment. Results are candidates, not deployed settings.");
-        if crate::theme::tabs(ui,&mut self.method,&["Reference calibration","Response / PI","Feedforward","Tracking error","Step response"]){self.result=None;}
+        if crate::theme::tabs(ui,&mut self.method,&["Reference calibration","Response / PI","Feedforward","Tracking error","Step response","Drive load","Pulse response"]){self.result=None;}
         ui.separator();
         if self.method==0{
             ui.heading("Reference calibration CSV");
@@ -35,6 +35,19 @@ impl Tuning{
                     }));
                 }
             }
+        }else if self.method>=5{
+            if let Some(s)=session{
+                if !self.initialized{self.end=s.duration;self.initialized=true;}
+                if self.method==5{
+                    ui.label("Select a clean straight interval. Uses current robot.ron dimensions and gearing; verify these match the recording.");
+                    parameter(ui,"Start",&mut self.start," s");parameter(ui,"End",&mut self.end," s");
+                    if ui.button("Use complete recording").clicked(){self.start=0.0;self.end=s.duration;}
+                    if ui.add_enabled(root.is_some(),eg::Button::new("Fit drive load")).clicked(){self.result=Some(ozton_hub::description::Robot::read(&root.unwrap().join("robot.ron")).and_then(|r|ozton_hub::drivetrain_fit::load(s,&r,self.start,self.end)));}
+                }else{
+                    ui.label("Fit open-loop drive pulses independently by side and measure braking/coasting distance. Requires calibration pulse telemetry.");
+                    if ui.button("Fit pulse response").clicked(){self.result=Some(ozton_hub::drivetrain_fit::pulses(s));}
+                }
+            }else{ui.label("Open a recorded experiment first.");}
         }else if let Some(s)=session{
             if !self.initialized{self.end=s.duration;self.initialized=true;}
             let labels:&[&str]=match self.method{1=>&["Command / applied input","Measured physical response"],2=>&["Measured speed (m/s)","Acceleration (m/s²)","Applied voltage (V)"],3=>&["Target","Measured response"],_=>&["Measured response"]};
