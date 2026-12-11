@@ -1,6 +1,47 @@
-# Ozton Log Replay
+# Ozton Robot Hub
 
-Read-only native desktop visualization of recorded VEX runs. No firmware crates, hardware handles, controller execution, physics simulation, or workspace changes. Macroquad renders an original 3D scene with ground-plane overlays. The supplied Vsim HTML and browser-save archive were reviewed as a UI reference; no Vsim source, styles, or fonts are included. The checkout includes native-ready field geometry; no robot meshes are included.
+Agent-first, standalone host engineering toolkit for Ozton. The headless CLI and local MCP adapter share one Rust library with an optional desktop replay and geometry preview. No firmware, hardware or physics-simulator dependencies.
+
+
+## Agent CLI (default)
+
+```sh
+nix develop .#hub
+cd tools/log-replay
+cargo build --release --bin ozton-hub
+./target/release/ozton-hub capabilities
+./target/release/ozton-hub inspect /path/to/52.log
+./target/release/ozton-hub channels /path/to/52.log 0
+./target/release/ozton-hub events /path/to/52.log 0 0 200
+./target/release/ozton-hub compare /path/to/52.log /path/to/60.log
+```
+
+Use the CLI or `ozton-hub serve` for versioned newline-delimited JSON. Use `ozton-hub mcp` for the local stdio MCP adapter. In your agent's MCP configuration, point command to the absolute path of the compiled ozton-hub binary, args ["mcp"]. The adapter is source-reviewed but not client-tested. No display server is needed.
+
+## Robot setup
+
+```sh
+./target/release/ozton-hub init ~/robots/override Override
+./target/release/ozton-hub validate ~/robots/override/robot.json
+./target/release/ozton-hub import ~/robots/override /path/to/52.log
+./target/release/ozton-hub runs ~/robots/override
+cargo run --release --features gui --bin ozton-replay -- ~/robots/override/robot.json
+cargo run --release --features gui --bin ozton-replay -- /path/to/52.log ~/robots/override/robot.json
+```
+
+The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and future CAD references. Setup mode previews the configured chassis and sensor directions without fabricating a log. The Run tab uses the same match summary as the CLI. Field score and opponent motion cannot be reconstructed unless recorded.
+
+## Calibration and tuning
+
+- `calibrate CSV [EXPERIMENT]`: existing reference calibration for wheel diameters, track width, pod offsets, range bias/sigma, and Ks/Kv/Ka.
+- `tracking-error`: time-aligned reference/measurement error.
+- `step`: observed rise time, overshoot, settling.
+- `fit-response`: delayed first-order ARX with a chronological holdout and conservative candidate SIMC PI gains where justified.
+- `fit-feedforward`: fit applied voltage against measured speed and acceleration.
+- `query`, `series`, `decode`: paginated records/series for agent analysis.
+
+See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Do not use computed coefficients as automatically safe robot settings. Existing root host tools and Python decoder are retained as legacy compatibility entrypoints pending verification; the hub implements their analysis/decoding functionality independently.
+
 
 ## Launch
 
@@ -9,8 +50,8 @@ From a desktop with stable Rust and Macroquad's system graphics dependencies:
 ```sh
 git switch feat/log-replay-3d
 cd tools/log-replay
-cargo run --release -- /absolute/path/to/60.log
-cargo run --release -- /absolute/path/to/60.log /absolute/path/to/scene.json
+cargo run --release --features gui --bin ozton-replay -- /absolute/path/to/60.log
+cargo run --release --features gui --bin ozton-replay -- /absolute/path/to/60.log /absolute/path/to/scene.json
 ```
 
 Run Cargo from this directory so firmware-target configuration is not selected; if a repository-level Cargo config still sets a VEX target, pass an explicit host target (e.g. x86_64-unknown-linux-gnu, aarch64-apple-darwin). The crate has its own workspace.
@@ -84,7 +125,7 @@ The robot is a solid cuboid aligned with the logged heading; its white arrow poi
 From the repository root:
 
 ```sh
-nix develop .#replay -c cargo run --release --manifest-path tools/log-replay/Cargo.toml -- /path/to/run.log
+nix develop .#hub -c cargo run --release --manifest-path tools/log-replay/Cargo.toml --features gui --bin ozton-replay -- /path/to/run.log
 ```
 
 The `replay` shell includes desktop runtime libraries without building cargo-v5. The default shell also supplies the libraries for existing workflows. Miniquad dynamically opens X11 and GLX/EGL libraries, so the shell sets LD_LIBRARY_PATH and preserves the existing value. On NixOS the host OpenGL driver directory is preferred when present. Run the application inside one of these shells, including when launching an already-built binary. The default Miniquad backend is X11 (XWayland on Wayland desktops); native Wayland is not enabled by this change. No flake inputs were changed.
