@@ -12,7 +12,7 @@ publish = false
 
 [features]
 default = []
-gui = ["dep:macroquad", "dep:gltf", "dep:egui-macroquad", "dep:rfd", "dep:egui_plot"]
+gui = ["dep:macroquad", "dep:gltf", "dep:egui-macroquad", "dep:rfd", "dep:egui_plot", "dep:tempfile"]
 
 [lib]
 name = "ozton_hub"
@@ -38,3 +38,5 @@ gltf = { version = "1.4", default-features = false, features = ["utils", "names"
 egui-macroquad = { version = "0.17.3", default-features = false, optional = true }
 egui_plot = { version = "0.31", optional = true }
 rfd = { version = "0.15.4", optional = true }
+
+tempfile = { version = "3", optional = true }
