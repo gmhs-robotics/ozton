@@ -270,3 +270,24 @@ mod tests {
         assert_eq!(sessions[0].rows[0].num("serial"), None);
     }
 }
+
+
+#[cfg(test)]
+#[test]
+fn indexes_reference_by_path_and_sample_index() {
+    let mut recording = wire::FILE_HEADER.to_vec();
+    let mut frame = Vec::new();
+    for (i, path_id, sample_index) in [(0, 3, 1), (1, 4, 0), (2, 3, 0)] {
+        wire::encode(&mut frame, "PATH_SAMPLE", Some(std::time::Duration::from_millis(i)), [
+            ("path_id", wire::Value::Unsigned(path_id)),
+            ("sample_index", wire::Value::Unsigned(sample_index)),
+            ("x_m", wire::Value::Number(sample_index as f64)),
+        ]).unwrap();
+        recording.extend_from_slice(&frame);
+    }
+    let sessions = parse(recording.as_slice()).unwrap();
+    let samples = sessions[0].path_samples(3);
+    assert_eq!(samples.len(), 2);
+    assert_eq!(samples[0].num("sample_index"), Some(0.0));
+    assert_eq!(samples[1].num("sample_index"), Some(1.0));
+}

@@ -27,6 +27,14 @@ impl Planner {
         let line = |a: Point, b: Point, color: Color32, width: f32| {
             painter.line_segment([pos(a), pos(b)], Stroke::new(width, color))
         };
+        if self.show_built {
+            if let Some(path) = self.built_paths.get(self.built_index) {
+                let points: Vec<_> = path.samples.iter().map(|r| pos(Point::new(r[0], r[1]))).collect();
+                if points.len() > 1 {
+                    painter.add(eg::Shape::line(points, Stroke::new(2.5, p.yellow)));
+                }
+            }
+        }
         // Reference and measured geometry are overlays, never silently converted into control points.
         if let Some(session) = recording {
             if self.show_reference {
@@ -186,7 +194,7 @@ impl Planner {
         painter.text(
             rect.min + Vec2::new(10.0, 10.0),
             eg::Align2::LEFT_TOP,
-            if recording.is_some() { "TOP / +Y FORWARD · BLUE reference · GREEN measured" } else { "TOP / +Y FORWARD" },
+            "TOP / +Y FORWARD · YELLOW built · BLUE recorded · GREEN measured",
             eg::FontId::monospace(13.0),
             p.dim,
         );

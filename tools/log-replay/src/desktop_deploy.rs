@@ -57,6 +57,10 @@ impl Deployment {
         self.active.is_some()
     }
 
+    pub(crate) fn selected_paths(&self) -> Option<PathBuf> {
+        Some(self.root.as_ref()?.join(".ozton/builds").join(self.selected.as_ref()?).join("paths"))
+    }
+
     pub fn confirming(&self) -> bool {
         self.confirm
     }
@@ -114,7 +118,7 @@ impl Deployment {
                         .iter()
                         .any(|a| Some(&a.id) == self.selected.as_ref())
                     {
-                        self.selected = None;
+                        self.selected = self.artifacts.first().map(|a| a.id.clone());
                     }
                 }
                 Err(error) => self.status = error,

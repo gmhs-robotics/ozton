@@ -87,6 +87,7 @@ impl App {
                     .map(|p| p.scene.clone())
                     .unwrap_or_default();
                 let recording = self.recordings.loaded.as_ref().and_then(|run| run.sessions.get(self.session));
+                self.planner.sync_built(self.deployment.selected_paths());
                 self.planner.ui(ctx, &scene, recording);
             }
             Page::Live => self.live_ui(ctx),

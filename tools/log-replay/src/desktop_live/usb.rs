@@ -313,6 +313,8 @@ fn capture_matches_sd_recording_byte_for_byte() {
         capture.push(&[0]).unwrap();
     }
     assert_eq!(sample.unwrap().position, [0.25, -0.5, 1.25]);
+    assert_eq!(capture.snapshot().rows, 1);
+    assert_eq!(capture.snapshot().session.rows[0].kind, "LIVE_POSE");
     capture.finish().unwrap();
     let mut expected = wire::FILE_HEADER.to_vec();
     expected.extend_from_slice(&frame);
