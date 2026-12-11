@@ -6,6 +6,8 @@ mod scene;
 mod desktop_editor;
 mod desktop_replay;
 mod desktop_tuning;
+mod desktop_theme;
+use desktop_theme as theme;
 use egui_macroquad::egui as eg;
 use macroquad::prelude::*;
 use ozton_hub::{project::{self,Project,Config},analysis};
@@ -20,7 +22,7 @@ impl Page{
 }
 #[derive(Default,Serialize,Deserialize)]
 #[serde(default)]
-struct Preferences{recent:Vec<PathBuf>,light:bool,last_project:Option<PathBuf>}
+struct Preferences{recent:Vec<PathBuf>,light:bool,last_project:Option<PathBuf>,accent:theme::Accent}
 fn prefs_path()->PathBuf{
     std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
         .or_else(||std::env::var_os("HOME").map(|p|PathBuf::from(p).join(".config")))
@@ -146,7 +148,7 @@ impl App{
     fn session(&self)->Option<&log::Session>{self.loaded.as_ref()?.sessions.get(self.session)}
     fn refresh_geometry(&mut self){
         let mut cfg=self.project.as_ref().map(|p|p.scene.clone()).unwrap_or_default();
-        if self.page!=Page::Robot {if let Some(s)=self.session(){cfg=cfg.for_session(s);}}
+        if self.page==Page::Replay {if let Some(s)=self.session(){cfg=cfg.for_session(s);}}
         let asset_dir=cfg.asset_dir.as_ref().map(PathBuf::from).map(|p|if p.is_relative(){self.root().unwrap_or(Path::new(".")).join(p)}else{p})
             .or_else(||std::env::var_os("OZTON_HUB_ASSETS").map(PathBuf::from));
         let key=format!("{:?}|{}|{}|{}",asset_dir,cfg.width_m,cfg.length_m,cfg.override_goals);
@@ -160,7 +162,7 @@ impl App{
         self.viewport=None;
         eg::TopBottomPanel::top("menu").show(ctx,|ui|{
             eg::menu::bar(ui,|ui|{
-                ui.menu_button("File",|ui|{
+                ui.menu_button("FILE",|ui|{
                     if ui.button("New robot project…").clicked(){self.show_new=true;ui.close_menu();}
                     if ui.button("Open robot project…").clicked(){if let Some(p)=open_dialog(&["json"]){self.open_project(p);}ui.close_menu();}
                     if ui.add_enabled(self.project.is_some(),eg::Button::new("Save project")).clicked(){self.save();ui.close_menu();}
@@ -169,21 +171,23 @@ impl App{
                     if ui.button("Import logs…").clicked(){self.import_dialog();ui.close_menu();}
                     if ui.add_enabled(self.loaded.is_some(),eg::Button::new("Export run report…")).clicked(){self.export_report();ui.close_menu();}
                 });
-                ui.menu_button("View",|ui|{for(page,name)in Page::ALL{if ui.button(name).clicked(){self.page=page;ui.close_menu();}}});
-                ui.menu_button("Help",|ui|{ui.label("Right drag: orbit");ui.label("Middle drag: pan");ui.label("Scroll: zoom");ui.separator();ui.label("Agent interface: ozton-hub mcp");});
-                ui.separator();ui.strong("OZTON / ROBOT HUB");
-                ui.with_layout(eg::Layout::right_to_left(eg::Align::Center),|ui|{ui.label(self.project.as_ref().map(|p|p.name.as_str()).unwrap_or("No project"));if self.dirty{ui.colored_label(eg::Color32::YELLOW,"Unsaved");}});
+                ui.menu_button("VIEW",|ui|{for(page,name)in Page::ALL{if ui.button(name).clicked(){self.page=page;ui.close_menu();}}});
+                ui.menu_button("HELP",|ui|{ui.label("Right drag: orbit");ui.label("Middle drag: pan");ui.label("Scroll: zoom");ui.separator();ui.label("Agent interface: ozton-hub mcp");});
+                ui.separator();ui.label(eg::RichText::new("OZTON // ROBOT HUB").size(23.0).color(theme::Palette::from_ui(ui).accent));
+                ui.with_layout(eg::Layout::right_to_left(eg::Align::Center),|ui|{ui.label(self.project.as_ref().map(|p|p.name.as_str()).unwrap_or("No project"));if self.dirty{ui.colored_label(theme::Palette::from_ui(ui).yellow,"UNSAVED");}});
             });
         });
         eg::TopBottomPanel::bottom("status").show(ctx,|ui|{ui.horizontal(|ui|{if self.loading.is_some()||self.comparing.is_some(){ui.spinner();}ui.label(&self.status);ui.with_layout(eg::Layout::right_to_left(eg::Align::Center),|ui|{ui.small("Local workspace · no robot commands sent");});});});
-        eg::SidePanel::left("navigation").resizable(true).default_width(205.0).show(ctx,|ui|{
-            ui.add_space(10.0);ui.heading("Workspace");ui.add_space(12.0);
-            for (page,name) in Page::ALL{if ui.selectable_label(self.page==page,name).clicked(){self.page=page;}}
+        eg::SidePanel::left("navigation").resizable(true).default_width(226.0).min_width(175.0).show(ctx,|ui|{
+            ui.add_space(12.0);theme::eyebrow(ui,"WORKSPACE");ui.add_space(6.0);
+            for (page,name) in Page::ALL{if theme::tile(ui,name,self.page==page,false).clicked(){self.page=page;}}
             ui.separator();
             if let Some(path)=&self.manifest{ui.small(path.display().to_string());}
-            if let Some(run)=&self.loaded{ui.add_space(8.0);ui.strong("Active run");ui.label(run.path.file_name().unwrap_or_default().to_string_lossy());ui.label(format!("{} session(s)",run.sessions.len()));}
+            if let Some(run)=&self.loaded{ui.add_space(8.0);theme::eyebrow(ui,"ACTIVE RUN");ui.label(run.path.file_name().unwrap_or_default().to_string_lossy());ui.label(format!("{} session(s)",run.sessions.len()));}
         });
-        if self.page==Page::Replay && self.loaded.is_some(){
+        if self.page==Page::Home {
+            eg::CentralPanel::default().frame(eg::Frame::NONE.inner_margin(eg::Margin::same(24))).show(ctx,|ui|self.home(ui));
+        }else if self.page==Page::Replay && self.loaded.is_some(){
             self.replay_ui(ctx);
         }else if self.page==Page::Robot && self.project.is_some(){
             eg::SidePanel::right("robot_editor").resizable(true).default_width(510.0).show(ctx,|ui|{eg::ScrollArea::vertical().show(ui,|ui|self.robot_ui(ui));});
@@ -195,7 +199,7 @@ impl App{
             eg::CentralPanel::default().show(ctx,|ui|{
                 eg::ScrollArea::vertical().auto_shrink([false,false]).show(ui,|ui|{
                     match self.page{
-                        Page::Home=>self.home(ui),
+                        Page::Home=>{},
                         Page::Robot=>self.robot_ui(ui),
                         Page::Runs=>self.runs_ui(ui),
                         Page::Replay if self.loaded.is_none()=>{ui.heading("Open a recorded run");ui.label("Select a .log from your run library or open one directly.");if ui.button("Open log…").clicked(){if let Some(p)=open_dialog(&["log"]){self.load_run(p);}}},
@@ -232,20 +236,62 @@ impl App{
         }
     }
     fn home(&mut self,ui:&mut eg::Ui){
-        ui.heading("Robot engineering workspace");ui.label("Configure a robot, collect recordings, diagnose a run, and validate tuning.");ui.add_space(15.0);
-        ui.horizontal(|ui|{if ui.button("New robot project…").clicked(){self.show_new=true;}if ui.button("Open project…").clicked(){if let Some(p)=open_dialog(&["json"]){self.open_project(p);}}if ui.button("Open standalone log…").clicked(){if let Some(p)=open_dialog(&["log"]){self.load_run(p);}}});
-        ui.add_space(20.0);
-        if let Some(p)=&self.project{ui.heading(&p.name);ui.label(format!("{} imported runs · {} configured sensor mounts",self.runs.len(),p.scene.sensors.len()));ui.horizontal(|ui|{if ui.button("Configure robot").clicked(){self.page=Page::Robot;}if ui.button("Import recordings").clicked(){self.import_dialog();}if ui.button("Browse runs").clicked(){self.page=Page::Runs;}});}
-        ui.separator();ui.heading("Recent projects");
-        for path in self.prefs.recent.clone(){if ui.button(path.display().to_string()).clicked(){self.open_project(path);}}
+        let p=theme::Palette::from_ui(ui);
+        theme::eyebrow(ui,"V5RC // ROBOT ENGINEERING");
+        ui.label(eg::RichText::new("OZTON").size(54.0).color(p.accent));
+        ui.label(eg::RichText::new("ROBOT HUB").size(31.0).color(p.text));
+        ui.label(eg::RichText::new("BUILD / CALIBRATE / COMPETE / REVIEW").size(15.0).color(p.dim));
+        ui.add_space(12.0);
+        let available=ui.available_size();
+        let left=if available.x<720.0{available.x}else{(available.x*0.42).clamp(340.0,430.0)};
+        ui.horizontal_top(|ui|{
+            ui.allocate_ui_with_layout(eg::vec2(left,available.y),eg::Layout::top_down(eg::Align::Min),|ui|{
+                eg::ScrollArea::vertical().auto_shrink([false,false]).show(ui,|ui|{
+                    if theme::tile(ui,"New robot project",false,true).clicked(){self.show_new=true;}
+                    if theme::tile(ui,"Open project",false,true).clicked(){if let Some(path)=open_dialog(&["json"]){self.open_project(path);}}
+                    if theme::tile(ui,"Open recording",false,true).clicked(){if let Some(path)=open_dialog(&["log"]){self.load_run(path);}}
+                    ui.add_space(8.0);
+                    if self.project.is_some(){
+                        if theme::tile(ui,"Configure robot",false,true).clicked(){self.page=Page::Robot;}
+                        if theme::tile(ui,"Run library",false,true).clicked(){self.page=Page::Runs;}
+                        if theme::tile(ui,"Import recordings",false,false).clicked(){self.import_dialog();}
+                    }
+                    ui.separator();theme::eyebrow(ui,"RECENT PROJECTS");
+                    if self.prefs.recent.is_empty(){ui.label(eg::RichText::new("No recent projects").color(p.dim));}
+                    for path in self.prefs.recent.clone(){
+                        let name=path.parent().and_then(|v|v.file_name()).unwrap_or_default().to_string_lossy().into_owned();
+                        if theme::tile(ui,&name,false,false).on_hover_text(path.display().to_string()).clicked(){self.open_project(path);}
+                    }
+                });
+            });
+            if available.x>=720.0{
+                ui.add_space(10.0);
+                ui.vertical(|ui|{
+                    theme::panel(ui).show(ui,|ui|{
+                        theme::eyebrow(ui,"ACTIVE PROJECT");
+                        if let Some(robot)=&self.project{
+                            ui.label(eg::RichText::new(&robot.name).size(28.0));
+                            ui.label(format!("{} RECORDINGS  /  {} RANGE MOUNTS",self.runs.len(),robot.scene.sensors.len()));
+                            ui.label(eg::RichText::new(if robot.geometry_measured{"SURVEY VERIFIED"}else{"SURVEY NOT VERIFIED"}).color(if robot.geometry_measured{p.green}else{p.yellow}));
+                        }else{ui.label(eg::RichText::new("NO PROJECT LOADED").size(23.0));ui.label(eg::RichText::new("Choose a project to begin.").color(p.dim));}
+                    });
+                    ui.add_space(10.0);theme::eyebrow(ui,"OVERRIDE / FIELD PREVIEW");
+                    let size=eg::vec2(ui.available_width().max(100.0),ui.available_height().max(80.0));
+                    let(rect,response)=ui.allocate_exact_size(size,eg::Sense::click_and_drag());
+                    self.viewport=Some(rect);self.replay.camera_input(ui,&response,rect);
+                    ui.painter().rect_stroke(rect,0.0,eg::Stroke::new(1.0,p.border),eg::StrokeKind::Inside);
+                });
+            }
+        });
     }
     fn robot_ui(&mut self,ui:&mut eg::Ui){
-        ui.horizontal(|ui|{ui.heading("Robot configuration");if ui.add_enabled(self.dirty,eg::Button::new("Save")).clicked(){self.save();}});
+        theme::section(ui,"Robot setup","Survey your robot and configure its hardware.");
+        ui.horizontal(|ui|{if self.dirty{if theme::primary(ui,"Save project").clicked(){self.save();}}else{ui.label(eg::RichText::new("ALL CHANGES SAVED").color(theme::Palette::from_ui(ui).green));}});
         if let Some(project)=&mut self.project{if self.editor.ui(ui,project){self.dirty=true;}}
         else{ui.label("Create or open a robot project to edit its configuration.");if ui.button("New project…").clicked(){self.show_new=true;}}
     }
     fn runs_ui(&mut self,ui:&mut eg::Ui){
-        ui.heading("Run library");ui.horizontal(|ui|{if ui.button("Import logs…").clicked(){self.import_dialog();}if ui.button("Refresh").clicked(){self.refresh_runs();}ui.label("Filter");ui.text_edit_singleline(&mut self.run_filter);});
+        theme::section(ui,"Run library","Recorded sessions / local project storage");ui.horizontal(|ui|{if theme::primary(ui,"Import logs").clicked(){self.import_dialog();}if ui.button("Refresh").clicked(){self.refresh_runs();}ui.label("Filter");ui.text_edit_singleline(&mut self.run_filter);});
         let filter=self.run_filter.to_lowercase();let mut selected=None;
         for path in &self.runs{
             let name=path.file_name().unwrap_or_default().to_string_lossy();
@@ -256,8 +302,8 @@ impl App{
         if self.runs.is_empty(){ui.label("No imported runs. Use Import logs or open a standalone recording.");}
     }
     fn analysis_ui(&mut self,ui:&mut eg::Ui){
-        ui.horizontal(|ui|{ui.heading("Run diagnostics");if ui.button("Export JSON…").clicked(){self.export_report();}if ui.button("Compare recordings…").clicked(){self.compare_dialog();}});
-        ui.horizontal_wrapped(|ui|{for(i,name)in ["Overview","Timeline","Sensor health","Profiling","Raw summary","Compare"].iter().enumerate(){ui.selectable_value(&mut self.analysis_tab,i,*name);}});
+        theme::section(ui,"Diagnostics","Recorded evidence / match reconstruction");ui.horizontal(|ui|{if ui.button("Export JSON…").clicked(){self.export_report();}if ui.button("Compare recordings…").clicked(){self.compare_dialog();}});
+        theme::tabs(ui,&mut self.analysis_tab,&["Overview","Timeline","Sensor health","Profiling","Raw summary","Compare"]);
         if self.analysis_tab==5{
             ui.heading("Run comparison");
             if let Some(value)=&self.comparison{
@@ -281,7 +327,7 @@ impl App{
         eg::ComboBox::from_id_salt("diagnostic_session").selected_text(format!("Session {}",self.session+1)).show_ui(ui,|ui|{for i in 0..run.sessions.len(){ui.selectable_value(&mut self.session,i,format!("Session {}",i+1));}});
         let report=&run.reports[self.session];
         match self.analysis_tab{
-            0=>{ui.heading(format!("{:.3} seconds",report["duration_s"].as_f64().unwrap_or(0.0)));ui.label(format!("{} decoded rows · {} warnings · {} errors",report["decoded_rows"],report["warnings"],report["errors"]));for key in ["mode_intervals","routes","registration","build"]{ui.collapsing(key,|ui|{value_ui(ui,&report[key]);});}},
+            0=>{let p=theme::Palette::from_ui(ui);ui.horizontal_wrapped(|ui|{theme::metric(ui,"Duration",&format!("{:.3}s",report["duration_s"].as_f64().unwrap_or(0.0)),p.accent);theme::metric(ui,"Records",&report["decoded_rows"].to_string(),p.text);theme::metric(ui,"Warnings",&report["warnings"].to_string(),p.yellow);theme::metric(ui,"Errors",&report["errors"].to_string(),p.red);});for key in ["mode_intervals","routes","registration","build"]{ui.collapsing(key,|ui|{value_ui(ui,&report[key]);});}},
             1=>{ui.text_edit_singleline(&mut self.diagnostic_filter);let s=&run.sessions[self.session];let filter=self.diagnostic_filter.to_lowercase();for row in s.rows.iter().filter(|r|analysis::event(r)){let title=analysis::event_title(row);if title.to_lowercase().contains(&filter){ui.horizontal(|ui|{if ui.button(format!("{:.3}",row.time.unwrap_or(0.0))).clicked(){self.replay.t=row.time.unwrap_or(0.0);self.page=Page::Replay;}ui.label(title);});}}},
             2=>{for key in ["range_status_counts","distance_port_counts","localization_status_counts"]{ui.heading(key);value_ui(ui,&report[key]);}},
             3=>value_ui(ui,&report["profile_peak_by_stage"]),
@@ -289,7 +335,11 @@ impl App{
         }
     }
     fn settings_ui(&mut self,ui:&mut eg::Ui,ctx:&eg::Context){
-        ui.heading("Settings");if ui.checkbox(&mut self.prefs.light,"Light interface").changed(){ctx.set_visuals(if self.prefs.light{eg::Visuals::light()}else{eg::Visuals::dark()});self.persist_preferences();}
+        theme::section(ui,"Settings","Interface / appearance / agent integration");
+        let mut changed=ui.checkbox(&mut self.prefs.light,"Light interface").changed();
+        ui.label("ACCENT");
+        ui.horizontal_wrapped(|ui|{for (accent,name) in theme::Accent::ALL{changed|=ui.selectable_value(&mut self.prefs.accent,accent,name).changed();}});
+        if changed{theme::apply(ctx,self.prefs.light,self.prefs.accent);self.persist_preferences();}
         ui.label(format!("Preferences: {}",prefs_path().display()));ui.separator();ui.heading("Agent connection");
         ui.label("Use the separate headless ozton-hub executable. The GUI and MCP tools share the same project and analysis engine.");
         if ui.button("Copy MCP arguments").clicked(){ui.ctx().copy_text("ozton-hub mcp".into());}
@@ -319,8 +369,9 @@ impl App{
         if let Some(rect)=self.viewport{
             self.refresh_geometry();
             if self.page==Page::Robot {
-                self.replay.render(rect,&log::Session::default(),&self.effective,self.assets.as_ref(),true);
-            }else if let Some(run)=self.loaded.as_ref(){self.replay.render(rect,&run.sessions[self.session],&self.effective,self.assets.as_ref(),false);}
+                self.replay.render(rect,&log::Session::default(),&self.effective,self.assets.as_ref(),true,false);
+            }else if self.page==Page::Home{self.replay.render(rect,&log::Session::default(),&self.effective,self.assets.as_ref(),false,true);}
+            else if let Some(run)=self.loaded.as_ref(){self.replay.render(rect,&run.sessions[self.session],&self.effective,self.assets.as_ref(),false,false);}
         }
     }
 }
@@ -334,12 +385,12 @@ fn conf()->Conf{Conf{window_title:"Ozton Robot Hub".into(),window_width:1500,win
 async fn main(){
     let mut app=App::new();
     egui_macroquad::cfg(|ctx|{
-        ctx.set_visuals(if app.prefs.light{eg::Visuals::light()}else{eg::Visuals::dark()});
-        let mut style=(*ctx.style()).clone();style.spacing.item_spacing=eg::vec2(9.0,7.0);style.spacing.button_padding=eg::vec2(10.0,6.0);ctx.set_style(style);
+        theme::install_fonts(ctx);
+        theme::apply(ctx,app.prefs.light,app.prefs.accent);
     });
     loop{
         app.poll();app.poll_comparison();
-        clear_background(Color::new(0.06,0.075,0.095,1.0));
+        clear_background(theme::clear_color(app.prefs.light,app.prefs.accent));
         egui_macroquad::ui(|ctx|app.ui(ctx));
         app.render();
         set_default_camera();
