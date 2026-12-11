@@ -17,12 +17,26 @@ pub fn label_width(s:&str,size:u16)->f32{
     UI_FONT.with(|slot|measure_text(s,slot.borrow().as_ref(),size,1.0).width)
 }
 fn configure_font(){
-    // Only load a user-provided font; never bundle third-party typeface bytes.
-    if let Some(path)=std::env::var_os("OZTON_REPLAY_FONT") {
-        match std::fs::read(&path).map_err(|e|e.to_string()).and_then(|b|load_ttf_font_from_bytes(&b).map_err(|e|format!("{e:?}"))) {
-            Ok(font)=>UI_FONT.with(|slot|*slot.borrow_mut()=Some(font)),
-            Err(error)=>eprintln!("Could not load OZTON_REPLAY_FONT: {error}; using default font"),
-        }
+    // Only load locally supplied assets. No network requests or bundled font bytes.
+    fn har_font(path:&std::path::Path)->Result<Vec<u8>,String>{
+        use base64::Engine;
+        let file=std::fs::File::open(path).map_err(|e|e.to_string())?;
+        let capture:serde_json::Value=serde_json::from_reader(file).map_err(|e|e.to_string())?;
+        let entries=capture["log"]["entries"].as_array().ok_or("Invalid HAR entries")?;
+        let content=entries.iter().find(|entry|entry["request"]["url"].as_str()
+            .is_some_and(|url|url.split('?').next().is_some_and(|u|u.ends_with("/fonts/OverridePixel.otf"))))
+            .map(|entry|&entry["response"]["content"]).ok_or("OverridePixel.otf not present in HAR")?;
+        if content["encoding"].as_str()!=Some("base64"){return Err("Font response has no base64 payload".into());}
+        base64::engine::general_purpose::STANDARD.decode(content["text"].as_str().ok_or("Missing font body")?).map_err(|e|e.to_string())
+    }
+    let bytes=if let Some(path)=std::env::var_os("OZTON_REPLAY_FONT"){
+        std::fs::read(path).map_err(|e|e.to_string())
+    }else if let Some(path)=std::env::var_os("OZTON_REPLAY_HAR"){
+        har_font(std::path::Path::new(&path))
+    }else{return;};
+    match bytes.and_then(|b|load_ttf_font_from_bytes(&b).map_err(|e|format!("{e:?}"))){
+        Ok(font)=>UI_FONT.with(|slot|*slot.borrow_mut()=Some(font)),
+        Err(error)=>eprintln!("Could not load custom font: {error}; using default font"),
     }
 }
 fn trim(s:&str,n:usize)->String {s.chars().take(n).collect()}
