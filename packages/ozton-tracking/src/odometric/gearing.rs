@@ -60,6 +60,7 @@ pub fn positive(value: f64, error: DriveConfigError) -> Result<(), DriveConfigEr
     }
 }
 
+#[derive(Clone)]
 enum Gearing {
     Explicit(Box<[Box<[WheelGearing]>]>),
     FreeRpm(f64),
@@ -126,6 +127,16 @@ impl Wheels {
             gearing,
             groups: motors.iter().map(|_| EncoderConsensus::default()).collect(),
         })
+    }
+
+    /// Copy the calibration without copying the encoder integration state.
+    pub fn fresh(&self) -> Self {
+        Self {
+            diameter: self.diameter,
+            circumference: self.circumference,
+            gearing: self.gearing.clone(),
+            groups: self.groups.iter().map(|_| EncoderConsensus::default()).collect(),
+        }
     }
 
     pub fn diameter(&self) -> Length {

@@ -14,7 +14,7 @@ use crate::{
     Drive, HasBraking, WheelActuation, WheelCommand,
     model::{
         Differential,
-        actuation::{WheelSpeedError, coast, command_groups, drive_commands},
+        actuation::{WheelSpeedError, coast, command_groups},
     },
 };
 
@@ -29,24 +29,14 @@ pub trait MotorGroups {
     fn motor_groups_mut(&mut self) -> &mut [SharedMotors];
 }
 
-impl<M: Drive + MotorGroups<WheelSpeeds = [Velocity; 2]>, T: HasDriveWheels, L>
-    Drivetrain<M, T, L>
-{
-    /// Apply physical wheel velocity targets in model group order.
-    /// Conversion to motor RPM uses the same geometry as odometry.
-    pub fn drive_wheel_speeds(&mut self, speeds: M::WheelSpeeds) -> Result<(), WheelSpeedError> {
+impl<M: Drive + WheelActuation<WheelError = WheelSpeedError>, T, L> Drivetrain<M, T, L> {
+    /// Calibrated actuation is owned by the model, not by tracking.
+    pub fn drive_wheel_speeds(&mut self, speeds: [Velocity; 2]) -> Result<(), WheelSpeedError> {
         self.command_wheels(speeds.map(WheelCommand::Velocity))
     }
 
-    /// Apply calibrated velocities and explicit braking modes in group order.
     pub fn command_wheels(&mut self, commands: [WheelCommand; 2]) -> Result<(), WheelSpeedError> {
-        let groups = self.model.motor_groups_mut();
-        let state = self.state.borrow();
-        let result = drive_commands(state.0.calibrated_drive().wheels(), groups, &commands);
-        if matches!(result, Err(WheelSpeedError::InvalidCommand)) {
-            let _ = coast(groups);
-        }
-        result
+        self.model.drive_wheel_commands(commands)
     }
 }
 
@@ -68,18 +58,14 @@ impl HasBraking for Motor {
     }
 }
 
-impl<M, T, L> WheelActuation for Drivetrain<M, T, L>
-where
-    M: Drive + HasBraking + MotorGroups<WheelSpeeds = [Velocity; 2]>,
-    T: HasDriveWheels,
-{
-    type WheelError = WheelSpeedError;
+impl<M: Drive + WheelActuation, T, L> WheelActuation for Drivetrain<M, T, L> {
+    type WheelError = M::WheelError;
 
     fn drive_wheel_commands(
         &mut self,
         commands: [WheelCommand; 2],
     ) -> Result<(), Self::WheelError> {
-        self.command_wheels(commands)
+        self.model.drive_wheel_commands(commands)
     }
 }
 

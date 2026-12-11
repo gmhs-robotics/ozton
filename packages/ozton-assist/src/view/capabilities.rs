@@ -82,6 +82,10 @@ where
 {
     type Error = <D as MotionExecution>::Error;
 
+    fn track_width(&self) -> Length {
+        MotionExecution::track_width(self.drive)
+    }
+
     fn footprint(&self) -> Option<Footprint> {
         self.drive.footprint()
     }

@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use ozton_localization::LocalizationEstimate;
-use ozton_math::{geometry::Pose, uom::si::f64::Angle};
+use ozton_math::uom::si::f64::Angle;
 
 use crate::basic::differential::DriveOptions;
 
@@ -63,7 +63,7 @@ impl Engine {
 
     pub(super) fn options(
         self,
-        drive: &impl ozton_drivetrain::model::DriveEncoders,
+        drive: &impl MotionExecution,
     ) -> Option<DriveOptions> {
         let config = self.config;
         config.valid().then_some(())?;
