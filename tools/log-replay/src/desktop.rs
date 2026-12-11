@@ -126,11 +126,11 @@ impl App{
         let mut cfg=self.project.as_ref().map(|p|p.scene.clone()).unwrap_or_default();
         if self.page!=Page::Robot {if let Some(s)=self.session(){cfg=cfg.for_session(s);}}
         let asset_dir=cfg.asset_dir.as_ref().map(PathBuf::from).map(|p|if p.is_relative(){self.root().unwrap_or(Path::new(".")).join(p)}else{p})
-            .unwrap_or_else(||std::env::var_os("OZTON_HUB_ASSETS").map(PathBuf::from).unwrap_or_else(||PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models")));
+            .or_else(||std::env::var_os("OZTON_HUB_ASSETS").map(PathBuf::from));
         let key=format!("{:?}|{}|{}|{}",asset_dir,cfg.width_m,cfg.length_m,cfg.override_goals);
         if self.assets_key!=key{
             self.assets_key=key;
-            self.assets=if cfg.validate().is_ok(){models::Assets::load(&asset_dir,cfg.width_m,cfg.length_m,cfg.override_goals,true).ok()}else{None};
+            self.assets=if cfg.validate().is_ok(){match asset_dir{Some(dir)=>models::Assets::load(&dir,cfg.width_m,cfg.length_m,cfg.override_goals,true).ok(),None=>models::Assets::bundled(cfg.width_m,cfg.length_m,cfg.override_goals).ok()}}else{None};
         }
         self.effective=cfg;
     }
