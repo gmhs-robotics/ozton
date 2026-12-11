@@ -63,6 +63,7 @@ async fn main() {
         eprintln!("Scene dimensions must be positive and finite");return;
     }
     let sessions=match log::read(&path) {Ok(s) if !s.is_empty()=>s,Ok(_)=>{eprintln!("No records");return;},Err(e)=>{eprintln!("{e}");return;}};
+    let scene_configs:Vec<_>=sessions.iter().map(|s|cfg.for_session(s)).collect();
     let asset_dir=cfg.asset_dir.as_deref().map(PathBuf::from).or_else(||{
         [PathBuf::from("models"),PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models")]
             .into_iter().find(|path|path.join("field.glb").is_file())
@@ -82,7 +83,7 @@ async fn main() {
         .filter(|r|is_event(r)).filter_map(|r|Some((r.time?,dashboard::event_title(r)))).collect()).collect();
     let log_rows:Vec<Vec<usize>>=sessions.iter().map(|s|s.rows.iter().enumerate().filter_map(|(i,r)|dashboard::event(r).then_some(i)).collect()).collect();
     loop {
-        let s=&sessions[selected]; let w=screen_width(); let h=screen_height();
+        let s=&sessions[selected]; let cfg=&scene_configs[selected]; let w=screen_width(); let h=screen_height();
         let side=(w*0.32).clamp(220.0,520.0).min(w*0.48); let left=w-side;
         let view_h=(h*(if graph_focus {0.33}else{0.55})).max(150.0); let timeline_y=view_h+6.0;
         if !searching && is_key_pressed(KeyCode::G){graph_focus=!graph_focus;}
@@ -95,6 +96,7 @@ async fn main() {
         if !searching && is_key_pressed(KeyCode::M)&&assets.is_some(){use_models=!use_models;}
         if !searching && is_key_pressed(KeyCode::F){follow=!follow;}
         if !searching && is_key_pressed(KeyCode::R){az=0.7;pitch=0.95;distance=5.5;follow=false;top=false;}
+        if !searching && is_key_pressed(KeyCode::J) {if let Some(reg)=s.latest("LOCALIZATION_REGISTER",s.duration){t=reg.time.unwrap_or(t);play=false;}}
         if play {t=(t+get_frame_time() as f64*speed).min(s.duration); if t>=s.duration{play=false;}}
         let (mx,my)=mouse_position();
         if mx<left && my<view_h && my>65.0 {
@@ -107,9 +109,18 @@ async fn main() {
         let position=if top {target+vec3(0.0,distance,0.0)} else {target+vec3(distance*pitch.cos()*az.sin(),distance*pitch.sin(),distance*pitch.cos()*az.cos())};
         set_camera(&Camera3D{position,target,up:if top {vec3(0.0,0.0,-1.0)} else {Vec3::Y},
             projection:if top {Projection::Orthographics} else {Projection::Perspective},
-            fovy:if top {distance} else {45.0},aspect:Some(left/view_h),viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
-        scene::draw(s,&cfg,t,&layers,future,ranges,if use_models{assets.as_ref()}else{None});
+            fovy:if top {distance} else {45.0_f32.to_radians()},aspect:Some(left/view_h),viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
+        scene::draw(s,cfg,t,&layers,future,ranges,if use_models{assets.as_ref()}else{None});
         set_default_camera();
+        if s.latest("LOCALIZATION_REGISTER",t).is_none(){
+            label("UNREGISTERED / local pose is not a field position",14.0,87.0,18.0,ORANGE);
+        }
+        if ranges {
+            if cfg.sensors.is_empty(){label("Ranges: sensor mount geometry unavailable",14.0,109.0,16.0,LIGHTGRAY);}
+            else {for (i,(index,name)) in [("0","X / right"),("1","Y / left"),("2","Z / front"),("3","W / rear")].iter().enumerate(){
+                label(name,14.0+i as f32*100.0,109.0,16.0,scene::range_color(index));
+            }}
+        }
         draw_rectangle(0.0,0.0,left,66.0,Color::new(0.07,0.08,0.12,1.0));
         label(if use_models {"OZTON / LOG REPLAY / CAD"}else{"OZTON / LOG REPLAY / SCHEMATIC"},12.0,20.0,20.0,WHITE);
         label(&format!("{} | session {}/{} | {} rows | {} invalid/truncated",path.display(),selected+1,sessions.len(),s.rows.len(),s.skipped),12.0,36.0,15.0,LIGHTGRAY);
@@ -128,6 +139,7 @@ async fn main() {
         if button(&format!("{speed}x"),145.0,timeline_y+4.0,65.0,false){speed=match speed{0.25=>0.5,0.5=>1.0,1.0=>2.0,2.0=>4.0,_=>0.25};}
         let change_session=button("Next session",215.0,timeline_y+4.0,104.0,false);
         label(&format!("{t:.3} / {:.3} s",s.duration),330.0,timeline_y+21.0,17.0,WHITE);
+        if left>650.0 && button("Register (J)",495.0,timeline_y+4.0,105.0,false){if let Some(reg)=s.latest("LOCALIZATION_REGISTER",s.duration){t=reg.time.unwrap_or(t);play=false;}}
         let tx=12.0;let tw=(left-24.0).max(1.0);let ty=timeline_y+38.0;
         draw_rectangle(tx,ty,tw,12.0,DARKGRAY);
         let markers=&events[selected];
