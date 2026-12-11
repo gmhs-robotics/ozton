@@ -17,6 +17,3 @@ ozton-math = { workspace = true }
 [features]
 logging = ["ozton-diagnostics/logging"]
 
-[[bench]]
-name = "localization"
-harness = false

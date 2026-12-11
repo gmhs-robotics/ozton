@@ -81,21 +81,7 @@ In an open calibration area, select Estimator::Odometry and turn off external co
 A fixed wall is a single `Surface::wall(start_xy, end_xy, height)` with a continuous vertical face from the floor to `height`. For an elevated fixture, use `.with_base_height(base)` on the same type. Sensor-height masks are resolved at localizer construction, so rays above or below the face cannot contribute to MCL or DSR. Planar ray-casting primitives still accept precomputed masks.
 
 
-## Range-assisted forward slip rejection
-
-For robots using powered-wheel forward odometry and a calibrated forward IMU,
-opt in with `VelocityConfig::new().with_range_slip_detection(true)`. The
-localizer compares timestamped changes in two opposing mapped ranges over
-80–250 ms, compensating sensor orientation and mount offsets. During near-straight,
-low-acceleration motion, corroborated range rates that disagree with wheel speed
-by more than 0.25 m/s replace subsequent forward motion increments and the velocity
-measurement. Lateral and gyro measurements are unchanged. Stale, contradictory,
-edge and grazing observations do not establish slip. `FORWARD_SLIP` rows log the
-wheel and range rates for calibration. This is a conservative local prediction
-policy, not an independent absolute pose reset or a full joint slip-state filter.
-Range-assisted odometry is reported in the normal odometry stream when active;
-raw drive positions remain available in tracking diagnostics. The same range
-source also informs MCL, so this is not an independent covariance estimate.
+Powered-wheel odometry assumes traction. There is no separate slip detector; wheel spin can corrupt forward displacement and velocity. The ordinary range estimator can correct pose when a valid observation is accepted.
 
 ## Velocity estimation
 
@@ -177,26 +163,7 @@ heading is independently known. MCL logs distinguish lack of a new range packet
 from missing modeled surfaces, residual and other measurement rejections. The
 fraction of ticks with no new packet is not an estimator failure rate.
 
-### Recover larger local drift
-
-With a local range residual limit configured, opt into
-`MclConfig::with_max_recovery_translation` to recover translations larger than
-that limit. The recovery bound must exceed the residual limit. Recovery
-requires at least three fresh associated readings, two observable axes and
-a longer-than-predicted return. A large short return can influence recovery
-only when an opposing surface independently supports its displacement.
-The estimator checks candidate poses against the original map associations
-and can discard one unambiguously blocked range. Recovery shifts the particle
-cloud in X and Y while retaining tracked heading and particle spread.
-
-Override uses a 5 cm normal gate and a 30 cm recovery cap on Match and Skills
-fields during autonomous. Fast turns still pause range corrections. If
-multiple robots block the useful views, the field is weakly observed, or the
-robot starts farther away than the recovery window, tracking continues on
-odometry until usable readings return. For a known start, register the surveyed pose. An explicit
-stationary DSR is also available where enough clear readings are expected.
-Check `MCL`, `MCL_BEAMS`, and `LOCALIZATION_RANGE` on a practice field before
-relying on recovery during a match.
+If measurements are rejected, the estimator continues using odometry. There is no automatic translation recovery. Register the surveyed starting pose or explicitly request a stationary DSR when appropriate.
 
 ## V5 sensor range and distance-dependent accuracy
 

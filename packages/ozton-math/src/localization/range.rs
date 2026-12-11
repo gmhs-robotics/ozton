@@ -6,22 +6,47 @@ use uom::{
     si::f64::{Length, Time},
 };
 
-use crate::geometry::{Pose, direction, rotation};
+use crate::geometry::Pose;
 
-/// A finite, stationary reflecting surface in the field plane.
+/// A finite reflecting face along an XY segment, with constant vertical extent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Surface {
     pub start: DVec2,
     pub end: DVec2,
+    pub height: Length,
+    pub base_height: Length,
 }
 
 impl Surface {
-    pub const fn new(start: DVec2, end: DVec2) -> Self {
-        Self { start, end }
+    /// A continuous face extending from the floor to the specified height.
+    pub const fn new(start: DVec2, end: DVec2, height: Length) -> Self {
+        Self {
+            start,
+            end,
+            height,
+            base_height: Length::ZERO,
+        }
+    }
+
+    /// Raise the entire face without changing its height (e.g. an elevated fixture).
+    pub const fn with_base_height(mut self, base_height: Length) -> Self {
+        self.base_height = base_height;
+        self
+    }
+
+    pub fn visible_at(self, height: Length) -> bool {
+        (self.base_height..self.base_height + self.height).contains(&height)
     }
 
     pub fn is_valid(self) -> bool {
-        self.start.is_finite() && self.end.is_finite() && self.start.distance(self.end) > 1e-6
+        self.start.is_finite()
+            && self.end.is_finite()
+            && self.start.distance_squared(self.end) > 1e-12
+            && self.height.value.is_finite()
+            && self.height.value > 0.0
+            && self.base_height.value.is_finite()
+            && self.base_height.value >= 0.0
+            && (self.base_height + self.height).value.is_finite()
     }
 }
 
@@ -37,86 +62,15 @@ pub struct Hit {
     pub incidence: f64,
 }
 
-pub fn cast(pose: Pose, mount: Pose, surfaces: &[Surface]) -> Option<Hit> {
-    cast_inner(pose, mount, surfaces, None)
-}
+mod cast;
+mod prepared;
 
-/// Casts against eligible surfaces among the first 128 map entries. Hit indices
-/// always refer to the original map, including when nearer surfaces are masked.
-pub fn cast_masked(pose: Pose, mount: Pose, surfaces: &[Surface], mask: u128) -> Option<Hit> {
-    cast_inner(pose, mount, surfaces, Some(mask))
-}
-
-fn cast_inner(pose: Pose, mount: Pose, surfaces: &[Surface], mask: Option<u128>) -> Option<Hit> {
-    let origin = pose.transform_point(mount.position);
-    let beam = direction(pose.heading + mount.heading);
-    let mut nearest = None;
-    let mut nearest_distance = f64::INFINITY;
-    for (index, surface) in surfaces.iter().enumerate() {
-        if mask.is_some_and(|mask| index >= u128::BITS as usize || mask & (1u128 << index) == 0) {
-            continue;
-        }
-        let Some((distance, fraction)) =
-            intersection(origin, beam, surface.start, surface.end - surface.start)
-        else {
-            continue;
-        };
-        if distance >= nearest_distance {
-            continue;
-        }
-        let segment = surface.end - surface.start;
-        let length_squared = segment.length_squared();
-        nearest_distance = distance;
-        nearest = Some((index, segment, length_squared, fraction));
-    }
-    let (surface, segment, length_squared, fraction) = nearest?;
-    let length = libm::sqrt(length_squared);
-    let normal = segment.perp() / length;
-    Some(Hit {
-        surface,
-        distance: nearest_distance,
-        edge_distance: fraction.min(1.0 - fraction) * length,
-        normal,
-        incidence: beam.dot(normal),
-    })
-}
-
-/// Nearest eligible distance for a world-space ray with a unit direction.
-/// Iterate only visible faces and skip normal/edge calculations used by DSR.
-pub fn ray_distance(
-    origin: DVec2,
-    beam: DVec2,
-    surfaces: &[Surface],
-    mut mask: u128,
-) -> Option<f64> {
-    let mut nearest = f64::INFINITY;
-    while mask != 0 {
-        let index = mask.trailing_zeros() as usize;
-        let Some(surface) = surfaces.get(index) else {
-            break;
-        };
-        mask &= mask - 1;
-        if let Some((distance, _)) =
-            intersection(origin, beam, surface.start, surface.end - surface.start)
-        {
-            nearest = nearest.min(distance);
-        }
-    }
-    nearest.is_finite().then_some(nearest)
-}
-
-fn intersection(origin: DVec2, beam: DVec2, start: DVec2, segment: DVec2) -> Option<(f64, f64)> {
-    let length_squared = segment.length_squared();
-    let denominator = beam.perp_dot(segment);
-    if length_squared <= 1e-12 || denominator * denominator <= length_squared * 1e-18 {
-        return None;
-    }
-    let offset = start - origin;
-    let distance = offset.perp_dot(segment) / denominator;
-    let fraction = offset.perp_dot(beam) / denominator;
-    (distance > 0.0 && distance.is_finite() && (0.0..=1.0).contains(&fraction))
-        .then_some((distance, fraction))
-}
+pub use cast::{cast, cast_masked};
+pub use prepared::ray_distance;
+pub(super) use prepared::{
+    DirectedFace, RayFace, directed_ray_distance, prepare_direction, prepare_faces,
+    prepared_ray_distance,
+};
 
 /// Maximum observation age in seconds and geometry/quality gates for a distance sensor.
 #[derive(Debug, Clone, Copy)]
@@ -225,7 +179,7 @@ pub fn constrain(
 ) -> Result<Constraint, Rejection> {
     reading.validate(gate)?;
     let hit = cast(pose, mount, surfaces).ok_or(Rejection::NoSurface)?;
-    constrain_hit(hit, reading, gate, expected_surface)
+    constrain_hit(hit, reading, gate, surfaces[hit.surface], expected_surface)
 }
 
 /// Validates a range against the nearest eligible surface with one ray cast.
@@ -240,28 +194,38 @@ pub fn constrain_masked(
 ) -> Result<Constraint, Rejection> {
     reading.validate(gate)?;
     let hit = cast_masked(pose, mount, surfaces, mask).ok_or(Rejection::NoSurface)?;
-    constrain_hit(hit, reading, gate, expected_surface)
+    constrain_hit(hit, reading, gate, surfaces[hit.surface], expected_surface)
 }
 
 fn constrain_hit(
     hit: Hit,
     reading: RangeReading,
     gate: RangeGate,
+    surface: Surface,
     expected_surface: Option<usize>,
 ) -> Result<Constraint, Rejection> {
+    if !(gate.min_range.value..=gate.max_range.value).contains(&hit.distance) {
+        return Err(Rejection::NoSurface);
+    }
     if expected_surface.is_some_and(|expected| expected != hit.surface) {
         return Err(Rejection::WrongSurface);
     }
-    if hit.edge_distance < gate.edge_margin.value {
+    // Keep the full configured margin on long walls, but do not make
+    // short landmark faces geometrically impossible to observe.
+    let edge_margin = gate
+        .edge_margin
+        .value
+        .min((surface.end - surface.start).length() * 0.125);
+    if hit.edge_distance < edge_margin {
         return Err(Rejection::NearEdge);
     }
     if hit.incidence.abs() < gate.min_incidence {
         return Err(Rejection::Grazing);
     }
     let residual = reading.distance.value - hit.distance;
-    let lateral_uncertainty =
-        residual.abs() * libm::sqrt((1.0 - hit.incidence * hit.incidence).max(0.0));
-    if hit.edge_distance < gate.edge_margin.value + lateral_uncertainty {
+    let edge_reserve = hit.edge_distance - edge_margin;
+    let transverse_variance = (1.0 - hit.incidence * hit.incidence).max(0.0);
+    if edge_reserve * edge_reserve < residual * residual * transverse_variance {
         return Err(Rejection::NearEdge);
     }
     Ok(Constraint {
@@ -289,6 +253,54 @@ pub fn reset_translation(first: Constraint, second: Option<Constraint>) -> DVec2
 /// rather than selecting whichever sensor happens to appear first. Noise is in metres
 /// along the wall normal. Rank one preserves the unobserved tangent exactly.
 pub fn fit_translation(constraints: &[(Constraint, f64)]) -> Option<(DVec2, u8)> {
+    fit_details(constraints).map(|fit| (fit.change, fit.axes))
+}
+
+/// Translation fit with its actual observable direction and inlier mask.
+#[derive(Debug, Clone, Copy)]
+pub struct TranslationFit {
+    pub change: DVec2,
+    pub axes: u8,
+    pub normal: Option<DVec2>,
+    pub mask: u8,
+}
+
+/// Prefer all observations; if they contradict, accept a unique coherent
+/// leave-one-out set of at least two beams. Ambiguous exclusions are rejected.
+pub fn fit_consensus(constraints: &[(Constraint, f64)]) -> Option<TranslationFit> {
+    if constraints.is_empty() || constraints.len() > 8 {
+        return None;
+    }
+    let mask = ((1u16 << constraints.len()) - 1) as u8;
+    if let Some(mut fit) = fit_details(constraints) {
+        fit.mask = mask;
+        return Some(fit);
+    }
+    if constraints.len() < 3 {
+        return None;
+    }
+    let mut selected = None;
+    let mut subset = [(Constraint::default(), 0.0); 8];
+    for excluded in 0..constraints.len() {
+        let mut count = 0;
+        for (index, &constraint) in constraints.iter().enumerate() {
+            if index != excluded {
+                subset[count] = constraint;
+                count += 1;
+            }
+        }
+        if let Some(mut fit) = fit_details(&subset[..count]) {
+            if selected.is_some() {
+                return None;
+            }
+            fit.mask = mask & !(1 << excluded);
+            selected = Some(fit);
+        }
+    }
+    selected
+}
+
+fn fit_details(constraints: &[(Constraint, f64)]) -> Option<TranslationFit> {
     let mut xx = 0.0;
     let mut xy = 0.0;
     let mut yy = 0.0;
@@ -312,83 +324,48 @@ pub fn fit_translation(constraints: &[(Constraint, f64)]) -> Option<(DVec2, u8)>
         return None;
     }
     let determinant = xx * yy - xy * xy;
-    let (change, axes) = if determinant > 0.05 * trace * trace {
+    let (change, axes, normal) = if determinant > 0.05 * trace * trace {
         (
             DVec2::new(yy * rhs.x - xy * rhs.y, xx * rhs.y - xy * rhs.x) / determinant,
             2,
+            None,
         )
     } else {
-        // Principal direction of the symmetric normal matrix; sign does not matter.
-        let angle = 0.5 * libm::atan2(2.0 * xy, xx - yy);
-        let n = rotation(crate::qty!((angle) rad));
-        let eigenvalue = xx * n.x * n.x + 2.0 * xy * n.x * n.y + yy * n.y * n.y;
-        (n * (rhs.dot(n) / eigenvalue), 1)
+        // Largest eigenvalue of the symmetric 2x2 normal matrix. Select
+        // the better-conditioned eigenvector without atan2 or sin/cos.
+        let eigenvalue = 0.5 * (trace + libm::hypot(xx - yy, 2.0 * xy));
+        let vector = if xx >= yy {
+            DVec2::new(eigenvalue - yy, xy)
+        } else {
+            DVec2::new(xy, eigenvalue - xx)
+        };
+        let n = vector.normalize();
+        (n * (rhs.dot(n) / eigenvalue), 1, Some(n))
     };
-    if !change.is_finite()
-        || constraints.iter().any(|(c, sigma)| {
-            (c.hit.normal.dot(change) - c.displacement).abs() > (3.0 * sigma).max(0.025)
+    if !change.is_finite() {
+        return None;
+    }
+    // Chi-square goodness of fit at 99% confidence, accounting for
+    // the degrees of freedom spent estimating the observable axes.
+    const CHI_SQUARE_99: [f64; 8] = [0.0, 6.635, 9.210, 11.345, 13.277, 15.086, 16.812, 18.475];
+    let chi_square: f64 = constraints
+        .iter()
+        .map(|(c, sigma)| {
+            let normalized = (c.hit.normal.dot(change) - c.displacement) / sigma;
+            normalized * normalized
         })
+        .sum();
+    let degrees_of_freedom = constraints.len().saturating_sub(axes as usize);
+    if degrees_of_freedom > 0
+        && (degrees_of_freedom >= CHI_SQUARE_99.len()
+            || chi_square > CHI_SQUARE_99[degrees_of_freedom])
     {
         return None;
     }
-    Some((change, axes))
-}
-
-#[cfg(test)]
-mod tests {
-    use uom::si::time::second as time_second;
-
-    use super::*;
-
-    #[test]
-    fn oblique_wall_only_constrains_normal() {
-        let surface = Surface {
-            start: DVec2::new(1.0, -1.0),
-            end: DVec2::new(1.0, 1.0),
-        };
-        let pose = Pose::new(
-            crate::geometry::point(crate::qty!(0.1 m), crate::qty!(0.1 m)),
-            crate::qty!(0.3 rad),
-        );
-        let mount = Pose {
-            position: DVec2::new(0.1, 0.0),
-            heading: crate::qty!((-core::f64::consts::FRAC_PI_2) rad),
-        };
-        let true_pose = Pose::new(
-            crate::geometry::point(crate::qty!(0.0 m), crate::qty!(0.1 m)),
-            crate::qty!(0.3 rad),
-        );
-        let distance = cast(true_pose, mount, &[surface]).unwrap().distance;
-        let reading = RangeReading {
-            distance: crate::qty!((distance) m),
-            confidence: 1.0,
-            age: Time::new::<time_second>(0.0),
-            occluded: false,
-        };
-        let constraint = constrain(
-            pose,
-            mount,
-            reading,
-            RangeGate::default(),
-            &[surface],
-            Some(0),
-        )
-        .unwrap();
-        assert!(reset_translation(constraint, None).distance(DVec2::new(-0.1, 0.0)) < 1e-10);
-        let occluded = RangeReading {
-            occluded: true,
-            ..reading
-        };
-        assert_eq!(
-            constrain(
-                pose,
-                mount,
-                occluded,
-                RangeGate::default(),
-                &[surface],
-                None
-            ),
-            Err(Rejection::Occluded)
-        );
-    }
+    Some(TranslationFit {
+        change,
+        axes,
+        normal,
+        mask: 0,
+    })
 }

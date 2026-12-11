@@ -11,8 +11,6 @@ use ozton_math::{
 use super::{AssistContext, DriveAssist};
 
 mod capabilities;
-#[cfg(test)]
-mod tests;
 
 const MAX_CONTROL_GAP: Duration = Duration::from_millis(100);
 

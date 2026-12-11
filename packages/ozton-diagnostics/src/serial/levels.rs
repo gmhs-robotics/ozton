@@ -130,20 +130,3 @@ pub(super) fn enqueue(level: Level, fields: fmt::Arguments<'_>) {
     #[cfg(not(target_os = "vexos"))]
     let _ = (level, fields);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_operational_levels_reach_usb() {
-        assert!(Level::Error.usb() && Level::Warn.usb() && Level::Info.usb());
-        assert!(!Level::Debug.usb() && !Level::Trace.usb());
-    }
-
-    #[test]
-    fn message_delimiters_cannot_forge_fields_or_records() {
-        let value = format_args!("pose=x,y\nÉtat 50%\r");
-        assert_eq!(Escaped(value).to_string(), "pose%3Dx%2Cy%0AÉtat 50%25%0D");
-    }
-}

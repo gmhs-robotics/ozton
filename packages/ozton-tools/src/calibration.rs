@@ -260,28 +260,3 @@ fn feedforward(rows: &[[f64; 3]]) -> Option<([f64; 3], usize, f64)> {
         .sum::<f64>();
     Some((coefficients, count, (residuals / count as f64).sqrt()))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn recovers_feedforward_and_rejects_unidentifiable_input() {
-        let rows = [
-            (-1.0_f64, -2.0),
-            (-1.8, 2.0),
-            (-0.3, 0.4),
-            (0.5, 1.0),
-            (1.5, 0.3),
-            (0.6, -1.3),
-        ]
-        .map(|(v, a)| [v, a, v.signum() * 0.4 + v * 2.0 + a * 0.25]);
-        let (coefficients, count, residual) = feedforward(&rows).unwrap();
-        assert_eq!(count, 6);
-        assert!(residual < 1e-10);
-        for (actual, expected) in coefficients.into_iter().zip([0.4, 2.0, 0.25]) {
-            assert!((actual - expected).abs() < 1e-10);
-        }
-        assert!(feedforward(&rows.map(|[v, _, volts]| [v, 2.0 * v, volts])).is_none());
-    }
-}

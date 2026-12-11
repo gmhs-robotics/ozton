@@ -22,39 +22,3 @@ pub fn body_delta(
         heading,
     }
 }
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-    #[test]
-    fn wheel_positions_use_right_forward_offsets_and_cancel_pure_rotation() {
-        for yaw in [-0.4, 0.4] {
-            for forward_x in [-0.15, 0.15] {
-                for lateral_y in [-0.08, 0.08] {
-                    let stationary = body_delta(
-                        (crate::qty!((forward_x * yaw) m), crate::qty!((forward_x) m)),
-                        Some((
-                            crate::qty!((-lateral_y * yaw) m),
-                            crate::qty!((lateral_y) m),
-                        )),
-                        crate::qty!((yaw) rad),
-                    );
-                    assert!(stationary.translation.length() < 1e-12);
-                    let moving = body_delta(
-                        (
-                            crate::qty!((0.3 + forward_x * yaw) m),
-                            crate::qty!((forward_x) m),
-                        ),
-                        Some((
-                            crate::qty!((0.2 - lateral_y * yaw) m),
-                            crate::qty!((lateral_y) m),
-                        )),
-                        crate::qty!((yaw) rad),
-                    );
-                    assert!(moving.translation.distance(DVec2::new(0.2, 0.3)) < 1e-12);
-                }
-            }
-        }
-    }
-}

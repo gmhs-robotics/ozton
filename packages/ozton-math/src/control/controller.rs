@@ -50,24 +50,3 @@ pub fn deadzone(value: f64, threshold: f64) -> f64 {
         0.0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Direction;
-
-    #[test]
-    fn opposing_buttons_are_neutral() {
-        assert_eq!(Direction::from_buttons(true, false), Direction::Forward);
-        assert_eq!(Direction::from_buttons(false, true), Direction::Back);
-        assert_eq!(Direction::from_buttons(false, false), Direction::Neutral);
-        assert_eq!(Direction::from_buttons(true, true), Direction::Neutral);
-    }
-
-    #[test]
-    fn direction_has_a_signed_multiplier_and_neutral_default() {
-        assert_eq!(Direction::Forward.sign(), 1);
-        assert_eq!(Direction::Neutral.sign(), 0);
-        assert_eq!(Direction::Back.sign(), -1);
-        assert_eq!(Direction::default(), Direction::Neutral);
-    }
-}

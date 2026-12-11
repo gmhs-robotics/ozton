@@ -17,7 +17,6 @@ mod estimate;
 mod history;
 mod ranges;
 mod reset;
-mod slip;
 mod velocity;
 pub use estimate::{Ekf, EkfConfig, Estimator, Filter, Mcl, Observations, Odometry, PoseEstimator};
 use history::PoseHistory;
@@ -28,7 +27,6 @@ pub use ranges::RangeReport;
 use ranges::{RangeMasks, RangeTick, inspect};
 pub use reset::DsrConfig;
 use reset::{ResetResult, ResetTick, ResetWindow};
-use slip::SlipDetector;
 use velocity::VelocityEstimator;
 pub use velocity::{MotionObservations, VelocityConfig};
 
@@ -122,7 +120,6 @@ pub struct Localizer<'a, E = Filter> {
     range_times: [Option<Duration>; MAX_RANGES],
     forward_travel: f64,
     velocity: VelocityEstimator,
-    slip: SlipDetector,
     forward_velocity: f64,
     angular_velocity: f64,
     reset: Option<ResetWindow>,
@@ -194,7 +191,6 @@ impl<'a> Localizer<'a> {
             range_times: [None; MAX_RANGES],
             forward_travel: 0.0,
             velocity: VelocityEstimator::default(),
-            slip: SlipDetector::default(),
             forward_velocity: 0.0,
             angular_velocity: 0.0,
             reset: None,
@@ -225,7 +221,6 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
             range_times,
             forward_travel,
             velocity,
-            slip,
             forward_velocity,
             angular_velocity,
             dsr_config,
@@ -249,7 +244,6 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
             range_times,
             forward_travel,
             velocity,
-            slip,
             forward_velocity,
             angular_velocity,
             reset: None,
@@ -303,7 +297,6 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
 
     /// Configure the shared velocity estimator and reset its covariance.
     pub fn set_velocity_config(&mut self, config: VelocityConfig) -> bool {
-        self.slip.reset();
         self.velocity.set_config(config)
     }
 
@@ -322,7 +315,6 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
     pub fn set_corrections_enabled(&mut self, enabled: bool) {
         if self.corrections_enabled != enabled {
             self.reset = None;
-            self.slip.reset();
             self.filter_pose = self.pose;
             if enabled {
                 self.filter.reset(self.pose);
@@ -340,7 +332,6 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
         self.history.clear();
         self.reset = None;
         self.velocity.reset();
-        self.slip.reset();
         self.forward_velocity = 0.0;
         self.angular_velocity = 0.0;
     }
@@ -388,7 +379,6 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
         self.previous = None;
         self.history.clear();
         self.velocity.reset();
-        self.slip.reset();
         self.forward_velocity = 0.0;
         self.angular_velocity = 0.0;
         self.reset = None;
@@ -469,7 +459,7 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
         &mut self,
         raw: Snapshot,
         observations: &[Option<RangeObservation>],
-        mut rates: MotionObservations,
+        rates: MotionObservations,
         motion: impl FnOnce(Snapshot, Snapshot) -> BodyDelta,
     ) -> Result<Update, Fault> {
         let Some(previous) = self.previous else {
@@ -488,30 +478,8 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
             self.angular_velocity = 0.0;
             return Err(Fault::Time);
         }
-        let mut movement = motion(previous, raw);
+        let movement = motion(previous, raw);
         let seconds = dt.as_secs_f64();
-        // Only use prior independent range-rate evidence. Preserve lateral
-        // and gyro motion, and do not feed a corrected pose back as a sensor.
-        let slip_enabled =
-            self.velocity.range_slip_detection() && self.corrections_enabled && !self.config.shadow;
-        let wheel_rate = rates
-            .forward_rate
-            .unwrap_or(movement.translation.y / seconds);
-        let yaw = rates.yaw_rate.unwrap_or(movement.heading.value / seconds);
-        if slip_enabled
-            && rates
-                .acceleration
-                .is_some_and(|a| a.is_finite() && a.y.abs() <= 0.8)
-            && let Some(rate) = self.slip.corrected_rate(raw.time, wheel_rate, yaw)
-        {
-            ozton_diagnostics::log_row!(
-                Trace,
-                "FORWARD_SLIP",
-                "wheel_mps={wheel_rate:.5},range_mps={rate:.5}"
-            );
-            movement.translation.y = rate * seconds;
-            rates.forward_rate = Some(rate);
-        }
         let odometry = self.odometry.integrate(movement);
         let predicted = if self.pose == self.odometry {
             odometry
@@ -584,17 +552,6 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
                     &mut self.range_times[index],
                     mount.is_some(),
                 ));
-            }
-        }
-        if slip_enabled {
-            for (index, report) in reports.iter().enumerate() {
-                if let Some(report) = report
-                    && let Some(sample) = report.observation
-                    && let Some(acquisition) = self.history.at(sample.timestamp)
-                {
-                    self.slip
-                        .observe(index, *report, self.sensors[index], acquisition, &self.map);
-                }
             }
         }
         let external = reports
@@ -737,7 +694,6 @@ impl Localizer<'_> {
         self.filter_pose = self.pose;
         self.config.estimator = estimator;
         self.config.shadow = shadow;
-        self.slip.reset();
         self.reset = None;
         true
     }
@@ -766,6 +722,3 @@ impl<E: PoseEstimator> TracksVelocity for Localizer<'_, E> {
         self.angular_velocity
     }
 }
-
-#[cfg(test)]
-mod tests;

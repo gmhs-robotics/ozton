@@ -208,7 +208,6 @@ dependencies = [
  "ozton-runtime",
  "ozton-tracking",
  "ozton-ui",
- "vex-sdk-mock",
  "vexide",
 ]
 
@@ -233,7 +232,6 @@ dependencies = [
  "ozton-localization",
  "ozton-math",
  "ozton-tracking",
- "vex-sdk-mock",
  "vexide",
 ]
 
@@ -278,7 +276,6 @@ dependencies = [
  "ozton-motion",
  "ozton-tracking",
  "ozton-ui",
- "vex-sdk-mock",
  "vexide",
 ]
 

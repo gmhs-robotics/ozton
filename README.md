@@ -46,6 +46,6 @@ Enable the `logging` feature to record detailed telemetry and profiling to a new
 
 Build the documentation locally with `mdbook build docs`, or preview changes with `mdbook serve docs --open`.
 
-Ozton is developed in the open. Hardware validation is still necessary: CI checks the Rust workspace, simulations and V5 compilation, not how accurately your specific robot moves.
+Ozton is developed in the open. Hardware validation is still necessary: CI checks the Rust workspace and V5 compilation, not how accurately your specific robot moves.
 
 Licensed under [MIT](LICENSE-MIT.md) or [Apache 2.0](LICENSE-APACHE.md).

@@ -8,9 +8,7 @@ use ozton_math::{
 };
 
 use super::{MotionExecution, PathActions, PoseMotionError, RangeResetDrive};
-use crate::basic::differential::{
-    DifferentialFeedback, DifferentialTarget, DriveOptions, TerminalPose,
-};
+use crate::basic::differential::{DifferentialFeedback, DifferentialTarget, DriveOptions};
 
 pub(super) struct Trajectory<'a> {
     pub path: &'a ozton_math::path::Path,
@@ -59,13 +57,12 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         log_row!(
             Debug,
             "MOTION_CONFIG",
-            "linear_kp={lkp},linear_ki={lki},linear_kd={lkd},angular_kp={akp},angular_ki={aki},angular_kd={akd},wheel_limit_mps={:.6},accel_mps2={:.6},decel_mps2={:.6},lateral_accel_mps2={:.6},track_width_m={:.6},brake_latency_ms={}",
+            "linear_kp={lkp},linear_ki={lki},linear_kd={lkd},angular_kp={akp},angular_ki={aki},angular_kd={akd},wheel_limit_mps={:.6},accel_mps2={:.6},decel_mps2={:.6},lateral_accel_mps2={:.6},track_width_m={:.6}",
             options.maximum_wheel_speed.value,
             config.limits.acceleration.value,
             config.limits.deceleration.value,
             config.limits.lateral_acceleration.value,
-            options.track_width.value,
-            config.limits.brake_latency.as_millis()
+            options.track_width.value
         );
         Ok(Self {
             drive,
@@ -223,7 +220,9 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             let _span = ozton_diagnostics::profile::Span::new(
                 ozton_diagnostics::profile::Stage::MotionTick,
             );
-            warnings.stage(started.elapsed(), timeout);
+            if started.elapsed() >= timeout {
+                return Err(PoseMotionError::StageTimeout);
+            }
             let Some(feedback) = read_feedback(self.drive).map_err(PoseMotionError::Tracking)?
             else {
                 self.drive
@@ -268,11 +267,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             )?;
             interrupted = false;
             controller.record_applied_wheels(command.wheels);
-            if command.emergency_brake {
-                self.drive
-                    .emergency_brake()
-                    .map_err(PoseMotionError::StopFailed)?;
-            } else if command.complete || command.brake {
+            if command.complete || command.brake {
                 self.drive.brake().map_err(PoseMotionError::StopFailed)?;
             } else {
                 output(
@@ -298,7 +293,6 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         let config = self.config;
         let options = self.options;
         let mut progress = Progress::default();
-        let mut terminal = None;
         self.execute(
             config,
             options,
@@ -308,29 +302,8 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 let dt = tick.dt;
                 if tick.interrupted {
                     progress = Progress::default();
-                    terminal = None;
                 }
-                let mut braking = false;
-                let (wheels, ready) = if let DifferentialTarget::DriveToPose {
-                    target: pose,
-                    reverse,
-                    ..
-                } = target
-                    && (terminal.is_some()
-                        || feedback.pose.position.distance(pose.position)
-                            <= options.position_tolerance.value)
-                {
-                    let capture = terminal.get_or_insert_with(TerminalPose::default);
-                    let (wheels, ready, _, changed) =
-                        capture.step(controller, pose, reverse, feedback, dt, options);
-                    braking = capture.is_braking();
-                    if changed {
-                        progress = Progress::default();
-                    }
-                    (wheels, ready)
-                } else {
-                    controller.step(target, feedback, dt, options)
-                };
+                let (wheels, ready) = controller.step(target, feedback, dt, options);
                 let complete = tick.arrived(ready);
                 if progress.stalled(target, feedback, ready, dt, config.timing.progress_timeout) {
                     tick.warnings.progress();
@@ -357,8 +330,8 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 Ok(ControlCommand {
                     wheels,
                     complete,
-                    brake: terminal.is_some() && ready,
-                    emergency_brake: braking,
+                    brake: ready,
+
                 })
             },
             output,
@@ -404,7 +377,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 continue;
             }
             let follower =
-                ProfiledFollower::new(path, config.path.lookahead.nominal(), config.tuning.angular)
+                ProfiledFollower::new(path, config.path.lookahead.nominal())
                     .with_config(config.path)
                     .and_then(|follower| follower.prepare(config.timing.period, reverse))
                     .ok_or(PoseMotionError::Configuration)?;
@@ -418,8 +391,6 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         let mut stage_start = 0.0;
         let mut best = f64::INFINITY;
         let mut no_progress = Duration::ZERO;
-        let mut terminal_pose = TerminalPose::default();
-        let mut terminal = false;
         log_event!(Info, "motion", "Trajectory: started");
         let end = path.end();
         let planned_duration = follower.planned_duration();
@@ -447,8 +418,6 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 if tick.interrupted {
                     best = f64::INFINITY;
                     no_progress = Duration::ZERO;
-                    terminal_pose = TerminalPose::default();
-                    follower.reset_feedback();
                 }
                 let observation = follower.observe(
                     feedback.pose,
@@ -489,47 +458,15 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 let heading_error = wrap_heading(target.heading - feedback.pose.heading)
                     .value
                     .abs();
-                if !terminal && stage_index + 1 == stages.len() && follower.is_terminal(options.position_tolerance.value) {
-                    terminal = true;
-                    log_event!(Info, "motion", "Trajectory: entering final pose correction");
-                    best = f64::INFINITY;
-                    no_progress = Duration::ZERO;
-                    controller.reset_feedback();
-                }
-                let cusp_ready = terminal && arrival == Arrival::Reverse
-                    && distance <= options.position_tolerance.value
-                    && heading_error <= options.heading_tolerance.value
-                    && feedback.forward_velocity.value.powi(2) + feedback.lateral_velocity.value.powi(2)
-                        <= options.speed_tolerance.value.powi(2)
+                let reached = stage_index + 1 == stages.len()
+                    && distance <= options.position_tolerance.value;
+                let slow = feedback.forward_velocity.value.powi(2) + feedback.lateral_velocity.value.powi(2)
+                    <= options.speed_tolerance.value.powi(2)
                     && feedback.angular_velocity.value.abs() <= options.angular_speed_tolerance.value;
-                let (requested, wheels, ready, objective, phase_changed) = if cusp_ready {
-                    ([0.0; 2], [0.0; 2], true, 0.0, false)
-                } else if terminal {
-                    let (wheels, ready, objective, changed) =
-                        terminal_pose.step(controller, target, reverse, feedback, dt, options);
-                    (wheels, wheels, ready, objective, changed)
-                } else {
-                    let desired = follower.command(
-                        feedback.pose,
-                        reverse,
-                        [feedback.lateral_velocity, feedback.forward_velocity],
-                        feedback.angular_velocity,
-                        config.limits.brake_latency,
-                        dt,
-                    );
-                    let (wheels, ready) = controller.limit_step(desired, false, dt, options);
-                    (
-                        desired,
-                        wheels,
-                        ready,
-                        end.distance - observation.distance,
-                        false,
-                    )
-                };
-                if phase_changed {
-                    best = f64::INFINITY;
-                    no_progress = Duration::ZERO;
-                }
+                let ready = reached && slow;
+                let requested = if reached { [0.0; 2] } else { follower.command(feedback.pose, reverse, dt) };
+                let (wheels, _) = controller.limit_step(requested, ready, dt, options);
+                let objective = end.distance - observation.distance;
                 if ready || objective < best - 0.002 {
                     best = objective;
                     no_progress = Duration::ZERO;
@@ -544,7 +481,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 log_row!(
                     Trace,
                     "PATH_TICK",
-                    "sample_ms={},nominal_progress_s={nominal_progress_time:.5},progress_m={:.5},cross_m={cross:.5},x_m={:.5},y_m={:.5},heading_rad={:.5},error_m={distance:.5},heading_error_rad={heading_error:.5},left_mps={:.5},right_mps={:.5},terminal={terminal},complete={complete},dt_us={},requested_left_mps={:.5},requested_right_mps={:.5},forward_mps={:.5},lateral_mps={:.5},yaw_radps={:.5}",
+                    "sample_ms={},nominal_progress_s={nominal_progress_time:.5},progress_m={:.5},cross_m={cross:.5},x_m={:.5},y_m={:.5},heading_rad={:.5},error_m={distance:.5},heading_error_rad={heading_error:.5},left_mps={:.5},right_mps={:.5},complete={complete},dt_us={},requested_left_mps={:.5},requested_right_mps={:.5},forward_mps={:.5},lateral_mps={:.5},yaw_radps={:.5}",
                     feedback.time.as_millis(),
                     observation.distance,
                     feedback.pose.position.x,
@@ -562,8 +499,8 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 Ok(ControlCommand {
                     wheels,
                     complete,
-                    brake: terminal && ready,
-                    emergency_brake: terminal && terminal_pose.is_braking(),
+                    brake: ready,
+
                 })
             },
             &mut |drive, wheels| drive.drive_wheels(wheels),
@@ -577,8 +514,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         let pose = self.drive.localization().pose();
         let error = pose.position.distance(target.position);
         let heading_error = wrap_heading(target.heading - pose.heading).value.abs();
-        let passed = error <= options.position_tolerance.value
-            && heading_error <= options.heading_tolerance.value;
+        let passed = error <= options.position_tolerance.value;
         log_row!(
             Info,
             "PATH_RESULT",
@@ -742,7 +678,7 @@ struct ControlCommand {
     wheels: [f64; 2],
     complete: bool,
     brake: bool,
-    emergency_brake: bool,
+
 }
 
 impl<D: MotionExecution> Drop for PoseSession<'_, D> {
@@ -848,24 +784,13 @@ impl Progress {
 // Monitoring thresholds never change wheel output or terminate a valid motion.
 #[derive(Default)]
 struct MotionWarnings {
-    stage_reported: bool,
+
     progress_reported: bool,
     cross_track_reported: bool,
     pose_reported: bool,
 }
 
 impl MotionWarnings {
-    fn stage(&mut self, elapsed: Duration, threshold: Duration) {
-        if elapsed >= threshold && !self.stage_reported {
-            self.stage_reported = true;
-            log_event!(
-                Warn,
-                "motion",
-                "Stage exceeded expected duration; continuing feedback"
-            );
-        }
-    }
-
     fn progress(&mut self) {
         if !self.progress_reported {
             self.progress_reported = true;

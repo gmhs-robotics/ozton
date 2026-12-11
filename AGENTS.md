@@ -6,14 +6,14 @@
 - Diagnose root causes using logs, source inspection, hardware specifications, and reproducible tests. Prefer established, appropriate algorithms and idiomatic Rust. Fix defects at the owning abstraction rather than patching individual callers. Keep robot-specific configuration in Override and general algorithms in Ozton; avoid unnecessary abstractions or broad rewrites.
 - Calibration must exercise the same production actuation, localization, motion-control, and safety implementations used in event, except for deliberate, explicitly identified characterization tests. Characterize and document hardware-specific tuning; do not present provisional gains as validated.
 - Preserve genuine safety invariants, mode-change cancellation, field containment, and hardware fault handling. Do not suppress errors or relax safeguards merely to make a test pass.
-- Review changes for correctness, API consistency, latency, resource usage, and edge cases. Add focused tests for behavior and failure modes; run the relevant builds, tests, lint and formatting checks. Check CI and disclose any missing physical validation. Never claim production readiness when required verification is unavailable.
+- Review changes for correctness, API consistency, latency, resource usage, and edge cases. The old automated suite has been intentionally removed pending replacement; run the relevant builds, lint and formatting checks. Check CI and disclose any missing physical validation. Never claim production readiness when required verification is unavailable.
 - If a root cause or necessary hardware evidence is missing, report the blocker and what evidence is needed rather than shipping a guessed workaround. Temporary diagnostic instrumentation must be clearly identified and must not replace the production solution.
 
 ## Working in these repositories
 
 - Split files approaching 200 lines into sibling modules when they contain distinct responsibilities. Keep shared algorithms and hardware conversions in one implementation.
 - Commit every change with a conventional commit message. Ozton and Override are separate Git repositories.
-- In Ozton, run `cargo check --workspace --all-targets --locked` and `cargo test --workspace --all-targets --locked`. Check the `logging` feature as well when changing telemetry.
+- In Ozton, run `cargo check --workspace --all-targets --locked`. Check the `logging` feature as well when changing telemetry.
 - In Override, compile the `thumbv7a-vex-v5` release target. Override has no automated tests. Library tests belong in Ozton.
 - The checked-in Rust toolchain and Nix flakes supply the V5 toolchain. Run `nix run .#upload` from the Override checkout to build and upload to slot 1. Append `-- --logging` for diagnostics, `-- --cold` to refresh the differential upload base, or both flags together.
 

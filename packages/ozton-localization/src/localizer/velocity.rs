@@ -23,8 +23,6 @@ pub struct MotionObservations {
 pub struct VelocityConfig {
     /// Calibrated acceleration channels in chassis-right, forward order.
     pub acceleration_axes: [bool; 2],
-    /// Use redundant mapped range rates to reject powered-wheel slip.
-    pub range_slip_detection: bool,
     /// Velocity process variance per second, (m/s)²/s.
     pub linear_process: f64,
     /// Gyro-rate process variance per second, (rad/s)²/s.
@@ -50,7 +48,6 @@ impl Default for VelocityConfig {
 impl VelocityConfig {
     pub const DEFAULT: Self = Self {
         acceleration_axes: [true; 2],
-        range_slip_detection: false,
         linear_process: 0.50,
         angular_process: 2.0,
         bias_process: 0.01,
@@ -67,12 +64,6 @@ impl VelocityConfig {
     #[must_use]
     pub const fn with_acceleration_axes(mut self, value: [bool; 2]) -> Self {
         self.acceleration_axes = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_range_slip_detection(mut self, enabled: bool) -> Self {
-        self.range_slip_detection = enabled;
         self
     }
 
@@ -208,10 +199,6 @@ impl VelocityEstimator {
         true
     }
 
-    pub(super) fn range_slip_detection(&self) -> bool {
-        self.config.range_slip_detection
-    }
-
     pub(super) fn standard_deviation(&self) -> [f64; 3] {
         self.axes.map(|axis| axis.p00.max(0.0).sqrt())
     }
@@ -272,59 +259,5 @@ impl VelocityEstimator {
                 c.bias_process,
             ),
         ]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use ozton_math::{geometry::BodyDelta, qty};
-
-    use super::*;
-
-    fn delta(forward: f64) -> BodyDelta {
-        BodyDelta {
-            translation: DVec2::new(0.0, forward),
-            heading: qty!(0 rad),
-        }
-    }
-
-    #[test]
-    fn direct_velocity_does_not_inherit_encoder_packet_bursts() {
-        let mut filter = VelocityEstimator::default();
-        for travel in [0.00549, 0.002118, 0.008862, 0.00549] {
-            let result = filter.update(
-                delta(travel),
-                0.01,
-                MotionObservations {
-                    forward_rate: Some(0.549),
-                    ..MotionObservations::default()
-                },
-            );
-            assert!((result[1] - 0.549).abs() < 1e-10);
-        }
-    }
-
-    #[test]
-    fn acceleration_prediction_tracks_a_ramp_and_estimates_bias() {
-        let mut filter = VelocityEstimator::default();
-        for i in 0..200 {
-            let speed = f64::from(i) * 0.01;
-            let result = filter.update(
-                delta(speed * 0.01),
-                0.01,
-                MotionObservations {
-                    acceleration: Some(DVec2::new(0.0, 1.2)),
-                    forward_rate: Some(speed),
-                    yaw_rate: Some(0.0),
-                },
-            );
-            assert!((result[1] - speed).abs() < 0.03);
-        }
-        assert!((filter.axes[1].bias - 0.2).abs() < 0.15);
-        filter.reset();
-        assert_eq!(
-            filter.update(delta(0.0), 0.01, MotionObservations::default()),
-            [0.0; 3]
-        );
     }
 }

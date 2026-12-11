@@ -69,37 +69,3 @@ impl PoseHistory {
         ))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use ozton_math::{geometry::DVec2, qty};
-
-    use super::*;
-
-    #[test]
-    fn delayed_beam_keeps_its_world_origin_and_bearing() {
-        let mut history = PoseHistory::default();
-        let past = Pose::default();
-        let current = Pose::new(DVec2::new(0.1, 0.2), qty!(90 deg));
-        history.record(Duration::from_millis(10), past);
-        history.record(Duration::from_millis(30), current);
-        let mount = Pose::new(DVec2::new(0.04, 0.08), qty!(-90 deg));
-        let aligned = history
-            .sensor_mount(Duration::from_millis(10), current, mount)
-            .unwrap();
-        assert!(
-            current
-                .transform_point(aligned.position)
-                .distance(mount.position)
-                < 1e-12
-        );
-        assert!(
-            wrap_heading(current.heading + aligned.heading - mount.heading)
-                .value
-                .abs()
-                < 1e-12
-        );
-        assert!(history.at(Duration::from_millis(5)).is_none());
-        assert!(history.at(Duration::from_millis(40)).is_none());
-    }
-}

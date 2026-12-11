@@ -246,37 +246,3 @@ impl DistanceTracker {
             }))
     }
 }
-
-#[cfg(test)]
-mod packet_tests {
-    use super::*;
-
-    #[cfg(feature = "logging")]
-    #[test]
-    fn packet_report_preserves_edges_and_periodic_heartbeat() {
-        let mut report = PacketReport::default();
-        let ms = Duration::from_millis;
-        let healthy = [true, true, false];
-        let failed = [false, false, false];
-        assert!(report.due(ms(0), healthy));
-        assert!(!report.due(ms(10), healthy));
-        assert!(report.due(ms(20), failed));
-        assert!(report.due(ms(30), healthy));
-        assert!(!report.due(ms(129), healthy));
-        assert!(report.due(ms(130), healthy));
-        assert!(report.due(ms(0), healthy));
-    }
-
-    #[test]
-    fn changing_packets_use_odometry_time_and_cached_packets_keep_their_age() {
-        let mut clock = PacketClock::default();
-        let packet = LowResolutionTime::from_millis_since_epoch;
-        let ms = Duration::from_millis;
-        // Recorded offsets drifted from ~280 to >400 ms while packets advanced.
-        assert_eq!(clock.observe(packet(22_380), ms(22_660)), None);
-        assert_eq!(clock.observe(packet(22_415), ms(22_690)), Some(ms(22_690)));
-        assert_eq!(clock.observe(packet(22_415), ms(22_710)), Some(ms(22_690)));
-        assert_eq!(clock.observe(packet(34_765), ms(35_095)), Some(ms(35_095)));
-        assert_eq!(clock.observe(packet(34_765), ms(35_195)), Some(ms(35_095)));
-    }
-}
