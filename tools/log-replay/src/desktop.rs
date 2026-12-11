@@ -52,11 +52,12 @@ struct App{
     editor:desktop_editor::Editor,replay:desktop_replay::Replay,tuning:desktop_tuning::Tuning,
     assets:Option<models::Assets>,assets_key:String,viewport:Option<eg::Rect>,
     effective:Config,diagnostic_filter:String,analysis_tab:usize,
+    comparison:Option<Value>,comparing:Option<mpsc::Receiver<Result<Value,String>>>,
 }
 impl App{
     fn new()->Self{
         let prefs=fs::File::open(prefs_path()).ok().and_then(|f|serde_json::from_reader(f).ok()).unwrap_or_default();
-        let mut app=Self{prefs,page:Page::Home,project:None,manifest:None,dirty:false,new_name:"New robot".into(),show_new:false,pending_project:None,loaded:None,loading:None,runs:vec![],run_filter:String::new(),session:0,status:"Ready".into(),error:None,editor:Default::default(),replay:Default::default(),tuning:Default::default(),assets:None,assets_key:String::new(),viewport:None,effective:Config::default(),diagnostic_filter:String::new(),analysis_tab:0};
+        let mut app=Self{prefs,page:Page::Home,project:None,manifest:None,dirty:false,new_name:"New robot".into(),show_new:false,pending_project:None,loaded:None,loading:None,runs:vec![],run_filter:String::new(),session:0,status:"Ready".into(),error:None,editor:Default::default(),replay:Default::default(),tuning:Default::default(),assets:None,assets_key:String::new(),viewport:None,effective:Config::default(),diagnostic_filter:String::new(),analysis_tab:0,comparison:None,comparing:None};
         // A stale recent project must never prevent launch.
         if let Some(path)=app.prefs.last_project.clone(){if path.is_file(){app.open_project(path);}}
         app
@@ -71,7 +72,7 @@ impl App{
         if self.dirty{self.pending_project=Some(path);return;}
         match project::load(&path){
             Ok(p)=>{
-                self.project=Some(p);self.manifest=Some(path.clone());self.dirty=false;self.loaded=None;self.loading=None;self.session=0;self.replay.reset();self.tuning=Default::default();self.editor=Default::default();self.assets_key.clear();
+                self.project=Some(p);self.manifest=Some(path.clone());self.dirty=false;self.loaded=None;self.loading=None;self.comparison=None;self.comparing=None;self.session=0;self.replay.reset();self.tuning=Default::default();self.editor=Default::default();self.assets_key.clear();
                 self.prefs.recent.retain(|v|v!=&path);self.prefs.recent.insert(0,path.clone());self.prefs.recent.truncate(12);self.prefs.last_project=Some(path);
                 self.refresh_runs();self.persist_preferences();self.page=Page::Home;self.status="Project opened".into();
             }
@@ -101,6 +102,27 @@ impl App{
             Some(Ok(Ok(run)))=>{self.loaded=Some(run);self.session=0;self.replay.reset();self.tuning=Default::default();self.page=Page::Replay;self.status="Run loaded".into();self.loading=None;}
             Some(Ok(Err(e)))=>{self.fail(e);self.loading=None;self.status="Run load failed".into();}
             Some(Err(mpsc::TryRecvError::Disconnected))=>{self.loading=None;self.fail("Run loader stopped unexpectedly");}
+            _=>{}
+        }
+    }
+    fn compare_dialog(&mut self){
+        if self.comparing.is_some(){return;}
+        let Some(paths)=rfd::FileDialog::new().add_filter("Ozton logs",&["log"]).pick_files()else{return;};
+        if paths.len()<2{self.fail("Select at least two recordings for comparison");return;}
+        let(tx,rx)=mpsc::channel();self.comparing=Some(rx);self.status="Comparing runs".into();
+        std::thread::spawn(move||{
+            let result=(||{
+                let mut runs=Vec::new();
+                for path in paths{let run=Loaded::read(path)?;runs.push(serde_json::json!({"path":run.path,"sessions":run.reports}));}
+                Ok(serde_json::json!({"schema_version":1,"runs":runs,"warning":"Compare equivalent trials; estimated pose is not ground truth."}))
+            })();let _=tx.send(result);
+        });
+    }
+    fn poll_comparison(&mut self){
+        match self.comparing.as_ref().map(|r|r.try_recv()){
+            Some(Ok(Ok(v)))=>{self.comparison=Some(v);self.comparing=None;self.status="Comparison ready".into();self.page=Page::Analysis;self.analysis_tab=5;}
+            Some(Ok(Err(e)))=>{self.comparing=None;self.fail(e);self.status="Comparison failed".into();}
+            Some(Err(mpsc::TryRecvError::Disconnected))=>{self.comparing=None;self.fail("Comparison worker stopped");}
             _=>{}
         }
     }
@@ -153,7 +175,7 @@ impl App{
                 ui.with_layout(eg::Layout::right_to_left(eg::Align::Center),|ui|{ui.label(self.project.as_ref().map(|p|p.name.as_str()).unwrap_or("No project"));if self.dirty{ui.colored_label(eg::Color32::YELLOW,"Unsaved");}});
             });
         });
-        eg::TopBottomPanel::bottom("status").show(ctx,|ui|{ui.horizontal(|ui|{if self.loading.is_some(){ui.spinner();}ui.label(&self.status);ui.with_layout(eg::Layout::right_to_left(eg::Align::Center),|ui|{ui.small("Local workspace · no robot commands sent");});});});
+        eg::TopBottomPanel::bottom("status").show(ctx,|ui|{ui.horizontal(|ui|{if self.loading.is_some()||self.comparing.is_some(){ui.spinner();}ui.label(&self.status);ui.with_layout(eg::Layout::right_to_left(eg::Align::Center),|ui|{ui.small("Local workspace · no robot commands sent");});});});
         eg::SidePanel::left("navigation").resizable(true).default_width(205.0).show(ctx,|ui|{
             ui.add_space(10.0);ui.heading("Workspace");ui.add_space(12.0);
             for (page,name) in Page::ALL{if ui.selectable_label(self.page==page,name).clicked(){self.page=page;}}
@@ -176,7 +198,7 @@ impl App{
                         Page::Home=>self.home(ui),
                         Page::Robot=>self.robot_ui(ui),
                         Page::Runs=>self.runs_ui(ui),
-                        Page::Replay|Page::Analysis if self.loaded.is_none()=>{ui.heading("Open a recorded run");ui.label("Select a .log from your run library or open one directly.");if ui.button("Open log…").clicked(){if let Some(p)=open_dialog(&["log"]){self.load_run(p);}}},
+                        Page::Replay if self.loaded.is_none()=>{ui.heading("Open a recorded run");ui.label("Select a .log from your run library or open one directly.");if ui.button("Open log…").clicked(){if let Some(p)=open_dialog(&["log"]){self.load_run(p);}}},
                         Page::Analysis=>self.analysis_ui(ui),
                         Page::Tuning=>{let run=self.loaded.as_ref().and_then(|r|r.sessions.get(self.session));self.tuning.ui(ui,run);},
                         Page::Settings=>self.settings_ui(ui,ctx),
@@ -234,11 +256,30 @@ impl App{
         if self.runs.is_empty(){ui.label("No imported runs. Use Import logs or open a standalone recording.");}
     }
     fn analysis_ui(&mut self,ui:&mut eg::Ui){
-        ui.horizontal(|ui|{ui.heading("Run diagnostics");if ui.button("Export JSON…").clicked(){self.export_report();}});
-        let Some(run)=&self.loaded else{return;};
+        ui.horizontal(|ui|{ui.heading("Run diagnostics");if ui.button("Export JSON…").clicked(){self.export_report();}if ui.button("Compare recordings…").clicked(){self.compare_dialog();}});
+        ui.horizontal_wrapped(|ui|{for(i,name)in ["Overview","Timeline","Sensor health","Profiling","Raw summary","Compare"].iter().enumerate(){ui.selectable_value(&mut self.analysis_tab,i,*name);}});
+        if self.analysis_tab==5{
+            ui.heading("Run comparison");
+            if let Some(value)=&self.comparison{
+                if ui.button("Export comparison…").clicked(){if let Some(path)=rfd::FileDialog::new().set_file_name("run-comparison.json").save_file(){if let Err(e)=write_json(&path,value){ui.colored_label(eg::Color32::LIGHT_RED,e);}}}
+                if let Some(runs)=value["runs"].as_array(){
+                    eg::Grid::new("comparison_table").striped(true).show(ui,|ui|{
+                        for name in ["Recording","Session","Duration","Rows","Warnings","Errors","Route outcomes"]{ui.strong(name);}ui.end_row();
+                        for r in runs{if let Some(sessions)=r["sessions"].as_array(){for(i,s)in sessions.iter().enumerate(){
+                            ui.label(r["path"].as_str().and_then(|p|Path::new(p).file_name()).and_then(|p|p.to_str()).unwrap_or("?"));
+                            ui.label((i+1).to_string());ui.label(format!("{:.3} s",s["duration_s"].as_f64().unwrap_or(0.0)));
+                            ui.label(s["decoded_rows"].to_string());ui.label(s["warnings"].to_string());ui.label(s["errors"].to_string());
+                            ui.label(s["routes"].as_array().map(|a|a.iter().filter_map(|v|v["outcome"].as_str()).collect::<Vec<_>>().join("; ")).unwrap_or_default());ui.end_row();
+                        }}}
+                    });
+                }
+                ui.collapsing("Full comparison data",|ui|value_ui(ui,value));
+            }else{ui.label("Select at least two logs. The comparison uses each run's recorded evidence, not simulated outcomes.");}
+            return;
+        }
+        let Some(run)=&self.loaded else{ui.label("Open a log or compare recordings to begin.");return;};
         eg::ComboBox::from_id_salt("diagnostic_session").selected_text(format!("Session {}",self.session+1)).show_ui(ui,|ui|{for i in 0..run.sessions.len(){ui.selectable_value(&mut self.session,i,format!("Session {}",i+1));}});
         let report=&run.reports[self.session];
-        ui.horizontal(|ui|{for(i,name)in ["Overview","Timeline","Sensor health","Profiling","Raw summary"].iter().enumerate(){ui.selectable_value(&mut self.analysis_tab,i,*name);}});
         match self.analysis_tab{
             0=>{ui.heading(format!("{:.3} seconds",report["duration_s"].as_f64().unwrap_or(0.0)));ui.label(format!("{} decoded rows · {} warnings · {} errors",report["decoded_rows"],report["warnings"],report["errors"]));for key in ["mode_intervals","routes","registration","build"]{ui.collapsing(key,|ui|{value_ui(ui,&report[key]);});}},
             1=>{ui.text_edit_singleline(&mut self.diagnostic_filter);let s=&run.sessions[self.session];let filter=self.diagnostic_filter.to_lowercase();for row in s.rows.iter().filter(|r|analysis::event(r)){let title=analysis::event_title(row);if title.to_lowercase().contains(&filter){ui.horizontal(|ui|{if ui.button(format!("{:.3}",row.time.unwrap_or(0.0))).clicked(){self.replay.t=row.time.unwrap_or(0.0);self.page=Page::Replay;}ui.label(title);});}}},
@@ -297,7 +338,7 @@ async fn main(){
         let mut style=(*ctx.style()).clone();style.spacing.item_spacing=eg::vec2(9.0,7.0);style.spacing.button_padding=eg::vec2(10.0,6.0);ctx.set_style(style);
     });
     loop{
-        app.poll();
+        app.poll();app.poll_comparison();
         clear_background(Color::new(0.06,0.075,0.095,1.0));
         egui_macroquad::ui(|ctx|app.ui(ctx));
         app.render();
