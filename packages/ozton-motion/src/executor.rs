@@ -89,6 +89,24 @@ pub trait MotionController {
     fn reset(&mut self) {}
 }
 
+impl<C: MotionController + ?Sized> MotionController for &mut C {
+    type Input = C::Input;
+    type Error = C::Error;
+
+    fn step(
+        &mut self,
+        input: Self::Input,
+        state: &RobotState,
+        dt: Duration,
+    ) -> Result<MotionOutput, Self::Error> {
+        (**self).step(input, state, dt)
+    }
+
+    fn reset(&mut self) {
+        (**self).reset();
+    }
+}
+
 #[derive(Debug)]
 pub enum StepError<D, C> {
     Timing,
