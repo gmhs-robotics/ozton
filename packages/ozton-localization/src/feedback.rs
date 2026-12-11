@@ -4,7 +4,7 @@ use std::time::Duration;
 use ozton_math::{
     geometry::Pose,
     localization::observation::MAX_RANGES,
-    uom::si::f64::{AngularVelocity, Length, Velocity},
+    uom::si::f64::{Angle, AngularVelocity, Length, Velocity},
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -19,6 +19,8 @@ pub struct Feedback {
     /// Snapshot time on the same monotonic clock as range packets.
     pub time: Duration,
     pub pose: Pose,
+    /// Chassis pitch and roll sampled in this tracking frame.
+    pub tilt: Option<[Angle; 2]>,
     pub forward_travel: Length,
     pub forward_velocity: Velocity,
     /// Positive toward robot +X (right), metres per second.

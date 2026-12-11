@@ -12,7 +12,7 @@ use vexide::{
     smart::{PortError, SmartDevice, motor::MotorType},
 };
 
-use super::{Balancing, Drive, MotionGeometry, UnboundedMotion, arcade_mix};
+use super::{Balancing, ChassisCommand, ChassisFault, Drive, MotionGeometry, UnboundedMotion, arcade_mix, command::apply_effort};
 use crate::{
     BrakeMode, BrakeMotors, Footprint, HasBraking, MotorAddress, MotorGroups, WheelActuation,
     WheelCommand, WheelSpeedError,
@@ -129,6 +129,28 @@ impl<G> Drive for Differential<G> {
 
     fn drive_vector(&mut self, vector: DVec2, turn: f64) -> Result<(), PortError> {
         crate::normalized_voltage(&mut self.sides, arcade_mix(vector.y, turn))
+    }
+
+    fn apply_command(&mut self, command: ChassisCommand) -> Result<(), ChassisFault<PortError>> {
+        let result = match command {
+            ChassisCommand::Effort { translation, yaw } => return apply_effort(self, translation, yaw),
+            ChassisCommand::Brake(mode) => return self.apply_brake(mode).map_err(ChassisFault::Device),
+            ChassisCommand::Wheels(commands) => self.drive_wheel_commands(commands),
+            ChassisCommand::Velocity { lateral, forward, yaw } => {
+                if !lateral.value.is_finite() || !forward.value.is_finite() || !yaw.value.is_finite() {
+                    return Err(ChassisFault::InvalidCommand);
+                }
+                if lateral.value != 0.0 {
+                    return Err(ChassisFault::Unsupported);
+                }
+                let width = self.track_width().ok_or(ChassisFault::InvalidCommand)?;
+                self.drive_wheel_speeds(ozton_math::geometry::wheel_speeds(forward, yaw, width))
+            }
+        };
+        result.map_err(|error| match error {
+            WheelSpeedError::InvalidCommand => ChassisFault::InvalidCommand,
+            WheelSpeedError::Port(error) => ChassisFault::Device(error),
+        })
     }
 }
 

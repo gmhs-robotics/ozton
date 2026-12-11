@@ -55,6 +55,12 @@ impl<M: Drive, T, L> Drivetrain<M, T, L> {
         std::mem::take(&mut self.driver_output)
     }
 
+    /// Apply a common chassis command directly to the model.
+    pub fn apply_command(&mut self, command: crate::ChassisCommand) -> Result<(), crate::ChassisFault<M::Error>> {
+        self.driver_output = true;
+        self.model.apply_command(command)
+    }
+
     pub fn tracking(&self) -> Ref<'_, T> {
         Ref::map(self.state.borrow(), |(tracking, _)| tracking)
     }
@@ -111,6 +117,14 @@ impl<M: Drive, T, L> Drive for Drivetrain<M, T, L> {
     fn drive_vector(&mut self, vector: glam::DVec2, turn: f64) -> Result<(), Self::Error> {
         self.driver_output = true;
         self.model.drive_vector(vector, turn)
+    }
+
+    fn supports_lateral(&self) -> bool {
+        self.model.supports_lateral()
+    }
+
+    fn apply_command(&mut self, command: crate::ChassisCommand) -> Result<(), crate::ChassisFault<Self::Error>> {
+        Drivetrain::apply_command(self, command)
     }
 
     fn stop_now(&mut self) -> Result<(), Self::Error> {
