@@ -1,7 +1,7 @@
 //! Binary USB envelope. The V5 controller FIFO can append NUL padding;
 //! reserve NUL, escape it on the wire, and delimit independently of USB reads.
 //! The recovered packet is exactly the SD packet, including its CRC.
-use super::{Decoder, Packet, MAX_PAYLOAD};
+use super::{Decoder, MAX_PAYLOAD, Packet};
 
 const DELIMITER: u8 = 0xfe;
 const ESCAPE: u8 = 0xff;
@@ -33,7 +33,9 @@ impl Receiver {
     /// Accept arbitrary chunks. Only complete CRC-validated frames are emitted.
     pub fn push(&mut self, input: &[u8], mut packet: impl FnMut(Packet)) {
         for &byte in input {
-            if byte == 0 { continue; } // controller FIFO padding
+            if byte == 0 {
+                continue;
+            } // controller FIFO padding
             if byte == DELIMITER {
                 if self.started && !self.bytes.is_empty() {
                     let mut decoder = Decoder::default();
@@ -53,14 +55,19 @@ impl Receiver {
                 self.bytes.clear();
                 continue;
             }
-            if !self.started { continue; }
+            if !self.started {
+                continue;
+            }
             if self.escaped {
                 self.escaped = false;
                 match byte {
                     1 => self.bytes.push(0),
                     2 => self.bytes.push(DELIMITER),
                     3 => self.bytes.push(ESCAPE),
-                    _ => { self.started = false; self.rejected += 1; }
+                    _ => {
+                        self.started = false;
+                        self.rejected += 1;
+                    }
                 }
             } else if byte == ESCAPE {
                 self.escaped = true;
@@ -79,11 +86,17 @@ impl Receiver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::{encode, Value, FILE_HEADER};
+    use crate::wire::{FILE_HEADER, Value, encode};
     #[test]
     fn arbitrary_chunks_padding_and_corruption_preserve_sd_bytes() {
         let mut frame = Vec::new();
-        encode(&mut frame, "TEST", None, [("value", Value::Unsigned(0xfffe00))]).unwrap();
+        encode(
+            &mut frame,
+            "TEST",
+            None,
+            [("value", Value::Unsigned(0xfffe00))],
+        )
+        .unwrap();
         let mut envelope = Vec::new();
         wrap(&frame, &mut envelope);
         assert!(!envelope.contains(&0));

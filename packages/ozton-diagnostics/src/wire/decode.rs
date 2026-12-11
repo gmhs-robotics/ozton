@@ -1,10 +1,12 @@
-use super::{MAX_PAYLOAD, PREFIX, SYNC, Value, crc};
+use super::{MAX_PAYLOAD, PREFIX, SYNC, Value, crc, schema};
 
 /// One validated packet. Keep the original frame when capturing USB telemetry.
 pub struct Packet {
     bytes: Vec<u8>,
     micros: u64,
+    kind_start: usize,
     kind_end: usize,
+    kind_id: u64,
 }
 
 impl Packet {
@@ -17,7 +19,11 @@ impl Packet {
     }
 
     pub fn kind(&self) -> &str {
-        std::str::from_utf8(&self.bytes[PREFIX + 9..self.kind_end]).unwrap_or_default()
+        if self.kind_id != 0 {
+            schema::kind(self.kind_id).unwrap_or_default()
+        } else {
+            std::str::from_utf8(&self.bytes[self.kind_start..self.kind_end]).unwrap_or_default()
+        }
     }
 
     pub fn fields(&self) -> impl Iterator<Item = (&str, Value<'_>)> {
@@ -79,7 +85,7 @@ impl Iterator for Decoder {
                 self.buffer[PREFIX - 1],
             ]));
             let end = PREFIX + len + 2;
-            if (9..=MAX_PAYLOAD).contains(&len) {
+            if (2..=MAX_PAYLOAD).contains(&len) {
                 if self.buffer.len() < end {
                     if !self.eof
                         || !self.buffer[SYNC.len()..]
@@ -91,12 +97,14 @@ impl Iterator for Decoder {
                 } else {
                     let expected = u16::from_le_bytes([self.buffer[end - 2], self.buffer[end - 1]]);
                     if crc(&self.buffer[SYNC.len()..end - 2]) == expected
-                        && let Some((micros, kind_end)) = metadata(&self.buffer[PREFIX..end - 2])
+                        && let Some((micros, kind_id, kind_start, kind_end)) = metadata(&self.buffer[PREFIX..end - 2])
                     {
                         return Some(Packet {
                             bytes: self.buffer.drain(..end).collect(),
                             micros,
+                            kind_start: PREFIX + kind_start,
                             kind_end: PREFIX + kind_end,
+                            kind_id,
                         });
                     }
                 }
@@ -107,13 +115,38 @@ impl Iterator for Decoder {
     }
 }
 
-fn metadata(mut input: &[u8]) -> Option<(u64, usize)> {
-    let micros = u64::from_le_bytes(input.split_off(..8)?.try_into().ok()?);
-    let kind_end = 9 + label(&mut input)?.len();
+fn metadata(mut input: &[u8]) -> Option<(u64, u64, usize, usize)> {
+    let len = input.len();
+    let micros = varint(&mut input)?.wrapping_sub(1);
+    let kind_id = varint(&mut input)?;
+    let kind_start = if kind_id == 0 {
+        let start = len - input.len() + 1;
+        label(&mut input)?;
+        start
+    } else {
+        schema::kind(kind_id)?;
+        len - input.len()
+    };
+    let kind_end = len - input.len();
     while !input.is_empty() {
         field(&mut input)?;
     }
-    Some((micros, kind_end))
+    Some((micros, kind_id, kind_start, kind_end))
+}
+
+fn varint(input: &mut &[u8]) -> Option<u64> {
+    let mut value = 0u64;
+    for shift in (0..=63).step_by(7) {
+        let byte = *input.split_off_first()?;
+        if shift == 63 && byte > 1 {
+            return None;
+        }
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+    }
+    None
 }
 
 fn label<'a>(input: &mut &'a [u8]) -> Option<&'a str> {
@@ -123,17 +156,24 @@ fn label<'a>(input: &mut &'a [u8]) -> Option<&'a str> {
 }
 
 fn field<'a>(input: &mut &'a [u8]) -> Option<(&'a str, Value<'a>)> {
-    let key = label(input)?;
-    let value = match *input.split_off_first()? {
+    let header = varint(input)?;
+    let id = header >> 3;
+    let key = if id == 0 { label(input)? } else { schema::key(id)? };
+    let value = match header & 7 {
         0 => {
             let len = usize::from(u16::from_le_bytes(input.split_off(..2)?.try_into().ok()?));
             Value::Text(std::str::from_utf8(input.split_off(..len)?).ok()?)
         }
         1 => Value::Bool(false),
         2 => Value::Bool(true),
-        3 => Value::Unsigned(u64::from_le_bytes(input.split_off(..8)?.try_into().ok()?)),
-        4 => Value::Signed(i64::from_le_bytes(input.split_off(..8)?.try_into().ok()?)),
+        3 => Value::Unsigned(varint(input)?),
+        4 => {
+            let n = varint(input)?;
+            Value::Signed(((n >> 1) as i64) ^ -((n & 1) as i64))
+        }
         5 => Value::Number(f64::from_le_bytes(input.split_off(..8)?.try_into().ok()?)),
+        6 => Value::Number(f32::from_le_bytes(input.split_off(..4)?.try_into().ok()?) as f64),
+        7 => Value::Text(schema::symbol(varint(input)?)?),
         _ => return None,
     };
     Some((key, value))
@@ -145,6 +185,28 @@ mod tests {
 
     use super::*;
     use crate::wire;
+
+    #[test]
+    fn compact_known_fields_preserve_values_and_extensions() {
+        let mut bytes = Vec::new();
+        let fields = [
+            ("x_m", Value::Number(1.25)),
+            ("y_m", Value::Number(1.234567890123)),
+            ("source", Value::Text("estimate")),
+            ("port", Value::Unsigned(21)),
+            ("index", Value::Signed(i64::MIN)),
+            ("custom_key", Value::Text("arbitrary")),
+            ("trusted", Value::Bool(true)),
+        ];
+        wire::encode(&mut bytes, "LOCALIZATION_POSE", Some(Duration::from_micros(1000)), fields).unwrap();
+        assert!(bytes.len() < 70);
+        let mut decoder = Decoder::default();
+        decoder.push(&bytes);
+        let packet = decoder.next().unwrap();
+        assert_eq!(packet.kind(), "LOCALIZATION_POSE");
+        assert_eq!(packet.micros(), Some(1000));
+        assert_eq!(packet.fields().collect::<Vec<_>>(), fields);
+    }
 
     #[test]
     fn recovers_after_console_output_and_a_corrupt_frame_across_reads() {
