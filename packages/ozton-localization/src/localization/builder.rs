@@ -1,5 +1,5 @@
 use ozton_math::localization::observation::{
-    ObservationLayout, ObservationLayoutSource, RangeLayoutSource,
+    ObservationLayout, ObservationLayoutSource,
 };
 
 use super::*;
@@ -56,7 +56,7 @@ impl OdometrySettings {
     }
 }
 
-/// Builder state requiring statically installed range sources and a usable map.
+/// Builder state requiring usable mapped range observations at startup.
 pub struct RangeRequired;
 
 /// Assemble an estimator from the measured tracking layout, without sampling hardware.
@@ -216,17 +216,8 @@ impl<B: Boundary> LocalizationBuilder<B> {
 }
 
 impl<B: Boundary> LocalizationBuilder<B, RangeRequired> {
-    /// Build only with a tracking configuration that supplies ranges. The map and
-    /// configured sensor roles must also provide at least one eligible surface.
-    ///
-    /// ```compile_fail
-    /// use ozton_localization::{DsrConfig, LocalizationBuilder};
-    /// use ozton_math::localization::observation::ObservationLayout;
-    /// let _ = LocalizationBuilder::new()
-    ///     .with_distance_reset(DsrConfig::default())
-    ///     .build(&ObservationLayout::default());
-    /// ```
-    pub fn build(self, tracking: &impl RangeLayoutSource) -> Option<Localization<B>> {
+    /// Validate the mapped range layout at startup.
+    pub fn build(self, tracking: &impl ObservationLayoutSource) -> Option<Localization<B>> {
         self.build_inner(tracking.observation_layout(), true)
     }
 }

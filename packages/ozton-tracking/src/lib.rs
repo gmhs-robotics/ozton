@@ -21,14 +21,13 @@
 //! Use metres, radians, seconds and SI derivatives.
 
 pub mod absolute;
-pub mod capabilities;
 #[cfg(all(feature = "vex", feature = "logging"))]
 #[doc(hidden)]
 pub mod hardware;
 pub mod inertial;
 mod measurement;
 pub use measurement::MeasurementSink;
-pub use sampling::{RangeBank, Sources, Tracking, TrackingSources};
+pub use sampling::{Sources, Tracking, TrackingSources};
 pub mod odometric;
 pub mod range;
 pub mod sampling;
@@ -70,7 +69,7 @@ impl TrackingSystem for NoTracking {}
 impl TrackingSystem for () {}
 
 pub use ozton_math::localization::observation::{
-    DisplacementObservation, HasRange, HeadingObservation, Measurement, Observation, ReadHeading,
+    DisplacementObservation, HeadingObservation, Measurement, Observation, ReadHeading,
     ReadTilt, TracksForwardTravel, TracksHeading, TracksPosition, TracksVelocity,
 };
 
@@ -85,17 +84,21 @@ pub type SourceInitialization<'a> = Option<
 
 /// A source can emit any measurement, regardless of how its hardware works.
 pub trait TrackingSource: Sized {
-    /// Compile-time hardware interfaces exposed by this source.
-    type Capabilities: capabilities::SourceCapabilities<Self>;
+    /// Whether this is a calibrated differential encoder source.
+    const DIFFERENTIAL_ENCODERS: bool = false;
 
-    /// Whether this concrete source supplies differential encoder observations.
-    const DIFFERENTIAL_ENCODERS: bool = <<Self::Capabilities as capabilities::SourceCapabilities<
-        Self,
-    >>::Drive as capabilities::Flag>::PRESENT;
+    fn heading(&self) -> Option<ozton_math::uom::si::f64::Angle> {
+        None
+    }
 
-    /// Number of guaranteed range slots supplied by this concrete source.
-    const RANGE_SLOTS: usize =
-        <<Self::Capabilities as capabilities::SourceCapabilities<Self>>::Range as capabilities::Flag>::PRESENT as usize;
+    fn tilt(&self) -> Option<[ozton_math::uom::si::f64::Angle; 2]> {
+        None
+    }
+
+    #[cfg(feature = "vex")]
+    fn drive_source(&self) -> Option<&odometric::DifferentialTracking> {
+        None
+    }
 
     fn initialize(&mut self) -> SourceInitialization<'_> {
         None
@@ -110,7 +113,7 @@ pub trait TrackingSource: Sized {
 
     /// Field-ranging geometry when this source emits range measurements.
     fn range_mount(&self) -> Option<range::RangeSensorConfig> {
-        <Self::Capabilities as capabilities::SourceCapabilities<Self>>::range_mount(self)
+        None
     }
 
     #[doc(hidden)]

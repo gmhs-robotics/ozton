@@ -39,7 +39,7 @@ where
         const {
             assert!(
                 S::DIFFERENTIAL_COUNT == 0 || <Tracking<S> as TrackingSystem>::HAS_SELECTED_DRIVE,
-                "install differential encoders with Sources::with_drive before running localization"
+                "place differential encoders first in the tuple or select them with Sources::with_drive"
             );
         }
         let width = tracking.selected_drive().map(|source| source.track_width());

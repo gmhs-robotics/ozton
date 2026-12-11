@@ -43,7 +43,7 @@ pub use crate::{
     },
     shared_motors,
     tracking::{
-        HasDriveWheels, HasRange, Measurement, MeasurementSink, NoTracking, ReadHeading, ReadTilt,
+        HasDriveWheels, Measurement, MeasurementSink, NoTracking, ReadHeading, ReadTilt,
         Sources, Tracking, TrackingSource, TracksForwardTravel, TracksHeading, TracksPosition,
         TracksVelocity,
         inertial::InertialSensorTracking,
