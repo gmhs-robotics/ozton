@@ -70,3 +70,20 @@ Robot Skills starts with a different distribution of movable elements
 according to [RSC4](https://manuals.vex.com/v5/override/v2.1/skills/#rsc4).
 Scoring elements and other robots are excluded from the optical map.
 
+Goal locations are part of each premade `OverrideField` description, not the
+robot configuration. Use `OverrideField::goal` or `OverrideField::goals` to
+select a surveyed target by `GoalId`; this avoids depending on the array order.
+The location identity and alliance/type are separate, so either blue goal can
+be selected explicitly.
+
+```rust
+use ozton::localization::field::{GoalId, OverrideField};
+
+let field = OverrideField::MATCH_PORTABLE;
+let blue_goal = field.goal(GoalId::NorthEast);
+let target = blue_goal.center;
+let docking_clearance = field
+    .initial_motion_map_for_docking(GoalId::NorthEast)
+    .unwrap();
+```
+
