@@ -1,6 +1,6 @@
 # Ozton Log Replay
 
-Read-only native desktop visualization of recorded VEX runs. No firmware crates, hardware handles, controller execution, physics simulation, or workspace changes. Macroquad renders an original 3D scene with ground-plane overlays. The supplied Vsim HTML and browser-save archive were reviewed as a UI reference; no Vsim source, styles, or fonts are included. An optional externally supplied model pack is supported.
+Read-only native desktop visualization of recorded VEX runs. No firmware crates, hardware handles, controller execution, physics simulation, or workspace changes. Macroquad renders an original 3D scene with ground-plane overlays. The supplied Vsim HTML and browser-save archive were reviewed as a UI reference; no Vsim source, styles, or fonts are included. The checkout includes native-ready field geometry; no robot meshes are included.
 
 ## Launch
 
@@ -19,17 +19,17 @@ Run Cargo from this directory so firmware-target configuration is not selected; 
 
 - Direct schema 2 DBG and schema 3/4 S/R/D decoding, percent-decoded values, independent sessions, loss/gap handling and truncated-tail detection.
 - Perspective orbit (right mouse drag), wheel zoom, overhead orthographic camera and robot following.
-- Tiled field, perimeter, nominal Override goals/loaders, configurable practice obstacles and chassis dimensions. Green registered-start footprint, or first estimated pose if no registration.
+- Tiled field, perimeter, nominal Override goals/loaders, configurable practice obstacles and chassis dimensions. Green registered-start footprint; no field-relative cube or trail is fabricated before registration.
 - Separately colored estimated, dead-reckoned, predicted, candidate and PATH_TICK trajectories; optional future traces, current pose/heading, ghost footprints, measured velocity vector and two-standard-deviation covariance ellipse.
-- Range rays and ground projections at logged acquisition time, accepted/rejected/occluded colors, measured hit and expected-hit markers when sensor mounts are supplied.
+- Raw measured range rays at the estimated pose corresponding to acquisition time. Each sensor has a fixed color; no predicted hit, floor projection, or wall snapping. Invalid or stale measurements are omitted.
 - MCL candidate correction indicator; DSR and SD gap timeline markers.
-- Playback, pause, reset, 0.25–4x speed, scrubbing, left/right 20 ms steps, Home/End, Page Up/Down to seek previous/next recorded event, timeline hover labels, independent session selection. T toggles overhead, F toggles following, and R resets the camera.
+- Playback, pause, reset, 0.25–4x speed, scrubbing, left/right 20 ms steps, Home/End, Page Up/Down to seek previous/next recorded event, timeline hover labels, independent session selection. T toggles overhead, F toggles following, R resets the camera, J seeks registration, and G expands the graphs.
 - Discover and plot every finite numeric telemetry field, including motor ports, wheel travel, IMU, range residuals, localization trust, path/PID errors, wheel commands, SD queue, and profile stages where present. Four synchronized plots with min/max pixel bucketing and a 10 ms reference for per-sample profiling durations. Click plots to seek. Profile values are inclusive; do not sum nested stages.
-- Searchable channel browser and current-record inspector, including BUILD provenance and untimed text. Click search, type, Enter to exit search; wheel scroll.
+- Brain-style status display (reconstructed, not captured LCD pixels), 21-port telemetry grid, battery, estimator state, measured ranges, profiling, graph presets, searchable event list with click-to-seek, and current-record inspector including BUILD provenance and untimed text. Click search, type, Enter to exit search; wheel scroll.
 
 ## Scene configuration
 
-All coordinates use field-relative metres (+X right, +Y forward); zero heading points along +Y. Heading is treated as counterclockwise by default; set clockwise_heading if required by your log revision. Sensor bearings in scene config are clockwise relative to robot-forward. The registration record overrides width/length when available. The example below is illustrative, NOT surveyed dimensions or the actual Override sensor order.
+All coordinates use field-relative metres (+X right, +Y forward); zero heading points along +Y. Heading is treated as counterclockwise by default; set clockwise_heading if required by your log revision. Sensor bearings in scene config are counterclockwise relative to robot-forward, matching Ozton: -90 degrees is right and +90 degrees is left. The registration record overrides width/length when available. The example below is illustrative; exact surveyed mounts are selected automatically for the three recognized historical Override build hashes unless overridden by explicit sensors.
 
 ```json
 {
@@ -47,23 +47,23 @@ All coordinates use field-relative metres (+X right, +Y forward); zero heading p
 }
 ```
 
-Use the LOCALIZATION_RANGE index, not physical port number. Disable override_goals for a custom practice layout; obstacles contain x_m, y_m, width_m, length_m and height_m. Without mounts the viewer intentionally shows no spatial range rays; range data remains available in plots.
+Use the LOCALIZATION_RANGE index, not physical port number. Disable override_goals for a custom practice layout; obstacles contain x_m, y_m, width_m, length_m and height_m. Without mounts the viewer intentionally shows no spatial range rays; range data remains available in plots. The historical Override preset matches right/left/front/rear indices 0/1/2/3, ports 21/2/10/3. Set auto_survey_mounts=false to disable it, and range_max_age_s to change the default 0.5 s display freshness limit.
 
 ## Interpretation and current limitations
 
 - The displayed robot is its estimated pose, not independent ground truth. Missing pose samples are not simulated. Trails break across sample gaps longer than 0.5 s; the pose is held at the most recent sample.
 - Without an optional model pack, goal and loader geometry is simplified and the chassis is a solid cuboid. With the pack, native GLB meshes replace the field primitives. The robot is always a pose-aligned cuboid with configurable width, length and height. No observed moving scoring elements are inferred.
 - The current firmware logs MCL mean/covariance and decisions, not individual particle positions. A true particle cloud, full intended route geometry, lookahead points, contact state, lift geometry or actual scoring events require appropriate recorded data. PATH_TICK is a measured trajectory, not the planned route.
-- Untimed records are visible as metadata, not placed at fabricated timestamps. Only t_ms establishes the playback time axis. Rows and channels from unknown kinds are retained automatically.
+- Untimed records are visible as metadata, not placed at fabricated timestamps. The raw t_ms values are retained. When at least two TRACKING_UPDATE pairs establish a consistent tracking/logger clock offset, snapshot-derived localization telemetry is aligned to the logger clock and sample_ms is converted using the same offset. Otherwise original timestamps are used. Rows and channels from unknown kinds are retained automatically.
 - This is an initial implementation, source-reviewed but not compiled or GUI-tested in the authoring environment. Run cargo check and use a known real run to verify coordinate orientation, sensor mounts, rendering, decoding and performance before relying on it for tuning.
 
 ## Vsim reference audit
 
-The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340,784-byte stylesheet. The HTML identifies Three.js r186; the entry point references dynamically loaded boot, state, store, GLTFLoader, and ModelLoader modules not present in the archive. The stylesheet contains replay transport, camera selection, event rail, speed controls, and autonomous editor/inspector selectors. It does not contain field or robot meshes, field textures, replay logic, or physics implementation. The independent replay UI uses the useful interaction concepts (camera modes, timeline, event navigation, inspector), not their proprietary implementation. A subsequent HAR and boot module supplied the 23 captured models; the user states redistribution is authorized. The model pack is delivered separately, not committed as binary files. The loader uses standard GLB only, no Vsim code, encryption, physics, or network requests.
+The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340,784-byte stylesheet. The HTML identifies Three.js r186; the entry point references dynamically loaded boot, state, store, GLTFLoader, and ModelLoader modules not present in the archive. The stylesheet contains replay transport, camera selection, event rail, speed controls, and autonomous editor/inspector selectors. It does not contain field or robot meshes, field textures, replay logic, or physics implementation. The independent replay UI uses the useful interaction concepts (camera modes, timeline, event navigation, inspector), not their proprietary implementation. A subsequent HAR and boot module supplied the 23 captured models; the user states redistribution is authorized. The 11 field-only native-ready GLBs are committed to models/; the robot models are excluded. The loader uses standard GLB only, no Vsim code, encryption, physics, or network requests.
 
 ## Detailed model pack
 
-Extract the field-only asset archive `ozton-field-models.zip` into `tools/log-replay`. It contains 11 native-ready field and scoring-object GLBs and SHA256SUMS; no robot models. The viewer discovers models/field.glb in its working directory or in its crate directory. The active Override scene requires field.glb and override.glb. For a portable checkout, commit the models/ directory alongside this crate. The asset redistribution permission was confirmed by the user; no Vsim runtime code is required.
+The checked-in models/ directory contains 11 native-ready field and scoring-object GLBs and SHA256SUMS; no robot models. The viewer discovers models/field.glb in its working directory or in its crate directory. The active Override scene requires field.glb and override.glb. No separate download is needed. The asset redistribution permission was confirmed by the user; no Vsim runtime code is required.
 
 Example scene configuration:
 
@@ -77,7 +77,7 @@ Example scene configuration:
 }
 ```
 
-The robot is a solid cuboid aligned with the logged heading; its white arrow points forward. Press M to toggle detailed and schematic field rendering. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. Full PBR, textures, exact field assembly, moving scoring objects and all-season field assembly are not implemented. Optional initial_objects shows only a nominal subset of starting pin positions, not measured object locations. Verify alignment against surveyed field data. The GLB integration has been source-reviewed but not compiled or GUI-tested.
+The robot is a solid cuboid aligned with the logged heading; its white arrow points forward. Press M to toggle detailed and schematic field rendering. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. Wall outlines are intentionally simplified. Toggle faces, transparent materials, full PBR, textures, moving scoring objects and all-season field assembly are not fully implemented. Optional initial_objects shows the 37 in-field pins and 36 in-field cups in their nominal starting arrangement, not measured object locations; off-field supplies are omitted. Verify alignment against surveyed field data. The GLB integration has been source-reviewed but not compiled or GUI-tested.
 
 ## NixOS desktop development
 
