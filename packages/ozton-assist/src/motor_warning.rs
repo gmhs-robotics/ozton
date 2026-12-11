@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 
 use ozton_diagnostics::log_event;
 use ozton_drivetrain::Drive;
-
 use crate::{AssistContext, DriveAssist};
 
 #[cfg(feature = "vex")]
@@ -139,7 +138,9 @@ impl MotorWarningAssist {
                 self.thermal = observed;
             }
         }
-        let high = health.current.is_some_and(|a| a.is_finite() && a.abs() >= self.current_limit);
+        let high = health
+            .current
+            .is_some_and(|a| a.is_finite() && a.abs() >= self.current_limit);
         if high {
             self.overload_since.get_or_insert(now);
         } else {
