@@ -183,8 +183,8 @@ fn junction(a: &MotionSegment<'_>, b: &MotionSegment<'_>) -> Junction {
     };
     let end = body_pose(p.end().pose, a.reverse());
     let start = body_pose(q.start().pose, b.reverse());
-    if end.position.distance(start.position) > 1e-6
-        || wrap_heading(end.heading - start.heading).value.abs() > 0.04
+    if end.position.distance(start.position) > a.engine.config.path.junction_position_tolerance.value.min(b.engine.config.path.junction_position_tolerance.value)
+        || wrap_heading(end.heading - start.heading).value.abs() > a.engine.config.path.junction_heading_tolerance.value.min(b.engine.config.path.junction_heading_tolerance.value)
     {
         return Junction::Stop;
     }
@@ -351,8 +351,8 @@ async fn run_paths<D: MotionExecution>(
     if !actual.is_finite() {
         return Err(PoseMotionError::Configuration);
     }
-    if actual.position.distance(start.position) > 0.08
-        || wrap_heading(start.heading - actual.heading).value.abs() > 0.35
+    if actual.position.distance(start.position) > first.engine.config.path.initial_position_tolerance.value
+        || wrap_heading(start.heading - actual.heading).value.abs() > first.engine.config.path.initial_heading_tolerance.value
     {
         ozton_diagnostics::log_event!(
             Warn,

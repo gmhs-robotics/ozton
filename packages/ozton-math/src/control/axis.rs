@@ -63,55 +63,55 @@ impl Default for AxisConfig {
 
 impl AxisConfig {
     /// Starts a rotary axis with zero gains, no limits, and a 12 V cap.
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self::with_defaults()
     }
 }
 
 impl AxisConfig<Linear> {
     /// Starts a linear axis with zero gains, no limits, and a 12 V cap.
-    pub fn linear() -> Self {
+    pub const fn linear() -> Self {
         Self::with_defaults()
     }
 }
 
 impl<D: AxisDimension> AxisConfig<D> {
-    fn with_defaults() -> Self {
+    const fn with_defaults() -> Self {
         Self {
             pid: Pid::new(0.0, 0.0, 0.0, None),
-            feedforward: MotorFeedforward::new(ElectricPotential::new::<volt>(0.0), 0.0, 0.0),
+            feedforward: MotorFeedforward::new(crate::qty!(0 V), 0.0, 0.0),
             derivative_filter: Duration::ZERO,
-            maximum_voltage: ElectricPotential::new::<volt>(12.0),
+            maximum_voltage: crate::qty!(12 V),
             position_limits: None,
         }
     }
 
     #[must_use]
-    pub fn with_pid(mut self, pid: Pid) -> Self {
+    pub const fn with_pid(mut self, pid: Pid) -> Self {
         self.pid = pid;
         self
     }
 
     #[must_use]
-    pub fn with_feedforward(mut self, feedforward: MotorFeedforward<D>) -> Self {
+    pub const fn with_feedforward(mut self, feedforward: MotorFeedforward<D>) -> Self {
         self.feedforward = feedforward;
         self
     }
 
     #[must_use]
-    pub fn with_derivative_filter(mut self, filter: Duration) -> Self {
+    pub const fn with_derivative_filter(mut self, filter: Duration) -> Self {
         self.derivative_filter = filter;
         self
     }
 
     #[must_use]
-    pub fn with_maximum_voltage(mut self, voltage: ElectricPotential) -> Self {
+    pub const fn with_maximum_voltage(mut self, voltage: ElectricPotential) -> Self {
         self.maximum_voltage = voltage;
         self
     }
 
     #[must_use]
-    pub fn with_position_limits(mut self, bottom: Position<D>, top: Position<D>) -> Self {
+    pub const fn with_position_limits(mut self, bottom: Position<D>, top: Position<D>) -> Self {
         self.position_limits = Some((bottom, top));
         self
     }
@@ -183,14 +183,14 @@ impl<D: AxisDimension> AxisController<D> {
     /// Adds a position deadband. Invalid values fail closed on update.
     /// Stationary targets inside the deadband produce zero volts; callers choose braking.
     #[must_use]
-    pub fn with_position_tolerance(mut self, tolerance: Position<D>) -> Self {
+    pub const fn with_position_tolerance(mut self, tolerance: Position<D>) -> Self {
         self.position_tolerance = tolerance.value;
         self
     }
 
     /// Rejects stale control ticks; omit only when timing is managed externally.
     #[must_use]
-    pub fn with_maximum_gap(mut self, gap: Duration) -> Self {
+    pub const fn with_maximum_gap(mut self, gap: Duration) -> Self {
         self.maximum_gap = Some(gap);
         self
     }

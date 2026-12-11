@@ -201,8 +201,10 @@ pub struct MotionTiming {
     pub maximum_gap: Duration,
     /// Elapsed time without progress before issuing a diagnostic warning.
     pub progress_timeout: Duration,
-    /// Expected stage duration; exceeding it issues a diagnostic warning.
+    /// Maximum stage duration; exceeding it returns a timeout error.
     pub stage_timeout: Duration,
+    pub initialization_settle: Duration,
+    pub profiling_slack: Duration,
 }
 
 impl Default for MotionTiming {
@@ -217,6 +219,8 @@ impl MotionTiming {
         maximum_gap: Duration::from_millis(100),
         progress_timeout: Duration::from_millis(2500),
         stage_timeout: Duration::from_secs(8),
+        initialization_settle: Duration::from_millis(500),
+        profiling_slack: Duration::from_millis(1),
     };
 
     pub const fn new() -> Self {
@@ -297,6 +301,15 @@ pub struct PathConfig {
     pub reference_speed_scale: f64,
     /// Cross-track error threshold for a diagnostic warning, not an abort.
     pub maximum_cross_track_error: Length,
+    pub progress_distance: Length,
+    pub progress_heading: Angle,
+    pub progress_heading_weight: Length,
+    pub cross_track_clear_fraction: f64,
+    pub progress_window_scale: f64,
+    pub initial_position_tolerance: Length,
+    pub initial_heading_tolerance: Angle,
+    pub junction_position_tolerance: Length,
+    pub junction_heading_tolerance: Angle,
 }
 
 impl Default for PathConfig {
@@ -311,6 +324,15 @@ impl PathConfig {
         lookahead: Lookahead::fixed(ozton_math::qty!(0.16 m)),
         reference_speed_scale: 1.0,
         maximum_cross_track_error: ozton_math::qty!(0.20 m),
+        progress_distance: ozton_math::qty!(0.002 m),
+        progress_heading: ozton_math::qty!(0.01 rad),
+        progress_heading_weight: ozton_math::qty!(0.1 m),
+        cross_track_clear_fraction: 0.5,
+        progress_window_scale: 2.0,
+        initial_position_tolerance: ozton_math::qty!(1 in),
+        initial_heading_tolerance: ozton_math::qty!(3 deg),
+        junction_position_tolerance: ozton_math::qty!(0.000001 m),
+        junction_heading_tolerance: ozton_math::qty!(0.04 rad),
     };
 
     pub const fn new() -> Self {
@@ -459,7 +481,20 @@ impl MotionConfig {
         self.tuning.valid()
             && self.path.guidance.valid()
             && self.path.lookahead.valid()
-            && (0.1..=1.0).contains(&self.path.reference_speed_scale)
+            && self.path.reference_speed_scale.is_finite()
+            && self.path.reference_speed_scale > 0.0
+            && self.path.reference_speed_scale <= 1.0
+            && [
+                self.path.progress_distance.value,
+                self.path.progress_heading.value,
+                self.path.progress_heading_weight.value,
+                self.path.progress_window_scale,
+                self.path.initial_position_tolerance.value,
+                self.path.initial_heading_tolerance.value,
+                self.path.junction_position_tolerance.value,
+                self.path.junction_heading_tolerance.value,
+            ].into_iter().all(|v| v.is_finite() && v > 0.0)
+            && (0.0..=1.0).contains(&self.path.cross_track_clear_fraction)
             && [
                 self.limits.wheel_speed.value,
                 self.limits.acceleration.value,
