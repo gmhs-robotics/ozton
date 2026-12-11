@@ -267,7 +267,9 @@ impl App {
             self.fail(format!("USB capture file is unavailable: {}", source.display()));
             return;
         }
-        let name = source.file_name().unwrap_or_default().to_string_lossy();
+        let name = source.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "usb-capture.log".into());
         let Some(destination) = rfd::FileDialog::new()
             .set_file_name(&name)
             .add_filter("Ozton recording", &["log"])
