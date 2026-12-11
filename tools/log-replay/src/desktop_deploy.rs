@@ -5,7 +5,7 @@ use std::{
 
 use ozton_hub::deploy::{self, Artifact, Firmware};
 
-use crate::{desktop_shell::Page, App};
+use crate::App;
 
 mod ui;
 
@@ -47,7 +47,8 @@ pub struct Deployment {
     slot: u8,
     cold: bool,
     active: Option<(Operation, mpsc::Receiver<Message>)>,
-    console: Vec<String>,
+    stage: u8,
+    compiled: usize,
     status: String,
 }
 
@@ -64,6 +65,21 @@ impl Deployment {
         self.active.as_ref().map(|(job, _)| job.label())
     }
 
+    pub fn fraction(&self) -> Option<f32> {
+        // Stages are observed milestones, not estimates of remaining build time.
+        match self.active.as_ref()?.0 {
+            Operation::Build => Some(self.stage as f32 / 4.0),
+            Operation::Upload => None,
+        }
+    }
+    pub fn stage_label(&self) -> String {
+        match self.stage {
+            0 => "Preparing toolchain".into(),
+            1 => format!("Compiling · {} artifacts reported", self.compiled),
+            2 => "Cargo finished · staging".into(),
+            _ => "Artifact written".into(),
+        }
+    }
     pub fn build_blocked(&self) -> Option<&'static str> {
         if self.root.is_none() {
             Some("Open a robot project to build firmware")
@@ -131,11 +147,15 @@ impl Deployment {
         let id = self.selected.clone();
         let (logging, nix, slot, cold) = (self.logging, self.nix, self.slot, self.cold);
         let (tx, rx) = mpsc::channel();
-        self.console.clear();
+        self.stage = 0;
+        self.compiled = 0;
         self.active = Some((operation, rx));
         self.status = operation.label().into();
         std::thread::spawn(move || {
+            let source = match operation { Operation::Build => "build", Operation::Upload => "upload" };
+            crate::desktop_journal::event("INFO", source, format!("start project={} artifact={id:?} logging={logging} nix={nix} slot={slot} cold={cold}", root.display()));
             let log = |line: &str| {
+                crate::desktop_journal::event("INFO", source, line);
                 let _ = tx.send(Message::Line(line.to_owned()));
             };
             let result = match operation {
@@ -145,6 +165,10 @@ impl Deployment {
                     None => Err("Select a staged build".into()),
                 },
             };
+            match &result {
+                Ok(a) => crate::desktop_journal::event("INFO", source, format!("completed artifact={}", a.id)),
+                Err(e) => crate::desktop_journal::event("ERROR", source, e),
+            }
             let _ = tx.send(Message::Done(result.map(Box::new)));
         });
     }
@@ -156,9 +180,10 @@ impl Deployment {
         for _ in 0..1000 {
             match receiver.try_recv() {
                 Ok(Message::Line(line)) => {
-                    self.console.extend(line.split('\n').map(str::to_owned));
-                    if self.console.len() > 4000 {
-                        self.console.drain(..1000);
+                    if matches!(operation, Operation::Build) {
+                        if line.starts_with("Cargo artifact: ") { self.compiled += 1; self.stage = self.stage.max(1); }
+                        if line.starts_with("Cargo build finished") { self.stage = self.stage.max(2); }
+                        if line.starts_with("Staged ") && line.contains("SHA-256") { self.stage = self.stage.max(3); }
                     }
                 }
                 Ok(Message::Done(result)) => {
@@ -195,7 +220,9 @@ impl Deployment {
 
 impl App {
     pub(crate) fn build_blocked(&self) -> Option<&'static str> {
-        if self.description.has_changes() {
+        if self.terminal.busy() {
+            Some("Wait for the terminal command to finish")
+        } else if self.description.has_changes() {
             Some("Save the robot description in Robot setup before building")
         } else if self.dirty {
             Some("Save project settings in Robot Setup before building")
@@ -212,7 +239,9 @@ impl App {
     }
 
     pub(crate) fn upload_blocked(&self) -> Option<&'static str> {
-        if self.deployment.busy() {
+        if self.terminal.busy() {
+            Some("Wait for the terminal command to finish")
+        } else if self.deployment.busy() {
             Some("Wait for the current firmware operation to finish")
         } else if self.live.active() {
             Some("Disconnect the Live USB capture before uploading")
@@ -230,7 +259,7 @@ impl App {
             self.fail(reason);
             return;
         }
-        self.page = Page::Deploy;
+        self.terminal.reveal();
         self.deployment.launch(Operation::Upload);
     }
 
@@ -239,7 +268,7 @@ impl App {
             self.fail(reason);
             return;
         }
-        self.page = Page::Deploy;
+        self.terminal.reveal();
         self.deployment.launch(Operation::Build);
     }
 }

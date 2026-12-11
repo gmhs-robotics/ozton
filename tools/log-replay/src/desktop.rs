@@ -8,6 +8,8 @@ mod desktop_diagnostics;
 mod desktop_editor;
 mod desktop_feedback;
 mod desktop_home;
+mod desktop_journal;
+mod desktop_terminal;
 mod desktop_live;
 mod desktop_pages;
 mod desktop_planner;
@@ -44,6 +46,7 @@ fn open_dialog(ext: &[&str]) -> Option<PathBuf> {
 #[derive(Default)]
 struct App {
     deployment: desktop_deploy::Deployment,
+    terminal: desktop_terminal::Terminal,
     planner: desktop_planner::Planner,
     prefs: Preferences,
     page: Page,
@@ -88,7 +91,7 @@ impl App {
     }
 
     fn busy(&self) -> bool {
-        self.deployment.busy() || self.recordings.busy()
+        self.deployment.busy() || self.recordings.busy() || self.terminal.busy()
     }
 
     fn select_session(&mut self, index: usize) {
@@ -236,9 +239,11 @@ fn conf() -> Conf {
 }
 #[macroquad::main(conf)]
 async fn main() {
+    desktop_journal::initialize();
     let mut app = App::new();
     egui_macroquad::cfg(|ctx| {
         theme::install_fonts(ctx);
+        ctx.set_zoom_factor(app.prefs.ui_scale());
         theme::apply(ctx, app.prefs.light, app.prefs.accent);
     });
     prevent_quit();
@@ -259,7 +264,10 @@ async fn main() {
         clear_background(theme::scene_color(
             theme::Palette::new(app.prefs.light, app.prefs.accent).bg,
         ));
-        egui_macroquad::ui(|ctx| app.ui(ctx));
+        egui_macroquad::ui(|ctx| {
+            scene::set_ui_pixels_per_point(ctx.pixels_per_point());
+            app.ui(ctx);
+        });
         app.render();
         set_default_camera();
         egui_macroquad::draw();
@@ -268,4 +276,5 @@ async fn main() {
         }
         next_frame().await;
     }
+    desktop_journal::event("INFO", "hub", "closed normally");
 }
