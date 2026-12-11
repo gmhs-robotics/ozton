@@ -8,18 +8,7 @@ use crate::{log::Session, theme};
 
 impl Replay {
     pub fn timeline(&mut self, ui: &mut eg::Ui, s: &Session) {
-        if !self.init {
-            self.init = true;
-            self.pinned = [
-                "LOCALIZATION_POSE [source=estimate].x_m",
-                "LOCALIZATION_POSE [source=estimate].y_m",
-                "LOCALIZATION.forward_mps",
-            ]
-            .into_iter()
-            .filter(|k| s.series.contains_key(*k))
-            .map(str::to_owned)
-            .collect();
-        }
+        self.initialize_channels(s);
         if self.play {
             self.t = (self.t + get_frame_time() as f64 * self.speed).min(s.duration);
             if self.t >= s.duration {
@@ -122,6 +111,35 @@ impl Replay {
             self.t = ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64 * s.duration;
             self.play = false;
         }
+        self.plots(ui, s);
+    }
+
+    pub fn live_timeline(&mut self, ui: &mut eg::Ui, s: &Session) {
+        self.initialize_channels(s);
+        ui.horizontal(|ui| {
+            ui.strong("LIVE");
+            ui.label(format!("{:.3} s · rolling telemetry window", s.duration));
+        });
+        self.plots(ui, s);
+    }
+
+    fn initialize_channels(&mut self, s: &Session) {
+        if !self.init && !s.series.is_empty() {
+            self.init = true;
+            self.pinned = [
+                "LOCALIZATION_POSE [source=estimate].x_m",
+                "LOCALIZATION_POSE [source=estimate].y_m",
+                "LOCALIZATION.forward_mps",
+            ]
+            .into_iter()
+            .filter(|k| s.series.contains_key(*k))
+            .map(str::to_owned)
+            .collect();
+        }
+    }
+
+    fn plots(&self, ui: &mut eg::Ui, s: &Session) {
+        let p = theme::Palette::from_ui(ui);
         eg::ScrollArea::vertical().show(ui, |ui| {
             for (index, name) in self.pinned.iter().enumerate() {
                 if let Some(points) = s.series.get(name) {

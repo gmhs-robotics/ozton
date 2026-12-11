@@ -72,7 +72,7 @@ impl App {
             self.fail("Save or reload the robot description before switching projects");
             return;
         }
-        if self.busy() {
+        if self.busy() || self.live.active() {
             self.fail("Wait for active tasks to finish before switching projects");
             return;
         }
@@ -91,6 +91,8 @@ impl App {
                 self.deployment.set_root(path.parent());
                 self.dirty = false;
                 self.recordings = Runs::default();
+                self.live = Default::default();
+                self.planner = Default::default();
                 self.select_session(0);
                 self.editor = Default::default();
                 self.description

@@ -264,6 +264,9 @@ impl App {
                 Err(error) => self.fail(error),
             }
         }
+        if !self.recordings.busy() {
+            if let Some(path) = self.live.take_review() { self.load_run(path); }
+        }
         if let Some(result) = self.recordings.poll() {
             match result {
                 Ok(Completed::Opened(run, autoplay)) => {
