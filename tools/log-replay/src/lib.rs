@@ -1,0 +1,8 @@
+//! Host-only robot engineering core. No firmware or window-system dependency.
+pub mod log;
+pub mod analysis;
+pub mod calibration;
+pub mod csv;
+pub mod project;
+pub mod tuning;
+pub mod agent;
