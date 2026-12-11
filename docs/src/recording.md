@@ -4,11 +4,11 @@ Build firmware with the logging feature and insert a writable SD card before sta
 
 ```sh
 cargo build --release --features logging
-python3 tools/decode_log.py 1.log > telemetry.jsonl
-python3 tools/decode_log.py 1.log --legacy > telemetry.log
+cargo run --manifest-path tools/log-replay/Cargo.toml -- export 1.log jsonl > telemetry.jsonl
+cargo run --manifest-path tools/log-replay/Cargo.toml -- export 1.log legacy > telemetry.log
 ```
 
-The Python decoder is in the Ozton repository, not necessarily your application directory. Copy the SD file to your computer first. The older ozton-tools view-log command expects decoded DBG rows; use --legacy first.
+Copy the SD file to your computer first. The standalone [Robot Hub](../../tools/log-replay/README.md) reads compact logs directly, provides structured analysis, and supports JSONL, legacy DBG and text export. The old Python entry point forwards to Robot Hub for compatibility.
 
 ## What is recorded
 

@@ -1,0 +1,48 @@
+[package]
+name = "ozton-hub"
+autobins = false
+default-run = "ozton-hub"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Deliberately independent of the firmware workspace and VEX target.
+[workspace]
+
+[features]
+default = []
+gui = ["dep:macroquad", "dep:gltf", "dep:egui-macroquad", "dep:rfd", "dep:egui_plot"]
+
+[lib]
+name = "ozton_hub"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ozton-hub"
+path = "src/hub.rs"
+
+[[bin]]
+name = "ozton-replay"
+path = "src/desktop.rs"
+required-features = ["gui"]
+
+[dependencies]
+macroquad = { version = "0.4", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+percent-encoding = "2"
+
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"], optional = true }
+
+egui-macroquad = { version = "0.17.3", default-features = false, optional = true }
+egui_plot = { version = "0.31", optional = true }
+rfd = { version = "0.15.4", optional = true }
+
+tempfile = "3"
+toml = "0.8"
+sha2 = "0.10"
+fs2 = "0.4"
+object = { version = "0.37", default-features = false, features = ["std", "read_core", "elf"] }
+
+ozton-description = { path = "../robot-description" }

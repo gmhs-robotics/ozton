@@ -2,9 +2,8 @@
 
 use std::{error::Error, io::BufRead};
 
-use ozton_diagnostics::{CSV_HEADER, calibration::CalibrationSample};
-
-use crate::calibration::Dataset;
+use crate::calibration::{CalibrationSample, Dataset};
+pub const CSV_HEADER: &str = "version,time_us,kind,name,a,b,c,d,e";
 
 pub fn read(reader: impl BufRead, name: Option<&str>) -> Result<Dataset, Box<dyn Error>> {
     let mut lines = reader.lines();
