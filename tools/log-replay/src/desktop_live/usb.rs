@@ -167,7 +167,11 @@ impl Stream {
                     }).ok_or("Selected V5 device disappeared")?;
                     let direct = matches!(&device, SerialDevice::Brain { .. });
                     let reply_timeout = if direct { REPLY_TIMEOUT } else { CONTROLLER_REPLY_TIMEOUT };
-                    let mut serial = device.connect(reply_timeout).map_err(|e| format!("opening USB device: {e}"))?;
+                    let mut serial = Some(
+                        device
+                            .connect(reply_timeout)
+                            .map_err(|e| format!("opening USB device: {e}"))?,
+                    );
                     let mut recording = Capture::open(&capture).map_err(|e| e.to_string())?;
                     crate::desktop_journal::event("INFO", "usb", format!("opened direct_brain={direct}"));
                     if send.send(Event::Opened).is_err() {
@@ -187,6 +191,7 @@ impl Stream {
                     let mut last_pose_time: Option<Instant> = None;
                     let mut interval_bytes = 0u64;
                     let mut retry = LinkRetry::default();
+                    let mut direct_eofs = 0u32;
                     loop {
                         if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
                             recording.finish().map_err(|e| e.to_string())?;
@@ -195,15 +200,77 @@ impl Stream {
                         }
                         let mut backoff = POLL_INTERVAL;
                         let data = if direct {
-                            match tokio::time::timeout(REPLY_TIMEOUT, serial.read_user(&mut buffer)).await {
-                                Ok(Ok(n)) if n > 0 => buffer[..n].to_vec(),
-                                Ok(Ok(_)) => Vec::new(),
-                                Ok(Err(e)) if packet_timeout(&e) => { timeouts += 1; Vec::new() },
-                                Ok(Err(e)) => return Err(format!("direct Brain read failed: {e}")),
-                                Err(_) => { timeouts += 1; Vec::new() },
+                            if serial.is_none() {
+                                let found = find_devices().ok().and_then(|devices| {
+                                    devices
+                                        .iter()
+                                        .find(|d| matches!(d, SerialDevice::Brain { system_port: p, .. } if p == &system_port))
+                                        .or_else(|| devices.iter().find(|d| matches!(d, SerialDevice::Brain { .. })))
+                                        .cloned()
+                                });
+                                if let Some(dev) = found {
+                                    match dev.connect(reply_timeout) {
+                                        Ok(conn) => {
+                                            serial = Some(conn);
+                                            direct_eofs = 0;
+                                            let missed = retry.received();
+                                            crate::desktop_journal::event("INFO", "usb", format!("direct Brain USB reconnected after {missed} attempt(s)"));
+                                            let _ = send.send(Event::Recovered);
+                                        }
+                                        Err(_) => {
+                                            backoff = retry.missed();
+                                        }
+                                    }
+                                } else {
+                                    backoff = retry.missed();
+                                }
+                                Vec::new()
+                            } else {
+                                let read_res = {
+                                    let conn = serial.as_mut().unwrap();
+                                    tokio::time::timeout(REPLY_TIMEOUT, conn.read_user(&mut buffer)).await
+                                };
+                                match read_res {
+                                    Ok(Ok(n)) if n > 0 => {
+                                        direct_eofs = 0;
+                                        if retry.received() > 0 {
+                                            let _ = send.send(Event::Recovered);
+                                        }
+                                        buffer[..n].to_vec()
+                                    }
+                                    Ok(Ok(_)) => {
+                                        direct_eofs = direct_eofs.saturating_add(1);
+                                        if direct_eofs >= 5 {
+                                            serial = None;
+                                            direct_eofs = 0;
+                                            backoff = retry.missed();
+                                            if let Ok(mut latest) = sample.lock() { *latest = None; }
+                                            let _ = send.send(Event::Retrying);
+                                            crate::desktop_journal::event("WARN", "usb", "direct Brain USB stream hit EOF; reconnecting");
+                                        }
+                                        Vec::new()
+                                    }
+                                    Ok(Err(e)) if packet_timeout(&e) => {
+                                        timeouts += 1;
+                                        Vec::new()
+                                    }
+                                    Ok(Err(e)) => {
+                                        serial = None;
+                                        direct_eofs = 0;
+                                        backoff = retry.missed();
+                                        if let Ok(mut latest) = sample.lock() { *latest = None; }
+                                        let _ = send.send(Event::Retrying);
+                                        crate::desktop_journal::event("WARN", "usb", format!("direct Brain read error ({e}); reconnecting"));
+                                        Vec::new()
+                                    }
+                                    Err(_) => {
+                                        timeouts += 1;
+                                        Vec::new()
+                                    }
+                                }
                             }
                         } else {
-                            let result = serial.handshake::<RawReply>(
+                            let result = serial.as_mut().unwrap().handshake::<RawReply>(
                                 reply_timeout,
                                 1,
                                 UserDataPacket::new(UserDataPayload { channel: 1, write: None }),
