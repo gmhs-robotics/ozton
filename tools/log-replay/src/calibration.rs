@@ -1,8 +1,78 @@
 //! Least-squares calibration and reproducible fit diagnostics.
 
-use std::{error::Error, f64::consts::PI, io::Write};
+use std::{error::Error, f64::consts::PI};
+use serde::Serialize;
+/// Reference measurements come from a tape measure, fixture, or calibrated sensor.
+/// Record each experiment under a separate name when fitting different hardware.
+pub enum CalibrationSample {
+    Straight {
+        meters: f64,
+        wheel_turns: [f64; 2],
+    },
+    Turn {
+        radians: f64,
+        wheel_travel: [f64; 2],
+    },
+    ForwardOffset {
+        radians: f64,
+        pod_travel: f64,
+    },
+    LateralOffset {
+        radians: f64,
+        pod_travel: f64,
+    },
+    Range {
+        reference: f64,
+        measured: f64,
+    },
+    Voltage {
+        speed: f64,
+        acceleration: f64,
+        volts: f64,
+    },
+}
 
-use ozton_diagnostics::calibration::CalibrationSample;
+impl CalibrationSample {
+    pub fn parse(kind: &str, values: [Option<f64>; 3]) -> Result<Option<Self>, InvalidSample> {
+        let [a, b, c] = values;
+        let required =
+            |value: Option<f64>| value.filter(|value| value.is_finite()).ok_or(InvalidSample);
+        let sample = match kind {
+            "straight" => Self::Straight {
+                meters: required(a)?,
+                wheel_turns: [required(b)?, required(c)?],
+            },
+            "turn" => Self::Turn {
+                radians: required(a)?,
+                wheel_travel: [required(b)?, required(c)?],
+            },
+            "forward-offset" => Self::ForwardOffset {
+                radians: required(a)?,
+                pod_travel: required(b)?,
+            },
+            "lateral-offset" => Self::LateralOffset {
+                radians: required(a)?,
+                pod_travel: required(b)?,
+            },
+            "range-calibration" => Self::Range {
+                reference: required(a)?,
+                measured: required(b)?,
+            },
+            "voltage" => Self::Voltage {
+                speed: required(a)?,
+                acceleration: required(b)?,
+                volts: required(c)?,
+            },
+            _ => return Ok(None),
+        };
+        Ok(Some(sample))
+    }
+
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidSample;
+
 
 pub const COLUMNS: &str = "kind               a                       b                       c
 straight           reference distance (m)  left wheel turns        right wheel turns
@@ -55,14 +125,15 @@ impl Dataset {
     }
 }
 
-struct Estimate {
-    name: &'static str,
-    value: f64,
-    samples: usize,
-    rmse: f64,
+#[derive(Debug, Clone, Serialize)]
+pub struct Estimate {
+    pub name: &'static str,
+    pub value: f64,
+    pub samples: usize,
+    pub rmse: f64,
 }
 
-pub fn report(data: &Dataset, mut writer: impl Write) -> Result<(), Box<dyn Error>> {
+pub fn fit(data: &Dataset) -> Result<Vec<Estimate>, Box<dyn Error>> {
     let mut estimates = Vec::new();
     for (rows, name, sample, positive) in [
         (
@@ -161,19 +232,7 @@ pub fn report(data: &Dataset, mut writer: impl Write) -> Result<(), Box<dyn Erro
     {
         return Err("calibration values overflowed".into());
     }
-    for Estimate {
-        name,
-        value,
-        samples,
-        rmse,
-    } in estimates
-    {
-        writeln!(
-            writer,
-            "const {name}: f64 = {value:?}; // n={samples}, RMSE={rmse:.6}"
-        )?;
-    }
-    Ok(())
+    Ok(estimates)
 }
 
 fn slope(samples: impl Iterator<Item = (f64, f64)> + Clone) -> Option<(f64, f64)> {
