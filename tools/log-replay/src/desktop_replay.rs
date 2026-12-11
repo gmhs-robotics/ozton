@@ -279,12 +279,32 @@ mod timeline;
 
 impl crate::App {
     pub(crate) fn replay_ui(&mut self, ctx: &eg::Context) {
-        let run = self.recordings.loaded.as_ref().unwrap();
+        let run_path = self.recordings.loaded.as_ref().unwrap().path.clone();
+        let run_name = run_path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Recording".into());
+        let session_count = self.recordings.loaded.as_ref().unwrap().sessions.len();
         let old = self.session;
         eg::TopBottomPanel::top("replay_controls").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.strong(run.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
-                if run.sessions.len() > 1 {
+                ui.strong(&run_name).on_hover_text(run_path.display().to_string());
+                let save_copy = ui
+                    .add_enabled(
+                        !self.live.active() && run_path.is_file(),
+                        eg::Button::new("Save copy…"),
+                    )
+                    .on_disabled_hover_text(
+                        "Stop the active USB capture before saving a copy.",
+                    );
+                if save_copy.clicked() {
+                    self.save_recording_copy(run_path.clone());
+                }
+                if ui.small_button("Copy path").clicked() {
+                    ui.ctx().copy_text(run_path.display().to_string());
+                    self.succeed("Log path copied");
+                }
+                if session_count > 1 {
                     eg::ComboBox::from_id_salt("replay_session")
                         .selected_text(format!("Session {}", self.session + 1))
                         .show_ui(ui, |ui| {
@@ -300,6 +320,7 @@ impl crate::App {
             self.replay.reset();
             self.tuning = Default::default();
         }
+        let run = self.recordings.loaded.as_ref().unwrap();
         let session = &run.sessions[self.session];
         eg::SidePanel::right("replay_inspector")
             .resizable(true)
