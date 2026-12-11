@@ -42,6 +42,11 @@ fn plot(name:&str,data:&[[f64;2]],t:f64,duration:f64,x:f32,y:f32,w:f32,h:f32,col
     let value=n.checked_sub(1).and_then(|i|data.get(i)).map_or("—".into(),|p|format!("{:.4} @ {:.3}s",p[1],p[0]));
     label(&format!("{lo:.3} .. {hi:.3} | {value}"),x+5.0,y+h-3.0,13.0,LIGHTGRAY);
 }
+fn is_event(r:&log::Row)->bool {
+    matches!(r.kind.as_str(),"SD_GAP"|"LOCALIZATION_REGISTER") ||
+    (r.kind=="DSR" && r.text("status")=="applied") ||
+    (matches!(r.kind.as_str(),"MOTION_STEP"|"PATH_TICK") && r.text("complete")=="true")
+}
 fn conf()->Conf {Conf{window_title:"Ozton Log Replay".into(),window_width:1500,window_height:900,high_dpi:true,..Default::default()}}
 #[macroquad::main(conf)]
 async fn main() {
@@ -62,13 +67,20 @@ async fn main() {
     let mut az=0.7f32; let mut pitch=0.95f32; let mut distance=5.5f32;
     let mut scroll=0usize; let mut query=String::new(); let mut searching=false; let mut inspector=false;
     let mut pinned:Vec<String>=Vec::new(); let mut mouse=mouse_position();
+    let events:Vec<Vec<(f64,String)>>=sessions.iter().map(|s| s.rows.iter()
+        .filter(|r|is_event(r)).filter_map(|r|Some((r.time?,r.kind.clone()))).collect()).collect();
     loop {
         let s=&sessions[selected]; let w=screen_width(); let h=screen_height();
         let side=(w*0.32).clamp(220.0,520.0).min(w*0.48); let left=w-side;
         let view_h=(h*0.64).max(150.0); let timeline_y=view_h+6.0;
         if !searching && is_key_pressed(KeyCode::Space){play=!play;}
-        if !searching && is_key_pressed(KeyCode::Right){t=(t+0.02).min(s.duration);}
-        if !searching && is_key_pressed(KeyCode::Left){t=(t-0.02).max(0.0);}
+        if !searching && is_key_pressed(KeyCode::Right){t=(t+0.02).min(s.duration);play=false;}
+        if !searching && is_key_pressed(KeyCode::Left){t=(t-0.02).max(0.0);play=false;}
+        if !searching && is_key_pressed(KeyCode::Home){t=0.0;play=false;}
+        if !searching && is_key_pressed(KeyCode::End){t=s.duration;play=false;}
+        if !searching && is_key_pressed(KeyCode::T){top=!top;}
+        if !searching && is_key_pressed(KeyCode::F){follow=!follow;}
+        if !searching && is_key_pressed(KeyCode::R){az=0.7;pitch=0.95;distance=5.5;follow=false;top=false;}
         if play {t=(t+get_frame_time() as f64*speed).min(s.duration); if t>=s.duration{play=false;}}
         let (mx,my)=mouse_position();
         if mx<left && my<view_h && my>65.0 {
@@ -81,7 +93,7 @@ async fn main() {
         let position=if top {target+vec3(0.0,distance,0.0)} else {target+vec3(distance*pitch.cos()*az.sin(),distance*pitch.sin(),distance*pitch.cos()*az.cos())};
         set_camera(&Camera3D{position,target,up:if top {vec3(0.0,0.0,-1.0)} else {Vec3::Y},
             projection:if top {Projection::Orthographics} else {Projection::Perspective},
-            fovy:if top {distance} else {45.0_f32.to_radians()},viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
+            fovy:if top {distance} else {45.0_f32.to_radians()},aspect:Some(left/view_h),viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
         scene::draw(s,&cfg,t,&layers,future,ranges);
         set_default_camera();
         draw_rectangle(0.0,0.0,left,66.0,Color::new(0.07,0.08,0.12,1.0));
@@ -104,12 +116,23 @@ async fn main() {
         label(&format!("{t:.3} / {:.3} s",s.duration),330.0,timeline_y+21.0,17.0,WHITE);
         let tx=12.0;let tw=(left-24.0).max(1.0);let ty=timeline_y+38.0;
         draw_rectangle(tx,ty,tw,12.0,DARKGRAY);
-        for r in &s.rows {
-            if matches!(r.kind.as_str(),"SD_GAP"|"DSR"|"LOCALIZATION_REGISTER"|"MCL"|"MOTION_STEP") {
-                if let Some(rt)=r.time {
-                    let mark= r.kind=="SD_GAP" || r.kind=="LOCALIZATION_REGISTER" || r.text("status")=="applied" || r.text("complete")=="true";
-                    if mark {draw_rectangle(tx+(rt/s.duration.max(0.001)) as f32*tw,ty,2.0,12.0,if r.kind=="SD_GAP"{RED}else{GOLD});}
-                }
+        let markers=&events[selected];
+        for (rt,kind) in markers {
+            let px=tx+(*rt/s.duration.max(0.001)) as f32*tw;
+            draw_rectangle(px,ty,2.0,12.0,if kind=="SD_GAP"{RED}else{GOLD});
+        }
+        if !searching && is_key_pressed(KeyCode::PageUp) {
+            if let Some((rt,_))=markers.iter().rev().find(|(rt,_)|*rt<t-0.001){t=*rt;play=false;}
+        }
+        if !searching && is_key_pressed(KeyCode::PageDown) {
+            if let Some((rt,_))=markers.iter().find(|(rt,_)|*rt>t+0.001){t=*rt;play=false;}
+        }
+        if inside(tx,ty-5.0,tw,24.0) {
+            if let Some((rt,kind))=markers.iter().min_by(|(a,_),(b,_)| {
+                let delta=|v:f64|(tx+(v/s.duration.max(0.001)) as f32*tw-mx).abs();
+                delta(*a).total_cmp(&delta(*b))
+            }).filter(|(rt,_)|(tx+(*rt/s.duration.max(0.001)) as f32*tw-mx).abs()<6.0) {
+                label(&format!("{kind} | {rt:.3}s"),(mx-80.0).clamp(8.0,(left-220.0).max(8.0)),ty-8.0,14.0,GOLD);
             }
         }
         draw_rectangle(tx+(t/s.duration.max(0.001)) as f32*tw-2.0,ty-4.0,4.0,20.0,WHITE);
