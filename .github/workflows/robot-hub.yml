@@ -4,6 +4,7 @@ on:
     branches: [feat/log-replay-3d]
     paths:
       - 'tools/log-replay/**'
+      - 'tools/robot-description/**'
       - '.github/workflows/robot-hub.yml'
   workflow_dispatch:
 jobs:
@@ -67,6 +68,43 @@ jobs:
               let path=math::path::Path::from_precomputed(SAMPLES,limits).expect("valid generated samples");
               assert!(path.samples().len()>3);
               assert!(path.end().distance>1.0);
+          }
+          RS
+          (cd "$tmp" && cargo +stable run --quiet)
+      - name: Verify generated Override configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          math="$(realpath ../../packages/ozton-math)"
+          fixture="$(realpath ../robot-description/fixtures/override)"
+          mkdir -p "$tmp/src"
+          cp "$fixture/robot.ron" "$tmp/robot.ron"
+          cargo +stable run --quiet --bin ozton-hub -- description-read "$tmp"
+          cargo +stable run --quiet --bin ozton-hub -- description-generate "$tmp"
+          diff -u "$fixture/src/robot_config.rs" "$tmp/src/robot_config.rs"
+          cat > "$tmp/Cargo.toml" <<EOF
+          [package]
+          name = "robot-description-smoke"
+          version = "0.0.0"
+          edition = "2024"
+          [workspace]
+          [dependencies]
+          ozton-math = { path = "$math" }
+          EOF
+          cat > "$tmp/src/main.rs" <<'RS'
+          #[allow(dead_code)]
+          mod robot_config;
+          fn main() {
+              assert_eq!(robot_config::SOURCE_RON, include_str!("../robot.ron"));
+              assert_eq!(robot_config::RANGE_NAMES, ["right_range", "left_range", "front_range", "rear_range"]);
+              assert_eq!(robot_config::WHEEL_NAMES, ["lateral"]);
+              assert_eq!(robot_config::IMU_NAME, Some("imu"));
+              let f = robot_config::footprint().unwrap();
+              let (min,max) = f.bounds(ozton_math::geometry::Pose::default());
+              assert!((max.x-min.x-0.38354).abs()<1e-9);
+              assert!((max.y-min.y-0.381).abs()<1e-9);
+              assert!(((min.y+max.y)*0.5-0.0304341784).abs()<1e-6);
           }
           RS
           (cd "$tmp" && cargo +stable run --quiet)
