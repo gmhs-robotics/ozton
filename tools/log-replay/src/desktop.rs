@@ -8,6 +8,7 @@ mod desktop_replay;
 mod desktop_tuning;
 mod desktop_theme;
 mod desktop_planner;
+mod desktop_deploy;
 use desktop_theme as theme;
 use egui_macroquad::egui as eg;
 use macroquad::prelude::*;
@@ -17,9 +18,9 @@ use serde::{Serialize,Deserialize};
 use serde_json::Value;
 
 #[derive(Clone,Copy,PartialEq,Eq)]
-enum Page{Home,Robot,Planner,Runs,Replay,Analysis,Tuning,Settings}
+enum Page{Home,Robot,Planner,Deploy,Runs,Replay,Analysis,Tuning,Settings}
 impl Page{
-    const ALL:[(Self,&'static str);8]=[(Self::Home,"Overview"),(Self::Robot,"Robot setup"),(Self::Planner,"Path planner"),(Self::Runs,"Run library"),(Self::Replay,"3D replay"),(Self::Analysis,"Diagnostics"),(Self::Tuning,"Calibration & tuning"),(Self::Settings,"Settings")];
+    const ALL:[(Self,&'static str);9]=[(Self::Home,"Overview"),(Self::Robot,"Robot setup"),(Self::Planner,"Path planner"),(Self::Deploy,"Build & deploy"),(Self::Runs,"Run library"),(Self::Replay,"3D replay"),(Self::Analysis,"Diagnostics"),(Self::Tuning,"Calibration & tuning"),(Self::Settings,"Settings")];
 }
 #[derive(Default,Serialize,Deserialize)]
 #[serde(default)]
@@ -47,6 +48,7 @@ impl Loaded{
     }
 }
 struct App{
+    deployment:desktop_deploy::Deployment,
     planner:desktop_planner::Planner,
     prefs:Preferences,page:Page,project:Option<Project>,manifest:Option<PathBuf>,dirty:bool,
     new_name:String,show_new:bool,pending_project:Option<PathBuf>,
@@ -61,9 +63,9 @@ struct App{
 impl App{
     fn new()->Self{
         let prefs=fs::File::open(prefs_path()).ok().and_then(|f|serde_json::from_reader(f).ok()).unwrap_or_default();
-        let mut app=Self{planner:Default::default(),prefs,page:Page::Home,project:None,manifest:None,dirty:false,new_name:"New robot".into(),show_new:false,pending_project:None,loaded:None,loading:None,runs:vec![],run_filter:String::new(),session:0,status:"Ready".into(),error:None,editor:Default::default(),replay:Default::default(),tuning:Default::default(),assets:None,assets_key:String::new(),viewport:None,effective:Config::default(),diagnostic_filter:String::new(),analysis_tab:0,comparison:None,comparing:None};
+        let mut app=Self{deployment:Default::default(),planner:Default::default(),prefs,page:Page::Home,project:None,manifest:None,dirty:false,new_name:"New robot".into(),show_new:false,pending_project:None,loaded:None,loading:None,runs:vec![],run_filter:String::new(),session:0,status:"Ready".into(),error:None,editor:Default::default(),replay:Default::default(),tuning:Default::default(),assets:None,assets_key:String::new(),viewport:None,effective:Config::default(),diagnostic_filter:String::new(),analysis_tab:0,comparison:None,comparing:None};
         // A stale recent project must never prevent launch.
-        if let Some(path)=app.prefs.last_project.clone(){if path.is_file(){app.open_project(path);}}
+        if let Some(path)=app.prefs.last_project.clone(){if path.is_file()||path.is_dir(){app.open_project(path);}else if path.parent().is_some_and(|p|p.join("Cargo.toml").is_file()){app.open_project(path);}}
         app
     }
     fn fail(&mut self,error:impl ToString){self.error=Some(error.to_string());}
@@ -73,10 +75,12 @@ impl App{
         if let Err(e)=write_json(&p,&self.prefs){self.fail(e);}
     }
     fn open_project(&mut self,path:PathBuf){
+        if self.deployment.busy(){self.fail("Wait for the current build or transfer to finish before switching projects");return;}
+        let path=project::manifest_for(&path);
         if self.dirty{self.pending_project=Some(path);return;}
         match project::load(&path){
             Ok(p)=>{
-                self.project=Some(p);self.manifest=Some(path.clone());self.dirty=false;self.loaded=None;self.loading=None;self.comparison=None;self.comparing=None;self.session=0;self.replay.reset();self.tuning=Default::default();self.editor=Default::default();self.assets_key.clear();
+                self.project=Some(p);self.manifest=Some(path.clone());self.deployment.set_root(path.parent());self.dirty=false;self.loaded=None;self.loading=None;self.comparison=None;self.comparing=None;self.session=0;self.replay.reset();self.tuning=Default::default();self.editor=Default::default();self.assets_key.clear();
                 self.prefs.recent.retain(|v|v!=&path);self.prefs.recent.insert(0,path.clone());self.prefs.recent.truncate(12);self.prefs.last_project=Some(path);
                 self.refresh_runs();self.persist_preferences();self.page=Page::Home;self.status="Project opened".into();
             }
@@ -166,7 +170,7 @@ impl App{
             eg::menu::bar(ui,|ui|{
                 ui.menu_button("FILE",|ui|{
                     if ui.button("New robot project…").clicked(){self.show_new=true;ui.close_menu();}
-                    if ui.button("Open robot project…").clicked(){if let Some(p)=open_dialog(&["json"]){self.open_project(p);}ui.close_menu();}
+                    if ui.button("Open Rust project folder…").clicked(){if let Some(p)=rfd::FileDialog::new().pick_folder(){self.open_project(p);}ui.close_menu();}
                     if ui.add_enabled(self.project.is_some(),eg::Button::new("Save project")).clicked(){self.save();ui.close_menu();}
                     ui.separator();
                     if ui.button("Open log…").clicked(){if let Some(p)=open_dialog(&["log"]){self.load_run(p);}ui.close_menu();}
@@ -207,6 +211,7 @@ impl App{
                         Page::Home=>{},
                         Page::Robot=>self.robot_ui(ui),
                         Page::Runs=>self.runs_ui(ui),
+                        Page::Deploy=>self.deployment.ui(ui),
                         Page::Replay if self.loaded.is_none()=>{ui.heading("Open a recorded run");ui.label("Select a .log from your run library or open one directly.");if ui.button("Open log…").clicked(){if let Some(p)=open_dialog(&["log"]){self.load_run(p);}}},
                         Page::Analysis=>self.analysis_ui(ui),
                         Page::Tuning=>{let run=self.loaded.as_ref().and_then(|r|r.sessions.get(self.session));self.tuning.ui(ui,run);},
@@ -219,11 +224,11 @@ impl App{
         if self.show_new{
             let mut open=true;let mut create=false;
             eg::Window::new("Create robot project").collapsible(false).resizable(false).open(&mut open).show(ctx,|ui|{
-                ui.label("Robot name");ui.text_edit_singleline(&mut self.new_name);ui.label("Choose a dedicated project directory. Existing manifests are never overwritten.");
+                ui.label("Robot name");ui.text_edit_singleline(&mut self.new_name);ui.label("Select an existing Rust application folder containing Cargo.toml. Optional ozton.json metadata is created without overwriting existing files.");
                 if ui.add_enabled(!self.new_name.trim().is_empty()&&!self.dirty,eg::Button::new("Choose folder and create…")).clicked(){create=true;}
                 if self.dirty{ui.label("Save the current project before creating another.");}
             });
-            if create{if let Some(root)=rfd::FileDialog::new().pick_folder(){match project::init(&root,self.new_name.trim().into()){Ok(_)=>{self.open_project(root.join("robot.json"));self.page=Page::Robot;self.show_new=false;},Err(e)=>self.fail(e)}}}
+            if create{if let Some(root)=rfd::FileDialog::new().pick_folder(){match project::init(&root,self.new_name.trim().into()){Ok(_)=>{self.open_project(root);self.page=Page::Robot;self.show_new=false;},Err(e)=>self.fail(e)}}}
             if !open{self.show_new=false;}
         }
         if let Some(path)=self.pending_project.clone(){
@@ -253,12 +258,13 @@ impl App{
             ui.allocate_ui_with_layout(eg::vec2(left,available.y),eg::Layout::top_down(eg::Align::Min),|ui|{
                 eg::ScrollArea::vertical().auto_shrink([false,false]).show(ui,|ui|{
                     if theme::tile(ui,"New robot project",false,true).clicked(){self.show_new=true;}
-                    if theme::tile(ui,"Open project",false,true).clicked(){if let Some(path)=open_dialog(&["json"]){self.open_project(path);}}
+                    if theme::tile(ui,"Open Rust project",false,true).clicked(){if let Some(path)=rfd::FileDialog::new().pick_folder(){self.open_project(path);}}
                     if theme::tile(ui,"Open recording",false,true).clicked(){if let Some(path)=open_dialog(&["log"]){self.load_run(path);}}
                     ui.add_space(8.0);
                     if self.project.is_some(){
                         if theme::tile(ui,"Configure robot",false,true).clicked(){self.page=Page::Robot;}
                         if theme::tile(ui,"Path planner",false,true).clicked(){self.page=Page::Planner;}
+                        if theme::tile(ui,"Build & deploy",false,true).clicked(){self.page=Page::Deploy;}
                         if theme::tile(ui,"Run library",false,true).clicked(){self.page=Page::Runs;}
                         if theme::tile(ui,"Import recordings",false,false).clicked(){self.import_dialog();}
                     }
@@ -395,7 +401,7 @@ async fn main(){
         theme::apply(ctx,app.prefs.light,app.prefs.accent);
     });
     loop{
-        app.poll();app.poll_comparison();
+        app.poll();app.poll_comparison();app.deployment.poll();
         clear_background(theme::clear_color(app.prefs.light,app.prefs.accent));
         egui_macroquad::ui(|ctx|app.ui(ctx));
         app.render();
