@@ -10,7 +10,9 @@ use std::{
 mod levels;
 mod macros;
 #[cfg(feature = "logging")]
-pub use levels::{Level, enabled, field, message, now, row, recording_enabled, sd_enabled, set_clock};
+pub use levels::{
+    Level, enabled, field, message, now, recording_enabled, row, sd_enabled, set_clock,
+};
 
 /// Stamp shared by every row in one diagnostic sample.
 #[derive(Clone, Copy, Debug)]
@@ -45,6 +47,12 @@ impl Frame {
         self.record(Level::Debug, kind, fields);
         #[cfg(not(feature = "logging"))]
         let _ = (kind, fields);
+    }
+
+    /// Native typed telemetry, with no formatting or numeric parsing.
+    #[cfg(feature = "logging")]
+    pub fn typed<'a>(&self, level: Level, kind: &str, fields: impl IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>) {
+        levels::enqueue_typed(level, self.time, kind, Some(self.sequence), fields);
     }
 
     /// Record a sample at an explicit level on SD.
@@ -84,7 +92,7 @@ fn formatted(
 }
 
 #[cfg(feature = "logging")]
-pub use levels::{live_pose, flush_usb};
+pub use levels::{flush_usb, live_pose};
 
 /// An informational event independent of periodic sampling.
 pub fn event(time: Duration, fields: fmt::Arguments<'_>) {

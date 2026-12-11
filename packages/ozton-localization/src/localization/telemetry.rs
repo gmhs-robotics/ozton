@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use ozton_diagnostics::serial::{Frame, Level};
+use ozton_diagnostics::{serial::{Frame, Level}, wire::Value};
 use ozton_math::{
     geometry::Pose, localization::observation::RangeObservation, uom::si::f64::Length,
 };
@@ -70,7 +70,8 @@ impl Telemetry {
             update.forward_velocity, update.lateral_velocity, update.angular_velocity,
         ));
         #[cfg(all(feature = "logging", target_os = "vexos"))]
-        let pressure = ozton_diagnostics::serial::sd_enabled() && ozton_diagnostics::sd::under_pressure();
+        let pressure =
+            ozton_diagnostics::serial::sd_enabled() && ozton_diagnostics::sd::under_pressure();
         #[cfg(not(all(feature = "logging", target_os = "vexos")))]
         let pressure = false;
         let detail_interval = if pressure {
@@ -108,30 +109,26 @@ impl Telemetry {
                 continue;
             }
             if let Some(Pose { position, heading }) = pose {
-                frame.record(
-                    Level::Trace,
-                    "LOCALIZATION_POSE",
-                    format_args!(
-                        "source={source},x_m={:.5},y_m={:.5},heading_rad={:.5}",
-                        position.x, position.y, heading.value,
-                    ),
-                );
+                frame.typed(Level::Trace, "LOCALIZATION_POSE", [
+                    ("source", Value::Text(source)),
+                    ("x_m", Value::Number(position.x)),
+                    ("y_m", Value::Number(position.y)),
+                    ("heading_rad", Value::Number(heading.value)),
+                ]);
             }
         }
 
         let [left, right] = update.raw.drive.map(meters);
-        frame.record(
-            Level::Trace,
-            "TRACKING_INPUT",
-            format_args!(
-                "left_m={left:.5},right_m={right:.5},imu_rad={:.5},occluded_mask={occluded},raw_forward_mps={:.5},raw_yaw_radps={:.5},accel_right_mps2={:.5},accel_forward_mps2={:.5}",
-                update.raw.imu.map_or(f64::NAN, |angle| angle.value),
-                rates.forward_rate.unwrap_or(f64::NAN),
-                rates.yaw_rate.unwrap_or(f64::NAN),
-                rates.acceleration.map_or(f64::NAN, |a| a.x),
-                rates.acceleration.map_or(f64::NAN, |a| a.y),
-            ),
-        );
+        frame.typed(Level::Trace, "TRACKING_INPUT", [
+            ("left_m", Value::Number(left)),
+            ("right_m", Value::Number(right)),
+            ("imu_rad", Value::Number(update.raw.imu.map_or(f64::NAN, |angle| angle.value))),
+            ("occluded_mask", Value::Unsigned(u64::from(occluded))),
+            ("raw_forward_mps", Value::Number(rates.forward_rate.unwrap_or(f64::NAN))),
+            ("raw_yaw_radps", Value::Number(rates.yaw_rate.unwrap_or(f64::NAN))),
+            ("accel_right_mps2", Value::Number(rates.acceleration.map_or(f64::NAN, |a| a.x))),
+            ("accel_forward_mps2", Value::Number(rates.acceleration.map_or(f64::NAN, |a| a.y))),
+        ]);
         // Keep raw pod data independent of lower-priority range diagnostics.
         let wheel_interval = if pressure {
             DETAIL_INTERVAL
@@ -143,11 +140,10 @@ impl Telemetry {
         }) {
             self.last_wheels = Some(frame.time);
             for (index, travel) in wheels.iter().copied().enumerate() {
-                frame.record(
-                    Level::Trace,
-                    "TRACKING_WHEEL",
-                    format_args!("index={index},travel_m={:.5}", meters(travel)),
-                );
+                frame.typed(Level::Trace, "TRACKING_WHEEL", [
+                    ("index", Value::Unsigned(index as u64)),
+                    ("travel_m", Value::Number(meters(travel))),
+                ]);
             }
         }
         if !detailed {

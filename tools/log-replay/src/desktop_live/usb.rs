@@ -78,10 +78,10 @@ impl Stream {
                     }).ok_or("Selected V5 device disappeared")?;
                     let direct = matches!(&device, SerialDevice::Brain { .. });
                     let mut serial = device.connect(REPLY_TIMEOUT).map_err(|e| e.to_string())?;
+                    let mut recording = Capture::open(&capture).map_err(|e| e.to_string())?;
                     if send.send(Event::Opened).is_err() {
                         return Ok(());
                     }
-                    let mut recording = Capture::open(&capture).map_err(|e| e.to_string())?;
                     let mut buffer = [0u8; 4096];
                     let mut last_sync = Instant::now();
                     loop {

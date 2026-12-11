@@ -6,6 +6,7 @@ on:
       - 'tools/log-replay/**'
       - 'tools/robot-description/**'
       - '.github/workflows/robot-hub.yml'
+      - 'packages/ozton-diagnostics/**'
       - 'packages/ozton-math/**'
       - 'packages/ozton-tracking/**'
       - 'packages/ozton-motion/**'
@@ -35,7 +36,7 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev pkg-config libgl1-mesa-dev
+      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev pkg-config libgl1-mesa-dev libudev-dev
       - name: Install Ozton pinned toolchain
         working-directory: .
         run: |
@@ -45,6 +46,8 @@ jobs:
           echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
       - run: cargo check --bin ozton-hub
       - run: cargo check --features gui --bin ozton-replay
+      - run: cargo test --lib
+      - run: cargo test --features gui --bin ozton-replay
       - run: cargo run --quiet --bin ozton-hub -- capabilities
       - run: |
           printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo run --quiet --bin ozton-hub -- serve

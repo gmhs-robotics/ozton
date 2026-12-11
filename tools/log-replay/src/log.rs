@@ -6,6 +6,8 @@ pub struct Row {
     pub kind: String,
     pub fields: BTreeMap<String, String>,
     pub line: usize,
+    pub timestamp_us: Option<u64>,
+    numeric: BTreeMap<String, f64>,
     pub time: Option<f64>,
 }
 impl Row {
@@ -13,12 +15,7 @@ impl Row {
         self.fields.get(key).map(String::as_str).unwrap_or("")
     }
     pub fn num(&self, key: &str) -> Option<f64> {
-        let n: f64 = match self.text(key) {
-            "true" => 1.0,
-            "false" => 0.0,
-            v => v.parse().ok()?,
-        };
-        n.is_finite().then_some(n)
+        self.numeric.get(key).copied()
     }
     pub fn identity(&self) -> String {
         let ids = ["source", "port", "index", "name", "axis", "stage"];
@@ -79,13 +76,11 @@ impl Session {
                 self.duration = self.duration.max(time);
                 let id = row.identity();
                 self.streams.entry(id.clone()).or_default().push(i);
-                for key in row.fields.keys() {
+                for (key, &v) in &row.numeric {
                     if ["t_ms", "sample_ms", "sample_us", "seq", "sequence", "port", "index"].contains(&key.as_str()) {
                         continue;
                     }
-                    if let Some(v) = row.num(key) {
-                        self.series.entry(format!("{id}.{key}")).or_default().push([time, v]);
-                    }
+                    self.series.entry(format!("{id}.{key}")).or_default().push([time, v]);
                 }
             }
         }
@@ -100,14 +95,21 @@ impl Session {
 
 impl Row {
     pub fn from_packet(packet: &Packet, ordinal: usize) -> Self {
-        let time = packet.micros().map(|t| t as f64 / 1000.0);
-        let mut fields: BTreeMap<_, _> = packet.fields().map(|(key, value)| {
-            (key.to_owned(), value.to_string())
-        }).collect();
+        let timestamp_us = packet.micros();
+        let time = timestamp_us.map(|t| t as f64 / 1000.0);
+        let mut numeric = BTreeMap::new();
+        let mut fields = BTreeMap::new();
+        for (key, value) in packet.fields() {
+            if let Some(number) = value.as_number() {
+                numeric.insert(key.to_owned(), number);
+            }
+            fields.insert(key.to_owned(), value.to_string());
+        }
         if let Some(ms) = time {
             fields.insert("t_ms".into(), ms.to_string());
+            numeric.insert("t_ms".into(), ms);
         }
-        Self { kind: packet.kind().into(), fields, line: ordinal, time }
+        Self { kind: packet.kind().into(), fields, line: ordinal, time, timestamp_us, numeric }
     }
 }
 
@@ -226,5 +228,8 @@ mod tests {
         assert_eq!(sessions[0].rows[0].text("serial"), "0012");
         assert_eq!(sessions[0].origin, 12.345);
         assert!(parse(b"DBG|POSE|t_ms=12".as_slice()).is_err());
+        assert!(parse(b"OZTLOG\x01\r".as_slice()).is_err());
+        assert_eq!(sessions[0].rows[0].num("trusted"), Some(1.0));
+        assert_eq!(sessions[0].rows[0].num("serial"), None);
     }
 }
