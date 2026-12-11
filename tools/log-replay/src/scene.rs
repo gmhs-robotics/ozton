@@ -208,3 +208,15 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
         }
     }
 }
+
+pub fn draw_setup(cfg:&Config){
+    let p=Pose{x:0.0,y:0.0,h:0.0};
+    chassis(p,cfg);
+    for (index,m) in &cfg.sensors{
+        let a=m.bearing_deg.to_radians();
+        let start=p.at(m.right_m,m.forward_m,m.height_m,cfg);
+        let end=p.at(m.right_m-a.sin()*0.18,m.forward_m+a.cos()*0.18,m.height_m,cfg);
+        draw_sphere(start,0.012,None,range_color(index));
+        line(start,end,range_color(index));
+    }
+}
