@@ -1,0 +1,24 @@
+name: Robot Hub
+on:
+  push:
+    branches: [feat/log-replay-3d]
+    paths:
+      - 'tools/log-replay/**'
+      - '.github/workflows/robot-hub.yml'
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/log-replay
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable check --bin ozton-hub
+      - run: cargo +stable check --features gui --bin ozton-replay
+      - run: cargo +stable run --quiet --bin ozton-hub -- capabilities
+      - run: |
+          printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo +stable run --quiet --bin ozton-hub -- serve
+      - run: |
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo +stable run --quiet --bin ozton-hub -- mcp
