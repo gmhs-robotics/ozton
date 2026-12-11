@@ -20,6 +20,7 @@ pub struct ProgressGuard<D: AxisDimension = Rotary> {
     minimum_progress: f64,
     maximum_speed: f64,
     timeout: Duration,
+    command_deadband: f64,
     previous: Option<f64>,
     anchor: Option<f64>,
     elapsed: Duration,
@@ -38,6 +39,7 @@ impl<D: AxisDimension> ProgressGuard<D> {
             minimum_progress: minimum_progress.value,
             maximum_speed: maximum_speed.value,
             timeout,
+            command_deadband: 0.05,
             previous: None,
             anchor: None,
             elapsed: Duration::ZERO,
@@ -46,6 +48,11 @@ impl<D: AxisDimension> ProgressGuard<D> {
             velocity: Velocity::<D>::ZERO,
         }
     }
+    pub const fn with_command_deadband(mut self, deadband: f64) -> Self {
+        self.command_deadband = deadband;
+        self
+    }
+
     pub fn reset(&mut self) {
         self.previous = None;
         self.anchor = None;
@@ -79,6 +86,8 @@ impl<D: AxisDimension> ProgressGuard<D> {
             || self.minimum_progress <= 0.0
             || !self.maximum_speed.is_finite()
             || self.maximum_speed <= 0.0
+            || !self.command_deadband.is_finite()
+            || self.command_deadband < 0.0
             || self.timeout.is_zero()
         {
             self.fault = Some(ProgressFault::InvalidFeedback);
@@ -97,7 +106,7 @@ impl<D: AxisDimension> ProgressGuard<D> {
             self.velocity.value = velocity;
         }
         self.previous = Some(position);
-        if command.abs() < 0.05 {
+        if command.abs() <= self.command_deadband {
             self.anchor = None;
             self.elapsed = Duration::ZERO;
             self.direction = 0.0;
@@ -108,7 +117,7 @@ impl<D: AxisDimension> ProgressGuard<D> {
         if let Some(fault) = self.fault {
             return Err(fault);
         }
-        if command.abs() < 0.05 {
+        if command.abs() <= self.command_deadband {
             return Ok(());
         }
         let direction = command.signum();

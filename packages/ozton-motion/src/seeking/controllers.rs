@@ -358,16 +358,16 @@ impl PurePursuit {
         }
         *drive.localization_mut() = localization;
         self.engine
-            .settle(drive, Duration::from_millis(500))
+            .settle(drive, self.engine.config.timing.initialization_settle)
             .await?;
         let start = path.start().pose;
         let actual = drive.localization().pose();
         if !actual.is_finite()
-            || actual.position.distance(start.position) > ozton_math::qty!(1 in).value
+            || actual.position.distance(start.position) > self.engine.config.path.initial_position_tolerance.value
             || ozton_math::geometry::wrap_heading(actual.heading - start.heading)
                 .value
                 .abs()
-                > ozton_math::qty!(3 deg).value
+                > self.engine.config.path.initial_heading_tolerance.value
         {
             return Err(PoseMotionError::UntrustedPose);
         }
