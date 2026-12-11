@@ -8,7 +8,6 @@ members = [
   "packages/ozton-math",
   "packages/ozton-motion",
   "packages/ozton-runtime",
-  "packages/ozton-tools",
   "packages/ozton-ui",
   "packages/ozton-tracking"
 ]

@@ -281,13 +281,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ozton-tools"
-version = "0.4.0"
-dependencies = [
- "ozton-diagnostics",
-]
-
-[[package]]
 name = "ozton-tracking"
 version = "0.4.0"
 dependencies = [
