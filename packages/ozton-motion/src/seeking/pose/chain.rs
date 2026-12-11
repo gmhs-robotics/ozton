@@ -266,8 +266,14 @@ enum Junction {
 
 fn junction(a: &MotionSegment<'_>, b: &MotionSegment<'_>) -> Junction {
     if a.stop
-        || matches!(a.command, Command::Heading(_) | Command::TurnPoint(_) | Command::StraightPose(_))
-        || matches!(b.command, Command::Heading(_) | Command::TurnPoint(_) | Command::StraightPose(_))
+        || matches!(
+            a.command,
+            Command::Heading(_) | Command::TurnPoint(_) | Command::StraightPose(_)
+        )
+        || matches!(
+            b.command,
+            Command::Heading(_) | Command::TurnPoint(_) | Command::StraightPose(_)
+        )
     {
         return Junction::Stop;
     }
