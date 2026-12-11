@@ -12,7 +12,11 @@ ozton-hub description-read /path/to/project
 ozton-hub description-generate /path/to/project
 ```
 
-Generation writes src/robot_config.rs and refuses to overwrite a handwritten file. The generated module uses regular Ozton quantities, footprint, device constructors and gearing; the consuming code chooses tracking composition and controller builders. Firmware needs the Ozton dependency; host build scripts using the module need ozton-math. The generated SOURCE_RON exists only on the host and enables a stale-source check in build.rs. If generation is interrupted, the build must reject stale generated configuration. This is explicit generation, not a runtime or build-time RON parser.
+Generation writes src/robot_config.rs and refuses to overwrite a handwritten file. The generated module uses regular Ozton quantities, footprint, device constructors and gearing; the consuming code chooses tracking composition and controller builders. Firmware needs the Ozton dependency; host build scripts using the module need ozton-math. The generated SOURCE_RON exists only on the host and enables a stale-source check in build.rs. If generation is interrupted, the build must reject stale generated configuration. The Hub also regenerates changed descriptions automatically before building; no runtime or firmware build-script RON parser is introduced.
 
 In Override, robot.ron and generated Rust are checked in; build.rs refuses source mismatch or tracking topology inconsistent with the handwritten survey. Custom mechanism behavior, autonomous and driver code are unchanged. New device kinds, ADI devices, non-differential models, additional units and settings can be introduced as schema variants without introducing arbitrary Rust expressions into configuration. GUI edits serialize a normalized RON representation and do not preserve comments. Historical logs do not yet embed a description snapshot.
 
+
+## Build integration
+
+The Hub provides `scaffold-build DIRECTORY` and a Generate build.rs action for applications without an existing build script. The template uses shared dependency-free `build_support.rs` from the sibling Ozton checkout. Existing build scripts are never overwritten. For applications already using host-side ozton-math, `path_support.rs` supplies the shared precomputed path writer; use `build::generate_file` for each handwritten generator. No new Cargo dependency is required for this migration.
