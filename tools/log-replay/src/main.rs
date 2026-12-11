@@ -58,14 +58,15 @@ async fn main() {
             Ok(c)=>c,Err(e)=>{eprintln!("Invalid scene: {e}");return;}
         }
     } else {scene::Config::default()};
-    if ![cfg.width_m,cfg.length_m,cfg.robot_width_m,cfg.robot_length_m,cfg.robot_height_m,cfg.robot_model_scale].iter().all(|v|v.is_finite()&&*v>0.0) {
+    if ![cfg.width_m,cfg.length_m,cfg.robot_width_m,cfg.robot_length_m,cfg.robot_height_m].iter().all(|v|v.is_finite()&&*v>0.0) {
         eprintln!("Scene dimensions must be positive and finite");return;
     }
     let sessions=match log::read(&path) {Ok(s) if !s.is_empty()=>s,Ok(_)=>{eprintln!("No records");return;},Err(e)=>{eprintln!("{e}");return;}};
     let asset_dir=cfg.asset_dir.as_deref().map(PathBuf::from).or_else(||{
-        let path=PathBuf::from("models"); path.join("field.glb").is_file().then_some(path)
+        [PathBuf::from("models"),PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models")]
+            .into_iter().find(|path|path.join("field.glb").is_file())
     });
-    let assets=asset_dir.as_deref().and_then(|dir|match models::Assets::load(dir,cfg.robot_model.as_deref(),cfg.width_m,cfg.length_m,cfg.override_goals,cfg.initial_objects){
+    let assets=asset_dir.as_deref().and_then(|dir|match models::Assets::load(dir,cfg.width_m,cfg.length_m,cfg.override_goals,cfg.initial_objects){
         Ok(value)=>Some(value),
         Err(error)=>{eprintln!("Detailed assets unavailable; using primitive scene: {error}");None}
     });
