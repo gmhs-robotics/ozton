@@ -4,7 +4,7 @@ use glam::DVec2;
 use ozton_tracking::odometric::{SharedMotors, register_motor_group};
 use vexide::{prelude::Motor, smart::PortError};
 
-use super::{Drive, LateralDrive};
+use super::{ChassisCommand, ChassisFault, Drive, LateralDrive, command::apply_effort};
 use crate::{BrakeMode, BrakeMotors, HasBraking, MotorAddress, MotorGroups};
 
 /// Motor groups in front-left, front-right, back-left, back-right order.
@@ -50,6 +50,18 @@ impl Drive for Mecanum {
 
     fn drive_vector(&mut self, vector: DVec2, turn: f64) -> Result<(), PortError> {
         crate::normalized_voltage(&mut self.motors, mix(vector.x, vector.y, turn))
+    }
+
+    fn supports_lateral(&self) -> bool {
+        true
+    }
+
+    fn apply_command(&mut self, command: ChassisCommand) -> Result<(), ChassisFault<PortError>> {
+        match command {
+            ChassisCommand::Effort { translation, yaw } => apply_effort(self, translation, yaw),
+            ChassisCommand::Brake(mode) => self.apply_brake(mode).map_err(ChassisFault::Device),
+            _ => Err(ChassisFault::Unsupported),
+        }
     }
 }
 

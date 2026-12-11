@@ -7,6 +7,8 @@ use glam::DVec2 as Vec2;
 use ozton_math::desaturate;
 
 mod driver;
+mod command;
+pub use command::{ChassisCommand, ChassisFault};
 
 #[cfg(feature = "vex")]
 pub(crate) mod actuation;
@@ -30,6 +32,21 @@ pub trait Drive {
     type Error;
 
     fn drive_vector(&mut self, vector: Vec2, turn: f64) -> Result<(), Self::Error>;
+
+    /// Whether the model can independently command lateral translation.
+    fn supports_lateral(&self) -> bool {
+        false
+    }
+
+    /// Apply a chassis command. Models with physical velocity or braking
+    /// support override this method; normalized effort needs no calibration.
+    fn apply_command(&mut self, command: ChassisCommand) -> Result<(), ChassisFault<Self::Error>> {
+        match command {
+            ChassisCommand::Effort { translation, yaw } => command::apply_effort(self, translation, yaw),
+            ChassisCommand::Brake(crate::BrakeMode::Coast) => self.stop_now().map_err(ChassisFault::Device),
+            _ => Err(ChassisFault::Unsupported),
+        }
+    }
 
     /// Drive with normalized forward and turn axes.
     fn arcade(&mut self, forward: f64, turn: f64) -> Result<(), Self::Error> {
