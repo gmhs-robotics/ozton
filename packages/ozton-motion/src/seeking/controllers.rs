@@ -216,6 +216,14 @@ controller!(
 );
 
 impl Basic {
+    pub fn heading(self, heading: Angle) -> MotionSegment<'static> {
+        self.to_heading(heading)
+    }
+
+    pub fn point(self, point: DVec2) -> MotionSegment<'static> {
+        self.to_point(point)
+    }
+
     pub fn distance(self, distance: Length) -> MotionSegment<'static> {
         MotionSegment::new(self.engine, Command::Distance(distance))
     }
@@ -375,6 +383,10 @@ impl PurePursuit {
 }
 
 impl Boomerang {
+    pub fn pose(self, pose: Pose) -> MotionSegment<'static> {
+        self.to_pose(pose)
+    }
+
     pub fn to_pose(self, pose: Pose) -> MotionSegment<'static> {
         MotionSegment::new(self.engine, Command::Pose(pose))
     }

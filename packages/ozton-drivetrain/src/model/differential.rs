@@ -26,6 +26,7 @@ pub struct Differential<G = ()> {
     sides: [SharedMotors; 2],
     geometry: G,
     calibration: Option<(Length, Wheels)>,
+    motor_balance: bool,
 }
 
 impl Differential {
@@ -48,11 +49,18 @@ impl Differential {
             sides,
             geometry: (),
             calibration: None,
+            motor_balance: false,
         }
     }
 }
 
 impl<G> Differential<G> {
+    /// Balance available motor capacity before applying normalized effort.
+    pub fn with_motor_balance(mut self, enabled: bool) -> Self {
+        self.motor_balance = enabled;
+        self
+    }
+
     /// Calibrate actuation once, independently of the chosen localization sources.
     pub fn with_wheel_calibration(
         mut self,
@@ -100,6 +108,7 @@ impl<G> Differential<G> {
             sides: self.sides,
             geometry: footprint,
             calibration: self.calibration,
+            motor_balance: self.motor_balance,
         }
     }
 
@@ -109,6 +118,7 @@ impl<G> Differential<G> {
             sides: self.sides,
             geometry: UnboundedMotion,
             calibration: self.calibration,
+            motor_balance: self.motor_balance,
         }
     }
 }
@@ -136,7 +146,13 @@ impl<G> Drive for Differential<G> {
     type Error = PortError;
 
     fn drive_vector(&mut self, vector: DVec2, turn: f64) -> Result<(), PortError> {
-        crate::normalized_voltage(&mut self.sides, arcade_mix(vector.y, turn))
+        let mut outputs = arcade_mix(vector.y, turn);
+        let balanced = if self.motor_balance {
+            self.balance(&mut outputs)
+        } else {
+            Ok(())
+        };
+        crate::normalized_voltage(&mut self.sides, outputs).and(balanced)
     }
 
     fn apply_command(&mut self, command: ChassisCommand) -> Result<(), ChassisFault<PortError>> {

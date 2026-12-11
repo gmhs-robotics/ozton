@@ -131,3 +131,124 @@ impl MotionController for Holonomic {
         )))
     }
 }
+
+mod heading_corrector;
+pub use heading_corrector::{HeadingCorrector, HeadingLearningConfig};
+
+/// Heading feedback decorates a controller, without borrowing the drivetrain.
+pub struct HeadingHold<C> {
+    inner: C,
+    correction: HeadingCorrector,
+}
+
+impl<C> HeadingHold<C> {
+    pub const fn new(inner: C, pid: ozton_math::control::Pid, maximum_turn: f64) -> Self {
+        Self {
+            inner,
+            correction: HeadingCorrector::with_pid(pid, maximum_turn),
+        }
+    }
+
+    pub const fn with_adaptive_feedforward(mut self) -> Self {
+        self.correction = self.correction.with_adaptive_feedforward();
+        self
+    }
+
+    pub const fn with_learning(mut self, config: HeadingLearningConfig) -> Self {
+        self.correction = self.correction.with_learning(config);
+        self
+    }
+
+    pub fn clear_learning(&mut self) {
+        self.correction.clear_learning();
+    }
+}
+
+impl<C: MotionController> MotionController for HeadingHold<C> {
+    type Input = C::Input;
+    type Error = C::Error;
+
+    fn step(
+        &mut self,
+        input: Self::Input,
+        state: &RobotState,
+        dt: Duration,
+    ) -> Result<MotionOutput, Self::Error> {
+        let mut output = self.inner.step(input, state, dt)?;
+        if let ChassisCommand::Effort { translation, yaw } = &mut output.command {
+            *yaw = -self.correction.turn_with_period(
+                translation.y,
+                -*yaw,
+                state.heading().map(|heading| -heading),
+                dt,
+            );
+        } else {
+            self.correction.reset();
+        }
+        Ok(output)
+    }
+
+    fn reset(&mut self) {
+        self.inner.reset();
+        self.correction.reset();
+    }
+}
+
+/// Select the axis corresponding to the installed IMU's fore-aft tilt.
+#[derive(Clone, Copy)]
+pub enum TiltAxis {
+    Pitch,
+    Roll,
+}
+
+/// Driver anti-tip feedback uses only published localization tilt.
+pub struct AntiTipController<C> {
+    inner: C,
+    axis: TiltAxis,
+    correction: ozton_math::control::drive::AntiTip,
+}
+
+impl<C> AntiTipController<C> {
+    pub const fn new(
+        inner: C,
+        axis: TiltAxis,
+        correction: ozton_math::control::drive::AntiTip,
+    ) -> Self {
+        Self {
+            inner,
+            axis,
+            correction,
+        }
+    }
+}
+
+impl<C: MotionController> MotionController for AntiTipController<C> {
+    type Input = C::Input;
+    type Error = C::Error;
+
+    fn step(
+        &mut self,
+        input: Self::Input,
+        state: &RobotState,
+        dt: Duration,
+    ) -> Result<MotionOutput, Self::Error> {
+        let mut output = self.inner.step(input, state, dt)?;
+        if let ChassisCommand::Effort { translation, .. } = &mut output.command
+            && let Some([pitch, roll]) = state.tilt()
+        {
+            let tilt = match self.axis {
+                TiltAxis::Pitch => pitch,
+                TiltAxis::Roll => roll,
+            };
+            translation.y += self.correction.correction(tilt, dt);
+        } else {
+            self.correction.reset();
+        }
+        Ok(output)
+    }
+
+    fn reset(&mut self) {
+        self.inner.reset();
+        self.correction.reset();
+    }
+}

@@ -41,8 +41,10 @@ use ozton_drivetrain::Drive;
 mod balance;
 mod curvature;
 mod heading;
-mod heading_corrector;
-pub use heading_corrector::HeadingLearningConfig;
+mod heading_corrector {
+    pub use ozton_motion::HeadingCorrector;
+}
+pub use ozton_motion::HeadingLearningConfig;
 mod view;
 
 pub use balance::MotorBalanceAssist;

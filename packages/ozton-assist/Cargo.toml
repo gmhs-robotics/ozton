@@ -12,3 +12,4 @@ workspace = true
 [dependencies]
 ozton-drivetrain = { workspace = true }
 ozton-math = { workspace = true }
+ozton-motion = { workspace = true }
