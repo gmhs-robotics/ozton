@@ -18,7 +18,7 @@ The desktop workspace uses egui forms and panels with the existing Macroquad fie
 - 3D replay: resizable inspector/timeline, synchronized plots, event navigation, field layouts, right-drag orbit, middle-drag pan, pointer-centered scroll zoom.
 - Diagnostics: recorded phases, route outcomes, sensor and localization health, profile maxima, exportable JSON.
 - Calibration and tuning: native CSV selection, telemetry channel selectors, experiment interval and fit parameters, results and export.
-- Settings: theme, local preferences and agent connection information.
+- Settings: Vsim-inspired light/dark themes, game accent, local preferences and agent connection information.
 
 The standard field meshes are embedded in the executable; project-specific asset directories can override them. The hub does not simulate robot motion, infer scoring objects moving, deploy gains or generate firmware. CAD metadata can be edited, but articulated CAD replay is not yet implemented.
 
@@ -155,6 +155,9 @@ nix develop .#hub -c cargo run --release --manifest-path tools/log-replay/Cargo.
 
 The `replay` shell includes desktop runtime libraries without building cargo-v5. The default shell also supplies the libraries for existing workflows. Miniquad dynamically opens X11 and GLX/EGL libraries, so the shell sets LD_LIBRARY_PATH and preserves the existing value. On NixOS the host OpenGL driver directory is preferred when present. Run the application inside one of these shells, including when launching an already-built binary. The default Miniquad backend is X11 (XWayland on Wayland desktops); native Wayland is not enabled by this change. No flake inputs were changed.
 
-## UI typeface
+## Desktop visual design
 
-The new egui desktop shell uses its default interface typeface. This path is reserved for an appropriately licensed copy of the Override Pixel typeface converted to TrueType outlines. The font is not included in this commit; the redistribution license must be confirmed before adding it. An optional `OZTON_REPLAY_FONT` path overrides the default. If the font is missing or invalid, the viewer reports the issue and uses Macroquad's default font.
+The native UI recreates the visual language of Vsim 2 using a shared Rust theme, not its web frontend. See `src/desktop_theme.rs` for exact reference palette values, widget styling, typography, square panel borders, arcade menu tiles, and underlined tabs. The default accent is Override gold (#f5c518); cyan, Push Back orange and High Stakes lime are available in Settings. Light theme uses the reference's light palette and darker accent variants. Theme preferences persist locally. The overview includes a real embedded 3D field preview, not a screenshot or an online simulator.
+
+
+The native desktop shell embeds the existing project-provided `assets/OverridePixel.ttf` at build time. Both proportional and monospace font families use it first, with egui's default fonts as glyph fallback. No new font binary or website source is distributed by this styling change. The project must retain permission to use its existing assets.
