@@ -2,7 +2,10 @@
 
 use std::time::Duration;
 
-use ozton_diagnostics::{serial::{Frame, Level}, wire::Value};
+use ozton_diagnostics::{
+    serial::{Frame, Level},
+    wire::Value,
+};
 use ozton_math::{
     geometry::Pose, localization::observation::RangeObservation, uom::si::f64::Length,
 };
@@ -109,26 +112,49 @@ impl Telemetry {
                 continue;
             }
             if let Some(Pose { position, heading }) = pose {
-                frame.typed(Level::Trace, "LOCALIZATION_POSE", [
-                    ("source", Value::Text(source)),
-                    ("x_m", Value::measurement(position.x)),
-                    ("y_m", Value::measurement(position.y)),
-                    ("heading_rad", Value::measurement(heading.value)),
-                ]);
+                frame.typed(
+                    Level::Trace,
+                    "LOCALIZATION_POSE",
+                    [
+                        ("source", Value::Text(source)),
+                        ("x_m", Value::measurement(position.x)),
+                        ("y_m", Value::measurement(position.y)),
+                        ("heading_rad", Value::measurement(heading.value)),
+                    ],
+                );
             }
         }
 
         let [left, right] = update.raw.drive.map(meters);
-        frame.typed(Level::Trace, "TRACKING_INPUT", [
-            ("left_m", Value::measurement(left)),
-            ("right_m", Value::measurement(right)),
-            ("imu_rad", Value::measurement(update.raw.imu.map_or(f64::NAN, |angle| angle.value))),
-            ("occluded_mask", Value::Unsigned(u64::from(occluded))),
-            ("raw_forward_mps", Value::measurement(rates.forward_rate.unwrap_or(f64::NAN))),
-            ("raw_yaw_radps", Value::measurement(rates.yaw_rate.unwrap_or(f64::NAN))),
-            ("accel_right_mps2", Value::measurement(rates.acceleration.map_or(f64::NAN, |a| a.x))),
-            ("accel_forward_mps2", Value::measurement(rates.acceleration.map_or(f64::NAN, |a| a.y))),
-        ]);
+        frame.typed(
+            Level::Trace,
+            "TRACKING_INPUT",
+            [
+                ("left_m", Value::measurement(left)),
+                ("right_m", Value::measurement(right)),
+                (
+                    "imu_rad",
+                    Value::measurement(update.raw.imu.map_or(f64::NAN, |angle| angle.value)),
+                ),
+                ("occluded_mask", Value::Unsigned(u64::from(occluded))),
+                (
+                    "raw_forward_mps",
+                    Value::measurement(rates.forward_rate.unwrap_or(f64::NAN)),
+                ),
+                (
+                    "raw_yaw_radps",
+                    Value::measurement(rates.yaw_rate.unwrap_or(f64::NAN)),
+                ),
+                (
+                    "accel_right_mps2",
+                    Value::measurement(rates.acceleration.map_or(f64::NAN, |a| a.x)),
+                ),
+                (
+                    "accel_forward_mps2",
+                    Value::measurement(rates.acceleration.map_or(f64::NAN, |a| a.y)),
+                ),
+            ],
+        );
         // Keep raw pod data independent of lower-priority range diagnostics.
         let wheel_interval = if pressure {
             DETAIL_INTERVAL
@@ -140,10 +166,14 @@ impl Telemetry {
         }) {
             self.last_wheels = Some(frame.time);
             for (index, travel) in wheels.iter().copied().enumerate() {
-                frame.typed(Level::Trace, "TRACKING_WHEEL", [
-                    ("index", Value::Unsigned(index as u64)),
-                    ("travel_m", Value::measurement(meters(travel))),
-                ]);
+                frame.typed(
+                    Level::Trace,
+                    "TRACKING_WHEEL",
+                    [
+                        ("index", Value::Unsigned(index as u64)),
+                        ("travel_m", Value::measurement(meters(travel))),
+                    ],
+                );
             }
         }
         if !detailed {

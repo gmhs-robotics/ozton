@@ -336,48 +336,71 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         let config = self.config;
         let options = self.options;
         let mut progress = Progress::default();
-        self.execute(
-            config,
-            options,
-            timeout,
-            |controller, tick| {
-                let feedback = tick.feedback;
-                let dt = tick.dt;
-                let (wheels, ready) = controller.step(target, feedback, dt, options);
-                let transit = arrival == Arrival::Continue && controller.transit_reached(target, feedback, options);
-                let complete = match arrival {
-                    Arrival::Continue => transit,
-                    Arrival::Reverse => ready,
-                    Arrival::Stop => tick.arrived(ready),
-                };
-                if progress.stalled(target, feedback, ready, dt, config) {
-                    tick.warnings.progress();
-                } else {
-                    tick.warnings.progress_reported = false;
-                }
-                log_fields!(
-                    Trace,
-                    "MOTION_STEP",
-                    [
-                        ("command", Value::Text(status)),
-                        ("sample_us", Value::Unsigned(feedback.time.as_micros() as u64)),
-                        ("elapsed_ms", Value::Unsigned(tick.elapsed.as_millis() as u64)),
-                        ("dt_us", Value::Unsigned(dt.as_micros() as u64)),
-                        ("x_m", Value::measurement(feedback.pose.position.x)),
-                        ("y_m", Value::measurement(feedback.pose.position.y)),
-                        ("heading_rad", Value::measurement(feedback.pose.heading.value)),
-                        ("forward_mps", Value::measurement(feedback.forward_velocity.value)),
-                        ("lateral_mps", Value::measurement(feedback.lateral_velocity.value)),
-                        ("yaw_radps", Value::measurement(feedback.angular_velocity.value)),
-                        ("travel_m", Value::measurement(feedback.forward_travel.value)),
-                        ("left_target_mps", Value::measurement(wheels[0])),
-                        ("right_target_mps", Value::measurement(wheels[1])),
-                        ("complete", Value::Bool(complete)),
-                    ]
-                );
-                Ok(differential_output(wheels, options.track_width, complete, arrival != Arrival::Continue && ready, held))
-            },
-        )
+        self.execute(config, options, timeout, |controller, tick| {
+            let feedback = tick.feedback;
+            let dt = tick.dt;
+            let (wheels, ready) = controller.step(target, feedback, dt, options);
+            let transit = arrival == Arrival::Continue
+                && controller.transit_reached(target, feedback, options);
+            let complete = match arrival {
+                Arrival::Continue => transit,
+                Arrival::Reverse => ready,
+                Arrival::Stop => tick.arrived(ready),
+            };
+            if progress.stalled(target, feedback, ready, dt, config) {
+                tick.warnings.progress();
+            } else {
+                tick.warnings.progress_reported = false;
+            }
+            log_fields!(
+                Trace,
+                "MOTION_STEP",
+                [
+                    ("command", Value::Text(status)),
+                    (
+                        "sample_us",
+                        Value::Unsigned(feedback.time.as_micros() as u64)
+                    ),
+                    (
+                        "elapsed_ms",
+                        Value::Unsigned(tick.elapsed.as_millis() as u64)
+                    ),
+                    ("dt_us", Value::Unsigned(dt.as_micros() as u64)),
+                    ("x_m", Value::measurement(feedback.pose.position.x)),
+                    ("y_m", Value::measurement(feedback.pose.position.y)),
+                    (
+                        "heading_rad",
+                        Value::measurement(feedback.pose.heading.value)
+                    ),
+                    (
+                        "forward_mps",
+                        Value::measurement(feedback.forward_velocity.value)
+                    ),
+                    (
+                        "lateral_mps",
+                        Value::measurement(feedback.lateral_velocity.value)
+                    ),
+                    (
+                        "yaw_radps",
+                        Value::measurement(feedback.angular_velocity.value)
+                    ),
+                    (
+                        "travel_m",
+                        Value::measurement(feedback.forward_travel.value)
+                    ),
+                    ("left_target_mps", Value::measurement(wheels[0])),
+                    ("right_target_mps", Value::measurement(wheels[1])),
+                    ("complete", Value::Bool(complete)),
+                ]
+            );
+            Ok(differential_output(
+                wheels,
+                options.track_width,
+                complete,
+                arrival != Arrival::Continue && ready,
+                held,
+            ))
+        })
         .await
     }
 
@@ -565,7 +588,12 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         )
         .await;
         if let Err(error) = &execution {
-            log_row!(Info, "PATH_END", "path_id={path_id},state=failed,reason={}", error.reason());
+            log_row!(
+                Info,
+                "PATH_END",
+                "path_id={path_id},state=failed,reason={}",
+                error.reason()
+            );
         }
         execution?;
         log_row!(Info, "PATH_END", "path_id={path_id},state=complete");

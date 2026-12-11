@@ -4,8 +4,8 @@
 
 use std::{io, time::Duration};
 
-pub mod transport;
 mod schema;
+pub mod transport;
 
 pub const FILE_HEADER: &[u8; 8] = b"OZTLOG\x02\r";
 const SYNC: [u8; 4] = [0xD3, b'O', b'Z', 0xA2];
@@ -34,7 +34,13 @@ impl Value<'_> {
     /// Numeric projection for graphs, without formatting and reparsing strings.
     pub fn as_number(self) -> Option<f64> {
         let value = match self {
-            Self::Bool(v) => if v { 1.0 } else { 0.0 },
+            Self::Bool(v) => {
+                if v {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
             Self::Unsigned(v) => v as f64,
             Self::Signed(v) => v as f64,
             Self::Number(v) => v,
@@ -117,8 +123,12 @@ impl Field for (&str, Value<'_>) {
             Value::Text(text) => push_text(output, text, false)?,
             Value::Bool(_) => {}
             Value::Unsigned(value) => put_varint(output, value),
-            Value::Signed(value) => put_varint(output, ((value as u64) << 1) ^ ((value >> 63) as u64)),
-            Value::Number(value) if tag == 6 => output.extend_from_slice(&(value as f32).to_le_bytes()),
+            Value::Signed(value) => {
+                put_varint(output, ((value as u64) << 1) ^ ((value >> 63) as u64))
+            }
+            Value::Number(value) if tag == 6 => {
+                output.extend_from_slice(&(value as f32).to_le_bytes())
+            }
             Value::Number(value) => output.extend_from_slice(&value.to_le_bytes()),
         }
         Ok(())

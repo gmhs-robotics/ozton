@@ -55,7 +55,12 @@ macro_rules! log_row {
 macro_rules! log_fields {
     ($level:ident, $kind:expr, $fields:expr) => {{
         if $crate::serial::recording_enabled() {
-            $crate::serial::row_typed($crate::serial::Level::$level, $crate::serial::now(), $kind, $fields);
+            $crate::serial::row_typed(
+                $crate::serial::Level::$level,
+                $crate::serial::now(),
+                $kind,
+                $fields,
+            );
         }
     }};
 }
