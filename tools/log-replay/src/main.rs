@@ -89,15 +89,11 @@ async fn main() {
     }
     let sessions=if setup_mode {vec![log::Session::default()]} else {match log::read(&path) {Ok(s) if !s.is_empty()=>s,Ok(_)=>{eprintln!("No records");return;},Err(e)=>{eprintln!("{e}");return;}}};
     let scene_configs:Vec<_>=sessions.iter().map(|s|cfg.for_session(s)).collect();
-    let asset_dir=cfg.asset_dir.as_deref().map(PathBuf::from).or_else(||{
-        [PathBuf::from("models"),PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models")]
-            .into_iter().find(|path|path.join("field.glb").is_file())
-    });
-    let assets=asset_dir.as_deref().and_then(|dir|match models::Assets::load(dir,cfg.width_m,cfg.length_m,cfg.override_goals,cfg.initial_objects){
-        Ok(value)=>Some(value),
-        Err(error)=>{eprintln!("Detailed assets unavailable; using primitive scene: {error}");None}
-    });
-    let mut use_models=assets.is_some();
+    let assets = cfg.asset_dir.as_deref()
+        .map(|dir| models::Assets::load(std::path::Path::new(dir), cfg.width_m, cfg.length_m, cfg.override_goals, cfg.initial_objects))
+        .transpose()
+        .unwrap_or_else(|error| { eprintln!("Could not load the custom CAD field: {error}"); None })
+        .or_else(|| models::Assets::bundled(cfg.width_m, cfg.length_m, cfg.override_goals).ok());
     let initial_layout=if cfg.initial_objects {scene::FieldLayout::Match}else{scene::FieldLayout::Empty};
     let mut field_layout=initial_layout;
     let mut selected=0usize; let mut t=0.0f64; let mut play=false; let mut speed=1.0f64;
@@ -121,7 +117,6 @@ async fn main() {
         if !searching && is_key_pressed(KeyCode::Home){t=0.0;play=false;}
         if !searching && is_key_pressed(KeyCode::End){t=s.duration;play=false;}
         if !searching && is_key_pressed(KeyCode::T){top=!top;}
-        if !searching && is_key_pressed(KeyCode::M)&&assets.is_some(){use_models=!use_models;}
         if !searching && is_key_pressed(KeyCode::F){follow=!follow;pan=Vec3::ZERO;}
         if !searching && is_key_pressed(KeyCode::L){field_layout=field_layout.next();}
         if !searching && is_key_pressed(KeyCode::R){az=0.7;pitch=0.95;distance=5.5;follow=false;top=false;pan=Vec3::ZERO;}
@@ -158,14 +153,14 @@ async fn main() {
         set_camera(&Camera3D{position,target,up:if top {vec3(0.0,0.0,-1.0)} else {Vec3::Y},
             projection:if top {Projection::Orthographics} else {Projection::Perspective},
             fovy:if top {distance} else {45.0_f32.to_radians()},aspect:Some(left/view_h),viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
-        scene::draw(s,cfg,t,&layers,future,ranges,if use_models{assets.as_ref()}else{None},field_layout);
+        scene::draw(s,cfg,t,&layers,future,ranges,assets.as_ref(),field_layout);
         if setup_mode {scene::draw_setup(cfg);}
         set_default_camera();
         if setup_mode {label("ROBOT CONFIGURATION / preview, not recorded data",14.0,87.0,18.0,SKYBLUE);}
         else if s.latest("LOCALIZATION_REGISTER",t).is_none(){
             label("UNREGISTERED / local pose is not a field position",14.0,87.0,18.0,ORANGE);
         }
-        if field_layout!=scene::FieldLayout::Empty && use_models {label("Nominal starting pieces (not tracked)",14.0,131.0,15.0,GOLD);}
+        if field_layout!=scene::FieldLayout::Empty && assets.is_some() {label("Nominal starting pieces (not tracked)",14.0,131.0,15.0,GOLD);}
         if button(&format!("Field: {} (L)",field_layout.label()),(left-180.0).max(8.0),72.0,170.0,false){field_layout=field_layout.next();}
         if ranges {
             if cfg.sensors.is_empty(){label("Ranges: sensor mount geometry unavailable",14.0,109.0,16.0,LIGHTGRAY);}
@@ -174,7 +169,7 @@ async fn main() {
             }}
         }
         draw_rectangle(0.0,0.0,left,66.0,Color::new(0.07,0.08,0.12,1.0));
-        label(if use_models {"OZTON HUB / REPLAY / CAD"}else{"OZTON HUB / REPLAY / SCHEMATIC"},12.0,20.0,20.0,WHITE);
+        label("OZTON HUB / REPLAY / CAD",12.0,20.0,20.0,WHITE);
         label(&format!("{} | session {}/{} | {} rows | {} invalid/truncated",path.display(),selected+1,sessions.len(),s.rows.len(),s.skipped),12.0,36.0,15.0,LIGHTGRAY);
         if button("Top",12.0,39.0,48.0,top){top=!top;}
         if button("Follow",64.0,39.0,65.0,follow){follow=!follow;pan=Vec3::ZERO;}

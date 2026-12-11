@@ -1,0 +1,366 @@
+//! Top-level workspace tabs, global controls and status.
+use eg::{Frame, Key, Modifiers, RichText};
+use egui_macroquad::egui as eg;
+
+use crate::{
+    desktop_feedback,
+    theme::{self, Palette},
+    App,
+};
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Page {
+    #[default]
+    Home,
+    Robot,
+    Planner,
+    Deploy,
+    Runs,
+    Replay,
+    Analysis,
+    Tuning,
+    Settings,
+}
+
+impl Page {
+    pub(crate) const ALL: [Self; 9] = [
+        Self::Home,
+        Self::Robot,
+        Self::Planner,
+        Self::Deploy,
+        Self::Runs,
+        Self::Replay,
+        Self::Analysis,
+        Self::Tuning,
+        Self::Settings,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Home => "Overview",
+            Self::Robot => "Robot Setup",
+            Self::Planner => "Path Planner",
+            Self::Deploy => "Build & Deploy",
+            Self::Runs => "Run Library",
+            Self::Replay => "3D Replay",
+            Self::Analysis => "Diagnostics",
+            Self::Tuning => "Tuning",
+            Self::Settings => "Settings",
+        }
+    }
+
+    pub(crate) fn help(self) -> &'static str {
+        match self {
+            Self::Home => "Open projects and preview the field",
+            Self::Robot => "Configure geometry, hardware and sensors",
+            Self::Planner => "Author autonomous paths and export host-side Rust",
+            Self::Deploy => "Review build output and transfer staged firmware",
+            Self::Runs => "Browse and import recorded runs",
+            Self::Replay => "Play recordings on the 3D field and inspect telemetry",
+            Self::Analysis => "Review and compare recorded evidence",
+            Self::Tuning => "Fit and evaluate calibration parameters",
+            Self::Settings => "Change appearance and view agent connection details",
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn ui(&mut self, ctx: &eg::Context) {
+        self.viewport = None;
+        let modal = self.modal_open();
+        if !modal {
+            self.shortcuts(ctx);
+        }
+        self.header(ctx);
+        self.workspace_tabs(ctx);
+        self.status_bar(ctx);
+        match self.page {
+            Page::Home => self.home(ctx),
+            Page::Planner => {
+                let scene = self
+                    .project
+                    .as_ref()
+                    .map(|p| p.scene.clone())
+                    .unwrap_or_default();
+                self.planner.ui(ctx, &scene);
+            }
+            Page::Replay if self.recordings.loaded.is_some() => self.replay_ui(ctx),
+            Page::Robot if self.project.is_some() && ctx.screen_rect().width() >= 760.0 => {
+                eg::SidePanel::right("robot_editor")
+                    .resizable(true)
+                    .default_width(470.0)
+                    .width_range(345.0..=625.0)
+                    .show(ctx, |ui| {
+                        eg::ScrollArea::vertical().show(ui, |ui| self.robot_ui(ui));
+                    });
+                eg::CentralPanel::default()
+                    .frame(Frame::NONE.inner_margin(eg::Margin::same(16)))
+                    .show(ctx, |ui| {
+                        self.field_view(
+                            ui,
+                            "Robot preview",
+                            "Orbit with right drag · Pan with middle drag · Scroll to zoom",
+                            ui.available_height(),
+                        )
+                    });
+            }
+            _ => self.form_workspace(ctx),
+        };
+        self.dialogs(ctx);
+        self.deployment.confirm_ui(ctx);
+        let obscured = self.show_new
+            || self.pending_project.is_some()
+            || self.pending_quit
+            || self.command.is_some()
+            || self.deployment.confirming()
+            || self.planner.confirming();
+        self.feedback.show(ctx, obscured);
+    }
+
+    fn form_workspace(&mut self, ctx: &eg::Context) {
+        eg::CentralPanel::default()
+            .frame(Frame::central_panel(&ctx.style()).inner_margin(eg::Margin::same(22)))
+            .show(ctx, |ui| {
+                eg::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| match self.page {
+                        Page::Robot => self.robot_ui(ui),
+                        Page::Deploy => {
+                            let blocked = self.build_blocked();
+                            if self.deployment.ui(ui, blocked) {
+                                self.start_build();
+                            }
+                        }
+                        Page::Runs => self.runs_ui(ui),
+                        Page::Replay => self.empty_replay(ui),
+                        Page::Analysis => self.analysis_ui(ui),
+                        Page::Tuning => {
+                            let session = self
+                                .recordings
+                                .loaded
+                                .as_ref()
+                                .and_then(|run| run.sessions.get(self.session));
+                            let root = self.manifest.as_deref().and_then(|path| path.parent());
+                            self.tuning.ui(ui, session, root);
+                        }
+                        Page::Settings => self.settings_ui(ui, ctx),
+                        Page::Home | Page::Planner => unreachable!(),
+                    });
+            });
+    }
+
+    fn empty_replay(&mut self, ui: &mut eg::Ui) {
+        theme::section(
+            ui,
+            "3D replay",
+            "Open a recording to review robot position and telemetry on the field.",
+        );
+        if theme::primary(ui, "Open recording…").clicked() {
+            self.open_recording();
+        }
+        if ui.button("Browse run library").clicked() {
+            self.page = Page::Runs;
+        }
+    }
+
+    fn shortcuts(&mut self, ctx: &eg::Context) {
+        if macroquad::input::is_key_pressed(macroquad::input::KeyCode::F1) {
+            self.open_quick_actions();
+        }
+        if self.command.is_some() {
+            return;
+        }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::B))
+            && self.build_blocked().is_none()
+        {
+            self.start_build();
+        }
+        if macroquad::input::is_key_pressed(macroquad::input::KeyCode::F5) {
+            self.run_recording();
+        }
+        if self.page != Page::Planner
+            && self.dirty
+            && ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::S))
+        {
+            self.save();
+        }
+    }
+
+    fn header(&mut self, ctx: &eg::Context) {
+        let p = Palette::from_ui_context(ctx);
+        eg::TopBottomPanel::top("hub_header")
+            .frame(
+                Frame::new()
+                    .fill(p.deep)
+                    .inner_margin(eg::Margin::symmetric(17, 8)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    let (rect, _) =
+                        ui.allocate_exact_size(eg::vec2(30.0, 30.0), eg::Sense::hover());
+                    ui.painter().rect_filled(rect, 0.0, p.accent);
+                    let ink = if ui.visuals().dark_mode {
+                        p.deep
+                    } else {
+                        eg::Color32::WHITE
+                    };
+                    ui.painter().text(
+                        rect.center(),
+                        eg::Align2::CENTER_CENTER,
+                        "O",
+                        eg::FontId::proportional(21.0),
+                        ink,
+                    );
+                    ui.label(RichText::new("OZTON HUB").size(19.0));
+                    if ui.available_width() > 440.0 {
+                        ui.separator();
+                        self.file_menu(ui);
+                    }
+                    ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
+                        let run = ui
+                            .add_enabled_ui(!self.recordings.busy(), |ui| {
+                                theme::primary(ui, "▶  RUN")
+                            })
+                            .inner;
+                        if run
+                            .on_hover_text("Play a recorded run  (F5)")
+                            .on_disabled_hover_text("A recording task is in progress")
+                            .clicked()
+                        {
+                            self.run_recording();
+                        }
+                        let blocked = self.build_blocked();
+                        if ui
+                            .add_enabled(
+                                blocked.is_none(),
+                                eg::Button::new(RichText::new("BUILD").strong())
+                                    .min_size(eg::vec2(69.0, 32.0)),
+                            )
+                            .on_hover_text("Build and stage firmware  (Ctrl+Shift+B)")
+                            .on_disabled_hover_text(blocked.unwrap_or_default())
+                            .clicked()
+                        {
+                            self.start_build();
+                        }
+                        if ui.available_width() > 185.0
+                            && ui
+                                .button("Quick actions    F1")
+                                .on_hover_text("Search workspaces and commands")
+                                .clicked()
+                        {
+                            self.open_quick_actions();
+                        }
+                        if ui.available_width() > 160.0 {
+                            let label = self
+                                .project
+                                .as_ref()
+                                .map(|project| project.name.as_str())
+                                .unwrap_or("No project selected");
+                            ui.add(eg::Label::new(RichText::new(label).color(p.dim)).truncate())
+                                .on_hover_text(
+                                    self.manifest
+                                        .as_ref()
+                                        .map(|path| path.display().to_string())
+                                        .unwrap_or_else(|| label.to_owned()),
+                                );
+                        }
+                    });
+                });
+            });
+    }
+
+    fn workspace_tabs(&mut self, ctx: &eg::Context) {
+        let p = Palette::from_ui_context(ctx);
+        eg::TopBottomPanel::top("workspaces")
+            .frame(
+                Frame::new()
+                    .fill(p.panel)
+                    .stroke(eg::Stroke::new(1.0_f32, p.border))
+                    .inner_margin(eg::Margin::symmetric(13, 5)),
+            )
+            .show(ctx, |ui| {
+                eg::ScrollArea::horizontal().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        ui.spacing_mut().button_padding.x = 12.0;
+                        let widgets = &mut ui.visuals_mut().widgets;
+                        widgets.inactive.weak_bg_fill = eg::Color32::TRANSPARENT;
+                        widgets.inactive.bg_stroke = eg::Stroke::NONE;
+                        for page in Page::ALL {
+                            let selected = self.page == page;
+                            let response = ui
+                                .add(
+                                    eg::Button::new(
+                                        RichText::new(page.label().to_uppercase())
+                                            .color(if selected { p.accent } else { p.text }),
+                                    )
+                                    .min_size(eg::vec2(0.0, 33.0)),
+                                )
+                                .on_hover_text(page.help());
+                            let amount = ctx.animate_bool_with_time(response.id, selected, 0.16);
+                            if amount > 0.0 {
+                                let rect = response.rect.shrink2(eg::vec2(7.0, 2.0));
+                                ui.painter().line_segment(
+                                    [rect.left_bottom(), rect.right_bottom()],
+                                    eg::Stroke::new(2.0_f32, p.accent.gamma_multiply(amount)),
+                                );
+                            }
+                            if response.clicked() {
+                                self.page = page;
+                            }
+                        }
+                    })
+                });
+            });
+    }
+
+    fn status_bar(&mut self, ctx: &eg::Context) {
+        let p = Palette::from_ui_context(ctx);
+        eg::TopBottomPanel::bottom("status")
+            .frame(
+                Frame::new()
+                    .fill(p.panel)
+                    .stroke(eg::Stroke::new(1.0_f32, p.border))
+                    .inner_margin(eg::Margin::symmetric(15, 4)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(task) = self.deployment.progress() {
+                        status_task(ui, task, None);
+                    }
+                    if let Some((task, progress)) = self.recordings.progress() {
+                        status_task(ui, task, progress);
+                    }
+                    if !self.busy() {
+                        if self.has_changes() {
+                            ui.colored_label(p.yellow, "Unsaved changes");
+                        } else {
+                            ui.label(RichText::new("Local workspace").small().color(p.dim));
+                        }
+                    }
+                    self.feedback.status(ui);
+                    ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
+                        let recording = self
+                            .recordings
+                            .loaded
+                            .as_ref()
+                            .and_then(|run| run.path.file_name())
+                            .map(|name| name.to_string_lossy());
+                        ui.add(
+                            eg::Label::new(
+                                RichText::new(recording.as_deref().unwrap_or("VEX V5"))
+                                    .small()
+                                    .color(p.dim),
+                            )
+                            .truncate(),
+                        );
+                    });
+                });
+            });
+    }
+}
+
+fn status_task(ui: &mut eg::Ui, label: &str, fraction: Option<f32>) {
+    ui.label(eg::RichText::new(label).small());
+    desktop_feedback::progress(ui, 92.0, fraction);
+}

@@ -1,26 +1,28 @@
 # Ozton Robot Hub
 
-## Desktop application (no arguments)
+## Desktop application
 
 From the repository root:
 
 ```sh
-nix develop .#hub -c cargo run --release --manifest-path tools/log-replay/Cargo.toml --features gui --bin ozton-replay
+nix run .#hub
 ```
 
-On first launch, choose **New robot project**, **Open project**, or **Open standalone log**. The application remembers recent projects, last opened project and theme in the local preferences directory. Project files remain portable JSON; Save validates and atomically replaces the manifest. File dialogs use the OS desktop portal on Linux (requires a working desktop portal service). Logs are read on a worker thread; importing validates and copies logs into the project library without overwriting existing files.
+On first launch, choose **New project**, **Open project**, or **Open recording**. The application remembers recent projects, the last opened project, and the theme in its local preferences. File dialogs use the desktop portal on Linux. Recording imports validate and copy logs into the project library without overwriting existing files.
 
-The desktop workspace uses egui forms and panels with the existing Macroquad field renderer:
+The top workspace tabs switch the tools shown in the center. **BUILD** compiles release firmware and stages the artifact in **Build & Deploy**. Select a staged artifact and confirm a Brain slot there to upload. **RUN** starts playback of the active recording, or prompts for a recording when none is open. Use **F1** for Quick Actions, **Ctrl/Cmd+Shift+B** to build, or **F5** to run a recording.
 
 - Overview and recent projects.
 - Robot setup: geometry preview, measured footprint, drivetrain, gearing, smart ports, range sensor mounts, tracking/controller/mechanism settings and CAD reference.
+- Path planner: top-down CAD canvas with bounded pan and zoom, route and waypoint editing, plan files, and Rust export.
+- Build & deploy: release profiles, live build output, staged artifacts, and slot confirmation before upload.
 - Run library: import multiple logs, search, open and refresh.
 - 3D replay: resizable inspector/timeline, synchronized plots, event navigation, field layouts, right-drag orbit, middle-drag pan, pointer-centered scroll zoom.
 - Diagnostics: recorded phases, route outcomes, sensor and localization health, profile maxima, exportable JSON.
 - Calibration and tuning: native CSV selection, telemetry channel selectors, experiment interval and fit parameters, results and export.
 - Settings: Vsim-inspired light/dark themes, game accent, local preferences and agent connection information.
 
-The standard field meshes are embedded in the executable; project-specific asset directories can override them. The hub does not simulate robot motion, infer scoring objects moving, deploy gains or generate firmware. CAD metadata can be edited, but articulated CAD replay is not yet implemented.
+Standard field meshes are embedded in the executable. Project-specific asset directories can override them. The replay shows recorded robot motion against the reference field layout.
 
 The headless CLI and MCP remain available for agents. They use the same Rust analysis and project schema as the GUI, and require no graphics dependencies.
 
@@ -118,10 +120,10 @@ Use the LOCALIZATION_RANGE index, not physical port number. Disable override_goa
 ## Interpretation and current limitations
 
 - The displayed robot is its estimated pose, not independent ground truth. Missing pose samples are not simulated. Trails break across sample gaps longer than 0.5 s; the pose is held at the most recent sample.
-- Without an optional model pack, goal and loader geometry is simplified and the chassis is a solid cuboid. With the pack, native GLB meshes replace the field primitives. The robot is always a pose-aligned cuboid with configurable width, length and height. No observed moving scoring elements are inferred.
+- The field uses native CAD meshes. The robot is a pose-aligned cuboid with configurable width, length, and height. Moving scoring elements require recorded positions.
 - The current firmware logs MCL mean/covariance and decisions, not individual particle positions. A true particle cloud, full intended route geometry, lookahead points, contact state, lift geometry or actual scoring events require appropriate recorded data. PATH_TICK is a measured trajectory, not the planned route.
 - Untimed records are visible as metadata, not placed at fabricated timestamps. The raw t_ms values are retained. When at least two TRACKING_UPDATE pairs establish a consistent tracking/logger clock offset, snapshot-derived localization telemetry is aligned to the logger clock and sample_ms is converted using the same offset. Otherwise original timestamps are used. Rows and channels from unknown kinds are retained automatically.
-- This is an initial implementation, source-reviewed but not compiled or GUI-tested in the authoring environment. Run cargo check and use a known real run to verify coordinate orientation, sensor mounts, rendering, decoding and performance before relying on it for tuning.
+- Use a known real run to verify coordinate orientation, sensor mounts, decoding, and performance before relying on replay for tuning.
 
 ## Vsim reference audit
 
@@ -129,7 +131,7 @@ The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340
 
 ## Detailed model pack
 
-The checked-in models/ directory contains 11 native-ready field and scoring-object GLBs and SHA256SUMS; no robot models. The viewer discovers models/field.glb in its working directory or in its crate directory. The active Override scene requires field.glb and override.glb. No separate download is needed. The asset redistribution permission was confirmed by the user; no Vsim runtime code is required.
+The checked-in models/ directory contains 11 native-ready field and scoring-object GLBs and SHA256SUMS; no robot models. The viewer bundles field.glb and override.glb. Projects can supply compatible GLBs through their scene settings. No separate download is needed. The asset redistribution permission was confirmed by the user; no Vsim runtime code is required.
 
 Example scene configuration:
 
@@ -143,7 +145,7 @@ Example scene configuration:
 }
 ```
 
-The robot is a solid cuboid aligned with the logged heading; its white arrow points forward. Press M to toggle detailed and schematic field rendering. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. The opaque perimeter GLB is restored. Toggle faces, transparent materials, full PBR, textures, moving scoring objects and all-season field assembly are not fully implemented. The default Match arrangement shows 37 pins (including 16 nested and 5 goal pins) and 36 cups. Skills removes the five goal pins; Empty hides loose objects. The field selector changes these reference layers without reloading meshes or altering localization. Set initial_objects=false to begin in Empty mode. Actual object trajectories and off-field supplies are not shown. Verify alignment against surveyed field data. The GLB integration has been source-reviewed but not compiled or GUI-tested.
+The robot is a solid cuboid aligned with the logged heading; its white arrow points forward. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. The opaque perimeter GLB is restored. Toggle faces, transparent materials, full PBR, textures, moving scoring objects and all-season field assembly are not fully implemented. The default Match arrangement shows 37 pins (including 16 nested and 5 goal pins) and 36 cups. Skills removes the five goal pins; Empty hides loose objects. The field selector changes these reference layers without reloading meshes or altering localization. Actual object trajectories and off-field supplies are not shown. Verify alignment against surveyed field data.
 
 ## NixOS desktop development
 
@@ -157,14 +159,14 @@ The `replay` shell includes desktop runtime libraries without building cargo-v5.
 
 ## Desktop visual design
 
-The native UI recreates the visual language of Vsim 2 using a shared Rust theme, not its web frontend. See `src/desktop_theme.rs` for exact reference palette values, widget styling, typography, square panel borders, arcade menu tiles, and underlined tabs. The default accent is Override gold (#f5c518); cyan, Push Back orange and High Stakes lime are available in Settings. Light theme uses the reference's light palette and darker accent variants. Theme preferences persist locally. The overview includes a real embedded 3D field preview, not a screenshot or an online simulator.
+The desktop shell keeps the original Vsim 2-inspired palette, Override Pixel typography, square panels, accent rails, and underlined tabs. The default accent is Override gold (`#f5c518`). Cyan, Push Back orange, High Stakes lime, and the light theme are available in Settings. The shared egui theme styles the workspace tabs, tooltips, task progress, and notifications. Macroquad draws the interactive 3D field.
 
 
 The native desktop shell embeds the existing project-provided `assets/OverridePixel.ttf` at build time. Both proportional and monospace font families use it first, with egui's default fonts as glyph fallback. No new font binary or website source is distributed by this styling change. The project must retain permission to use its existing assets.
 
 ## Path planner
 
-Open **Path planner** in the sidebar; no recording is required. Select a robot project to use its surveyed footprint and field dimensions. Use the left route tree, center field canvas, and right control inspector.
+Open the **Path Planner** tab. Select a robot project to use its surveyed footprint and field dimensions. Use the left route tree, center field canvas, and right control inspector.
 
 - Left-click empty field space to append the selected cubic or straight segment; right-click to append a line.
 - Drag endpoints and cubic handles. Moving an endpoint also translates its attached handles.
@@ -208,7 +210,7 @@ The generated geometry follows Ozton's +X-right, +Y-forward, CCW-heading convent
 
 Agent tools: `ozton-hub plan-inspect PLAN_JSON [ROBOT_JSON]` and `ozton-hub plan-rust PLAN_JSON`, or the matching MCP tools.
 
-The 3D renderer uses solid dimensioned perimeter panels instead of the artifact-prone imported perimeter mesh. The CAD tile and game-object meshes remain bundled; tighter depth clipping, anti-aliasing and a lowered floor backing address overlapping surface artifacts. Interactive visual verification is still required.
+The field preview, replay, and 2D planner use the same CAD perimeter, tiles, and game geometry. The 2D planner starts fitted to the playing area and stops panning at the field edges while zoomed in.
 
 ## Rust project IDE and deployment
 
