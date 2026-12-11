@@ -24,12 +24,14 @@ impl Model {
             if root.is_some_and(|v|v!=name) {continue;}
             for part in parts {
                 let mut vertices=part.mesh.vertices.clone();
-                let color = tint.filter(|_|matches!(part.material.as_str(),"goal"|"alliance"|"perimeter"|"pin"|"cup"));
+                let color = tint.filter(|_|matches!(part.material.as_str(),"goal"|"alliance"|"perimeter"|"pin"|"cup"|"toggle"));
                 for vertex in &mut vertices {
                     vertex.position=transform.transform_point3(vertex.position);
                     if let Some(c)=color {
                         // Keep precomputed directional shading.
-                        let factor=vertex.color[0] as f32/255.0;
+                        let factor=vertex.color[0].max(vertex.color[1]).max(vertex.color[2]) as f32/255.0;
+                        // Material tint is applied to neutral shading, not to an already-dark base.
+                        let factor=if part.material=="goal"{(factor/(56.0/255.0)).clamp(0.0,1.0)}else{factor};
                         vertex.color=[(c.r*factor*255.0) as u8,(c.g*factor*255.0) as u8,(c.b*factor*255.0) as u8,255];
                     }
                 }
@@ -54,9 +56,10 @@ fn walk(node:gltf::Node<'_>, parent:Mat4, bytes:&[u8], output:&mut Vec<Part>)->R
             let [r,g,b,a]=mat.pbr_metallic_roughness().base_color_factor();
             let base=match name.as_str() {
                 "tagDark"=>Color::new(0.05,0.06,0.07,1.0),
-                "tagLight"|"tape"=>Color::new(0.91,0.91,0.91,1.0),
-                "tapeRed"=>RED,"tapeBlue"=>BLUE,
-                "steel"|"mount"=>Color::new(0.61,0.64,0.68,1.0),
+                "tagLight"=>rgb(16053492),"tape"=>rgb(15856113),
+                "tapeRed"=>rgb(13707826),"tapeBlue"=>rgb(2907094),
+                "goal"=>rgb(3158584),"mount"=>rgb(2763568),"steel"=>rgb(12830671),
+                
                 "clear"=>Color::new(0.65,0.82,0.9,0.55),
                 _=>Color::new(r,g,b,a),
             };
@@ -87,6 +90,8 @@ fn walk(node:gltf::Node<'_>, parent:Mat4, bytes:&[u8], output:&mut Vec<Part>)->R
     Ok(())
 }
 
+fn rgb(hex:u32)->Color {Color::new(((hex>>16)&255) as f32/255.0,((hex>>8)&255) as f32/255.0,(hex&255) as f32/255.0,1.0)}
+
 pub struct Assets {
     pub field: Vec<Mesh>,
 }
@@ -97,26 +102,26 @@ impl Assets {
         let mut meshes=Vec::new();
         let tr=|x,y,z|Mat4::from_translation(vec3(x,y,z));
         let scale=Mat4::from_scale(vec3(width/3.5664,1.0,length/3.5664));
-        let steel=Color::new(0.63,0.65,0.68,1.0);
-        let tile=Color::new(0.31,0.32,0.34,1.0);
+        let tile=rgb(3618877);
+        let red=rgb(13707826); let blue=rgb(2907094); let neutral=rgb(3158584);
         if !field.has("perimeter")||!field.has("tile"){return Err("Missing perimeter or tile component".into());}
-        meshes.extend(field.instance(Some("perimeter"),scale,Some(steel)));
+        // The source layout uses translucent wall outlines rather than the opaque perimeter mesh.
+        // Draw the walls separately so they cannot hide the measured range endpoints.
         for x in 0..6 {for y in 0..6 {
-            let center=tr((x as f32+0.5)*width/6.0-width/2.0,-0.016,(y as f32+0.5)*length/6.0-length/2.0);
-            let size=Mat4::from_scale(vec3(width/(6.0*0.618),1.0,length/(6.0*0.618)));
-            meshes.extend(field.instance(Some("tile"),center*size,Some(tile)));
+            let center=tr((x as f32-2.5)*0.598058,0.000711,(y as f32-2.5)*0.598058);
+            meshes.extend(field.instance(Some("tile"),scale*center*Mat4::from_rotation_x(std::f32::consts::PI),Some(tile)));
         }}
         if let Some(game)=game{
-            let yellow=Color::new(0.96,0.76,0.13,1.0);
-            let goals=[(-0.5981,1.1961,"goal_short",yellow),(0.5981,1.1961,"goal_alliance",BLUE),
-                (-1.1961,0.5981,"goal_short",yellow),(1.1961,0.5981,"goal_alliance",BLUE),
-                (0.0,0.0,"goal_tall",yellow),(-1.1961,-0.5981,"goal_alliance",RED),
-                (1.1961,-0.5981,"goal_short",yellow),(-0.5981,-1.1961,"goal_alliance",RED),
-                (0.5981,-1.1961,"goal_short",yellow)];
-            for (x,y,root,c) in goals {meshes.extend(game.instance(Some(root),tr(x,0.0,-y),Some(c)));}
+            let yellow=rgb(15779114);
+            let goals=[(-0.5981,1.1961,"goal_short",neutral),(0.5981,1.1961,"goal_alliance",blue),
+                (-1.1961,0.5981,"goal_short",neutral),(1.1961,0.5981,"goal_alliance",blue),
+                (0.0,0.0,"goal_tall",neutral),(-1.1961,-0.5981,"goal_alliance",red),
+                (1.1961,-0.5981,"goal_short",neutral),(-0.5981,-1.1961,"goal_alliance",red),
+                (0.5981,-1.1961,"goal_short",neutral)];
+            for (x,y,root,c) in goals {meshes.extend(game.instance(Some(root),tr(x,0.0,-y),if root=="goal_alliance"{Some(c)}else{None}));}
             // The nominal tape asset's red/blue stations run along the X axis;
             // rotate into Ozton's +Y-forward alliance convention.
-            meshes.extend(game.instance(Some("tape"),tr(0.0,0.003,0.0)*Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2),None));
+            meshes.extend(game.instance(Some("tape"),tr(0.0,0.0015,0.0),None));
             // Nominal display only: scoring objects are not tracked by robot logs.
             if initial_objects {
                 for (x,y) in [(1.1961,1.1961),(0.5981,0.5981),(-1.1961,-1.1961),(-0.5981,-0.5981),
@@ -126,10 +131,15 @@ impl Assets {
                     meshes.extend(game.instance(Some("pin_half"),tr(x,0.092,-y),Some(yellow)));
                 }
             }
+            for (x,z,yaw) in [(0.0,-1.8149,0.0),(0.0,1.8149,std::f32::consts::PI),(1.8149,0.0,-std::f32::consts::FRAC_PI_2),(-1.8149,0.0,std::f32::consts::FRAC_PI_2)] {
+                let transform=tr(x,0.3354,z)*Mat4::from_rotation_y(yaw);
+                meshes.extend(game.instance(Some("toggle_mount"),transform,None));
+                meshes.extend(game.instance(Some("toggle_bar"),transform,Some(yellow)));
+            }
             for side in [-1.0f32,1.0] {for along in [-1.0f32,1.0] {
-                let transform=tr(side*(width/2.0-0.0475),0.0,along*(length/2.0-0.2906))
+                let transform=tr(side*1.7342,0.0,along*1.4926)
                     *Mat4::from_rotation_y(side*std::f32::consts::FRAC_PI_2);
-                meshes.extend(game.instance(Some("loader_body"),transform,Some(if along<0.0{BLUE}else{RED})));
+                meshes.extend(game.instance(Some("loader_body"),transform,Some(if side<0.0{red}else{blue})));
                 meshes.extend(game.instance(Some("loader_rail"),transform,None));
             }}
         }
