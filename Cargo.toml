@@ -6,6 +6,7 @@ members = [
   "packages/ozton-drivetrain",
   "packages/ozton-localization",
   "packages/ozton-math",
+  "packages/ozton-macros",
   "packages/ozton-motion",
   "packages/ozton-runtime",
   "packages/ozton-ui",
