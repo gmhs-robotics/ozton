@@ -433,9 +433,22 @@ mod docking_tests {
     use super::*;
 
     #[test]
+    fn premade_field_description_exposes_all_nine_named_goals() {
+        let field = OverrideField::MATCH_PORTABLE;
+        assert_eq!(field.goals().len(), GoalId::ALL.len());
+        for id in GoalId::ALL {
+            assert_eq!(field.goal(id).id, id);
+        }
+
+        let blue = field.goal(GoalId::EastNorth);
+        assert_eq!(blue.kind, GoalKind::Blue);
+        assert!((blue.center.x - qty!(1196.1 mm).value).abs() < 1e-9);
+        assert!((blue.center.y - qty!(598.1 mm).value).abs() < 1e-9);
+    }
+
+    #[test]
     fn docking_pose_places_the_robot_reference_at_the_goal_center() {
-        let goal = OVERRIDE.goal(GoalId::NorthEast);
-        assert_eq!(goal.id, GoalId::NorthEast);
+        let goal = OverrideField::MATCH_PORTABLE.goal(GoalId::EastNorth);
         let reference = DVec2::new(0.0, qty!(8.4 in).value);
         for heading in [qty!(0 deg), qty!(90 deg), qty!(-90 deg), qty!(180 deg)] {
             let pose = goal.docking_pose(heading, reference);
@@ -447,8 +460,9 @@ mod docking_tests {
 
     #[test]
     fn docking_map_excludes_only_the_selected_goal() {
-        let goal = OVERRIDE.goal(GoalId::NorthEast);
-        let map = OVERRIDE.initial_motion_map_for_docking(GoalId::NorthEast);
+        let field = OverrideField::MATCH_PORTABLE;
+        let goal = field.goal(GoalId::EastNorth);
+        let map = field.initial_motion_map_for_docking(GoalId::EastNorth);
         assert!(map.is_some(), "invalid docking map");
         let Some(map) = map else { return };
         let footprint = goal.footprint();
