@@ -9,6 +9,7 @@ use crate::{
 #[derive(Default)]
 struct Application {
     outputs: Vec<&'static str>,
+    driver_completes: bool,
 }
 
 impl OztonCompete for Application {
@@ -25,9 +26,18 @@ impl OztonCompete for Application {
         Ok(())
     }
 
+    fn fault_stop(&mut self) -> Result<(), Self::Error> {
+        self.outputs.push("fault stop drive");
+        Ok(())
+    }
+
     async fn driver(&mut self) -> Result<(), Self::Error> {
         self.outputs.push("drive");
-        Err("driver fault")
+        if self.driver_completes {
+            Ok(())
+        } else {
+            Err("driver fault")
+        }
     }
 }
 
@@ -45,14 +55,33 @@ fn application_driver_runs_once_per_activation_with_fault_cleanup() {
         // the driver writes. Only the fault stops the drive.
         let mut runtime = Runtime::new(Application {
             outputs: vec!["auton"],
+            ..Application::default()
         });
         for _ in 0..2 {
             session::CompetitionSession(&mut runtime).driver().await;
         }
         assert_eq!(
             runtime.robot.outputs,
-            ["auton", "drive", "stop drive", "drive", "stop drive"]
+            [
+                "auton",
+                "drive",
+                "fault stop drive",
+                "drive",
+                "fault stop drive"
+            ]
         );
+    });
+}
+
+#[test]
+fn successful_driver_completion_stops_outputs() {
+    vexide::runtime::block_on(async {
+        let mut runtime = Runtime::new(Application {
+            driver_completes: true,
+            ..Application::default()
+        });
+        session::CompetitionSession(&mut runtime).driver().await;
+        assert_eq!(runtime.robot.outputs, ["drive", "stop drive"]);
     });
 }
 
