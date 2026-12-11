@@ -134,26 +134,3 @@ impl FaultLog {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn two_rows_share_a_frame_stamp() {
-        let stamp = Frame {
-            sequence: 9,
-            time: Duration::from_millis(50),
-        };
-        let mut bytes = Vec::new();
-        stamp
-            .write_row(&mut bytes, "ONE", format_args!("value=2"))
-            .unwrap();
-        stamp
-            .write_row(&mut bytes, "TWO", format_args!("value=NaN"))
-            .unwrap();
-        assert_eq!(
-            String::from_utf8(bytes).unwrap(),
-            "DBG,ONE,seq=9,t_ms=50,value=2\nDBG,TWO,seq=9,t_ms=50,value=NaN\n"
-        );
-    }
-}

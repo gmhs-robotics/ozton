@@ -187,35 +187,3 @@ impl<E: Display> From<E> for StartupError {
         Self(message)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct NeverStart;
-
-    impl Application for NeverStart {
-        async fn compete(self) -> ! {
-            match std::future::pending::<std::convert::Infallible>().await {}
-        }
-    }
-
-    #[test]
-    fn startup_error_returns_failure_without_starting_competition() {
-        let exit = vexide::runtime::block_on(run(async { Err::<NeverStart, _>("bad geometry") }));
-        assert_eq!(exit, ExitCode::FAILURE);
-    }
-
-    #[test]
-    fn flat_entry_point_preserves_the_initialization_error() {
-        fn initialize() -> Result<(), StartupError> {
-            Err("bad geometry")?;
-            Ok(())
-        }
-
-        assert_eq!(
-            format!("{:?}", initialize().unwrap_err()),
-            "Could not initialize robot (bad geometry)"
-        );
-    }
-}

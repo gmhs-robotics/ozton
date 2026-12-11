@@ -11,24 +11,14 @@ use crate::{
     basic::differential::{DriveOptions, DriveTuning},
 };
 
-/// Kinematic limits and optional breakaway compensation.
+/// Kinematic limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MotionLimits {
     pub wheel_speed: Velocity,
     /// Optional independently characterized wheel acceleration limit.
     pub wheel_acceleration: Option<Acceleration>,
-    /// Breakaway compensation, applied only to active forward feedback near rest.
-    pub minimum_linear_speed: Velocity,
-    /// Breakaway compensation, applied only to active yaw feedback near rest.
-    pub minimum_angular_speed: AngularVelocity,
     pub acceleration: Acceleration,
     pub deceleration: Acceleration,
-    /// Measured actuator delay used by endpoint braking feedback.
-    pub brake_latency: Duration,
-    /// Measured forward braking, or the profile deceleration if unspecified.
-    pub forward_braking: Option<Acceleration>,
-    /// Measured yaw braking, or the profile angular deceleration if unspecified.
-    pub yaw_braking: Option<AngularAcceleration>,
     pub lateral_acceleration: Acceleration,
     pub angular_speed: AngularVelocity,
     /// rad/s²
@@ -47,13 +37,8 @@ impl MotionLimits {
     pub const DEFAULT: Self = Self {
         wheel_speed: ozton_math::units::qty!(0.50 m/s),
         wheel_acceleration: None,
-        minimum_linear_speed: ozton_math::qty!(0 m/s),
-        minimum_angular_speed: ozton_math::qty!(0 rad/s),
         acceleration: ozton_math::units::qty!(0.8 m/s^2),
         deceleration: ozton_math::units::qty!(2.0 m/s^2),
-        brake_latency: Duration::from_millis(100),
-        forward_braking: None,
-        yaw_braking: None,
         lateral_acceleration: ozton_math::units::qty!(0.8 m/s^2),
         angular_speed: ozton_math::units::qty!(5.0 rad/s),
         angular_acceleration: ozton_math::qty!(8.0 rad/s^2),
@@ -77,18 +62,6 @@ impl MotionLimits {
     }
 
     #[must_use]
-    pub const fn with_minimum_linear_speed(mut self, value: Velocity) -> Self {
-        self.minimum_linear_speed = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_minimum_angular_speed(mut self, value: AngularVelocity) -> Self {
-        self.minimum_angular_speed = value;
-        self
-    }
-
-    #[must_use]
     pub const fn with_acceleration(mut self, value: Acceleration) -> Self {
         self.acceleration = value;
         self
@@ -97,24 +70,6 @@ impl MotionLimits {
     #[must_use]
     pub const fn with_deceleration(mut self, value: Acceleration) -> Self {
         self.deceleration = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_brake_latency(mut self, value: Duration) -> Self {
-        self.brake_latency = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_forward_braking(mut self, value: Acceleration) -> Self {
-        self.forward_braking = Some(value);
-        self
-    }
-
-    #[must_use]
-    pub const fn with_yaw_braking(mut self, value: AngularAcceleration) -> Self {
-        self.yaw_braking = Some(value);
         self
     }
 
@@ -334,71 +289,12 @@ impl PathGuidance {
     }
 }
 
-/// Terminal approach controller; final tolerance and brake handling are shared.
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
-pub enum TerminalGuidance {
-    #[default]
-    Point,
-    /// Polar-coordinate pose stabilization with k_alpha > k_rho > 0, k_beta < 0.
-    Polar {
-        k_rho: f64,
-        k_alpha: f64,
-        k_beta: f64,
-    },
-}
-
-impl TerminalGuidance {
-    pub const POLAR: Self = Self::Polar {
-        k_rho: 2.0,
-        k_alpha: 4.0,
-        k_beta: -1.0,
-    };
-
-    pub const fn polar(controller: ozton_math::following::PolarPose) -> Self {
-        let (k_rho, k_alpha, k_beta) = controller.gains();
-        Self::Polar {
-            k_rho,
-            k_alpha,
-            k_beta,
-        }
-    }
-
-    fn valid(self) -> bool {
-        match self {
-            Self::Point => true,
-            Self::Polar {
-                k_rho,
-                k_alpha,
-                k_beta,
-            } => {
-                k_rho.is_finite()
-                    && k_alpha.is_finite()
-                    && k_beta.is_finite()
-                    && k_rho > 0.0
-                    && k_alpha > k_rho
-                    && k_beta < 0.0
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PathConfig {
     pub guidance: PathGuidance,
-    pub terminal: TerminalGuidance,
     pub lookahead: Lookahead,
     /// Uniform time dilation for timed reference trajectories; pure pursuit is unaffected.
     pub reference_speed_scale: f64,
-    /// Intermediate point-capture bearing tolerance; final heading tolerance is unchanged.
-    pub terminal_alignment_tolerance: Option<Angle>,
-    /// Optional forward/yaw prediction horizons; disabled by default.
-    /// Timed trajectory followers use the forward horizon for both pose and
-    /// reference so their feedback errors are evaluated at a common time.
-    pub prediction_latency: Option<[Duration; 2]>,
-    /// Optional runtime stopping-distance governor during Pure Pursuit tracking.
-    pub predictive_endpoint_braking: bool,
-    /// Opt-in stationary PID recovery when the pursuit target is behind the robot.
-    pub heading_recovery: bool,
     /// Cross-track error threshold for a diagnostic warning, not an abort.
     pub maximum_cross_track_error: Length,
 }
@@ -412,13 +308,8 @@ impl Default for PathConfig {
 impl PathConfig {
     pub const DEFAULT: Self = Self {
         guidance: PathGuidance::PurePursuit,
-        terminal: TerminalGuidance::Point,
         lookahead: Lookahead::fixed(ozton_math::qty!(0.16 m)),
         reference_speed_scale: 1.0,
-        terminal_alignment_tolerance: None,
-        prediction_latency: None,
-        predictive_endpoint_braking: true,
-        heading_recovery: false,
         maximum_cross_track_error: ozton_math::qty!(0.20 m),
     };
 
@@ -429,12 +320,6 @@ impl PathConfig {
     #[must_use]
     pub const fn with_guidance(mut self, guidance: PathGuidance) -> Self {
         self.guidance = guidance;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_terminal(mut self, terminal: TerminalGuidance) -> Self {
-        self.terminal = terminal;
         self
     }
 
@@ -451,52 +336,18 @@ impl PathConfig {
     }
 
     #[must_use]
-    pub const fn with_terminal_alignment_tolerance(mut self, tolerance: Angle) -> Self {
-        self.terminal_alignment_tolerance = Some(tolerance);
-        self
-    }
-
-    #[must_use]
-    pub const fn with_predictive_endpoint_braking(mut self, enabled: bool) -> Self {
-        self.predictive_endpoint_braking = enabled;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_prediction_latency(mut self, forward: Duration, yaw: Duration) -> Self {
-        self.prediction_latency = Some([forward, yaw]);
-        self
-    }
-
-    #[must_use]
-    pub const fn without_prediction(mut self) -> Self {
-        self.prediction_latency = None;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_heading_recovery(mut self, enabled: bool) -> Self {
-        self.heading_recovery = enabled;
-        self
-    }
-
-    #[must_use]
     pub const fn with_maximum_cross_track_error(mut self, value: Length) -> Self {
         self.maximum_cross_track_error = value;
         self
     }
 }
 
-/// Point approach and terminal correction behavior.
+/// Point approach behavior.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ApproachConfig {
     /// Fraction of remaining distance projected behind the target pose.
     pub boomerang_lead: f64,
-    pub reversal_heading: Angle,
-    pub reversal_distance_factor: f64,
-    pub reversal_yaw_rate: AngularVelocity,
     pub arc_correction_limit: AngularVelocity,
-    pub terminal_arc_correction_limit: AngularVelocity,
 }
 
 impl Default for ApproachConfig {
@@ -508,11 +359,7 @@ impl Default for ApproachConfig {
 impl ApproachConfig {
     pub const DEFAULT: Self = Self {
         boomerang_lead: 0.6,
-        reversal_heading: ozton_math::qty!(125 deg),
-        reversal_distance_factor: 4.0,
-        reversal_yaw_rate: ozton_math::units::qty!(0.5 rad/s),
         arc_correction_limit: ozton_math::units::qty!(0.35 rad/s),
-        terminal_arc_correction_limit: ozton_math::units::qty!(0.5 rad/s),
     };
 
     pub const fn new() -> Self {
@@ -526,34 +373,11 @@ impl ApproachConfig {
     }
 
     #[must_use]
-    pub const fn with_reversal_heading(mut self, value: Angle) -> Self {
-        self.reversal_heading = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_reversal_distance_factor(mut self, value: f64) -> Self {
-        self.reversal_distance_factor = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_reversal_yaw_rate(mut self, value: AngularVelocity) -> Self {
-        self.reversal_yaw_rate = value;
-        self
-    }
-
-    #[must_use]
     pub const fn with_arc_correction_limit(mut self, value: AngularVelocity) -> Self {
         self.arc_correction_limit = value;
         self
     }
 
-    #[must_use]
-    pub const fn with_terminal_arc_correction_limit(mut self, value: AngularVelocity) -> Self {
-        self.terminal_arc_correction_limit = value;
-        self
-    }
 }
 
 /// Complete, const-friendly robot motion configuration.
@@ -634,14 +458,8 @@ impl MotionConfig {
     pub fn valid(self) -> bool {
         self.tuning.valid()
             && self.path.guidance.valid()
-            && self.path.terminal.valid()
             && self.path.lookahead.valid()
             && (0.1..=1.0).contains(&self.path.reference_speed_scale)
-            && self.path.terminal_alignment_tolerance.is_none_or(|angle| {
-                angle.value.is_finite()
-                    && angle.value > 0.0
-                    && angle.value <= core::f64::consts::FRAC_PI_2
-            })
             && [
                 self.limits.wheel_speed.value,
                 self.limits.acceleration.value,
@@ -655,11 +473,7 @@ impl MotionConfig {
                 self.settling.velocity_tolerance.value,
                 self.settling.angular_velocity_tolerance.value,
                 self.path.maximum_cross_track_error.value,
-                self.approach.reversal_heading.value,
-                self.approach.reversal_distance_factor,
-                self.approach.reversal_yaw_rate.value,
                 self.approach.arc_correction_limit.value,
-                self.approach.terminal_arc_correction_limit.value,
             ]
             .into_iter()
             .all(|v| v.is_finite() && v > 0.0)
@@ -667,21 +481,7 @@ impl MotionConfig {
                 .limits
                 .wheel_acceleration
                 .is_none_or(|a| a.value.is_finite() && a.value > 0.0)
-            && self.limits.minimum_linear_speed.value.is_finite()
-            && self.limits.minimum_linear_speed.value >= 0.0
-            && self.limits.minimum_angular_speed.value.is_finite()
-            && self.limits.minimum_angular_speed.value >= 0.0
-            && self
-                .limits
-                .forward_braking
-                .is_none_or(|v| v.value.is_finite() && v.value > 0.0)
-            && self
-                .limits
-                .yaw_braking
-                .is_none_or(|v| v.value.is_finite() && v.value > 0.0)
             && (0.0..1.0).contains(&self.approach.boomerang_lead)
-            && self.approach.reversal_heading.value > core::f64::consts::FRAC_PI_2
-            && self.approach.reversal_heading.value <= core::f64::consts::PI
             && !self.timing.period.is_zero()
             && self.timing.maximum_gap >= self.timing.period
             && self.timing.progress_timeout >= self.timing.period
@@ -698,7 +498,7 @@ impl MotionConfig {
         )
     }
 
-    /// Apply the same prepared-trajectory constraints in firmware and simulation.
+    /// Apply the same prepared-trajectory constraints during execution.
     pub(crate) fn constrained_for_path(
         mut self,
         mut options: DriveOptions,

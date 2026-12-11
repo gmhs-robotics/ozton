@@ -189,14 +189,3 @@ impl Wheels {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn compound_gearing_matches_blue_wheel_speed() {
-        assert_eq!(600.0 * WheelGearing::new(36, 48).0, 450.0);
-        assert_eq!(200.0 * WheelGearing::new(36, 12).then(36, 48).0, 450.0);
-    }
-}

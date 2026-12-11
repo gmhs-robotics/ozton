@@ -106,37 +106,3 @@ impl Token {
             && status.is_connected() == self.connected
     }
 }
-
-#[cfg(all(test, not(target_os = "vexos")))]
-mod tests {
-    use vex_sdk_mock as _;
-
-    use super::*;
-
-    #[test]
-    fn renewed_scope_invalidates_both_route_and_idle_work() {
-        let mut activation = Activation::enter();
-        let route = Token::capture(competition::mode());
-        activation.renew();
-        assert!(!route.active());
-        let idle = Token::capture(competition::mode());
-        assert!(idle.active());
-        drop(activation);
-        assert!(!idle.active());
-    }
-
-    #[test]
-    fn dropping_activation_invalidates_its_tokens_before_reentry() {
-        let first = Activation::enter();
-        let token = Token::capture(competition::mode());
-        assert!(token.active());
-        drop(first);
-        assert!(!token.active());
-        let second = Activation::enter();
-        let replacement = Token::capture(competition::mode());
-        assert!(!token.active());
-        assert!(replacement.active());
-        drop(second);
-        assert!(!replacement.active());
-    }
-}

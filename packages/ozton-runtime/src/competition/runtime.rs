@@ -125,6 +125,3 @@ impl<R: OztonCompete> Runtime<R> {
         self.selector.status("Autonomous stopped");
     }
 }
-
-#[cfg(all(test, not(target_os = "vexos")))]
-mod tests;

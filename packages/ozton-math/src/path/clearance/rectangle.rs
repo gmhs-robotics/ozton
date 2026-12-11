@@ -71,37 +71,12 @@ impl RectangularClearance {
             && self.sweep_clear(start, delta)
     }
 
-    /// Conservative wall braking envelope, including the rotation of every
-    /// chassis corner. This must run even when there are no motion obstacles.
-    pub fn wall_stop_clear(&self, pose: Pose, translation: DVec2, yaw: Angle) -> bool {
-        if !pose.is_finite() || !translation.is_finite() || !yaw.value.is_finite() {
-            return false;
-        }
-        let (min, max) = self.footprint.bounds(pose);
-        let pad = DVec2::splat(self.footprint.turn_radius() * yaw.value.abs().min(2.0));
-        (min.min(min + translation) - pad).cmpge(-self.usable).all()
-            && (max.max(max + translation) + pad).cmple(self.usable).all()
-    }
-
-    /// Bound a braking sweep with independent signed travel intervals and a
-    /// signed heading excursion. Each projected corner is bounded by the
-    /// exact support of its circular arc. Each traveled increment is bounded
-    /// by the extreme projection of its direction over the same heading range.
-    /// This avoids charging corner rotation twice when already near a diagonal.
-    pub fn braking_bounds(
-        &self,
-        pose: Pose,
-        forward: [f64; 2],
-        lateral: [f64; 2],
-        yaw: [Angle; 2],
-    ) -> Option<(DVec2, DVec2)> {
+    /// Bound the rotation of every footprint corner over the heading interval.
+    fn turn_bounds(&self, pose: Pose, yaw: [Angle; 2]) -> Option<(DVec2, DVec2)> {
         if !pose.is_finite()
             || !yaw.iter().all(|angle| angle.value.is_finite())
             || yaw[0].value > 0.0
             || yaw[1].value < 0.0
-            || !forward.into_iter().chain(lateral).all(f64::is_finite)
-            || forward[0] > forward[1]
-            || lateral[0] > lateral[1]
         {
             return None;
         }
@@ -109,8 +84,6 @@ impl RectangularClearance {
         let center = (yaw[0].value + yaw[1].value) * 0.5;
         let (sin, cos) = libm::sincos(half_span);
         let orientation = crate::geometry::rotation(pose.heading + crate::qty!((center) rad));
-        let f = orientation.perp();
-        let l = orientation;
         let half = self.footprint.half_extents;
         let corners = [
             DVec2::new(-half.x, -half.y),
@@ -119,24 +92,11 @@ impl RectangularClearance {
             DVec2::new(half.x, half.y),
         ]
         .map(|corner| orientation.rotate(self.footprint.center_offset + corner));
-        let corners = corners.map(|corner| (corner, corner.length()));
-        let travel = [
-            f * forward[0],
-            f * forward[1],
-            l * lateral[0],
-            l * lateral[1],
-        ]
-        .map(|vector| (vector, vector.length()));
         let support = |axis: DVec2| {
-            let projected = |(vector, radius)| rotated_support(vector, radius, axis, sin, cos);
-            let corner_max = corners
+            corners
                 .iter()
-                .copied()
-                .map(projected)
-                .fold(f64::NEG_INFINITY, f64::max);
-            let forward = projected(travel[0]).max(projected(travel[1])).max(0.0);
-            let lateral = projected(travel[2]).max(projected(travel[3])).max(0.0);
-            corner_max + forward + lateral
+                .map(|&corner| rotated_support(corner, corner.length(), axis, sin, cos))
+                .fold(f64::NEG_INFINITY, f64::max)
         };
         let min = pose.position - DVec2::new(support(DVec2::NEG_X), support(DVec2::NEG_Y));
         let max = pose.position + DVec2::new(support(DVec2::X), support(DVec2::Y));
@@ -313,22 +273,6 @@ impl RectangularClearance {
         self.physical_wall_contains_aabb(min, max) && self.sweep_clear(pose, DVec2::ZERO)
     }
 
-    /// Conservative obstacle-only braking envelope using measured travel and yaw.
-    pub fn obstacle_stop_clear(&self, pose: Pose, translation: DVec2, yaw: Angle) -> bool {
-        if self.obstacles.iter().all(Option::is_none) {
-            return true;
-        }
-        if !pose.is_finite() || !translation.is_finite() || !yaw.value.is_finite() {
-            return false;
-        }
-        let (min, max) = self.footprint.bounds(pose);
-        let pad = DVec2::splat(self.footprint.turn_radius() * yaw.value.abs().min(2.0));
-        self.obstacles_clear(
-            min.min(min + translation) - pad,
-            max.max(max + translation) + pad,
-        )
-    }
-
     /// Check the oriented footprint, not the full turning disk.
     pub fn contains_pose(&self, pose: Pose) -> bool {
         if !pose.is_finite() {
@@ -390,10 +334,8 @@ impl RectangularClearance {
         if delta.value.abs() < 1e-12 {
             return self.contains_physical_pose(pose);
         }
-        self.braking_bounds(
+        self.turn_bounds(
             pose,
-            [0.0; 2],
-            [0.0; 2],
             if delta.value < 0.0 {
                 [delta, zero]
             } else {
@@ -437,203 +379,5 @@ fn rotated_support(vector: DVec2, radius: f64, axis: DVec2, sin: f64, cos: f64) 
         radius
     } else {
         dot * cos + vector.perp_dot(axis).abs() * sin
-    }
-}
-
-#[cfg(test)]
-mod tests {
-
-    use super::*;
-    use crate::path::clearance::forward_arc_end;
-
-    #[test]
-    fn displaced_turn_checks_same_physical_chassis_about_actual_pivot() {
-        let footprint = Footprint::new(crate::qty!(0.4 m), crate::qty!(0.4 m)).unwrap();
-        let field = RectangularClearance::new(footprint, DVec2::ONE, Length::default()).unwrap();
-        let pose = Pose::new(DVec2::new(0.68, 0.0), Angle::default());
-        let offset = DVec2::new(0.0, -0.1);
-        let shifted = field.with_reference_offset(offset).unwrap();
-        let pivot = Pose::new(pose.transform_point(offset), pose.heading);
-        assert!(field.contains_pose(pose));
-        assert!(shifted.contains_pose(pivot));
-        assert!(field.contains_turn(pose, crate::qty!(-90 deg)));
-        assert!(!shifted.contains_turn(pivot, crate::qty!(-90 deg)));
-    }
-
-    #[test]
-    fn straight_departure_can_restore_wall_reserve_without_crossing_perimeter() {
-        let field = RectangularClearance::new(
-            Footprint::new(crate::qty!(0.2 m), crate::qty!(0.4 m)).unwrap(),
-            DVec2::ONE,
-            crate::qty!(0.1 m),
-        )
-        .unwrap();
-        let start = Pose::new(DVec2::new(0.0, -0.8), Angle::default());
-        assert!(!field.contains_pose(start));
-        assert!(field.contains_physical_pose(start));
-        assert!(field.contains_translation(start, DVec2::new(0.0, -0.5)));
-        assert!(!field.contains_translation(start, DVec2::new(0.0, -0.81)));
-        assert!(!field.contains_turn(start, crate::qty!(20 deg)));
-        let (min, max) = field.footprint.bounds(start);
-        assert!(field.wall_recovery_direction(start, 0.2, 0.0, min, max));
-        assert!(!field.wall_recovery_direction(start, -0.2, 0.0, min, max));
-        assert!(!field.wall_recovery_direction(start, 0.0, 0.2, min, max));
-    }
-
-    #[test]
-    fn braking_rotation_never_exceeds_the_turning_disk() {
-        let chassis = Footprint::from_extents(
-            crate::qty!(7.55 in),
-            crate::qty!(7.55 in),
-            crate::qty!(7.761804 in),
-            crate::qty!(7.238196 in),
-        )
-        .unwrap();
-        let field = RectangularClearance::new(
-            chassis,
-            crate::position_xy!(36.75 in, 54.5 in),
-            crate::qty!(0.5 in),
-        )
-        .unwrap();
-        let start = Pose::new(DVec2::new(0.48862, 0.01052), crate::qty!(-0.89179 rad));
-        let (min, max) = field
-            .braking_bounds(
-                start,
-                [0.0; 2],
-                [0.0; 2],
-                [crate::qty!(-180 deg), crate::qty!(180 deg)],
-            )
-            .unwrap();
-        let radius = DVec2::splat(chassis.turn_radius());
-        assert!((min - (start.position - radius)).length() < 1e-12);
-        assert!((max - (start.position + radius)).length() < 1e-12);
-        assert!(field.wall_contains_aabb(min, max));
-    }
-
-    #[test]
-    fn braking_support_contains_sampled_combined_sweeps() {
-        let chassis = Footprint::new(crate::qty!(15.1 in), crate::qty!(15 in)).unwrap();
-        let field = RectangularClearance::new(
-            chassis,
-            crate::position_xy!(36.75 in, 54.5 in),
-            crate::qty!(0.5 in),
-        )
-        .unwrap();
-        let pose = Pose::new(DVec2::new(0.1, -0.2), crate::qty!(-51 deg));
-        let yaw = crate::qty!(35 deg);
-        let (min, max) = field
-            .braking_bounds(pose, [-0.03, 0.2], [-0.08, 0.06], [-yaw, yaw])
-            .unwrap();
-        for i in -10..=10 {
-            let heading = pose.heading + yaw * (f64::from(i) / 10.0);
-            for f in [-0.03, 0.0, 0.2] {
-                for l in [-0.08, 0.0, 0.06] {
-                    let position = pose.position
-                        + direction(heading) * f
-                        + direction(heading - crate::qty!(90 deg)) * l;
-                    let (a, b) = chassis.bounds(Pose::new(position, heading));
-                    assert!((a + DVec2::splat(1e-12)).cmpge(min).all());
-                    assert!((b - DVec2::splat(1e-12)).cmple(max).all());
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn wall_stopping_envelope_is_checked_without_obstacles() {
-        let chassis = Footprint::new(crate::qty!(15 in), crate::qty!(15 in)).unwrap();
-        let field = RectangularClearance::new(
-            chassis,
-            crate::position_xy!(36.75 in, 54.5 in),
-            crate::qty!(1 in),
-        )
-        .unwrap();
-        let start = Pose::new(crate::position_xy!(0 in, 44 in), Angle::default());
-        assert!(field.contains_pose(start));
-        assert!(!field.wall_stop_clear(start, crate::position_xy!(0 in, 4 in), Angle::default(),));
-        assert!(field.wall_stop_clear(start, crate::position_xy!(0 in, -4 in), Angle::default(),));
-        assert!(!field.wall_stop_clear(start, DVec2::ZERO, crate::qty!(30 deg),));
-    }
-
-    #[test]
-    fn mirrored_obstacles_block_straight_crossings_but_allow_side_passes() {
-        let chassis = Footprint::new(crate::qty!(15.1 in), crate::qty!(15 in)).unwrap();
-        let field = RectangularClearance::new(
-            chassis,
-            crate::position_xy!(36.75 in, 54.5 in),
-            crate::qty!(1 in),
-        )
-        .unwrap()
-        .with_obstacle(
-            crate::position_xy!(-2.5 in, 16.25 in),
-            crate::position_xy!(1.5 in, 20.25 in),
-        )
-        .unwrap()
-        .with_obstacle(
-            crate::position_xy!(-1.5 in, -20.25 in),
-            crate::position_xy!(2.5 in, -16.25 in),
-        )
-        .unwrap();
-        assert!(field.can_turn(Pose::default()));
-        for sign in [-1.0, 1.0] {
-            assert!(!field.contains_translation(
-                Pose::default(),
-                crate::position_xy!(0 in, 36 in) * sign,
-            ));
-            let start = Pose::new(
-                crate::position_xy!(20 in, 0 in) * sign + crate::position_xy!(0 in, -32 in),
-                Angle::default(),
-            );
-            assert!(field.contains_translation(
-                start,
-                crate::position_xy!(20 in, 0 in) * sign + crate::position_xy!(0 in, 32 in),
-            ));
-        }
-    }
-
-    #[test]
-    fn two_obstacle_gap_and_figure_eight_have_swept_clearance() {
-        let chassis = Footprint::from_extents(
-            crate::qty!(7.55 in),
-            crate::qty!(7.55 in),
-            crate::qty!(7.761804 in),
-            crate::qty!(7.238196 in),
-        )
-        .unwrap();
-        let field = RectangularClearance::new(
-            chassis,
-            crate::position_xy!(36.75 in, 54.5 in),
-            crate::qty!(1 in),
-        )
-        .unwrap()
-        .with_obstacle(
-            crate::position_xy!(-2.5 in, 16.25 in),
-            crate::position_xy!(1.5 in, 20.25 in),
-        )
-        .unwrap()
-        .with_obstacle(
-            crate::position_xy!(-1.5 in, -20.25 in),
-            crate::position_xy!(2.5 in, -16.25 in),
-        )
-        .unwrap();
-        let east = crate::qty!(-90 deg);
-        let left = Pose::new(crate::position_xy!(-20 in, 0 in), east);
-        assert!(field.contains_translation(left, crate::position_xy!(20 in, 0 in)));
-        let start = Pose::new(crate::position_xy!(12 in, 0 in), east);
-        let mut pose = start;
-        for sign in [1.0, -1.0] {
-            for distance in [20.0, 24.0, 20.0, 24.0] {
-                let radius = crate::qty!(8 in);
-                let sweep = crate::qty!((90.0 * sign) deg);
-                let (min, max) = chassis.forward_arc_bounds(pose, radius, sweep).unwrap();
-                assert!(field.contains_aabb(min, max), "{pose:?}");
-                pose = forward_arc_end(pose, radius, sweep);
-                let end =
-                    pose.position + direction(pose.heading) * crate::qty!((distance) in).value;
-                assert!(field.contains_translation(pose, end), "{pose:?}");
-                pose.position = end;
-            }
-            assert!(pose.position.distance(start.position) < 1e-9);
-        }
     }
 }

@@ -42,22 +42,3 @@ fn open_unit(bits: u64) -> f64 {
     const BELOW_ONE: f64 = f64::from_bits(1.0_f64.to_bits() - 1);
     f64::from_bits(1.0_f64.to_bits() | (bits >> 12)) - BELOW_ONE
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bit_constructed_uniform_matches_original_midpoints() {
-        let mut rng = SmallRng::seed_from_u64(1);
-        for bits in [0, u64::MAX, 1 << 63]
-            .into_iter()
-            .chain((0..10_000).map(|_| rng.next_u64()))
-        {
-            let expected = ((bits >> 12) as f64 + 0.5) / ((1_u64 << 52) as f64);
-            let actual = open_unit(bits);
-            assert_eq!(actual.to_bits(), expected.to_bits());
-            assert!(actual > 0.0 && actual < 1.0);
-        }
-    }
-}

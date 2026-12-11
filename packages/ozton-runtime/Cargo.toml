@@ -19,8 +19,5 @@ ozton-motion = { workspace = true }
 ozton-drivetrain = { workspace = true, features = ["vex"] }
 ozton-tracking = { workspace = true, features = ["vex"] }
 
-[target.'cfg(not(target_os = "vexos"))'.dev-dependencies]
-vex-sdk-mock = "0.2.0"
-
 [features]
 logging = ["ozton-diagnostics/logging", "ozton-tracking/logging", "ozton-localization/logging", "ozton-motion/logging", "ozton-drivetrain/logging"]

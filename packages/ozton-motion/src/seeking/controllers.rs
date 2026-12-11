@@ -11,7 +11,6 @@ use ozton_math::{
 use super::{Engine, MotionSegment, PoseMotionError, RunMotion, TravelDirection, pose::Command};
 use crate::{
     DriveTuning, Lookahead, MotionConfig, MotionLimits, PathGuidance, SettlingConfig,
-    TerminalGuidance,
 };
 
 pub type MotionResult<D, T = ()> = Result<T, PoseMotionError<<D as MotionExecution>::Error>>;
@@ -328,44 +327,6 @@ impl PurePursuit {
         self
     }
 
-    /// Enable or disable the separate runtime endpoint speed governor.
-    #[must_use]
-    pub const fn with_predictive_endpoint_braking(mut self, enabled: bool) -> Self {
-        self.engine.config.path = self
-            .engine
-            .config
-            .path
-            .with_predictive_endpoint_braking(enabled);
-        self
-    }
-
-    /// Optional constant-twist pose and velocity-profile prediction.
-    #[must_use]
-    pub const fn with_prediction_latency(mut self, forward: Duration, yaw: Duration) -> Self {
-        self.engine.config.path = self
-            .engine
-            .config
-            .path
-            .with_prediction_latency(forward, yaw);
-        self
-    }
-
-    #[must_use]
-    pub const fn without_prediction(mut self) -> Self {
-        self.engine.config.path = self.engine.config.path.without_prediction();
-        self
-    }
-
-    #[must_use]
-    pub const fn with_terminal_alignment_tolerance(mut self, tolerance: Angle) -> Self {
-        self.engine.config.path = self
-            .engine
-            .config
-            .path
-            .with_terminal_alignment_tolerance(tolerance);
-        self
-    }
-
     #[must_use]
     pub const fn with_maximum_cross_track_error(mut self, error: Length) -> Self {
         self.engine.config.path = self
@@ -413,12 +374,6 @@ impl PurePursuit {
         Ok(path)
     }
 
-    /// Optional PID alignment when the pursuit target is behind the robot.
-    #[must_use]
-    pub const fn with_heading_recovery(mut self, enabled: bool) -> Self {
-        self.engine.config.path = self.engine.config.path.with_heading_recovery(enabled);
-        self
-    }
 }
 
 impl Boomerang {
@@ -463,29 +418,6 @@ macro_rules! path_follower {
             /// Run a single trajectory without constructing a chain.
             pub async fn run<D: MotionExecution>(self, drive: &mut D, path: &Path) -> MotionResult<D> {
                 self.follow(path).run(drive).await
-            }
-
-            /// Select the endpoint pose controller independently of tracking.
-            #[must_use]
-            pub const fn with_terminal(mut self, terminal: TerminalGuidance) -> Self {
-                self.engine.config.path = self.engine.config.path.with_terminal(terminal);
-                self
-            }
-
-            /// Use polar-coordinate feedback during terminal pose acquisition.
-            #[must_use]
-            pub const fn with_polar_terminal(
-                mut self,
-                k_rho: f64,
-                k_alpha: f64,
-                k_beta: f64,
-            ) -> Self {
-                self.engine.config.path.terminal = TerminalGuidance::Polar {
-                    k_rho,
-                    k_alpha,
-                    k_beta,
-                };
-                self
             }
         }
 

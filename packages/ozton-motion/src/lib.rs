@@ -4,16 +4,12 @@ mod basic;
 pub mod config;
 pub use config::{
     ApproachConfig, MotionConfig, MotionLimits, MotionTiming, PathConfig, PathGuidance,
-    RateFilters, SettlingConfig, TerminalGuidance,
+    RateFilters, SettlingConfig,
 };
 mod lookahead;
-pub use lookahead::{Lookahead, LookaheadContext, LookaheadPoint};
+pub use lookahead::Lookahead;
 mod pursuit;
-#[cfg(not(target_os = "vexos"))]
-pub mod racing;
 mod seeking;
-#[cfg(not(target_os = "vexos"))]
-pub mod simulation;
 
 pub use basic::differential::DriveTuning;
 pub use seeking::*;

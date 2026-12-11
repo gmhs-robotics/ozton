@@ -16,9 +16,6 @@ workspace = true
 [dev-dependencies]
 vexide = { workspace = true, features = ["full", "default-sdk"] }
 
-[target.'cfg(not(target_os = "vexos"))'.dev-dependencies]
-vex-sdk-mock = "0.2.0"
-
 [dependencies]
 ozton-assist = { workspace = true }
 ozton-ui = { workspace = true }

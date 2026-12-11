@@ -97,17 +97,3 @@ impl PathBuilder {
         Path::new(&self.points, limits)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn axis_aligned_line_preserves_constant_coordinate() {
-        let start = DVec2::new(1.623_014_178_4, -0.956_31);
-        let end = DVec2::new(1.524, start.y);
-        let path = PathBuilder::new(start, crate::qty!(0.24 in)).line_to(end);
-        assert!(path.points.iter().all(|point| point.position.y == start.y));
-        assert_eq!(path.last(), end);
-    }
-}

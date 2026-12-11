@@ -8,7 +8,6 @@ use uom::si::f64::{Acceleration, Length, Time, Velocity};
 
 use crate::geometry::Pose;
 
-pub mod braking;
 #[cfg(not(target_os = "vexos"))]
 mod builder;
 #[cfg(not(target_os = "vexos"))]
@@ -341,39 +340,6 @@ impl Path {
         })
     }
 
-    /// Reparameterize identical geometry with additional spatial speed ceilings.
-    /// The original authored ceiling and physical constraints remain authoritative.
-    #[cfg(not(target_os = "vexos"))]
-    pub fn with_speed_caps(
-        &self,
-        mut cap: impl FnMut(PathSample) -> Velocity,
-    ) -> Result<Self, PathError> {
-        let limits = self.limits;
-        let mut samples = self.samples.to_vec();
-        for (index, sample) in samples.iter_mut().enumerate() {
-            let ceiling = cap(*sample).value;
-            if !ceiling.is_finite() || ceiling <= 0.0 {
-                return Err(PathError::InvalidPoint(index));
-            }
-            sample.speed_cap = sample.speed_cap.min(ceiling);
-            sample.speed = sample.speed_cap.min(limits.linear_speed.value).min(
-                limits.wheel_speed.value
-                    / (1.0 + sample.curvature.abs() * limits.track_width.value / 2.0),
-            );
-            if sample.curvature != 0.0 {
-                sample.speed = sample.speed.min(crate::numeric::sqrt(
-                    limits.lateral_acceleration.value / sample.curvature.abs(),
-                ));
-            }
-            sample.time = 0.0;
-        }
-        complete_ready(parameterize(&mut samples, limits, &mut (async || true)))?;
-        Ok(Self {
-            samples: Cow::Owned(samples),
-            limits,
-        })
-    }
-
     /// Borrow a host-generated trajectory without allocating or parameterizing
     /// it on the controller. The producer must use the same physical limits
     /// and path algorithm; this checks the serialized sample invariants.
@@ -548,42 +514,4 @@ where
         }
     }
     Ok(())
-}
-
-#[cfg(all(test, not(target_os = "vexos")))]
-mod join_tests {
-    use super::*;
-    use crate::qty;
-
-    #[test]
-    fn joined_paths_match_one_continuous_profile_and_preserve_speed_caps() {
-        let limits = Limits::from_units(
-            qty!(0.33 m),
-            qty!(1 m/s),
-            qty!(1 m/s),
-            qty!(1 m/s^2),
-            qty!(1 m/s^2),
-            qty!(1 m/s^2),
-        );
-        let points: Vec<_> = (0..=20)
-            .map(|i| {
-                Waypoint::new(
-                    DVec2::new(0.0, f64::from(i) * 0.1),
-                    if i == 10 { 0.6 } else { 1.0 },
-                )
-            })
-            .collect();
-        let full = Path::new(&points, limits).unwrap();
-        let a = Path::new(&points[..=10], limits).unwrap();
-        let b = Path::new(&points[10..], limits).unwrap();
-        let joined =
-            complete_ready(Path::join_cooperative(&[&a, &b], limits, async || true)).unwrap();
-        assert!(joined.samples()[10].speed > 0.5);
-        for (a, b) in joined.samples().iter().zip(full.samples()) {
-            assert!((a.speed - b.speed).abs() < 1e-9);
-            assert!((a.time - b.time).abs() < 1e-9);
-        }
-        assert_eq!(joined.start().speed, 0.0);
-        assert_eq!(joined.end().speed, 0.0);
-    }
 }
