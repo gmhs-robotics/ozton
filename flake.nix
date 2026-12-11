@@ -86,6 +86,11 @@
         };
 
         # Desktop-only environment; no cargo-v5 or embedded tool dependencies.
+        devShells.hub = pkgs.mkShell {
+          packages = [ devRust pkgs.pkg-config ];
+          buildInputs = replayLibraries;
+          shellHook = replayShellHook;
+        };
         devShells.replay = pkgs.mkShell {
           packages = [ devRust pkgs.pkg-config ];
           buildInputs = replayLibraries;
