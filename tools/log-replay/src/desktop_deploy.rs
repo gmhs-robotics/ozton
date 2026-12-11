@@ -204,6 +204,29 @@ impl App {
         }
     }
 
+    pub(crate) fn upload_blocked(&self) -> Option<&'static str> {
+        if self.deployment.busy() {
+            Some("Wait for the current firmware operation to finish")
+        } else if self.live.active() {
+            Some("Disconnect the Live USB capture before uploading")
+        } else if self.deployment.root.is_none() {
+            Some("Open a robot project before uploading firmware")
+        } else if self.deployment.selected.is_none() {
+            Some("Build firmware to create a staged artifact first")
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn start_upload(&mut self) {
+        if let Some(reason) = self.upload_blocked() {
+            self.fail(reason);
+            return;
+        }
+        self.page = Page::Deploy;
+        self.deployment.launch(Operation::Upload);
+    }
+
     pub(crate) fn start_build(&mut self) {
         if let Some(reason) = self.build_blocked() {
             self.fail(reason);
