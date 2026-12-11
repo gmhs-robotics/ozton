@@ -51,12 +51,15 @@ impl Frame {
 
     /// Native typed telemetry, with no formatting or numeric parsing.
     #[cfg(feature = "logging")]
-    pub fn typed<'a>(
+    pub fn typed<'a, I>(
         &self,
         level: Level,
         kind: &str,
-        fields: impl IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
-    ) {
+        fields: I,
+    ) where
+        I: IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
+        I::IntoIter: Clone,
+    {
         levels::enqueue_typed(level, self.time, kind, Some(self.sequence), fields);
     }
 

@@ -1,4 +1,4 @@
-//! Frozen OZTLOG v2 symbol IDs. Never renumber or reuse IDs within v2.
+//! Numeric record, field and enumeration IDs for the current schema.
 //! Zero is the inline extension escape. Shared by firmware and Hub.
 
 pub(super) fn kind_id(value: &str) -> u64 {

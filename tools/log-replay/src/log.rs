@@ -44,7 +44,7 @@ pub struct Session {
 }
 impl Session {
     fn finish(&mut self) {
-        // Older firmware uses separate clock origins for tracking snapshots and
+        // Tracking snapshots can use separate clock origins from
         // log events. TRACKING_UPDATE reports both clocks on the same row.
         let mut offsets:Vec<f64>=self.rows.iter().filter(|r|r.kind=="TRACKING_UPDATE")
             .filter_map(|r|Some(r.time?-r.num("snapshot_ms")?)).filter(|v|v.is_finite()).collect();
@@ -132,12 +132,11 @@ pub fn parse(reader: impl Read) -> io::Result<Vec<Session>> {
 }
 
 fn scan(mut reader: impl Read, mut record: impl FnMut(Packet) -> io::Result<()>) -> io::Result<usize> {
-    let mut header = [0; wire::FILE_HEADER.len()];
-    match reader.read_exact(&mut header) {
-        Ok(()) if &header == wire::FILE_HEADER => {}
-        Err(error) if error.kind() != io::ErrorKind::UnexpectedEof => return Err(error),
-        _ => return Err(io::Error::new(io::ErrorKind::InvalidData,
-            "Unsupported recording. Open a binary Ozton .log from current firmware.")),
+    let mut schema = [0u8];
+    reader.read_exact(&mut schema)?;
+    if schema[0] != wire::SCHEMA {
+        return Err(io::Error::new(io::ErrorKind::InvalidData,
+            format!("Recording schema {} does not match {}", schema[0], wire::SCHEMA)));
     }
     let mut decoder = wire::Decoder::default();
     let mut bytes = [0; 8192];
@@ -240,8 +239,7 @@ mod tests {
         let sessions = parse(recording.as_slice()).unwrap();
         assert_eq!(sessions[0].rows[0].text("serial"), "0012");
         assert_eq!(sessions[0].origin, 12.345);
-        assert!(parse(b"DBG|POSE|t_ms=12".as_slice()).is_err());
-        assert!(parse(b"OZTLOG\x01\r".as_slice()).is_err());
+        assert!(parse([wire::SCHEMA.wrapping_add(1)].as_slice()).is_err());
         assert_eq!(sessions[0].rows[0].num("trusted"), Some(1.0));
         assert_eq!(sessions[0].rows[0].num("serial"), None);
     }

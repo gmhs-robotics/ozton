@@ -8,7 +8,7 @@ cargo run --manifest-path tools/log-replay/Cargo.toml -- export 1.log jsonl > te
 cargo run --manifest-path tools/log-replay/Cargo.toml -- export 1.log text > telemetry.txt
 ```
 
-The same canonical binary frames are offered to independent SD and USB sinks. USB uses a zero-free binary envelope to accommodate the controller FIFO; the Hub validates and saves original frame bytes with the normal SD header, automatically into project runs when connected (or to a chosen file without a project). A direct Brain USB connection is preferred for high-rate captures. USB and SD can independently drop records under pressure; USB_GAP and SD_GAP indicate loss. A late connection cannot recover records already lost from the bounded USB queue. The live capture is not guaranteed to be a complete copy of the SD run. Copy the SD file to your computer for the fullest available recording. The standalone [Robot Hub](../../tools/log-replay/README.md) reads the versioned binary recordings directly, provides structured analysis, and supports JSONL and text export. OZTLOG v2 is the only supported recording format. Earlier versions are rejected, intentionally. Both sinks store the same v2 frames. Record kinds and field keys use frozen schema IDs (inline extensions are available), integers use unsigned or ZigZag varints, booleans are encoded in field tags, known enum strings use symbol IDs, and exactly representable floating-point values use f32 otherwise f64. Microsecond timestamps use unsigned varints. Each independent frame retains CRC protection. Native typed logging is available through Frame::typed; the Hub indexes numeric values directly without reparsing text.
+The same canonical binary frames are offered to independent SD and USB sinks. USB uses a zero-free binary envelope to accommodate the controller FIFO; the Hub validates and saves original frame bytes with the normal SD header, automatically into project runs when connected (or to a chosen file without a project). A direct Brain USB connection is preferred for high-rate captures. USB and SD can independently drop records under pressure; USB_GAP and SD_GAP indicate loss. A late connection cannot recover records already lost from the bounded USB queue. The live capture is not guaranteed to be a complete copy of the SD run. Copy the SD file to your computer for the fullest available recording. The standalone [Robot Hub](../../tools/log-replay/README.md) reads the versioned binary recordings directly, provides structured analysis, and supports JSONL and text export. Both sinks store the same binary schema. Standard hot records use fixed-order typed layouts without field IDs. Custom records use compact tagged fields, integers use unsigned or ZigZag varints, booleans are encoded in field tags, known enum strings use symbol IDs, and exactly representable floating-point values use f32 otherwise f64. Microsecond timestamps use unsigned varints. Each independent frame retains CRC protection. Native typed logging is available through Frame::typed; the Hub indexes numeric values directly without reparsing text.
 
 ## What is recorded
 
@@ -39,7 +39,7 @@ Override captures both Git commits and reports each source tree
 as `clean`, `dirty`, or `unknown` when repository information is unavailable.
 A dirty commit identifies the base revision. Keep the build inputs or commit
 the changes when exact reproduction matters. `configuration` is the selected
-Override field profile. In older logs with no BUILD record, use the operator's
+Override field profile. When no BUILD record is present, use the operator's
 run notes to identify the firmware.
 
 ## Read profiling records
@@ -52,7 +52,7 @@ A long flush or planning spike may delay the next control tick. A high average i
 
 ## Format
 
-A binary header identifies the format version. Each independent record contains the kind, a microsecond timestamp when available, typed fields, and a checksum. The Hub recovers valid records after damaged frames and reports truncated tails. The firmware keeps the file open, syncs about once a second, and resumes partial writes from the last confirmed byte. Optional hardware sampling pauses as the bounded queue fills. SD_QUEUE reports backlog.
+The first byte is the schema number. Every frame uses a two-byte synchronization marker (including the schema), a two-byte length and CRC-16. Each independent record contains the kind, a microsecond timestamp when available, typed fields, and a checksum. The Hub recovers valid records after damaged frames and reports truncated tails. The firmware keeps the file open, syncs about once a second, and resumes partial writes from the last confirmed byte. Optional hardware sampling pauses as the bounded queue fills. SD_QUEUE reports backlog.
 
 Startup records enter the bounded memory buffer immediately. SD file opening
 runs on the writer task after the hardware initialization future has yielded,

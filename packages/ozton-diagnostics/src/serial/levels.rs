@@ -11,6 +11,7 @@ pub enum Level {
     Trace,
 }
 
+#[cfg(target_os = "vexos")]
 impl Level {
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -137,23 +138,29 @@ pub(super) fn enqueue(
 }
 
 /// Emit an independently timestamped native typed row.
-pub fn row_typed<'a>(
+pub fn row_typed<'a, I>(
     level: Level,
     time: Duration,
     kind: &str,
-    fields: impl IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
-) {
+    fields: I,
+) where
+    I: IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
+    I::IntoIter: Clone,
+{
     enqueue_typed(level, time, kind, None, fields);
 }
 
 /// Native numeric path for high-rate telemetry.
-pub(super) fn enqueue_typed<'a>(
+pub(super) fn enqueue_typed<'a, I>(
     level: Level,
     time: Duration,
     kind: &str,
     sequence: Option<u64>,
-    fields: impl IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
-) {
+    fields: I,
+) where
+    I: IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
+    I::IntoIter: Clone,
+{
     #[cfg(target_os = "vexos")]
     {
         use crate::wire::{self, Value};
@@ -163,7 +170,7 @@ pub(super) fn enqueue_typed<'a>(
                 .map(|v| ("seq", Value::Unsigned(v)))
                 .into_iter()
                 .chain([("level", Value::Text(level.label()))]);
-            if wire::encode(&mut packet, kind, Some(time), prefix.chain(fields)).is_ok() {
+            if wire::encode_typed(&mut packet, kind, Some(time), prefix.chain(fields)).is_ok() {
                 publish(&packet, level.priority());
             }
         }
@@ -259,14 +266,14 @@ pub fn live_pose(time: Duration, position: [f64; 3], trusted: bool) {
         static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
         if let Ok(mut packet) = FRAME.try_lock() {
             let [x, y, heading] = position;
-            if wire::encode(
+            if wire::encode_typed(
                 &mut packet,
                 "LIVE_POSE",
                 Some(time),
                 [
-                    ("x_m", Value::Number(x)),
-                    ("y_m", Value::Number(y)),
-                    ("heading_rad", Value::Number(heading)),
+                    ("x_m", Value::measurement(x)),
+                    ("y_m", Value::measurement(y)),
+                    ("heading_rad", Value::measurement(heading)),
                     ("trusted", Value::Bool(trusted)),
                 ],
             )
