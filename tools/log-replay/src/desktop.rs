@@ -9,7 +9,7 @@ mod desktop_tuning;
 use egui_macroquad::egui as eg;
 use macroquad::prelude::*;
 use ozton_hub::{project::{self,Project,Config},analysis};
-use std::{path::{Path,PathBuf},fs,collections::BTreeMap,sync::mpsc};
+use std::{path::{Path,PathBuf},fs,sync::mpsc};
 use serde::{Serialize,Deserialize};
 use serde_json::Value;
 
@@ -124,7 +124,7 @@ impl App{
     fn session(&self)->Option<&log::Session>{self.loaded.as_ref()?.sessions.get(self.session)}
     fn refresh_geometry(&mut self){
         let mut cfg=self.project.as_ref().map(|p|p.scene.clone()).unwrap_or_default();
-        if let Some(s)=self.session(){cfg=cfg.for_session(s);}
+        if self.page!=Page::Robot {if let Some(s)=self.session(){cfg=cfg.for_session(s);}}
         let asset_dir=cfg.asset_dir.as_ref().map(PathBuf::from).map(|p|if p.is_relative(){self.root().unwrap_or(Path::new(".")).join(p)}else{p})
             .unwrap_or_else(||std::env::var_os("OZTON_HUB_ASSETS").map(PathBuf::from).unwrap_or_else(||PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models")));
         let key=format!("{:?}|{}|{}|{}",asset_dir,cfg.width_m,cfg.length_m,cfg.override_goals);
@@ -163,6 +163,12 @@ impl App{
         });
         if self.page==Page::Replay && self.loaded.is_some(){
             self.replay_ui(ctx);
+        }else if self.page==Page::Robot && self.project.is_some(){
+            eg::SidePanel::right("robot_editor").resizable(true).default_width(510.0).show(ctx,|ui|{eg::ScrollArea::vertical().show(ui,|ui|self.robot_ui(ui));});
+            eg::CentralPanel::default().frame(eg::Frame::NONE).show(ctx,|ui|{
+                let rect=ui.available_rect_before_wrap();self.viewport=Some(rect);
+                let response=ui.allocate_rect(rect,eg::Sense::click_and_drag());self.replay.camera_input(ui,&response,rect);
+            });
         }else{
             eg::CentralPanel::default().show(ctx,|ui|{
                 eg::ScrollArea::vertical().auto_shrink([false,false]).show(ui,|ui|{
@@ -269,9 +275,11 @@ impl App{
         });
     }
     fn render(&mut self){
-        self.refresh_geometry();
-        if let (Some(rect),Some(run))=(self.viewport,self.loaded.as_ref()){
-            self.replay.render(rect,&run.sessions[self.session],&self.effective,self.assets.as_ref());
+        if let Some(rect)=self.viewport{
+            self.refresh_geometry();
+            if self.page==Page::Robot {
+                self.replay.render(rect,&log::Session::default(),&self.effective,self.assets.as_ref(),true);
+            }else if let Some(run)=self.loaded.as_ref(){self.replay.render(rect,&run.sessions[self.session],&self.effective,self.assets.as_ref(),false);}
         }
     }
 }
