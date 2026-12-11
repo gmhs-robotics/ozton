@@ -78,6 +78,7 @@ impl App {
         self.header(ctx);
         self.workspace_tabs(ctx);
         self.status_bar(ctx);
+        self.terminal_ui(ctx);
         match self.page {
             Page::Home => self.home(ctx),
             Page::Planner => {
@@ -132,7 +133,7 @@ impl App {
                         Page::Robot => self.robot_ui(ui),
                         Page::Deploy => {
                             let blocked = self.build_blocked();
-                            if self.deployment.ui(ui, blocked, self.live.active()) {
+                            if self.deployment.ui(ui, blocked, self.live.active() || self.terminal.busy()) {
                                 self.start_build();
                             }
                         }
@@ -360,7 +361,7 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     if let Some(task) = self.deployment.progress() {
-                        status_task(ui, task, None);
+                        status_task(ui, task, self.deployment.fraction());
                     }
                     if let Some((task, progress)) = self.recordings.progress() {
                         status_task(ui, task, progress);
@@ -372,6 +373,7 @@ impl App {
                             ui.label(RichText::new("Local workspace").small().color(p.dim));
                         }
                     }
+                    self.terminal_toggle(ui);
                     self.feedback.status(ui);
                     ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
                         let recording = self

@@ -15,6 +15,12 @@ pub(crate) struct Preferences {
     pub(crate) light: bool,
     pub(crate) last_project: Option<PathBuf>,
     pub(crate) accent: theme::Accent,
+    pub(crate) scale: Option<f32>,
+}
+impl Preferences {
+    pub(crate) fn ui_scale(&self) -> f32 {
+        self.scale.filter(|v| v.is_finite()).unwrap_or(1.25).clamp(0.8, 2.0)
+    }
 }
 pub(crate) fn prefs_path() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")

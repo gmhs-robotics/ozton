@@ -116,6 +116,15 @@ impl App {
                 ui.set_min_width(ui.available_width());
                 ui.heading("Appearance");
                 let mut changed = ui.checkbox(&mut self.prefs.light, "Light theme").changed();
+                let mut scale = self.prefs.ui_scale();
+                if ui.add(eg::Slider::new(&mut scale, 0.8..=2.0).step_by(0.05).text("UI scale")).changed() {
+                    self.prefs.scale = Some(scale);
+                    changed = true;
+                }
+                if ui.small_button("Reset scale").clicked() {
+                    self.prefs.scale = None;
+                    changed = true;
+                }
                 ui.label("Accent color");
                 ui.horizontal_wrapped(|ui| {
                     for (accent, name) in theme::Accent::ALL {
@@ -130,6 +139,7 @@ impl App {
             .inner;
         if changed {
             theme::apply(ctx, self.prefs.light, self.prefs.accent);
+            ctx.set_zoom_factor(self.prefs.ui_scale());
             self.persist_preferences();
         }
         theme::panel(ui).show(ui, |ui| {
