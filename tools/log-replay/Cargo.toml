@@ -12,7 +12,7 @@ publish = false
 
 [features]
 default = []
-gui = ["dep:macroquad", "dep:gltf"]
+gui = ["dep:macroquad", "dep:gltf", "dep:egui-macroquad", "dep:rfd", "dep:egui_plot"]
 
 [lib]
 name = "ozton_hub"
@@ -24,7 +24,7 @@ path = "src/hub.rs"
 
 [[bin]]
 name = "ozton-replay"
-path = "src/main.rs"
+path = "src/desktop.rs"
 required-features = ["gui"]
 
 [dependencies]
@@ -34,3 +34,7 @@ serde_json = "1"
 percent-encoding = "2"
 
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"], optional = true }
+
+egui-macroquad = { version = "0.17.3", default-features = false, optional = true }
+egui_plot = { version = "0.31", optional = true }
+rfd = { version = "0.15.4", optional = true }
