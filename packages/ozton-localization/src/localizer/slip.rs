@@ -51,9 +51,11 @@ impl SlipDetector {
         acquisition: Pose,
         map: &[Surface],
     ) {
-        let (Some(sample), Some(distance), Ok(constraint)) =
-            (report.observation, report.calibrated_distance, report.constraint)
-        else {
+        let (Some(sample), Some(distance), Ok(constraint)) = (
+            report.observation,
+            report.calibrated_distance,
+            report.constraint,
+        ) else {
             return;
         };
         let hit = constraint.hit;
@@ -74,8 +76,7 @@ impl SlipDetector {
             return;
         }
         let offset = acquisition.transform_point(sensor.mount.position) - acquisition.position;
-        let coordinate =
-            normal.dot(surface.start - offset) - distance.value * normal.dot(beam);
+        let coordinate = normal.dot(surface.start - offset) - distance.value * normal.dot(beam);
         let point = Point {
             time: sample.timestamp,
             surface: hit.surface,
@@ -145,12 +146,7 @@ impl SlipDetector {
 
     /// Use only earlier, corroborated range observations to change subsequent
     /// motion predictions. No independent observation means normal odometry.
-    pub(super) fn corrected_rate(
-        &self,
-        now: Duration,
-        wheel: f64,
-        yaw: f64,
-    ) -> Option<f64> {
+    pub(super) fn corrected_rate(&self, now: Duration, wheel: f64, yaw: f64) -> Option<f64> {
         let actual = self.consensus(now, yaw)?;
         // Correct over-reporting, not ordinary acceleration/under-reporting.
         // Hysteresis-free deadband bounds sensitivity to normal sensor jitter.
@@ -183,8 +179,14 @@ mod tests {
     #[test]
     fn opposing_ranges_reject_complete_wheel_spin() {
         let detector = detector(0.0, 0.0);
-        assert_eq!(detector.corrected_rate(Duration::from_millis(110), 1.2, 0.0), Some(0.0));
-        assert_eq!(detector.corrected_rate(Duration::from_millis(110), -1.2, 0.0), Some(0.0));
+        assert_eq!(
+            detector.corrected_rate(Duration::from_millis(110), 1.2, 0.0),
+            Some(0.0)
+        );
+        assert_eq!(
+            detector.corrected_rate(Duration::from_millis(110), -1.2, 0.0),
+            Some(0.0)
+        );
     }
 
     #[test]
@@ -193,6 +195,9 @@ mod tests {
         assert_eq!(detector(0.8, 0.85).corrected_rate(now, 0.9, 0.0), None);
         assert_eq!(detector(0.0, 0.8).corrected_rate(now, 1.2, 0.0), None);
         assert_eq!(detector(0.0, 0.0).corrected_rate(now, 1.2, 1.0), None);
-        assert_eq!(detector(0.0, 0.0).corrected_rate(Duration::from_millis(300), 1.2, 0.0), None);
+        assert_eq!(
+            detector(0.0, 0.0).corrected_rate(Duration::from_millis(300), 1.2, 0.0),
+            None
+        );
     }
 }
