@@ -1,4 +1,5 @@
 mod log;
+mod models;
 mod scene;
 use macroquad::prelude::*;
 use std::{collections::BTreeMap,path::PathBuf};
@@ -57,10 +58,18 @@ async fn main() {
             Ok(c)=>c,Err(e)=>{eprintln!("Invalid scene: {e}");return;}
         }
     } else {scene::Config::default()};
-    if ![cfg.width_m,cfg.length_m,cfg.robot_width_m,cfg.robot_length_m,cfg.robot_height_m].iter().all(|v|v.is_finite()&&*v>0.0) {
+    if ![cfg.width_m,cfg.length_m,cfg.robot_width_m,cfg.robot_length_m,cfg.robot_height_m,cfg.robot_model_scale].iter().all(|v|v.is_finite()&&*v>0.0) {
         eprintln!("Scene dimensions must be positive and finite");return;
     }
     let sessions=match log::read(&path) {Ok(s) if !s.is_empty()=>s,Ok(_)=>{eprintln!("No records");return;},Err(e)=>{eprintln!("{e}");return;}};
+    let asset_dir=cfg.asset_dir.as_deref().map(PathBuf::from).or_else(||{
+        let path=PathBuf::from("models"); path.join("field.glb").is_file().then_some(path)
+    });
+    let assets=asset_dir.as_deref().and_then(|dir|match models::Assets::load(dir,cfg.robot_model.as_deref(),cfg.width_m,cfg.length_m,cfg.override_goals){
+        Ok(value)=>Some(value),
+        Err(error)=>{eprintln!("Detailed assets unavailable; using primitive scene: {error}");None}
+    });
+    let mut use_models=assets.is_some();
     let mut selected=0usize; let mut t=0.0f64; let mut play=false; let mut speed=1.0f64;
     let mut top=false; let mut follow=false; let mut future=false; let mut ranges=true;
     let mut layers=[true,true,true,false,false];
@@ -79,6 +88,7 @@ async fn main() {
         if !searching && is_key_pressed(KeyCode::Home){t=0.0;play=false;}
         if !searching && is_key_pressed(KeyCode::End){t=s.duration;play=false;}
         if !searching && is_key_pressed(KeyCode::T){top=!top;}
+        if !searching && is_key_pressed(KeyCode::M)&&assets.is_some(){use_models=!use_models;}
         if !searching && is_key_pressed(KeyCode::F){follow=!follow;}
         if !searching && is_key_pressed(KeyCode::R){az=0.7;pitch=0.95;distance=5.5;follow=false;top=false;}
         if play {t=(t+get_frame_time() as f64*speed).min(s.duration); if t>=s.duration{play=false;}}
@@ -94,10 +104,10 @@ async fn main() {
         set_camera(&Camera3D{position,target,up:if top {vec3(0.0,0.0,-1.0)} else {Vec3::Y},
             projection:if top {Projection::Orthographics} else {Projection::Perspective},
             fovy:if top {distance} else {45.0_f32.to_radians()},aspect:Some(left/view_h),viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
-        scene::draw(s,&cfg,t,&layers,future,ranges);
+        scene::draw(s,&cfg,t,&layers,future,ranges,if use_models{assets.as_ref()}else{None});
         set_default_camera();
         draw_rectangle(0.0,0.0,left,66.0,Color::new(0.07,0.08,0.12,1.0));
-        label("OZTON / LOG REPLAY",12.0,20.0,20.0,WHITE);
+        label(if use_models {"OZTON / LOG REPLAY / CAD"}else{"OZTON / LOG REPLAY / SCHEMATIC"},12.0,20.0,20.0,WHITE);
         label(&format!("{} | session {}/{} | {} rows | {} invalid/truncated",path.display(),selected+1,sessions.len(),s.rows.len(),s.skipped),12.0,36.0,15.0,LIGHTGRAY);
         if button("Top",12.0,39.0,48.0,top){top=!top;}
         if button("Follow",64.0,39.0,65.0,follow){follow=!follow;}
