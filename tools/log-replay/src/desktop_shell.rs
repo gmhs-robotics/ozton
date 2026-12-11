@@ -114,12 +114,10 @@ impl App {
             _ => self.form_workspace(ctx),
         };
         self.dialogs(ctx);
-        self.deployment.confirm_ui(ctx);
         let obscured = self.show_new
             || self.pending_project.is_some()
             || self.pending_quit
             || self.command.is_some()
-            || self.deployment.confirming()
             || self.planner.confirming();
         self.feedback.show(ctx, obscured);
     }
