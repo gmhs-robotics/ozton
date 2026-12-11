@@ -5,7 +5,7 @@ use std::{path::{Path,PathBuf},fs};
 #[derive(Default)]
 pub struct DescriptionEditor{
     root:Option<PathBuf>,baseline:String,raw:String,draft:Option<Robot>,pub dirty:bool,
-    tab:usize,message:String,raw_dirty:bool,
+    tab:usize,message:String,raw_dirty:bool,new_file:bool,
 }
 fn length(ui:&mut eg::Ui,label:&str,v:&mut Length)->bool{
     let (mut unit,mut value)=match *v{Length::M(v)=>(0,v),Length::Mm(v)=>(1,v),Length::Cm(v)=>(2,v),Length::In(v)=>(3,v),Length::Ft(v)=>(4,v)};
@@ -30,7 +30,10 @@ fn scalar(ui:&mut eg::Ui,v:&mut f64)->bool{ui.add(eg::DragValue::new(v).speed(0.
 impl DescriptionEditor{
     pub fn open(&mut self,root:&Path){
         *self=Self::default();let path=d::source_path(root);
-        if let Ok(source)=fs::read_to_string(&path){match Robot::parse(&source){Ok(r)=>{self.root=Some(root.to_owned());self.baseline=source.clone();self.raw=source;self.draft=Some(r);},Err(e)=>self.message=e}}
+        if let Ok(source)=fs::read_to_string(&path){match Robot::parse(&source){Ok(r)=>{self.root=Some(root.to_owned());self.baseline=source.clone();self.raw=source;self.new_file=false;self.draft=Some(r);},Err(e)=>self.message=e}}
+    }
+    pub fn create(&mut self,root:&Path,name:String){
+        *self=Self::default();self.root=Some(root.to_owned());self.draft=Some(Robot::draft(name));self.new_file=true;self.dirty=true;
     }
     pub fn active(&self)->bool{self.draft.is_some()}
     pub fn has_changes(&self)->bool{self.dirty||self.raw_dirty}
@@ -38,7 +41,7 @@ impl DescriptionEditor{
         let root=self.root.as_ref().ok_or("No project")?;
         let draft=self.draft.as_ref().ok_or("No description")?;
         let path=d::source_path(root);
-        if fs::read_to_string(&path).map_err(|e|e.to_string())?!=self.baseline{return Err("robot.ron changed externally; reopen project before saving".into());}
+        if self.new_file{if path.exists(){return Err("robot.ron already exists; reopen project".into());}}else if fs::read_to_string(&path).map_err(|e|e.to_string())?!=self.baseline{return Err("robot.ron changed externally; reopen project before saving".into());}
         if self.raw_dirty{return Err("Apply RON edits before saving".into());}
         let source=if self.dirty{draft.pretty()?+"\n"}else{self.baseline.clone()};
         let code=draft.rust(&source)?;
@@ -53,7 +56,7 @@ impl DescriptionEditor{
         let mut saved=None;
         ui.horizontal(|ui|{
             if crate::theme::primary(ui,"Save RON + generate Rust").clicked(){match self.save(){Ok(r)=>saved=Some(r),Err(e)=>self.message=e}}
-            if ui.button("Reload").clicked(){if let Some(root)=self.root.clone(){self.open(&root);}}
+            if ui.button(if self.new_file{"Discard draft"}else{"Reload"}).clicked(){if let Some(root)=self.root.clone(){self.open(&root);}}
         });
         ui.label("robot.ron is authoritative. Custom mechanisms, controller composition and routines remain Rust.");
         crate::theme::tabs(ui,&mut self.tab,&["Geometry","Devices","Drive","Tracking","Settings","RON source"]);
@@ -69,31 +72,57 @@ impl DescriptionEditor{
                 for(i,label)in ["Origin right","Origin forward","Origin up"].iter().enumerate(){changed|=length(ui,label,&mut r.geometry.tracking_origin[i]);}
             }
             1=>{
+                let mut remove=None;
                 for device in &mut r.devices{ui.push_id(&device.name,|ui|{
                     ui.collapsing(format!("{:02} / {}",device.port,device.label),|ui|{
                         changed|=ui.text_edit_singleline(&mut device.label).changed();
                         changed|=ui.add(eg::DragValue::new(&mut device.port).range(1..=21).prefix("Smart port ")).changed();
+                        ui.horizontal_wrapped(|ui|{for (label,kind) in [("Motor",DeviceKind::Motor(MotorKind::Blue,Direction::Forward)),("Rotation",DeviceKind::Rotation(Direction::Forward)),("IMU",DeviceKind::Inertial),("Range",DeviceKind::Distance),("Radio",DeviceKind::Radio)]{if ui.selectable_label(std::mem::discriminant(&device.kind)==std::mem::discriminant(&kind),label).clicked(){if std::mem::discriminant(&device.kind)!=std::mem::discriminant(&kind){device.kind=kind;changed=true;}}}});
                         match &mut device.kind{
                             DeviceKind::Motor(k,dir)=>{ui.horizontal(|ui|{for kind in [MotorKind::Red,MotorKind::Green,MotorKind::Blue,MotorKind::Exp]{changed|=ui.selectable_value(k,kind,format!("{kind:?}")).changed();}});changed|=direction(ui,dir);}
                             DeviceKind::Rotation(dir)=>{changed|=direction(ui,dir);}
                             k=>{ui.label(format!("{k:?}"));}
                         }
+                        let mut mounted=device.mount.is_some();if ui.checkbox(&mut mounted,"Surveyed mount").changed(){device.mount=mounted.then_some(d::Mount{right:Length::Mm(0.0),forward:Length::Mm(0.0),up:Length::Mm(0.0),yaw:Angle::Deg(0.0)});changed=true;}
                         if let Some(m)=&mut device.mount{
                             changed|=length(ui,"Right",&mut m.right);changed|=length(ui,"Forward",&mut m.forward);changed|=length(ui,"Up",&mut m.up);changed|=angle(ui,"Yaw CCW from forward",&mut m.yaw);
                         }
+                        if ui.button("Remove device").clicked(){remove=Some(device.name.clone());}
                     });
                 });}
-                ui.small("Add/remove devices or change source topology in the RON source tab; matching Rust composition may need updates.");
+                if let Some(name)=remove{r.devices.retain(|v|v.name!=name);changed=true;}
+                if ui.button("Add device").clicked(){if let Some(port)=(1..=21).find(|port|!r.devices.iter().any(|v|v.port==*port)){let name=(1..).map(|i|format!("device_{i}")).find(|name|!r.devices.iter().any(|v|v.name==*name)).unwrap();r.devices.push(d::Device{name,label:format!("Port {port}"),port,kind:DeviceKind::Motor(MotorKind::Blue,Direction::Forward),mount:None});changed=true;}}
+                ui.small("Changing source topology may require updating handwritten Rust composition. Names can be changed in the RON source tab.");
             }
             2=>{
                 changed|=length(ui,"Track width",&mut r.differential.track_width);changed|=length(ui,"Wheel diameter",&mut r.differential.wheel_diameter);changed|=ui.checkbox(&mut r.differential.motor_balance,"Motor balance").changed();
-                for(side,motors)in [("Left",&mut r.differential.left),("Right",&mut r.differential.right)]{ui.heading(side);for (i,m)in motors.iter_mut().enumerate(){ui.push_id((side,i),|ui|{ui.label(&m.device);for (a,b)in &mut m.gearing{ui.horizontal(|ui|{changed|=ui.add(eg::DragValue::new(a).range(1..=1000)).changed();ui.label("driver : driven");changed|=ui.add(eg::DragValue::new(b).range(1..=1000)).changed();});}});}}
+                let choices:Vec<String>=r.devices.iter().filter(|v|matches!(v.kind,DeviceKind::Motor(..))).map(|v|v.name.clone()).collect();
+                for(side,motors)in [("Left",&mut r.differential.left),("Right",&mut r.differential.right)]{
+                    ui.heading(side);let mut remove=None;
+                    for (i,m)in motors.iter_mut().enumerate(){ui.push_id((side,i),|ui|{
+                        eg::ComboBox::from_id_salt("device").selected_text(&m.device).show_ui(ui,|ui|{for name in &choices{changed|=ui.selectable_value(&mut m.device,name.clone(),name).changed();}});
+                        let mut stage=None;for (j,(a,b))in m.gearing.iter_mut().enumerate(){ui.horizontal(|ui|{changed|=ui.add(eg::DragValue::new(a).range(1..=1000)).changed();ui.label("driver : driven");changed|=ui.add(eg::DragValue::new(b).range(1..=1000)).changed();if ui.small_button("Remove").clicked(){stage=Some(j);}});}
+                        if let Some(j)=stage{m.gearing.remove(j);changed=true;}
+                        if ui.button("Add gear stage").clicked(){m.gearing.push((1,1));changed=true;}
+                        if ui.button("Remove motor").clicked(){remove=Some(i);}
+                    });}
+                    if let Some(i)=remove{motors.remove(i);changed=true;}
+                    if ui.button("Add motor").clicked(){if let Some(name)=choices.iter().find(|name|!motors.iter().any(|m|&m.device==*name)){motors.push(d::DriveMotor{device:name.clone(),gearing:vec![(1,1)]});changed=true;}}
+                }
             }
             3=>{
                 changed|=ui.checkbox(&mut r.tracking.planar_acceleration,"Use planar IMU acceleration").changed();
-                ui.label(format!("Drive encoders: {}",r.tracking.drive_encoders));ui.label(format!("IMU: {:?}",r.tracking.imu));
-                for w in &mut r.tracking.wheels{ui.push_id(&w.device,|ui|{ui.label(&w.device);changed|=length(ui,"Wheel diameter",&mut w.diameter);let mut geared=w.gearing.is_some();if ui.checkbox(&mut geared,"External gearing").changed(){w.gearing=geared.then_some(1.0);changed=true;}if let Some(v)=&mut w.gearing{changed|=scalar(ui,v);}});}
-                ui.label(format!("Range order: {}",r.tracking.ranges.join(" → ")));
+                changed|=ui.checkbox(&mut r.tracking.drive_encoders,"Use drive encoders").changed();
+                eg::ComboBox::from_id_salt("imu").selected_text(r.tracking.imu.as_deref().unwrap_or("None")).show_ui(ui,|ui|{changed|=ui.selectable_value(&mut r.tracking.imu,None,"None").changed();for v in &r.devices{if v.kind==DeviceKind::Inertial{changed|=ui.selectable_value(&mut r.tracking.imu,Some(v.name.clone()),&v.name).changed();}}});
+                let mut remove_wheel=None;
+                for (i,w) in r.tracking.wheels.iter_mut().enumerate(){ui.push_id(&w.device,|ui|{ui.label(&w.device);changed|=length(ui,"Wheel diameter",&mut w.diameter);let mut geared=w.gearing.is_some();if ui.checkbox(&mut geared,"External gearing").changed(){w.gearing=geared.then_some(1.0);changed=true;}if let Some(v)=&mut w.gearing{changed|=scalar(ui,v);}if ui.small_button("Remove tracking wheel").clicked(){remove_wheel=Some(i);}});}
+                if let Some(i)=remove_wheel{r.tracking.wheels.remove(i);changed=true;}
+                if ui.button("Add tracking wheel").clicked(){if let Some(v)=r.devices.iter().find(|v|matches!(v.kind,DeviceKind::Rotation(_))&&!r.tracking.wheels.iter().any(|w|w.device==v.name)){r.tracking.wheels.push(d::Wheel{device:v.name.clone(),diameter:Length::Mm(0.0),gearing:None});changed=true;}}
+                ui.label("Range sources in observation order");let mut remove=None;let mut swap=None;
+                for(i,name)in r.tracking.ranges.iter_mut().enumerate(){ui.push_id(i,|ui|{ui.horizontal(|ui|{eg::ComboBox::from_id_salt("range").selected_text(name.as_str()).show_ui(ui,|ui|{for v in &r.devices{if v.kind==DeviceKind::Distance{changed|=ui.selectable_value(name,v.name.clone(),&v.name).changed();}}});if ui.small_button("Up").clicked()&&i>0{swap=Some(i);}if ui.small_button("Remove").clicked(){remove=Some(i);}});});}
+                if let Some(i)=swap{r.tracking.ranges.swap(i,i-1);changed=true;}
+                if let Some(i)=remove{r.tracking.ranges.remove(i);changed=true;}
+                if ui.button("Add range source").clicked(){if let Some(v)=r.devices.iter().find(|v|v.kind==DeviceKind::Distance&&!r.tracking.ranges.contains(&v.name)){r.tracking.ranges.push(v.name.clone());changed=true;}}
                 ui.small("Source selection and ordering are explicit; handwritten tracking composition is retained.");
             }
             4=>{
