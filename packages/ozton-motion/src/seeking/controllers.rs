@@ -9,9 +9,7 @@ use ozton_math::{
 };
 
 use super::{Engine, MotionSegment, PoseMotionError, RunMotion, TravelDirection, pose::Command};
-use crate::{
-    DriveTuning, Lookahead, MotionConfig, MotionLimits, PathGuidance, SettlingConfig,
-};
+use crate::{DriveTuning, Lookahead, MotionConfig, MotionLimits, PathGuidance, SettlingConfig};
 
 pub type MotionResult<D, T = ()> = Result<T, PoseMotionError<<D as MotionExecution>::Error>>;
 
@@ -363,7 +361,8 @@ impl PurePursuit {
         let start = path.start().pose;
         let actual = drive.localization().pose();
         if !actual.is_finite()
-            || actual.position.distance(start.position) > self.engine.config.path.initial_position_tolerance.value
+            || actual.position.distance(start.position)
+                > self.engine.config.path.initial_position_tolerance.value
             || ozton_math::geometry::wrap_heading(actual.heading - start.heading)
                 .value
                 .abs()
@@ -373,7 +372,6 @@ impl PurePursuit {
         }
         Ok(path)
     }
-
 }
 
 impl Boomerang {

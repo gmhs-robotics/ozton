@@ -94,11 +94,17 @@ impl<D: TrackingSources, H: TrackingSources, R: TrackingSources, E: TrackingSour
     const HAS_SELECTED_DRIVE: bool = D::HAS_SELECTED_DRIVE;
 
     fn heading(&self) -> Option<Angle> {
-        self.orientation.heading().or_else(|| self.extra.heading()).or_else(|| self.ranges.heading())
+        self.orientation
+            .heading()
+            .or_else(|| self.extra.heading())
+            .or_else(|| self.ranges.heading())
     }
 
     fn tilt(&self) -> Option<[Angle; 2]> {
-        self.orientation.tilt().or_else(|| self.extra.tilt()).or_else(|| self.ranges.tilt())
+        self.orientation
+            .tilt()
+            .or_else(|| self.extra.tilt())
+            .or_else(|| self.ranges.tilt())
     }
 
     #[cfg(feature = "vex")]

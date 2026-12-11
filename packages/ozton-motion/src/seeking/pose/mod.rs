@@ -3,10 +3,7 @@
 use std::time::{Duration, Instant};
 
 use ozton_localization::LocalizationEstimate;
-use ozton_math::{
-    geometry::Pose,
-    uom::si::f64::Angle,
-};
+use ozton_math::{geometry::Pose, uom::si::f64::Angle};
 
 use crate::basic::differential::DriveOptions;
 
