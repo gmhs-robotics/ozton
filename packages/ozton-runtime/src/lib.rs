@@ -7,6 +7,7 @@ pub use ozton_drivetrain::device;
 pub mod diagnostics;
 pub mod mechanism;
 pub mod motor;
+pub mod protection;
 mod startup;
 pub mod task;
 pub use competition::{OztonCompete, Runtime};

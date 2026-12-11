@@ -2,11 +2,11 @@
 
 use ozton_drivetrain::Drive;
 use ozton_math::{
-    control::{Pid, drive::AntiTip, heading_corrector::HeadingCorrector},
+    control::{Pid, drive::AntiTip},
     localization::observation::{ReadHeading, ReadTilt},
 };
 
-use super::{AssistContext, DriveAssist};
+use super::{AssistContext, DriveAssist, HeadingLearningConfig, heading_corrector::HeadingCorrector};
 
 /// Heading hold using the configured heading capability.
 ///
@@ -35,6 +35,10 @@ impl HeadingHoldAssist {
     /// Learn drivetrain differential effort in memory across driver commands.
     pub const fn with_adaptive_feedforward(self) -> Self {
         Self(self.0.with_adaptive_feedforward())
+    }
+
+    pub const fn with_learning(self, config: HeadingLearningConfig) -> Self {
+        Self(self.0.with_learning(config))
     }
 
     pub fn clear_learning(&mut self) {

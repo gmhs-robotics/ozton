@@ -1,8 +1,8 @@
 //! Bounded progress and encoder checks shared by mechanisms and motion executors.
 use core::{marker::PhantomData, time::Duration};
 
-use super::axis::{AxisDimension, Position, Rotary, Velocity};
-use crate::uom::ConstZero;
+use ozton_math::control::axis::{AxisDimension, Position, Rotary, Velocity};
+use ozton_math::uom::ConstZero;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgressFault {
@@ -29,7 +29,7 @@ pub struct ProgressGuard<D: AxisDimension = Rotary> {
     velocity: Velocity<D>,
 }
 impl<D: AxisDimension> ProgressGuard<D> {
-    pub fn new(
+    pub const fn new(
         minimum_progress: Position<D>,
         maximum_speed: Velocity<D>,
         timeout: Duration,
