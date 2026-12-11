@@ -11,11 +11,7 @@ Distance trackers already carry a default acceptance gate, zero bias and 25 mm m
 Use the role-based tracking builder to assemble mounted sources. This fragment assumes the devices, field and calibrated geometry are already available:
 
 ```rust
-use ozton::{
-    drivetrain::Drivetrain,
-    localization::Localization,
-    tracking::Tracking,
-};
+use ozton::prelude::*;
 
 let tracking = Tracking::builder()
     .with_drive(drive_encoders)

@@ -2,6 +2,8 @@
 
 Start with the ozton facade crate. It re-exports the workspace modules, macros and unit types, so you rarely need to depend on each internal crate directly.
 
+Use `use ozton::prelude::*;` to bring common drivetrain, tracking, localization, motion, and competition APIs into scope alongside `use vexide::prelude::*;`.
+
 ## Hardware and control
 
 - [drivetrain](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-drivetrain/src/lib.rs): Drive, Drivetrain, differential and other drive models, wheel output and footprint.

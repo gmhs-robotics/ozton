@@ -11,7 +11,7 @@ Controllers implement independent motion capability traits, borrowing the drivet
 MotionExecution requires calibrated drive encoders and localization. A normal Differential model supports manual drive; attach the physical footprint with `.with_footprint(footprint)` for surveyed pose registration, or use `.with_unbounded_motion()` when no footprint is needed. Neither option enables obstacle checking. Once the localized drive has a registered starting pose, call the following from your autonomous callback:
 
 ```rust
-use ozton::{qty, position_xyh, motion::{Basic, Boomerang, SettlingConfig, capabilities::*}};
+use ozton::prelude::*;
 let motion = Basic::new().with_settling(
     SettlingConfig::new()
         .with_position_tolerance(qty!(0.75 in))
@@ -20,7 +20,7 @@ let motion = Basic::new().with_settling(
 
 motion.drive_distance(&mut drivetrain, qty!(12 in)).await?;
 motion.turn_to_heading(&mut drivetrain, qty!(90 deg)).await?;
-motion.move_to_point(&mut drivetrain, ozton::position_xy!(8 in, 12 in)).await?;
+motion.move_to_point(&mut drivetrain, position_xy!(8 in, 12 in)).await?;
 Boomerang::new().with_config(motion.config())
     .move_to_pose(&mut drivetrain, position_xyh!(0 in, 0 in, 0 deg)).await?;
 ```

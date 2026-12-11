@@ -19,29 +19,4 @@ pub use ozton_tracking::{self as tracking, shared_motors};
 pub use ozton_ui as ui;
 
 pub mod autonomous;
-
-pub mod prelude {
-    pub use crate::{
-        Alliance,
-        assist::{CurvatureDrive, DriveAssist, DriveAssists},
-        autonomous::{ControlError, ControlResult},
-        drivetrain::{
-            BrakeMode, BrakeMotors, Drive, Drivetrain, HasBraking, HasLocalization, LateralDrive,
-            MotorAddress, WheelActuation, WheelCommand, model::DriveConfigError,
-        },
-        motion::{
-            Basic, Boomerang, DriveTuning, Lookahead, LookaheadContext, LookaheadPoint, LtvLqr,
-            PurePursuit, Ramsete, RunMotion, TravelDirection, capabilities::*,
-        },
-        route,
-        runtime::{
-            OztonCompete, Runtime,
-            competition::{RobotRoute, RouteContext, RouteField, Ui},
-        },
-        tracking::{
-            HasDriveWheels, HasRange, Measurement, MeasurementSink, NoTracking, ReadHeading,
-            ReadTilt, Sources, Tracking, TrackingSource, TracksForwardTravel, TracksHeading,
-            TracksPosition, TracksVelocity, range::DistanceTracker,
-        },
-    };
-}
+pub mod prelude;

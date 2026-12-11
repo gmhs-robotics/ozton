@@ -1,13 +1,8 @@
 //! A first V5 robot: two motors, driver control and a timed autonomous.
 use std::time::Duration;
 
-use ozton::{
-    drivetrain::{Drive, model::Differential},
-    route,
-    runtime::{OztonCompete, Runtime, competition::RobotRoute},
-    ui::Ui,
-};
-use vexide::{prelude::*, smart::PortError, time::sleep};
+use ozton::prelude::*;
+use vexide::{prelude::*, smart::PortError};
 
 struct Robot {
     drive: Differential,
@@ -45,7 +40,7 @@ impl OztonCompete for Robot {
 
 #[vexide::main]
 async fn main(p: Peripherals) -> std::process::ExitCode {
-    ozton::run(async move {
+    run(async move {
         let robot = Robot {
             drive: Differential::new(
                 [Motor::new(p.port_1, Gearset::Green, Direction::Reverse)],
