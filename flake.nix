@@ -98,10 +98,10 @@
           shellHook = replayShellHook;
         };
 
-        # Desktop-only environment; no cargo-v5 or embedded tool dependencies.
+        # Desktop IDE also builds and deploys firmware.
         devShells.hub = pkgs.mkShell {
           nativeBuildInputs = [ devRust pkgs.pkg-config ];
-          buildInputs = replayLibraries ++ replayDevLibraries;
+          buildInputs = [ cargoV5 pkgs.git ] ++ replayLibraries ++ replayDevLibraries;
           shellHook = replayShellHook;
         };
         devShells.replay = pkgs.mkShell {
