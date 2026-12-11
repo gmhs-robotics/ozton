@@ -1,13 +1,14 @@
 //! Versioned binary telemetry shared by the V5 recorder, USB receiver and Hub.
 //! File header followed by independent frames: sync, LE payload length, payload,
-//! CRC-16/CCITT-FALSE. A payload holds a microsecond clock, kind and typed fields.
+//! CRC-16/CCITT-FALSE. Payload uses varint clocks, fixed symbol IDs and packed field/type headers.
 
 use std::{io, time::Duration};
 
 pub mod transport;
+mod schema;
 
-pub const FILE_HEADER: &[u8; 8] = b"OZTLOG\x01\r";
-const SYNC: [u8; 4] = [0xD3, b'O', b'Z', 0xA1];
+pub const FILE_HEADER: &[u8; 8] = b"OZTLOG\x02\r";
+const SYNC: [u8; 4] = [0xD3, b'O', b'Z', 0xA2];
 const PREFIX: usize = SYNC.len() + 2;
 pub const MAX_PAYLOAD: usize = 4096;
 
@@ -21,6 +22,20 @@ pub enum Value<'a> {
     Unsigned(u64),
     Signed(i64),
     Number(f64),
+}
+
+impl Value<'_> {
+    /// Numeric projection for graphs, without formatting and reparsing strings.
+    pub fn as_number(self) -> Option<f64> {
+        let value = match self {
+            Self::Bool(v) => if v { 1.0 } else { 0.0 },
+            Self::Unsigned(v) => v as f64,
+            Self::Signed(v) => v as f64,
+            Self::Number(v) => v,
+            Self::Text(_) => return None,
+        };
+        value.is_finite().then_some(value)
+    }
 }
 
 impl std::fmt::Display for Value<'_> {
@@ -46,11 +61,15 @@ pub fn encode(
     let result = (|| {
         output.extend_from_slice(&SYNC);
         output.extend_from_slice(&[0; 2]);
-        let micros = time.map_or(u64::MAX, |t| {
-            t.as_micros().min(u128::from(u64::MAX - 1)) as u64
+        let micros = time.map_or(0, |t| {
+            t.as_micros().min(u128::from(u64::MAX - 1)) as u64 + 1
         });
-        output.extend_from_slice(&micros.to_le_bytes());
-        label(output, kind)?;
+        put_varint(output, micros);
+        let id = schema::kind_id(kind);
+        put_varint(output, id);
+        if id == 0 {
+            label(output, kind)?;
+        }
         for field in fields {
             field.encode(output)?;
             if output.len() > MAX_PAYLOAD + PREFIX {
@@ -76,23 +95,25 @@ pub trait Field {
 
 impl Field for (&str, Value<'_>) {
     fn encode(self, output: &mut Vec<u8>) -> io::Result<()> {
-        label(output, self.0)?;
+        let tag = match self.1 {
+            Value::Text(text) if schema::symbol_id(text) != 0 => 7,
+            Value::Text(_) => 0,
+            Value::Bool(false) => 1,
+            Value::Bool(true) => 2,
+            Value::Unsigned(_) => 3,
+            Value::Signed(_) => 4,
+            Value::Number(value) if (value as f32 as f64).to_bits() == value.to_bits() => 6,
+            Value::Number(_) => 5,
+        };
+        field_header(output, self.0, tag)?;
         match self.1 {
+            Value::Text(text) if tag == 7 => put_varint(output, schema::symbol_id(text)),
             Value::Text(text) => push_text(output, text, false)?,
-            Value::Bool(false) => output.push(1),
-            Value::Bool(true) => output.push(2),
-            Value::Unsigned(value) => {
-                output.push(3);
-                output.extend_from_slice(&value.to_le_bytes());
-            }
-            Value::Signed(value) => {
-                output.push(4);
-                output.extend_from_slice(&value.to_le_bytes());
-            }
-            Value::Number(value) => {
-                output.push(5);
-                output.extend_from_slice(&value.to_le_bytes());
-            }
+            Value::Bool(_) => {}
+            Value::Unsigned(value) => put_varint(output, value),
+            Value::Signed(value) => put_varint(output, ((value as u64) << 1) ^ ((value >> 63) as u64)),
+            Value::Number(value) if tag == 6 => output.extend_from_slice(&(value as f32).to_le_bytes()),
+            Value::Number(value) => output.extend_from_slice(&value.to_le_bytes()),
         }
         Ok(())
     }
@@ -126,7 +147,10 @@ impl Field for FormattedField<'_> {
                 return (key, value).encode(output);
             }
         }
-        label(output, key)?;
+        if !raw.contains('%') {
+            return (key, Value::Text(raw)).encode(output);
+        }
+        field_header(output, key, 0)?;
         push_text(output, raw, true)
     }
 }
@@ -135,7 +159,6 @@ fn push_text(output: &mut Vec<u8>, text: &str, escaped: bool) -> io::Result<()> 
     if text.len() > MAX_PAYLOAD {
         return Err(invalid("telemetry string exceeds maximum size"));
     }
-    output.push(0);
     let size = output.len();
     output.extend_from_slice(&[0; 2]);
     let mut bytes = text.as_bytes().iter().copied().peekable();
@@ -156,6 +179,23 @@ fn push_text(output: &mut Vec<u8>, text: &str, escaped: bool) -> io::Result<()> 
     let len = (output.len() - size - 2) as u16;
     output[size..size + 2].copy_from_slice(&len.to_le_bytes());
     Ok(())
+}
+
+fn field_header(output: &mut Vec<u8>, key: &str, tag: u64) -> io::Result<()> {
+    let id = schema::key_id(key);
+    put_varint(output, (id << 3) | tag);
+    if id == 0 {
+        label(output, key)?;
+    }
+    Ok(())
+}
+
+fn put_varint(output: &mut Vec<u8>, mut value: u64) {
+    while value >= 128 {
+        output.push((value as u8 & 0x7f) | 0x80);
+        value >>= 7;
+    }
+    output.push(value as u8);
 }
 
 fn label(output: &mut Vec<u8>, label: &str) -> io::Result<()> {

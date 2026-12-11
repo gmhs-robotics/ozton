@@ -1,9 +1,6 @@
 //! Level routing and the on-disk event encoding.
 
-use std::{
-    fmt,
-    time::Duration,
-};
+use std::{fmt, time::Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
@@ -39,10 +36,14 @@ pub fn sd_enabled() -> bool {
 }
 
 #[doc(hidden)]
-pub fn enabled(_level: Level) -> bool { recording_enabled() }
+pub fn enabled(_level: Level) -> bool {
+    recording_enabled()
+}
 
 /// Logging is independent of the SD card; USB remains available without it.
-pub fn recording_enabled() -> bool { cfg!(target_os = "vexos") }
+pub fn recording_enabled() -> bool {
+    cfg!(target_os = "vexos")
+}
 
 // Hardware runtimes can register their existing monotonic clock. Host users
 // do not need a hardware SDK to enable diagnostics.
@@ -101,7 +102,6 @@ pub fn message(level: Level, time: Duration, source: &str, message: fmt::Argumen
         "EVENT",
         format_args!("source={source_field},message={message_field}"),
     );
-
 }
 
 #[doc(hidden)]
@@ -125,9 +125,34 @@ pub(super) fn enqueue(
             let (text, packet) = &mut *scratch;
             text.clear();
             if text.write_fmt(fields).is_ok() {
-                if super::formatted(packet, kind, time, sequence, Some(level.label()), text).is_ok() {
+                if super::formatted(packet, kind, time, sequence, Some(level.label()), text).is_ok()
+                {
                     publish(packet, level.priority());
                 }
+            }
+        }
+    }
+    #[cfg(not(target_os = "vexos"))]
+    let _ = (level, time, kind, sequence, fields);
+}
+
+/// Native numeric path for high-rate telemetry.
+pub(super) fn enqueue_typed<'a>(
+    level: Level,
+    time: Duration,
+    kind: &str,
+    sequence: Option<u64>,
+    fields: impl IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
+) {
+    #[cfg(target_os = "vexos")]
+    {
+        use crate::wire::{self, Value};
+        static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+        if let Ok(mut packet) = FRAME.try_lock() {
+            let prefix = sequence.map(|v| ("seq", Value::Unsigned(v))).into_iter()
+                .chain([("level", Value::Text(level.label()))]);
+            if wire::encode(&mut packet, kind, Some(time), prefix.chain(fields)).is_ok() {
+                publish(&packet, level.priority());
             }
         }
     }
@@ -138,23 +163,34 @@ pub(super) fn enqueue(
 /// Every canonical frame is encoded once and offered independently to both sinks.
 #[cfg(target_os = "vexos")]
 fn publish(packet: &[u8], priority: bool) {
-    if sd_enabled() { crate::sd::enqueue(packet, priority); }
+    if sd_enabled() {
+        crate::sd::enqueue(packet, priority);
+    }
     usb::enqueue(packet);
 }
 
 #[cfg(target_os = "vexos")]
 mod usb {
     use std::{collections::VecDeque, sync::Mutex};
+
     use crate::wire::{self, Value};
     const CAPACITY: usize = 64 * 1024;
-    struct Queue { bytes: VecDeque<u8>, scratch: Vec<u8>, dropped: u64 }
+    struct Queue {
+        bytes: VecDeque<u8>,
+        scratch: Vec<u8>,
+        dropped: u64,
+    }
     static QUEUE: Mutex<Queue> = Mutex::new(Queue {
-        bytes: VecDeque::new(), scratch: Vec::new(), dropped: 0,
+        bytes: VecDeque::new(),
+        scratch: Vec::new(),
+        dropped: 0,
     });
     impl Queue {
         fn push(&mut self, frame: &[u8]) -> bool {
             wire::transport::wrap(frame, &mut self.scratch);
-            if self.bytes.len() + self.scratch.len() > CAPACITY { return false; }
+            if self.bytes.len() + self.scratch.len() > CAPACITY {
+                return false;
+            }
             self.bytes.extend(self.scratch.iter().copied());
             true
         }
@@ -163,12 +199,21 @@ mod usb {
         if let Ok(mut queue) = QUEUE.try_lock() {
             if queue.dropped != 0 {
                 let mut gap = Vec::new();
-                if wire::encode(&mut gap, "USB_GAP", Some(super::now()),
-                    [("dropped_rows", Value::Unsigned(queue.dropped))]).is_ok() && queue.push(&gap) {
+                if wire::encode(
+                    &mut gap,
+                    "USB_GAP",
+                    Some(super::now()),
+                    [("dropped_rows", Value::Unsigned(queue.dropped))],
+                )
+                .is_ok()
+                    && queue.push(&gap)
+                {
                     queue.dropped = 0;
                 }
             }
-            if !queue.push(frame) { queue.dropped = queue.dropped.saturating_add(1); }
+            if !queue.push(frame) {
+                queue.dropped = queue.dropped.saturating_add(1);
+            }
         }
     }
     pub(super) fn flush() {
@@ -177,9 +222,13 @@ mod usb {
             // Respect FIFO capacity. Never wait for a host or for buffer space.
             let free = unsafe { vex_sdk::vexSerialWriteFree(1) }.max(0) as usize;
             let len = bytes.len().min(free).min(4096);
-            if len == 0 { return; }
+            if len == 0 {
+                return;
+            }
             let written = unsafe { vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), len as u32) };
-            if written > 0 { queue.bytes.drain(..(written as usize).min(len)); }
+            if written > 0 {
+                queue.bytes.drain(..(written as usize).min(len));
+            }
         }
     }
 }
@@ -198,12 +247,21 @@ pub fn live_pose(time: Duration, position: [f64; 3], trusted: bool) {
         static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
         if let Ok(mut packet) = FRAME.try_lock() {
             let [x, y, heading] = position;
-            if wire::encode(&mut packet, "LIVE_POSE", Some(time), [
-                ("x_m", Value::Number(x)),
-                ("y_m", Value::Number(y)),
-                ("heading_rad", Value::Number(heading)),
-                ("trusted", Value::Bool(trusted)),
-            ]).is_ok() { publish(&packet, false); }
+            if wire::encode(
+                &mut packet,
+                "LIVE_POSE",
+                Some(time),
+                [
+                    ("x_m", Value::Number(x)),
+                    ("y_m", Value::Number(y)),
+                    ("heading_rad", Value::Number(heading)),
+                    ("trusted", Value::Bool(trusted)),
+                ],
+            )
+            .is_ok()
+            {
+                publish(&packet, false);
+            }
         }
     }
     #[cfg(not(target_os = "vexos"))]
