@@ -26,11 +26,6 @@ fn line(a: Vec3,b: Vec3,c: Color) { draw_line_3d(a,b,c); }
 pub fn path_color(i: usize) -> Color { [SKYBLUE, ORANGE, LIME, MAGENTA, YELLOW, PINK][i%6] }
 pub const POSES: [&str; 5] = ["LOCALIZATION_POSE [source=estimate]", "LOCALIZATION_POSE [source=odometry]",
     "LOCALIZATION_POSE [source=prediction]", "LOCALIZATION_POSE [source=candidate]", "PATH_TICK"];
-pub const GOAL_LOCATIONS: [(f64,f64,egui_macroquad::egui::Color32);9] = {
-    use egui_macroquad::egui::Color32;
-    let neutral=Color32::from_rgb(48,50,56);let red=Color32::from_rgb(209,43,50);let blue=Color32::from_rgb(44,92,214);
-    [(-0.5981,1.1961,neutral),(0.5981,1.1961,blue),(-1.1961,0.5981,neutral),(1.1961,0.5981,blue),(0.0,0.0,neutral),(-1.1961,-0.5981,red),(1.1961,-0.5981,neutral),(-0.5981,-1.1961,red),(0.5981,-1.1961,neutral)]
-};
 pub const NAMES: [&str;5] = ["Estimate","Odometry","Prediction","Candidate","Path tick"];
 fn field_latest<'a>(s:&'a Session,stream:&str,t:f64,registration:&Row)->Option<&'a Row>{
     let indices=s.streams.get(stream)?;
@@ -49,37 +44,23 @@ pub fn estimate_at(s: &Session,t:f64) -> Option<Pose> {
 pub fn range_color(index:&str)->Color {
     match index {"0"=>RED,"1"=>LIME,"2"=>SKYBLUE,"3"=>YELLOW,_=>MAGENTA}
 }
-fn field(cfg: &Config, w:f32,l:f32) {
-    for i in 0..6 { for j in 0..6 {
-        let x = (i as f32+0.5)*w/6.0-w/2.0;
-        let y = (j as f32+0.5)*l/6.0-l/2.0;
-        let v = if (i+j)%2==0 {0.27} else {0.29};
-        draw_cube(ground(x,y,-0.022),vec3(w/6.0-0.004,0.04,l/6.0-0.004),None,Color::new(v,v,v+0.02,1.0));
-    }}
-    for side in [-1.0,1.0] {
-        draw_cube(ground(side*w/2.0,0.0,0.10),vec3(0.035,0.20,l),None,DARKGRAY);
-        draw_cube(ground(0.0,side*l/2.0,0.10),vec3(w,0.20,0.035),None,DARKGRAY);
-    }
-    line(ground(-w/2.0,0.0,0.004),ground(w/2.0,0.0,0.004),WHITE);
-    line(ground(0.0,-l/2.0,0.004),ground(0.0,l/2.0,0.004),WHITE);
-    if cfg.override_goals {
-        // Nominal fixed housings from the existing Ozton Appendix A preset.
-        let goals = [(-0.5981,1.1961,0.1465,DARKGRAY),(0.5981,1.1961,0.0825,BLUE),
-            (-1.1961,0.5981,0.1465,DARKGRAY),(1.1961,0.5981,0.0825,BLUE),
-            (0.0,0.0,0.2227,DARKGRAY),(-1.1961,-0.5981,0.0825,RED),
-            (1.1961,-0.5981,0.1465,DARKGRAY),(-0.5981,-1.1961,0.0825,RED),
-            (0.5981,-1.1961,0.1465,DARKGRAY)];
-        for (x,y,h,c) in goals {
-            draw_cube(ground(x,y,h/2.0),vec3(0.1425,h,0.1425),None,c);
-            draw_cube_wires(ground(x,y,h/2.0),vec3(0.1425,h,0.1425),BLACK);
-        }
-        for side in [-1.0,1.0] { for along in [-1.0,1.0] {
-            draw_cube(ground(side*(1.7832-0.0475),along*(1.7832-0.2906),0.29175),
-                vec3(0.095,0.5835,0.107),None,GRAY);
-        }}
-    }
-    for o in &cfg.obstacles {
-        draw_cube(ground(o.x_m,o.y_m,o.height_m/2.0),vec3(o.width_m,o.height_m,o.length_m),None,BROWN);
+pub fn viewport(rect: egui_macroquad::egui::Rect) -> (i32, i32, i32, i32) {
+    let dpi = screen_dpi_scale();
+    let left = (rect.min.x * dpi).round() as i32;
+    let right = (rect.max.x * dpi).round() as i32;
+    let bottom = ((screen_height() - rect.max.y) * dpi).round() as i32;
+    let top = ((screen_height() - rect.min.y) * dpi).round() as i32;
+    (left, bottom, right - left, top - bottom)
+}
+pub fn draw_field(cfg: &Config, assets: &crate::models::Assets, layout: FieldLayout) {
+    assets.draw_field(layout);
+    for obstacle in &cfg.obstacles {
+        draw_cube(
+            ground(obstacle.x_m, obstacle.y_m, obstacle.height_m / 2.0),
+            vec3(obstacle.width_m, obstacle.height_m, obstacle.length_m),
+            None,
+            BROWN,
+        );
     }
 }
 fn outline(p:Pose,cfg:&Config,h:f32,c:Color) {
@@ -132,14 +113,9 @@ fn ellipse(p:Pose,xx:f64,xy:f64,yy:f64) {
 }
 pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:bool,assets:Option<&crate::models::Assets>,layout:FieldLayout) {
     let reg=s.latest("LOCALIZATION_REGISTER",t);
-    let w=reg.and_then(|r|r.num("width_m")).filter(|x|*x>0.0).map_or(cfg.width_m,|x|x as f32);
-    let l=reg.and_then(|r|r.num("length_m")).filter(|x|*x>0.0).map_or(cfg.length_m,|x|x as f32);
-    if let Some(assets)=assets {
-        // Backing lies fully below the playing surface; it cannot intersect tile triangles.
-        draw_cube(ground(0.0,0.0,-0.040),vec3(w,0.040,l),None,Color::new(0.20,0.22,0.24,1.0));
-        assets.draw_field(layout);
-        for o in &cfg.obstacles {draw_cube(ground(o.x_m,o.y_m,o.height_m/2.0),vec3(o.width_m,o.height_m,o.length_m),None,BROWN);}
-    } else {field(cfg,w,l);}
+    if let Some(assets) = assets {
+        draw_field(cfg, assets, layout);
+    }
     // An unregistered pose is local odometry, not a position on the field.
     let Some(reg)=reg else {return;};
     let registered_time=reg.time.unwrap_or(0.0);

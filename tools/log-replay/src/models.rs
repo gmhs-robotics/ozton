@@ -102,7 +102,6 @@ pub struct Assets {
     pub field: Vec<Mesh>,
     pub pieces: Vec<Mesh>,
     pub goal_pins: Vec<Mesh>,
-    width:f32,length:f32,
 }
 impl Assets {
     pub fn load(dir:&Path, width:f32,length:f32,goals:bool,_initial_objects:bool)->Result<Self,String>{
@@ -124,7 +123,7 @@ impl Assets {
         let tile=rgb(3618877);
         let red=rgb(13707826); let blue=rgb(2907094); let neutral=rgb(3158584);
         if !field.has("perimeter")||!field.has("tile"){return Err("Missing perimeter or tile component".into());}
-        // Draw clean opaque perimeter panels separately from the game-object mesh.
+        meshes.extend(field.instance(Some("perimeter"), scale, Some(rgb(0xAEB3BC))));
         for x in 0..6 {for y in 0..6 {
             let center=tr((x as f32-2.5)*0.598058,0.000711,(y as f32-2.5)*0.598058);
             meshes.extend(field.instance(Some("tile"),scale*center*Mat4::from_rotation_x(std::f32::consts::PI),Some(tile)));
@@ -178,39 +177,11 @@ impl Assets {
                 meshes.extend(game.instance(Some("loader_rail"),transform,None));
             }}
         }
-        Ok(Self {field:meshes,pieces,goal_pins,width,length})
+        Ok(Self {field:meshes,pieces,goal_pins})
     }
     pub fn draw_field(&self,layout:crate::scene::FieldLayout){
-        solid_perimeter(self.width,self.length);
         for mesh in &self.field{draw_mesh(mesh);}
         if layout!=crate::scene::FieldLayout::Empty {for mesh in &self.pieces{draw_mesh(mesh);}}
         if layout==crate::scene::FieldLayout::Match {for mesh in &self.goal_pins{draw_mesh(mesh);}}
     }
-}
-
-/** Four opaque panels and separate extruded rails; no duplicated or coplanar triangle layers.
-    Interior dimensions remain the surveyed playing area, total wall height 293 mm. */
-fn solid_perimeter(width:f32,length:f32){
-    let thickness=0.0508;
-    let h=0.293;
-    let panel=rgb(0xa6a9b0);let frame=rgb(0xc3c6ce);let dark=rgb(0x777c85);
-    for side in [-1.0,1.0]{
-        let x=side*(width/2.0+thickness/2.0);let z=side*(length/2.0+thickness/2.0);
-        // Each straight panel ends where the perpendicular side begins.
-        draw_cube(vec3(x,h/2.0,0.0),vec3(thickness,h,length),None,panel);
-        draw_cube(vec3(0.0,h/2.0,z),vec3(width+2.0*thickness,h,thickness),None,panel);
-        for y in [0.022,h-0.022]{
-            draw_cube(vec3(x,y,0.0),vec3(thickness+0.006,0.036,length-0.004),None,frame);
-            draw_cube(vec3(0.0,y,z),vec3(width+2.0*thickness+0.006,0.036,thickness+0.006),None,frame);
-        }
-        for i in 1..4{
-            let a=length*(i as f32/4.0-0.5);
-            let b=width*(i as f32/4.0-0.5);
-            draw_cube(vec3(x,h/2.0,a),vec3(thickness+0.008,h-0.080,0.024),None,dark);
-            draw_cube(vec3(b,h/2.0,z),vec3(0.024,h-0.080,thickness+0.008),None,dark);
-        }
-    }
-    for sx in [-1.0,1.0]{for sz in [-1.0,1.0]{
-        draw_cube(vec3(sx*(width/2.0+thickness/2.0),h/2.0,sz*(length/2.0+thickness/2.0)),vec3(thickness+0.010,h+0.002,thickness+0.010),None,frame);
-    }}
 }

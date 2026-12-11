@@ -1,0 +1,147 @@
+//! Recorded port telemetry, series and event inspection.
+use egui_macroquad::egui as eg;
+use ozton_hub::analysis;
+use serde_json::Value;
+
+use super::Replay;
+use crate::{log::Session, scene, theme};
+
+impl Replay {
+    pub fn inspector(&mut self, ui: &mut eg::Ui, s: &Session, report: &Value) {
+        let p = theme::Palette::from_ui(ui);
+        ui.heading("Recording inspector");
+        theme::tabs(
+            ui,
+            &mut self.tab,
+            &["Brain", "Graphs", "Events", "Records", "Run"],
+        );
+        ui.add(
+            eg::TextEdit::singleline(&mut self.filter)
+                .hint_text("Filter series, events, or records…"),
+        );
+        let filter = self.filter.to_lowercase();
+        eg::ScrollArea::vertical().show(ui, |ui| match self.tab {
+            0 => {
+                theme::metric(ui, "Replay cursor", &format!("{:.3}s", self.t), p.accent);
+                let registered = s.latest("LOCALIZATION_REGISTER", self.t).is_some();
+                ui.colored_label(
+                    if registered { p.green } else { p.yellow },
+                    if registered {
+                        "Field registered"
+                    } else {
+                        "Field position unregistered"
+                    },
+                );
+                ui.heading("Smart ports");
+                eg::Grid::new("port_grid").num_columns(7).show(ui, |ui| {
+                    for port in 1..=21 {
+                        let row = s
+                            .streams
+                            .keys()
+                            .filter_map(|k| s.latest(k, self.t))
+                            .filter(|r| r.num("port") == Some(port as f64))
+                            .max_by(|a, b| a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0)));
+                        let color = match row {
+                            Some(r) if self.t - r.time.unwrap_or(self.t) > 1.0 => p.dim,
+                            Some(r) if r.text("read_ok") == "false" => p.red,
+                            Some(r) if r.kind == "MOTOR" => p.blue,
+                            Some(_) => p.green,
+                            None => p.dimmer,
+                        };
+                        ui.add(
+                            eg::Button::new(eg::RichText::new(format!("{port:02}")).color(color))
+                                .fill(p.deep)
+                                .stroke(eg::Stroke::new(1.0_f32, color))
+                                .min_size(eg::vec2(32.0, 30.0)),
+                        )
+                        .on_hover_text(
+                            row.map(|r| r.kind.clone()).unwrap_or("No telemetry".into()),
+                        );
+                        if port % 7 == 0 {
+                            ui.end_row();
+                        }
+                    }
+                });
+                for kind in ["BATTERY", "LOCALIZATION", "TRACKING_UPDATE", "MCL"] {
+                    ui.collapsing(kind, |ui| {
+                        if let Some(r) = s.latest(kind, self.t) {
+                            for (k, v) in &r.fields {
+                                ui.label(format!("{k}: {v}"));
+                            }
+                        } else {
+                            ui.label("No sample");
+                        }
+                    });
+                }
+                ui.heading("Measured ranges");
+                for index in 0..4 {
+                    if let Some(r) =
+                        s.latest(&format!("LOCALIZATION_RANGE [index={index}]"), self.t)
+                    {
+                        let c = scene::range_color(&index.to_string());
+                        ui.colored_label(
+                            eg::Color32::from_rgb(
+                                (c.r * 255.0) as u8,
+                                (c.g * 255.0) as u8,
+                                (c.b * 255.0) as u8,
+                            ),
+                            format!("{index}: {} m · {}", r.text("distance_m"), r.text("status")),
+                        );
+                    }
+                }
+            }
+            1 => {
+                ui.label("Select numeric channels to display in the timeline.");
+                for key in s
+                    .series
+                    .keys()
+                    .filter(|k| k.to_lowercase().contains(&filter))
+                {
+                    let mut selected = self.pinned.contains(key);
+                    if ui.checkbox(&mut selected, key).changed() {
+                        if selected {
+                            self.pinned.push(key.clone());
+                        } else {
+                            self.pinned.retain(|p| p != key);
+                        }
+                    }
+                }
+            }
+            2 => {
+                for r in s.rows.iter().filter(|r| analysis::event(r)) {
+                    let title = analysis::event_title(r);
+                    if !title.to_lowercase().contains(&filter) {
+                        continue;
+                    }
+                    if ui
+                        .button(format!("{:.3}  {title}", r.time.unwrap_or(0.0)))
+                        .clicked()
+                    {
+                        self.t = r.time.unwrap_or(0.0);
+                        self.play = false;
+                    }
+                }
+            }
+            3 => {
+                for key in s
+                    .streams
+                    .keys()
+                    .filter(|k| k.to_lowercase().contains(&filter))
+                    .take(self.record_limit)
+                {
+                    if let Some(r) = s.latest(key, self.t) {
+                        ui.collapsing(key, |ui| {
+                            for (k, v) in &r.fields {
+                                ui.label(format!("{k}: {v}"));
+                            }
+                        });
+                    }
+                }
+                if ui.button("Show more streams").clicked() {
+                    self.record_limit += 200;
+                }
+            }
+            _ => crate::value_ui(ui, report),
+        });
+    }
+}
