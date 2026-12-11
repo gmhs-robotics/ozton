@@ -248,15 +248,14 @@ impl App {
                             self.start_build();
                         }
                         let upload_blocked = self.upload_blocked();
+                        let upload_help = self.upload_tooltip();
                         if ui
                             .add_enabled(
                                 upload_blocked.is_none(),
                                 eg::Button::new(RichText::new("UPLOAD").strong())
                                     .min_size(eg::vec2(76.0, 32.0)),
                             )
-                            .on_hover_text(
-                                "Immediately upload the selected staged firmware. No rebuild or confirmation.",
-                            )
+                            .on_hover_text(upload_help)
                             .on_disabled_hover_text(upload_blocked.unwrap_or_default())
                             .clicked()
                         {
