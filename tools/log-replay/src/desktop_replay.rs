@@ -308,7 +308,7 @@ impl crate::App {
                     eg::ComboBox::from_id_salt("replay_session")
                         .selected_text(format!("Session {}", self.session + 1))
                         .show_ui(ui, |ui| {
-                            for i in 0..run.sessions.len() {
+                            for i in 0..session_count {
                                 ui.selectable_value(&mut self.session, i, format!("Session {}", i + 1));
                             }
                         });
