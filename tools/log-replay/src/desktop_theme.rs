@@ -104,6 +104,10 @@ impl Palette {
     }
 }
 
+pub fn display_font(size: f32) -> eg::FontId {
+    eg::FontId::new(size, eg::FontFamily::Name("display".into()))
+}
+
 pub fn install_fonts(ctx: &eg::Context) {
     let mut fonts = eg::FontDefinitions::default();
     let name = "override-pixel".to_owned();
@@ -111,13 +115,11 @@ pub fn install_fonts(ctx: &eg::Context) {
         name.clone(),
         eg::FontData::from_static(include_bytes!("../assets/OverridePixel.ttf")).into(),
     );
-    for family in [eg::FontFamily::Proportional, eg::FontFamily::Monospace] {
-        fonts
-            .families
-            .entry(family)
-            .or_default()
-            .insert(0, name.clone());
-    }
+    // Reserve the pixel typeface for brand headers, eyebrows, and KPI readouts
+    // while keeping crisp sans/monospace fonts for dense telemetry and code.
+    fonts
+        .families
+        .insert(eg::FontFamily::Name("display".into()), vec![name]);
     ctx.set_fonts(fonts);
 }
 
@@ -138,22 +140,22 @@ pub fn apply(ctx: &eg::Context, light: bool, accent: Accent) {
     v.warn_fg_color = p.yellow;
     v.error_fg_color = p.red;
     v.window_stroke = Stroke::new(1.0_f32, p.border);
-    v.window_corner_radius = eg::CornerRadius::ZERO;
-    v.menu_corner_radius = eg::CornerRadius::ZERO;
-    v.selection.bg_fill = p.panel.lerp_to_gamma(p.accent, 0.20);
+    v.window_corner_radius = eg::CornerRadius::same(6);
+    v.menu_corner_radius = eg::CornerRadius::same(6);
+    v.selection.bg_fill = p.panel.lerp_to_gamma(p.accent, 0.22);
     v.selection.stroke = Stroke::new(1.0_f32, p.accent);
     for (widget, fill, line, fg) in [
         (&mut v.widgets.noninteractive, p.panel, p.border, p.text),
         (&mut v.widgets.inactive, p.raised, p.border, p.text),
         (
             &mut v.widgets.hovered,
-            p.raised.lerp_to_gamma(p.accent, 0.09),
+            p.raised.lerp_to_gamma(p.accent, 0.11),
             p.accent,
             p.text,
         ),
         (
             &mut v.widgets.active,
-            p.panel.lerp_to_gamma(p.accent, 0.17),
+            p.panel.lerp_to_gamma(p.accent, 0.20),
             p.accent,
             p.text,
         ),
@@ -163,21 +165,21 @@ pub fn apply(ctx: &eg::Context, light: bool, accent: Accent) {
         widget.weak_bg_fill = fill;
         widget.bg_stroke = Stroke::new(1.0_f32, line);
         widget.fg_stroke = Stroke::new(1.0_f32, fg);
-        widget.corner_radius = eg::CornerRadius::ZERO;
+        widget.corner_radius = eg::CornerRadius::same(4);
         widget.expansion = 0.0;
     }
     style.visuals = v;
-    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
+    style.spacing.item_spacing = Vec2::new(8.0, 7.0);
     style.spacing.button_padding = Vec2::new(10.0, 5.0);
-    style.spacing.interact_size = Vec2::new(36.0, 29.0);
+    style.spacing.interact_size = Vec2::new(34.0, 27.0);
     style.spacing.indent = 16.0;
     style.spacing.slider_width = 195.0;
-    style.spacing.window_margin = eg::Margin::same(16);
+    style.spacing.window_margin = eg::Margin::same(14);
     for (kind, size) in [
-        (eg::TextStyle::Heading, 23.0),
-        (eg::TextStyle::Body, 16.0),
-        (eg::TextStyle::Button, 15.0),
-        (eg::TextStyle::Small, 12.0),
+        (eg::TextStyle::Heading, 19.0),
+        (eg::TextStyle::Body, 14.0),
+        (eg::TextStyle::Button, 13.5),
+        (eg::TextStyle::Small, 11.5),
     ] {
         style
             .text_styles
@@ -185,7 +187,7 @@ pub fn apply(ctx: &eg::Context, light: bool, accent: Accent) {
     }
     style
         .text_styles
-        .insert(eg::TextStyle::Monospace, eg::FontId::monospace(13.0));
+        .insert(eg::TextStyle::Monospace, eg::FontId::monospace(12.5));
     ctx.set_style(style);
 }
 
@@ -194,23 +196,24 @@ pub fn panel(ui: &eg::Ui) -> eg::Frame {
     eg::Frame::new()
         .fill(p.panel)
         .stroke(Stroke::new(1.0_f32, p.border))
-        .inner_margin(eg::Margin::same(14))
+        .corner_radius(eg::CornerRadius::same(6))
+        .inner_margin(eg::Margin::same(12))
 }
 
 pub fn eyebrow(ui: &mut eg::Ui, text: &str) {
     ui.label(
         RichText::new(text.to_uppercase())
-            .size(12.0)
+            .font(display_font(11.5))
             .color(Palette::from_ui(ui).accent),
     );
 }
 
 pub fn section(ui: &mut eg::Ui, title: &str, detail: &str) {
-    ui.label(RichText::new(title.to_uppercase()).size(29.0));
+    ui.label(RichText::new(title.to_uppercase()).font(display_font(26.0)));
     if !detail.is_empty() {
         ui.label(RichText::new(detail).color(Palette::from_ui(ui).dim));
     }
-    ui.add_space(7.0);
+    ui.add_space(6.0);
 }
 
 pub fn tile(ui: &mut eg::Ui, text: &str, active: bool) -> eg::Response {
@@ -269,9 +272,25 @@ pub fn metric(ui: &mut eg::Ui, label: &str, value: &str, color: Color32) {
         ui.vertical(|ui| {
             ui.set_min_width(104.0);
             eyebrow(ui, label);
-            ui.label(RichText::new(value).size(25.0).color(color));
+            ui.label(RichText::new(value).font(display_font(22.0)).color(color));
         });
     });
+}
+
+pub fn compact_metric(ui: &mut eg::Ui, label: &str, value: &str, color: Color32) {
+    let p = Palette::from_ui(ui);
+    eg::Frame::new()
+        .fill(p.raised)
+        .stroke(Stroke::new(1.0_f32, p.border))
+        .corner_radius(eg::CornerRadius::same(4))
+        .inner_margin(eg::Margin::symmetric(9, 6))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.vertical(|ui| {
+                ui.label(RichText::new(label).size(11.0).color(p.dim));
+                ui.label(RichText::new(value).size(15.0).monospace().strong().color(color));
+            });
+        });
 }
 
 pub fn scene_color(c: Color32) -> macroquad::prelude::Color {

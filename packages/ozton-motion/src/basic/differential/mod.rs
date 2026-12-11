@@ -129,6 +129,7 @@ pub struct DifferentialFeedback {
     start_heading: Option<Angle>,
     config: crate::MotionConfig,
     last_wheels: [f64; 2],
+    pose_position_settled: bool,
 }
 
 impl DifferentialFeedback {
@@ -139,6 +140,7 @@ impl DifferentialFeedback {
             start_heading: None,
             config: crate::MotionConfig::DEFAULT,
             last_wheels: [0.0; 2],
+            pose_position_settled: false,
         }
     }
 
@@ -167,6 +169,19 @@ impl DifferentialFeedback {
         dt: Duration,
         options: DriveOptions,
     ) -> ([f64; 2], bool) {
+        let (_, wheels, ready) = self.step_with_desired(target, feedback, dt, options);
+        (wheels, ready)
+    }
+
+    /// Returns `(desired_wheels, applied_wheels, ready)` so callers can log
+    /// pre-slew requests alongside the slew-limited output.
+    pub(crate) fn step_with_desired(
+        &mut self,
+        target: DifferentialTarget,
+        feedback: Feedback,
+        dt: Duration,
+        options: DriveOptions,
+    ) -> ([f64; 2], [f64; 2], bool) {
         self.step_inner(target, feedback, dt, options)
     }
 
@@ -176,7 +191,7 @@ impl DifferentialFeedback {
         feedback: Feedback,
         dt: Duration,
         options: DriveOptions,
-    ) -> ([f64; 2], bool) {
+    ) -> ([f64; 2], [f64; 2], bool) {
         let linear_rate_squared = feedback.forward_velocity.value * feedback.forward_velocity.value
             + feedback.lateral_velocity.value * feedback.lateral_velocity.value;
         let slow = linear_rate_squared <= options.speed_tolerance.value.powi(2)
@@ -273,12 +288,16 @@ impl DifferentialFeedback {
                         .map_or(f64::INFINITY, |v| v.value),
                 );
                 let step = limit * dt.as_secs_f64();
+                let mut desired = [0.0; 2];
+                if !ready {
+                    desired[active] = speed;
+                }
                 let mut wheels = [0.0; 2];
                 if !ready {
                     wheels[active] = previous + (speed - previous).clamp(-step, step);
                 }
                 self.last_wheels = wheels;
-                return (wheels, ready);
+                return (desired, wheels, ready);
             }
             DifferentialTarget::TurnToPoint { target } => {
                 let delta = *target - feedback.pose.position;
@@ -309,7 +328,7 @@ impl DifferentialFeedback {
                 let distance = delta.length();
                 let reached = distance <= options.position_tolerance.value;
                 if reached {
-                    let wheels = if slow {
+                    let desired = if slow {
                         [0.0; 2]
                     } else {
                         drive(
@@ -317,7 +336,8 @@ impl DifferentialFeedback {
                             angular(&mut self.pid, 0.0),
                         )
                     };
-                    return self.limit_step(wheels, slow, dt, options);
+                    let (wheels, ready) = self.limit_step(desired, slow, dt, options);
+                    return (desired, wheels, ready);
                 }
                 let bearing = ozton_math::geometry::bearing(delta);
                 let opposite = ozton_math::qty!(180 deg);
@@ -345,7 +365,13 @@ impl DifferentialFeedback {
             } => {
                 let distance = feedback.pose.position.distance(target.position);
                 let final_error = error_at(target.heading);
-                if distance <= options.position_tolerance.value {
+                let in_position = if self.pose_position_settled {
+                    distance <= options.position_tolerance.value * 1.5
+                } else {
+                    distance <= options.position_tolerance.value
+                };
+                self.pose_position_settled = in_position;
+                if in_position {
                     let ready = final_error.abs() <= options.heading_tolerance.value && slow;
                     let linear = self.pid.forward(0.0, forward_rate, maximum_speed.value, dt);
                     let turn = if ready {
@@ -355,25 +381,47 @@ impl DifferentialFeedback {
                     };
                     (drive(linear, turn), ready)
                 } else {
-                    let Some(guidance) = Boomerang::new(config.approach.boomerang_lead) else {
-                        return self.limit_step([0.0; 2], false, dt, options);
-                    };
-                    let carrot = guidance.carrot(feedback.pose.position, *target, *reverse);
-                    let bearing = ozton_math::geometry::bearing(carrot - feedback.pose.position);
-                    let facing = if *reverse {
-                        bearing + ozton_math::qty!(180 deg)
+                    let target_local = target.to_local(feedback.pose.position);
+                    let overshot = if *reverse {
+                        target_local.y < 0.0
                     } else {
-                        bearing
+                        target_local.y > 0.0
                     };
-                    let heading = error_at(facing);
-                    let sign = if *reverse { -1.0 } else { 1.0 };
-                    let speed = forward(
-                        &mut self.pid,
-                        sign * distance * heading.cos().max(0.0),
-                        maximum_speed.value,
-                    );
-                    let turn = angular(&mut self.pid, heading);
-                    (drive(speed, turn), false)
+                    let near_final_line = !overshot
+                        && distance <= (options.position_tolerance.value * 4.0).max(0.06)
+                        && target_local.x.abs() <= options.position_tolerance.value * 0.9;
+                    if (overshot || near_final_line)
+                        && final_error.abs() <= core::f64::consts::FRAC_PI_3
+                    {
+                        // Drive smoothly along the target axis instead of chasing a
+                        // close boomerang carrot that commands wild heading swings.
+                        let along = feedback.pose.to_local(target.position).y;
+                        let speed = forward(&mut self.pid, along, maximum_speed.value);
+                        let turn = angular(&mut self.pid, final_error);
+                        (drive(speed, turn), false)
+                    } else {
+                        let Some(guidance) = Boomerang::new(config.approach.boomerang_lead) else {
+                            let (wheels, ready) = self.limit_step([0.0; 2], false, dt, options);
+                            return ([0.0; 2], wheels, ready);
+                        };
+                        let carrot = guidance.carrot(feedback.pose.position, *target, *reverse);
+                        let bearing =
+                            ozton_math::geometry::bearing(carrot - feedback.pose.position);
+                        let facing = if *reverse {
+                            bearing + ozton_math::qty!(180 deg)
+                        } else {
+                            bearing
+                        };
+                        let heading = error_at(facing);
+                        let sign = if *reverse { -1.0 } else { 1.0 };
+                        let speed = forward(
+                            &mut self.pid,
+                            sign * distance * heading.cos().max(0.0),
+                            maximum_speed.value,
+                        );
+                        let turn = angular(&mut self.pid, heading);
+                        (drive(speed, turn), false)
+                    }
                 }
             }
             DifferentialTarget::DriveDistance {
@@ -456,7 +504,8 @@ impl DifferentialFeedback {
                 (drive(speed, turning), reached && facing && slow)
             }
         };
-        self.limit_step(wheels, ready, dt, options)
+        let (limited, ready) = self.limit_step(wheels, ready, dt, options);
+        (wheels, limited, ready)
     }
 
     /// Feed the actual applied wheel targets back to the slew limiter.
@@ -582,5 +631,112 @@ impl DifferentialFeedback {
         self.last_wheels =
             limit_transition(self.last_wheels, candidate, width, maximum, lateral_limit);
         (self.last_wheels, false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ozton_math::qty;
+
+    fn sample_feedback(pose: Pose) -> Feedback {
+        Feedback {
+            pose,
+            time: Duration::from_millis(100),
+            tilt: None,
+            forward_travel: qty!(0 m),
+            forward_velocity: qty!(0 m/s),
+            lateral_velocity: qty!(0 m/s),
+            angular_velocity: qty!(0 rad/s),
+            ranges: [None; ozton_math::localization::observation::MAX_RANGES],
+            reset_accepted: false,
+        }
+    }
+
+    #[test]
+    fn drive_to_pose_backs_up_on_small_overshoot_instead_of_spinning() {
+        let mut controller = DifferentialFeedback::default();
+        let options = DriveOptions::differential(qty!(0.33 m), qty!(1.0 m/s));
+        let target = Pose::new(DVec2::new(0.0, 1.0), qty!(0 deg));
+        // Robot overshot 5 cm past target while facing nearly North (2 deg error).
+        let feedback = sample_feedback(Pose::new(DVec2::new(0.0, 1.05), qty!(2 deg)));
+        let (desired, _, ready) = controller.step_with_desired(
+            DifferentialTarget::DriveToPose {
+                target,
+                reverse: false,
+                maximum_speed: qty!(0.65 m/s),
+            },
+            feedback,
+            Duration::from_millis(10),
+            options,
+        );
+        assert!(!ready);
+        let linear = (desired[0] + desired[1]) * 0.5;
+        let angular = (desired[1] - desired[0]) / options.track_width.value;
+        assert!(linear < -0.05, "expected smooth reverse, got linear={linear}");
+        assert!(angular.abs() < 0.5, "expected gentle heading trim, got angular={angular}");
+    }
+
+    #[test]
+    fn drive_to_pose_holds_position_latch_across_small_jitter() {
+        let mut controller = DifferentialFeedback::default();
+        let options = DriveOptions::differential(qty!(0.33 m), qty!(1.0 m/s));
+        let target = Pose::new(DVec2::new(0.0, 1.0), qty!(0 deg));
+        // First enter within position_tolerance (0.025 m) with heading error remaining.
+        let inside = sample_feedback(Pose::new(DVec2::new(0.0, 0.98), qty!(15 deg)));
+        let _ = controller.step(
+            DifferentialTarget::DriveToPose {
+                target,
+                reverse: false,
+                maximum_speed: qty!(0.65 m/s),
+            },
+            inside,
+            Duration::from_millis(10),
+            options,
+        );
+        assert!(controller.pose_position_settled);
+        // Jitter slightly outside 0.025 m (0.030 m <= 1.5 * 0.025 m = 0.0375 m).
+        let jitter = sample_feedback(Pose::new(DVec2::new(0.0, 0.97), qty!(12 deg)));
+        let (desired, _, _) = controller.step_with_desired(
+            DifferentialTarget::DriveToPose {
+                target,
+                reverse: false,
+                maximum_speed: qty!(0.65 m/s),
+            },
+            jitter,
+            Duration::from_millis(10),
+            options,
+        );
+        assert!(controller.pose_position_settled);
+        let linear = (desired[0] + desired[1]) * 0.5;
+        assert!(linear.abs() < 1e-6, "expected in-place heading settle, got linear={linear}");
+    }
+
+    #[test]
+    fn drive_to_pose_does_not_spin_on_small_near_target_lateral_offset() {
+        let mut controller = DifferentialFeedback::default();
+        let mut options = DriveOptions::differential(qty!(0.33 m), qty!(0.65 m/s));
+        options.position_tolerance = qty!(0.5 in);
+        let target = Pose::new(DVec2::new(1.196, 0.201), qty!(0.8 deg));
+        // 15 mm short and 5 mm left of target (within 0.9 * position_tolerance), nearly aligned.
+        let feedback = sample_feedback(Pose::new(DVec2::new(1.191, 0.186), qty!(5.1 deg)));
+        let (desired, _, ready) = controller.step_with_desired(
+            DifferentialTarget::DriveToPose {
+                target,
+                reverse: false,
+                maximum_speed: qty!(0.65 m/s),
+            },
+            feedback,
+            Duration::from_millis(10),
+            options,
+        );
+        assert!(!ready);
+        let linear = (desired[0] + desired[1]) * 0.5;
+        let angular = (desired[1] - desired[0]) / options.track_width.value;
+        assert!(linear > 0.01, "expected smooth forward creep, got linear={linear}");
+        assert!(
+            angular.abs() < 0.5,
+            "expected gentle heading trim instead of boomerang spin, got angular={angular}"
+        );
     }
 }

@@ -1,4 +1,6 @@
 //! Interactive replay controls, plots and native 3D viewport.
+use std::collections::HashMap;
+
 use egui_macroquad::egui as eg;
 use macroquad::prelude::*;
 
@@ -25,6 +27,8 @@ pub struct Replay {
     pinned: Vec<String>,
     init: bool,
     record_limit: usize,
+    plot_cache_key: (usize, u64),
+    plot_cache: HashMap<String, Vec<egui_plot::PlotPoint>>,
 }
 impl Default for Replay {
     fn default() -> Self {
@@ -49,6 +53,8 @@ impl Default for Replay {
             pinned: vec![],
             init: false,
             record_limit: 200,
+            plot_cache_key: (0, 0),
+            plot_cache: HashMap::new(),
         }
     }
 }

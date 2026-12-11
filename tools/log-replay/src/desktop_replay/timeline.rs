@@ -9,6 +9,28 @@ use crate::{log::Session, theme};
 impl Replay {
     pub fn timeline(&mut self, ui: &mut eg::Ui, s: &Session) {
         self.initialize_channels(s);
+        if !ui.ctx().wants_keyboard_input() {
+            if ui.input(|i| i.key_pressed(eg::Key::Space)) {
+                if self.play {
+                    self.play = false;
+                } else {
+                    self.play(s.duration);
+                }
+            }
+            let step = if ui.input(|i| i.modifiers.shift) { 0.25 } else { 0.05 };
+            if ui.input(|i| i.key_pressed(eg::Key::ArrowLeft)) {
+                self.seek((self.t - step).max(0.0));
+            }
+            if ui.input(|i| i.key_pressed(eg::Key::ArrowRight)) {
+                self.seek((self.t + step).min(s.duration));
+            }
+            if ui.input(|i| i.key_pressed(eg::Key::Home)) {
+                self.seek(0.0);
+            }
+            if ui.input(|i| i.key_pressed(eg::Key::End)) {
+                self.seek(s.duration);
+            }
+        }
         if self.play {
             self.t = (self.t + get_frame_time() as f64 * self.speed).min(s.duration);
             if self.t >= s.duration {
@@ -77,21 +99,35 @@ impl Replay {
         });
         let (rect, response) =
             ui.allocate_exact_size(eg::vec2(ui.available_width(), 18.0), eg::Sense::click());
-        ui.painter().rect_filled(rect, 0.0, p.deep);
+        ui.painter().rect_filled(rect, 3.0, p.deep);
         ui.painter().rect_stroke(
             rect,
-            0.0,
+            3.0,
             eg::Stroke::new(1.0_f32, p.border),
             eg::StrokeKind::Inside,
         );
-        for r in s.rows.iter().filter(|r| analysis::event(r)) {
+        let hover_x = response.hover_pos().map(|pos| pos.x);
+        let mut hovered_event: Option<(f32, f64, &crate::log::Row)> = None;
+        let denom = s.duration.max(0.001);
+        for &idx in &s.event_indices {
+            let r = &s.rows[idx];
             if let Some(t) = r.time {
-                let x = eg::lerp(rect.x_range(), (t / s.duration.max(0.001)) as f32);
+                let x = eg::lerp(rect.x_range(), (t / denom) as f32);
                 ui.painter().line_segment(
-                    [eg::pos2(x, rect.top()), eg::pos2(x, rect.bottom())],
-                    eg::Stroke::new(1.0_f32, if matches!(r.kind.as_str(), "SD_GAP" | "USB_GAP") { p.red } else { p.accent }),
+                    [eg::pos2(x, rect.top() + 1.0), eg::pos2(x, rect.bottom() - 1.0)],
+                    eg::Stroke::new(1.5_f32, if matches!(r.kind.as_str(), "SD_GAP" | "USB_GAP") { p.red } else { p.accent }),
                 );
+                if let Some(hx) = hover_x {
+                    let dist = (hx - x).abs();
+                    if dist <= 6.0 && hovered_event.is_none_or(|(best, _, _)| dist < best) {
+                        hovered_event = Some((dist, t, r));
+                    }
+                }
             }
+        }
+        if let Some((_, t, r)) = hovered_event {
+            let title = analysis::event_title(r);
+            response.clone().on_hover_text(format!("{t:.3}s  {title}"));
         }
         let cursor = eg::lerp(
             rect.x_range(),
@@ -140,38 +176,53 @@ impl Replay {
         }
     }
 
-    fn plots(&self, ui: &mut eg::Ui, s: &Session) {
+    fn plots(&mut self, ui: &mut eg::Ui, s: &Session) {
         let p = theme::Palette::from_ui(ui);
+        let cache_key = (s.rows.len(), s.duration.to_bits());
+        if self.plot_cache_key != cache_key {
+            self.plot_cache.clear();
+            self.plot_cache_key = cache_key;
+        }
+        let link_id = eg::Id::new("replay_plots_x_link");
         eg::ScrollArea::vertical().show(ui, |ui| {
             for (index, name) in self.pinned.iter().enumerate() {
-                if let Some(points) = s.series.get(name) {
-                    ui.label(eg::RichText::new(name).color(p.dim).size(13.0));
+                let Some(points) = s.series.get(name) else {
+                    continue;
+                };
+                ui.label(eg::RichText::new(name).color(p.dim).size(12.0));
+                let reduced = self.plot_cache.entry(name.clone()).or_insert_with(|| {
                     // Bounded preview; bucket min/max so brief extrema are not lost.
-                    let mut reduced = Vec::new();
                     let chunk = (points.len() / 1500).max(1);
+                    let mut out = Vec::with_capacity((points.len() / chunk + 1) * 2);
                     for group in points.chunks(chunk) {
                         if let (Some(min), Some(max)) = (
                             group.iter().min_by(|a, b| a[1].total_cmp(&b[1])),
                             group.iter().max_by(|a, b| a[1].total_cmp(&b[1])),
                         ) {
                             if min[0] <= max[0] {
-                                reduced.push(*min);
-                                reduced.push(*max);
+                                out.push(egui_plot::PlotPoint::new(min[0], min[1]));
+                                out.push(egui_plot::PlotPoint::new(max[0], max[1]));
                             } else {
-                                reduced.push(*max);
-                                reduced.push(*min);
+                                out.push(egui_plot::PlotPoint::new(max[0], max[1]));
+                                out.push(egui_plot::PlotPoint::new(min[0], min[1]));
                             }
                         }
                     }
-                    egui_plot::Plot::new(name).height(95.0).show(ui, |plot| {
+                    out
+                });
+                egui_plot::Plot::new(name)
+                    .height(92.0)
+                    .link_axis(link_id, [true, false])
+                    .show(ui, |plot| {
                         plot.line(
-                            egui_plot::Line::new(egui_plot::PlotPoints::from(reduced))
-                                .color([p.accent, p.blue, p.green, p.red][index % 4])
-                                .width(1.5_f32),
+                            egui_plot::Line::new(egui_plot::PlotPoints::Borrowed(
+                                reduced.as_slice(),
+                            ))
+                            .color([p.accent, p.blue, p.green, p.red][index % 4])
+                            .width(1.5_f32),
                         );
                         plot.vline(egui_plot::VLine::new(self.t).color(p.text));
                     });
-                }
             }
         });
     }

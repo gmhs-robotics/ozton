@@ -87,7 +87,12 @@ impl App {
                     .as_ref()
                     .map(|p| p.scene.clone())
                     .unwrap_or_default();
-                let recording = self.recordings.loaded.as_ref().and_then(|run| run.sessions.get(self.session));
+                let recording = self
+                    .recordings
+                    .loaded
+                    .as_ref()
+                    .and_then(|run| run.sessions.get(self.session))
+                    .map(std::sync::Arc::as_ref);
                 self.planner.sync_built(self.deployment.selected_paths());
                 self.planner.ui(ctx, &scene, recording);
             }
@@ -145,7 +150,8 @@ impl App {
                                 .recordings
                                 .loaded
                                 .as_ref()
-                                .and_then(|run| run.sessions.get(self.session));
+                                .and_then(|run| run.sessions.get(self.session))
+                                .map(std::sync::Arc::as_ref);
                             let root = self.manifest.as_deref().and_then(|path| path.parent());
                             self.tuning.ui(ui, session, root);
                         }
@@ -170,19 +176,45 @@ impl App {
     }
 
     fn shortcuts(&mut self, ctx: &eg::Context) {
-        if macroquad::input::is_key_pressed(macroquad::input::KeyCode::F1) {
+        if macroquad::input::is_key_pressed(macroquad::input::KeyCode::F1)
+            || ctx.input_mut(|i| {
+                i.consume_key(Modifiers::COMMAND, Key::K)
+                    || i.consume_key(Modifiers::COMMAND, Key::P)
+            })
+        {
             self.open_quick_actions();
         }
         if self.command.is_some() {
             return;
         }
+        if ctx.input_mut(|i| {
+            i.consume_key(Modifiers::COMMAND, Key::W) || i.consume_key(Modifiers::COMMAND, Key::Q)
+        }) {
+            self.request_close();
+            return;
+        }
         if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::Backtick)) {
             self.terminal.toggle();
+        }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::O))
+            && !self.recordings.busy()
+        {
+            self.open_recording();
         }
         if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::B))
             && self.build_blocked().is_none()
         {
             self.start_build();
+        }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::U))
+            && self.pipeline_blocked().is_none()
+        {
+            self.start_upload();
+        }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::R))
+            && self.pipeline_blocked().is_none()
+        {
+            self.start_run();
         }
         if macroquad::input::is_key_pressed(macroquad::input::KeyCode::F5) {
             self.run_recording();
@@ -206,8 +238,8 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     let (rect, _) =
-                        ui.allocate_exact_size(eg::vec2(30.0, 30.0), eg::Sense::hover());
-                    ui.painter().rect_filled(rect, 0.0, p.accent);
+                        ui.allocate_exact_size(eg::vec2(28.0, 28.0), eg::Sense::hover());
+                    ui.painter().rect_filled(rect, 4.0, p.accent);
                     let ink = if ui.visuals().dark_mode {
                         p.deep
                     } else {
@@ -217,33 +249,48 @@ impl App {
                         rect.center(),
                         eg::Align2::CENTER_CENTER,
                         "O",
-                        eg::FontId::proportional(21.0),
+                        theme::display_font(19.0),
                         ink,
                     );
-                    ui.label(RichText::new("OZTON HUB").size(19.0));
+                    ui.label(RichText::new("OZTON HUB").font(theme::display_font(17.0)));
                     if ui.available_width() > 440.0 {
                         ui.separator();
                         self.file_menu(ui);
                     }
                     ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                        let run = ui
-                            .add_enabled_ui(!self.recordings.busy(), |ui| {
-                                theme::primary(ui, "▶  REPLAY")
+                        let pipeline_blocked = self.pipeline_blocked();
+                        let run_help = self.run_tooltip();
+                        let run_btn = ui
+                            .add_enabled_ui(pipeline_blocked.is_none(), |ui| {
+                                theme::primary(ui, "▶  RUN")
                             })
                             .inner;
-                        if run
-                            .on_hover_text("Play a recorded run  (F5)")
-                            .on_disabled_hover_text("A recording task is in progress")
+                        if run_btn
+                            .on_hover_text(run_help)
+                            .on_disabled_hover_text(pipeline_blocked.unwrap_or_default())
                             .clicked()
                         {
-                            self.run_recording();
+                            self.start_run();
+                        }
+                        let upload_help = self.upload_tooltip();
+                        if ui
+                            .add_enabled(
+                                pipeline_blocked.is_none(),
+                                eg::Button::new(RichText::new("UPLOAD").strong())
+                                    .min_size(eg::vec2(72.0, 30.0)),
+                            )
+                            .on_hover_text(upload_help)
+                            .on_disabled_hover_text(pipeline_blocked.unwrap_or_default())
+                            .clicked()
+                        {
+                            self.start_upload();
                         }
                         let blocked = self.build_blocked();
                         if ui
                             .add_enabled(
                                 blocked.is_none(),
                                 eg::Button::new(RichText::new("BUILD").strong())
-                                    .min_size(eg::vec2(69.0, 32.0)),
+                                    .min_size(eg::vec2(64.0, 30.0)),
                             )
                             .on_hover_text("Build and stage firmware  (Ctrl+Shift+B)")
                             .on_disabled_hover_text(blocked.unwrap_or_default())
@@ -251,24 +298,21 @@ impl App {
                         {
                             self.start_build();
                         }
-                        let upload_blocked = self.upload_blocked();
-                        let upload_help = self.upload_tooltip();
                         if ui
                             .add_enabled(
-                                upload_blocked.is_none(),
-                                eg::Button::new(RichText::new("UPLOAD").strong())
-                                    .min_size(eg::vec2(76.0, 32.0)),
+                                !self.recordings.busy(),
+                                eg::Button::new("REPLAY").min_size(eg::vec2(64.0, 30.0)),
                             )
-                            .on_hover_text(upload_help)
-                            .on_disabled_hover_text(upload_blocked.unwrap_or_default())
+                            .on_hover_text("Play a recorded run  (F5)")
+                            .on_disabled_hover_text("A recording task is in progress")
                             .clicked()
                         {
-                            self.start_upload();
+                            self.run_recording();
                         }
                         if ui.available_width() > 185.0
                             && ui
-                                .button("Quick actions    F1")
-                                .on_hover_text("Search workspaces and commands")
+                                .button("Quick actions  Ctrl+K")
+                                .on_hover_text("Search workspaces and commands  (F1 / Ctrl+K)")
                                 .clicked()
                         {
                             self.open_quick_actions();
@@ -304,8 +348,8 @@ impl App {
             .show(ctx, |ui| {
                 eg::ScrollArea::horizontal().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        ui.spacing_mut().button_padding.x = 12.0;
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        ui.spacing_mut().button_padding = eg::vec2(10.0, 4.0);
                         let widgets = &mut ui.visuals_mut().widgets;
                         widgets.inactive.weak_bg_fill = eg::Color32::TRANSPARENT;
                         widgets.inactive.bg_stroke = eg::Stroke::NONE;
@@ -315,40 +359,38 @@ impl App {
                             ("Telemetry", &[Page::Live, Page::Runs, Page::Replay, Page::Analysis, Page::Tuning][..]),
                         ] {
                             let selected = pages.contains(&self.page);
-                            if ui.selectable_label(selected, label).clicked() && !selected {
+                            if ui.selectable_label(selected, RichText::new(label).strong()).clicked() && !selected {
                                 self.page = pages[0];
                             }
                         }
-                        ui.separator();
-                        if ui.selectable_label(self.page == Page::Deploy, "Build & Deploy").clicked() {
+                        if ui.selectable_label(self.page == Page::Deploy, RichText::new("Deploy").strong()).clicked() {
                             self.page = Page::Deploy;
                         }
-                        if ui.selectable_label(self.page == Page::Settings, "Settings").clicked() {
+                        if ui.selectable_label(self.page == Page::Settings, RichText::new("Settings").strong()).clicked() {
                             self.page = Page::Settings;
+                        }
+                        let sub_pages: &[Page] = match self.page {
+                            Page::Home | Page::Robot => &[Page::Home, Page::Robot],
+                            Page::Live | Page::Runs | Page::Replay | Page::Analysis | Page::Tuning =>
+                                &[Page::Live, Page::Runs, Page::Replay, Page::Analysis, Page::Tuning],
+                            _ => &[],
+                        };
+                        if !sub_pages.is_empty() {
+                            ui.separator();
+                            for &page in sub_pages {
+                                if ui.selectable_label(self.page == page, page.label()).on_hover_text(page.help()).clicked() {
+                                    self.page = page;
+                                }
+                            }
                         }
                         if self.live.active() {
                             ui.separator();
-                            if ui.colored_label(p.green, "USB capture active").interact(eg::Sense::click()).clicked() {
+                            if ui.colored_label(p.green, "● USB LIVE").interact(eg::Sense::click()).clicked() {
                                 self.page = Page::Live;
                             }
                         }
                     })
                 });
-                let pages: &[Page] = match self.page {
-                    Page::Home | Page::Robot => &[Page::Home, Page::Robot],
-                    Page::Live | Page::Runs | Page::Replay | Page::Analysis | Page::Tuning =>
-                        &[Page::Live, Page::Runs, Page::Replay, Page::Analysis, Page::Tuning],
-                    _ => &[],
-                };
-                if !pages.is_empty() {
-                    ui.horizontal_wrapped(|ui| {
-                        for &page in pages {
-                            if ui.selectable_label(self.page == page, page.label()).on_hover_text(page.help()).clicked() {
-                                self.page = page;
-                            }
-                        }
-                    });
-                }
             });
     }
 

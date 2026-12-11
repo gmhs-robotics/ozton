@@ -569,7 +569,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                     log_event!(Info, "motion", "Trajectory: terminal pose feedback");
                 }
                 let (requested, wheels, ready) = if terminal {
-                    let (wheels, ready) = controller.step(
+                    controller.step_with_desired(
                         DifferentialTarget::DriveToPose {
                             target,
                             reverse,
@@ -578,8 +578,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                         feedback,
                         dt,
                         options,
-                    );
-                    (wheels, wheels, ready)
+                    )
                 } else {
                     let ready = reached && slow
                         && (arrival == Arrival::Continue || heading_error <= options.heading_tolerance.value);
