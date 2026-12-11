@@ -54,6 +54,28 @@ impl OverrideField {
     pub fn motion_map(self) -> Option<MotionMap> {
         self.layout.motion_map()
     }
+
+    /// All surveyed goal housings belonging to this premade field description.
+    pub const fn goals(self) -> &'static [Goal; 9] {
+        self.layout.goals()
+    }
+
+    /// A surveyed goal selected by its stable field-relative identity.
+    pub const fn goal(self, id: GoalId) -> Goal {
+        self.layout.goal(id)
+    }
+
+    /// Nominal starting field geometry, including the initial scoring objects.
+    #[cfg(not(target_os = "vexos"))]
+    pub fn initial_motion_map(self) -> Option<MotionMap> {
+        self.layout.initial_motion_map()
+    }
+
+    /// Initial field geometry with only the selected goal housing removed for contact.
+    #[cfg(not(target_os = "vexos"))]
+    pub fn initial_motion_map_for_docking(self, id: GoalId) -> Option<MotionMap> {
+        self.layout.initial_motion_map_for_docking(id)
+    }
 }
 
 /// Static Override goal types, including the alliance of low goals.
@@ -93,17 +115,50 @@ impl GoalKind {
     }
 }
 
+/// Stable identity for one of the nine installed Override goals.
+///
+/// Names use the centered field frame: +X is right and +Y is forward.
+/// The identity is independent of alliance ownership (GoalKind).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum GoalId {
+    NorthWest,
+    NorthEast,
+    WestNorth,
+    EastNorth,
+    Midfield,
+    WestSouth,
+    EastSouth,
+    SouthWest,
+    SouthEast,
+}
+
+impl GoalId {
+    pub const ALL: [Self; 9] = [
+        Self::NorthWest,
+        Self::NorthEast,
+        Self::WestNorth,
+        Self::EastNorth,
+        Self::Midfield,
+        Self::WestSouth,
+        Self::EastSouth,
+        Self::SouthWest,
+        Self::SouthEast,
+    ];
+}
+
 /// An installed goal housing in centered field coordinates, in metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Goal {
+    pub id: GoalId,
     pub center: DVec2,
     pub kind: GoalKind,
 }
 
 impl Goal {
-    const fn from_drawing(x_mm: f64, y_mm: f64, kind: GoalKind) -> Self {
+    const fn from_drawing(id: GoalId, x_mm: f64, y_mm: f64, kind: GoalKind) -> Self {
         const CENTER_MM: f64 = 1783.2;
         Self {
+            id,
             center: DVec2::new((x_mm - CENTER_MM) * 0.001, (y_mm - CENTER_MM) * 0.001),
             kind,
         }
@@ -159,15 +214,15 @@ impl Goal {
 }
 
 const GOALS: [Goal; 9] = [
-    Goal::from_drawing(1185.1, 2979.3, GoalKind::Neutral),
-    Goal::from_drawing(2381.3, 2979.3, GoalKind::Blue),
-    Goal::from_drawing(587.1, 2381.3, GoalKind::Neutral),
-    Goal::from_drawing(2979.3, 2381.3, GoalKind::Blue),
-    Goal::from_drawing(1783.2, 1783.2, GoalKind::Midfield),
-    Goal::from_drawing(587.1, 1185.1, GoalKind::Red),
-    Goal::from_drawing(2979.3, 1185.1, GoalKind::Neutral),
-    Goal::from_drawing(1185.1, 587.1, GoalKind::Red),
-    Goal::from_drawing(2381.3, 587.1, GoalKind::Neutral),
+    Goal::from_drawing(GoalId::NorthWest, 1185.1, 2979.3, GoalKind::Neutral),
+    Goal::from_drawing(GoalId::NorthEast, 2381.3, 2979.3, GoalKind::Blue),
+    Goal::from_drawing(GoalId::WestNorth, 587.1, 2381.3, GoalKind::Neutral),
+    Goal::from_drawing(GoalId::EastNorth, 2979.3, 2381.3, GoalKind::Blue),
+    Goal::from_drawing(GoalId::Midfield, 1783.2, 1783.2, GoalKind::Midfield),
+    Goal::from_drawing(GoalId::WestSouth, 587.1, 1185.1, GoalKind::Red),
+    Goal::from_drawing(GoalId::EastSouth, 2979.3, 1185.1, GoalKind::Neutral),
+    Goal::from_drawing(GoalId::SouthWest, 1185.1, 587.1, GoalKind::Red),
+    Goal::from_drawing(GoalId::SouthEast, 2381.3, 587.1, GoalKind::Neutral),
 ];
 
 impl OverrideLayout {
@@ -182,6 +237,21 @@ impl OverrideLayout {
     pub const fn goals(self) -> &'static [Goal; 9] {
         match self {
             Self::Match | Self::Skills => &GOALS,
+        }
+    }
+
+    /// Look up one installed goal without relying on its array position.
+    pub const fn goal(self, id: GoalId) -> Goal {
+        match id {
+            GoalId::NorthWest => GOALS[0],
+            GoalId::NorthEast => GOALS[1],
+            GoalId::WestNorth => GOALS[2],
+            GoalId::EastNorth => GOALS[3],
+            GoalId::Midfield => GOALS[4],
+            GoalId::WestSouth => GOALS[5],
+            GoalId::EastSouth => GOALS[6],
+            GoalId::SouthWest => GOALS[7],
+            GoalId::SouthEast => GOALS[8],
         }
     }
 
@@ -259,8 +329,8 @@ impl OverrideLayout {
     /// remain obstacles. The caller must separately validate the approach
     /// against the selected goal's intended contact geometry.
     #[cfg(not(target_os = "vexos"))]
-    pub fn initial_motion_map_for_docking(self, goal: Goal) -> Option<MotionMap> {
-        let excluded = goal.footprint()?;
+    pub fn initial_motion_map_for_docking(self, id: GoalId) -> Option<MotionMap> {
+        let excluded = self.goal(id).footprint()?;
         let source = self.initial_motion_map()?;
         let mut map = MotionMap::new();
         for &surface in source.surfaces() {
@@ -364,9 +434,8 @@ mod docking_tests {
 
     #[test]
     fn docking_pose_places_the_robot_reference_at_the_goal_center() {
-        let goal = OVERRIDE.goals().get(1).copied();
-        assert!(goal.is_some(), "missing surveyed goal");
-        let Some(goal) = goal else { return };
+        let goal = OVERRIDE.goal(GoalId::NorthEast);
+        assert_eq!(goal.id, GoalId::NorthEast);
         let reference = DVec2::new(0.0, qty!(8.4 in).value);
         for heading in [qty!(0 deg), qty!(90 deg), qty!(-90 deg), qty!(180 deg)] {
             let pose = goal.docking_pose(heading, reference);
@@ -378,10 +447,8 @@ mod docking_tests {
 
     #[test]
     fn docking_map_excludes_only_the_selected_goal() {
-        let goal = OVERRIDE.goals().get(1).copied();
-        assert!(goal.is_some(), "missing surveyed goal");
-        let Some(goal) = goal else { return };
-        let map = OVERRIDE.initial_motion_map_for_docking(goal);
+        let goal = OVERRIDE.goal(GoalId::NorthEast);
+        let map = OVERRIDE.initial_motion_map_for_docking(GoalId::NorthEast);
         assert!(map.is_some(), "invalid docking map");
         let Some(map) = map else { return };
         let footprint = goal.footprint();
