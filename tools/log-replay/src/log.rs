@@ -1,5 +1,5 @@
-use percent_encoding::percent_decode_str;
-use std::{collections::{BTreeMap, HashMap}, io::{self, BufRead}, path::Path};
+use ozton_diagnostics::wire::{self, Packet};
+use std::{collections::BTreeMap, io::{self, Read}, path::Path};
 
 #[derive(Debug, Clone)]
 pub struct Row {
@@ -98,138 +98,133 @@ impl Session {
     }
 }
 
-type Schema = (String, Vec<String>);
-fn decoded(s: &str) -> String {
-    percent_decode_str(s).decode_utf8_lossy().into_owned()
+impl Row {
+    pub fn from_packet(packet: &Packet, ordinal: usize) -> Self {
+        let time = packet.micros().map(|t| t as f64 / 1000.0);
+        let mut fields: BTreeMap<_, _> = packet.fields().map(|(key, value)| {
+            (key.to_owned(), value.to_string())
+        }).collect();
+        if let Some(ms) = time {
+            fields.insert("t_ms".into(), ms.to_string());
+        }
+        Self { kind: packet.kind().into(), fields, line: ordinal, time }
+    }
 }
 
 pub fn read(path: &Path) -> io::Result<Vec<Session>> {
     parse(io::BufReader::new(std::fs::File::open(path)?))
 }
 
-pub fn parse(mut reader: impl BufRead) -> io::Result<Vec<Session>> {
-    let mut sessions = vec![Session::default()];
-    let mut schemas: HashMap<String, Schema> = HashMap::new();
-    let mut previous: HashMap<String, Vec<String>> = HashMap::new();
-    let mut raw = Vec::new();
-    let mut line = 0;
-    loop {
-        raw.clear();
-        if reader.read_until(b'\n', &mut raw)? == 0 { break; }
-        line += 1;
-        let session = sessions.last_mut().ok_or_else(|| io::Error::other("missing session"))?;
-        if !raw.ends_with(b"\n") { session.skipped += 1; break; }
-        let decoded_line = String::from_utf8_lossy(&raw);
-        let parts: Vec<_> = decoded_line.trim_end_matches(['\r','\n']).split(',').collect();
-        if parts.len() < 2 { continue; }
-        let id = parts[1];
-        let (kind, fields) = match parts[0] {
-            "S" if parts.len() >= 4 => {
-                schemas.insert(id.into(), (parts[2].into(), parts[3..].iter().map(|s| (*s).into()).collect()));
-                previous.remove(id);
-                continue;
-            }
-            "R" | "D" => {
-                let Some((kind, keys)) = schemas.get(id) else {
-                    session.skipped += 1; continue;
-                };
-                let values = if parts[0] == "R" {
-                    (parts.len() - 2 == keys.len()).then(|| parts[2..].iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
-                } else {
-                    previous.get(id).and_then(|base| {
-                        let mask = u128::from_str_radix(parts.get(2)?, 16).ok()?;
-                        if base.len() != keys.len() || base.len() > 128 ||
-                            (base.len() < 128 && mask >> base.len() != 0) ||
-                            mask.count_ones() as usize != parts.len().saturating_sub(3) {
-                            return None;
-                        }
-                        let mut changes = parts[3..].iter();
-                        base.iter().enumerate().map(|(i,v)| {
-                            if mask & (1u128 << i) != 0 { changes.next().map(|s| (*s).to_owned()) }
-                            else { Some(v.clone()) }
-                        }).collect::<Option<Vec<_>>>()
-                    })
-                };
-                let Some(values) = values else {
-                    previous.remove(id);
-                    session.skipped += 1;
-                    continue;
-                };
-                let fields = keys.iter().cloned().zip(values.iter().map(|v| decoded(v))).collect();
-                previous.insert(id.into(), values);
-                (kind.clone(), fields)
-            }
-            "DBG" => {
-                let fields: BTreeMap<_,_> = parts[2..].iter().filter_map(|s| {
-                    let (k,v) = s.split_once('=')?;
-                    Some((k.to_owned(), decoded(v)))
-                }).collect();
-                if id == "SESSION" {
-                    schemas.clear(); previous.clear();
-                    if !session.rows.is_empty() { sessions.push(Session::default()); }
-                } else if id == "SD_GAP" && fields.get("uncertain_bytes").is_some_and(|v| v != "0") {
-                    previous.clear();
-                }
-                (id.to_owned(), fields)
-            }
-            _ => {
-                // Preserve operational text (including warnings) for inspection.
-                let mut fields = BTreeMap::new();
-                fields.insert("message".to_owned(), decoded_line.trim().to_owned());
-                ("TEXT".to_owned(), fields)
-            }
-        };
-        let time = fields.get("t_ms").and_then(|s| s.parse::<f64>().ok()).filter(|v| v.is_finite());
-        if let Some(session) = sessions.last_mut() {
-            session.rows.push(Row {kind, fields, line, time});
-        }
-    }
-    sessions.retain(|s| !s.rows.is_empty() || s.skipped > 0);
-    for session in &mut sessions { session.finish(); }
-    Ok(sessions)
+pub fn parse(reader: impl Read) -> io::Result<Vec<Session>> {
+    let mut session = Session::default();
+    session.skipped = scan(reader, |packet| {
+        let ordinal = session.rows.len() + 1;
+        session.rows.push(Row::from_packet(&packet, ordinal));
+        Ok(())
+    })?;
+    session.finish();
+    Ok(vec![session])
 }
 
-pub fn export(path:&Path,format:&str,mut out:impl io::Write)->Result<(),String>{
-    use percent_encoding::{utf8_percent_encode,CONTROLS,AsciiSet};
-    const ESC:&AsciiSet=&CONTROLS.add(b',').add(b'%').add(b'=');
-    let sessions=read(path).map_err(|e|e.to_string())?;
-    if !matches!(format,"jsonl"|"legacy"|"text"){return Err("Export format must be jsonl, legacy or text".into());}
-    for (session,s) in sessions.iter().enumerate(){
-        let mut rows:Vec<_>=s.rows.iter().collect();
-        rows.sort_by_key(|r|r.line);
-        for r in rows{
-            if r.kind=="TEXT"{continue;}
-            match format{
-                "jsonl"=>{
-                    let mut object=serde_json::Map::new();
-                    object.insert("session".into(),serde_json::json!(session+1));
-                    object.insert("kind".into(),serde_json::json!(r.kind));
-                    for(k,v)in &r.fields{
-                        if matches!(k.as_str(),"session"|"kind"){continue;}
-                        let value=if r.kind=="BUILD"&&k!="t_ms"{serde_json::json!(v)}
-                            else if v=="true"||v=="false"{serde_json::json!(v=="true")}
-                            else if matches!(v.to_ascii_lowercase().as_str(),"nan"|"inf"|"-inf"|"none"){serde_json::Value::Null}
-                            else if let Ok(n)=v.parse::<i64>(){serde_json::json!(n)}
-                            else if let Ok(n)=v.parse::<u64>(){serde_json::json!(n)}
-                            else if let Ok(n)=v.parse::<f64>(){serde_json::json!(n)}
-                            else{serde_json::json!(v)};
-                        object.insert(k.clone(),value);
-                    }
-                    serde_json::to_writer(&mut out,&object).map_err(|e|e.to_string())?;
-                    writeln!(out).map_err(|e|e.to_string())?;
-                }
-                "legacy"=>{
-                    write!(out,"DBG,{}",r.kind).map_err(|e|e.to_string())?;
-                    for(k,v)in &r.fields{write!(out,",{}={}",k,utf8_percent_encode(v,ESC)).map_err(|e|e.to_string())?;}
-                    writeln!(out).map_err(|e|e.to_string())?;
-                }
-                _=>{
-                    writeln!(out,"session {}  {:>9}  {:<20}  {}",session+1,
-                        r.time.map(|v|format!("{v:.3}s")).unwrap_or_default(),r.kind,
-                        if r.kind=="EVENT"{crate::analysis::event_title(r)}else{format!("{:?}",r.fields)}).map_err(|e|e.to_string())?;
+fn scan(mut reader: impl Read, mut record: impl FnMut(Packet) -> io::Result<()>) -> io::Result<usize> {
+    let mut header = [0; wire::FILE_HEADER.len()];
+    match reader.read_exact(&mut header) {
+        Ok(()) if &header == wire::FILE_HEADER => {}
+        Err(error) if error.kind() != io::ErrorKind::UnexpectedEof => return Err(error),
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidData,
+            "Unsupported recording. Open a binary Ozton .log from current firmware.")),
+    }
+    let mut decoder = wire::Decoder::default();
+    let mut bytes = [0; 8192];
+    loop {
+        let count = reader.read(&mut bytes)?;
+        if count == 0 { break; }
+        decoder.push(&bytes[..count]);
+        for packet in decoder.by_ref() {
+            record(packet)?;
+        }
+    }
+    decoder.end_input();
+    for packet in decoder.by_ref() {
+        record(packet)?;
+    }
+    Ok(decoder.corrupt() + usize::from(decoder.trailing()))
+}
+
+pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), String> {
+    match format {
+        "jsonl" => {
+            let file = std::fs::File::open(path).map_err(|error| error.to_string())?;
+            scan(io::BufReader::new(file), |packet| {
+                serde_json::to_writer(&mut out, &json_record(&packet))?;
+                writeln!(out)
+            }).map_err(|error| error.to_string())?;
+        }
+        "text" => {
+            let sessions = read(path).map_err(|error| error.to_string())?;
+            for (index, session) in sessions.iter().enumerate() {
+                let mut rows: Vec<_> = session.rows.iter().collect();
+                rows.sort_by_key(|row| row.line);
+                for row in rows {
+                    let time = row.time.map(|time| format!("{time:.3}s")).unwrap_or_default();
+                    let fields = if row.kind == "EVENT" { crate::analysis::event_title(row) }
+                        else { format!("{:?}", row.fields) };
+                    writeln!(out, "session {}  {time:>9}  {:<20}  {fields}", index + 1, row.kind)
+                        .map_err(|error| error.to_string())?;
                 }
             }
         }
+        _ => return Err("Export format must be jsonl or text".into()),
     }
     Ok(())
+}
+
+fn json_record(packet: &Packet) -> serde_json::Value {
+    use serde_json::json;
+    let mut fields = serde_json::Map::new();
+    for (key, value) in packet.fields() {
+        let json = match value {
+            wire::Value::Text(text) => json!(text),
+            wire::Value::Bool(boolean) => json!(boolean),
+            wire::Value::Number(number) => json!(number),
+            wire::Value::Unsigned(number) => json!(number),
+            wire::Value::Signed(number) => json!(number),
+        };
+        fields.insert(key.into(), json);
+    }
+    fields.insert("session".into(), json!(1));
+    fields.insert("kind".into(), json!(packet.kind()));
+    if let Some(us) = packet.micros() {
+        fields.insert("t_ms".into(), json!(us as f64 / 1000.0));
+    }
+    fields.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn reads_binary_frames_and_preserves_typed_json() {
+        let mut recording = wire::FILE_HEADER.to_vec();
+        let mut frame = Vec::new();
+        wire::encode(&mut frame, "POSE", Some(Duration::from_micros(12345)), [
+            ("serial", wire::Value::Text("0012")),
+            ("trusted", wire::Value::Bool(true)),
+        ]).unwrap();
+        recording.extend(&frame);
+        let mut records = Vec::new();
+        scan(recording.as_slice(), |packet| {
+            records.push(json_record(&packet));
+            Ok(())
+        }).unwrap();
+        assert_eq!(records[0]["serial"], "0012");
+        assert_eq!(records[0]["trusted"], true);
+        assert_eq!(records[0]["t_ms"], 12.345);
+        let sessions = parse(recording.as_slice()).unwrap();
+        assert_eq!(sessions[0].rows[0].text("serial"), "0012");
+        assert_eq!(sessions[0].origin, 12.345);
+        assert!(parse(b"DBG|POSE|t_ms=12".as_slice()).is_err());
+    }
 }

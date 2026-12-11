@@ -16,7 +16,7 @@ pub enum Level {
 }
 
 impl Level {
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Self::Error => "ERROR",
             Self::Warn => "WARN",
@@ -62,12 +62,12 @@ pub fn now() -> Duration {
     )
 }
 
-/// Encode one string field for a schema 2 row.
+/// Escape one string for the diagnostic formatting adapter.
 pub fn field(value: impl fmt::Display) -> impl fmt::Display {
     Escaped(value)
 }
 
-/// Escape free-form values so every SD row is one line of comma-separated fields.
+/// Protect delimiters until the formatted fields are encoded as a binary frame.
 pub(super) struct Escaped<T>(pub T);
 
 impl<T: fmt::Display> fmt::Display for Escaped<T> {
@@ -115,18 +115,78 @@ pub fn message(level: Level, time: Duration, source: &str, message: fmt::Argumen
 
 #[doc(hidden)]
 pub fn row(level: Level, time: Duration, kind: &str, fields: fmt::Arguments<'_>) {
-    enqueue(
-        level,
-        format_args!("DBG,{kind},t_ms={},{fields}", time.as_millis()),
-    );
+    enqueue(level, time, kind, None, fields);
 }
 
-pub(super) fn enqueue(level: Level, fields: fmt::Arguments<'_>) {
+pub(super) fn enqueue(
+    level: Level,
+    time: Duration,
+    kind: &str,
+    sequence: Option<u64>,
+    fields: fmt::Arguments<'_>,
+) {
     #[cfg(target_os = "vexos")]
-    crate::sd::enqueue(
-        format_args!("{fields},level={}", level.label()),
-        level.usb(),
-    );
+    if sd_enabled() {
+        use fmt::Write as _;
+        static SCRATCH: std::sync::Mutex<(String, Vec<u8>)> =
+            std::sync::Mutex::new((String::new(), Vec::new()));
+        if let Ok(mut scratch) = SCRATCH.try_lock() {
+            let (text, packet) = &mut *scratch;
+            text.clear();
+            if text.write_fmt(fields).is_ok() {
+                let _ = super::formatted(packet, kind, time, sequence, Some(level.label()), text);
+                crate::sd::enqueue(packet, level.usb());
+            }
+        }
+    }
     #[cfg(not(target_os = "vexos"))]
-    let _ = (level, fields);
+    let _ = (level, time, kind, sequence, fields);
+}
+
+/// Publish low-rate localization to the controller's existing stdout FIFO.
+pub fn live_pose(time: Duration, position: [f64; 3], trusted: bool) {
+    #[cfg(target_os = "vexos")]
+    {
+        use crate::wire::{self, Value};
+        static FRAME: std::sync::Mutex<(Vec<u8>, Vec<u8>)> =
+            std::sync::Mutex::new((Vec::new(), Vec::new()));
+        let Ok(mut scratch) = FRAME.try_lock() else {
+            return;
+        };
+        let (packet, bytes) = &mut *scratch;
+        let [x, y, heading] = position;
+        if wire::encode(
+            packet,
+            "LIVE_POSE",
+            Some(time),
+            [
+                ("x_m", Value::Number(x)),
+                ("y_m", Value::Number(y)),
+                ("heading_rad", Value::Number(heading)),
+                ("trusted", Value::Bool(trusted)),
+            ],
+        )
+        .is_ok()
+        {
+            // The controller FIFO returns NUL-terminated UTF-8.
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            bytes.clear();
+            bytes.extend_from_slice(wire::USB_PREFIX.as_bytes());
+            for &byte in packet.iter() {
+                bytes.extend_from_slice(&[HEX[(byte >> 4) as usize], HEX[(byte & 15) as usize]]);
+            }
+            bytes.push(b'\n');
+            // Channel 1 is terminal stdout. Only submit a full frame if the
+            // FIFO can take it. Never wait for a host in the localization loop.
+            // SAFETY: bytes remains alive across the call and the SDK reads
+            // exactly the length of this initialized slice.
+            unsafe {
+                if vex_sdk::vexSerialWriteFree(1) >= bytes.len() as i32 {
+                    let _ = vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), bytes.len() as u32);
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "vexos"))]
+    let _ = (time, position, trusted);
 }

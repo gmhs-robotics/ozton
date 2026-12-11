@@ -14,7 +14,7 @@ cargo run --release --manifest-path tools/log-replay/Cargo.toml -- inspect /abso
 
 Agents should build once (`cargo build --release --manifest-path tools/log-replay/Cargo.toml --bin ozton-hub`) then invoke `tools/log-replay/target/release/ozton-hub` directly. The default target must be a desktop host, not thumbv7a-vex-v5. If the root Cargo config sets a VEX target, run in this crate directory or add an explicit host target. No X11, GPU, simulator, or Brain connection is needed for the CLI.
 
-All analysis commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. The CLI-only export command emits JSONL, legacy DBG or human-readable text. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes the same read and calibration operations through local JSON-RPC stdio MCP tools; configure your coding agent with the absolute binary path and args ["mcp"]. This adapter has not yet been integration-tested with an MCP client. It does not start a network server.
+All analysis commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. The CLI-only export command emits JSONL or human-readable text. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes the same read and calibration operations through local JSON-RPC stdio MCP tools; configure your coding agent with the absolute binary path and args ["mcp"]. This adapter has not yet been integration-tested with an MCP client. It does not start a network server.
 
 ## Typical agent workflow
 

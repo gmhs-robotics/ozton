@@ -6,11 +6,11 @@ from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("log")
-parser.add_argument("--legacy", action="store_true")
+parser.add_argument("--text", action="store_true")
 args = parser.parse_args()
 log = str(Path(args.log).resolve())
 crate = Path(__file__).resolve().parent / "log-replay"
-format_name = "legacy" if args.legacy else "jsonl"
+format_name = "text" if args.text else "jsonl"
 binary = os.environ.get("OZTON_HUB")
 if binary:
     os.execvp(binary, [binary, "export", log, format_name])

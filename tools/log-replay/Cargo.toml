@@ -12,7 +12,7 @@ publish = false
 
 [features]
 default = []
-gui = ["dep:macroquad", "dep:gltf", "dep:egui-macroquad", "dep:rfd", "dep:egui_plot"]
+gui = ["dep:macroquad", "dep:gltf", "dep:egui-macroquad", "dep:rfd", "dep:egui_plot", "dep:vex-v5-serial", "dep:tokio"]
 
 [lib]
 name = "ozton_hub"
@@ -31,7 +31,6 @@ required-features = ["gui"]
 macroquad = { version = "0.4", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-percent-encoding = "2"
 
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"], optional = true }
 
@@ -46,3 +45,6 @@ fs2 = "0.4"
 object = { version = "0.37", default-features = false, features = ["std", "read_core", "elf"] }
 
 ozton-description = { path = "../robot-description" }
+ozton-diagnostics = { path = "../../packages/ozton-diagnostics" }
+vex-v5-serial = { version = "0.5.1", default-features = false, features = ["serial"], optional = true }
+tokio = { version = "1", features = ["rt", "time"], optional = true }

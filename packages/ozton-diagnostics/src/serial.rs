@@ -20,20 +20,23 @@ pub struct Frame {
 }
 
 impl Frame {
-    /// Write a DBG row to any sink, including a serial tap or test buffer.
+    /// Write one binary frame to any sink.
     pub fn write_row(
         &self,
         mut sink: impl Write,
         kind: &str,
         fields: fmt::Arguments<'_>,
     ) -> io::Result<()> {
-        writeln!(
-            sink,
-            "DBG,{kind},seq={},t_ms={},{}",
-            self.sequence,
-            self.time.as_millis(),
-            fields
-        )
+        let mut bytes = Vec::new();
+        formatted(
+            &mut bytes,
+            kind,
+            self.time,
+            Some(self.sequence),
+            None,
+            &fields.to_string(),
+        )?;
+        sink.write_all(&bytes)
     }
 
     /// Record a debug sample on SD.
@@ -47,16 +50,41 @@ impl Frame {
     /// Record a sample at an explicit level on SD.
     #[cfg(feature = "logging")]
     pub fn record(&self, level: Level, kind: &str, fields: fmt::Arguments<'_>) {
-        levels::enqueue(
-            level,
-            format_args!(
-                "DBG,{kind},seq={},t_ms={},{fields}",
-                self.sequence,
-                self.time.as_millis()
-            ),
-        );
+        levels::enqueue(level, self.time, kind, Some(self.sequence), fields);
     }
 }
+
+fn formatted(
+    output: &mut Vec<u8>,
+    kind: &str,
+    time: Duration,
+    sequence: Option<u64>,
+    level: Option<&str>,
+    fields: &str,
+) -> io::Result<()> {
+    use crate::wire::{FormattedField, Value, encode};
+    let sequence = sequence.map(|value| FormattedField::Typed("seq", Value::Unsigned(value)));
+    let level = level.map(|value| FormattedField::Typed("level", Value::Text(value)));
+    encode(
+        output,
+        kind,
+        Some(time),
+        sequence
+            .into_iter()
+            .chain(level)
+            .chain(fields.split(',').filter_map(|item| {
+                let (key, value) = item.split_once('=')?;
+                Some(FormattedField::Raw(
+                    key,
+                    value,
+                    matches!(kind, "BUILD" | "EVENT"),
+                ))
+            })),
+    )
+}
+
+#[cfg(feature = "logging")]
+pub use levels::live_pose;
 
 /// An informational event independent of periodic sampling.
 pub fn event(time: Duration, fields: fmt::Arguments<'_>) {

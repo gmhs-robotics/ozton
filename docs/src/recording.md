@@ -1,14 +1,14 @@
 # Logging and profiling
 
-Build firmware with the logging feature and insert a writable SD card before starting the program. USB shows operational messages. The SD sink records detailed telemetry in a new numbered log (`1.log`, `2.log`, …), using the lossless schema-4 delta format. The SD card's `index.log` stores the highest allocated number. Keep this file even when deleting old logs; existing numbered files are never reopened. Logging is optional; normal competition firmware can omit it.
+Build firmware with the logging feature and insert a writable SD card before starting the program. Ozton records telemetry to a new numbered binary file (`1.log`, `2.log`, …). Keep the binary `index.bin` and `index.bin.bak` files when deleting recordings to retain the run numbering. Firmware opens new files exclusively to protect existing recordings.
 
 ```sh
 cargo build --release --features logging
 cargo run --manifest-path tools/log-replay/Cargo.toml -- export 1.log jsonl > telemetry.jsonl
-cargo run --manifest-path tools/log-replay/Cargo.toml -- export 1.log legacy > telemetry.log
+cargo run --manifest-path tools/log-replay/Cargo.toml -- export 1.log text > telemetry.txt
 ```
 
-Copy the SD file to your computer first. The standalone [Robot Hub](../../tools/log-replay/README.md) reads compact logs directly, provides structured analysis, and supports JSONL, legacy DBG and text export. The old Python entry point forwards to Robot Hub for compatibility.
+Copy the SD file to your computer first. The standalone [Robot Hub](../../tools/log-replay/README.md) reads the versioned binary recordings directly, provides structured analysis, and supports JSONL and text export. Use an earlier Hub version to open text-format recordings from older firmware.
 
 ## What is recorded
 
@@ -24,7 +24,7 @@ Ozton starts the diagnostics task automatically when competition begins. It read
 
 Motor rows use the port number as the stable identifier. Shared Ozton motor groups also supply the exact software command (including voltage); for unregistered motors the SDK's available mode, brake, RPM and position target registers are recorded instead. Unknown requested values are NaN, not fabricated from measured voltage. Localization workers automatically supply pose, calibrated wheel feedback and IMU samples. During motion, a shared rate gate avoids duplicate drivetrain snapshots.
 
-The scheduler may produce fewer samples; use actual timestamps. Serialization reuses scratch buffers and a bounded schema dictionary. `ozton::run` handles startup error and panic logging, SD writer lifetime and the startup duration. With logging disabled, no hardware-sampling task is started.
+The scheduler may produce fewer samples; use actual timestamps. Serialization reuses a scratch buffer. `ozton::run` handles startup error and panic logging, SD writer lifetime and the startup duration. With logging disabled, no hardware-sampling task is started.
 
 For a flat `#[vexide::main]`, return `Result<(), StartupError>` and bind
 `let startup = Startup::with_metadata(metadata);` before constructing devices.
@@ -48,11 +48,11 @@ PROFILE rows summarize each active stage over a flush window (normally about one
 
 Tracking measures device sampling. Localization includes estimator work and its logging. MclPredict and MclObserve are nested inside Localization. MotionTick covers synchronous work in physical-velocity Seeking, Planner measures the synchronous path search, HardwareReport measures diagnostic snapshots, and SdFlush measures synchronous SD I/O. These timings are inclusive; do not add nested totals together as if they were independent CPU consumption.
 
-A long flush or planning spike may delay the next control tick. A high average in localization may indicate expensive particle work. Use counts and timestamps to distinguish infrequent spikes from continuous load. SD_GAP indicates dropped rows or uncertain writes. Disable and allow the writer to flush before removing the card.
+A long flush or planning spike may delay the next control tick. A high average in localization may indicate expensive particle work. Use counts and timestamps to distinguish infrequent spikes from continuous load. SD_GAP reports rows dropped when the writer falls behind. Disable and allow the writer to flush before removing the card.
 
 ## Format
 
-SESSION marks a new run. BUILD is a plain DBG row so provenance stays readable directly on the card. S rows define a schema ID, record kind and field names. R rows use that ID and list values. Schema 4 adds D rows, which store a hexadecimal change mask and only the changed values, with independent histories for named devices and ports. Full S/R keyframes are emitted after sync or recovery. All recorded timestamps and numeric precision are preserved. The decoder also reads schema 3. The writer keeps the file open, submits roughly 4 KiB per write, syncs about once a second and backs off after slow calls. SD_QUEUE reports backlog. Optional hardware sampling pauses under pressure and the bounded queue reserves space for operational records. No synchronous VEXos I/O call has a guaranteed latency. Preserve original logs so a later decoder can recover all available fields.
+A binary header identifies the format version. Each independent record contains the kind, a microsecond timestamp when available, typed fields, and a checksum. The Hub recovers valid records after damaged frames and reports truncated tails. The firmware keeps the file open, syncs about once a second, and resumes partial writes from the last confirmed byte. Optional hardware sampling pauses as the bounded queue fills. SD_QUEUE reports backlog.
 
 Startup records enter the bounded memory buffer immediately. SD file opening
 runs on the writer task after the hardware initialization future has yielded,
@@ -60,5 +60,12 @@ so synchronous card setup can overlap IMU calibration. The startup event reports
 elapsed application initialization and the SD event reports card-open duration.
 A failed card probe disables the SD sink; operational USB messages remain.
 
-USB is reserved for readable operational events: command start/settle, distance-reset request/result, and motion interruption/failure.
-Numeric per-tick motion, localization and profiling rows remain SD-only.
+## Live over Controller USB
+
+Pair the V5 Controller with the Brain and connect the Controller's USB cable to
+your computer. Start firmware built with `logging` and open **Live Robot** in
+the Hub. Select the Controller and click **Connect**. The inspector shows the
+localization status, and the field displays the latest fresh, trusted pose.
+An SD card is optional.
+Firmware uploads and the live view share the Controller port, so disconnect the
+live view before uploading. Live mode only reads the robot's console data.

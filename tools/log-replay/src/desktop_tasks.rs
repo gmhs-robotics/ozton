@@ -257,6 +257,12 @@ impl App {
     }
 
     pub(crate) fn poll(&mut self) {
+        if let Some(result) = self.live.poll() {
+            match result {
+                Ok(message) => self.succeed(message),
+                Err(error) => self.fail(error),
+            }
+        }
         if let Some(result) = self.recordings.poll() {
             match result {
                 Ok(Completed::Opened(run, autoplay)) => {

@@ -85,6 +85,7 @@
           pkgs.libxkbcommon
           pkgs.dbus
           pkgs.libglvnd
+          pkgs.udev
         ]);
         replayPkgConfigPath = pkgs.lib.makeSearchPath "lib/pkgconfig" replayDevLibraries;
         replayShellHook = pkgs.lib.optionalString pkgs.stdenv.isLinux ''

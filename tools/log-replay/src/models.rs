@@ -2,6 +2,9 @@
 use macroquad::prelude::*;
 use std::{collections::BTreeMap, path::Path};
 
+mod markers;
+mod surface;
+
 pub struct Model { parts: BTreeMap<String, Vec<Part>> }
 struct Part { mesh: Mesh, normals: Vec<Vec3>, base: Color, material: String }
 impl Model {
@@ -36,12 +39,20 @@ impl Model {
                 for (vertex,normal) in vertices.iter_mut().zip(&part.normals) {
                     vertex.position=transform.transform_point3(vertex.position);
                     let n=normal_transform.transform_vector3(*normal).normalize_or_zero();
-                    let shade=0.65+0.35*n.dot(light).max(0.0);
+                    let incidence = n.dot(light);
+                    // The perimeter CAD represents the thin rails and panels
+                    // with surfaces visible from both sides.
+                    let diffuse = if name == "perimeter" {
+                        incidence.abs()
+                    } else {
+                        incidence.max(0.0)
+                    };
+                    let shade = 0.65 + 0.35 * diffuse;
                     let color=Color::new(base.r*shade,base.g*shade,base.b*shade,base.a);
                     *vertex=Vertex::new2(vertex.position,Vec2::ZERO,color);
                 }
                 let mut indices=part.mesh.indices.clone();
-                if transform.determinant()<0.0 {for tri in indices.chunks_exact_mut(3){tri.swap(1,2);}}
+                if transform.determinant()<0.0 {for tri in indices.as_chunks_mut::<3>().0 {tri.swap(1,2);}}
                 meshes.push(Mesh{vertices,indices,texture:None});
             }
         }
@@ -66,25 +77,29 @@ fn walk(node:gltf::Node<'_>, parent:Mat4, bytes:&[u8], output:&mut Vec<Part>)->R
                 "tagLight"=>rgb(16053492),"tape"=>rgb(15856113),
                 "tapeRed"=>rgb(13707826),"tapeBlue"=>rgb(2907094),
                 "goal"=>rgb(3158584),"mount"=>rgb(2763568),"steel"=>rgb(12830671),
-                
+
                 "clear"=>Color::new(0.65,0.82,0.9,0.55),
                 _=>Color::new(r,g,b,a),
             };
             let normal_transform=transform.inverse().transpose();
             let supplied_normals=reader.read_normals().map(|normals| normals.map(|n|
                 normal_transform.transform_vector3(Vec3::from_array(n)).normalize_or_zero()).collect::<Vec<_>>());
-            // Macroquad batches with u16 indices; small chunks also fit its default geometry buffers.
-            for chunk in indices.chunks(1500) {
-                let mut vertices=Vec::with_capacity(chunk.len());
-                let mut normals=Vec::with_capacity(chunk.len());
-                for tri in chunk.chunks_exact(3){
-                    let ix=[tri[0] as usize,tri[1] as usize,tri[2] as usize];
-                    let [Some(&a),Some(&b),Some(&c)]=[positions.get(ix[0]),positions.get(ix[1]),positions.get(ix[2])] else {return Err("GLB index outside POSITION".into());};
-                    let face=(b-a).cross(c-a).normalize_or_zero();
-                    for (p,index) in [a,b,c].into_iter().zip(ix) {
-                        let normal=supplied_normals.as_ref().and_then(|v|v.get(index)).copied().unwrap_or(face);
+            let mut indices = indices;
+            if transform.determinant() < 0.0 {
+                for triangle in indices.as_chunks_mut::<3>().0 {
+                    triangle.swap(1, 2);
+                }
+            }
+            let faces = surface::prepare(&positions, &indices)?;
+            // Macroquad batches with u16 indices and bounded geometry buffers.
+            for chunk in faces.chunks(500) {
+                let mut vertices = Vec::with_capacity(chunk.len() * 3);
+                let mut normals = Vec::with_capacity(chunk.len() * 3);
+                for (face, reconstructed) in chunk {
+                    for (&index, &normal) in face.indices.iter().zip(reconstructed) {
+                        let normal = supplied_normals.as_ref().map_or(normal, |data| data[index]);
                         normals.push(normal);
-                        vertices.push(Vertex::new2(p,Vec2::ZERO,base));
+                        vertices.push(Vertex::new2(positions[index], Vec2::ZERO, base));
                     }
                 }
                 let indices=(0..vertices.len() as u16).collect();
@@ -124,18 +139,31 @@ impl Assets {
         let red=rgb(13707826); let blue=rgb(2907094); let neutral=rgb(3158584);
         if !field.has("perimeter")||!field.has("tile"){return Err("Missing perimeter or tile component".into());}
         meshes.extend(field.instance(Some("perimeter"), scale, Some(rgb(0xAEB3BC))));
+        meshes.extend(markers::gps_strips(scale));
         for x in 0..6 {for y in 0..6 {
             let center=tr((x as f32-2.5)*0.598058,0.000711,(y as f32-2.5)*0.598058);
             meshes.extend(field.instance(Some("tile"),scale*center*Mat4::from_rotation_x(std::f32::consts::PI),Some(tile)));
         }}
         if let Some(game)=game{
             let yellow=rgb(15779114);
-            let goals=[(-0.5981,1.1961,"goal_short",neutral),(0.5981,1.1961,"goal_alliance",blue),
-                (-1.1961,0.5981,"goal_short",neutral),(1.1961,0.5981,"goal_alliance",blue),
-                (0.0,0.0,"goal_tall",neutral),(-1.1961,-0.5981,"goal_alliance",red),
-                (1.1961,-0.5981,"goal_short",neutral),(-0.5981,-1.1961,"goal_alliance",red),
-                (0.5981,-1.1961,"goal_short",neutral)];
-            for (x,y,root,c) in goals {meshes.extend(game.instance(Some(root),tr(x,0.0,-y),if root=="goal_alliance"{Some(c)}else{None}));}
+            // Tag IDs follow the official Override Appendix A field map.
+            let goals = [
+                (-0.5981, 1.1961, "goal_short", neutral, 4),
+                (0.5981, 1.1961, "goal_alliance", blue, 3),
+                (-1.1961, 0.5981, "goal_short", neutral, 1),
+                (1.1961, 0.5981, "goal_alliance", blue, 2),
+                (0.0, 0.0, "goal_tall", neutral, 0),
+                (-1.1961, -0.5981, "goal_alliance", red, 2),
+                (1.1961, -0.5981, "goal_short", neutral, 1),
+                (-0.5981, -1.1961, "goal_alliance", red, 3),
+                (0.5981, -1.1961, "goal_short", neutral, 4),
+            ];
+            for (x, y, root, color, tag_id) in goals {
+                let origin = vec3(x, 0.0, -y);
+                let tint = (root == "goal_alliance").then_some(color);
+                meshes.extend(game.instance(Some(root), Mat4::from_translation(origin), tint));
+                meshes.extend(markers::goal_tags(&game, root, origin, tag_id));
+            }
             // Exported tape already shares the field's X/Z orientation.
             meshes.extend(game.instance(Some("tape"),tr(0.0,0.0015,0.0),None));
             // Use actual separately modeled upper/lower halves. Match and Skills

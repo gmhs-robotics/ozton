@@ -8,6 +8,7 @@ mod desktop_diagnostics;
 mod desktop_editor;
 mod desktop_feedback;
 mod desktop_home;
+mod desktop_live;
 mod desktop_pages;
 mod desktop_planner;
 mod desktop_project;
@@ -63,6 +64,7 @@ struct App {
     description: desktop_description::DescriptionEditor,
     editor: desktop_editor::Editor,
     replay: desktop_replay::Replay,
+    live: desktop_live::Live,
     tuning: desktop_tuning::Tuning,
     assets: Option<models::Assets>,
     assets_key: String,
@@ -170,7 +172,11 @@ impl App {
         }
         if let Some(rect) = self.viewport {
             self.refresh_geometry();
-            if self.page == Page::Robot {
+            if self.page == Page::Live {
+                self.replay.render_live(
+                    rect, &self.effective, self.assets.as_ref(), self.live.pose(),
+                );
+            } else if self.page == Page::Robot {
                 self.replay.render(
                     rect,
                     &log::Session::default(),

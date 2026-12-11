@@ -10,4 +10,7 @@ edition = "2024"
 workspace = true
 
 [features]
-logging = []
+logging = ["dep:vex-sdk"]
+
+[target.'cfg(target_os = "vexos")'.dependencies]
+vex-sdk = { version = "0.29", optional = true }

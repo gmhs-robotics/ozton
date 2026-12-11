@@ -78,10 +78,16 @@ impl App {
             }
             if ui
                 .button("Open recording…")
-                .on_hover_text("Open a standalone Ozton .log file")
+                .on_hover_text("Open a binary Ozton .log recording")
                 .clicked()
             {
                 self.open_recording();
+            }
+            if ui.button("View live robot")
+                .on_hover_text("View localization from a V5 Controller connected by USB")
+                .clicked()
+            {
+                self.page = Page::Live;
             }
         });
     }

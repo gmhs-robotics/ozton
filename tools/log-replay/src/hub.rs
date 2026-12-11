@@ -22,7 +22,7 @@ fn main()->std::process::ExitCode {
     } else if matches!(args.first().map(String::as_str),Some("export")) {
         match args.as_slice(){
             [_,path,format]=>ozton_hub::log::export(std::path::Path::new(path),format,&mut out),
-            _=>Err("Usage: ozton-hub export LOG jsonl|legacy|text".into())
+            _=>Err("Usage: ozton-hub export LOG jsonl|text".into())
         }
     } else {
         match ozton_hub::agent::dispatch(&args) {

@@ -1,21 +1,27 @@
 //! Allocate a new run file and persist its high-water mark.
 
 use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, Write},
+    fs::{File, OpenOptions},
+    io::{self, Read, Write},
     path::Path,
 };
 
-const INDEX: &str = "index.log";
-const BACKUP: &str = "index.bak";
+const INDEX: &str = "index.bin";
+const BACKUP: &str = "index.bin.bak";
 
 fn read_counter(path: &Path) -> io::Result<Option<u64>> {
-    match fs::read_to_string(path) {
-        Ok(value) => value
-            .trim()
-            .parse()
-            .map(Some)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid SD log index")),
+    match File::open(path) {
+        Ok(mut file) => {
+            let mut bytes = [0; 8];
+            file.read_exact(&mut bytes)?;
+            if file.read(&mut [0])? != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "invalid SD log index",
+                ));
+            }
+            Ok(Some(u64::from_le_bytes(bytes)))
+        }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
@@ -23,7 +29,7 @@ fn read_counter(path: &Path) -> io::Result<Option<u64>> {
 
 fn write_counter(path: &Path, highest: u64) -> io::Result<()> {
     let mut counter = File::create(path)?;
-    writeln!(counter, "{highest}")?;
+    counter.write_all(&highest.to_le_bytes())?;
     counter.sync_all()
 }
 
@@ -60,7 +66,7 @@ pub(super) fn open_log(directory: &Path) -> io::Result<(String, File, Option<io:
         };
         // Persist the session before advancing either counter. A numbered
         // file is never reused, even if publishing its reservation fails.
-        file.write_all(super::SESSION)?;
+        file.write_all(super::FILE_HEADER)?;
         file.sync_all()?;
         // Update the older or invalid copy first. Never risk the latest
         // valid counter until another copy has been written.
