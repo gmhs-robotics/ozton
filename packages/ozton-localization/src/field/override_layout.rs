@@ -1,6 +1,10 @@
 //! Nominal fixed goal housings from the 2026–2027 Override manual, Appendix A.
 
-use ozton_math::{geometry::DVec2, qty, uom::si::f64::Length};
+use ozton_math::{
+    geometry::{DVec2, Pose, rotation, wrap_heading},
+    qty,
+    uom::si::f64::{Angle, Length},
+};
 
 use super::{Alliance, Field, MotionMap, Surface, SurfaceMap};
 
@@ -120,6 +124,22 @@ impl Goal {
         self.band(qty!(142.5 mm), Length::default(), self.kind.height())
     }
 
+    /// Robot pose when a known body-frame reference point is seated at this goal.
+    ///
+    /// The reference is expressed from the robot's localization origin, not
+    /// the chassis center. This keeps goal docking independent of Footprint's
+    /// rectangular collision model.
+    pub fn docking_pose(self, heading: Angle, robot_reference: DVec2) -> Option<Pose> {
+        if !self.center.is_finite() || !heading.value.is_finite() || !robot_reference.is_finite() {
+            return None;
+        }
+        let heading = wrap_heading(heading);
+        Some(Pose::new(
+            self.center - rotation(heading).rotate(robot_reference),
+            heading,
+        ))
+    }
+
     fn band(self, width: Length, bottom: Length, top: Length) -> Option<Surface> {
         let a = 0.5 * width.value;
         let b = a * (core::f64::consts::SQRT_2 - 1.0);
@@ -234,6 +254,23 @@ impl OverrideLayout {
         Some(map)
     }
 
+    /// Initial field geometry for a docking approach, excluding only the
+    /// selected goal housing. Other goals, loose objects, pins and loaders
+    /// remain obstacles. The caller must separately validate the approach
+    /// against the selected goal's intended contact geometry.
+    #[cfg(not(target_os = "vexos"))]
+    pub fn initial_motion_map_for_docking(self, goal: Goal) -> Option<MotionMap> {
+        let excluded = goal.footprint()?;
+        let source = self.initial_motion_map()?;
+        let mut map = MotionMap::new();
+        for &surface in source.surfaces() {
+            if surface != excluded {
+                map.add(surface);
+            }
+        }
+        Some(map)
+    }
+
     /// Fixed obstacles for a cleared practice field, including goals and loaders.
     #[cfg(not(target_os = "vexos"))]
     pub fn fixed_motion_map(self) -> Option<MotionMap> {
@@ -318,5 +355,37 @@ impl OverrideLayout {
             }
         }
         Some(map)
+    }
+}
+
+
+#[cfg(test)]
+mod docking_tests {
+    use super::*;
+
+    #[test]
+    fn docking_pose_places_the_robot_reference_at_the_goal_center() {
+        let Some(goal) = OVERRIDE.goals().get(1).copied() else {
+            panic!("missing surveyed goal");
+        };
+        let reference = DVec2::new(0.0, qty!(8.4 in).value);
+        for heading in [qty!(0 deg), qty!(90 deg), qty!(-90 deg), qty!(180 deg)] {
+            let Some(pose) = goal.docking_pose(heading, reference) else {
+                panic!("invalid docking pose");
+            };
+            assert!((pose.transform_point(reference) - goal.center).length() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn docking_map_excludes_only_the_selected_goal() {
+        let Some(goal) = OVERRIDE.goals().get(1).copied() else {
+            panic!("missing surveyed goal");
+        };
+        let Some(map) = OVERRIDE.initial_motion_map_for_docking(goal) else {
+            panic!("invalid docking map");
+        };
+        assert!(!map.surfaces().contains(&goal.footprint().unwrap()));
+        assert!(map.surfaces().len() > 1);
     }
 }
