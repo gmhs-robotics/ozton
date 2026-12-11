@@ -65,7 +65,7 @@ async fn main() {
     let asset_dir=cfg.asset_dir.as_deref().map(PathBuf::from).or_else(||{
         let path=PathBuf::from("models"); path.join("field.glb").is_file().then_some(path)
     });
-    let assets=asset_dir.as_deref().and_then(|dir|match models::Assets::load(dir,cfg.robot_model.as_deref(),cfg.width_m,cfg.length_m,cfg.override_goals){
+    let assets=asset_dir.as_deref().and_then(|dir|match models::Assets::load(dir,cfg.robot_model.as_deref(),cfg.width_m,cfg.length_m,cfg.override_goals,cfg.initial_objects){
         Ok(value)=>Some(value),
         Err(error)=>{eprintln!("Detailed assets unavailable; using primitive scene: {error}");None}
     });
