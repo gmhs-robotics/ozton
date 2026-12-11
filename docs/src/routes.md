@@ -41,13 +41,20 @@ before motion. Untagged routes such as Disable remain available.
 
 Use distinct menu labels. The Brain menu displays the registered routes in order and starts on the first one. Add a no-op route explicitly to offer a Disable option. A driver-only robot can omit `ROUTES` to skip the selector. The selected route future is boxed once per autonomous activation so routines with different future types fit in the same static list.
 
-Build and attach the UI in the async startup block passed to `ozton::run`.
+Ozton cancels the route when field control leaves autonomous and stops robot
+outputs on entering Disabled. A route that returns early also receives output
+cleanup.
+
+Build and attach the UI in the async startup block passed to `ozton::run` or
+`ozton::run_with_metadata`. The stock UI can show a message while devices initialize.
 
 ```rust,ignore
-use ozton::{runtime::Runtime, ui::Ui};
+use ozton::prelude::*;
 
-let ui = Ui::builder(display).build();
-let runtime = Runtime::new(robot).with_ui(ui);
+let mut ui = Ui::builder(display).build();
+ui.show_initializing("Initializing robot - keep stationary");
+let robot = initialize_hardware().await?;
+Ok(Runtime::new(robot).with_ui(ui))
 ```
 
 The builder uses the stock dark theme. Use `with_theme` to change its colors or `with_background` to draw behind the menu. For a custom UI, pass a selector factory to `with_ui`. The factory receives the registered choices in order and returns a `RouteSelector`. Initialize it on the first choice.

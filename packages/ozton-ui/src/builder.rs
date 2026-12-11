@@ -1,4 +1,4 @@
-use vexide::display::Display;
+use vexide::display::{Display, Font, FontFamily, FontSize, Rect, Text};
 
 use crate::{
     RouteChoice, RouteMenu, RouteSelector,
@@ -27,6 +27,38 @@ impl Ui {
             background: None,
             ports: None,
         }
+    }
+
+    /// Show a startup message with the configured theme and background before
+    /// handing this UI to the competition runtime.
+    pub fn show_initializing(&mut self, message: &str) {
+        let UiBuilder {
+            display,
+            theme,
+            background,
+            ..
+        } = &mut self.0;
+        display.erase(theme.background_default);
+        if let Some(draw) = background {
+            draw(
+                display,
+                Rect::new(
+                    [0, 0],
+                    [Display::HORIZONTAL_RESOLUTION, Display::VERTICAL_RESOLUTION],
+                ),
+                theme.background_default,
+            );
+        }
+        display.draw_text(
+            &Text::from_string(
+                message,
+                Font::new(FontSize::MEDIUM, FontFamily::Proportional),
+                [8, 12],
+            ),
+            theme.text_default,
+            None,
+        );
+        display.render();
     }
 }
 

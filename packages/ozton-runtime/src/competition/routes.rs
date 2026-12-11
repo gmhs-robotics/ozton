@@ -45,7 +45,6 @@ pub struct RobotRoute<R: OztonCompete> {
     pub field: Option<RouteField>,
     pub alliance: Option<Alliance>,
     handler: RouteHandler<R>,
-    pub(super) timeout: Option<std::time::Duration>,
 }
 
 impl<R: OztonCompete> RobotRoute<R> {
@@ -56,7 +55,6 @@ impl<R: OztonCompete> RobotRoute<R> {
             field: None,
             alliance: None,
             handler,
-            timeout: None,
         }
     }
 
@@ -71,7 +69,6 @@ impl<R: OztonCompete> RobotRoute<R> {
             field: Some(field),
             alliance: None,
             handler,
-            timeout: None,
         }
     }
 
@@ -86,7 +83,6 @@ impl<R: OztonCompete> RobotRoute<R> {
             field: None,
             alliance: Some(alliance),
             handler,
-            timeout: None,
         }
     }
 
@@ -102,7 +98,6 @@ impl<R: OztonCompete> RobotRoute<R> {
             field: Some(field),
             alliance,
             handler,
-            timeout: None,
         }
     }
 
@@ -129,12 +124,6 @@ impl<R: OztonCompete> RobotRoute<R> {
                 self.alliance
             },
         }
-    }
-
-    /// Hard deadline for the entire selected route, including preparation.
-    pub const fn with_timeout(mut self, timeout: std::time::Duration) -> Self {
-        self.timeout = Some(timeout);
-        self
     }
 
     pub(super) async fn run(self, robot: &mut R) -> Result<(), R::Error> {
