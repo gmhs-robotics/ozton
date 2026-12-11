@@ -40,11 +40,6 @@ impl ObservationLayoutSource for ObservationLayout<'_> {
     }
 }
 
-/// A tracking configuration with statically installed range sources.
-pub trait RangeLayoutSource: ObservationLayoutSource + HasRange {}
-
-impl<T: ObservationLayoutSource + HasRange + ?Sized> RangeLayoutSource for T {}
-
 #[derive(Clone, Copy, Debug)]
 pub enum DisplacementObservation {
     /// Cumulative travel of a tracking wheel along its mounted projection.

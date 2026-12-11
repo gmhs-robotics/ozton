@@ -73,6 +73,3 @@ pub trait ReadHeading {
 pub trait ReadTilt {
     fn read_tilt(&self) -> Option<[Angle; 2]>;
 }
-
-/// A tracking assembly with at least one configured range source.
-pub trait HasRange {}

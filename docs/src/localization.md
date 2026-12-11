@@ -27,9 +27,9 @@ let localization = Localization::builder()
 let drivetrain = Drivetrain::new(model.with_footprint(footprint), tracking, localization);
 ```
 
-The source types automatically determine the tracking capabilities, regardless of tuple order. A calibrated differential encoder source grants `HasDriveWheels`; an orientation source grants `ReadHeading` or `ReadTilt` when it implements the corresponding interface; at least one statically declared range source grants `HasRange`. No sensor indices are needed in application code. Custom sources declare their interfaces with `TrackingSource::Capabilities`. Duplicate differential sources and more than eight statically declared range slots are rejected at compile time; geometry is validated during assembly. The tuple constructor `Tracking::new` is also available. Named roles make the selected drive and orientation explicit.
+Each source supplies measurements and optional geometry through `TrackingSource`. A tuple starts with the calibrated `DifferentialTracking` when motion actuation is needed; named roles use `with_drive`. Heading and tilt reads return `None` when absent. Duplicate differential sources are rejected at compile time and range count and geometry are checked during startup. No sensor indices or type-level capability markers are required.
 
-The fragment is not a complete robot; field, model, footprint and sensor objects are your measured hardware. Pass the assembled tracking configuration directly to the localization builder's `build` method. Odometry is the default; selecting MCL or EKF with `with_estimator` adds a compile-time range capability requirement and a startup check for visible mapped surfaces. For a holonomic chassis, use mounted wheel projections and disable differential drive encoders when they are not appropriate.
+The fragment is not a complete robot; field, model, footprint and sensor objects are your measured hardware. Pass the assembled tracking configuration directly to the localization builder's `build` method. Odometry is the default; selecting MCL or EKF with `with_estimator` adds a startup check for eligible mapped ranges. For a holonomic chassis, use mounted wheel projections and disable differential drive encoders when they are not appropriate.
 
 ## Survey a displaced rotation center
 

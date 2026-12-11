@@ -172,7 +172,13 @@ impl ReadTilt for InertialSensorTracking {
 }
 
 impl crate::TrackingSource for InertialSensorTracking {
-    type Capabilities = crate::capabilities::Orientation;
+    fn heading(&self) -> Option<Angle> {
+        ReadHeading::read_heading(self)
+    }
+
+    fn tilt(&self) -> Option<[Angle; 2]> {
+        ReadTilt::read_tilt(self)
+    }
 
     fn initialize(&mut self) -> crate::SourceInitialization<'_> {
         Some(Box::pin(async {

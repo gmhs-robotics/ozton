@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use ozton_localization::{Localization, field::Boundary};
 use ozton_math::uom::si::f64::Velocity;
-use ozton_tracking::{HasDriveWheels, HasRange, Tracking, TrackingSources};
+use ozton_tracking::{HasDriveWheels, Tracking, TrackingSources};
 use vexide::smart::PortError;
 
 use super::{MotionExecution, RangeResetDrive};
@@ -130,6 +130,5 @@ impl<M, S, B> RangeResetDrive for TrackedDrive<M, S, B>
 where
     M: Drive,
     Self: MotionExecution,
-    Tracking<S>: HasRange,
 {
 }
