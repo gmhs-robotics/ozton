@@ -53,6 +53,22 @@ impl Planner {
                 ui.colored_label(p.yellow, e);
             }
         }
+        if let Some(path) = self.built_paths.get(self.built_index).filter(|_| self.show_built) {
+            ui.separator();
+            theme::eyebrow(ui, "EXACT BUILT PROFILE");
+            ui.strong(&path.name);
+            if let Some(end) = path.samples.last() {
+                ui.label(format!("{:.3} m · {:.3} s · {} samples", end[4], end[7], path.samples.len()));
+            }
+            let speed: Vec<_> = path.samples.iter().map(|r| [r[4], r[5]]).collect();
+            let cap: Vec<_> = path.samples.iter().map(|r| [r[4], r[6]]).collect();
+            ui.small("Speed vs distance (m/s, m)");
+            egui_plot::Plot::new("built_profile").height(135.0).show(ui, |plot| {
+                plot.line(egui_plot::Line::new(egui_plot::PlotPoints::from(speed)).color(p.accent));
+                plot.line(egui_plot::Line::new(egui_plot::PlotPoints::from(cap)).color(p.dim));
+            });
+            ui.small("Read-only trajectory emitted by the selected firmware build.");
+        }
         ui.separator();
         theme::eyebrow(ui, "SELECTED CONTROL");
         ui.label(match self.selected {

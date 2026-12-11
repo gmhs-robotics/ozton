@@ -123,3 +123,63 @@ pub fn write_path(out: &mut impl std::io::Write, name: &str, path: &Path) -> std
         Ok(out)
     }
 }
+
+
+/// Exact build-time path profile. Samples are [x, y, heading, curvature,
+/// distance, speed, speed_cap, time], in SI units. This is read-only evidence.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PreparedPath {
+    pub name: String,
+    pub samples: Vec<[f64; 8]>,
+}
+
+impl PreparedPath {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.name.is_empty() || !self.name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            || self.samples.len() < 2 || self.samples.len() > 4096
+            || self.samples.iter().flatten().any(|v| !v.is_finite())
+            || self.samples.windows(2).any(|pair| pair[1][4] < pair[0][4] || pair[1][7] < pair[0][7])
+        {
+            return Err(format!("Invalid generated path profile {}", self.name));
+        }
+        Ok(())
+    }
+
+    pub fn read_directory(dir: &Path) -> Result<Vec<Self>, String> {
+        if !dir.exists() { return Ok(Vec::new()); }
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if !name.starts_with("ozton-path-") || !name.ends_with(".json") || !entry.file_type().map_err(|e| e.to_string())?.is_file() { continue; }
+            if entry.metadata().map_err(|e| e.to_string())?.len() > 2_000_000 {
+                return Err(format!("Generated path profile exceeds size limit: {name}"));
+            }
+            let path: Self = serde_json::from_reader(fs::File::open(entry.path()).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            path.validate()?;
+            if name != format!("ozton-path-{}.json", path.name) {
+                return Err("Generated path filename and name disagree".into());
+            }
+            paths.push(path);
+        }
+        paths.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(paths)
+    }
+}
+
+#[cfg(test)]
+mod prepared_tests {
+    use super::*;
+
+    #[test]
+    fn preserves_exact_profile_and_rejects_nonmonotonic_distance() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut profile = PreparedPath { name: "MATCH_OPENING_CURVE".into(), samples: vec![[0.0; 8], [1.0, 0.0, 0.0, 0.0, 1.0, 0.5, 1.0, 2.0]] };
+        serde_json::to_writer(fs::File::create(dir.path().join("ozton-path-MATCH_OPENING_CURVE.json")).unwrap(), &profile).unwrap();
+        let loaded = PreparedPath::read_directory(dir.path()).unwrap();
+        assert_eq!(loaded[0].samples, profile.samples);
+        profile.samples[1][4] = -1.0;
+        assert!(profile.validate().is_err());
+    }
+}

@@ -2,7 +2,7 @@
 use std::path::PathBuf;
 
 use ozton_hub::{
-    planner::{Plan, Point, Segment},
+    planner::{Plan, Point, Segment, PreparedPath},
     project::Config,
 };
 
@@ -33,6 +33,10 @@ pub struct Planner {
     show_samples: bool,
     show_reference: bool,
     show_measured: bool,
+    built_dir: Option<PathBuf>,
+    built_paths: Vec<PreparedPath>,
+    built_index: usize,
+    show_built: bool,
     feet: bool,
     message: String,
     pending_load: Option<PathBuf>,
@@ -54,6 +58,10 @@ impl Default for Planner {
             show_samples: false,
             show_reference: true,
             show_measured: true,
+            built_dir: None,
+            built_paths: Vec::new(),
+            built_index: 0,
+            show_built: true,
             feet: false,
             message: String::new(),
             pending_load: None,
@@ -61,6 +69,22 @@ impl Default for Planner {
     }
 }
 impl Planner {
+    pub(crate) fn sync_built(&mut self, dir: Option<PathBuf>) {
+        if self.built_dir == dir { return; }
+        self.built_dir = dir;
+        self.built_index = 0;
+        self.built_paths.clear();
+        if let Some(dir) = &self.built_dir {
+            match PreparedPath::read_directory(dir) {
+                Ok(paths) => {
+                    self.built_paths = paths;
+                    self.built_index = self.built_paths.iter().position(|p| p.name == "MATCH_OPENING_CURVE").unwrap_or(0);
+                }
+                Err(error) => self.message = error,
+            }
+        }
+    }
+
     pub fn confirming(&self) -> bool {
         self.pending_load.is_some()
     }

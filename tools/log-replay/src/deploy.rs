@@ -131,10 +131,15 @@ pub fn build(root:&Path,logging:bool,nix:bool,mut log:impl FnMut(&str))->Result<
     cmd.current_dir(&root).args(["build","--package",&f.package,"--bin",&f.binary,"--target","thumbv7a-vex-v5","--release","--locked","--no-default-features","--message-format=json-render-diagnostics"]);
     if logging{cmd.args(["--features","logging"]);}
     let mut elf=None;let mut ambiguous=false;
+    let mut package_id=None;
+    let mut build_dirs=std::collections::BTreeMap::new();
     let ok=run(cmd,|err,line|{
         if !err{if let Ok(v)=serde_json::from_str::<serde_json::Value>(line){
+            if v["reason"]=="build-script-executed" {
+                if let (Some(id),Some(dir))=(v["package_id"].as_str(),v["out_dir"].as_str()) { build_dirs.insert(id.to_owned(),PathBuf::from(dir)); }
+            }
             if v["reason"]=="compiler-artifact"&&v["target"]["name"]==f.binary&&v["target"]["kind"].as_array().is_some_and(|a|a.iter().any(|v|v=="bin")){
-                if let Some(path)=v["executable"].as_str(){let p=PathBuf::from(path);if elf.as_ref().is_some_and(|old|old!=&p){ambiguous=true;}elf=Some(p);}
+                if let Some(path)=v["executable"].as_str(){package_id=v["package_id"].as_str().map(str::to_owned);let p=PathBuf::from(path);if elf.as_ref().is_some_and(|old|old!=&p){ambiguous=true;}elf=Some(p);}
             }
             if let Some(rendered)=v["message"]["rendered"].as_str(){log(rendered);}return;
         }}
@@ -151,6 +156,18 @@ pub fn build(root:&Path,logging:bool,nix:bool,mut log:impl FnMut(&str))->Result<
     fs::create_dir_all(cache(&root)).map_err(|e|e.to_string())?;
     let tmp=tempfile::tempdir_in(cache(&root)).map_err(|e|e.to_string())?;
     fs::write(tmp.path().join("firmware.bin"),bytes).map_err(|e|e.to_string())?;
+    if let Some(out)=package_id.as_ref().and_then(|id|build_dirs.get(id)) {
+        let profiles=crate::planner::PreparedPath::read_directory(out)?;
+        if !profiles.is_empty() {
+            let dir=tmp.path().join("paths");
+            fs::create_dir(&dir).map_err(|e|e.to_string())?;
+            for profile in &profiles {
+                let file=fs::File::create(dir.join(format!("ozton-path-{}.json",profile.name))).map_err(|e|e.to_string())?;
+                serde_json::to_writer(file,profile).map_err(|e|e.to_string())?;
+            }
+            log(&format!("Staged {} exact host-generated path profiles",profiles.len()));
+        }
+    }
     // cargo-v5 --file still reads Cargo metadata. Isolate it from subsequent source edits.
     fs::create_dir(tmp.path().join("src")).map_err(|e|e.to_string())?;
     fs::write(tmp.path().join("src/main.rs"),"fn main() {}\n").map_err(|e|e.to_string())?;
