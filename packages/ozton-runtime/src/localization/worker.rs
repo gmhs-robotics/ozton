@@ -101,7 +101,7 @@ impl LocalizationWorker {
                     sampling.set(Sampling::Running);
                     if sample {
                         #[cfg(feature = "logging")]
-                        if ozton_diagnostics::serial::sd_enabled() {
+                        if ozton_diagnostics::serial::recording_enabled() {
                             let now = Instant::now();
                             if let Some(previous) = previous_sample.replace(Some(now)) {
                                 crate::profile::record(
@@ -119,7 +119,7 @@ impl LocalizationWorker {
                         );
                         localization.sample(tracking);
                         #[cfg(feature = "logging")]
-                        if ozton_diagnostics::serial::sd_enabled() {
+                        if ozton_diagnostics::serial::recording_enabled() {
                             let time = ozton_diagnostics::serial::now();
                             if crate::diagnostics::claim_drive_sample(&stamp, time) {
                                 localization.report(tracking, crate::diagnostics::Frame::at(time));

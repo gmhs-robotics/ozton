@@ -4,7 +4,7 @@
 
 use std::{io, time::Duration};
 
-pub const USB_PREFIX: &str = "!OZ1:";
+pub mod transport;
 
 pub const FILE_HEADER: &[u8; 8] = b"OZTLOG\x01\r";
 const SYNC: [u8; 4] = [0xD3, b'O', b'Z', 0xA1];

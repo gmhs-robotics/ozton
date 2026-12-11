@@ -196,7 +196,7 @@ impl DistanceTracker {
             self.clock = PacketClock::default();
         }
         #[cfg(feature = "logging")]
-        if ozton_diagnostics::serial::sd_enabled() {
+        if ozton_diagnostics::serial::recording_enabled() {
             let state = [
                 observation.is_ok(),
                 matches!(observation, Ok(Some(_))),

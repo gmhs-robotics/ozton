@@ -16,7 +16,7 @@ The top workspace tabs switch the tools shown in the center. **BUILD** compiles 
 - Robot setup: geometry preview, measured footprint, drivetrain, gearing, smart ports, range sensor mounts, tracking/controller/mechanism settings and CAD reference.
 - Path planner: top-down CAD canvas with bounded pan and zoom, route and waypoint editing, plan files, and Rust export.
 - Build & deploy: release profiles, live build output, staged artifacts, and slot confirmation before upload.
-- Live Robot: read-only pose and localization status over the controller USB cable. Build the robot firmware with `logging`, pair the controller to the Brain, select its USB port, and connect. The field displays a fresh, registered pose.
+- Live Robot: read-only binary telemetry over direct Brain or paired controller USB; automatically captures validated packets into a normal .log file in the project runs folder (or a chosen standalone file). Build the robot firmware with `logging`, pair the controller to the Brain, select its USB port, and connect. The field displays a fresh, registered pose.
 - Run library: import multiple logs, search, open and refresh.
 - 3D replay: resizable inspector/timeline, synchronized plots, event navigation, field layouts, right-drag orbit, middle-drag pan, pointer-centered scroll zoom.
 - Diagnostics: recorded phases, route outcomes, sensor and localization health, profile maxima, exportable JSON.

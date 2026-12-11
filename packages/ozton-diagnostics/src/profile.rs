@@ -106,7 +106,7 @@ impl Span {
         let _ = (stage, budget);
         Self {
             #[cfg(feature = "logging")]
-            started: crate::serial::sd_enabled().then(std::time::Instant::now),
+            started: crate::serial::recording_enabled().then(std::time::Instant::now),
             #[cfg(feature = "logging")]
             stage,
             #[cfg(feature = "logging")]
@@ -129,7 +129,7 @@ impl Drop for Span {
 #[inline]
 pub fn record(stage: Stage, elapsed: Duration, budget: Duration) {
     #[cfg(feature = "logging")]
-    if crate::serial::sd_enabled()
+    if crate::serial::recording_enabled()
         && let Ok(mut stats) = STATS.try_lock()
     {
         stats[stage as usize].add(
@@ -145,7 +145,7 @@ pub fn record(stage: Stage, elapsed: Duration, budget: Duration) {
 pub fn flush_summary() {
     #[cfg(feature = "logging")]
     {
-        if !crate::serial::sd_enabled() {
+        if !crate::serial::recording_enabled() {
             return;
         }
         let snapshot = {

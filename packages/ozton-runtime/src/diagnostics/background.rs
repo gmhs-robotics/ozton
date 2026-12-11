@@ -55,6 +55,7 @@ pub(crate) fn start_diagnostics() -> Task<()> {
         let mut skipped = 0u64;
         loop {
             sleep(STATUS_POLL_INTERVAL).await;
+            serial::flush_usb();
             let status = competition::status();
             if previous_status != Some(status) {
                 crate::log_event!(
@@ -69,11 +70,11 @@ pub(crate) fn start_diagnostics() -> Task<()> {
                 previous_status = Some(status);
             }
             #[cfg(target_os = "vexos")]
-            if ozton_diagnostics::sd::under_pressure() {
+            if serial::sd_enabled() && ozton_diagnostics::sd::under_pressure() {
                 skipped += 1;
                 continue;
             }
-            if !serial::sd_enabled() {
+            if !serial::recording_enabled() {
                 continue;
             }
             let time = vexide::time::user_uptime();
