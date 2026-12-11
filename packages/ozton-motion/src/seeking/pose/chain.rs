@@ -71,12 +71,8 @@ impl<'a> MotionSegment<'a> {
                 Command::Path(_) => true,
                 Command::Distance(d) => d.value.is_finite(),
                 Command::Heading(h) => h.value.is_finite(),
-                Command::Point(p) | Command::TurnPoint(p) => {
-                    p.is_finite()
-                }
-                Command::Pose(p) | Command::StraightPose(p) => {
-                    p.is_finite()
-                }
+                Command::Point(p) | Command::TurnPoint(p) => p.is_finite(),
+                Command::Pose(p) | Command::StraightPose(p) => p.is_finite(),
                 Command::Arc(r, s) => {
                     r.value.is_finite()
                         && r.value > 0.0

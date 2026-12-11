@@ -6,8 +6,9 @@ use std::{
 };
 
 use ozton_drivetrain::{
-    BrakeMode, BrakeMotors, ChassisCommand, Drive, Footprint, HasBraking, HasLocalization, MotionExecution,
-    MotorAddress, RangeResetDrive, WheelActuation, WheelCommand, model::DriveEncoders,
+    BrakeMode, BrakeMotors, ChassisCommand, Drive, Footprint, HasBraking, HasLocalization,
+    MotionExecution, MotorAddress, RangeResetDrive, WheelActuation, WheelCommand,
+    model::DriveEncoders,
 };
 use ozton_math::uom::si::f64::{Length, Velocity};
 
@@ -99,7 +100,11 @@ where
 
     fn apply_motion_command(&mut self, command: ChassisCommand) -> Result<(), Self::Error> {
         match command {
-            ChassisCommand::Velocity { lateral, forward, yaw } if lateral.value == 0.0 => {
+            ChassisCommand::Velocity {
+                lateral,
+                forward,
+                yaw,
+            } if lateral.value == 0.0 => {
                 let width = MotionExecution::track_width(self.drive);
                 self.drive_wheels(ozton_math::geometry::wheel_speeds(forward, yaw, width))
             }

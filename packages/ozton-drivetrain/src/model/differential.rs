@@ -12,7 +12,10 @@ use vexide::{
     smart::{PortError, SmartDevice, motor::MotorType},
 };
 
-use super::{Balancing, ChassisCommand, ChassisFault, Drive, MotionGeometry, UnboundedMotion, arcade_mix, command::apply_effort};
+use super::{
+    Balancing, ChassisCommand, ChassisFault, Drive, MotionGeometry, UnboundedMotion, arcade_mix,
+    command::apply_effort,
+};
 use crate::{
     BrakeMode, BrakeMotors, Footprint, HasBraking, MotorAddress, MotorGroups, WheelActuation,
     WheelCommand, WheelSpeedError,
@@ -66,7 +69,10 @@ impl<G> Differential<G> {
     /// A tracking source observing these motors with the same physical calibration.
     /// Its encoder integration state is independent of actuation.
     pub fn encoder_source(&self) -> Result<DifferentialTracking, DriveConfigError> {
-        let (width, wheels) = self.calibration.as_ref().ok_or(DriveConfigError::TrackWidth)?;
+        let (width, wheels) = self
+            .calibration
+            .as_ref()
+            .ok_or(DriveConfigError::TrackWidth)?;
         DifferentialTracking::with_wheels(self.sides.clone(), *width, wheels.fresh())
     }
 
@@ -75,7 +81,9 @@ impl<G> Differential<G> {
     }
 
     pub fn wheel_diameter(&self) -> Option<Length> {
-        self.calibration.as_ref().map(|(_, wheels)| wheels.diameter())
+        self.calibration
+            .as_ref()
+            .map(|(_, wheels)| wheels.diameter())
     }
 
     pub fn drive_wheel_speeds(&mut self, speeds: [Velocity; 2]) -> Result<(), WheelSpeedError> {
@@ -133,11 +141,22 @@ impl<G> Drive for Differential<G> {
 
     fn apply_command(&mut self, command: ChassisCommand) -> Result<(), ChassisFault<PortError>> {
         let result = match command {
-            ChassisCommand::Effort { translation, yaw } => return apply_effort(self, translation, yaw),
-            ChassisCommand::Brake(mode) => return self.apply_brake(mode).map_err(ChassisFault::Device),
+            ChassisCommand::Effort { translation, yaw } => {
+                return apply_effort(self, translation, yaw);
+            }
+            ChassisCommand::Brake(mode) => {
+                return self.apply_brake(mode).map_err(ChassisFault::Device);
+            }
             ChassisCommand::Wheels(commands) => self.drive_wheel_commands(commands),
-            ChassisCommand::Velocity { lateral, forward, yaw } => {
-                if !lateral.value.is_finite() || !forward.value.is_finite() || !yaw.value.is_finite() {
+            ChassisCommand::Velocity {
+                lateral,
+                forward,
+                yaw,
+            } => {
+                if !lateral.value.is_finite()
+                    || !forward.value.is_finite()
+                    || !yaw.value.is_finite()
+                {
                     return Err(ChassisFault::InvalidCommand);
                 }
                 if lateral.value != 0.0 {

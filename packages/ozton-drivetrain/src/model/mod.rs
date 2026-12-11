@@ -6,8 +6,8 @@
 use glam::DVec2 as Vec2;
 use ozton_math::desaturate;
 
-mod driver;
 mod command;
+mod driver;
 pub use command::{ChassisCommand, ChassisFault};
 
 #[cfg(feature = "vex")]
@@ -42,8 +42,12 @@ pub trait Drive {
     /// support override this method; normalized effort needs no calibration.
     fn apply_command(&mut self, command: ChassisCommand) -> Result<(), ChassisFault<Self::Error>> {
         match command {
-            ChassisCommand::Effort { translation, yaw } => command::apply_effort(self, translation, yaw),
-            ChassisCommand::Brake(crate::BrakeMode::Coast) => self.stop_now().map_err(ChassisFault::Device),
+            ChassisCommand::Effort { translation, yaw } => {
+                command::apply_effort(self, translation, yaw)
+            }
+            ChassisCommand::Brake(crate::BrakeMode::Coast) => {
+                self.stop_now().map_err(ChassisFault::Device)
+            }
             _ => Err(ChassisFault::Unsupported),
         }
     }

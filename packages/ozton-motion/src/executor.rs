@@ -1,7 +1,9 @@
 //! Shared operator/autonomous controller command contract.
 use std::time::{Duration, Instant};
 
-use ozton_drivetrain::{BrakeMode, ChassisCommand, ChassisFault, Drive, Drivetrain, MotionExecution};
+use ozton_drivetrain::{
+    BrakeMode, ChassisCommand, ChassisFault, Drive, Drivetrain, MotionExecution,
+};
 use ozton_localization::{Feedback, Localization, field::Boundary};
 use ozton_math::uom::si::f64::Angle;
 
@@ -137,7 +139,10 @@ impl MotionExecutor {
         input: C::Input,
     ) -> Result<MotionOutput, StepError<M::Error, C::Error>> {
         let now = Instant::now();
-        let dt = self.last_tick.replace(now).map_or(self.period, |last| now.saturating_duration_since(last));
+        let dt = self
+            .last_tick
+            .replace(now)
+            .map_or(self.period, |last| now.saturating_duration_since(last));
         if dt.is_zero() || self.period.is_zero() || dt > self.maximum_gap {
             self.stop(drive, controller);
             return Err(StepError::Timing);
@@ -176,13 +181,23 @@ impl MotionExecutor {
         controller.reset();
         self.last_tick = None;
         self.last_feedback = None;
-        if drive.apply_command(ChassisCommand::Brake(BrakeMode::Brake)).is_err() {
+        if drive
+            .apply_command(ChassisCommand::Brake(BrakeMode::Brake))
+            .is_err()
+        {
             let _ = drive.model.stop_now();
         }
     }
 
     /// Run a bound autonomous motion using the canonical sequence lifecycle.
-    pub async fn run<D: MotionExecution, R: RunMotion>(&mut self, drive: &mut D, motion: R) -> MotionResult<D> {
-        motion.with_execution_timing(self.period, self.maximum_gap).run(drive).await
+    pub async fn run<D: MotionExecution, R: RunMotion>(
+        &mut self,
+        drive: &mut D,
+        motion: R,
+    ) -> MotionResult<D> {
+        motion
+            .with_execution_timing(self.period, self.maximum_gap)
+            .run(drive)
+            .await
     }
 }

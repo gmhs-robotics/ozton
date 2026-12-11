@@ -135,7 +135,11 @@ impl Wheels {
             diameter: self.diameter,
             circumference: self.circumference,
             gearing: self.gearing.clone(),
-            groups: self.groups.iter().map(|_| EncoderConsensus::default()).collect(),
+            groups: self
+                .groups
+                .iter()
+                .map(|_| EncoderConsensus::default())
+                .collect(),
         }
     }
 
