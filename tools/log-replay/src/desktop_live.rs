@@ -259,7 +259,7 @@ impl Live {
 }
 
 impl App {
-    fn save_live_capture_copy(&mut self, source: PathBuf) {
+    pub(crate) fn save_recording_copy(&mut self, source: PathBuf) {
         if self.live.active() {
             self.fail("Stop the USB capture before saving a separate copy");
             return;
@@ -362,7 +362,7 @@ impl App {
                                 "Stop the capture first; the original is already being saved automatically.",
                             );
                         if save_copy.clicked() {
-                            self.save_live_capture_copy(path);
+                            self.save_recording_copy(path);
                         }
                     });
                 }
