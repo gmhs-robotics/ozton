@@ -117,7 +117,7 @@ impl<D: AxisDimension> AxisConfig<D> {
     }
 
     /// Validates settings before creating the controller.
-    pub fn build(self) -> Option<AxisController<D>> {
+    pub const fn build(self) -> Option<AxisController<D>> {
         AxisController::new(self)
     }
 }
@@ -150,21 +150,27 @@ pub struct AxisController<D: AxisDimension = Rotary> {
 }
 
 impl<D: AxisDimension> AxisController<D> {
-    pub fn new(mut config: AxisConfig<D>) -> Option<Self> {
+    pub const fn new(mut config: AxisConfig<D>) -> Option<Self> {
         let (kp, ki, kd) = config.pid.gains();
         let (ks, kv, ka) = config.feedforward.constants();
-        if ![kp, ki, kd, ks.value, kv, ka]
-            .iter()
-            .all(|value| value.is_finite())
-            || config
-                .pid
-                .integration_range()
-                .is_some_and(|range| !range.is_finite() || range <= 0.0)
-            || !config.maximum_voltage.value.is_finite()
-            || config.maximum_voltage.value <= 0.0
-            || config.position_limits.is_some_and(|(min, max)| {
-                !min.value.is_finite() || !max.value.is_finite() || min >= max
-            })
+        let values = [kp, ki, kd, ks.value, kv, ka];
+        let mut i = 0;
+        while i < values.len() {
+            if !values[i].is_finite() {
+                return None;
+            }
+            i += 1;
+        }
+        if let Some(range) = config.pid.integration_range()
+            && (!range.is_finite() || range <= 0.0)
+        {
+            return None;
+        }
+        if !config.maximum_voltage.value.is_finite() || config.maximum_voltage.value <= 0.0 {
+            return None;
+        }
+        if let Some((min, max)) = config.position_limits
+            && (!min.value.is_finite() || !max.value.is_finite() || min.value >= max.value)
         {
             return None;
         }

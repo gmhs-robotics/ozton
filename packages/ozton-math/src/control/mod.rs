@@ -5,10 +5,8 @@ mod bang_bang;
 pub mod controller;
 pub mod drive;
 mod feedforward;
-pub mod heading_corrector;
 pub mod limits;
 mod pid;
-pub mod protection;
 mod tbh;
 
 use core::time::Duration;
