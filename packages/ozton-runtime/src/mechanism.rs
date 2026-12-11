@@ -2,7 +2,7 @@
 
 use core::{error::Error, fmt};
 
-use ozton_math::control::protection::ProgressFault;
+use crate::protection::ProgressFault;
 use vexide::smart::PortError;
 
 pub type MechanismResult<T = ()> = Result<T, MechanismError>;
