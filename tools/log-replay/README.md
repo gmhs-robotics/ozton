@@ -70,7 +70,7 @@ See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command disco
 
 ## Legacy launch notes
 
-From a desktop with stable Rust and Macroquad's system graphics dependencies:
+From a desktop with Ozton's pinned Rust nightly and Macroquad's system graphics dependencies:
 
 ```sh
 git switch feat/log-replay-3d
@@ -225,3 +225,6 @@ ozton-hub verify-build /path/to/override BUILD_ID
 ozton-hub upload /path/to/override BUILD_ID 1 --confirm
 ```
 Physical upload is deliberately not exposed as an MCP tool. The current project state is not a guarantee of the staged build's source state; confirm the build ID, logging mode and slot before deploying. Real hardware transfer and Nix builds must be verified before retiring Override's existing upload script.
+
+## Toolchain
+The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code generation. The Hub invokes the pinned compiler for firmware builds, not the compiler inherited from the desktop process. An application's own pin must match Ozton's; incompatible pins are rejected. The Vexide release is locked to 0.9.0-beta.1. Nix reads the same root toolchain file; CI reads its channel rather than maintaining a second compiler pin.
