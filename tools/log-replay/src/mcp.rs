@@ -11,6 +11,8 @@ const TOOLS:&[(&str,&str,&[(&str,&str)])]=&[
     ("fit_response","Fit first-order delayed physical response with chronological holdout; optional PI candidate.",&[("log","string"),("session","integer"),("input","string"),("output","string"),("start_s","number"),("end_s","number"),("dt_s","number"),("max_delay_s","number"),("lambda_s","number")]),
     ("fit_feedforward","Fit Ks, Kv, Ka from measured SI speed, acceleration and applied volts.",&[("log","string"),("session","integer"),("speed","string"),("accel","string"),("volts","string"),("start_s","number"),("end_s","number"),("max_age_s","number")]),
     ("step","Compute observed rise time, overshoot and settling over a declared step.",&[("log","string"),("session","integer"),("output","string"),("start_s","number"),("end_s","number"),("initial","number"),("target","number"),("band_fraction","number")]),
+    ("plan_inspect","Inspect authored path geometry and sample count, optionally using project field dimensions.",&[("plan_json","string"),("robot_json","optional_string")]),
+    ("plan_rust","Generate Ozton host-build Rust from an authored route plan.",&[("plan_json","string")]),
     ("validate","Validate a robot project manifest.",&[("robot_json","string")]),
     ("runs","List imported robot run logs.",&[("directory","string")]),
     ("init","Create a new robot project; never overwrite a manifest.",&[("directory","string"),("name","string")]),
