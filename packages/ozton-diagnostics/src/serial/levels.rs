@@ -2,7 +2,6 @@
 
 use std::{
     fmt,
-    io::{self, Write},
     time::Duration,
 };
 
@@ -26,7 +25,7 @@ impl Level {
         }
     }
 
-    fn usb(self) -> bool {
+    fn priority(self) -> bool {
         matches!(self, Self::Error | Self::Warn | Self::Info)
     }
 }
@@ -40,9 +39,10 @@ pub fn sd_enabled() -> bool {
 }
 
 #[doc(hidden)]
-pub fn enabled(level: Level) -> bool {
-    level.usb() || sd_enabled()
-}
+pub fn enabled(_level: Level) -> bool { recording_enabled() }
+
+/// Logging is independent of the SD card; USB remains available without it.
+pub fn recording_enabled() -> bool { cfg!(target_os = "vexos") }
 
 // Hardware runtimes can register their existing monotonic clock. Host users
 // do not need a hardware SDK to enable diagnostics.
@@ -101,16 +101,7 @@ pub fn message(level: Level, time: Duration, source: &str, message: fmt::Argumen
         "EVENT",
         format_args!("source={source_field},message={message_field}"),
     );
-    if level.usb() {
-        let ms = time.as_millis();
-        let _ = writeln!(
-            io::stdout().lock(),
-            "[{:>6}.{:03}s] {:<5} [{source}] {message}",
-            ms / 1000,
-            ms % 1000,
-            level.label(),
-        );
-    }
+
 }
 
 #[doc(hidden)]
@@ -126,7 +117,7 @@ pub(super) fn enqueue(
     fields: fmt::Arguments<'_>,
 ) {
     #[cfg(target_os = "vexos")]
-    if sd_enabled() {
+    if recording_enabled() {
         use fmt::Write as _;
         static SCRATCH: std::sync::Mutex<(String, Vec<u8>)> =
             std::sync::Mutex::new((String::new(), Vec::new()));
@@ -134,8 +125,9 @@ pub(super) fn enqueue(
             let (text, packet) = &mut *scratch;
             text.clear();
             if text.write_fmt(fields).is_ok() {
-                let _ = super::formatted(packet, kind, time, sequence, Some(level.label()), text);
-                crate::sd::enqueue(packet, level.usb());
+                if super::formatted(packet, kind, time, sequence, Some(level.label()), text).is_ok() {
+                    publish(packet, level.priority());
+                }
             }
         }
     }
@@ -143,48 +135,75 @@ pub(super) fn enqueue(
     let _ = (level, time, kind, sequence, fields);
 }
 
-/// Publish low-rate localization to the controller's existing stdout FIFO.
+/// Every canonical frame is encoded once and offered independently to both sinks.
+#[cfg(target_os = "vexos")]
+fn publish(packet: &[u8], priority: bool) {
+    if sd_enabled() { crate::sd::enqueue(packet, priority); }
+    usb::enqueue(packet);
+}
+
+#[cfg(target_os = "vexos")]
+mod usb {
+    use std::{collections::VecDeque, sync::Mutex};
+    use crate::wire::{self, Value};
+    const CAPACITY: usize = 64 * 1024;
+    struct Queue { bytes: VecDeque<u8>, scratch: Vec<u8>, dropped: u64 }
+    static QUEUE: Mutex<Queue> = Mutex::new(Queue {
+        bytes: VecDeque::new(), scratch: Vec::new(), dropped: 0,
+    });
+    impl Queue {
+        fn push(&mut self, frame: &[u8]) -> bool {
+            wire::transport::wrap(frame, &mut self.scratch);
+            if self.bytes.len() + self.scratch.len() > CAPACITY { return false; }
+            self.bytes.extend(self.scratch.iter().copied());
+            true
+        }
+    }
+    pub(super) fn enqueue(frame: &[u8]) {
+        if let Ok(mut queue) = QUEUE.try_lock() {
+            if queue.dropped != 0 {
+                let mut gap = Vec::new();
+                if wire::encode(&mut gap, "USB_GAP", Some(super::now()),
+                    [("dropped_rows", Value::Unsigned(queue.dropped))]).is_ok() && queue.push(&gap) {
+                    queue.dropped = 0;
+                }
+            }
+            if !queue.push(frame) { queue.dropped = queue.dropped.saturating_add(1); }
+        }
+    }
+    pub(super) fn flush() {
+        if let Ok(mut queue) = QUEUE.try_lock() {
+            let bytes = queue.bytes.as_slices().0;
+            // Respect FIFO capacity. Never wait for a host or for buffer space.
+            let free = unsafe { vex_sdk::vexSerialWriteFree(1) }.max(0) as usize;
+            let len = bytes.len().min(free).min(4096);
+            if len == 0 { return; }
+            let written = unsafe { vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), len as u32) };
+            if written > 0 { queue.bytes.drain(..(written as usize).min(len)); }
+        }
+    }
+}
+
+/// Drain the bounded USB queue from the background diagnostics task.
+pub fn flush_usb() {
+    #[cfg(target_os = "vexos")]
+    usb::flush();
+}
+
+/// The live pose is a normal canonical record, present in both recordings.
 pub fn live_pose(time: Duration, position: [f64; 3], trusted: bool) {
     #[cfg(target_os = "vexos")]
     {
         use crate::wire::{self, Value};
-        static FRAME: std::sync::Mutex<(Vec<u8>, Vec<u8>)> =
-            std::sync::Mutex::new((Vec::new(), Vec::new()));
-        let Ok(mut scratch) = FRAME.try_lock() else {
-            return;
-        };
-        let (packet, bytes) = &mut *scratch;
-        let [x, y, heading] = position;
-        if wire::encode(
-            packet,
-            "LIVE_POSE",
-            Some(time),
-            [
+        static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+        if let Ok(mut packet) = FRAME.try_lock() {
+            let [x, y, heading] = position;
+            if wire::encode(&mut packet, "LIVE_POSE", Some(time), [
                 ("x_m", Value::Number(x)),
                 ("y_m", Value::Number(y)),
                 ("heading_rad", Value::Number(heading)),
                 ("trusted", Value::Bool(trusted)),
-            ],
-        )
-        .is_ok()
-        {
-            // The controller FIFO returns NUL-terminated UTF-8.
-            const HEX: &[u8; 16] = b"0123456789abcdef";
-            bytes.clear();
-            bytes.extend_from_slice(wire::USB_PREFIX.as_bytes());
-            for &byte in packet.iter() {
-                bytes.extend_from_slice(&[HEX[(byte >> 4) as usize], HEX[(byte & 15) as usize]]);
-            }
-            bytes.push(b'\n');
-            // Channel 1 is terminal stdout. Only submit a full frame if the
-            // FIFO can take it. Never wait for a host in the localization loop.
-            // SAFETY: bytes remains alive across the call and the SDK reads
-            // exactly the length of this initialized slice.
-            unsafe {
-                if vex_sdk::vexSerialWriteFree(1) >= bytes.len() as i32 {
-                    let _ = vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), bytes.len() as u32);
-                }
-            }
+            ]).is_ok() { publish(&packet, false); }
         }
     }
     #[cfg(not(target_os = "vexos"))]

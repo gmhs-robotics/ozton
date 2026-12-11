@@ -1,17 +1,20 @@
 use std::{
+    fs::{File, OpenOptions},
+    io::{BufWriter, Write},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
 
-use ozton_diagnostics::wire::{Decoder, USB_PREFIX, Value};
+use ozton_diagnostics::wire::{self, transport::Receiver, Packet, Value};
 use vex_v5_serial::{
     Connection,
-    protocol::cdc2::controller::{UserDataPacket, UserDataPayload, UserDataReplyPacket},
+    protocol::{Decode, DecodeError, cdc::cmds::USER_CDC, cdc2::{Cdc2ReplyPacket, ecmds::USER_READ, controller::{UserDataPacket, UserDataPayload}}},
     serial::{SerialDevice, find_devices},
 };
 
-const POLL_INTERVAL: Duration = Duration::from_millis(35);
+const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy)]
@@ -29,7 +32,7 @@ pub(super) fn scan() -> mpsc::Receiver<Result<Vec<String>, String>> {
                 let mut ports: Vec<String> = devices
                     .into_iter()
                     .filter_map(|d| match d {
-                        SerialDevice::Controller { system_port } => Some(system_port),
+                        SerialDevice::Controller { system_port } | SerialDevice::Brain { system_port, .. } => Some(system_port),
                         _ => None,
                     })
                     .collect();
@@ -56,7 +59,7 @@ pub(super) struct Stream {
 }
 
 impl Stream {
-    pub fn open(port: String) -> Self {
+    pub fn open(port: String, capture: PathBuf) -> Self {
         let (send, events) = mpsc::channel();
         let (stop, cancel) = mpsc::channel();
         let latest = Arc::new(Mutex::new(None));
@@ -69,18 +72,32 @@ impl Stream {
                     .build()
                     .map_err(|e| e.to_string())?;
                 rt.block_on(async {
-                    let device = SerialDevice::Controller { system_port };
+                    let device = find_devices().map_err(|e| e.to_string())?.into_iter().find(|d| match d {
+                        SerialDevice::Controller { system_port: p } | SerialDevice::Brain { system_port: p, .. } => p == &system_port,
+                        _ => false,
+                    }).ok_or("Selected V5 device disappeared")?;
+                    let direct = matches!(&device, SerialDevice::Brain { .. });
                     let mut serial = device.connect(REPLY_TIMEOUT).map_err(|e| e.to_string())?;
                     if send.send(Event::Opened).is_err() {
                         return Ok(());
                     }
-                    let mut lines = PoseLines::default();
+                    let mut recording = Capture::open(&capture).map_err(|e| e.to_string())?;
+                    let mut buffer = [0u8; 4096];
+                    let mut last_sync = Instant::now();
                     loop {
                         if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-                            return Ok(());
+                            return recording.finish().map_err(|e| e.to_string());
                         }
+                        let data = if direct {
+                            match tokio::time::timeout(REPLY_TIMEOUT, serial.read_user(&mut buffer)).await {
+                                Ok(Ok(n)) if n > 0 => buffer[..n].to_vec(),
+                                Ok(Ok(_)) => return recording.finish().map_err(|e| e.to_string()),
+                                Ok(Err(e)) => return Err(e.to_string()),
+                                Err(_) => Vec::new(),
+                            }
+                        } else {
                         let reply = serial
-                            .handshake::<UserDataReplyPacket>(
+                            .handshake::<RawReply>(
                                 REPLY_TIMEOUT,
                                 1,
                                 UserDataPacket::new(UserDataPayload {
@@ -91,14 +108,16 @@ impl Stream {
                             .await
                             .map_err(|e| e.to_string())?;
                         let reply = reply.payload.map_err(|e| e.to_string())?;
-                        if let Some(data) = reply.data {
-                            if let Some(pose) = lines.push(&data) {
-                                if let Ok(mut latest) = sample.lock() {
-                                    *latest = Some(pose);
-                                }
-                            }
+                        reply.data
+                        };
+                        if let Some(pose) = recording.push(&data).map_err(|e| e.to_string())? {
+                            if let Ok(mut latest) = sample.lock() { *latest = Some(pose); }
                         }
-                        tokio::time::sleep(POLL_INTERVAL).await;
+                        if last_sync.elapsed() >= Duration::from_secs(1) {
+                            recording.checkpoint().map_err(|e| e.to_string())?;
+                            last_sync = Instant::now();
+                        }
+                        if !direct { tokio::time::sleep(POLL_INTERVAL).await; }
                     }
                 })
             };
@@ -122,89 +141,97 @@ impl Stream {
     }
 }
 
-#[derive(Default)]
-struct PoseLines {
-    line: String,
+// The upstream reply decodes stdout as a NUL-terminated UTF-8 String.
+// Decode the same CDC packet as bytes instead; the envelope tolerates padding.
+struct RawPayload { data: Vec<u8> }
+impl Decode for RawPayload {
+    fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
+        let _channel = u8::decode(data)?;
+        let bytes = data.to_vec();
+        *data = &[];
+        Ok(Self { data: bytes })
+    }
+}
+type RawReply = Cdc2ReplyPacket<USER_CDC, USER_READ, RawPayload>;
+
+struct Capture {
+    receiver: Receiver,
+    file: BufWriter<File>,
+}
+impl Capture {
+    fn open(path: &Path) -> std::io::Result<Self> {
+        let mut file = BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?);
+        file.write_all(wire::FILE_HEADER)?;
+        file.flush()?;
+        Ok(Self { receiver: Receiver::default(), file })
+    }
+    fn push(&mut self, data: &[u8]) -> std::io::Result<Option<Sample>> {
+        let mut result = Ok(());
+        let mut latest = None;
+        let file = &mut self.file;
+        let rejected = self.receiver.rejected;
+        self.receiver.push(data, |packet| {
+            if result.is_ok() { result = file.write_all(packet.bytes()); }
+            if let Some(pose) = pose(&packet) { latest = Some(pose); }
+        });
+        result?;
+        let lost = self.receiver.rejected.saturating_sub(rejected);
+        if lost > 0 {
+            let mut gap = Vec::new();
+            wire::encode(&mut gap, "USB_GAP", None, [("corrupt_frames", Value::Unsigned(lost))])?;
+            self.file.write_all(&gap)?;
+        }
+        Ok(latest)
+    }
+    fn checkpoint(&mut self) -> std::io::Result<()> {
+        self.file.flush()?;
+        self.file.get_ref().sync_data()
+    }
+    fn finish(&mut self) -> std::io::Result<()> { self.checkpoint() }
+}
+impl Drop for Capture {
+    fn drop(&mut self) { let _ = self.checkpoint(); }
 }
 
-impl PoseLines {
-    fn push(&mut self, text: &str) -> Option<Sample> {
-        let mut latest = None;
-        for chunk in text.split_inclusive('\n') {
-            // The pose frame is under 224 ASCII bytes. Bound unrelated stdout too.
-            self.line.push_str(chunk);
-            if chunk.ends_with('\n') {
-                if let Some(sample) = self.decode_line() {
-                    latest = Some(sample);
-                }
-                self.line.clear();
-            } else if self.line.len() > 512 {
-                self.line.clear();
-            }
+fn pose(frame: &Packet) -> Option<Sample> {
+    if frame.kind() != "LIVE_POSE" { return None; }
+    let mut position = [f32::NAN; 3];
+    let mut trusted = false;
+    for field in frame.fields() {
+        match field {
+            ("x_m", Value::Number(x)) => position[0] = x as f32,
+            ("y_m", Value::Number(y)) => position[1] = y as f32,
+            ("heading_rad", Value::Number(h)) => position[2] = h as f32,
+            ("trusted", Value::Bool(value)) => trusted = value,
+            _ => {}
         }
-        latest
     }
-
-    fn decode_line(&self) -> Option<Sample> {
-        let (_, hex) = self.line.rsplit_once(USB_PREFIX)?;
-        let hex = hex.trim_end();
-        if !hex.is_ascii() || hex.len() % 2 != 0 || hex.len() > 224 {
-            return None;
-        }
-        let bytes: Vec<_> = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
-            .collect::<Result<_, _>>()
-            .ok()?;
-        let mut decoder = Decoder::default();
-        decoder.push(&bytes);
-        let frame = decoder
-            .next()
-            .filter(|p| p.kind() == "LIVE_POSE" && p.bytes() == bytes)?;
-        let mut position = [f32::NAN; 3];
-        let mut trusted = false;
-        for field in frame.fields() {
-            match field {
-                ("x_m", Value::Number(x)) => position[0] = x as f32,
-                ("y_m", Value::Number(y)) => position[1] = y as f32,
-                ("heading_rad", Value::Number(h)) => position[2] = h as f32,
-                ("trusted", Value::Bool(value)) => trusted = value,
-                _ => {}
-            }
-        }
-        position.iter().all(|x| x.is_finite()).then(|| Sample {
-            position,
-            trusted,
-            received: Instant::now(),
-        })
-    }
+    position.iter().all(|x| x.is_finite()).then(|| Sample {
+        position, trusted, received: Instant::now(),
+    })
 }
 
 #[cfg(test)]
 #[test]
-fn reads_pose_from_controller_chunks_with_console_noise() {
-    use std::fmt::Write;
-    let mut packet = Vec::new();
-    ozton_diagnostics::wire::encode(
-        &mut packet,
-        "LIVE_POSE",
-        None,
-        [
-            ("x_m", Value::Number(0.25)),
-            ("y_m", Value::Number(-0.5)),
-            ("heading_rad", Value::Number(1.25)),
-            ("trusted", Value::Bool(true)),
-        ],
-    )
-    .unwrap();
-    let mut line = format!("console message\npartial message {USB_PREFIX}");
-    for byte in packet {
-        write!(line, "{byte:02x}").unwrap();
+fn capture_matches_sd_recording_byte_for_byte() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("capture.log");
+    let mut capture = Capture::open(&path).unwrap();
+    let mut frame = Vec::new();
+    wire::encode(&mut frame, "LIVE_POSE", None, [
+        ("x_m", Value::Number(0.25)), ("y_m", Value::Number(-0.5)),
+        ("heading_rad", Value::Number(1.25)), ("trusted", Value::Bool(true)),
+    ]).unwrap();
+    let mut envelope = Vec::new();
+    wire::transport::wrap(&frame, &mut envelope);
+    let mut sample = None;
+    for chunk in envelope.chunks(3) {
+        sample = capture.push(chunk).unwrap().or(sample);
+        capture.push(&[0]).unwrap();
     }
-    line.push('\n');
-    let mut decoder = PoseLines::default();
-    assert!(decoder.push(&line[..47]).is_none());
-    let sample = decoder.push(&line[47..]).unwrap();
-    assert!(sample.trusted);
-    assert_eq!(sample.position, [0.25, -0.5, 1.25]);
+    assert_eq!(sample.unwrap().position, [0.25, -0.5, 1.25]);
+    capture.finish().unwrap();
+    let mut expected = wire::FILE_HEADER.to_vec();
+    expected.extend_from_slice(&frame);
+    assert_eq!(std::fs::read(path).unwrap(), expected);
 }

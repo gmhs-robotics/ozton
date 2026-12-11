@@ -1,7 +1,7 @@
 //! Read-only controller telemetry and the live field workspace.
 mod usb;
 
-use std::{sync::mpsc, time::Duration};
+use std::{path::Path, sync::mpsc, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 use egui_macroquad::egui as eg;
 
@@ -95,7 +95,7 @@ impl Live {
             .then_some(sample.position)
     }
 
-    fn toolbar(&mut self, ui: &mut eg::Ui, uploading: bool) {
+    fn toolbar(&mut self, ui: &mut eg::Ui, uploading: bool, root: Option<&Path>) {
         let p = Palette::from_ui(ui);
         if let Some(stream) = self.stream.as_mut() {
             ui.monospace(&stream.port);
@@ -112,8 +112,8 @@ impl Live {
             }
         } else {
             if ui
-                .add_enabled(self.scan.is_none(), eg::Button::new("Find controllers"))
-                .on_hover_text("Scan USB for VEX V5 Controllers")
+                .add_enabled(self.scan.is_none(), eg::Button::new("Find V5 devices"))
+                .on_hover_text("Scan USB for V5 Brains and Controllers")
                 .clicked()
             {
                 self.scan = Some(usb::scan());
@@ -123,7 +123,7 @@ impl Live {
             }
             if !self.ports.is_empty() {
                 eg::ComboBox::from_id_salt("live_controller")
-                    .selected_text(self.selected.as_deref().unwrap_or("Choose controller"))
+                    .selected_text(self.selected.as_deref().unwrap_or("Choose V5 device"))
                     .show_ui(ui, |ui| {
                         for port in &self.ports {
                             ui.selectable_value(&mut self.selected, Some(port.clone()), port);
@@ -140,15 +140,26 @@ impl Live {
                     } else {
                         "Choose a controller"
                     })
-                    .on_hover_text("Read localization from the selected controller")
+                    .on_hover_text("Capture binary telemetry from the selected device")
                     .clicked()
                 {
                     if let Some(port) = self.selected.clone() {
-                        self.stream = Some(usb::Stream::open(port));
+                        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+                        let name = format!("usb-{stamp}.log");
+                        let capture = if let Some(root) = root {
+                            let runs = root.join("runs");
+                            match std::fs::create_dir_all(&runs) {
+                                Ok(()) => Some(runs.join(&name)),
+                                Err(error) => { ui.colored_label(p.red, error.to_string()); None }
+                            }
+                        } else {
+                            rfd::FileDialog::new().set_file_name(&name).add_filter("Ozton recording", &["log"]).save_file()
+                        };
+                        if let Some(path) = capture { self.stream = Some(usb::Stream::open(port, path)); }
                     }
                 }
             } else if self.scan.is_none() && self.scanned {
-                ui.colored_label(p.dim, "No USB controllers found");
+                ui.colored_label(p.dim, "No USB V5 devices found");
             }
         }
     }
@@ -209,7 +220,7 @@ impl Live {
             ui.add_space(7.0);
             ui.label(
                 eg::RichText::new(
-                    "Connect a V5 Controller by USB and pair it with the robot’s Brain.",
+                    "Connect a V5 Brain directly or a paired V5 Controller over USB.",
                 )
                 .color(p.dim),
             );
@@ -238,7 +249,8 @@ impl App {
         eg::CentralPanel::default()
             .frame(eg::Frame::NONE.inner_margin(eg::Margin::same(12)))
             .show(ctx, |ui| {
-                ui.horizontal_wrapped(|ui| self.live.toolbar(ui, self.deployment.busy()));
+                let root = self.root().map(Path::to_path_buf);
+                ui.horizontal_wrapped(|ui| self.live.toolbar(ui, self.deployment.busy(), root.as_deref()));
                 ui.add_space(8.0);
                 if ctx.screen_rect().width() < 760.0 {
                     self.live.inspector(ui);

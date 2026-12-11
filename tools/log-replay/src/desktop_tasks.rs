@@ -258,6 +258,7 @@ impl App {
 
     pub(crate) fn poll(&mut self) {
         if let Some(result) = self.live.poll() {
+            self.refresh_runs();
             match result {
                 Ok(message) => self.succeed(message),
                 Err(error) => self.fail(error),
