@@ -7,17 +7,13 @@ use ozton_math::uom::si::f64::Angle;
 
 use crate::basic::differential::DriveOptions;
 
-mod actions;
 mod chain;
 pub(super) use chain::Command;
 pub use chain::{MotionChain, MotionSegment, RunMotion};
 mod error;
 mod session;
-pub use actions::PathActions;
 pub use error::PoseMotionError;
-pub use ozton_drivetrain::{
-    BrakeMode, MotionExecution, RangeResetDrive, WheelActuation, WheelCommand,
-};
+pub use ozton_drivetrain::{MotionExecution, RangeResetDrive, WheelActuation};
 pub use ozton_math::path::clearance::WallContact;
 use session::PoseSession;
 
@@ -90,14 +86,10 @@ impl Engine {
         let held = usize::from(!hold_left);
         let mut session = PoseSession::new(drive, options, self.config)?;
         let result = session
-            .run_with_output(
+            .run_swing(
                 crate::basic::differential::DifferentialTarget::Swing { heading, hold_left },
                 self.config.timing.stage_timeout,
-                |drive, speeds| {
-                    let mut commands = speeds.map(WheelCommand::Velocity);
-                    commands[held] = WheelCommand::Brake(BrakeMode::Hold);
-                    drive.drive_wheel_commands(commands).map_err(Into::into)
-                },
+                held,
             )
             .await;
         session.finish(result)

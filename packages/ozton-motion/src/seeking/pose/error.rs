@@ -10,7 +10,6 @@ pub enum PoseMotionError<E> {
     InvalidFeedback,
     UntrustedPose,
     NoProgress,
-    Mechanism(Box<dyn Error>),
     Tracking(ozton_localization::Fault),
     Drive(E),
     StopFailed(E),
@@ -27,7 +26,6 @@ impl<E> PoseMotionError<E> {
             Self::InvalidFeedback => "invalid_feedback",
             Self::UntrustedPose => "untrusted_pose",
             Self::NoProgress => "no_progress",
-            Self::Mechanism(_) => "mechanism",
             Self::Tracking(_) => "tracking",
             Self::Drive(_) => "robot",
             Self::StopFailed(_) | Self::StopFailedAfter { .. } => "stop_failed",
@@ -45,7 +43,6 @@ impl<E: fmt::Display> fmt::Display for PoseMotionError<E> {
             Self::InvalidFeedback => "Invalid pose-seeking feedback",
             Self::UntrustedPose => "Untrusted field pose",
             Self::NoProgress => "Pose seeking made no progress",
-            Self::Mechanism(error) => return error.fmt(f),
             Self::Tracking(fault) => return write!(f, "Tracking feedback unavailable ({fault:?})"),
             Self::Drive(error) => return error.fmt(f),
             Self::StopFailed(error) => return write!(f, "Motion stop failed: {error}"),
@@ -61,7 +58,6 @@ impl<E: Error + 'static> Error for PoseMotionError<E> {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Drive(error) | Self::StopFailed(error) => Some(error),
-            Self::Mechanism(error) => Some(error.as_ref()),
             Self::StopFailedAfter { cause, .. } => Some(cause.as_ref()),
             _ => None,
         }
