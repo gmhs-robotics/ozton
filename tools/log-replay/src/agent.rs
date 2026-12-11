@@ -11,7 +11,7 @@ pub fn capabilities()->Value{
         "tracking-error LOG SESSION TARGET MEASURED START_S END_S MAX_AGE_S",
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
         "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",
-        "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION",
+        "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION","fit-drive-load LOG SESSION PROJECT START_S END_S","fit-pulses LOG SESSION",
         "plan-inspect PLAN_JSON [ROBOT_JSON]","plan-rust PLAN_JSON","description-read DIRECTORY","description-generate DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
@@ -64,6 +64,8 @@ pub fn dispatch(a:&[String])->Result<Value,String>{
         "tracking-error"=>tuning::error(&session(a)?,arg(a,3)?,arg(a,4)?,num(a,5)?,num(a,6)?,num(a,7)?)?,
         "fit-response"=>tuning::response(&session(a)?,arg(a,3)?,arg(a,4)?,num(a,5)?,num(a,6)?,num(a,7)?,num(a,8)?,num(a,9)?)?,
         "fit-feedforward"=>tuning::feedforward(&session(a)?,arg(a,3)?,arg(a,4)?,arg(a,5)?,num(a,6)?,num(a,7)?,num(a,8)?)?,
+        "fit-drive-load"=>{let robot=ozton_description::Robot::read(&Path::new(arg(a,3)?).join("robot.ron"))?;crate::drivetrain_fit::load(&session(a)?,&robot,num(a,4)?,num(a,5)?)?},
+        "fit-pulses"=>crate::drivetrain_fit::pulses(&session(a)?)?,
         "step"=>tuning::step(&session(a)?,arg(a,3)?,num(a,4)?,num(a,5)?,num(a,6)?,num(a,7)?,num(a,8)?)?,
         "plan-inspect"=>{let plan=crate::planner::Plan::load(Path::new(arg(a,1)?))?;let cfg=if let Some(p)=a.get(2){project::read_scene(Path::new(p))?}else{project::Config::default()};plan.report(&cfg)}
         "plan-rust"=>{let plan=crate::planner::Plan::load(Path::new(arg(a,1)?))?;json!({"rust":plan.rust()?,"target":"Ozton host-side build.rs","note":"Pass real path limits; export is not a firmware deployment."})}
