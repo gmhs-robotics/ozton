@@ -26,7 +26,6 @@ pub trait TrackingSources {
     #[doc(hidden)]
     const DIFFERENTIAL_COUNT: usize;
 
-
     fn heading(&self) -> Option<Angle> {
         None
     }
@@ -55,7 +54,6 @@ impl TrackingSources for () {
     const SOURCE_COUNT: usize = 0;
 
     const DIFFERENTIAL_COUNT: usize = 0;
-
 
     fn describe(&self, _: &mut SourceLayout) -> Result<(), super::TrackingBuildError> {
         Ok(())
@@ -91,7 +89,6 @@ impl<S: TrackingSource, const N: usize> TrackingSources for [S; N] {
     fn tilt(&self) -> Option<[Angle; 2]> {
         self.iter().find_map(TrackingSource::tilt)
     }
-
 
     fn describe(&self, layout: &mut SourceLayout) -> Result<(), super::TrackingBuildError> {
         for source in self {

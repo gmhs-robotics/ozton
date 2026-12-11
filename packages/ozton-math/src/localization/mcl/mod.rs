@@ -116,7 +116,6 @@ impl ParticleConfig {
         self.max_correction_yaw_rate = Some(value);
         self
     }
-
 }
 
 #[derive(Debug, Clone, Copy)]

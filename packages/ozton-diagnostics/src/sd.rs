@@ -320,7 +320,6 @@ impl Pending {
         }
     }
 
-
     fn write_chunk(
         &mut self,
         file: &mut impl Write,

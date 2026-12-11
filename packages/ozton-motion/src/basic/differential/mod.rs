@@ -158,17 +158,6 @@ impl DifferentialFeedback {
         self.last_wheels = wheels;
     }
 
-    /// Reset feedback without losing the wheel command used by the slew limiter.
-    pub(crate) fn reset_feedback(&mut self) {
-        self.pid.reset();
-    }
-
-    /// Reset command state when feedback is interrupted.
-    pub fn reset(&mut self) {
-        self.reset_feedback();
-        self.last_wheels = [0.0; 2];
-    }
-
     /// Returns wheel speeds in metres per second and whether the latest sample
     /// meets all arrival tolerances. The caller applies the required settle time.
     pub fn step(
@@ -234,9 +223,8 @@ impl DifferentialFeedback {
         let forward = |pid: &mut MotionPid, error: f64, limit: f64| {
             pid.forward(error, forward_rate, limit, dt)
         };
-        let angular = |pid: &mut MotionPid, error: f64| {
-            pid.yaw(error, yaw_rate, 0.0, yaw_limit, dt)
-        };
+        let angular =
+            |pid: &mut MotionPid, error: f64| pid.yaw(error, yaw_rate, 0.0, yaw_limit, dt);
         let (wheels, ready) = match &target {
             DifferentialTarget::Turn { heading } => {
                 let error = error_at(*heading);
@@ -484,24 +472,36 @@ impl DifferentialFeedback {
         let angle = options.heading_tolerance.value;
         let facing = |heading| wrap_heading(heading - pose.heading).value.abs() <= angle;
         match target {
-            DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => facing(heading),
+            DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => {
+                facing(heading)
+            }
             DifferentialTarget::TurnToPoint { target } => {
                 let delta = target - pose.position;
                 delta.length() <= position || facing(ozton_math::geometry::bearing(delta))
             }
-            DifferentialTarget::DriveToPoint { target, .. } => pose.position.distance(target) <= position,
+            DifferentialTarget::DriveToPoint { target, .. } => {
+                pose.position.distance(target) <= position
+            }
             DifferentialTarget::DriveToPose { target, .. } => {
                 pose.position.distance(target.position) <= position && facing(target.heading)
             }
-            DifferentialTarget::DriveDistance { meters, heading, .. } => {
-                let travel = self.start_travel.map_or(0.0, |start| feedback.forward_travel.value - start);
+            DifferentialTarget::DriveDistance {
+                meters, heading, ..
+            } => {
+                let travel = self
+                    .start_travel
+                    .map_or(0.0, |start| feedback.forward_travel.value - start);
                 (meters.value - travel).abs() <= position
                     && heading.or(self.start_heading).is_none_or(facing)
             }
             DifferentialTarget::DriveArc { radius, sweep, .. } => {
-                let travel = self.start_travel.map_or(0.0, |start| feedback.forward_travel.value - start);
+                let travel = self
+                    .start_travel
+                    .map_or(0.0, |start| feedback.forward_travel.value - start);
                 (radius.value * sweep.value.abs() - travel).abs() <= position
-                    && self.start_heading.is_some_and(|start| facing(start + sweep))
+                    && self
+                        .start_heading
+                        .is_some_and(|start| facing(start + sweep))
             }
         }
     }

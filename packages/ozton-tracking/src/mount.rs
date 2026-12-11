@@ -3,7 +3,6 @@ pub use ozton_math::units::Vec3;
 #[doc(hidden)]
 pub use ozton_math::uom;
 use ozton_math::{geometry::DVec2, path::clearance::Footprint};
-
 use uom::si::f64::{Angle, Length};
 /// A chassis direction used to label a horizontal measurement axis.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -34,7 +34,8 @@ pub use crate::{
     },
     motion::{
         Basic, Boomerang, DriveTuning, Lookahead, LtvLqr, MotionChain, MotionConfig, MotionLimits,
-        PurePursuit, Ramsete, RunMotion, SettlingConfig, TravelDirection, capabilities::*, prepare_path,
+        PurePursuit, Ramsete, RunMotion, SettlingConfig, TravelDirection, capabilities::*,
+        prepare_path,
     },
     position_xy, position_xyh, position_xyz, position_xyzh, qty, route, run, run_with_metadata,
     runtime::{
@@ -43,8 +44,8 @@ pub use crate::{
     },
     shared_motors,
     tracking::{
-        HasDriveWheels, Measurement, MeasurementSink, NoTracking, ReadHeading, ReadTilt,
-        Sources, Tracking, TrackingSource, TracksForwardTravel, TracksHeading, TracksPosition,
+        HasDriveWheels, Measurement, MeasurementSink, NoTracking, ReadHeading, ReadTilt, Sources,
+        Tracking, TrackingSource, TracksForwardTravel, TracksHeading, TracksPosition,
         TracksVelocity,
         inertial::InertialSensorTracking,
         mount::MountFrame,
