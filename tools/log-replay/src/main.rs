@@ -81,7 +81,7 @@ async fn main() {
         let position=if top {target+vec3(0.0,distance,0.0)} else {target+vec3(distance*pitch.cos()*az.sin(),distance*pitch.sin(),distance*pitch.cos()*az.cos())};
         set_camera(&Camera3D{position,target,up:if top {vec3(0.0,0.0,-1.0)} else {Vec3::Y},
             projection:if top {Projection::Orthographics} else {Projection::Perspective},
-            fovy:if top {distance} else {45.0},viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
+            fovy:if top {distance} else {45.0_f32.to_radians()},viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
         scene::draw(s,&cfg,t,&layers,future,ranges);
         set_default_camera();
         draw_rectangle(0.0,0.0,left,66.0,Color::new(0.07,0.08,0.12,1.0));
@@ -150,7 +150,7 @@ async fn main() {
             for (i,name) in channels.iter().skip(scroll).take(capacity).enumerate() {
                 let active=pinned.contains(*name);
                 if button(&trim(name,((side-24.0)/7.5) as usize),sx,90.0+i as f32*23.0,side-20.0,active){
-                    if active {pinned.retain(|v|v!=*name);} else {if pinned.len()==4{pinned.remove(0);} pinned.push((*name).clone());}
+                    if active {pinned.retain(|v|v!=*name);} else {if pinned.len()==4{pinned.remove(0);} pinned.push((**name).clone());}
                 }
             }
         } else {
