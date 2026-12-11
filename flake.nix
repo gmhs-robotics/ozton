@@ -62,6 +62,7 @@
           (pkgs.libxfixes or pkgs.xorg.libXfixes)
           libglvnd
           wayland
+          dbus
           libxkbcommon
           libdecor
           alsa-lib
@@ -87,7 +88,7 @@
 
         # Desktop-only environment; no cargo-v5 or embedded tool dependencies.
         devShells.hub = pkgs.mkShell {
-          packages = [ devRust pkgs.pkg-config ];
+          packages = [ devRust pkgs.pkg-config ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.wayland.dev ];
           buildInputs = replayLibraries;
           shellHook = replayShellHook;
         };
