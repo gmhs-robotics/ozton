@@ -4,6 +4,7 @@ mod layout;
 mod models;
 mod scene;
 mod desktop_editor;
+mod desktop_description;
 mod desktop_replay;
 mod desktop_tuning;
 mod desktop_theme;
@@ -55,6 +56,7 @@ struct App{
     loaded:Option<Loaded>,loading:Option<mpsc::Receiver<Result<Loaded,String>>>,
     runs:Vec<PathBuf>,run_filter:String,session:usize,
     status:String,error:Option<String>,
+    description:desktop_description::DescriptionEditor,
     editor:desktop_editor::Editor,replay:desktop_replay::Replay,tuning:desktop_tuning::Tuning,
     assets:Option<models::Assets>,assets_key:String,viewport:Option<eg::Rect>,
     effective:Config,diagnostic_filter:String,analysis_tab:usize,
@@ -63,7 +65,7 @@ struct App{
 impl App{
     fn new()->Self{
         let prefs=fs::File::open(prefs_path()).ok().and_then(|f|serde_json::from_reader(f).ok()).unwrap_or_default();
-        let mut app=Self{deployment:Default::default(),planner:Default::default(),prefs,page:Page::Home,project:None,manifest:None,dirty:false,new_name:"New robot".into(),show_new:false,pending_project:None,loaded:None,loading:None,runs:vec![],run_filter:String::new(),session:0,status:"Ready".into(),error:None,editor:Default::default(),replay:Default::default(),tuning:Default::default(),assets:None,assets_key:String::new(),viewport:None,effective:Config::default(),diagnostic_filter:String::new(),analysis_tab:0,comparison:None,comparing:None};
+        let mut app=Self{deployment:Default::default(),planner:Default::default(),prefs,page:Page::Home,project:None,manifest:None,dirty:false,new_name:"New robot".into(),show_new:false,pending_project:None,loaded:None,loading:None,runs:vec![],run_filter:String::new(),session:0,status:"Ready".into(),error:None,description:Default::default(),editor:Default::default(),replay:Default::default(),tuning:Default::default(),assets:None,assets_key:String::new(),viewport:None,effective:Config::default(),diagnostic_filter:String::new(),analysis_tab:0,comparison:None,comparing:None};
         // A stale recent project must never prevent launch.
         if let Some(path)=app.prefs.last_project.clone(){if path.is_file()||path.is_dir(){app.open_project(path);}else if path.parent().is_some_and(|p|p.join("Cargo.toml").is_file()){app.open_project(path);}}
         app
@@ -75,12 +77,13 @@ impl App{
         if let Err(e)=write_json(&p,&self.prefs){self.fail(e);}
     }
     fn open_project(&mut self,path:PathBuf){
+        if self.description.has_changes(){self.fail("Save or reload the robot description before switching projects");return;}
         if self.deployment.busy(){self.fail("Wait for the current build or transfer to finish before switching projects");return;}
         let path=project::manifest_for(&path);
         if self.dirty{self.pending_project=Some(path);return;}
         match project::load(&path){
             Ok(p)=>{
-                self.project=Some(p);self.manifest=Some(path.clone());self.deployment.set_root(path.parent());self.dirty=false;self.loaded=None;self.loading=None;self.comparison=None;self.comparing=None;self.session=0;self.replay.reset();self.tuning=Default::default();self.editor=Default::default();self.assets_key.clear();
+                self.project=Some(p);self.manifest=Some(path.clone());self.deployment.set_root(path.parent());self.dirty=false;self.loaded=None;self.loading=None;self.comparison=None;self.comparing=None;self.session=0;self.replay.reset();self.tuning=Default::default();self.editor=Default::default();self.description.open(path.parent().unwrap_or(Path::new(".")));self.assets_key.clear();
                 self.prefs.recent.retain(|v|v!=&path);self.prefs.recent.insert(0,path.clone());self.prefs.recent.truncate(12);self.prefs.last_project=Some(path);
                 self.refresh_runs();self.persist_preferences();self.page=Page::Home;self.status="Project opened".into();
             }
@@ -211,7 +214,7 @@ impl App{
                         Page::Home=>{},
                         Page::Robot=>self.robot_ui(ui),
                         Page::Runs=>self.runs_ui(ui),
-                        Page::Deploy=>self.deployment.ui(ui),
+                        Page::Deploy=>{if self.description.has_changes(){ui.colored_label(theme::Palette::from_ui(ui).yellow,"Save the robot description before building.");}else{self.deployment.ui(ui);}}
                         Page::Replay if self.loaded.is_none()=>{ui.heading("Open a recorded run");ui.label("Select a .log from your run library or open one directly.");if ui.button("Open log…").clicked(){if let Some(p)=open_dialog(&["log"]){self.load_run(p);}}},
                         Page::Analysis=>self.analysis_ui(ui),
                         Page::Tuning=>{let run=self.loaded.as_ref().and_then(|r|r.sessions.get(self.session));self.tuning.ui(ui,run);},
@@ -299,7 +302,9 @@ impl App{
     fn robot_ui(&mut self,ui:&mut eg::Ui){
         theme::section(ui,"Robot setup","Survey your robot and configure its hardware.");
         ui.horizontal(|ui|{if self.dirty{if theme::primary(ui,"Save project").clicked(){self.save();}}else{ui.label(eg::RichText::new("ALL CHANGES SAVED").color(theme::Palette::from_ui(ui).green));}});
-        if let Some(project)=&mut self.project{if self.editor.ui(ui,project){self.dirty=true;}}
+        if self.description.active(){
+            if let Some(robot)=self.description.ui(ui){if let Some(project)=&mut self.project{if let Err(e)=project::apply_description(project,&robot){self.fail(e);}else{self.assets_key.clear();self.status="Robot description saved; Rust regenerated".into();}}}
+        }else if let Some(project)=&mut self.project{if self.editor.ui(ui,project){self.dirty=true;}}
         else{ui.label("Create or open a robot project to edit its configuration.");if ui.button("New project…").clicked(){self.show_new=true;}}
     }
     fn runs_ui(&mut self,ui:&mut eg::Ui){
