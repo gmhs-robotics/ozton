@@ -7,6 +7,7 @@ mod desktop_editor;
 mod desktop_replay;
 mod desktop_tuning;
 mod desktop_theme;
+mod desktop_planner;
 use desktop_theme as theme;
 use egui_macroquad::egui as eg;
 use macroquad::prelude::*;
@@ -16,9 +17,9 @@ use serde::{Serialize,Deserialize};
 use serde_json::Value;
 
 #[derive(Clone,Copy,PartialEq,Eq)]
-enum Page{Home,Robot,Runs,Replay,Analysis,Tuning,Settings}
+enum Page{Home,Robot,Planner,Runs,Replay,Analysis,Tuning,Settings}
 impl Page{
-    const ALL:[(Self,&'static str);7]=[(Self::Home,"Overview"),(Self::Robot,"Robot setup"),(Self::Runs,"Run library"),(Self::Replay,"3D replay"),(Self::Analysis,"Diagnostics"),(Self::Tuning,"Calibration & tuning"),(Self::Settings,"Settings")];
+    const ALL:[(Self,&'static str);8]=[(Self::Home,"Overview"),(Self::Robot,"Robot setup"),(Self::Planner,"Path planner"),(Self::Runs,"Run library"),(Self::Replay,"3D replay"),(Self::Analysis,"Diagnostics"),(Self::Tuning,"Calibration & tuning"),(Self::Settings,"Settings")];
 }
 #[derive(Default,Serialize,Deserialize)]
 #[serde(default)]
@@ -46,6 +47,7 @@ impl Loaded{
     }
 }
 struct App{
+    planner:desktop_planner::Planner,
     prefs:Preferences,page:Page,project:Option<Project>,manifest:Option<PathBuf>,dirty:bool,
     new_name:String,show_new:bool,pending_project:Option<PathBuf>,
     loaded:Option<Loaded>,loading:Option<mpsc::Receiver<Result<Loaded,String>>>,
@@ -59,7 +61,7 @@ struct App{
 impl App{
     fn new()->Self{
         let prefs=fs::File::open(prefs_path()).ok().and_then(|f|serde_json::from_reader(f).ok()).unwrap_or_default();
-        let mut app=Self{prefs,page:Page::Home,project:None,manifest:None,dirty:false,new_name:"New robot".into(),show_new:false,pending_project:None,loaded:None,loading:None,runs:vec![],run_filter:String::new(),session:0,status:"Ready".into(),error:None,editor:Default::default(),replay:Default::default(),tuning:Default::default(),assets:None,assets_key:String::new(),viewport:None,effective:Config::default(),diagnostic_filter:String::new(),analysis_tab:0,comparison:None,comparing:None};
+        let mut app=Self{planner:Default::default(),prefs,page:Page::Home,project:None,manifest:None,dirty:false,new_name:"New robot".into(),show_new:false,pending_project:None,loaded:None,loading:None,runs:vec![],run_filter:String::new(),session:0,status:"Ready".into(),error:None,editor:Default::default(),replay:Default::default(),tuning:Default::default(),assets:None,assets_key:String::new(),viewport:None,effective:Config::default(),diagnostic_filter:String::new(),analysis_tab:0,comparison:None,comparing:None};
         // A stale recent project must never prevent launch.
         if let Some(path)=app.prefs.last_project.clone(){if path.is_file(){app.open_project(path);}}
         app
@@ -187,6 +189,9 @@ impl App{
         });
         if self.page==Page::Home {
             eg::CentralPanel::default().frame(eg::Frame::NONE.inner_margin(eg::Margin::same(24))).show(ctx,|ui|self.home(ui));
+        }else if self.page==Page::Planner{
+            let cfg=self.project.as_ref().map(|p|p.scene.clone()).unwrap_or_default();
+            self.planner.ui(ctx,&cfg);
         }else if self.page==Page::Replay && self.loaded.is_some(){
             self.replay_ui(ctx);
         }else if self.page==Page::Robot && self.project.is_some(){
@@ -253,6 +258,7 @@ impl App{
                     ui.add_space(8.0);
                     if self.project.is_some(){
                         if theme::tile(ui,"Configure robot",false,true).clicked(){self.page=Page::Robot;}
+                        if theme::tile(ui,"Path planner",false,true).clicked(){self.page=Page::Planner;}
                         if theme::tile(ui,"Run library",false,true).clicked(){self.page=Page::Runs;}
                         if theme::tile(ui,"Import recordings",false,false).clicked(){self.import_dialog();}
                     }
@@ -380,7 +386,7 @@ pub fn value_ui(ui:&mut eg::Ui,value:&Value){
     ui.horizontal(|ui|{if ui.small_button("Copy JSON").clicked(){ui.ctx().copy_text(text.clone());}});
     ui.add(eg::Label::new(eg::RichText::new(text).monospace()).wrap());
 }
-fn conf()->Conf{Conf{window_title:"Ozton Robot Hub".into(),window_width:1500,window_height:920,high_dpi:true,..Default::default()}}
+fn conf()->Conf{Conf{window_title:"Ozton Robot Hub".into(),window_width:1500,window_height:920,high_dpi:true,sample_count:4,..Default::default()}}
 #[macroquad::main(conf)]
 async fn main(){
     let mut app=App::new();
