@@ -19,7 +19,7 @@ use crate::{
     odometric::{DifferentialTracking, DriveEncoders},
 };
 use crate::{
-    HasRange, Observation, ReadHeading, ReadTilt, TrackingSystem,
+    Observation, ReadHeading, ReadTilt, TrackingSystem,
     range::{MAX_RANGES, RangeSensorConfig},
 };
 
@@ -66,11 +66,8 @@ impl std::error::Error for TrackingBuildError {}
 mod sources;
 mod tuples;
 pub use sources::TrackingSources;
-use sources::{HeadingSources, RangeSources, TiltSources};
 mod roles;
-#[doc(hidden)]
-pub use roles::RangeRole;
-pub use roles::{RangeBank, Sources};
+pub use roles::Sources;
 #[doc(hidden)]
 pub use sources::{Capture, SourceLayout};
 
@@ -98,19 +95,17 @@ impl<S: TrackingSources> TrackingSystem for Tracking<S> {
     }
 }
 
-impl<S: HeadingSources> ReadHeading for Tracking<S> {
+impl<S: TrackingSources> ReadHeading for Tracking<S> {
     fn read_heading(&self) -> Option<ozton_math::uom::si::f64::Angle> {
         self.sources.heading()
     }
 }
 
-impl<S: TiltSources> ReadTilt for Tracking<S> {
+impl<S: TrackingSources> ReadTilt for Tracking<S> {
     fn read_tilt(&self) -> Option<[ozton_math::uom::si::f64::Angle; 2]> {
         self.sources.tilt()
     }
 }
-
-impl<S: RangeSources> HasRange for Tracking<S> {}
 
 impl<S: TrackingSources> ObservationLayoutSource for Tracking<S> {
     fn observation_layout(&self) -> ObservationLayout<'_> {
@@ -126,10 +121,9 @@ impl<S: TrackingSources> Tracking<S> {
                 S::DIFFERENTIAL_COUNT <= 1,
                 "tracking may contain at most one differential encoder source"
             );
-            assert!(
-                S::GUARANTEED_RANGE_COUNT <= MAX_RANGES,
-                "tracking exceeds the supported number of range sources"
-            );
+        }
+        if S::DIFFERENTIAL_COUNT != 0 && !S::HAS_SELECTED_DRIVE {
+            return Err(TrackingBuildError::WheelGeometry);
         }
         let mut layout = SourceLayout::default();
         sources.describe(&mut layout)?;
@@ -146,7 +140,7 @@ impl<S: TrackingSources> Tracking<S> {
 }
 
 #[cfg(feature = "vex")]
-impl<H: TrackingSources, R: RangeRole, E: TrackingSources> HasDriveWheels
+impl<H: TrackingSources, R: TrackingSources, E: TrackingSources> HasDriveWheels
     for Tracking<Sources<(DifferentialTracking,), H, R, E>>
 {
     fn calibrated_drive(&self) -> &DifferentialTracking {
@@ -175,6 +169,10 @@ where
 }
 
 impl<S: TrackingSources> Tracking<S> {
+    pub fn has_ranges(&self) -> bool {
+        !self.range_layout.is_empty()
+    }
+
     pub fn sources(&self) -> &S {
         &self.sources
     }

@@ -138,7 +138,9 @@ impl super::RangeSource for DistanceTracker {
 }
 
 impl crate::TrackingSource for DistanceTracker {
-    type Capabilities = crate::capabilities::Range;
+    fn range_mount(&self) -> Option<RangeSensorConfig> {
+        Some(self.config)
+    }
 
     // Range sources are optional pose observations. A disconnected or slowly
     // booting sensor must not delay Tracking::new. Runtime packet validation

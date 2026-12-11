@@ -127,7 +127,11 @@ impl DifferentialTracking {
 }
 
 impl TrackingSource for DifferentialTracking {
-    type Capabilities = crate::capabilities::Drive;
+    const DIFFERENTIAL_ENCODERS: bool = true;
+
+    fn drive_source(&self) -> Option<&Self> {
+        Some(self)
+    }
 
     fn sample(&mut self, sink: &mut MeasurementSink<'_>) {
         let feedback = self.read_wheels();

@@ -9,18 +9,6 @@ use crate::{
     MeasurementSink, Observation, SourceInitialization, TrackingSource, range::RangeSensorConfig,
 };
 
-// Local collection traits satisfy Rust's orphan rules. The public math
-// capabilities are implemented on the owning Tracking wrapper.
-pub trait RangeSources {}
-
-pub trait HeadingSources {
-    fn heading(&self) -> Option<Angle>;
-}
-
-pub trait TiltSources {
-    fn tilt(&self) -> Option<[Angle; 2]>;
-}
-
 /// Sources ordered by tuple position or array index.
 pub trait TrackingSources {
     #[doc(hidden)]
@@ -38,8 +26,14 @@ pub trait TrackingSources {
     #[doc(hidden)]
     const DIFFERENTIAL_COUNT: usize;
 
-    #[doc(hidden)]
-    const GUARANTEED_RANGE_COUNT: usize;
+
+    fn heading(&self) -> Option<Angle> {
+        None
+    }
+
+    fn tilt(&self) -> Option<[Angle; 2]> {
+        None
+    }
 
     #[doc(hidden)]
     fn describe(&self, layout: &mut SourceLayout) -> Result<(), super::TrackingBuildError>;
@@ -61,7 +55,7 @@ impl TrackingSources for () {
     const SOURCE_COUNT: usize = 0;
 
     const DIFFERENTIAL_COUNT: usize = 0;
-    const GUARANTEED_RANGE_COUNT: usize = 0;
+
 
     fn describe(&self, _: &mut SourceLayout) -> Result<(), super::TrackingBuildError> {
         Ok(())
@@ -83,7 +77,21 @@ impl<S: TrackingSource, const N: usize> TrackingSources for [S; N] {
     const SOURCE_COUNT: usize = N;
 
     const DIFFERENTIAL_COUNT: usize = N * S::DIFFERENTIAL_ENCODERS as usize;
-    const GUARANTEED_RANGE_COUNT: usize = N * S::RANGE_SLOTS;
+    const HAS_SELECTED_DRIVE: bool = N == 1 && S::DIFFERENTIAL_ENCODERS;
+
+    #[cfg(feature = "vex")]
+    fn selected_drive(&self) -> Option<&crate::odometric::DifferentialTracking> {
+        self.iter().find_map(TrackingSource::drive_source)
+    }
+
+    fn heading(&self) -> Option<Angle> {
+        self.iter().find_map(TrackingSource::heading)
+    }
+
+    fn tilt(&self) -> Option<[Angle; 2]> {
+        self.iter().find_map(TrackingSource::tilt)
+    }
+
 
     fn describe(&self, layout: &mut SourceLayout) -> Result<(), super::TrackingBuildError> {
         for source in self {
@@ -125,13 +133,6 @@ impl SourceLayout {
         source: &impl TrackingSource,
     ) -> Result<(), super::TrackingBuildError> {
         self.register_config(source, source.range_mount())
-    }
-
-    pub(super) fn register_range(
-        &mut self,
-        source: &impl crate::range::RangeSource,
-    ) -> Result<(), super::TrackingBuildError> {
-        self.register_config(source, Some(source.range_config()))
     }
 
     fn register_config(
