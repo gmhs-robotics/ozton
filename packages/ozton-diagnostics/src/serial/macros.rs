@@ -1,7 +1,7 @@
 //! Select the macro definition when compiling the diagnostics crate. Consumers
 //! neither read the clock nor evaluate log arguments in an unlogged build.
 
-/// Emit a human-readable event, with the same message recorded on SD.
+/// Emit a binary event containing a human-readable message.
 #[cfg(feature = "logging")]
 #[macro_export]
 macro_rules! log_event {
@@ -23,12 +23,12 @@ macro_rules! log_event {
     }};
 }
 
-/// Emit typed SD fields. Values must be comma-free single-line strings.
+/// Emit typed telemetry fields. Values must be comma-free single-line strings.
 #[cfg(feature = "logging")]
 #[macro_export]
 macro_rules! log_row {
     ($level:ident, $kind:expr, $($arg:tt)*) => {{
-        if $crate::serial::sd_enabled() {
+        if $crate::serial::recording_enabled() {
             $crate::serial::row(
                 $crate::serial::Level::$level,
                 $crate::serial::now(),

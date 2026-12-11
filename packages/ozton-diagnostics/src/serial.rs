@@ -10,7 +10,7 @@ use std::{
 mod levels;
 mod macros;
 #[cfg(feature = "logging")]
-pub use levels::{Level, enabled, field, message, now, row, sd_enabled, set_clock};
+pub use levels::{Level, enabled, field, message, now, row, recording_enabled, sd_enabled, set_clock};
 
 /// Stamp shared by every row in one diagnostic sample.
 #[derive(Clone, Copy, Debug)]
@@ -84,7 +84,7 @@ fn formatted(
 }
 
 #[cfg(feature = "logging")]
-pub use levels::live_pose;
+pub use levels::{live_pose, flush_usb};
 
 /// An informational event independent of periodic sampling.
 pub fn event(time: Duration, fields: fmt::Arguments<'_>) {

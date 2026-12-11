@@ -1,6 +1,6 @@
 # Logging and profiling
 
-Build firmware with the logging feature and insert a writable SD card before starting the program. Ozton records telemetry to a new numbered binary file (`1.log`, `2.log`, …). Keep the binary `index.bin` and `index.bin.bak` files when deleting recordings to retain the run numbering. Firmware opens new files exclusively to protect existing recordings.
+Build firmware with the logging feature. A writable SD card is optional for USB recording. Ozton records telemetry to a new numbered binary file (`1.log`, `2.log`, …). Keep the binary `index.bin` and `index.bin.bak` files when deleting recordings to retain the run numbering. Firmware opens new files exclusively to protect existing recordings.
 
 ```sh
 cargo build --release --features logging
@@ -8,7 +8,7 @@ cargo run --manifest-path tools/log-replay/Cargo.toml -- export 1.log jsonl > te
 cargo run --manifest-path tools/log-replay/Cargo.toml -- export 1.log text > telemetry.txt
 ```
 
-Copy the SD file to your computer first. The standalone [Robot Hub](../../tools/log-replay/README.md) reads the versioned binary recordings directly, provides structured analysis, and supports JSONL and text export. Use an earlier Hub version to open text-format recordings from older firmware.
+The same canonical binary frames are offered to independent SD and USB sinks. USB uses a zero-free binary envelope to accommodate the controller FIFO; the Hub validates and saves original frame bytes with the normal SD header, automatically into project runs when connected (or to a chosen file without a project). A direct Brain USB connection is preferred for high-rate captures. USB and SD can independently drop records under pressure; USB_GAP and SD_GAP indicate loss. A late connection cannot recover records already lost from the bounded USB queue. The live capture is not guaranteed to be a complete copy of the SD run. Copy the SD file to your computer for the fullest available recording. The standalone [Robot Hub](../../tools/log-replay/README.md) reads the versioned binary recordings directly, provides structured analysis, and supports JSONL and text export. Use an earlier Hub version to open text-format recordings from older firmware.
 
 ## What is recorded
 

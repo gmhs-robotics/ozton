@@ -48,7 +48,7 @@ impl Telemetry {
                 localizer.pose_trust() == PoseTrust::Trusted,
             );
         }
-        if !ozton_diagnostics::serial::sd_enabled() {
+        if !ozton_diagnostics::serial::recording_enabled() {
             return;
         }
 
@@ -70,7 +70,7 @@ impl Telemetry {
             update.forward_velocity, update.lateral_velocity, update.angular_velocity,
         ));
         #[cfg(all(feature = "logging", target_os = "vexos"))]
-        let pressure = ozton_diagnostics::sd::under_pressure();
+        let pressure = ozton_diagnostics::serial::sd_enabled() && ozton_diagnostics::sd::under_pressure();
         #[cfg(not(all(feature = "logging", target_os = "vexos")))]
         let pressure = false;
         let detail_interval = if pressure {

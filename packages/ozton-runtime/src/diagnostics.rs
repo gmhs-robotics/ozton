@@ -167,7 +167,7 @@ pub fn report_motion_drive<G, S: ozton_tracking::TrackingSources, L>(
 ) where
     ozton_tracking::Tracking<S>: ozton_tracking::TrackingSystem,
 {
-    if serial::sd_enabled() {
+    if serial::recording_enabled() {
         let time = serial::now();
         if !claim_drive_sample(&drive.diagnostic_stamp(), time) {
             return;
