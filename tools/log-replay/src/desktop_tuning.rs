@@ -17,8 +17,8 @@ fn parameter(ui:&mut eg::Ui,name:&str,v:&mut f64,unit:&str){
 }
 impl Tuning{
     pub fn ui(&mut self,ui:&mut eg::Ui,session:Option<&Session>){
-        ui.heading("Calibration & tuning");ui.label("Choose a measured experiment. Results are candidate engineering parameters, not automatically applied settings.");
-        ui.horizontal_wrapped(|ui|{for(i,name)in ["Reference calibration","Response / PI","Feedforward","Tracking error","Step response"].iter().enumerate(){if ui.selectable_value(&mut self.method,i,*name).changed(){self.result=None;}}});
+        crate::theme::section(ui,"Calibration & tuning","Choose a measured experiment. Results are candidates, not deployed settings.");
+        if crate::theme::tabs(ui,&mut self.method,&["Reference calibration","Response / PI","Feedforward","Tracking error","Step response"]){self.result=None;}
         ui.separator();
         if self.method==0{
             ui.heading("Reference calibration CSV");
@@ -67,17 +67,17 @@ impl Tuning{
             ui.label("Use clean experiments and verify channel units. Do not fit collisions, saturation or estimator jumps.");
         }else{ui.label("Open a run from the File menu or run library to select telemetry channels.");}
         if let Some(result)=&self.result{
-            ui.separator();ui.heading("Results");
+            ui.separator();crate::theme::eyebrow(ui,"FIT RESULTS");
             match result{
                 Ok(value)=>{
                     if ui.button("Export result…").clicked(){
                         if let Some(path)=rfd::FileDialog::new().set_file_name("tuning-result.json").save_file(){
-                            if let Err(e)=crate::write_json(&path,value){ui.colored_label(eg::Color32::LIGHT_RED,e);}
+                            if let Err(e)=crate::write_json(&path,value){ui.colored_label(crate::theme::Palette::from_ui(ui).red,e);}
                         }
                     }
                     crate::value_ui(ui,value);
                 }
-                Err(e)=>{ui.colored_label(eg::Color32::LIGHT_RED,e);}
+                Err(e)=>{ui.colored_label(crate::theme::Palette::from_ui(ui).red,e);}
             }
         }
     }
