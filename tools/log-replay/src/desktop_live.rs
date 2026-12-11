@@ -258,6 +258,35 @@ impl Live {
 }
 
 impl App {
+    fn save_live_capture_copy(&mut self, source: PathBuf) {
+        if self.live.active() {
+            self.fail("Stop the USB capture before saving a separate copy");
+            return;
+        }
+        if !source.is_file() {
+            self.fail(format!("USB capture file is unavailable: {}", source.display()));
+            return;
+        }
+        let name = source.file_name().unwrap_or_default().to_string_lossy();
+        let Some(destination) = rfd::FileDialog::new()
+            .set_file_name(&name)
+            .add_filter("Ozton recording", &["log"])
+            .save_file()
+        else {
+            return;
+        };
+        let same_file = source.canonicalize().ok().zip(destination.canonicalize().ok())
+            .is_some_and(|(source, destination)| source == destination);
+        if same_file {
+            self.succeed("USB capture is already saved at that location");
+            return;
+        }
+        match std::fs::copy(&source, &destination) {
+            Ok(_) => self.succeed(format!("USB log copied to {}", destination.display())),
+            Err(error) => self.fail(format!("Could not copy USB log: {error}")),
+        }
+    }
+
     pub(crate) fn live_ui(&mut self, ctx: &eg::Context) {
         if !self.live.scanned && self.live.scan.is_none() {
             self.live.scan = Some(usb::scan());
@@ -274,7 +303,39 @@ impl App {
                 }
                 let capture = self.live.capture_path().map(Path::to_path_buf);
                 if ui.add_enabled(capture.is_some() && !self.recordings.busy(), eg::Button::new("Review capture")).clicked() {
-                    if let Some(path) = capture { self.load_run(path); }
+                    if let Some(path) = capture.clone() { self.load_run(path); }
+                }
+                if let Some(path) = capture {
+                    let active = self.live.active();
+                    let connected = self.live.connected;
+                    let finalizing = self.live.stream.as_ref().is_some_and(usb::Stream::stopping);
+                    let exists = path.is_file();
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        let (label, color) = if active && connected {
+                            ("RECORDING · AUTO-SAVING", Palette::from_ui(ui).green)
+                        } else if active && finalizing {
+                            ("FINALIZING LOG", Palette::from_ui(ui).yellow)
+                        } else if active {
+                            ("OPENING LOG", Palette::from_ui(ui).yellow)
+                        } else if exists {
+                            ("SAVED", Palette::from_ui(ui).green)
+                        } else {
+                            ("LOG UNAVAILABLE", Palette::from_ui(ui).red)
+                        };
+                        ui.colored_label(color, label);
+                        ui.add(eg::Label::new(eg::RichText::new(path.display().to_string()).monospace().small()).truncate())
+                            .on_hover_text(path.display().to_string());
+                        if ui.small_button("Copy path").clicked() {
+                            ui.ctx().copy_text(path.display().to_string());
+                            self.succeed("Log path copied");
+                        }
+                        let save_copy = ui.add_enabled(!active && exists, eg::Button::new("Save copy…"))
+                            .on_disabled_hover_text("Stop the capture first; the original is already being saved automatically.");
+                        if save_copy.clicked() {
+                            self.save_live_capture_copy(path);
+                        }
+                    });
                 }
                 if let Some(view) = &view {
                     ui.label(format!("{} records · {:.1} KiB · {} corrupt", view.rows, view.bytes as f64 / 1024.0, view.rejected));
