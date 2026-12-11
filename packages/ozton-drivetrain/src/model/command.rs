@@ -9,7 +9,10 @@ use crate::{BrakeMode, Drive, WheelCommand};
 /// Body axes: +X right, +Y forward; positive yaw is counterclockwise.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ChassisCommand {
-    Effort { translation: DVec2, yaw: f64 },
+    Effort {
+        translation: DVec2,
+        yaw: f64,
+    },
     Velocity {
         lateral: Velocity,
         forward: Velocity,
@@ -60,5 +63,7 @@ pub(super) fn apply_effort<D: Drive + ?Sized>(
         return Err(ChassisFault::Unsupported);
     }
     // Legacy normalized voltage mixing uses clockwise-positive steer.
-    drive.drive_vector(translation, -yaw).map_err(ChassisFault::Device)
+    drive
+        .drive_vector(translation, -yaw)
+        .map_err(ChassisFault::Device)
 }

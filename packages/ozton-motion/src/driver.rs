@@ -7,10 +7,16 @@ use ozton_math::geometry::DVec2;
 use crate::{ControllerFault, MotionController, MotionOutput, RobotState};
 
 fn axes<const N: usize>(input: [f64; N], deadband: f64) -> Result<[f64; N], ControllerFault> {
-    if !deadband.is_finite() || !(0.0..1.0).contains(&deadband) || input.iter().any(|axis| !axis.is_finite()) {
+    if !deadband.is_finite()
+        || !(0.0..1.0).contains(&deadband)
+        || input.iter().any(|axis| !axis.is_finite())
+    {
         return Err(ControllerFault::InvalidInput);
     }
-    Ok(input.map(|axis| ozton_math::control::controller::deadzone(axis.clamp(-1.0, 1.0), deadband)))
+    Ok(
+        input
+            .map(|axis| ozton_math::control::controller::deadzone(axis.clamp(-1.0, 1.0), deadband)),
+    )
 }
 
 macro_rules! driver {
@@ -40,9 +46,16 @@ impl MotionController for Arcade {
     type Input = (f64, f64);
     type Error = ControllerFault;
 
-    fn step(&mut self, (forward, turn): Self::Input, _: &RobotState, _: Duration) -> Result<MotionOutput, Self::Error> {
+    fn step(
+        &mut self,
+        (forward, turn): Self::Input,
+        _: &RobotState,
+        _: Duration,
+    ) -> Result<MotionOutput, Self::Error> {
         let [forward, turn] = axes([forward, turn], self.deadband)?;
-        Ok(MotionOutput::continuous(ChassisCommand::effort(0.0, forward, -turn)))
+        Ok(MotionOutput::continuous(ChassisCommand::effort(
+            0.0, forward, -turn,
+        )))
     }
 }
 
@@ -50,9 +63,18 @@ impl MotionController for Tank {
     type Input = (f64, f64);
     type Error = ControllerFault;
 
-    fn step(&mut self, (left, right): Self::Input, _: &RobotState, _: Duration) -> Result<MotionOutput, Self::Error> {
+    fn step(
+        &mut self,
+        (left, right): Self::Input,
+        _: &RobotState,
+        _: Duration,
+    ) -> Result<MotionOutput, Self::Error> {
         let [left, right] = axes([left, right], self.deadband)?;
-        Ok(MotionOutput::continuous(ChassisCommand::effort(0.0, (left + right) * 0.5, (right - left) * 0.5)))
+        Ok(MotionOutput::continuous(ChassisCommand::effort(
+            0.0,
+            (left + right) * 0.5,
+            (right - left) * 0.5,
+        )))
     }
 }
 
@@ -65,7 +87,10 @@ pub struct Holonomic {
 
 impl Holonomic {
     pub const fn new() -> Self {
-        Self { deadband: 0.0, field_centric: false }
+        Self {
+            deadband: 0.0,
+            field_centric: false,
+        }
     }
 
     pub const fn with_deadband(mut self, deadband: f64) -> Self {
@@ -83,14 +108,26 @@ impl MotionController for Holonomic {
     type Input = (f64, f64, f64);
     type Error = ControllerFault;
 
-    fn step(&mut self, (right, forward, turn): Self::Input, state: &RobotState, _: Duration) -> Result<MotionOutput, Self::Error> {
+    fn step(
+        &mut self,
+        (right, forward, turn): Self::Input,
+        state: &RobotState,
+        _: Duration,
+    ) -> Result<MotionOutput, Self::Error> {
         let [right, forward, turn] = axes([right, forward, turn], self.deadband)?;
         let mut translation = DVec2::new(right, forward);
         if self.field_centric {
-            let heading = state.heading().filter(|h| h.value.is_finite()).ok_or(ControllerFault::MissingState)?;
+            let heading = state
+                .heading()
+                .filter(|h| h.value.is_finite())
+                .ok_or(ControllerFault::MissingState)?;
             let (sin, cos) = heading.value.sin_cos();
             translation = DVec2::new(cos * right + sin * forward, -sin * right + cos * forward);
         }
-        Ok(MotionOutput::continuous(ChassisCommand::effort(translation.x, translation.y, -turn)))
+        Ok(MotionOutput::continuous(ChassisCommand::effort(
+            translation.x,
+            translation.y,
+            -turn,
+        )))
     }
 }

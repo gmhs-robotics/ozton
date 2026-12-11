@@ -1,16 +1,21 @@
 use std::time::{Duration, Instant};
 
 use ozton_diagnostics::{log_event, log_row};
-use ozton_localization::{Feedback, LocalizationEstimate};
 use ozton_drivetrain::{BrakeMode, ChassisCommand, WheelCommand};
+use ozton_localization::{Feedback, LocalizationEstimate};
 use ozton_math::{
     geometry::wrap_heading,
-    uom::si::{f64::{Length, Velocity}, velocity::meter_per_second},
+    uom::si::{
+        f64::{Length, Velocity},
+        velocity::meter_per_second,
+    },
 };
 
 use super::{MotionExecution, PoseMotionError, RangeResetDrive};
-use crate::{MotionController, MotionOutput, RobotState};
-use crate::basic::differential::{DifferentialFeedback, DifferentialTarget, DriveOptions};
+use crate::{
+    MotionController, MotionOutput, RobotState,
+    basic::differential::{DifferentialFeedback, DifferentialTarget, DriveOptions},
+};
 
 pub(super) struct Trajectory<'a> {
     pub path: &'a ozton_math::path::Path,
@@ -136,7 +141,8 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         timeout: Duration,
         held: usize,
     ) -> Result<(), PoseMotionError<D::Error>> {
-        self.run_with_arrival(target, timeout, Arrival::Stop, Some(held)).await
+        self.run_with_arrival(target, timeout, Arrival::Stop, Some(held))
+            .await
     }
 
     async fn run_with_arrival(
@@ -208,9 +214,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             "MOTION_TARGET",
             "command={status},x_m={x:.5},y_m={y:.5},heading_rad={heading:.5},travel_m={travel:.5},radius_m={radius:.5},sweep_rad={sweep:.5}"
         );
-        let result = self
-            .run_stage(target, timeout, status, arrival, held)
-            .await;
+        let result = self.run_stage(target, timeout, status, arrival, held).await;
         match &result {
             Ok(()) => {
                 log_row!(Debug, "MOTION_COMMAND", "state=complete,command={status}");
@@ -237,7 +241,6 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             &mut DifferentialFeedback,
             &mut ControlTick<'_>,
         ) -> Result<MotionOutput, PoseMotionError<D::Error>>,
-
     ) -> Result<(), PoseMotionError<D::Error>> {
         let started = Instant::now();
         self.config = config;
@@ -257,7 +260,9 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             settle: options.settle,
             started,
         };
-        controller.feedback.record_applied_wheels(self.applied_wheels);
+        controller
+            .feedback
+            .record_applied_wheels(self.applied_wheels);
         loop {
             let tick = self.tick().await?;
             let _span = ozton_diagnostics::profile::Span::new(
@@ -287,8 +292,16 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             }
             self.last_feedback = Some(feedback.time);
             self.fresh_at = Instant::now();
-            controller.warnings.pose(self.drive.localization().pose_trusted());
-            let command = controller.step((), &RobotState { feedback: Some(feedback) }, dt)?;
+            controller
+                .warnings
+                .pose(self.drive.localization().pose_trusted());
+            let command = controller.step(
+                (),
+                &RobotState {
+                    feedback: Some(feedback),
+                },
+                dt,
+            )?;
             if command.complete && !matches!(command.command, ChassisCommand::Brake(_)) {
                 // Transit does not write a zero command or release actuator ownership.
                 return Ok(());
@@ -297,10 +310,14 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 self.drive.brake().map_err(PoseMotionError::StopFailed)?;
                 self.applied_wheels = [0.0; 2];
             } else {
-                self.drive.apply_motion_command(command.command).map_err(PoseMotionError::Drive)?;
+                self.drive
+                    .apply_motion_command(command.command)
+                    .map_err(PoseMotionError::Drive)?;
                 self.applied_wheels = applied_wheels(command.command, options.track_width);
             }
-            controller.feedback.record_applied_wheels(self.applied_wheels);
+            controller
+                .feedback
+                .record_applied_wheels(self.applied_wheels);
             self.drive.log_step(self.started.elapsed(), dt);
             if command.complete {
                 return Ok(());
@@ -675,12 +692,20 @@ struct ActiveStage<F> {
 
 impl<F, E> MotionController for ActiveStage<F>
 where
-    F: FnMut(&mut DifferentialFeedback, &mut ControlTick<'_>) -> Result<MotionOutput, PoseMotionError<E>>,
+    F: FnMut(
+        &mut DifferentialFeedback,
+        &mut ControlTick<'_>,
+    ) -> Result<MotionOutput, PoseMotionError<E>>,
 {
     type Input = ();
     type Error = PoseMotionError<E>;
 
-    fn step(&mut self, _: (), state: &RobotState, dt: Duration) -> Result<MotionOutput, Self::Error> {
+    fn step(
+        &mut self,
+        _: (),
+        state: &RobotState,
+        dt: Duration,
+    ) -> Result<MotionOutput, Self::Error> {
         let feedback = state.feedback.ok_or(PoseMotionError::InvalidFeedback)?;
         (self.step)(
             &mut self.feedback,
@@ -706,7 +731,8 @@ fn differential_output(
     let command = if brake {
         ChassisCommand::Brake(BrakeMode::Coast)
     } else if let Some(held) = held {
-        let mut commands = wheels.map(|speed| WheelCommand::Velocity(Velocity::new::<meter_per_second>(speed)));
+        let mut commands =
+            wheels.map(|speed| WheelCommand::Velocity(Velocity::new::<meter_per_second>(speed)));
         commands[held] = WheelCommand::Brake(BrakeMode::Hold);
         ChassisCommand::Wheels(commands)
     } else {
@@ -721,7 +747,9 @@ fn differential_output(
 
 fn applied_wheels(command: ChassisCommand, width: Length) -> [f64; 2] {
     match command {
-        ChassisCommand::Velocity { forward, yaw, .. } => ozton_math::geometry::wheel_speeds(forward, yaw, width).map(|speed| speed.value),
+        ChassisCommand::Velocity { forward, yaw, .. } => {
+            ozton_math::geometry::wheel_speeds(forward, yaw, width).map(|speed| speed.value)
+        }
         ChassisCommand::Wheels(commands) => commands.map(|command| command.velocity().value),
         _ => [0.0; 2],
     }

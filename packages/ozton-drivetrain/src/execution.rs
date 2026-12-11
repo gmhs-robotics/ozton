@@ -6,7 +6,10 @@ use std::{
 };
 
 use ozton_localization::LocalizationEstimate;
-use ozton_math::{path::clearance::Footprint, uom::si::f64::{Length, Velocity}};
+use ozton_math::{
+    path::clearance::Footprint,
+    uom::si::f64::{Length, Velocity},
+};
 
 use crate::{ChassisCommand, HasLocalization};
 
@@ -17,9 +20,7 @@ pub use integration::DriveMotionFault;
 
 /// Execute wheel commands using a localized drive and its runtime.
 /// Pose, feedback and reset state belong to the localization estimate.
-pub trait MotionExecution:
-    HasLocalization<Localization: LocalizationEstimate>
-{
+pub trait MotionExecution: HasLocalization<Localization: LocalizationEstimate> {
     type Error;
 
     fn track_width(&self) -> Length;

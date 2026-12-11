@@ -7,7 +7,8 @@ use vexide::smart::PortError;
 
 use super::{MotionExecution, RangeResetDrive};
 use crate::{
-    BrakeMode, BrakeMotors, ChassisCommand, ChassisFault, Drive, Drivetrain, Footprint, WheelSpeedError,
+    BrakeMode, BrakeMotors, ChassisCommand, ChassisFault, Drive, Drivetrain, Footprint,
+    WheelSpeedError,
     model::{Differential, MotionGeometry},
 };
 
@@ -51,7 +52,9 @@ impl<G: MotionGeometry, T, L: LocalizationEstimate> MotionExecution
     type Error = DriveMotionFault;
 
     fn track_width(&self) -> Length {
-        self.model.track_width().unwrap_or(ozton_math::qty!((f64::NAN) m))
+        self.model
+            .track_width()
+            .unwrap_or(ozton_math::qty!((f64::NAN) m))
     }
 
     fn footprint(&self) -> Option<Footprint> {
@@ -63,10 +66,12 @@ impl<G: MotionGeometry, T, L: LocalizationEstimate> MotionExecution
     }
 
     fn apply_motion_command(&mut self, command: ChassisCommand) -> Result<(), Self::Error> {
-        self.model.apply_command(command).map_err(|error| match error {
-            ChassisFault::Device(error) => DriveMotionFault::Output(error),
-            _ => DriveMotionFault::InvalidCommand,
-        })
+        self.model
+            .apply_command(command)
+            .map_err(|error| match error {
+                ChassisFault::Device(error) => DriveMotionFault::Output(error),
+                _ => DriveMotionFault::InvalidCommand,
+            })
     }
 
     fn brake(&mut self) -> Result<(), Self::Error> {
@@ -74,7 +79,9 @@ impl<G: MotionGeometry, T, L: LocalizationEstimate> MotionExecution
     }
 
     fn emergency_brake(&mut self) -> Result<(), Self::Error> {
-        self.model.brake_all(BrakeMode::Brake).map_err(DriveMotionFault::Brake)
+        self.model
+            .brake_all(BrakeMode::Brake)
+            .map_err(DriveMotionFault::Brake)
     }
 
     fn wait_until(&mut self, deadline: Instant) -> impl std::future::Future<Output = ()> {
