@@ -34,7 +34,7 @@ pub use crate::{
         localization::surface::{Surface, SurfaceMap},
     },
     motion::{
-        Arcade, Basic, Boomerang, DriveTuning, Holonomic, Lookahead, LtvLqr, MotionChain,
+        AntiTipController, Arcade, Basic, Boomerang, HeadingHold, DriveTuning, Holonomic, Lookahead, LtvLqr, MotionChain,
         MotionConfig, MotionController, MotionExecutor, MotionLimits, MotionOutput, PurePursuit,
         Ramsete, RobotState, RunMotion, SettlingConfig, Tank, TravelDirection, capabilities::*,
         prepare_path,

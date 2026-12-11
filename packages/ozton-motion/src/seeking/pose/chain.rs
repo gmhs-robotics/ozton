@@ -50,6 +50,22 @@ impl<'a> MotionSegment<'a> {
         self
     }
 
+    /// Compose directly from a single bound motion.
+    #[must_use]
+    pub fn then<'b>(self, next: MotionSegment<'b>) -> MotionChain<'b>
+    where
+        'a: 'b,
+    {
+        MotionChain::new().then(self).then(next)
+    }
+
+    /// Require full settling before transferring to the next motion.
+    #[must_use]
+    pub fn stop(mut self) -> Self {
+        self.stop = true;
+        self
+    }
+
     pub async fn run<D: MotionExecution>(self, drive: &mut D) -> MotionResult<D> {
         RunMotion::run(self, drive).await
     }
@@ -249,7 +265,10 @@ enum Junction {
 }
 
 fn junction(a: &MotionSegment<'_>, b: &MotionSegment<'_>) -> Junction {
-    if a.stop {
+    if a.stop
+        || matches!(a.command, Command::Heading(_) | Command::TurnPoint(_) | Command::StraightPose(_))
+        || matches!(b.command, Command::Heading(_) | Command::TurnPoint(_) | Command::StraightPose(_))
+    {
         return Junction::Stop;
     }
     let direction = |segment: &MotionSegment<'_>| match segment.command {
