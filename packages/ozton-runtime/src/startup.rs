@@ -2,6 +2,9 @@
 
 use std::{fmt::Display, future::Future, process::ExitCode};
 
+/// Standard fallible initialization result for an Ozton competition robot.
+pub type InitResult<R> = Result<crate::Runtime<R>, Box<dyn std::error::Error>>;
+
 /// Git revision and working-tree state captured by the application's build.
 /// Use `"unknown"` when building from a source archive without Git information.
 #[derive(Debug, Clone, Copy)]

@@ -7,12 +7,12 @@ pub use ozton_diagnostics as diagnostics;
 pub use ozton_drivetrain as drivetrain;
 pub use ozton_localization as localization;
 pub use ozton_localization::field::Alliance;
+pub use ozton_macros::main;
 pub use ozton_math as math;
 pub use ozton_math::{
     control, control::Direction, position_xy, position_xyh, position_xyz, position_xyzh, qty,
     units, uom,
 };
-pub use ozton_macros::main;
 pub use ozton_motion as motion;
 pub use ozton_runtime as runtime;
 pub use ozton_runtime::{route, run, run_with_metadata};
@@ -52,17 +52,17 @@ macro_rules! build_metadata {
                 },
             },
             compiler: match option_env!("OZTON_APP_BUILD_COMPILER") {
-                    Some(value) => value,
-                    None => "unknown",
-                },
+                Some(value) => value,
+                None => "unknown",
+            },
             target: match option_env!("OZTON_APP_BUILD_TARGET") {
-                    Some(value) => value,
-                    None => "unknown",
-                },
+                Some(value) => value,
+                None => "unknown",
+            },
             profile: match option_env!("OZTON_APP_BUILD_PROFILE") {
-                    Some(value) => value,
-                    None => "unknown",
-                },
+                Some(value) => value,
+                None => "unknown",
+            },
             configuration: "route-selected",
         }
     };
