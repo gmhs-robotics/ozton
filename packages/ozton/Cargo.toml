@@ -30,7 +30,3 @@ ozton-tracking = { workspace = true, features = ["vex"] }
 
 [features]
 logging = ["ozton-runtime/logging", "ozton-localization/logging", "ozton-motion/logging"]
-
-# Controller-radio budget is opt-in; a wired build can select usb-full.
-usb-radio = ["logging", "ozton-diagnostics/usb-radio"]
-usb-full = ["logging", "ozton-diagnostics/usb-full"]
