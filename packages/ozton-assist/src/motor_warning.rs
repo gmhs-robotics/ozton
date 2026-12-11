@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 
 use ozton_diagnostics::log_event;
 use ozton_drivetrain::Drive;
-
 #[cfg(feature = "vex")]
 use vexide::prelude::{Controller, Motor};
 
