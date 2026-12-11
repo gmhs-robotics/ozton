@@ -51,6 +51,39 @@ pub fn brain(s:&Session,t:f64,x:f32,y:f32,w:f32,h:f32,scroll:usize)->usize{
     let loc=recent(s,t,"LOCALIZATION");
     let track=recent(s,t,"TRACKING_UPDATE");
     let reg=s.latest("LOCALIZATION_REGISTER",t);
+    // Compact brain-style status display, distinct from the actual unrecorded LCD framebuffer.
+    let panel_top=y-10.0;
+    let panel_h=142.0;
+    draw_rectangle(x,panel_top,w,panel_h,Color::new(0.035,0.045,0.06,1.0));
+    draw_rectangle_lines(x,panel_top,w,panel_h,1.0,DARKGRAY);
+    text("V5 BRAIN / TELEMETRY",x+8.0,panel_top+18.0,SKYBLUE);
+    let registered=reg.is_some();
+    let status=format!("{}  |  {}",val(mode,"mode"),if registered{"REGISTERED"}else{"UNREGISTERED"});
+    text(&clipped(&status,w-16.0),x+8.0,panel_top+38.0,if registered{LIME}else{ORANGE});
+    let battery_fraction=battery.and_then(|r|r.num("capacity")).map(|v|v.clamp(0.0,1.0) as f32);
+    let bar_w=(w-120.0).max(10.0);
+    draw_rectangle(x+8.0,panel_top+45.0,bar_w,6.0,DARKGRAY);
+    if let Some(v)=battery_fraction {draw_rectangle(x+8.0,panel_top+45.0,bar_w*v,6.0,if v<0.2{ORANGE}else{LIME});}
+    text(&format!("{} V",number(battery,"volts",1.0)),x+bar_w+15.0,panel_top+53.0,LIGHTGRAY);
+    let cell_w=(w-20.0)/7.0;
+    for port in 1..=21 {
+        let r=at_port(s,t,port);
+        let col=((port-1)%7) as f32;
+        let row=((port-1)/7) as f32;
+        let px=x+10.0+col*cell_w; let py=panel_top+63.0+row*24.0;
+        let c=match r {
+            Some(r) if t-r.time.unwrap_or(t)>1.0=>GRAY,
+            Some(r) if r.kind=="DISTANCE_PACKET" && r.text("read_ok")!="true"=>RED,
+            Some(r) if r.kind=="MOTOR"=>SKYBLUE,
+            Some(_)=>LIME,
+            None=>DARKGRAY
+        };
+        draw_rectangle(px,py,cell_w-3.0,21.0,Color::new(c.r*0.22,c.g*0.22,c.b*0.22,1.0));
+        draw_rectangle_lines(px,py,cell_w-3.0,21.0,1.0,c);
+        text(&format!("{port:02}"),px+4.0,py+16.0,c);
+    }
+    let y=panel_top+panel_h+19.0;
+    let h=(h-panel_h-9.0).max(0.0);
     let mut rows:Vec<(String,Color)>=Vec::new();
     rows.push(("BRAIN TELEMETRY / reconstructed".into(),SKYBLUE));
     rows.push((format!("Mode: {} | Field: {}",val(mode,"mode"),if reg.is_some(){"registered"}else{"unregistered"}),if reg.is_some(){LIME}else{ORANGE}));
@@ -63,6 +96,12 @@ pub fn brain(s:&Session,t:f64,x:f32,y:f32,w:f32,h:f32,scroll:usize)->usize{
     }
     let mcl=recent(s,t,"MCL");
     rows.push((format!("MCL: {} | beams {}",val(mcl,"status"),val(mcl,"beams")),LIGHTGRAY));
+    rows.push(("RANGES / raw measured distance".into(),SKYBLUE));
+    for (i,name) in ["X / right","Y / left","Z / front","W / rear"].iter().enumerate(){
+        let row=s.latest(&format!("LOCALIZATION_RANGE [index={i}]"),t);
+        rows.push((format!("{name}: {} m | {}",number(row,"distance_m",1.0),val(row,"status")),crate::scene::range_color(&i.to_string())));
+    }
+    if let Some(offset)=s.tracking_offset_ms {rows.push((format!("Tracking clock offset: {offset:.0} ms"),LIGHTGRAY));}
     rows.push(("SMART PORTS / latest recorded sample".into(),SKYBLUE));
     for port in 1..=21 {
         let Some(r)=at_port(s,t,port) else {rows.push((format!("{port:02}  — no telemetry"),GRAY));continue;};
