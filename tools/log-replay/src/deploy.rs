@@ -86,6 +86,9 @@ pub fn build(root:&Path,logging:bool,nix:bool,mut log:impl FnMut(&str))->Result<
     let root=root.canonicalize().map_err(|e|e.to_string())?;
     let f=discover(&root)?;
     if logging&&!f.logging_available{return Err("This Cargo package has no logging feature".into());}
+    fs::create_dir_all(root.join(".ozton")).map_err(|e|e.to_string())?;
+    let ignore=root.join(".ozton/.gitignore");
+    if !ignore.exists(){use std::io::Write;match fs::OpenOptions::new().write(true).create_new(true).open(&ignore){Ok(mut f)=>f.write_all(b"*\n").map_err(|e|e.to_string())?,Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e.to_string())}}
     let _guard=lock(&root.join(".ozton/build.lock"))?;
     let (source_revision,source_dirty)=revision(&root);
     let (ozton_revision,ozton_dirty)=revision(&root.join("../ozton"));
@@ -134,7 +137,7 @@ pub fn artifacts(root:&Path)->Result<Vec<Artifact>,String>{
     for e in fs::read_dir(cache(root)).map_err(|e|e.to_string())?{
         let e=e.map_err(|e|e.to_string())?;
         if let Ok(file)=fs::File::open(e.path().join("artifact.json")){
-            if let Ok(a)=serde_json::from_reader::<_,Artifact>(file){if a.schema_version==1&&e.file_name().to_str()==Some(&a.id){items.push(a);}}
+            if let Ok(a)=serde_json::from_reader::<_,Artifact>(file){if a.schema_version==1&&e.file_name().to_str()==Some(a.id.as_str()){items.push(a);}}
         }
     }
     items.sort_by(|a,b|b.created_unix_ms.cmp(&a.created_unix_ms));Ok(items)
