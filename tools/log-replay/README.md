@@ -40,7 +40,7 @@ The manifest records geometry, pivot offset, range mounts, drive gearing and por
 - `fit-feedforward`: fit applied voltage against measured speed and acceleration.
 - `query`, `series`, `decode`: paginated records/series for agent analysis.
 
-See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Do not use computed coefficients as automatically safe robot settings. Existing root host tools and Python decoder are retained as legacy compatibility entrypoints pending verification; the hub implements their analysis/decoding functionality independently.
+See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Do not use computed coefficients as automatically safe robot settings. Robot Hub replaces the old ozton-tools host crate. The Python decoder is now a thin compatibility launcher for `ozton-hub export LOG jsonl|legacy|text`; all analysis and decoding live in the hub.
 
 
 ## Launch
