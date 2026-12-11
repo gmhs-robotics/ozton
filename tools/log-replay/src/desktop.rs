@@ -303,8 +303,13 @@ impl App{
         theme::section(ui,"Robot setup","Survey your robot and configure its hardware.");
         ui.horizontal(|ui|{if self.dirty{if theme::primary(ui,"Save project").clicked(){self.save();}}else{ui.label(eg::RichText::new("ALL CHANGES SAVED").color(theme::Palette::from_ui(ui).green));}});
         if self.description.active(){
+            if self.deployment.busy(){ui.label("Finish the active build or transfer before editing hardware configuration.");return;}
             if let Some(robot)=self.description.ui(ui){if let Some(project)=&mut self.project{if let Err(e)=project::apply_description(project,&robot){self.fail(e);}else{self.assets_key.clear();self.status="Robot description saved; Rust regenerated".into();}}}
-        }else if let Some(project)=&mut self.project{if self.editor.ui(ui,project){self.dirty=true;}}
+        }else if self.project.is_some(){
+            if ui.button("Create authoritative robot.ron").clicked(){if let (Some(root),Some(p))=(self.root().map(Path::to_path_buf),self.project.as_ref()){self.description.create(&root,p.name.clone());}}
+            ui.small("Legacy project metadata remains available; create a measured RON description for Rust generation.");
+            if let Some(project)=&mut self.project{if self.editor.ui(ui,project){self.dirty=true;}}
+        }
         else{ui.label("Create or open a robot project to edit its configuration.");if ui.button("New project…").clicked(){self.show_new=true;}}
     }
     fn runs_ui(&mut self,ui:&mut eg::Ui){
