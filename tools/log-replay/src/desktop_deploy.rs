@@ -95,6 +95,7 @@ impl Deployment {
             match deploy::discover(root) {
                 Ok(firmware) => {
                     self.slot = firmware.slot;
+                    self.logging = firmware.logging_available;
                     self.firmware = Some(firmware);
                 }
                 Err(error) => self.status = error,

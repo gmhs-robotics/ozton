@@ -43,9 +43,9 @@ impl Page {
             Self::Robot => "Robot Setup",
             Self::Planner => "Path Planner",
             Self::Deploy => "Build & Deploy",
-            Self::Live => "Live Robot",
-            Self::Runs => "Run Library",
-            Self::Replay => "3D Replay",
+            Self::Live => "Live",
+            Self::Runs => "Recordings",
+            Self::Replay => "Replay",
             Self::Analysis => "Diagnostics",
             Self::Tuning => "Tuning",
             Self::Settings => "Settings",
@@ -58,7 +58,7 @@ impl Page {
             Self::Robot => "Configure geometry, hardware and sensors",
             Self::Planner => "Author autonomous paths and export host-side Rust",
             Self::Deploy => "Review build output and transfer staged firmware",
-            Self::Live => "Follow the robot pose over a V5 Controller USB connection",
+            Self::Live => "Capture and inspect USB telemetry from a V5 Brain or paired controller",
             Self::Runs => "Browse and import recorded runs",
             Self::Replay => "Play recordings on the 3D field and inspect telemetry",
             Self::Analysis => "Review and compare recorded evidence",
@@ -224,7 +224,7 @@ impl App {
                     ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
                         let run = ui
                             .add_enabled_ui(!self.recordings.busy(), |ui| {
-                                theme::primary(ui, "▶  RUN")
+                                theme::primary(ui, "▶  REPLAY")
                             })
                             .inner;
                         if run
@@ -291,31 +291,46 @@ impl App {
                         let widgets = &mut ui.visuals_mut().widgets;
                         widgets.inactive.weak_bg_fill = eg::Color32::TRANSPARENT;
                         widgets.inactive.bg_stroke = eg::Stroke::NONE;
-                        for page in Page::ALL {
-                            let selected = self.page == page;
-                            let response = ui
-                                .add(
-                                    eg::Button::new(
-                                        RichText::new(page.label().to_uppercase())
-                                            .color(if selected { p.accent } else { p.text }),
-                                    )
-                                    .min_size(eg::vec2(0.0, 33.0)),
-                                )
-                                .on_hover_text(page.help());
-                            let amount = ctx.animate_bool_with_time(response.id, selected, 0.16);
-                            if amount > 0.0 {
-                                let rect = response.rect.shrink2(eg::vec2(7.0, 2.0));
-                                ui.painter().line_segment(
-                                    [rect.left_bottom(), rect.right_bottom()],
-                                    eg::Stroke::new(2.0_f32, p.accent.gamma_multiply(amount)),
-                                );
+                        for (label, pages) in [
+                            ("Robot", &[Page::Home, Page::Robot][..]),
+                            ("Plan", &[Page::Planner][..]),
+                            ("Telemetry", &[Page::Live, Page::Runs, Page::Replay, Page::Analysis, Page::Tuning][..]),
+                        ] {
+                            let selected = pages.contains(&self.page);
+                            if ui.selectable_label(selected, label).clicked() && !selected {
+                                self.page = pages[0];
                             }
-                            if response.clicked() {
-                                self.page = page;
+                        }
+                        ui.separator();
+                        if ui.selectable_label(self.page == Page::Deploy, "Build & Deploy").clicked() {
+                            self.page = Page::Deploy;
+                        }
+                        if ui.selectable_label(self.page == Page::Settings, "Settings").clicked() {
+                            self.page = Page::Settings;
+                        }
+                        if self.live.active() {
+                            ui.separator();
+                            if ui.colored_label(p.green, "USB capture active").interact(eg::Sense::click()).clicked() {
+                                self.page = Page::Live;
                             }
                         }
                     })
                 });
+                let pages: &[Page] = match self.page {
+                    Page::Home | Page::Robot => &[Page::Home, Page::Robot],
+                    Page::Live | Page::Runs | Page::Replay | Page::Analysis | Page::Tuning =>
+                        &[Page::Live, Page::Runs, Page::Replay, Page::Analysis, Page::Tuning],
+                    _ => &[],
+                };
+                if !pages.is_empty() {
+                    ui.horizontal_wrapped(|ui| {
+                        for &page in pages {
+                            if ui.selectable_label(self.page == page, page.label()).on_hover_text(page.help()).clicked() {
+                                self.page = page;
+                            }
+                        }
+                    });
+                }
             });
     }
 

@@ -1,4 +1,5 @@
 use std::{
+    collections::VecDeque,
     fs::{File, OpenOptions},
     io::{BufWriter, Write},
     path::{Path, PathBuf},
@@ -16,6 +17,50 @@ use vex_v5_serial::{
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(300);
+const VIEW_INTERVAL: Duration = Duration::from_millis(350);
+const VIEW_ROWS: usize = 12_000;
+
+#[derive(Default)]
+pub(super) struct View {
+    pub rows: u64,
+    pub bytes: u64,
+    pub rejected: u64,
+    pub session: crate::log::Session,
+    pub report: serde_json::Value,
+}
+
+#[derive(Default)]
+struct Window {
+    rows: VecDeque<crate::log::Row>,
+    registration: Option<crate::log::Row>,
+    total: usize,
+}
+
+impl Window {
+    fn push(&mut self, packet: &Packet) {
+        self.total += 1;
+        let row = crate::log::Row::from_packet(packet, self.total);
+        if row.kind == "LOCALIZATION_REGISTER" {
+            self.registration = Some(row.clone());
+        }
+        if self.rows.len() == VIEW_ROWS {
+            self.rows.pop_front();
+        }
+        self.rows.push_back(row);
+    }
+
+    fn snapshot(&self, bytes: u64, rejected: u64) -> View {
+        let mut rows: Vec<_> = self.rows.iter().cloned().collect();
+        if let Some(registration) = &self.registration {
+            if rows.first().is_some_and(|r| r.line > registration.line) {
+                rows.insert(0, registration.clone());
+            }
+        }
+        let session = crate::log::Session::from_rows(rows, rejected as usize);
+        let report = ozton_hub::analysis::summary(&session);
+        View { rows: self.total as u64, bytes, rejected, session, report }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Sample {
@@ -55,6 +100,8 @@ pub(super) struct Stream {
     pub port: String,
     pub events: mpsc::Receiver<Event>,
     pub latest: Arc<Mutex<Option<Sample>>>,
+    pub view: Arc<Mutex<Arc<View>>>,
+    pub capture: PathBuf,
     stop: Option<mpsc::Sender<()>>,
 }
 
@@ -65,6 +112,9 @@ impl Stream {
         let latest = Arc::new(Mutex::new(None));
         let sample = Arc::clone(&latest);
         let system_port = port.clone();
+        let view = Arc::new(Mutex::new(Arc::new(View::default())));
+        let published = Arc::clone(&view);
+        let capture_path = capture.clone();
         thread::spawn(move || {
             let run = || -> Result<(), String> {
                 let rt = tokio::runtime::Builder::new_current_thread()
@@ -84,14 +134,17 @@ impl Stream {
                     }
                     let mut buffer = [0u8; 4096];
                     let mut last_sync = Instant::now();
+                    let mut last_view = Instant::now();
                     loop {
                         if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-                            return recording.finish().map_err(|e| e.to_string());
+                            recording.finish().map_err(|e| e.to_string())?;
+                            if let Ok(mut view) = published.lock() { *view = Arc::new(recording.snapshot()); }
+                            return Ok(());
                         }
                         let data = if direct {
                             match tokio::time::timeout(REPLY_TIMEOUT, serial.read_user(&mut buffer)).await {
                                 Ok(Ok(n)) if n > 0 => buffer[..n].to_vec(),
-                                Ok(Ok(_)) => return recording.finish().map_err(|e| e.to_string()),
+                                Ok(Ok(_)) => Vec::new(),
                                 Ok(Err(e)) => return Err(e.to_string()),
                                 Err(_) => Vec::new(),
                             }
@@ -113,11 +166,17 @@ impl Stream {
                         if let Some(pose) = recording.push(&data).map_err(|e| e.to_string())? {
                             if let Ok(mut latest) = sample.lock() { *latest = Some(pose); }
                         }
+                        if last_view.elapsed() >= VIEW_INTERVAL {
+                            recording.file.flush().map_err(|e| e.to_string())?;
+                            let next = Arc::new(recording.snapshot());
+                            if let Ok(mut view) = published.lock() { *view = next; }
+                            last_view = Instant::now();
+                        }
                         if last_sync.elapsed() >= Duration::from_secs(1) {
                             recording.checkpoint().map_err(|e| e.to_string())?;
                             last_sync = Instant::now();
                         }
-                        if !direct { tokio::time::sleep(POLL_INTERVAL).await; }
+                        if !direct || data.is_empty() { tokio::time::sleep(POLL_INTERVAL).await; }
                     }
                 })
             };
@@ -128,6 +187,8 @@ impl Stream {
             port,
             events,
             latest,
+            view,
+            capture: capture_path,
             stop: Some(stop),
         }
     }
@@ -157,21 +218,28 @@ type RawReply = Cdc2ReplyPacket<USER_CDC, USER_READ, RawPayload>;
 struct Capture {
     receiver: Receiver,
     file: BufWriter<File>,
+    window: Window,
+    bytes: u64,
 }
 impl Capture {
     fn open(path: &Path) -> std::io::Result<Self> {
         let mut file = BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?);
         file.write_all(wire::FILE_HEADER)?;
         file.flush()?;
-        Ok(Self { receiver: Receiver::default(), file })
+        Ok(Self { receiver: Receiver::default(), file, window: Window::default(), bytes: wire::FILE_HEADER.len() as u64 })
     }
     fn push(&mut self, data: &[u8]) -> std::io::Result<Option<Sample>> {
         let mut result = Ok(());
         let mut latest = None;
         let file = &mut self.file;
+        let window = &mut self.window;
+        let bytes = &mut self.bytes;
         let rejected = self.receiver.rejected;
         self.receiver.push(data, |packet| {
-            if result.is_ok() { result = file.write_all(packet.bytes()); }
+            if result.is_ok() {
+                result = file.write_all(packet.bytes());
+                if result.is_ok() { *bytes += packet.bytes().len() as u64; window.push(&packet); }
+            }
             if let Some(pose) = pose(&packet) { latest = Some(pose); }
         });
         result?;
@@ -180,8 +248,12 @@ impl Capture {
             let mut gap = Vec::new();
             wire::encode(&mut gap, "USB_GAP", None, [("corrupt_frames", Value::Unsigned(lost))])?;
             self.file.write_all(&gap)?;
+            self.bytes += gap.len() as u64;
         }
         Ok(latest)
+    }
+    fn snapshot(&self) -> View {
+        self.window.snapshot(self.bytes, self.receiver.rejected)
     }
     fn checkpoint(&mut self) -> std::io::Result<()> {
         self.file.flush()?;
