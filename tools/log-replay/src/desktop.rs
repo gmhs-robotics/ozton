@@ -217,7 +217,7 @@ impl App{
                         Page::Deploy=>{if self.description.has_changes(){ui.colored_label(theme::Palette::from_ui(ui).yellow,"Save the robot description before building.");}else{self.deployment.ui(ui);}}
                         Page::Replay if self.loaded.is_none()=>{ui.heading("Open a recorded run");ui.label("Select a .log from your run library or open one directly.");if ui.button("Open log…").clicked(){if let Some(p)=open_dialog(&["log"]){self.load_run(p);}}},
                         Page::Analysis=>self.analysis_ui(ui),
-                        Page::Tuning=>{let run=self.loaded.as_ref().and_then(|r|r.sessions.get(self.session));self.tuning.ui(ui,run);},
+                        Page::Tuning=>{let run=self.loaded.as_ref().and_then(|r|r.sessions.get(self.session));let root=self.manifest.as_deref().and_then(|p|p.parent());self.tuning.ui(ui,run,root);},
                         Page::Settings=>self.settings_ui(ui,ctx),
                         _=>{}
                     }
