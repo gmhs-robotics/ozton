@@ -1,6 +1,31 @@
 # Ozton Robot Hub
 
-Agent-first, standalone host engineering toolkit for Ozton. The headless CLI and local MCP adapter share one Rust library with an optional desktop replay and geometry preview. No firmware, hardware or physics-simulator dependencies.
+## Desktop application (no arguments)
+
+From the repository root:
+
+```sh
+nix develop .#hub -c cargo run --release --manifest-path tools/log-replay/Cargo.toml --features gui --bin ozton-replay
+```
+
+On first launch, choose **New robot project**, **Open project**, or **Open standalone log**. The application remembers recent projects, last opened project and theme in the local preferences directory. Project files remain portable JSON; Save validates and atomically replaces the manifest. File dialogs use the OS desktop portal on Linux (requires a working desktop portal service). Logs are read on a worker thread; importing validates and copies logs into the project library without overwriting existing files.
+
+The desktop workspace uses egui forms and panels with the existing Macroquad field renderer:
+
+- Overview and recent projects.
+- Robot setup: geometry preview, measured footprint, drivetrain, gearing, smart ports, range sensor mounts, tracking/controller/mechanism settings and CAD reference.
+- Run library: import multiple logs, search, open and refresh.
+- 3D replay: resizable inspector/timeline, synchronized plots, event navigation, field layouts, right-drag orbit, middle-drag pan, pointer-centered scroll zoom.
+- Diagnostics: recorded phases, route outcomes, sensor and localization health, profile maxima, exportable JSON.
+- Calibration and tuning: native CSV selection, telemetry channel selectors, experiment interval and fit parameters, results and export.
+- Settings: theme, local preferences and agent connection information.
+
+The standard field meshes are embedded in the executable; project-specific asset directories can override them. The hub does not simulate robot motion, infer scoring objects moving, deploy gains or generate firmware. CAD metadata can be edited, but articulated CAD replay is not yet implemented.
+
+The headless CLI and MCP remain available for agents. They use the same Rust analysis and project schema as the GUI, and require no graphics dependencies.
+
+
+Standalone desktop engineering application for Ozton with an agent-first analysis core. The headless CLI and local MCP adapter share one Rust library with an optional desktop replay and geometry preview. No firmware, hardware or physics-simulator dependencies.
 
 
 ## Agent CLI (default)
@@ -25,8 +50,8 @@ Use the CLI or `ozton-hub serve` for versioned newline-delimited JSON. Use `ozto
 ./target/release/ozton-hub validate ~/robots/override/robot.json
 ./target/release/ozton-hub import ~/robots/override /path/to/52.log
 ./target/release/ozton-hub runs ~/robots/override
-cargo run --release --features gui --bin ozton-replay -- ~/robots/override/robot.json
-cargo run --release --features gui --bin ozton-replay -- /path/to/52.log ~/robots/override/robot.json
+cargo run --release --features gui --bin ozton-replay
+
 ```
 
 The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and future CAD references. Setup mode previews the configured chassis and sensor directions without fabricating a log. The Run tab uses the same match summary as the CLI. Field score and opponent motion cannot be reconstructed unless recorded.
@@ -43,15 +68,15 @@ The manifest records geometry, pivot offset, range mounts, drive gearing and por
 See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Do not use computed coefficients as automatically safe robot settings. Robot Hub replaces the old ozton-tools host crate. The Python decoder is now a thin compatibility launcher for `ozton-hub export LOG jsonl|legacy|text`; all analysis and decoding live in the hub.
 
 
-## Launch
+## Legacy launch notes
 
 From a desktop with stable Rust and Macroquad's system graphics dependencies:
 
 ```sh
 git switch feat/log-replay-3d
 cd tools/log-replay
-cargo run --release --features gui --bin ozton-replay -- /absolute/path/to/60.log
-cargo run --release --features gui --bin ozton-replay -- /absolute/path/to/60.log /absolute/path/to/scene.json
+cargo run --release --features gui --bin ozton-replay
+
 ```
 
 Run Cargo from this directory so firmware-target configuration is not selected; if a repository-level Cargo config still sets a VEX target, pass an explicit host target (e.g. x86_64-unknown-linux-gnu, aarch64-apple-darwin). The crate has its own workspace.
@@ -125,11 +150,11 @@ The robot is a solid cuboid aligned with the logged heading; its white arrow poi
 From the repository root:
 
 ```sh
-nix develop .#hub -c cargo run --release --manifest-path tools/log-replay/Cargo.toml --features gui --bin ozton-replay -- /path/to/run.log
+nix develop .#hub -c cargo run --release --manifest-path tools/log-replay/Cargo.toml --features gui --bin ozton-replay
 ```
 
 The `replay` shell includes desktop runtime libraries without building cargo-v5. The default shell also supplies the libraries for existing workflows. Miniquad dynamically opens X11 and GLX/EGL libraries, so the shell sets LD_LIBRARY_PATH and preserves the existing value. On NixOS the host OpenGL driver directory is preferred when present. Run the application inside one of these shells, including when launching an already-built binary. The default Miniquad backend is X11 (XWayland on Wayland desktops); native Wayland is not enabled by this change. No flake inputs were changed.
 
 ## UI typeface
 
-The viewer automatically loads `assets/OverridePixel.ttf` relative to this crate when present, with no HAR or environment variable required. This path is reserved for an appropriately licensed copy of the Override Pixel typeface converted to TrueType outlines. The font is not included in this commit; the redistribution license must be confirmed before adding it. An optional `OZTON_REPLAY_FONT` path overrides the default. If the font is missing or invalid, the viewer reports the issue and uses Macroquad's default font.
+The new egui desktop shell uses its default interface typeface. This path is reserved for an appropriately licensed copy of the Override Pixel typeface converted to TrueType outlines. The font is not included in this commit; the redistribution license must be confirmed before adding it. An optional `OZTON_REPLAY_FONT` path overrides the default. If the font is missing or invalid, the viewer reports the issue and uses Macroquad's default font.
