@@ -52,7 +52,7 @@ Use the LOCALIZATION_RANGE index, not physical port number. Disable override_goa
 ## Interpretation and current limitations
 
 - The displayed robot is its estimated pose, not independent ground truth. Missing pose samples are not simulated. Trails break across sample gaps longer than 0.5 s; the pose is held at the most recent sample.
-- Without an optional model pack, goal and loader geometry is simplified and the chassis is a wireframe. With the pack, native GLB meshes replace the field primitives and a selected robot model can replace the wireframe. A selected robot model is a proxy unless it actually represents your robot. No observed moving scoring elements are inferred.
+- Without an optional model pack, goal and loader geometry is simplified and the chassis is a solid cuboid. With the pack, native GLB meshes replace the field primitives. The robot is always a pose-aligned cuboid with configurable width, length and height. No observed moving scoring elements are inferred.
 - The current firmware logs MCL mean/covariance and decisions, not individual particle positions. A true particle cloud, full intended route geometry, lookahead points, contact state, lift geometry or actual scoring events require appropriate recorded data. PATH_TICK is a measured trajectory, not the planned route.
 - Untimed records are visible as metadata, not placed at fabricated timestamps. Only t_ms establishes the playback time axis. Rows and channels from unknown kinds are retained automatically.
 - This is an initial implementation, source-reviewed but not compiled or GUI-tested in the authoring environment. Run cargo check and use a known real run to verify coordinate orientation, sensor mounts, rendering, decoding and performance before relying on it for tuning.
@@ -63,18 +63,18 @@ The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340
 
 ## Detailed model pack
 
-Extract the separately supplied ozton-vsim-models.zip into tools/log-replay (the models/ directory contains native-ready GLBs, while original/ preserves compressed original GLBs). The application automatically discovers models/field.glb in its working directory. Alternatively set asset_dir to an absolute path or a path relative to the working directory. The original/ directory is not compatible with this loader because its meshes use EXT_meshopt_compression and quantized attributes.
+Extract the field-only asset archive `ozton-field-models.zip` into `tools/log-replay`. It contains 11 native-ready field and scoring-object GLBs and SHA256SUMS; no robot models. The viewer discovers models/field.glb in its working directory or in its crate directory. The active Override scene requires field.glb and override.glb. For a portable checkout, commit the models/ directory alongside this crate. The asset redistribution permission was confirmed by the user; no Vsim runtime code is required.
 
 Example scene configuration:
 
 ```json
 {
   "asset_dir": "models",
-  "robot_model": "16610a.glb",
-  "robot_heading_offset_deg": 90.0,
-  "robot_model_scale": 1.0,
+  "robot_width_m": 0.38,
+  "robot_length_m": 0.38,
+  "robot_height_m": 0.35,
   "initial_objects": false
 }
 ```
 
-Omit robot_model to keep the actual measured-footprint schematic, unless you have an appropriate model of your own robot. The example model is a proxy, not 28002A. Press M to toggle detailed and schematic rendering. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. Full PBR, textures, skinning, articulation, exact field assembly, moving scoring objects and all-season field assembly are not implemented. Optional initial_objects shows only a nominal subset of starting pin positions, not measured object locations. The detailed field uses configured dimensions, rather than changing dimensions dynamically on registration. Verify alignment against surveyed field data. The GLB integration has been source-reviewed but not compiled or GUI-tested.
+The robot is a solid cuboid aligned with the logged heading; its white arrow points forward. Press M to toggle detailed and schematic field rendering. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. Full PBR, textures, exact field assembly, moving scoring objects and all-season field assembly are not implemented. Optional initial_objects shows only a nominal subset of starting pin positions, not measured object locations. Verify alignment against surveyed field data. The GLB integration has been source-reviewed but not compiled or GUI-tested.
