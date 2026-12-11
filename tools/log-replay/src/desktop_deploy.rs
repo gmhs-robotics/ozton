@@ -49,7 +49,6 @@ pub struct Deployment {
     active: Option<(Operation, mpsc::Receiver<Message>)>,
     console: Vec<String>,
     status: String,
-    confirm: bool,
 }
 
 impl Deployment {
@@ -59,10 +58,6 @@ impl Deployment {
 
     pub(crate) fn selected_paths(&self) -> Option<PathBuf> {
         Some(self.root.as_ref()?.join(".ozton/builds").join(self.selected.as_ref()?).join("paths"))
-    }
-
-    pub fn confirming(&self) -> bool {
-        self.confirm
     }
 
     pub fn progress(&self) -> Option<&'static str> {
