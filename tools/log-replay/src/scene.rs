@@ -3,6 +3,12 @@ use macroquad::prelude::*;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldLayout { Match, Skills, Empty }
+impl FieldLayout {
+    pub fn label(self)->&'static str {match self{Self::Match=>"Match",Self::Skills=>"Skills",Self::Empty=>"Empty"}}
+    pub fn next(self)->Self {match self{Self::Match=>Self::Skills,Self::Skills=>Self::Empty,Self::Empty=>Self::Match}}
+}
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -22,7 +28,7 @@ impl Default for Config {
         Self { width_m: 3.5664, length_m: 3.5664, robot_width_m: 0.38,
             robot_length_m: 0.38, robot_height_m: 0.35, clockwise_heading: false,
             override_goals: true, sensors: BTreeMap::new(), obstacles: Vec::new(),
-            asset_dir: None, initial_objects: false, auto_survey_mounts: true, range_max_age_s: 0.5 }
+            asset_dir: None, initial_objects: true, auto_survey_mounts: true, range_max_age_s: 0.5 }
     }
 }
 impl Config {
@@ -77,13 +83,6 @@ pub fn estimate_at(s: &Session,t:f64) -> Option<Pose> {
 }
 pub fn range_color(index:&str)->Color {
     match index {"0"=>RED,"1"=>LIME,"2"=>SKYBLUE,"3"=>YELLOW,_=>MAGENTA}
-}
-fn wall_frames(w:f32,l:f32) {
-    let c=Color::new(0.64,0.71,0.78,1.0);
-    for side in [-1.0,1.0] {
-        draw_cube_wires(ground(side*(w/2.0+0.015),0.0,0.1465),vec3(0.03,0.293,l+0.06),c);
-        draw_cube_wires(ground(0.0,side*(l/2.0+0.015),0.1465),vec3(w,0.293,0.03),c);
-    }
 }
 fn field(cfg: &Config, w:f32,l:f32) {
     for i in 0..6 { for j in 0..6 {
@@ -166,14 +165,13 @@ fn ellipse(p:Pose,xx:f64,xy:f64,yy:f64) {
     };
     for i in 0..64 {line(point(i),point(i+1),MAGENTA);}
 }
-pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:bool,assets:Option<&crate::models::Assets>) {
+pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:bool,assets:Option<&crate::models::Assets>,layout:FieldLayout) {
     let reg=s.latest("LOCALIZATION_REGISTER",t);
     let w=reg.and_then(|r|r.num("width_m")).filter(|x|*x>0.0).map_or(cfg.width_m,|x|x as f32);
     let l=reg.and_then(|r|r.num("length_m")).filter(|x|*x>0.0).map_or(cfg.length_m,|x|x as f32);
     if let Some(assets)=assets {
         draw_cube(ground(0.0,0.0,-0.026),vec3(w,0.049,l),None,Color::new(0.20,0.22,0.24,1.0));
-        assets.draw_field();
-        wall_frames(w,l);
+        assets.draw_field(layout);
         for o in &cfg.obstacles {draw_cube(ground(o.x_m,o.y_m,o.height_m/2.0),vec3(o.width_m,o.height_m,o.length_m),None,BROWN);}
     } else {field(cfg,w,l);}
     // An unregistered pose is local odometry, not a position on the field.
