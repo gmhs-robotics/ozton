@@ -31,7 +31,7 @@ impl Planner {
             if let Some(path) = self.built_paths.get(self.built_index) {
                 let points: Vec<_> = path.samples.iter().map(|r| pos(Point::new(r[0], r[1]))).collect();
                 if points.len() > 1 {
-                    painter.add(eg::Shape::line(points, Stroke::new(2.5, p.yellow)));
+                    painter.add(eg::Shape::line(points, Stroke::new(2.5_f32, p.yellow)));
                 }
             }
         }
@@ -41,7 +41,7 @@ impl Planner {
                 for &id in session.planned_paths.keys() {
                     let points: Vec<_> = session.path_samples(id).iter().filter_map(|r| Some(pos(Point::new(r.num("x_m")?, r.num("y_m")?)))).collect();
                     if points.len() > 1 {
-                        painter.add(eg::Shape::line(points, Stroke::new(2.0, p.blue)));
+                        painter.add(eg::Shape::line(points, Stroke::new(2.0_f32, p.blue)));
                     }
                 }
             }
