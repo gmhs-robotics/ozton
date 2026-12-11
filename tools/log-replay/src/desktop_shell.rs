@@ -247,6 +247,21 @@ impl App {
                         {
                             self.start_build();
                         }
+                        let upload_blocked = self.upload_blocked();
+                        if ui
+                            .add_enabled(
+                                upload_blocked.is_none(),
+                                eg::Button::new(RichText::new("UPLOAD").strong())
+                                    .min_size(eg::vec2(76.0, 32.0)),
+                            )
+                            .on_hover_text(
+                                "Immediately upload the selected staged firmware. No rebuild or confirmation.",
+                            )
+                            .on_disabled_hover_text(upload_blocked.unwrap_or_default())
+                            .clicked()
+                        {
+                            self.start_upload();
+                        }
                         if ui.available_width() > 185.0
                             && ui
                                 .button("Quick actions    F1")
