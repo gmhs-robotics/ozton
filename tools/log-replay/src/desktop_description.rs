@@ -58,6 +58,7 @@ impl DescriptionEditor{
             if crate::theme::primary(ui,"Save RON + generate Rust").clicked(){match self.save(){Ok(r)=>saved=Some(r),Err(e)=>self.message=e}}
             if ui.button(if self.new_file{"Discard draft"}else{"Reload"}).clicked(){if let Some(root)=self.root.clone(){self.open(&root);}}
         });
+        if let Some(root)=self.root.as_ref(){if !root.join("build.rs").exists()&&ui.add_enabled(!self.dirty&&!self.raw_dirty,eg::Button::new("Generate build.rs")).clicked(){self.message=match d::scaffold_build(root){Ok(p)=>format!("Created {}",p.display()),Err(e)=>e};}}
         ui.label("robot.ron is authoritative. Custom mechanisms, controller composition and routines remain Rust.");
         crate::theme::tabs(ui,&mut self.tab,&["Geometry","Devices","Drive","Tracking","Settings","RON source"]);
         let Some(r)=&mut self.draft else{return saved;};
