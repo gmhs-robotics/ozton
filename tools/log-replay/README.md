@@ -246,7 +246,7 @@ The Plan workspace can overlay recorded reference and measured motion. Builds us
 
 ## Workspace terminal and diagnostics
 
-Open **Terminal** from the bottom status bar, resize the docked panel, or pop it out into a floating panel. Build and upload automatically reveal the console. Cargo artifact events and staging milestones drive build progress; transfers without a known total remain indeterminate. The terminal can run non-interactive shell commands in the active project (no PTY or interactive stdin). Do not enter secrets: commands and output are recorded locally.
+Open **Terminal** from the bottom status bar, resize the docked panel, or pop it out into a floating panel. Build and upload automatically reveal the console. Cargo's actual completed/total unit counts drive compilation progress; preparation, staging and transfers without a known total remain indeterminate. Ctrl+` toggles the terminal. Filter and Clear view affect only the visible console, not the persistent log. The terminal can run non-interactive shell commands in the active project (no PTY or interactive stdin). Do not enter secrets: commands and output are recorded locally.
 
 The desktop writes a per-launch JSONL diagnostic file in the Hub settings directory's `logs/` subfolder (override using `OZTON_HUB_LOG_DIR`). **Hub log…** saves a snapshot. It contains UI events, streamed build/upload output, USB discovery and connection events, and periodic capture counters. Binary robot telemetry remains in the project's `runs/` directory. Nothing is transmitted automatically. Review output before sharing.
 

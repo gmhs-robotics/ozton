@@ -176,6 +176,9 @@ impl App {
         if self.command.is_some() {
             return;
         }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::Backtick)) {
+            self.terminal.toggle();
+        }
         if ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::B))
             && self.build_blocked().is_none()
         {

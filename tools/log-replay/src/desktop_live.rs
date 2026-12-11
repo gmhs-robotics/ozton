@@ -296,7 +296,7 @@ impl App {
         let root = self.root().map(Path::to_path_buf);
         eg::TopBottomPanel::top("live_controls").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                self.live.toolbar(ui, self.deployment.busy(), root.as_deref());
+                self.live.toolbar(ui, self.deployment.busy() || self.terminal.busy(), root.as_deref());
                 if self.live.active() {
                     if ui.button("Stop & review").clicked() {
                         self.live.stop_and_review();

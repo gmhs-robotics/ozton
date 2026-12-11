@@ -49,6 +49,7 @@ pub struct Deployment {
     active: Option<(Operation, mpsc::Receiver<Message>)>,
     stage: u8,
     compiled: usize,
+    cargo_units: Option<(u32, u32)>,
     status: String,
 }
 
@@ -62,20 +63,26 @@ impl Deployment {
     }
 
     pub fn progress(&self) -> Option<&'static str> {
-        self.active.as_ref().map(|(job, _)| job.label())
+        self.active.as_ref().map(|(job, _)| match job {
+            Operation::Build if self.stage >= 2 => "Staging firmware",
+            Operation::Build if self.stage == 1 => "Compiling firmware",
+            _ => job.label(),
+        })
     }
 
     pub fn fraction(&self) -> Option<f32> {
-        // Stages are observed milestones, not estimates of remaining build time.
         match self.active.as_ref()?.0 {
-            Operation::Build => Some(self.stage as f32 / 4.0),
-            Operation::Upload => None,
+            Operation::Build if self.stage == 1 => self.cargo_units.map(|(done,total)| done as f32 / total as f32),
+            _ => None,
         }
     }
     pub fn stage_label(&self) -> String {
+        if matches!(self.active.as_ref().map(|(op,_)| op), Some(Operation::Upload)) {
+            return "Transferring staged firmware".into();
+        }
         match self.stage {
             0 => "Preparing toolchain".into(),
-            1 => format!("Compiling · {} artifacts reported", self.compiled),
+            1 => self.cargo_units.map_or_else(|| format!("Compiling · {} artifacts reported", self.compiled), |(done,total)| format!("Compiling · {done}/{total} units")),
             2 => "Cargo finished · staging".into(),
             _ => "Artifact written".into(),
         }
@@ -149,6 +156,7 @@ impl Deployment {
         let (tx, rx) = mpsc::channel();
         self.stage = 0;
         self.compiled = 0;
+        self.cargo_units = None;
         self.active = Some((operation, rx));
         self.status = operation.label().into();
         std::thread::spawn(move || {
@@ -181,6 +189,10 @@ impl Deployment {
             match receiver.try_recv() {
                 Ok(Message::Line(line)) => {
                     if matches!(operation, Operation::Build) {
+                        if let Some(counts) = deploy::cargo_progress(&line) {
+                            self.cargo_units = Some(counts);
+                            self.stage = self.stage.max(1);
+                        }
                         if line.starts_with("Cargo artifact: ") { self.compiled += 1; self.stage = self.stage.max(1); }
                         if line.starts_with("Cargo build finished") { self.stage = self.stage.max(2); }
                         if line.starts_with("Staged ") && line.contains("SHA-256") { self.stage = self.stage.max(3); }
