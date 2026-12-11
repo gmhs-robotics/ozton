@@ -64,8 +64,9 @@ pub const NAMES: [&str;5] = ["Estimate","Odometry","Prediction","Candidate","Pat
 fn field_latest<'a>(s:&'a Session,stream:&str,t:f64,registration:&Row)->Option<&'a Row>{
     let indices=s.streams.get(stream)?;
     let end=indices.partition_point(|&i|s.rows[i].time.is_some_and(|v|v<=t));
+    let next=s.streams.get("LOCALIZATION_REGISTER").and_then(|rows|rows.iter().map(|&i|&s.rows[i]).find(|r|r.line>registration.line)).map_or(usize::MAX,|r|r.line);
     indices[..end].iter().rev().map(|&i|&s.rows[i])
-        .find(|row|row.line>registration.line && row.time.is_some_and(|v|v>=registration.time.unwrap_or(0.0)))
+        .find(|row|row.line>registration.line && row.line<next && row.time.is_some_and(|v|v>=registration.time.unwrap_or(0.0)))
 }
 pub fn estimate_at(s: &Session,t:f64) -> Option<Pose> {
     let reg=s.latest("LOCALIZATION_REGISTER",t)?;
@@ -223,7 +224,7 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
         if ranges {for (k,m) in &cfg.sensors {
             let stream=format!("LOCALIZATION_RANGE [index={k}]");
             let Some(r)=field_latest(s,&stream,t,reg) else {continue};
-            let Some(acquisition)=r.num("sample_ms").map(|ms|(ms-s.origin)/1000.0)
+            let Some(acquisition)=r.num("sample_ms").map(|ms|s.sample_time(ms))
                 .filter(|v|*v>=registered_time && *v<=t && t-*v<=cfg.range_max_age_s) else {continue};
             let Some(sensor_pose)=estimate_at(s,acquisition) else {continue};
             let bearing=m.bearing_deg.to_radians();
@@ -233,8 +234,12 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
                 let endpoint=sensor_pose.at(m.right_m-bearing.sin()*d as f32,
                     m.forward_m+bearing.cos()*d as f32,m.height_m,cfg);
                 let c=range_color(k);
-                line(origin,endpoint,c);
-                draw_sphere(endpoint,0.012,None,c);
+                let axis=(endpoint-origin).normalize_or_zero();
+                let side=axis.cross(Vec3::Y).normalize_or_zero()*0.0015;
+                for offset in [Vec3::ZERO,side,-side,Vec3::Y*0.0015,-Vec3::Y*0.0015] {
+                    line(origin+offset,endpoint+offset,c);
+                }
+                draw_sphere(endpoint,0.009,None,c);
             }
         }}
         if let Some(r)=field_latest(s,"MCL",t,reg).filter(|r|r.time.is_some_and(|v|t-v<0.5)) {
