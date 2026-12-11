@@ -43,12 +43,22 @@ impl HeadingLearningConfig {
 
     fn valid(self) -> bool {
         [
-            self.low_throttle, self.high_throttle, self.taper_throttle,
-            self.throttle_change, self.learning_throttle[0], self.learning_throttle[1],
-            self.maximum_heading_error, self.maximum_yaw_rate, self.output_headroom,
-            self.combined_output_limit, self.maximum_residual, self.learning_rate,
+            self.low_throttle,
+            self.high_throttle,
+            self.taper_throttle,
+            self.throttle_change,
+            self.learning_throttle[0],
+            self.learning_throttle[1],
+            self.maximum_heading_error,
+            self.maximum_yaw_rate,
+            self.output_headroom,
+            self.combined_output_limit,
+            self.maximum_residual,
+            self.learning_rate,
             self.maximum_trim,
-        ].into_iter().all(|v| v.is_finite() && v >= 0.0)
+        ]
+        .into_iter()
+        .all(|v| v.is_finite() && v >= 0.0)
             && self.high_throttle > self.low_throttle
             && self.taper_throttle > 0.0
             && self.learning_throttle[0] <= self.learning_throttle[1]
@@ -57,7 +67,9 @@ impl HeadingLearningConfig {
 }
 
 impl Default for HeadingLearningConfig {
-    fn default() -> Self { Self::DEFAULT }
+    fn default() -> Self {
+        Self::DEFAULT
+    }
 }
 
 /// Holds the heading captured when straight driving starts. Manual steering,
@@ -73,10 +85,6 @@ pub struct HeadingCorrector {
 }
 
 impl HeadingCorrector {
-    pub const fn new(gain: f64, maximum_turn: f64) -> Self {
-        Self::with_pid(Pid::new(gain, 0.0, 0.0, None), maximum_turn)
-    }
-
     pub const fn with_pid(mut controller: Pid, maximum_turn: f64) -> Self {
         controller.reset();
         Self {
@@ -113,12 +121,6 @@ impl HeadingCorrector {
         self.controller.reset();
     }
 
-    /// Returns arcade turn input. Heading uses clockwise-positive rotation;
-    /// positive arcade turn makes the left side faster and the right side slower.
-    pub fn turn(&mut self, throttle: f64, manual_turn: f64, heading: Option<Angle>) -> f64 {
-        self.turn_with_period(throttle, manual_turn, heading, Duration::from_millis(10))
-    }
-
     pub fn turn_with_period(
         &mut self,
         throttle: f64,
@@ -151,7 +153,9 @@ impl HeadingCorrector {
         let limit = self.maximum_turn.min(throttle.abs());
         self.controller.set_output_limit(Some(limit));
         let Some(config) = self.learning.filter(|config| config.valid()) else {
-            return self.controller.update_angular(heading.value, target.value, dt);
+            return self
+                .controller
+                .update_angular(heading.value, target.value, dt);
         };
 
         // Gain-scheduled additive trim models both breakaway friction and
@@ -159,7 +163,8 @@ impl HeadingCorrector {
         // effort. Direction-specific coefficients avoid mixing reverse friction.
         let speed = throttle.abs();
         let direction = usize::from(throttle < 0.0);
-        let high = ((speed - config.low_throttle) / (config.high_throttle - config.low_throttle)).clamp(0.0, 1.0);
+        let high = ((speed - config.low_throttle) / (config.high_throttle - config.low_throttle))
+            .clamp(0.0, 1.0);
         let weights = [1.0 - high, high];
         let taper = (speed / config.taper_throttle).min(1.0);
         let bias = (taper
@@ -179,8 +184,9 @@ impl HeadingCorrector {
         // Transfer a small fraction of residual feedback into feedforward.
         // Do not learn through reversals, abrupt stick changes, large turns,
         // large disturbances, clipping or near-zero commands.
-        if previous.is_some_and(|(_, last)| (last - throttle).abs() < config.throttle_change && last * throttle > 0.0)
-            && (config.learning_throttle[0]..=config.learning_throttle[1]).contains(&speed)
+        if previous.is_some_and(|(_, last)| {
+            (last - throttle).abs() < config.throttle_change && last * throttle > 0.0
+        }) && (config.learning_throttle[0]..=config.learning_throttle[1]).contains(&speed)
             && error.abs() < config.maximum_heading_error
             && yaw.abs() < config.maximum_yaw_rate
             && turn.abs() < config.output_headroom * limit
@@ -189,8 +195,9 @@ impl HeadingCorrector {
             let residual = (turn - bias).clamp(-config.maximum_residual, config.maximum_residual);
             let norm = weights[0] * weights[0] + weights[1] * weights[1];
             for (coefficient, weight) in self.trim[direction].iter_mut().zip(weights) {
-                *coefficient =
-                    (*coefficient + config.learning_rate * seconds * residual * weight / norm).clamp(-config.maximum_trim, config.maximum_trim);
+                *coefficient = (*coefficient
+                    + config.learning_rate * seconds * residual * weight / norm)
+                    .clamp(-config.maximum_trim, config.maximum_trim);
             }
         }
         turn

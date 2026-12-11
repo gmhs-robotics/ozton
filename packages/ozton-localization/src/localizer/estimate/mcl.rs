@@ -14,7 +14,6 @@ use ozton_math::{
 
 use super::{MAX_RANGES, Observations, PoseEstimator, RangeRoles};
 
-
 /// Independent Monte Carlo pose correction with reusable transactional particle storage.
 pub struct Mcl {
     filter: ParticleFilter,

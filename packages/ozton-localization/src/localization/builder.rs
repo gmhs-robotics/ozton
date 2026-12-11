@@ -1,6 +1,4 @@
-use ozton_math::localization::observation::{
-    ObservationLayout, ObservationLayoutSource,
-};
+use ozton_math::localization::observation::{ObservationLayout, ObservationLayoutSource};
 
 use super::*;
 use crate::{

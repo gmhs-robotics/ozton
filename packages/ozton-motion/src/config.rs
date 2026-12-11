@@ -399,7 +399,6 @@ impl ApproachConfig {
         self.arc_correction_limit = value;
         self
     }
-
 }
 
 /// Complete, const-friendly robot motion configuration.
@@ -493,7 +492,9 @@ impl MotionConfig {
                 self.path.initial_heading_tolerance.value,
                 self.path.junction_position_tolerance.value,
                 self.path.junction_heading_tolerance.value,
-            ].into_iter().all(|v| v.is_finite() && v > 0.0)
+            ]
+            .into_iter()
+            .all(|v| v.is_finite() && v > 0.0)
             && (0.0..=1.0).contains(&self.path.cross_track_clear_fraction)
             && [
                 self.limits.wheel_speed.value,

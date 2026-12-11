@@ -1,8 +1,10 @@
 //! Bounded progress and encoder checks shared by mechanisms and motion executors.
 use core::{marker::PhantomData, time::Duration};
 
-use ozton_math::control::axis::{AxisDimension, Position, Rotary, Velocity};
-use ozton_math::uom::ConstZero;
+use ozton_math::{
+    control::axis::{AxisDimension, Position, Rotary, Velocity},
+    uom::ConstZero,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgressFault {

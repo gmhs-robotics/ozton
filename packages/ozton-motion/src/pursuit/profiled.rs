@@ -1,5 +1,6 @@
 //! Fixed-radius geometric Pure Pursuit and time-indexed trajectory tracking.
 use core::f64::consts::PI;
+
 use ozton_math::{
     following::LqrSchedule,
     geometry::{Pose, pursuit_curvature, wheel_speeds, wrap_heading},
@@ -10,6 +11,7 @@ use ozton_math::{
         velocity::meter_per_second,
     },
 };
+
 use super::unicycle::Guidance;
 use crate::Lookahead;
 
@@ -60,11 +62,14 @@ impl<'path> ProfiledFollower<'path> {
         }
         if let Guidance::Lqr(controller) = self.guidance {
             let path = self.progress.path();
-            self.lqr = Some(controller.prepare(path.end().time / scale, period.as_secs_f64(), |t| {
-                let sample = path.at_time(ozton_math::qty!((t * scale) s));
-                let v = if reverse { -sample.speed } else { sample.speed };
-                [v * scale, sample.speed * sample.curvature * scale]
-            })?);
+            self.lqr =
+                Some(
+                    controller.prepare(path.end().time / scale, period.as_secs_f64(), |t| {
+                        let sample = path.at_time(ozton_math::qty!((t * scale) s));
+                        let v = if reverse { -sample.speed } else { sample.speed };
+                        [v * scale, sample.speed * sample.curvature * scale]
+                    })?,
+                );
         }
         Some(self)
     }
@@ -103,12 +108,7 @@ impl<'path> ProfiledFollower<'path> {
         self.elapsed = self.geometric.time / self.time_scale();
     }
 
-    pub fn command(
-        &mut self,
-        pose: Pose,
-        reverse: bool,
-        dt: core::time::Duration,
-    ) -> [f64; 2] {
+    pub fn command(&mut self, pose: Pose, reverse: bool, dt: core::time::Duration) -> [f64; 2] {
         let path = self.progress.path();
         let facing = ozton_math::qty!((if reverse { PI } else { 0.0 }) rad);
         let limits = path.limits();
@@ -116,7 +116,8 @@ impl<'path> ProfiledFollower<'path> {
             let remaining = (path.end().distance - self.geometric.distance).max(0.0);
             // A single acceleration step starts a zero-speed path from rest.
             // No actuator preview, recovery controller, or endpoint governor.
-            let launch = (0.5 * limits.acceleration.value * dt.as_secs_f64().powi(2)).min(remaining);
+            let launch =
+                (0.5 * limits.acceleration.value * dt.as_secs_f64().powi(2)).min(remaining);
             let speed = path
                 .at_distance(ozton_math::qty!((self.geometric.distance + launch) m))
                 .speed;
@@ -125,7 +126,8 @@ impl<'path> ProfiledFollower<'path> {
                 .progress
                 .lookahead(pose.position, self.lookahead.nominal().value);
             let curvature = pursuit_curvature(travel_pose.to_local(carrot));
-            let wheel = limits.wheel_speed.value / (1.0 + limits.track_width.value * curvature.abs() * 0.5);
+            let wheel =
+                limits.wheel_speed.value / (1.0 + limits.track_width.value * curvature.abs() * 0.5);
             let lateral = (limits.lateral_acceleration.value / curvature.abs()).sqrt();
             let speed = speed.min(wheel).min(lateral);
             (if reverse { -speed } else { speed }, speed * curvature)
@@ -135,8 +137,15 @@ impl<'path> ProfiledFollower<'path> {
             let reference = path.at_time(ozton_math::qty!((t * scale) s));
             let local = pose.to_local(reference.pose.position);
             let heading = wrap_heading(reference.pose.heading + facing - pose.heading).value;
-            let velocity = if reverse { -reference.speed } else { reference.speed };
-            let twist = [velocity * scale, reference.speed * reference.curvature * scale];
+            let velocity = if reverse {
+                -reference.speed
+            } else {
+                reference.speed
+            };
+            let twist = [
+                velocity * scale,
+                reference.speed * reference.curvature * scale,
+            ];
             let error = [local.y, -local.x, heading];
             let command = match self.guidance {
                 Guidance::Ramsete(controller) => controller.calculate(error, twist),

@@ -109,39 +109,72 @@ impl<'a> MotionSegment<'a> {
             return Err(PoseMotionError::InvalidFeedback);
         }
         let speed = options.maximum_wheel_speed;
-        let reverse_for = |point: DVec2| self.engine.travel.map_or_else(
-            || wrap_heading(ozton_math::geometry::bearing(point - pose.position) - pose.heading).value.abs() > core::f64::consts::FRAC_PI_2,
-            |direction| direction == TravelDirection::Backward,
-        );
+        let reverse_for = |point: DVec2| {
+            self.engine.travel.map_or_else(
+                || {
+                    wrap_heading(
+                        ozton_math::geometry::bearing(point - pose.position) - pose.heading,
+                    )
+                    .value
+                    .abs()
+                        > core::f64::consts::FRAC_PI_2
+                },
+                |direction| direction == TravelDirection::Backward,
+            )
+        };
         session.drive.localization_mut().release_wall_contact();
         let target = match self.command {
             Command::Path(_) => return Err(PoseMotionError::Configuration),
             Command::Distance(meters) => DifferentialTarget::DriveDistance {
-                meters, heading: Some(pose.heading), maximum_speed: speed,
+                meters,
+                heading: Some(pose.heading),
+                maximum_speed: speed,
             },
             Command::Heading(heading) => DifferentialTarget::Turn { heading },
             Command::TurnPoint(target) => DifferentialTarget::TurnToPoint { target },
             Command::Point(target) => DifferentialTarget::DriveToPoint {
-                target, reverse: reverse_for(target), maximum_speed: speed,
+                target,
+                reverse: reverse_for(target),
+                maximum_speed: speed,
             },
             Command::Pose(target) => DifferentialTarget::DriveToPose {
-                target, reverse: reverse_for(target.position), maximum_speed: speed,
+                target,
+                reverse: reverse_for(target.position),
+                maximum_speed: speed,
             },
             Command::Arc(radius, sweep) => DifferentialTarget::DriveArc {
-                radius, sweep, maximum_speed: speed,
+                radius,
+                sweep,
+                maximum_speed: speed,
             },
             Command::StraightPose(target) => {
                 let displacement = target.position - pose.position;
                 if displacement.length() > options.position_tolerance.value {
                     let reverse = reverse_for(target.position);
                     let heading = ozton_math::geometry::bearing(displacement)
-                        + if reverse { ozton_math::qty!(180 deg) } else { ozton_math::qty!(0 deg) };
-                    session.run_arrival(DifferentialTarget::Turn { heading }, timeout, Arrival::Stop).await?;
-                    session.run_arrival(DifferentialTarget::DriveToPoint {
-                        target: target.position, reverse, maximum_speed: speed,
-                    }, timeout, Arrival::Stop).await?;
+                        + if reverse {
+                            ozton_math::qty!(180 deg)
+                        } else {
+                            ozton_math::qty!(0 deg)
+                        };
+                    session
+                        .run_arrival(DifferentialTarget::Turn { heading }, timeout, Arrival::Stop)
+                        .await?;
+                    session
+                        .run_arrival(
+                            DifferentialTarget::DriveToPoint {
+                                target: target.position,
+                                reverse,
+                                maximum_speed: speed,
+                            },
+                            timeout,
+                            Arrival::Stop,
+                        )
+                        .await?;
                 }
-                DifferentialTarget::Turn { heading: target.heading }
+                DifferentialTarget::Turn {
+                    heading: target.heading,
+                }
             }
         };
         session.run_arrival(target, timeout, arrival).await
@@ -221,7 +254,10 @@ fn junction(a: &MotionSegment<'_>, b: &MotionSegment<'_>) -> Junction {
         Command::Path(_) => Some(segment.reverse()),
         Command::Distance(d) if d.value != 0.0 => Some(d.value < 0.0),
         Command::Arc(_, _) => Some(false),
-        Command::Point(_) | Command::Pose(_) => segment.engine.travel.map(|d| d == TravelDirection::Backward),
+        Command::Point(_) | Command::Pose(_) => segment
+            .engine
+            .travel
+            .map(|d| d == TravelDirection::Backward),
         _ => None,
     };
     if let (Some(a), Some(b)) = (direction(a), direction(b))
@@ -234,8 +270,20 @@ fn junction(a: &MotionSegment<'_>, b: &MotionSegment<'_>) -> Junction {
     };
     let end = body_pose(p.end().pose, a.reverse());
     let start = body_pose(q.start().pose, b.reverse());
-    if end.position.distance(start.position) > a.engine.config.path.junction_position_tolerance.value.min(b.engine.config.path.junction_position_tolerance.value)
-        || wrap_heading(end.heading - start.heading).value.abs() > a.engine.config.path.junction_heading_tolerance.value.min(b.engine.config.path.junction_heading_tolerance.value)
+    if end.position.distance(start.position)
+        > a.engine
+            .config
+            .path
+            .junction_position_tolerance
+            .value
+            .min(b.engine.config.path.junction_position_tolerance.value)
+        || wrap_heading(end.heading - start.heading).value.abs()
+            > a.engine
+                .config
+                .path
+                .junction_heading_tolerance
+                .value
+                .min(b.engine.config.path.junction_heading_tolerance.value)
     {
         return Junction::Stop;
     }
@@ -280,7 +328,10 @@ async fn execute<D: MotionExecution>(
         return Ok(());
     }
     let config = segments[0].engine.config;
-    let options = segments[0].engine.options(drive).ok_or(PoseMotionError::Configuration)?;
+    let options = segments[0]
+        .engine
+        .options(drive)
+        .ok_or(PoseMotionError::Configuration)?;
     let mut session = PoseSession::new(drive, options, config)?;
     let outcome = execute_owned(&mut session, segments).await;
     session.finish(outcome)
@@ -426,8 +477,10 @@ async fn run_paths<D: MotionExecution>(
     if !actual.is_finite() {
         return Err(PoseMotionError::Configuration);
     }
-    if actual.position.distance(start.position) > first.engine.config.path.initial_position_tolerance.value
-        || wrap_heading(start.heading - actual.heading).value.abs() > first.engine.config.path.initial_heading_tolerance.value
+    if actual.position.distance(start.position)
+        > first.engine.config.path.initial_position_tolerance.value
+        || wrap_heading(start.heading - actual.heading).value.abs()
+            > first.engine.config.path.initial_heading_tolerance.value
     {
         ozton_diagnostics::log_event!(
             Warn,

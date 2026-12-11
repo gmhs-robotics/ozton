@@ -6,7 +6,9 @@ use ozton_math::{
     localization::observation::{ReadHeading, ReadTilt},
 };
 
-use super::{AssistContext, DriveAssist, HeadingLearningConfig, heading_corrector::HeadingCorrector};
+use super::{
+    AssistContext, DriveAssist, HeadingLearningConfig, heading_corrector::HeadingCorrector,
+};
 
 /// Heading hold using the configured heading capability.
 ///

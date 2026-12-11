@@ -83,7 +83,10 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         })
     }
 
-    pub(super) fn configure(&mut self, config: crate::MotionConfig) -> Result<(), PoseMotionError<D::Error>> {
+    pub(super) fn configure(
+        &mut self,
+        config: crate::MotionConfig,
+    ) -> Result<(), PoseMotionError<D::Error>> {
         let options = config.options(self.drive.track_width());
         if !config.valid() || !options.valid() {
             return Err(PoseMotionError::Configuration);
@@ -117,21 +120,16 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         Ok(dt)
     }
 
-    pub(super) async fn run(
-        &mut self,
-        target: DifferentialTarget,
-        timeout: Duration,
-    ) -> Result<(), PoseMotionError<D::Error>> {
-        self.run_arrival(target, timeout, Arrival::Stop).await
-    }
-
     pub(super) async fn run_arrival(
         &mut self,
         target: DifferentialTarget,
         timeout: Duration,
         arrival: Arrival,
     ) -> Result<(), PoseMotionError<D::Error>> {
-        self.run_with_arrival(target, timeout, arrival, |drive, wheels| drive.drive_wheels(wheels)).await
+        self.run_with_arrival(target, timeout, arrival, |drive, wheels| {
+            drive.drive_wheels(wheels)
+        })
+        .await
     }
 
     pub(super) async fn run_with_output(
@@ -140,7 +138,8 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         timeout: Duration,
         output: impl FnMut(&mut D, [Velocity; 2]) -> Result<(), D::Error>,
     ) -> Result<(), PoseMotionError<D::Error>> {
-        self.run_with_arrival(target, timeout, Arrival::Stop, output).await
+        self.run_with_arrival(target, timeout, Arrival::Stop, output)
+            .await
     }
 
     async fn run_with_arrival(
@@ -212,7 +211,9 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             "MOTION_TARGET",
             "command={status},x_m={x:.5},y_m={y:.5},heading_rad={heading:.5},travel_m={travel:.5},radius_m={radius:.5},sweep_rad={sweep:.5}"
         );
-        let result = self.run_stage(target, timeout, status, arrival, &mut output).await;
+        let result = self
+            .run_stage(target, timeout, status, arrival, &mut output)
+            .await;
         match &result {
             Ok(()) => {
                 log_row!(Debug, "MOTION_COMMAND", "state=complete,command={status}");
@@ -263,7 +264,8 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             if started.elapsed() >= timeout {
                 return Err(PoseMotionError::StageTimeout);
             }
-            let Some(feedback) = read_feedback(self.drive).map_err(PoseMotionError::Tracking)? else {
+            let Some(feedback) = read_feedback(self.drive).map_err(PoseMotionError::Tracking)?
+            else {
                 return Err(PoseMotionError::InvalidFeedback);
             };
             if self.last_feedback.is_some_and(|time| feedback.time <= time) {
@@ -272,7 +274,9 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 }
                 continue;
             }
-            let dt = self.last_feedback.map_or(tick, |time| feedback.time.saturating_sub(time));
+            let dt = self
+                .last_feedback
+                .map_or(tick, |time| feedback.time.saturating_sub(time));
             if dt > config.timing.maximum_gap {
                 return Err(PoseMotionError::ControlGap);
             }
@@ -411,11 +415,10 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 followers.push(None);
                 continue;
             }
-            let follower =
-                ProfiledFollower::new(path, config.path.lookahead.nominal())
-                    .with_config(config.path)
-                    .and_then(|follower| follower.prepare(config.timing.period, reverse))
-                    .ok_or(PoseMotionError::Configuration)?;
+            let follower = ProfiledFollower::new(path, config.path.lookahead.nominal())
+                .with_config(config.path)
+                .and_then(|follower| follower.prepare(config.timing.period, reverse))
+                .ok_or(PoseMotionError::Configuration)?;
             followers.push(Some(follower));
         }
         let mut follower = followers[0].take().ok_or(PoseMotionError::Configuration)?;
@@ -767,7 +770,8 @@ impl Progress {
             DifferentialTarget::DriveToPoint { target, .. } => pose.position.distance(target),
             DifferentialTarget::DriveToPose { target, .. } => {
                 pose.position.distance(target.position)
-                    + config.path.progress_heading_weight.value * wrap_heading(target.heading - pose.heading).value.abs()
+                    + config.path.progress_heading_weight.value
+                        * wrap_heading(target.heading - pose.heading).value.abs()
             }
             DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => {
                 wrap_heading(heading - pose.heading).value.abs()
@@ -816,7 +820,6 @@ impl Progress {
 // Monitoring thresholds never change wheel output or terminate a valid motion.
 #[derive(Default)]
 struct MotionWarnings {
-
     progress_reported: bool,
     cross_track_reported: bool,
     pose_reported: bool,
