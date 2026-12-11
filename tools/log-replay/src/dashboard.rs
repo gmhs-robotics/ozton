@@ -20,15 +20,7 @@ pub fn recent<'a>(s:&'a Session,t:f64,kind:&str)->Option<&'a Row>{
     s.latest(kind,t).or_else(||s.streams.keys().filter(|k|k.starts_with(&format!("{kind} [")))
         .filter_map(|k|s.latest(k,t)).max_by(|a,b|a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0))))
 }
-pub fn event(r:&Row)->bool {
-    matches!(r.kind.as_str(),"EVENT"|"TEXT"|"SD_GAP"|"LOCALIZATION_REGISTER"|"BUILD"|"SESSION") ||
-        matches!(r.text("level"),"WARN"|"ERROR")
-}
-pub fn event_title(r:&Row)->String {
-    if !r.text("message").is_empty(){format!("{}: {}",r.text("source"),r.text("message"))}
-    else if r.kind=="LOCALIZATION_REGISTER" {format!("Field registration ({}, {}, {} rad)",r.text("start_x_m"),r.text("start_y_m"),r.text("start_heading_rad"))}
-    else {format!("{} {}",r.kind,r.text("status"))}
-}
+pub use ozton_hub::analysis::{event,event_title};
 pub fn preset(s:&Session,group:usize)->Vec<String>{
     let keys=match group {
         0=>vec!["LOCALIZATION_POSE [source=estimate].x_m","LOCALIZATION_POSE [source=estimate].y_m","LOCALIZATION_POSE [source=estimate].heading_rad","LOCALIZATION.forward_mps"],
