@@ -11,7 +11,7 @@ mod levels;
 mod macros;
 #[cfg(feature = "logging")]
 pub use levels::{
-    Level, enabled, field, message, now, recording_enabled, row, sd_enabled, set_clock,
+    Level, enabled, field, message, now, recording_enabled, row, row_typed, sd_enabled, set_clock,
 };
 
 /// Stamp shared by every row in one diagnostic sample.

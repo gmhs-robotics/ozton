@@ -3,7 +3,7 @@ use crate::log::{Row,Session};
 use serde_json::{json,Value};
 use std::collections::BTreeMap;
 pub fn event(r:&Row)->bool {
-    matches!(r.kind.as_str(),"EVENT"|"TEXT"|"SD_GAP"|"LOCALIZATION_REGISTER"|"BUILD"|"SESSION")||
+    matches!(r.kind.as_str(),"EVENT"|"TEXT"|"SD_GAP"|"USB_GAP"|"PATH_END"|"LOCALIZATION_REGISTER"|"BUILD"|"SESSION")||
         matches!(r.text("level"),"WARN"|"ERROR")
 }
 pub fn event_title(r:&Row)->String {
@@ -11,7 +11,7 @@ pub fn event_title(r:&Row)->String {
     else if r.kind=="LOCALIZATION_REGISTER"{format!("Field registration ({}, {}, {} rad)",r.text("start_x_m"),r.text("start_y_m"),r.text("start_heading_rad"))}
     else {format!("{} {}",r.kind,r.text("status"))}
 }
-pub fn row(r:&Row)->Value {json!({"time_s":r.time,"line":r.line,"kind":r.kind,"stream":r.identity(),"fields":r.fields})}
+pub fn row(r:&Row)->Value {json!({"time_s":r.time,"timestamp_us":r.timestamp_us,"line":r.line,"kind":r.kind,"stream":r.identity(),"fields":r.typed_fields()})}
 pub fn stats(samples:&[[f64;2]])->Value {
     if samples.is_empty(){return json!({"count":0});}
     let n=samples.len();
@@ -25,12 +25,33 @@ pub fn summary(s:&Session)->Value {
     let mut warnings=0;let mut errors=0;
     let mut modes=Vec::new();let mut routes=Vec::new();
     let mut active_route:Option<&Row>=None;
+    let mut paths:BTreeMap<u64,Value>=BTreeMap::new();
+    let mut loss:BTreeMap<String,u64>=BTreeMap::new();
     let mut ranges:BTreeMap<String,BTreeMap<String,usize>>=BTreeMap::new();
     let mut ports:BTreeMap<String,BTreeMap<String,usize>>=BTreeMap::new();
     let mut corrections:BTreeMap<String,usize>=BTreeMap::new();
     let mut profile:BTreeMap<String,Value>=BTreeMap::new();
     for r in &s.rows {
         *kinds.entry(&r.kind).or_default()+=1;
+        if matches!(r.kind.as_str(),"SD_GAP"|"USB_GAP") {
+            for key in ["dropped_rows","corrupt_frames"] {
+                if let Some(count)=r.typed_fields().get(key).and_then(Value::as_u64) {
+                    let total=loss.entry(format!("{}.{key}",r.kind)).or_default();
+                    *total=total.saturating_add(count);
+                }
+            }
+        }
+        if let Some(id)=r.typed_fields().get("path_id").and_then(Value::as_u64) {
+            let path=paths.entry(id).or_insert_with(||json!({"path_id":id,"plan":null,"samples":[],"result":null,"timing":null,"end":null}));
+            match r.kind.as_str() {
+                "PATH_PLAN"=>path["plan"]=row(r),
+                "PATH_SAMPLE"=>{if let Some(samples)=path["samples"].as_array_mut(){samples.push(row(r));}},
+                "PATH_RESULT"=>path["result"]=row(r),
+                "PATH_TIMING"=>path["timing"]=row(r),
+                "PATH_END"=>path["end"]=row(r),
+                _=>{}
+            }
+        }
         match r.text("level"){"WARN"=>warnings+=1,"ERROR"=>errors+=1,_=>{}}
         if r.kind=="EVENT" && r.text("source")=="competition" {
             if let Some(mode)=r.text("message").strip_prefix("Entered ").and_then(|m|m.strip_suffix(" mode")){
@@ -79,7 +100,7 @@ pub fn summary(s:&Session)->Value {
     json!({"duration_s":s.duration,"decoded_rows":s.rows.len(),"invalid_or_truncated":s.skipped,
         "tracking_clock_offset_ms":s.tracking_offset_ms,"build":build,"record_counts":kinds,
         "first_pose":first_pose,"registration":registration,"mode_intervals":mode_intervals,"routes":routes,
-        "warnings":warnings,"errors":errors,"range_status_counts":ranges,"distance_port_counts":ports,
+        "warnings":warnings,"errors":errors,"paths":paths.into_values().collect::<Vec<_>>(),"recording_loss":loss,"range_status_counts":ranges,"distance_port_counts":ports,
         "localization_status_counts":corrections,"profile_peak_by_stage":profile,"metrics":metrics,"events_preview":events,
         "limitations":["No independent ground truth; pose and ranges are estimates/measurements.","Record counts are not necessarily distinct physical packets.","A mode interval ending at EOF has no observed transition.","Profile budget fractions use the 10 ms reference, not per-stage deadlines.","Scoring, collision and match outcome are unknown unless explicitly logged."]})
 }

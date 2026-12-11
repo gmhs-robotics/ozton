@@ -111,23 +111,23 @@ impl Telemetry {
             if let Some(Pose { position, heading }) = pose {
                 frame.typed(Level::Trace, "LOCALIZATION_POSE", [
                     ("source", Value::Text(source)),
-                    ("x_m", Value::Number(position.x)),
-                    ("y_m", Value::Number(position.y)),
-                    ("heading_rad", Value::Number(heading.value)),
+                    ("x_m", Value::measurement(position.x)),
+                    ("y_m", Value::measurement(position.y)),
+                    ("heading_rad", Value::measurement(heading.value)),
                 ]);
             }
         }
 
         let [left, right] = update.raw.drive.map(meters);
         frame.typed(Level::Trace, "TRACKING_INPUT", [
-            ("left_m", Value::Number(left)),
-            ("right_m", Value::Number(right)),
-            ("imu_rad", Value::Number(update.raw.imu.map_or(f64::NAN, |angle| angle.value))),
+            ("left_m", Value::measurement(left)),
+            ("right_m", Value::measurement(right)),
+            ("imu_rad", Value::measurement(update.raw.imu.map_or(f64::NAN, |angle| angle.value))),
             ("occluded_mask", Value::Unsigned(u64::from(occluded))),
-            ("raw_forward_mps", Value::Number(rates.forward_rate.unwrap_or(f64::NAN))),
-            ("raw_yaw_radps", Value::Number(rates.yaw_rate.unwrap_or(f64::NAN))),
-            ("accel_right_mps2", Value::Number(rates.acceleration.map_or(f64::NAN, |a| a.x))),
-            ("accel_forward_mps2", Value::Number(rates.acceleration.map_or(f64::NAN, |a| a.y))),
+            ("raw_forward_mps", Value::measurement(rates.forward_rate.unwrap_or(f64::NAN))),
+            ("raw_yaw_radps", Value::measurement(rates.yaw_rate.unwrap_or(f64::NAN))),
+            ("accel_right_mps2", Value::measurement(rates.acceleration.map_or(f64::NAN, |a| a.x))),
+            ("accel_forward_mps2", Value::measurement(rates.acceleration.map_or(f64::NAN, |a| a.y))),
         ]);
         // Keep raw pod data independent of lower-priority range diagnostics.
         let wheel_interval = if pressure {
@@ -142,7 +142,7 @@ impl Telemetry {
             for (index, travel) in wheels.iter().copied().enumerate() {
                 frame.typed(Level::Trace, "TRACKING_WHEEL", [
                     ("index", Value::Unsigned(index as u64)),
-                    ("travel_m", Value::Number(meters(travel))),
+                    ("travel_m", Value::measurement(meters(travel))),
                 ]);
             }
         }

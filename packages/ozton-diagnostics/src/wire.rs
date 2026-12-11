@@ -25,6 +25,12 @@ pub enum Value<'a> {
 }
 
 impl Value<'_> {
+    /// Physical measurements use f32 precision; retain f64 for coefficients
+    /// or any value whose exact representation matters.
+    pub fn measurement(value: f64) -> Self {
+        Self::Number(f64::from(value as f32))
+    }
+
     /// Numeric projection for graphs, without formatting and reparsing strings.
     pub fn as_number(self) -> Option<f64> {
         let value = match self {

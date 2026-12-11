@@ -136,6 +136,16 @@ pub(super) fn enqueue(
     let _ = (level, time, kind, sequence, fields);
 }
 
+/// Emit an independently timestamped native typed row.
+pub fn row_typed<'a>(
+    level: Level,
+    time: Duration,
+    kind: &str,
+    fields: impl IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
+) {
+    enqueue_typed(level, time, kind, None, fields);
+}
+
 /// Native numeric path for high-rate telemetry.
 pub(super) fn enqueue_typed<'a>(
     level: Level,

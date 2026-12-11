@@ -7,7 +7,7 @@ pub struct Row {
     pub fields: BTreeMap<String, String>,
     pub line: usize,
     pub timestamp_us: Option<u64>,
-    numeric: BTreeMap<String, f64>,
+    typed: BTreeMap<String, serde_json::Value>,
     pub time: Option<f64>,
 }
 impl Row {
@@ -15,7 +15,10 @@ impl Row {
         self.fields.get(key).map(String::as_str).unwrap_or("")
     }
     pub fn num(&self, key: &str) -> Option<f64> {
-        self.numeric.get(key).copied()
+        self.typed.get(key).and_then(numeric)
+    }
+    pub fn typed_fields(&self) -> &BTreeMap<String, serde_json::Value> {
+        &self.typed
     }
     pub fn identity(&self) -> String {
         let ids = ["source", "port", "index", "name", "axis", "stage"];
@@ -76,11 +79,13 @@ impl Session {
                 self.duration = self.duration.max(time);
                 let id = row.identity();
                 self.streams.entry(id.clone()).or_default().push(i);
-                for (key, &v) in &row.numeric {
-                    if ["t_ms", "sample_ms", "sample_us", "seq", "sequence", "port", "index"].contains(&key.as_str()) {
+                for (key, value) in &row.typed {
+                    if ["t_ms", "sample_ms", "sample_us", "seq", "sequence", "port", "index", "path_id", "sample_index"].contains(&key.as_str()) {
                         continue;
                     }
-                    self.series.entry(format!("{id}.{key}")).or_default().push([time, v]);
+                    if let Some(v) = numeric(value) {
+                        self.series.entry(format!("{id}.{key}")).or_default().push([time, v]);
+                    }
                 }
             }
         }
@@ -97,19 +102,17 @@ impl Row {
     pub fn from_packet(packet: &Packet, ordinal: usize) -> Self {
         let timestamp_us = packet.micros();
         let time = timestamp_us.map(|t| t as f64 / 1000.0);
-        let mut numeric = BTreeMap::new();
+        let mut typed = BTreeMap::new();
         let mut fields = BTreeMap::new();
         for (key, value) in packet.fields() {
-            if let Some(number) = value.as_number() {
-                numeric.insert(key.to_owned(), number);
-            }
+            typed.insert(key.to_owned(), json_value(value));
             fields.insert(key.to_owned(), value.to_string());
         }
         if let Some(ms) = time {
             fields.insert("t_ms".into(), ms.to_string());
-            numeric.insert("t_ms".into(), ms);
+            typed.insert("t_ms".into(), serde_json::json!(ms));
         }
-        Self { kind: packet.kind().into(), fields, line: ordinal, time, timestamp_us, numeric }
+        Self { kind: packet.kind().into(), fields, line: ordinal, time, timestamp_us, typed }
     }
 }
 
@@ -181,17 +184,27 @@ pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), 
     Ok(())
 }
 
+fn numeric(value: &serde_json::Value) -> Option<f64> {
+    value.as_f64().or_else(|| value.as_bool().map(|v| if v { 1.0 } else { 0.0 }))
+        .filter(|v| v.is_finite())
+}
+
+fn json_value(value: wire::Value<'_>) -> serde_json::Value {
+    use serde_json::json;
+    match value {
+        wire::Value::Text(v) => json!(v),
+        wire::Value::Bool(v) => json!(v),
+        wire::Value::Number(v) => json!(v),
+        wire::Value::Unsigned(v) => json!(v),
+        wire::Value::Signed(v) => json!(v),
+    }
+}
+
 fn json_record(packet: &Packet) -> serde_json::Value {
     use serde_json::json;
     let mut fields = serde_json::Map::new();
     for (key, value) in packet.fields() {
-        let json = match value {
-            wire::Value::Text(text) => json!(text),
-            wire::Value::Bool(boolean) => json!(boolean),
-            wire::Value::Number(number) => json!(number),
-            wire::Value::Unsigned(number) => json!(number),
-            wire::Value::Signed(number) => json!(number),
-        };
+        let json = json_value(value);
         fields.insert(key.into(), json);
     }
     fields.insert("session".into(), json!(1));

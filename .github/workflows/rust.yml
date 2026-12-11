@@ -46,6 +46,7 @@ jobs:
           done
           cargo check --locked -p ozton-motion --all-features
           cargo check --locked -p ozton-localization --all-features
+      - run: cargo test -p ozton-diagnostics --locked
       - run: cargo check --workspace --all-targets --locked
       - run: cargo check -p ozton --locked --all-features
       - run: cargo check -p ozton --locked --no-default-features
