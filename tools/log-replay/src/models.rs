@@ -7,6 +7,12 @@ struct Part { mesh: Mesh, normals: Vec<Vec3>, base: Color, material: String }
 impl Model {
     pub fn load(path: &Path) -> Result<Self,String> {
         let gltf = gltf::Gltf::open(path).map_err(|e|format!("{}: {e}",path.display()))?;
+        Self::parse(gltf)
+    }
+    fn bundled(bytes:&[u8])->Result<Self,String>{
+        Self::parse(gltf::Gltf::from_slice(bytes).map_err(|e|e.to_string())?)
+    }
+    fn parse(gltf:gltf::Gltf)->Result<Self,String>{
         let bytes = gltf.blob.as_deref().ok_or("Expected embedded GLB buffer")?;
         let scene = gltf.default_scene().or_else(||gltf.scenes().next()).ok_or("No glTF scene")?;
         let mut parts = BTreeMap::new();
@@ -101,6 +107,14 @@ impl Assets {
     pub fn load(dir:&Path, width:f32,length:f32,goals:bool,_initial_objects:bool)->Result<Self,String>{
         let field=Model::load(&dir.join("field.glb"))?;
         let game=if goals {Some(Model::load(&dir.join("override.glb"))?)} else {None};
+        Self::assemble(field,game,width,length)
+    }
+    pub fn bundled(width:f32,length:f32,goals:bool)->Result<Self,String>{
+        let field=Model::bundled(include_bytes!("../models/field.glb"))?;
+        let game=if goals{Some(Model::bundled(include_bytes!("../models/override.glb"))?)}else{None};
+        Self::assemble(field,game,width,length)
+    }
+    fn assemble(field:Model,game:Option<Model>,width:f32,length:f32)->Result<Self,String>{
         let mut meshes=Vec::new();
         let mut pieces=Vec::new();
         let mut goal_pins=Vec::new();
