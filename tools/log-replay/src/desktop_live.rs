@@ -370,6 +370,17 @@ impl App {
                     ui.label(format!("{} records · {:.1} KiB · {} corrupt", view.rows, view.bytes as f64 / 1024.0, view.rejected));
                 }
             });
+            if self.live.capture_path().is_none() {
+                ui.horizontal_wrapped(|ui| {
+                    let p = Palette::from_ui(ui);
+                    let destination = root.as_ref().map_or_else(
+                        || "Connect will ask where to save the .log file.".to_owned(),
+                        |root| format!("Project logs auto-save to {}/runs/.", root.display()),
+                    );
+                    ui.label(eg::RichText::new("USB captures save automatically.").strong());
+                    ui.label(eg::RichText::new(destination).small().color(p.dim));
+                });
+            }
             ui.horizontal_wrapped(|ui| self.replay.toolbar(ui));
         });
         if let Some(view) = &view {
