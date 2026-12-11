@@ -29,7 +29,7 @@ fn ports(ui:&mut eg::Ui,label:&str,ports:&mut Vec<u8>)->bool{
 impl Editor{
     pub fn ui(&mut self,ui:&mut eg::Ui,p:&mut Project)->bool{
         let mut changed=ui.horizontal(|ui|{ui.label("Robot name");ui.text_edit_singleline(&mut p.name).changed()}).inner;
-        ui.horizontal_wrapped(|ui|{for(i,label)in ["Geometry","Drivetrain","Smart ports","Tracking","Controllers","Mechanisms","CAD"].iter().enumerate(){ui.selectable_value(&mut self.tab,i,*label);}});
+        crate::theme::tabs(ui,&mut self.tab,&["Geometry","Drivetrain","Smart ports","Tracking","Controllers","Mechanisms","CAD"]);
         ui.separator();
         match self.tab{
             0=>{
@@ -93,15 +93,15 @@ impl Editor{
             }
         }
         ui.separator();ui.heading("Validation");
-        match p.validate(){Ok(warnings)=>{ui.colored_label(eg::Color32::LIGHT_GREEN,"Manifest valid");for w in warnings{ui.label(w);}},Err(e)=>{ui.colored_label(eg::Color32::LIGHT_RED,e);}}
+        match p.validate(){Ok(warnings)=>{ui.colored_label(crate::theme::Palette::from_ui(ui).green,"MANIFEST VALID");for w in warnings{ui.label(w);}},Err(e)=>{ui.colored_label(crate::theme::Palette::from_ui(ui).red,e);}}
         changed
     }
     fn map_editor(&mut self,ui:&mut eg::Ui,key:&str,map:&mut BTreeMap<String,Value>)->bool{
         if self.json_key!=key{self.json_key=key.to_owned();self.json=serde_json::to_string_pretty(map).unwrap_or_else(|_|"{}".into());self.json_error.clear();}
         ui.add(eg::TextEdit::multiline(&mut self.json).code_editor().desired_rows(12).desired_width(f32::INFINITY));
         let mut changed=false;
-        ui.horizontal(|ui|{if ui.button("Apply settings").clicked(){match serde_json::from_str::<BTreeMap<String,Value>>(&self.json){Ok(v)=>{*map=v;changed=true;self.json_error.clear();},Err(e)=>self.json_error=e.to_string()}}if ui.button("Reload saved values").clicked(){self.json=serde_json::to_string_pretty(map).unwrap_or_default();self.json_error.clear();}});
-        if !self.json_error.is_empty(){ui.colored_label(eg::Color32::LIGHT_RED,&self.json_error);}
+        ui.horizontal(|ui|{if crate::theme::primary(ui,"Apply settings").clicked(){match serde_json::from_str::<BTreeMap<String,Value>>(&self.json){Ok(v)=>{*map=v;changed=true;self.json_error.clear();},Err(e)=>self.json_error=e.to_string()}}if ui.button("Reload saved values").clicked(){self.json=serde_json::to_string_pretty(map).unwrap_or_default();self.json_error.clear();}});
+        if !self.json_error.is_empty(){ui.colored_label(crate::theme::Palette::from_ui(ui).red,&self.json_error);}
         changed
     }
 }
