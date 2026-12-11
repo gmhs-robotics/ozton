@@ -41,6 +41,7 @@ use ozton_drivetrain::Drive;
 mod balance;
 mod curvature;
 mod heading;
+mod motor_warning;
 mod heading_corrector {
     pub use ozton_motion::HeadingCorrector;
 }
@@ -50,6 +51,7 @@ mod view;
 pub use balance::MotorBalanceAssist;
 pub use curvature::CurvatureDrive;
 pub use heading::{AntiTipAssist, HeadingHoldAssist, TiltAxis};
+pub use motor_warning::{MotorHealth, MotorWarningAssist};
 pub use view::{AssistedDrive, DriveAssists};
 
 /// Observations and estimates borrowed from the drive for a single command.
