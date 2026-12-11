@@ -39,3 +39,6 @@ Edit robot.json to set physical dimensions, center offset, sensor mounts, drive 
 Use `cargo run --release --features gui --bin ozton-replay -- robot.json` for geometry preview, or append robot.json after a run log to use it in replay. The UI is a consumer of the same core; no analysis logic should be duplicated there.
 
 Keep changes to this standalone crate; do not add firmware dependencies, network fetches, simulator state or invented telemetry. The old host analysis crate is retired; tools/decode_log.py is a compatibility launcher, not a second decoder.
+
+## Path planning
+The plan schema and Rust export live in `src/planner.rs`. `plan-inspect PLAN_JSON [ROBOT_JSON]` reports authored geometry, sample counts, center bounds and sharp reversals; `plan-rust PLAN_JSON` returns the host-side Rust module. Both are also available through MCP. Use the actual robot limits in the application's build.rs and call the generated write_path helper to emit precomputed samples and their exact limits. Do not invent gains or claim that geometric checks guarantee safe obstacle clearance. Do not replace Ozton's host path parameterization with an independent approximation. The GUI writes editable JSON, so agents can author plans directly using the same schema.
