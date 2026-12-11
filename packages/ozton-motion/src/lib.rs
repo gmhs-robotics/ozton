@@ -17,3 +17,6 @@ mod executor;
 pub use executor::*;
 mod driver;
 pub use driver::*;
+
+mod bounded;
+pub use bounded::{drive_until, forward_wheel_travel};
