@@ -6,7 +6,7 @@ use std::time::Duration;
 use glam::DVec2;
 use ozton_math::{
     geometry::{Pose, direction, wrap_heading},
-    localization::range::Surface,
+    localization::range::{Rejection, Surface},
 };
 
 use super::{MAX_RANGES, RangeReport, RangeSensorConfig};
@@ -56,6 +56,13 @@ impl SlipDetector {
             report.calibrated_distance,
             report.constraint,
         ) else {
+            if !matches!(
+                report.constraint,
+                Err(Rejection::Duplicate | Rejection::Missing)
+            ) {
+                self.points[index] = None;
+                self.rates[index] = None;
+            }
             return;
         };
         let hit = constraint.hit;
@@ -187,6 +194,50 @@ mod tests {
             detector.corrected_rate(Duration::from_millis(110), -1.2, 0.0),
             Some(0.0)
         );
+    }
+
+    #[test]
+    fn mapped_opposing_ranges_measure_motion_independent_of_encoder_pose() {
+        use crate::{RangeObservation, field::Field, localizer::ranges::constrain_sample};
+        use ozton_math::{localization::range::cast, qty};
+
+        let map: Vec<_> = Field::rectangle(qty!(3 m), qty!(3 m), qty!(30 cm))
+            .unwrap()
+            .surface_map()
+            .unwrap()
+            .faces()
+            .collect();
+        let sensors = [0.0, 180.0]
+            .map(|heading| RangeSensorConfig::new(Pose::new(DVec2::ZERO, qty!((heading) deg))));
+        let mut detector = SlipDetector::default();
+        for (millis, actual_y, encoder_y) in [(10, 0.0, 0.0), (110, 0.04, 0.12)] {
+            let predicted = Pose::new(DVec2::new(0.0, encoder_y), qty!(0 deg));
+            let truth = Pose::new(DVec2::new(0.0, actual_y), qty!(0 deg));
+            for (index, sensor) in sensors.iter().copied().enumerate() {
+                let distance = cast(truth, sensor.mount, &map).unwrap().distance;
+                let sample = RangeObservation {
+                    timestamp: Duration::from_millis(millis),
+                    distance: qty!((distance) m),
+                    confidence: 1.0,
+                    occluded: false,
+                };
+                detector.observe(
+                    index,
+                    RangeReport {
+                        observation: Some(sample),
+                        calibrated_distance: Some(sample.distance),
+                        constraint: constrain_sample(predicted, &map, sensor, sample, 0.0),
+                    },
+                    sensor,
+                    predicted,
+                    &map,
+                );
+            }
+        }
+        let actual = detector
+            .corrected_rate(Duration::from_millis(120), 1.2, 0.0)
+            .unwrap();
+        assert!((actual - 0.4).abs() < 1e-9);
     }
 
     #[test]
