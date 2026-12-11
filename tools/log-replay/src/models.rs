@@ -135,15 +135,26 @@ impl Assets {
         let mut goal_pins=Vec::new();
         let tr=|x,y,z|Mat4::from_translation(vec3(x,y,z));
         let scale=Mat4::from_scale(vec3(width/3.5668,1.0,length/3.5668));
-        let tile=rgb(3618877);
+        let tile_shades = [rgb(0x37383D), rgb(0x42434A)];
         let red=rgb(13707826); let blue=rgb(2907094); let neutral=rgb(3158584);
         if !field.has("perimeter")||!field.has("tile"){return Err("Missing perimeter or tile component".into());}
         meshes.extend(field.instance(Some("perimeter"), scale, Some(rgb(0xAEB3BC))));
         meshes.extend(markers::gps_strips(scale));
-        for x in 0..6 {for y in 0..6 {
-            let center=tr((x as f32-2.5)*0.598058,0.000711,(y as f32-2.5)*0.598058);
-            meshes.extend(field.instance(Some("tile"),scale*center*Mat4::from_rotation_x(std::f32::consts::PI),Some(tile)));
-        }}
+        for column in 0..6 {
+            for row in 0..6 {
+                let center = tr(
+                    (column as f32 - 2.5) * 0.598058,
+                    0.000711,
+                    (row as f32 - 2.5) * 0.598058,
+                );
+                let tile = tile_shades[(column + row) % 2];
+                meshes.extend(field.instance(
+                    Some("tile"),
+                    scale * center * Mat4::from_rotation_x(std::f32::consts::PI),
+                    Some(tile),
+                ));
+            }
+        }
         if let Some(game)=game{
             let yellow=rgb(15779114);
             // Tag IDs follow the official Override Appendix A field map.
