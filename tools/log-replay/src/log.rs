@@ -41,6 +41,7 @@ pub struct Session {
     pub duration: f64,
     pub series: BTreeMap<String, Vec<[f64; 2]>>,
     pub streams: BTreeMap<String, Vec<usize>>,
+    pub planned_paths: BTreeMap<u64, Vec<usize>>,
 }
 impl Session {
     /// Build the same indexed view used for recordings from a bounded live window.
@@ -84,6 +85,11 @@ impl Session {
                 let time = (raw_time - self.origin) / 1000.0;
                 row.time = Some(time);
                 self.duration = self.duration.max(time);
+                if row.kind == "PATH_SAMPLE" {
+                    if let Some(id) = row.typed_fields().get("path_id").and_then(serde_json::Value::as_u64) {
+                        self.planned_paths.entry(id).or_default().push(i);
+                    }
+                }
                 let id = row.identity();
                 self.streams.entry(id.clone()).or_default().push(i);
                 for (key, value) in &row.typed {
@@ -97,6 +103,19 @@ impl Session {
             }
         }
     }
+    pub fn active_path_id(&self, time: f64) -> Option<u64> {
+        self.latest("PATH_PLAN", time)?.typed_fields().get("path_id")?.as_u64()
+    }
+
+    /// Reference preview samples are sorted by the actual firmware sample index.
+    pub fn path_samples(&self, id: u64) -> Vec<&Row> {
+        let mut rows: Vec<_> = self.planned_paths.get(&id).into_iter().flatten()
+            .filter_map(|&i| self.rows.get(i)).collect();
+        rows.sort_by_key(|r| r.typed_fields().get("sample_index").and_then(serde_json::Value::as_u64).unwrap_or(u64::MAX));
+        rows.dedup_by_key(|r| r.typed_fields().get("sample_index").and_then(serde_json::Value::as_u64));
+        rows
+    }
+
     pub fn sample_time(&self, ms:f64)->f64 {(ms+self.tracking_offset_ms.unwrap_or(0.0)-self.origin)/1000.0}
     pub fn latest(&self, stream: &str, time: f64) -> Option<&Row> {
         let indices = self.streams.get(stream)?;

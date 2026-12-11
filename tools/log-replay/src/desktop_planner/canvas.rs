@@ -10,7 +10,7 @@ use super::{Handle, Planner};
 use crate::theme;
 
 impl Planner {
-    pub(super) fn canvas(&mut self, ui: &mut eg::Ui, cfg: &Config) {
+    pub(super) fn canvas(&mut self, ui: &mut eg::Ui, cfg: &Config, recording: Option<&crate::log::Session>) {
         let p = theme::Palette::from_ui(ui);
         let (rect, response) = ui.allocate_exact_size(
             ui.available_size().max(Vec2::splat(10.0)),
@@ -27,6 +27,32 @@ impl Planner {
         let line = |a: Point, b: Point, color: Color32, width: f32| {
             painter.line_segment([pos(a), pos(b)], Stroke::new(width, color))
         };
+        // Reference and measured geometry are overlays, never silently converted into control points.
+        if let Some(session) = recording {
+            if self.show_reference {
+                for &id in session.planned_paths.keys() {
+                    let points: Vec<_> = session.path_samples(id).iter().filter_map(|r| Some(pos(Point::new(r.num("x_m")?, r.num("y_m")?)))).collect();
+                    if points.len() > 1 {
+                        painter.add(eg::Shape::line(points, Stroke::new(2.0, p.blue)));
+                    }
+                }
+            }
+            if self.show_measured {
+                if let Some(indices) = session.streams.get("PATH_TICK") {
+                    let mut last: Option<(u64, f64, Point)> = None;
+                    for &index in indices {
+                        let r = &session.rows[index];
+                        if let (Some(id), Some(time), Some(x), Some(y)) = (r.typed_fields().get("path_id").and_then(serde_json::Value::as_u64), r.time, r.num("x_m"), r.num("y_m")) {
+                            let point = Point::new(x, y);
+                            if let Some((old_id, old_time, old)) = last {
+                                if id == old_id && time - old_time < 0.5 { line(old, point, p.green, 1.5); }
+                            }
+                            last = Some((id, time, point));
+                        }
+                    }
+                }
+            }
+        }
         // Draw all authored routes; only the active route has interactive handles.
         for (i, r) in self.plan.routes.iter().enumerate() {
             for (j, seg) in r.segments.iter().enumerate() {
@@ -160,7 +186,7 @@ impl Planner {
         painter.text(
             rect.min + Vec2::new(10.0, 10.0),
             eg::Align2::LEFT_TOP,
-            "TOP / +Y FORWARD",
+            if recording.is_some() { "TOP / +Y FORWARD · BLUE reference · GREEN measured" } else { "TOP / +Y FORWARD" },
             eg::FontId::monospace(13.0),
             p.dim,
         );
