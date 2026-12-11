@@ -14,7 +14,7 @@ cargo run --release --manifest-path tools/log-replay/Cargo.toml -- inspect /abso
 
 Agents should build once (`cargo build --release --manifest-path tools/log-replay/Cargo.toml --bin ozton-hub`) then invoke `tools/log-replay/target/release/ozton-hub` directly. The default target must be a desktop host, not thumbv7a-vex-v5. If the root Cargo config sets a VEX target, run in this crate directory or add an explicit host target. No X11, GPU, simulator, or Brain connection is needed for the CLI.
 
-All commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes the same read and calibration operations through local JSON-RPC stdio MCP tools; configure your coding agent with the absolute binary path and args ["mcp"]. This adapter has not yet been integration-tested with an MCP client. It does not start a network server.
+All analysis commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. The CLI-only export command emits JSONL, legacy DBG or human-readable text. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes the same read and calibration operations through local JSON-RPC stdio MCP tools; configure your coding agent with the absolute binary path and args ["mcp"]. This adapter has not yet been integration-tested with an MCP client. It does not start a network server.
 
 ## Typical agent workflow
 
@@ -38,4 +38,4 @@ Edit robot.json to set physical dimensions, center offset, sensor mounts, drive 
 
 Use `cargo run --release --features gui --bin ozton-replay -- robot.json` for geometry preview, or append robot.json after a run log to use it in replay. The UI is a consumer of the same core; no analysis logic should be duplicated there.
 
-Keep changes to this standalone crate; do not add firmware dependencies, network fetches, simulator state or invented telemetry. Legacy root tools are temporarily retained until migration is validated.
+Keep changes to this standalone crate; do not add firmware dependencies, network fetches, simulator state or invented telemetry. The old host analysis crate is retired; tools/decode_log.py is a compatibility launcher, not a second decoder.
