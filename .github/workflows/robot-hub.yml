@@ -134,3 +134,43 @@ jobs:
           }
           RS
           (cd "$tmp" && cargo run --quiet)
+      - name: Verify cached transfer preserves differential bases without building
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          export XDG_CONFIG_HOME="$tmp/config"
+          export HUB_MOCK_PROJECT="$tmp/project"
+          mkdir -p "$tmp/bin"
+          python3 - <<'PY'
+          import os, pathlib, json, hashlib
+          root=pathlib.Path(os.environ["HUB_MOCK_PROJECT"])
+          for i,data in enumerate([b"firmware first",b"firmware second"],1):
+              ident=f"{i}-abcd"
+              d=root/".ozton"/"builds"/ident
+              (d/"src").mkdir(parents=True)
+              (d/"firmware.bin").write_bytes(data)
+              (d/"Cargo.toml").write_text('[package]\nname="staged-firmware"\nversion="0.0.0"\n[workspace]\n')
+              (d/"src/main.rs").write_text("fn main() {}\n")
+              (d/"artifact.json").write_text(json.dumps(dict(schema_version=1,id=ident,created_unix_ms=i,firmware=dict(package="test",binary="test",name="test",description="test",slot=1,icon="robot",differential=True,compress=True,logging_available=False),logging=False,sha256=hashlib.sha256(data).hexdigest(),bytes=len(data),source_revision=None,source_dirty=None,ozton_revision=None,ozton_dirty=None)))
+          PY
+          cat > "$tmp/bin/cargo-v5" <<'SH'
+          #!/bin/sh
+          set -eu
+          test "$1" = v5
+          test "$2" = upload
+          test "$3" = --file
+          test "$4" = "$HUB_MOCK_PROJECT/.ozton/transfer/firmware.bin"
+          if [ "$(cat "$4")" = "firmware first" ]; then
+            printf 'preserved-base' > slot_1.base.bin
+          else
+            test "$(cat "$4")" = "firmware second"
+            test "$(cat slot_1.base.bin)" = "preserved-base"
+          fi
+          SH
+          chmod +x "$tmp/bin/cargo-v5"
+          cargo build --bin ozton-hub
+          export PATH="$tmp/bin:$PATH"
+          target/debug/ozton-hub upload "$HUB_MOCK_PROJECT" 1-abcd 1 --confirm
+          target/debug/ozton-hub upload "$HUB_MOCK_PROJECT" 2-abcd 1 --confirm
+          test "$(cat "$HUB_MOCK_PROJECT/.ozton/builds/1-abcd/firmware.bin")" = "firmware first"
