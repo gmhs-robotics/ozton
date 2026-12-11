@@ -365,27 +365,30 @@ mod docking_tests {
 
     #[test]
     fn docking_pose_places_the_robot_reference_at_the_goal_center() {
-        let Some(goal) = OVERRIDE.goals().get(1).copied() else {
-            panic!("missing surveyed goal");
-        };
+        let goal = OVERRIDE.goals().get(1).copied();
+        assert!(goal.is_some(), "missing surveyed goal");
+        let Some(goal) = goal else { return };
         let reference = DVec2::new(0.0, qty!(8.4 in).value);
         for heading in [qty!(0 deg), qty!(90 deg), qty!(-90 deg), qty!(180 deg)] {
-            let Some(pose) = goal.docking_pose(heading, reference) else {
-                panic!("invalid docking pose");
-            };
+            let pose = goal.docking_pose(heading, reference);
+            assert!(pose.is_some(), "invalid docking pose");
+            let Some(pose) = pose else { return };
             assert!((pose.transform_point(reference) - goal.center).length() < 1e-9);
         }
     }
 
     #[test]
     fn docking_map_excludes_only_the_selected_goal() {
-        let Some(goal) = OVERRIDE.goals().get(1).copied() else {
-            panic!("missing surveyed goal");
-        };
-        let Some(map) = OVERRIDE.initial_motion_map_for_docking(goal) else {
-            panic!("invalid docking map");
-        };
-        assert!(!map.surfaces().contains(&goal.footprint().unwrap()));
+        let goal = OVERRIDE.goals().get(1).copied();
+        assert!(goal.is_some(), "missing surveyed goal");
+        let Some(goal) = goal else { return };
+        let map = OVERRIDE.initial_motion_map_for_docking(goal);
+        assert!(map.is_some(), "invalid docking map");
+        let Some(map) = map else { return };
+        let footprint = goal.footprint();
+        assert!(footprint.is_some(), "invalid goal footprint");
+        let Some(footprint) = footprint else { return };
+        assert!(!map.surfaces().contains(&footprint));
         assert!(map.surfaces().len() > 1);
     }
 }
