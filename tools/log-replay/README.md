@@ -10,7 +10,7 @@ nix run .#hub
 
 On first launch, choose **New project**, **Open project**, or **Open recording**. The application remembers recent projects, the last opened project, and the theme in its local preferences. File dialogs use the desktop portal on Linux. Recording imports validate and copy logs into the project library without overwriting existing files.
 
-The top workspace tabs switch the tools shown in the center. **BUILD** compiles release firmware and stages the artifact in **Build & Deploy**. Select a staged artifact and confirm a Brain slot there to upload. **RUN** starts playback of the active recording, or prompts for a recording when none is open. Use **F1** for Quick Actions, **Ctrl/Cmd+Shift+B** to build, or **F5** to run a recording.
+The top header exposes **BUILD**, **UPLOAD**, and **REPLAY**. **BUILD** compiles release firmware and stages an immutable artifact. **UPLOAD** immediately transfers the selected staged artifact to its configured Brain slot with no confirmation dialog; it never rebuilds or starts the program. Upload is disabled while Live USB capture is active. **REPLAY** starts playback of the active recording, or prompts for a recording when none is open. Use **F1** for Quick Actions, **Ctrl/Cmd+Shift+B** to build, or **F5** to replay a recording.
 
 - Overview and recent projects.
 - Robot setup: geometry preview, measured footprint, drivetrain, gearing, smart ports, range sensor mounts, tracking/controller/mechanism settings and CAD reference.
