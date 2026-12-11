@@ -117,7 +117,6 @@ impl App {
             || self.pending_project.is_some()
             || self.pending_quit
             || self.command.is_some()
-            || self.deployment.confirming()
             || self.feedback.showing_details()
             || self.planner.confirming()
     }
