@@ -1,0 +1,175 @@
+//! Host deployment. Upload always consumes a staged BIN, never invokes a build.
+use serde::{Serialize,Deserialize};
+use sha2::{Sha256,Digest};
+use fs2::FileExt;
+use object::{Object,ObjectSection,ObjectSegment};
+use std::{fs,io::{BufRead,BufReader,Read},path::{Path,PathBuf},process::{Command,Stdio},sync::mpsc,time::{SystemTime,UNIX_EPOCH,Duration}};
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct Firmware {
+    pub package:String,pub binary:String,pub name:String,pub description:String,
+    pub slot:u8,pub icon:String,pub differential:bool,pub compress:bool,pub logging_available:bool,
+}
+pub fn discover(root:&Path)->Result<Firmware,String>{
+    let raw=fs::read_to_string(root.join("Cargo.toml")).map_err(|e|e.to_string())?;
+    let t:toml::Value=toml::from_str(&raw).map_err(|e|e.to_string())?;
+    let p=t.get("package").ok_or("Select the actual Rust application folder, not a virtual workspace")?;
+    let package=p.get("name").and_then(|v|v.as_str()).ok_or("Cargo package name must be explicit")?.to_owned();
+    let get=|k:&str|p.get("metadata").and_then(|v|v.get("v5")).and_then(|v|v.get(k));
+    let slot=get("slot").and_then(|v|v.as_integer()).unwrap_or(1);
+    if !(1..=8).contains(&slot){return Err("Cargo V5 slot must be 1–8".into());}
+    let bins=t.get("bin").and_then(|v|v.as_array());
+    let binary=p.get("default-run").and_then(|v|v.as_str()).or_else(||bins.filter(|b|b.len()==1).and_then(|b|b[0].get("name")).and_then(|v|v.as_str())).unwrap_or(&package).to_owned();
+    Ok(Firmware{binary,name:package.clone(),package,description:p.get("description").and_then(|v|v.as_str()).unwrap_or("Uploaded with Ozton Robot Hub").into(),slot:slot as u8,
+        icon:get("icon").and_then(|v|v.as_str()).unwrap_or("robot").into(),differential:get("upload-strategy").and_then(|v|v.as_str())==Some("differential"),
+        compress:get("compress").and_then(|v|v.as_bool()).unwrap_or(true),logging_available:t.get("features").and_then(|v|v.get("logging")).is_some()})
+}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub struct Artifact{
+    pub schema_version:u32,pub id:String,pub created_unix_ms:u64,pub firmware:Firmware,
+    pub logging:bool,pub sha256:String,pub bytes:u64,pub source_revision:Option<String>,
+    pub source_dirty:Option<bool>,pub ozton_revision:Option<String>,pub ozton_dirty:Option<bool>,
+}
+fn git(root:&Path,args:&[&str])->Option<String>{
+    let o=Command::new("git").current_dir(root).args(args).output().ok()?;
+    o.status.success().then(||String::from_utf8_lossy(&o.stdout).trim().to_owned())
+}
+fn revision(root:&Path)->(Option<String>,Option<bool>){
+    (git(root,&["rev-parse","HEAD"]),git(root,&["status","--porcelain","--untracked-files=normal"]).map(|v|!v.is_empty()))
+}
+fn hash(bytes:&[u8])->String{format!("{:x}",Sha256::digest(bytes))}
+fn cache(root:&Path)->PathBuf{root.join(".ozton").join("builds")}
+fn lock(path:&Path)->Result<fs::File,String>{
+    if let Some(p)=path.parent(){fs::create_dir_all(p).map_err(|e|e.to_string())?;}
+    let f=fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path).map_err(|e|e.to_string())?;
+    FileExt::try_lock_exclusive(&f).map_err(|e|format!("Another operation may be running: {e}"))?;Ok(f)
+}
+fn upload_lock()->Result<fs::File,String>{
+    let base=std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+        .or_else(||std::env::var_os("HOME").map(|p|PathBuf::from(p).join(".config")))
+        .or_else(||std::env::var_os("APPDATA").map(PathBuf::from)).ok_or("No user config directory for upload lock")?;
+    lock(&base.join("ozton-hub/upload.lock"))
+}
+fn binary(elf:&[u8])->Result<Vec<u8>,String>{
+    let f=object::File::parse(elf).map_err(|e|e.to_string())?;
+    if f.format()!=object::BinaryFormat::Elf||f.architecture()!=object::Architecture::Arm{return Err("Expected ARM ELF firmware".into());}
+    // Same loadable-section selection as cargo-v5 objcopy; omit NOBITS sections.
+    let mut sections:Vec<_>=f.sections().filter(|s|{
+        let Some((offset,size))=s.file_range()else{return false;};
+        size>0&&f.segments().any(|p|{let(a,n)=p.file_range();offset>=a&&offset.checked_add(size).zip(a.checked_add(n)).is_some_and(|(x,y)|x<=y)})
+    }).collect();
+    sections.sort_by_key(|s|s.address());
+    let start=sections.first().ok_or("No loadable ELF sections")?.address();
+    let end=sections.iter().filter_map(|s|s.address().checked_add(s.size())).max().ok_or("Invalid ELF bounds")?;
+    let size=end.checked_sub(start).ok_or("Invalid ELF bounds")?;
+    if size==0||size>64*1024*1024{return Err("Invalid firmware binary size".into());}
+    let mut out=vec![0;size as usize];
+    for s in sections{let data=s.data().map_err(|e|e.to_string())?;let i=(s.address()-start)as usize;let dst=out.get_mut(i..i+data.len()).ok_or("Invalid section range")?;dst.copy_from_slice(data);}
+    Ok(out)
+}
+/// Streams both child outputs while keeping machine-readable Cargo artifact selection.
+fn run(mut cmd:Command,mut on_line:impl FnMut(bool,&str))->Result<bool,String>{
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child=cmd.spawn().map_err(|e|format!("Could not launch command: {e}"))?;
+    let(tx,rx)=mpsc::channel();
+    let stdout=child.stdout.take().ok_or("Missing stdout")?;let stderr=child.stderr.take().ok_or("Missing stderr")?;
+    let a=tx.clone();let b=tx;
+    let reader=|stream:Box<dyn Read+Send>,error:bool,tx:mpsc::Sender<(bool,String)>|std::thread::spawn(move||{
+        let mut r=BufReader::new(stream);let mut line=Vec::new();
+        loop{line.clear();match r.read_until(b'\n',&mut line){Ok(0)|Err(_)=>break,Ok(_)=>{if tx.send((error,String::from_utf8_lossy(&line).trim_end().to_owned())).is_err(){break;}}}}
+    });
+    let r1=reader(Box::new(stdout),false,a);let r2=reader(Box::new(stderr),true,b);
+    for(e,line)in rx{on_line(e,&line);}
+    let _=r1.join();let _=r2.join();
+    Ok(child.wait().map_err(|e|e.to_string())?.success())
+}
+pub fn build(root:&Path,logging:bool,nix:bool,mut log:impl FnMut(&str))->Result<Artifact,String>{
+    let root=root.canonicalize().map_err(|e|e.to_string())?;
+    let f=discover(&root)?;
+    if logging&&!f.logging_available{return Err("This Cargo package has no logging feature".into());}
+    let _guard=lock(&root.join(".ozton/build.lock"))?;
+    let (source_revision,source_dirty)=revision(&root);
+    let (ozton_revision,ozton_dirty)=revision(&root.join("../ozton"));
+    let mut cmd=if nix{let mut c=Command::new("nix");c.args(["develop",".","-c","cargo"]);c}else{Command::new("cargo")};
+    cmd.current_dir(&root).args(["build","--package",&f.package,"--bin",&f.binary,"--target","thumbv7a-vex-v5","--release","--locked","--no-default-features","--message-format=json-render-diagnostics"]);
+    if logging{cmd.args(["--features","logging"]);}
+    let mut elf=None;let mut ambiguous=false;
+    let ok=run(cmd,|err,line|{
+        if !err{if let Ok(v)=serde_json::from_str::<serde_json::Value>(line){
+            if v["reason"]=="compiler-artifact"&&v["target"]["name"]==f.binary&&v["target"]["kind"].as_array().is_some_and(|a|a.iter().any(|v|v=="bin")){
+                if let Some(path)=v["executable"].as_str(){let p=PathBuf::from(path);if elf.as_ref().is_some_and(|old|old!=&p){ambiguous=true;}elf=Some(p);}
+            }
+            if let Some(rendered)=v["message"]["rendered"].as_str(){log(rendered);}return;
+        }}
+        log(line);
+    })?;
+    if !ok{return Err("Release build failed. No new upload artifact was staged.".into());}
+    if ambiguous{return Err("Multiple executable paths returned; refusing ambiguous build".into());}
+    let elf=elf.ok_or("Cargo did not report the requested executable")?;
+    let bytes=binary(&fs::read(elf).map_err(|e|e.to_string())?)?;
+    let sha256=hash(&bytes);
+    let time=SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e|e.to_string())?.as_millis() as u64;
+    let id=format!("{time}-{}",&sha256[..16]);
+    let artifact=Artifact{schema_version:1,id:id.clone(),created_unix_ms:time,firmware:f,logging,bytes:bytes.len() as u64,sha256,source_revision,source_dirty,ozton_revision,ozton_dirty};
+    fs::create_dir_all(cache(&root)).map_err(|e|e.to_string())?;
+    let tmp=tempfile::tempdir_in(cache(&root)).map_err(|e|e.to_string())?;
+    fs::write(tmp.path().join("firmware.bin"),bytes).map_err(|e|e.to_string())?;
+    // cargo-v5 --file still reads Cargo metadata. Isolate it from subsequent source edits.
+    fs::create_dir(tmp.path().join("src")).map_err(|e|e.to_string())?;
+    fs::write(tmp.path().join("src/main.rs"),"fn main() {}\n").map_err(|e|e.to_string())?;
+    fs::write(tmp.path().join("Cargo.toml"),"[package]\nname = \"staged-firmware\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n").map_err(|e|e.to_string())?;
+    serde_json::to_writer_pretty(fs::File::create(tmp.path().join("artifact.json")).map_err(|e|e.to_string())?,&artifact).map_err(|e|e.to_string())?;
+    let dest=cache(&root).join(&id);
+    if dest.exists(){return Err("Artifact ID collision".into());}
+    fs::rename(tmp.path(),&dest).map_err(|e|e.to_string())?;
+    log(&format!("Staged {} bytes, SHA-256 {}",artifact.bytes,artifact.sha256));
+    Ok(artifact)
+}
+fn directory(root:&Path,id:&str)->Result<PathBuf,String>{
+    if id.is_empty()||!id.bytes().all(|v|v.is_ascii_hexdigit()||v==b'-'){return Err("Invalid artifact ID".into());}
+    Ok(cache(root).join(id))
+}
+pub fn artifacts(root:&Path)->Result<Vec<Artifact>,String>{
+    let mut items=vec![];
+    if !cache(root).exists(){return Ok(items);}
+    for e in fs::read_dir(cache(root)).map_err(|e|e.to_string())?{
+        let e=e.map_err(|e|e.to_string())?;
+        if let Ok(file)=fs::File::open(e.path().join("artifact.json")){
+            if let Ok(a)=serde_json::from_reader::<_,Artifact>(file){if a.schema_version==1&&e.file_name().to_str()==Some(&a.id){items.push(a);}}
+        }
+    }
+    items.sort_by(|a,b|b.created_unix_ms.cmp(&a.created_unix_ms));Ok(items)
+}
+pub fn verify(root:&Path,id:&str)->Result<Artifact,String>{
+    let dir=directory(root,id)?;
+    let a:Artifact=serde_json::from_reader(fs::File::open(dir.join("artifact.json")).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    if a.schema_version!=1||a.id!=id{return Err("Artifact metadata mismatch".into());}
+    let data=fs::read(dir.join("firmware.bin")).map_err(|e|e.to_string())?;
+    if a.bytes!=data.len() as u64||data.is_empty()||hash(&data)!=a.sha256{return Err("Staged binary checksum mismatch; rebuild explicitly".into());}Ok(a)
+}
+pub fn upload(root:&Path,id:&str,slot:u8,mut cold:bool,mut log:impl FnMut(&str))->Result<Artifact,String>{
+    if !(1..=8).contains(&slot){return Err("Slot must be 1–8".into());}
+    let root=root.canonicalize().map_err(|e|e.to_string())?;
+    let _guard=upload_lock()?;
+    let a=verify(&root,id)?;
+    let dir=directory(&root,id)?;
+    for attempt in 1..=3{
+        let f=&a.firmware;
+        let mut c=Command::new("cargo-v5");
+        c.current_dir(&dir).args(["v5","upload","--file"]).arg(dir.join("firmware.bin"))
+            .args(["--slot",&slot.to_string(),"--name",&f.name,"--description",&f.description,"--icon",&f.icon,"--after","none","--upload-strategy",if f.differential{"differential"}else{"monolith"}]);
+        if !f.compress{c.args(["--uncompressed","true"]);}
+        if cold&&f.differential{c.arg("--cold");}
+        let mut output=String::new();
+        log(&format!("Uploading staged {} to slot {slot} (attempt {attempt}/3)",a.id));
+        if run(c,|_,line|{log(line);if output.len()<256*1024{output.push_str(line);output.push('\n');}})?{
+            log("Upload complete. Program was not automatically started.");return Ok(a);
+        }
+        if output.contains("cargo_v5::patch_too_large")&&f.differential&&!cold{cold=true;log("Differential base refresh required.");}
+        else if output.contains("cargo_v5::no_device"){log("No device; connect one V5 Brain or Controller by USB.");}
+        else if output.contains("cargo_v5::radio_channel_stuck"){return Err("Controller radio stuck; power cycle and pair before retrying".into());}
+        else if output.contains("cargo_v5::radio_channel_disconnect_timeout")||output.contains("cargo_v5::radio_channel_reconnect_timeout"){log("Controller radio reconnect timeout; retrying.");}
+        else{return Err("Upload failed. Connect exactly one V5 device; inspect transfer output before retrying.".into());}
+        if attempt<3{std::thread::sleep(Duration::from_secs(attempt));}
+    }
+    Err("Upload failed after three attempts; no rebuild was attempted".into())
+}
