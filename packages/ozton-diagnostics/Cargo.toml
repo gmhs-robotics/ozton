@@ -11,8 +11,6 @@ workspace = true
 
 [features]
 logging = ["dep:vex-sdk"]
-usb-radio = ["logging"]
-usb-full = ["logging"]
 
 [target.'cfg(target_os = "vexos")'.dependencies]
 vex-sdk = { version = "0.29", optional = true }
