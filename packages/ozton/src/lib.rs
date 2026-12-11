@@ -20,3 +20,27 @@ pub use ozton_ui as ui;
 
 pub mod autonomous;
 pub mod prelude;
+
+/// Application provenance from the standard Ozton host build helper.
+/// Environment expressions expand in the application, not the library.
+#[macro_export]
+macro_rules! build_metadata {
+    () => {
+        $crate::runtime::BuildMetadata {
+            application: env!("CARGO_PKG_NAME"),
+            version: env!("CARGO_PKG_VERSION"),
+            source: $crate::runtime::SourceRevision {
+                commit: env!("OZTON_APP_COMMIT"),
+                tree: env!("OZTON_APP_TREE"),
+            },
+            ozton: $crate::runtime::SourceRevision {
+                commit: env!("OZTON_COMMIT"),
+                tree: env!("OZTON_TREE"),
+            },
+            compiler: env!("OZTON_APP_BUILD_COMPILER"),
+            target: env!("OZTON_APP_BUILD_TARGET"),
+            profile: env!("OZTON_APP_BUILD_PROFILE"),
+            configuration: "route-selected",
+        }
+    };
+}
