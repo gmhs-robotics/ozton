@@ -26,6 +26,11 @@ fn line(a: Vec3,b: Vec3,c: Color) { draw_line_3d(a,b,c); }
 pub fn path_color(i: usize) -> Color { [SKYBLUE, ORANGE, LIME, MAGENTA, YELLOW, PINK][i%6] }
 pub const POSES: [&str; 5] = ["LOCALIZATION_POSE [source=estimate]", "LOCALIZATION_POSE [source=odometry]",
     "LOCALIZATION_POSE [source=prediction]", "LOCALIZATION_POSE [source=candidate]", "PATH_TICK"];
+pub const GOAL_LOCATIONS: [(f64,f64,egui_macroquad::egui::Color32);9] = {
+    use egui_macroquad::egui::Color32;
+    let neutral=Color32::from_rgb(48,50,56);let red=Color32::from_rgb(209,43,50);let blue=Color32::from_rgb(44,92,214);
+    [(-0.5981,1.1961,neutral),(0.5981,1.1961,blue),(-1.1961,0.5981,neutral),(1.1961,0.5981,blue),(0.0,0.0,neutral),(-1.1961,-0.5981,red),(1.1961,-0.5981,neutral),(-0.5981,-1.1961,red),(0.5981,-1.1961,neutral)]
+};
 pub const NAMES: [&str;5] = ["Estimate","Odometry","Prediction","Candidate","Path tick"];
 fn field_latest<'a>(s:&'a Session,stream:&str,t:f64,registration:&Row)->Option<&'a Row>{
     let indices=s.streams.get(stream)?;
@@ -130,7 +135,8 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
     let w=reg.and_then(|r|r.num("width_m")).filter(|x|*x>0.0).map_or(cfg.width_m,|x|x as f32);
     let l=reg.and_then(|r|r.num("length_m")).filter(|x|*x>0.0).map_or(cfg.length_m,|x|x as f32);
     if let Some(assets)=assets {
-        draw_cube(ground(0.0,0.0,-0.026),vec3(w,0.049,l),None,Color::new(0.20,0.22,0.24,1.0));
+        // Backing lies fully below the playing surface; it cannot intersect tile triangles.
+        draw_cube(ground(0.0,0.0,-0.040),vec3(w,0.040,l),None,Color::new(0.20,0.22,0.24,1.0));
         assets.draw_field(layout);
         for o in &cfg.obstacles {draw_cube(ground(o.x_m,o.y_m,o.height_m/2.0),vec3(o.width_m,o.height_m,o.length_m),None,BROWN);}
     } else {field(cfg,w,l);}
