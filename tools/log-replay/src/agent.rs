@@ -3,7 +3,7 @@ use crate::{analysis,log,project,tuning,calibration,csv};
 use serde_json::{json,Value};
 use std::{path::Path,io::BufReader,fs::File};
 pub fn capabilities()->Value{
-    json!({"name":"ozton-hub","schema_version":1,"protocol":"CLI JSON or newline-delimited JSON over stdio (serve)",
+    json!({"name":"ozton-hub","schema_version":1,"protocol":"CLI JSON or newline-delimited JSON over stdio (serve) or local MCP (mcp)",
         "commands":[
         "capabilities","inspect LOG","compare LOG LOG ...","channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
         "query LOG SESSION KIND START_S END_S OFFSET LIMIT","series LOG SESSION CHANNEL START_S END_S OFFSET LIMIT",
@@ -12,7 +12,7 @@ pub fn capabilities()->Value{
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
         "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",
         "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION",
-        "init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve"],
+        "init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "effects":"Only init/import write files; neither overwrites existing files. No firmware mutations.",
         "cad":"Project manifest supports a CAD path, units, alignment and joint metadata; articulated replay pending."})
