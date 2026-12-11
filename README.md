@@ -17,7 +17,7 @@ This is the development API. Pin a tested commit for robot firmware. The reposit
 Driver control needs only a drive model. Add calibrated wheel travel and an IMU when you want reliable autonomous movement. For position-based movement, register a known starting pose before issuing commands:
 
 ```rust
-use ozton::{qty, position_xyh, motion::{Basic, MotionLimits, SettlingConfig, capabilities::*}};
+use ozton::prelude::*;
 
 // drivetrain is an assembled, localized differential drive.
 // Run inside an enabled autonomous route.
