@@ -3,7 +3,7 @@ use macroquad::prelude::*;
 use std::{collections::BTreeMap, path::Path};
 
 pub struct Model { parts: BTreeMap<String, Vec<Part>> }
-struct Part { mesh: Mesh, material: String }
+struct Part { mesh: Mesh, normals: Vec<Vec3>, base: Color, material: String }
 impl Model {
     pub fn load(path: &Path) -> Result<Self,String> {
         let gltf = gltf::Gltf::open(path).map_err(|e|format!("{}: {e}",path.display()))?;
@@ -24,16 +24,15 @@ impl Model {
             if root.is_some_and(|v|v!=name) {continue;}
             for part in parts {
                 let mut vertices=part.mesh.vertices.clone();
-                let color = tint.filter(|_|matches!(part.material.as_str(),"goal"|"alliance"|"perimeter"|"pin"|"cup"|"toggle"));
-                for vertex in &mut vertices {
+                let base=tint.filter(|_|matches!(part.material.as_str(),"goal"|"alliance"|"perimeter"|"pin"|"cup"|"toggle")).unwrap_or(part.base);
+                let light=vec3(-0.4,1.0,0.6).normalize();
+                let normal_transform=transform.inverse().transpose();
+                for (vertex,normal) in vertices.iter_mut().zip(&part.normals) {
                     vertex.position=transform.transform_point3(vertex.position);
-                    if let Some(c)=color {
-                        // Keep precomputed directional shading.
-                        let factor=vertex.color[0].max(vertex.color[1]).max(vertex.color[2]) as f32/255.0;
-                        // Material tint is applied to neutral shading, not to an already-dark base.
-                        let factor=if part.material=="goal"{(factor/(56.0/255.0)).clamp(0.0,1.0)}else{factor};
-                        vertex.color=[(c.r*factor*255.0) as u8,(c.g*factor*255.0) as u8,(c.b*factor*255.0) as u8,255];
-                    }
+                    let n=normal_transform.transform_vector3(*normal).normalize_or_zero();
+                    let shade=0.65+0.35*n.dot(light).max(0.0);
+                    let color=Color::new(base.r*shade,base.g*shade,base.b*shade,base.a);
+                    *vertex=Vertex::new2(vertex.position,Vec2::ZERO,color);
                 }
                 meshes.push(Mesh{vertices,indices:part.mesh.indices.clone(),texture:None});
             }
@@ -63,26 +62,25 @@ fn walk(node:gltf::Node<'_>, parent:Mat4, bytes:&[u8], output:&mut Vec<Part>)->R
                 "clear"=>Color::new(0.65,0.82,0.9,0.55),
                 _=>Color::new(r,g,b,a),
             };
-            let light=vec3(-0.4,1.0,0.6).normalize();
             let normal_transform=transform.inverse().transpose();
             let supplied_normals=reader.read_normals().map(|normals| normals.map(|n|
                 normal_transform.transform_vector3(Vec3::from_array(n)).normalize_or_zero()).collect::<Vec<_>>());
             // Macroquad batches with u16 indices; small chunks also fit its default geometry buffers.
             for chunk in indices.chunks(1500) {
                 let mut vertices=Vec::with_capacity(chunk.len());
+                let mut normals=Vec::with_capacity(chunk.len());
                 for tri in chunk.chunks_exact(3){
                     let ix=[tri[0] as usize,tri[1] as usize,tri[2] as usize];
                     let [Some(&a),Some(&b),Some(&c)]=[positions.get(ix[0]),positions.get(ix[1]),positions.get(ix[2])] else {return Err("GLB index outside POSITION".into());};
                     let face=(b-a).cross(c-a).normalize_or_zero();
                     for (p,index) in [a,b,c].into_iter().zip(ix) {
                         let normal=supplied_normals.as_ref().and_then(|v|v.get(index)).copied().unwrap_or(face);
-                        let shade=0.42+0.58*normal.dot(light).max(0.0);
-                        let color=Color::new(base.r*shade,base.g*shade,base.b*shade,base.a);
-                        vertices.push(Vertex::new2(p,Vec2::ZERO,color));
+                        normals.push(normal);
+                        vertices.push(Vertex::new2(p,Vec2::ZERO,base));
                     }
                 }
                 let indices=(0..vertices.len() as u16).collect();
-                output.push(Part{mesh:Mesh{vertices,indices,texture:None},material:name.clone()});
+                output.push(Part{mesh:Mesh{vertices,indices,texture:None},normals,base,material:name.clone()});
             }
         }
     }
@@ -101,7 +99,7 @@ impl Assets {
         let game=if goals {Some(Model::load(&dir.join("override.glb"))?)} else {None};
         let mut meshes=Vec::new();
         let tr=|x,y,z|Mat4::from_translation(vec3(x,y,z));
-        let scale=Mat4::from_scale(vec3(width/3.5664,1.0,length/3.5664));
+        let scale=Mat4::from_scale(vec3(width/3.5668,1.0,length/3.5668));
         let tile=rgb(3618877);
         let red=rgb(13707826); let blue=rgb(2907094); let neutral=rgb(3158584);
         if !field.has("perimeter")||!field.has("tile"){return Err("Missing perimeter or tile component".into());}
@@ -119,8 +117,7 @@ impl Assets {
                 (1.1961,-0.5981,"goal_short",neutral),(-0.5981,-1.1961,"goal_alliance",red),
                 (0.5981,-1.1961,"goal_short",neutral)];
             for (x,y,root,c) in goals {meshes.extend(game.instance(Some(root),tr(x,0.0,-y),if root=="goal_alliance"{Some(c)}else{None}));}
-            // The nominal tape asset's red/blue stations run along the X axis;
-            // rotate into Ozton's +Y-forward alliance convention.
+            // Exported tape already shares the field's X/Z orientation.
             meshes.extend(game.instance(Some("tape"),tr(0.0,0.0015,0.0),None));
             // Nominal display only: scoring objects are not tracked by robot logs.
             if initial_objects {
