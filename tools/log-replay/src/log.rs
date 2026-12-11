@@ -36,12 +36,33 @@ pub struct Session {
     pub rows: Vec<Row>,
     pub skipped: usize,
     pub origin: f64,
+    /// Tracking sample clock to logger clock, inferred only from paired observations.
+    pub tracking_offset_ms: Option<f64>,
     pub duration: f64,
     pub series: BTreeMap<String, Vec<[f64; 2]>>,
     pub streams: BTreeMap<String, Vec<usize>>,
 }
 impl Session {
     fn finish(&mut self) {
+        // Older firmware uses separate clock origins for tracking snapshots and
+        // log events. TRACKING_UPDATE reports both clocks on the same row.
+        let mut offsets:Vec<f64>=self.rows.iter().filter(|r|r.kind=="TRACKING_UPDATE")
+            .filter_map(|r|Some(r.time?-r.num("snapshot_ms")?)).filter(|v|v.is_finite()).collect();
+        offsets.sort_by(f64::total_cmp);
+        if offsets.len()>=2 {
+            let median=offsets[offsets.len()/2];
+            // Only align a consistent offset; never silently invent timing.
+            if offsets.iter().filter(|&&v|(v-median).abs()<=5.0).count()*4>=offsets.len()*3 {
+                self.tracking_offset_ms=Some(median);
+            }
+        }
+        if let Some(offset)=self.tracking_offset_ms {
+            for row in &mut self.rows {
+                if matches!(row.kind.as_str(),"LOCALIZATION"|"LOCALIZATION_POSE"|"LOCALIZATION_RANGE"|"VELOCITY_UNCERTAINTY"|"TRACKING_INPUT"|"TRACKING_WHEEL") {
+                    row.time=row.time.map(|v|v+offset);
+                }
+            }
+        }
         self.origin = self.rows.iter().filter_map(|r| r.time)
             .min_by(f64::total_cmp).unwrap_or(0.0);
         // Keep untimed metadata accessible without assigning it a fabricated clock.
@@ -69,6 +90,7 @@ impl Session {
             }
         }
     }
+    pub fn sample_time(&self, ms:f64)->f64 {(ms+self.tracking_offset_ms.unwrap_or(0.0)-self.origin)/1000.0}
     pub fn latest(&self, stream: &str, time: f64) -> Option<&Row> {
         let indices = self.streams.get(stream)?;
         let end = indices.partition_point(|&i| self.rows[i].time.is_some_and(|t| t <= time));
