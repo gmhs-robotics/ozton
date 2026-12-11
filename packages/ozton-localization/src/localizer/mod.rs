@@ -492,13 +492,16 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
         let seconds = dt.as_secs_f64();
         // Only use prior independent range-rate evidence. Preserve lateral
         // and gyro motion, and do not feed a corrected pose back as a sensor.
-        let slip_enabled = self.velocity.range_slip_detection()
-            && self.corrections_enabled
-            && !self.config.shadow;
-        let wheel_rate = rates.forward_rate.unwrap_or(movement.translation.y / seconds);
+        let slip_enabled =
+            self.velocity.range_slip_detection() && self.corrections_enabled && !self.config.shadow;
+        let wheel_rate = rates
+            .forward_rate
+            .unwrap_or(movement.translation.y / seconds);
         let yaw = rates.yaw_rate.unwrap_or(movement.heading.value / seconds);
         if slip_enabled
-            && rates.acceleration.is_some_and(|a| a.is_finite() && a.y.abs() <= 0.8)
+            && rates
+                .acceleration
+                .is_some_and(|a| a.is_finite() && a.y.abs() <= 0.8)
             && let Some(rate) = self.slip.corrected_rate(raw.time, wheel_rate, yaw)
         {
             ozton_diagnostics::log_row!(
@@ -589,7 +592,8 @@ impl<'a, E: PoseEstimator> Localizer<'a, E> {
                     && let Some(sample) = report.observation
                     && let Some(acquisition) = self.history.at(sample.timestamp)
                 {
-                    self.slip.observe(index, *report, self.sensors[index], acquisition, &self.map);
+                    self.slip
+                        .observe(index, *report, self.sensors[index], acquisition, &self.map);
                 }
             }
         }
