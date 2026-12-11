@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use ozton_diagnostics::{log_event, log_row};
+use ozton_diagnostics::{log_event, log_fields, log_row, wire::Value};
 use ozton_drivetrain::{BrakeMode, ChassisCommand, WheelCommand};
 use ozton_localization::{Feedback, LocalizationEstimate};
 use ozton_math::{
@@ -355,22 +355,25 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 } else {
                     tick.warnings.progress_reported = false;
                 }
-                log_row!(
+                log_fields!(
                     Trace,
                     "MOTION_STEP",
-                    "command={status},sample_us={},elapsed_ms={},dt_us={},x_m={:.5},y_m={:.5},heading_rad={:.5},forward_mps={:.5},lateral_mps={:.5},yaw_radps={:.5},travel_m={:.5},left_target_mps={:.5},right_target_mps={:.5},complete={complete}",
-                    feedback.time.as_micros(),
-                    tick.elapsed.as_millis(),
-                    dt.as_micros(),
-                    feedback.pose.position.x,
-                    feedback.pose.position.y,
-                    feedback.pose.heading.value,
-                    feedback.forward_velocity.value,
-                    feedback.lateral_velocity.value,
-                    feedback.angular_velocity.value,
-                    feedback.forward_travel.value,
-                    wheels[0],
-                    wheels[1]
+                    [
+                        ("command", Value::Text(status)),
+                        ("sample_us", Value::Unsigned(feedback.time.as_micros() as u64)),
+                        ("elapsed_ms", Value::Unsigned(tick.elapsed.as_millis() as u64)),
+                        ("dt_us", Value::Unsigned(dt.as_micros() as u64)),
+                        ("x_m", Value::measurement(feedback.pose.position.x)),
+                        ("y_m", Value::measurement(feedback.pose.position.y)),
+                        ("heading_rad", Value::measurement(feedback.pose.heading.value)),
+                        ("forward_mps", Value::measurement(feedback.forward_velocity.value)),
+                        ("lateral_mps", Value::measurement(feedback.lateral_velocity.value)),
+                        ("yaw_radps", Value::measurement(feedback.angular_velocity.value)),
+                        ("travel_m", Value::measurement(feedback.forward_travel.value)),
+                        ("left_target_mps", Value::measurement(wheels[0])),
+                        ("right_target_mps", Value::measurement(wheels[1])),
+                        ("complete", Value::Bool(complete)),
+                    ]
                 );
                 Ok(differential_output(wheels, options.track_width, complete, arrival != Arrival::Continue && ready, held))
             },
@@ -424,10 +427,18 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         log_event!(Info, "motion", "Trajectory: started");
         let end = path.end();
         let planned_duration = follower.planned_duration();
+        #[cfg(feature = "logging")]
+        let path_id = {
+            use std::sync::atomic::{AtomicU32, Ordering};
+            static NEXT_PATH: AtomicU32 = AtomicU32::new(1);
+            u64::from(NEXT_PATH.fetch_add(1, Ordering::Relaxed))
+        };
+        #[cfg(not(feature = "logging"))]
+        let path_id = 0u64;
         log_row!(
             Debug,
             "PATH_PLAN",
-            "duration_s={:.5},length_m={:.5},reverse={reverse},x_m={:.5},y_m={:.5},heading_rad={:.5},samples={},lookahead_m={:.5},guidance={:?}",
+            "path_id={path_id},duration_s={:.5},length_m={:.5},reverse={reverse},x_m={:.5},y_m={:.5},heading_rad={:.5},samples={},lookahead_m={:.5},guidance={:?}",
             planned_duration,
             end.distance,
             target.position.x,
@@ -437,8 +448,36 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             config.path.lookahead.nominal().value,
             config.path.guidance
         );
+        // Record the intended trajectory separately from measured motion.
+        // Bounded preview: include both endpoints, at most 129 samples.
+        #[cfg(feature = "logging")]
+        if ozton_diagnostics::serial::recording_enabled() {
+            let samples = path.samples();
+            let stride = samples.len().div_ceil(128).max(1);
+            for (index, sample) in samples.iter().enumerate() {
+                if index % stride != 0 && index + 1 != samples.len() {
+                    continue;
+                }
+                log_fields!(
+                    Debug,
+                    "PATH_SAMPLE",
+                    [
+                        ("path_id", Value::Unsigned(path_id)),
+                        ("sample_index", Value::Unsigned(index as u64)),
+                        ("x_m", Value::measurement(sample.pose.position.x)),
+                        ("y_m", Value::measurement(sample.pose.position.y)),
+                        ("heading_rad", Value::measurement(sample.pose.heading.value)),
+                        ("progress_m", Value::measurement(sample.distance)),
+                        ("speed_mps", Value::measurement(sample.speed)),
+                        ("speed_cap_mps", Value::measurement(sample.speed_cap)),
+                        ("curvature_inv_m", Value::measurement(sample.curvature)),
+                        ("planned_time_s", Value::measurement(sample.time)),
+                    ]
+                );
+            }
+        }
         let started = Instant::now();
-        self.execute(
+        let execution = self.execute(
             initial_config,
             final_options,
             timeout,
@@ -495,28 +534,41 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                     Arrival::Reverse => ready,
                     Arrival::Stop => tick.arrived(ready),
                 };
-                log_row!(
+                log_fields!(
                     Trace,
                     "PATH_TICK",
-                    "sample_ms={},nominal_progress_s={nominal_progress_time:.5},progress_m={:.5},cross_m={cross:.5},x_m={:.5},y_m={:.5},heading_rad={:.5},error_m={distance:.5},heading_error_rad={heading_error:.5},left_mps={:.5},right_mps={:.5},complete={complete},dt_us={},requested_left_mps={:.5},requested_right_mps={:.5},forward_mps={:.5},lateral_mps={:.5},yaw_radps={:.5}",
-                    feedback.time.as_millis(),
-                    observation.distance,
-                    feedback.pose.position.x,
-                    feedback.pose.position.y,
-                    feedback.pose.heading.value,
-                    wheels[0],
-                    wheels[1],
-                    dt.as_micros(),
-                    requested[0],
-                    requested[1],
-                    feedback.forward_velocity.value,
-                    feedback.lateral_velocity.value,
-                    feedback.angular_velocity.value
+                    [
+                        ("path_id", Value::Unsigned(path_id)),
+                        ("sample_us", Value::Unsigned(feedback.time.as_micros() as u64)),
+                        ("sample_ms", Value::Unsigned(feedback.time.as_millis() as u64)),
+                        ("nominal_progress_s", Value::measurement(nominal_progress_time)),
+                        ("progress_m", Value::measurement(observation.distance)),
+                        ("cross_m", Value::measurement(cross)),
+                        ("x_m", Value::measurement(feedback.pose.position.x)),
+                        ("y_m", Value::measurement(feedback.pose.position.y)),
+                        ("heading_rad", Value::measurement(feedback.pose.heading.value)),
+                        ("error_m", Value::measurement(distance)),
+                        ("heading_error_rad", Value::measurement(heading_error)),
+                        ("left_mps", Value::measurement(wheels[0])),
+                        ("right_mps", Value::measurement(wheels[1])),
+                        ("complete", Value::Bool(complete)),
+                        ("dt_us", Value::Unsigned(dt.as_micros() as u64)),
+                        ("requested_left_mps", Value::measurement(requested[0])),
+                        ("requested_right_mps", Value::measurement(requested[1])),
+                        ("forward_mps", Value::measurement(feedback.forward_velocity.value)),
+                        ("lateral_mps", Value::measurement(feedback.lateral_velocity.value)),
+                        ("yaw_radps", Value::measurement(feedback.angular_velocity.value)),
+                    ]
                 );
                 Ok(differential_output(wheels, options.track_width, complete, arrival != Arrival::Continue && ready, None))
             },
         )
-        .await?;
+        .await;
+        if let Err(error) = &execution {
+            log_row!(Info, "PATH_END", "path_id={path_id},state=failed,reason={}", error.reason());
+        }
+        execution?;
+        log_row!(Info, "PATH_END", "path_id={path_id},state=complete");
         let elapsed = started.elapsed();
         let pose = self.drive.localization().pose();
         let error = pose.position.distance(target.position);
@@ -525,7 +577,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         log_row!(
             Info,
             "PATH_RESULT",
-            "elapsed_us={},target_x_m={:.6},target_y_m={:.6},target_heading_rad={:.6},actual_x_m={:.6},actual_y_m={:.6},actual_heading_rad={:.6},error_m={error:.6},heading_error_rad={heading_error:.6},passed={passed}",
+            "path_id={path_id},elapsed_us={},target_x_m={:.6},target_y_m={:.6},target_heading_rad={:.6},actual_x_m={:.6},actual_y_m={:.6},actual_heading_rad={:.6},error_m={error:.6},heading_error_rad={heading_error:.6},passed={passed}",
             elapsed.as_micros(),
             target.position.x,
             target.position.y,
@@ -537,7 +589,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         log_row!(
             Info,
             "PATH_TIMING",
-            "planned_s={:.5},actual_s={:.5},ratio={:.5}",
+            "path_id={path_id},planned_s={:.5},actual_s={:.5},ratio={:.5}",
             planned_duration,
             elapsed.as_secs_f64(),
             elapsed.as_secs_f64() / planned_duration
