@@ -29,7 +29,7 @@ fn call(params:&Value)->Result<Value,String>{
     let (_,_,spec)=TOOLS.iter().find(|(n,_,_)|*n==name).ok_or("Unknown tool")?;
     let mut args=vec![name.replace('_',"-")];
     let input=params["arguments"].as_object().ok_or("Expected arguments object")?;
-    if input.keys().any(|k|!spec.iter().any(|(key,_)|k==key)){return Err("Unknown argument".into());}
+    if input.keys().any(|k|!spec.iter().any(|(key,_)|k.as_str()==*key)){return Err("Unknown argument".into());}
     for &(key,kind) in *spec {
         let Some(v)=input.get(key) else{if kind=="optional_string"{continue;}return Err(format!("Missing {key}"));};
         let value=match kind{
