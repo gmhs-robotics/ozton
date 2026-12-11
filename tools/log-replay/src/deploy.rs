@@ -119,6 +119,11 @@ pub fn build(root:&Path,logging:bool,nix:bool,mut log:impl FnMut(&str))->Result<
     let ignore=root.join(".ozton/.gitignore");
     if !ignore.exists(){use std::io::Write;match fs::OpenOptions::new().write(true).create_new(true).open(&ignore){Ok(mut f)=>f.write_all(b"*\n").map_err(|e|e.to_string())?,Err(e) if e.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e.to_string())}}
     let _guard=lock(&root.join(".ozton/build.lock"))?;
+    if root.join("robot.ron").is_file(){
+        let generated=ozton_description::generate(&root)?;
+        log(&format!("Validated configuration: {}",generated.display()));
+        if !root.join("build.rs").exists(){let path=ozton_description::scaffold_build(&root)?;log(&format!("Created {}",path.display()));}
+    }
     let (source_revision,source_dirty)=revision(&root);
     let (ozton_revision,ozton_dirty)=revision(&root.join("../ozton"));
     let (mut cmd,pin)=firmware_command(&root,nix)?;
