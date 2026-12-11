@@ -223,6 +223,9 @@ dependencies = [
 [[package]]
 name = "ozton-diagnostics"
 version = "0.4.0"
+dependencies = [
+ "vex-sdk",
+]
 
 [[package]]
 name = "ozton-drivetrain"

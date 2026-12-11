@@ -8,8 +8,6 @@ use crate::{models::Assets, scene};
 
 const FIELD_MARGIN: f32 = 22.0;
 const MAX_ZOOM: f32 = 8.0;
-const WHEEL_ZOOM_SENSITIVITY: f32 = 0.14;
-const MAX_WHEEL_ZOOM_STEP: f32 = 0.24;
 
 pub(super) struct View {
     zoom: f32,
@@ -69,9 +67,7 @@ impl View {
             self.pan += movement;
         }
         if let Some(pointer) = pointer.filter(|_| response.hovered()) {
-            let step =
-                (wheel * WHEEL_ZOOM_SENSITIVITY).clamp(-MAX_WHEEL_ZOOM_STEP, MAX_WHEEL_ZOOM_STEP);
-            let zoom = (self.zoom * step.exp()).clamp(1.0, MAX_ZOOM);
+            let zoom = (self.zoom * scene::wheel_zoom(wheel)).clamp(1.0, MAX_ZOOM);
             self.pan += (pointer - rect.center() - self.pan) * (1.0 - zoom / self.zoom);
             self.zoom = zoom;
         }

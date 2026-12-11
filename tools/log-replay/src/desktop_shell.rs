@@ -15,6 +15,7 @@ pub(crate) enum Page {
     Robot,
     Planner,
     Deploy,
+    Live,
     Runs,
     Replay,
     Analysis,
@@ -23,11 +24,12 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::Home,
         Self::Robot,
         Self::Planner,
         Self::Deploy,
+        Self::Live,
         Self::Runs,
         Self::Replay,
         Self::Analysis,
@@ -41,6 +43,7 @@ impl Page {
             Self::Robot => "Robot Setup",
             Self::Planner => "Path Planner",
             Self::Deploy => "Build & Deploy",
+            Self::Live => "Live Robot",
             Self::Runs => "Run Library",
             Self::Replay => "3D Replay",
             Self::Analysis => "Diagnostics",
@@ -55,6 +58,7 @@ impl Page {
             Self::Robot => "Configure geometry, hardware and sensors",
             Self::Planner => "Author autonomous paths and export host-side Rust",
             Self::Deploy => "Review build output and transfer staged firmware",
+            Self::Live => "Follow the robot pose over a V5 Controller USB connection",
             Self::Runs => "Browse and import recorded runs",
             Self::Replay => "Play recordings on the 3D field and inspect telemetry",
             Self::Analysis => "Review and compare recorded evidence",
@@ -84,6 +88,7 @@ impl App {
                     .unwrap_or_default();
                 self.planner.ui(ctx, &scene);
             }
+            Page::Live => self.live_ui(ctx),
             Page::Replay if self.recordings.loaded.is_some() => self.replay_ui(ctx),
             Page::Robot if self.project.is_some() && ctx.screen_rect().width() >= 760.0 => {
                 eg::SidePanel::right("robot_editor")
@@ -127,7 +132,7 @@ impl App {
                         Page::Robot => self.robot_ui(ui),
                         Page::Deploy => {
                             let blocked = self.build_blocked();
-                            if self.deployment.ui(ui, blocked) {
+                            if self.deployment.ui(ui, blocked, self.live.active()) {
                                 self.start_build();
                             }
                         }
@@ -144,7 +149,7 @@ impl App {
                             self.tuning.ui(ui, session, root);
                         }
                         Page::Settings => self.settings_ui(ui, ctx),
-                        Page::Home | Page::Planner => unreachable!(),
+                        Page::Home | Page::Planner | Page::Live => unreachable!(),
                     });
             });
     }
