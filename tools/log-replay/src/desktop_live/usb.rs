@@ -17,6 +17,27 @@ use vex_v5_serial::{
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(300);
+const CONTROLLER_REPLY_TIMEOUT: Duration = Duration::from_millis(900);
+const RETRY_MIN: Duration = Duration::from_millis(100);
+const RETRY_MAX: Duration = Duration::from_secs(2);
+
+// The pinned serial library reports "Packet timeout" for missing USER_READ replies.
+fn packet_timeout(error: &impl std::fmt::Display) -> bool {
+    error.to_string().eq_ignore_ascii_case("Packet timeout")
+}
+#[derive(Default)]
+struct LinkRetry {
+    consecutive: u32,
+}
+impl LinkRetry {
+    fn missed(&mut self) -> Duration {
+        self.consecutive = self.consecutive.saturating_add(1);
+        RETRY_MIN.saturating_mul(1 << (self.consecutive - 1).min(5)).min(RETRY_MAX)
+    }
+    fn received(&mut self) -> u32 {
+        std::mem::take(&mut self.consecutive)
+    }
+}
 const VIEW_INTERVAL: Duration = Duration::from_millis(350);
 const VIEW_ROWS: usize = 12_000;
 
@@ -108,6 +129,8 @@ pub(super) fn scan() -> mpsc::Receiver<Result<Vec<String>, String>> {
 
 pub(super) enum Event {
     Opened,
+    Retrying,
+    Recovered,
     Closed(Result<(), String>),
 }
 
@@ -143,7 +166,8 @@ impl Stream {
                         _ => false,
                     }).ok_or("Selected V5 device disappeared")?;
                     let direct = matches!(&device, SerialDevice::Brain { .. });
-                    let mut serial = device.connect(REPLY_TIMEOUT).map_err(|e| e.to_string())?;
+                    let reply_timeout = if direct { REPLY_TIMEOUT } else { CONTROLLER_REPLY_TIMEOUT };
+                    let mut serial = device.connect(reply_timeout).map_err(|e| format!("opening USB device: {e}"))?;
                     let mut recording = Capture::open(&capture).map_err(|e| e.to_string())?;
                     crate::desktop_journal::event("INFO", "usb", format!("opened direct_brain={direct}"));
                     if send.send(Event::Opened).is_err() {
@@ -155,33 +179,52 @@ impl Stream {
                     let mut last_diagnostic = Instant::now();
                     let mut raw_bytes = 0u64;
                     let mut timeouts = 0u64;
+                    let mut retry = LinkRetry::default();
                     loop {
                         if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
                             recording.finish().map_err(|e| e.to_string())?;
                             if let Ok(mut view) = published.lock() { *view = Arc::new(recording.snapshot()); }
                             return Ok(());
                         }
+                        let mut backoff = POLL_INTERVAL;
                         let data = if direct {
                             match tokio::time::timeout(REPLY_TIMEOUT, serial.read_user(&mut buffer)).await {
                                 Ok(Ok(n)) if n > 0 => buffer[..n].to_vec(),
                                 Ok(Ok(_)) => Vec::new(),
-                                Ok(Err(e)) => return Err(e.to_string()),
+                                Ok(Err(e)) if packet_timeout(&e) => { timeouts += 1; Vec::new() },
+                                Ok(Err(e)) => return Err(format!("direct Brain read failed: {e}")),
                                 Err(_) => { timeouts += 1; Vec::new() },
                             }
                         } else {
-                        let reply = serial
-                            .handshake::<RawReply>(
-                                REPLY_TIMEOUT,
+                            let result = serial.handshake::<RawReply>(
+                                reply_timeout,
                                 1,
-                                UserDataPacket::new(UserDataPayload {
-                                    channel: 1,
-                                    write: None,
-                                }),
-                            )
-                            .await
-                            .map_err(|e| e.to_string())?;
-                        let reply = reply.payload.map_err(|e| e.to_string())?;
-                        reply.data
+                                UserDataPacket::new(UserDataPayload { channel: 1, write: None }),
+                            ).await;
+                            match result {
+                                Ok(reply) => {
+                                    let reply = reply.payload.map_err(|e| format!("controller USER_READ rejected: {e}"))?;
+                                    let missed = retry.received();
+                                    if missed > 0 {
+                                        crate::desktop_journal::event("INFO", "usb", format!("controller USER_READ recovered after {missed} timeout(s), total={timeouts}"));
+                                        let _ = send.send(Event::Recovered);
+                                    }
+                                    reply.data
+                                }
+                                Err(error) if packet_timeout(&error) => {
+                                    timeouts += 1;
+                                    backoff = retry.missed();
+                                    if retry.consecutive == 1 {
+                                        if let Ok(mut latest) = sample.lock() { *latest = None; }
+                                        let _ = send.send(Event::Retrying);
+                                        crate::desktop_journal::event("WARN", "usb", format!("controller USER_READ timeout; keeping capture open, retrying in {} ms", backoff.as_millis()));
+                                    } else if retry.consecutive.is_power_of_two() {
+                                        crate::desktop_journal::event("WARN", "usb", format!("controller still waiting: consecutive={} total={timeouts}, retry in {} ms", retry.consecutive, backoff.as_millis()));
+                                    }
+                                    Vec::new()
+                                }
+                                Err(error) => return Err(format!("controller USER_READ failed: {error}")),
+                            }
                         };
                         raw_bytes += data.len() as u64;
                         if last_diagnostic.elapsed() >= Duration::from_secs(5) {
@@ -201,7 +244,17 @@ impl Stream {
                             recording.checkpoint().map_err(|e| e.to_string())?;
                             last_sync = Instant::now();
                         }
-                        if !direct || data.is_empty() { tokio::time::sleep(POLL_INTERVAL).await; }
+                        if !direct || data.is_empty() {
+                            let until = Instant::now() + backoff;
+                            while Instant::now() < until {
+                                if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
+                                    recording.finish().map_err(|e| e.to_string())?;
+                                    if let Ok(mut view) = published.lock() { *view = Arc::new(recording.snapshot()); }
+                                    return Ok(());
+                                }
+                                tokio::time::sleep(until.saturating_duration_since(Instant::now()).min(Duration::from_millis(50))).await;
+                            }
+                        }
                     }
                 })
             };
@@ -340,4 +393,18 @@ fn capture_matches_sd_recording_byte_for_byte() {
     let mut expected = wire::FILE_HEADER.to_vec();
     expected.extend_from_slice(&frame);
     assert_eq!(std::fs::read(path).unwrap(), expected);
+}
+
+#[cfg(test)]
+#[test]
+fn controller_retry_backs_off_and_resets_on_reply() {
+    let mut retry = LinkRetry::default();
+    assert_eq!(retry.missed(), Duration::from_millis(100));
+    assert_eq!(retry.missed(), Duration::from_millis(200));
+    for _ in 0..12 { retry.missed(); }
+    assert_eq!(retry.missed(), RETRY_MAX);
+    assert_eq!(retry.received(), 15);
+    assert_eq!(retry.missed(), RETRY_MIN);
+    assert!(packet_timeout(&"Packet timeout"));
+    assert!(!packet_timeout(&"USB device disconnected"));
 }
