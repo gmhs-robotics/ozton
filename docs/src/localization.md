@@ -81,6 +81,22 @@ In an open calibration area, select Estimator::Odometry and turn off external co
 A fixed wall is a single `Surface::wall(start_xy, end_xy, height)` with a continuous vertical face from the floor to `height`. For an elevated fixture, use `.with_base_height(base)` on the same type. Sensor-height masks are resolved at localizer construction, so rays above or below the face cannot contribute to MCL or DSR. Planar ray-casting primitives still accept precomputed masks.
 
 
+## Range-assisted forward slip rejection
+
+For robots using powered-wheel forward odometry and a calibrated forward IMU,
+opt in with `VelocityConfig::new().with_range_slip_detection(true)`. The
+localizer compares timestamped changes in two opposing mapped ranges over
+80–250 ms, compensating sensor orientation and mount offsets. During near-straight,
+low-acceleration motion, corroborated range rates that disagree with wheel speed
+by more than 0.25 m/s replace subsequent forward motion increments and the velocity
+measurement. Lateral and gyro measurements are unchanged. Stale, contradictory,
+edge and grazing observations do not establish slip. `FORWARD_SLIP` rows log the
+wheel and range rates for calibration. This is a conservative local prediction
+policy, not an independent absolute pose reset or a full joint slip-state filter.
+Range-assisted odometry is reported in the normal odometry stream when active;
+raw drive positions remain available in tracking diagnostics. The same range
+source also informs MCL, so this is not an independent covariance estimate.
+
 ## Velocity estimation
 
 Velocity is a separate state from absolute field pose. MCL and DSR corrections
