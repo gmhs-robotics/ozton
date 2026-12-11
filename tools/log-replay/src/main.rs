@@ -31,7 +31,9 @@ fn inside(x:f32,y:f32,w:f32,h:f32)->bool {
 }
 fn button(s:&str,x:f32,y:f32,w:f32,active:bool)->bool {
     draw_rectangle(x,y,w,24.0,if active {Color::new(0.12,0.32,0.47,1.0)} else {Color::new(0.16,0.18,0.23,1.0)});
-    label(s,x+5.0,y+17.0,16.0,WHITE);
+    let mut caption=s.to_owned();
+    while !caption.is_empty()&&label_width(&caption,16)>w-10.0{caption.pop();}
+    label(&caption,x+5.0,y+17.0,16.0,WHITE);
     inside(x,y,w,24.0)&&is_mouse_button_pressed(MouseButton::Left)
 }
 fn plot(name:&str,data:&[[f64;2]],t:f64,duration:f64,x:f32,y:f32,w:f32,h:f32,color:Color) {
@@ -133,7 +135,16 @@ async fn main() {
             } else if is_mouse_button_down(MouseButton::Right) {
                 if !top {az-=dx*0.008;pitch=(pitch+dy*0.008).clamp(0.12,1.54);}
             }
-            distance=(distance*(-mouse_wheel().1*0.12).exp()).clamp(1.2,25.0);
+            let wheel=mouse_wheel().1;
+            if wheel!=0.0 {
+                let before=distance;
+                distance=(distance*(-wheel*0.12).exp()).clamp(1.2,25.0);
+                let right=if top {Vec3::X}else{vec3(az.cos(),0.0,-az.sin())};
+                let up=if top {vec3(0.0,0.0,-1.0)}else{vec3(-pitch.sin()*az.sin(),pitch.cos(),-pitch.sin()*az.cos())};
+                let delta=(before-distance)*if top{1.0}else{2.0*(22.5_f32.to_radians()).tan()}/view_h;
+                // Preserve the pointer's location on the camera-target plane.
+                pan+=(right*(mx-left/2.0)+up*(view_h/2.0-my))*delta;
+            }
         }
         mouse=(mx,my);
         clear_background(Color::new(0.045,0.055,0.075,1.0));
@@ -175,7 +186,6 @@ async fn main() {
         let change_session=button("Next session",215.0,timeline_y+4.0,104.0,false);
         label(&format!("{t:.3} / {:.3} s",s.duration),330.0,timeline_y+21.0,17.0,WHITE);
         if left>650.0 && button("Register (J)",495.0,timeline_y+4.0,105.0,false){if let Some(reg)=s.latest("LOCALIZATION_REGISTER",s.duration){t=reg.time.unwrap_or(t);play=false;}}
-        if left>780.0 && button(&format!("Field: {}",field_layout.label()),610.0,timeline_y+4.0,145.0,false){field_layout=field_layout.next();}
         let tx=12.0;let tw=(left-24.0).max(1.0);let ty=timeline_y+38.0;
         draw_rectangle(tx,ty,tw,12.0,DARKGRAY);
         let markers=&events[selected];
