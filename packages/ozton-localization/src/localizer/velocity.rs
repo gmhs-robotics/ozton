@@ -23,6 +23,8 @@ pub struct MotionObservations {
 pub struct VelocityConfig {
     /// Calibrated acceleration channels in chassis-right, forward order.
     pub acceleration_axes: [bool; 2],
+    /// Use redundant mapped range rates to reject powered-wheel slip.
+    pub range_slip_detection: bool,
     /// Velocity process variance per second, (m/s)²/s.
     pub linear_process: f64,
     /// Gyro-rate process variance per second, (rad/s)²/s.
@@ -48,6 +50,7 @@ impl Default for VelocityConfig {
 impl VelocityConfig {
     pub const DEFAULT: Self = Self {
         acceleration_axes: [true; 2],
+        range_slip_detection: false,
         linear_process: 0.50,
         angular_process: 2.0,
         bias_process: 0.01,
@@ -64,6 +67,12 @@ impl VelocityConfig {
     #[must_use]
     pub const fn with_acceleration_axes(mut self, value: [bool; 2]) -> Self {
         self.acceleration_axes = value;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_range_slip_detection(mut self, enabled: bool) -> Self {
+        self.range_slip_detection = enabled;
         self
     }
 
@@ -197,6 +206,10 @@ impl VelocityEstimator {
         self.config = config;
         self.reset();
         true
+    }
+
+    pub(super) fn range_slip_detection(&self) -> bool {
+        self.config.range_slip_detection
     }
 
     pub(super) fn standard_deviation(&self) -> [f64; 3] {
