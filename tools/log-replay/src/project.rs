@@ -72,6 +72,7 @@ pub struct Drive {
     pub wheel_diameter_m:Option<f64>,
     pub track_width_m:Option<f64>,
     pub wheel_per_motor_rev:Option<f64>,
+    pub wheel_per_motor_rev_by_port:BTreeMap<u8,f64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Cad {
@@ -96,13 +97,17 @@ pub struct Project {
     #[serde(default)]
     pub controllers:BTreeMap<String,Value>,
     #[serde(default)]
+    pub tracking:BTreeMap<String,Value>,
+    #[serde(default)]
+    pub mechanisms:BTreeMap<String,Value>,
+    #[serde(default)]
     pub cad:Option<Cad>,
 }
 impl Project {
     pub fn new(name:String)->Self{
         let mut scene=Config::default();
         scene.auto_survey_geometry=false;scene.auto_survey_mounts=false;
-        Self{schema_version:1,name,scene,geometry_measured:false,drive:Drive::default(),ports:BTreeMap::new(),controllers:BTreeMap::new(),cad:None}
+        Self{schema_version:1,name,scene,geometry_measured:false,drive:Drive::default(),ports:BTreeMap::new(),controllers:BTreeMap::new(),tracking:BTreeMap::new(),mechanisms:BTreeMap::new(),cad:None}
     }
     pub fn validate(&self)->Result<Vec<String>,String>{
         if self.schema_version!=1||self.name.trim().is_empty(){return Err("Expected project schema_version=1 and nonempty name".into());}
@@ -116,6 +121,9 @@ impl Project {
         for &port in self.ports.keys(){if !(1..=21).contains(&port){return Err(format!("Invalid smart port {port}"));}}
         for (name,value) in [("wheel_diameter_m",self.drive.wheel_diameter_m),("track_width_m",self.drive.track_width_m),("wheel_per_motor_rev",self.drive.wheel_per_motor_rev)]{
             match value{Some(v) if !v.is_finite()||v<=0.0=>return Err(format!("Invalid {name}")),None=>warnings.push(format!("Missing {name}")),_=>{}}
+        }
+        for (&port,&ratio) in &self.drive.wheel_per_motor_rev_by_port{
+            if !seen.contains(&port)||!ratio.is_finite()||ratio<=0.0{return Err(format!("Invalid per-motor gear ratio at port {port}"));}
         }
         if let Some(cad)=&self.cad{
             if !cad.metres_per_unit.is_finite()||cad.metres_per_unit<=0.0||!cad.translation_right_forward_up_m.iter().chain(&cad.rotation_xyzw).all(|v|v.is_finite())||cad.rotation_xyzw.iter().map(|v|v*v).sum::<f64>()<=1e-12{return Err("Invalid CAD transform".into());}
@@ -159,6 +167,7 @@ pub fn runs(root:&Path)->Result<Value,String>{
 }
 pub fn import(root:&Path,input:&Path)->Result<Value,String>{
     load(&root.join("robot.json"))?;
+    if !input.extension().and_then(|v|v.to_str()).is_some_and(|v|v.eq_ignore_ascii_case("log")){return Err("Expected a .log file".into());}
     let sessions=crate::log::read(input).map_err(|e|e.to_string())?;
     if !sessions.iter().any(|s|s.rows.iter().any(|r|r.kind=="SESSION"||r.kind=="BUILD"||r.kind=="LOCALIZATION_POSE"||r.kind=="MOTOR"||r.kind=="EVENT")){
         return Err("No recognized robot records".into());
