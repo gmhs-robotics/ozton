@@ -122,3 +122,42 @@ pub fn brain(s:&Session,t:f64,x:f32,y:f32,w:f32,h:f32,scroll:usize)->usize{
     }
     scroll
 }
+
+pub fn run_report(report:&serde_json::Value,cfg:&crate::scene::Config,setup:bool,x:f32,y:f32,w:f32,h:f32,scroll:usize)->usize{
+    let mut rows=Vec::<(String,Color)>::new();
+    rows.push(("ROBOT GEOMETRY".into(),SKYBLUE));
+    rows.push((format!("Width {:.2} mm | length {:.2} mm",cfg.robot_width_m*1000.0,cfg.robot_length_m*1000.0),WHITE));
+    rows.push((format!("Center offset {:.2}, {:.2} mm",cfg.robot_center_right_m*1000.0,cfg.robot_center_forward_m*1000.0),WHITE));
+    rows.push((format!("{} range mounts | height {:.0} mm",cfg.sensors.len(),cfg.robot_height_m*1000.0),LIGHTGRAY));
+    if setup{
+        rows.push(("Preview only; edit and validate robot.json".into(),ORANGE));
+        for(k,m)in &cfg.sensors{rows.push((format!("Sensor {k}: {:.0}, {:.0}, {:.0} mm / {:.0} deg",m.right_m*1000.0,m.forward_m*1000.0,m.height_m*1000.0,m.bearing_deg),crate::scene::range_color(k)));}
+    }else{
+        rows.push(("RUN SUMMARY".into(),SKYBLUE));
+        rows.push((format!("Duration {:.3} s | {} rows",report["duration_s"].as_f64().unwrap_or(0.0),report["decoded_rows"]),WHITE));
+        rows.push((format!("Warnings {} / errors {} / invalid {}",report["warnings"],report["errors"],report["invalid_or_truncated"]),ORANGE));
+        rows.push(("Competition mode intervals".into(),SKYBLUE));
+        if let Some(modes)=report["mode_intervals"].as_array(){for m in modes{
+            rows.push((format!("{}: {:.3} s - {:.3} s",m["mode"].as_str().unwrap_or("?"),m["start_s"].as_f64().unwrap_or(0.0),m["end_s"].as_f64().unwrap_or(0.0)),WHITE));
+        }}
+        rows.push(("Route outcomes (recorded)".into(),SKYBLUE));
+        if let Some(routes)=report["routes"].as_array(){for r in routes{
+            rows.push((r["outcome"].as_str().unwrap_or("unknown").to_owned(),LIGHTGRAY));
+            if let Some(d)=r["duration_s"].as_f64(){rows.push((format!("Duration: {d:.3} s"),WHITE));}
+        }}
+        rows.push(("Range packet read counts".into(),SKYBLUE));
+        if let Some(ports)=report["distance_port_counts"].as_object(){for(port,count)in ports{
+            rows.push((format!("Port {port}: {count}"),WHITE));
+        }}
+        rows.push(("Profile maxima / 10 ms".into(),SKYBLUE));
+        if let Some(stages)=report["profile_peak_by_stage"].as_object(){for(stage,v)in stages{
+            let max=v["max_us"].as_f64().unwrap_or(0.0);
+            rows.push((format!("{stage}: {max:.0} us"),if max>10000.0{ORANGE}else{WHITE}));
+        }}
+        rows.push(("Score and actual collisions: not inferred".into(),ORANGE));
+    }
+    let capacity=(h/20.0).max(1.0) as usize;
+    let scroll=scroll.min(rows.len().saturating_sub(capacity));
+    for(i,(line,color))in rows.iter().skip(scroll).take(capacity).enumerate(){text(&clipped(line,w-8.0),x+4.0,y+i as f32*20.0,*color);}
+    scroll
+}
