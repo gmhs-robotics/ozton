@@ -1,6 +1,6 @@
 # Ozton Log Replay
 
-Read-only native desktop visualization of recorded VEX runs. No firmware crates, hardware handles, controller execution, physics simulation, or workspace changes. Macroquad renders an original 3D scene with ground-plane overlays. The supplied Vsim HTML and browser-save archive were reviewed as a UI reference; no Vsim source, styles, fonts, or assets are included.
+Read-only native desktop visualization of recorded VEX runs. No firmware crates, hardware handles, controller execution, physics simulation, or workspace changes. Macroquad renders an original 3D scene with ground-plane overlays. The supplied Vsim HTML and browser-save archive were reviewed as a UI reference; no Vsim source, styles, or fonts are included. An optional externally supplied model pack is supported.
 
 ## Launch
 
@@ -52,11 +52,29 @@ Use the LOCALIZATION_RANGE index, not physical port number. Disable override_goa
 ## Interpretation and current limitations
 
 - The displayed robot is its estimated pose, not independent ground truth. Missing pose samples are not simulated. Trails break across sample gaps longer than 0.5 s; the pose is held at the most recent sample.
-- Goal and loader geometry is a nominal simplified primitive model; the chassis is an approximate wireframe, not a CAD import. No observed moving scoring elements are inferred.
+- Without an optional model pack, goal and loader geometry is simplified and the chassis is a wireframe. With the pack, native GLB meshes replace the field primitives and a selected robot model can replace the wireframe. A selected robot model is a proxy unless it actually represents your robot. No observed moving scoring elements are inferred.
 - The current firmware logs MCL mean/covariance and decisions, not individual particle positions. A true particle cloud, full intended route geometry, lookahead points, contact state, lift geometry or actual scoring events require appropriate recorded data. PATH_TICK is a measured trajectory, not the planned route.
 - Untimed records are visible as metadata, not placed at fabricated timestamps. Only t_ms establishes the playback time axis. Rows and channels from unknown kinds are retained automatically.
 - This is an initial implementation, source-reviewed but not compiled or GUI-tested in the authoring environment. Run cargo check and use a known real run to verify coordinate orientation, sensor mounts, rendering, decoding and performance before relying on it for tuning.
 
 ## Vsim reference audit
 
-The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340,784-byte stylesheet. The HTML identifies Three.js r186; the entry point references dynamically loaded boot, state, store, GLTFLoader, and ModelLoader modules not present in the archive. The stylesheet contains replay transport, camera selection, event rail, speed controls, and autonomous editor/inspector selectors. It does not contain field or robot meshes, field textures, replay logic, or physics implementation. The independent replay UI uses the useful interaction concepts (camera modes, timeline, event navigation, inspector), not their proprietary implementation. Exact CAD/field assets must come from an appropriately licensed source or user-owned CAD.
+The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340,784-byte stylesheet. The HTML identifies Three.js r186; the entry point references dynamically loaded boot, state, store, GLTFLoader, and ModelLoader modules not present in the archive. The stylesheet contains replay transport, camera selection, event rail, speed controls, and autonomous editor/inspector selectors. It does not contain field or robot meshes, field textures, replay logic, or physics implementation. The independent replay UI uses the useful interaction concepts (camera modes, timeline, event navigation, inspector), not their proprietary implementation. A subsequent HAR and boot module supplied the 23 captured models; the user states redistribution is authorized. The model pack is delivered separately, not committed as binary files. The loader uses standard GLB only, no Vsim code, encryption, physics, or network requests.
+
+## Detailed model pack
+
+Extract the separately supplied ozton-vsim-models.zip into tools/log-replay (the models/ directory contains native-ready GLBs, while original/ preserves compressed original GLBs). The application automatically discovers models/field.glb in its working directory. Alternatively set asset_dir to an absolute path or a path relative to the working directory. The original/ directory is not compatible with this loader because its meshes use EXT_meshopt_compression and quantized attributes.
+
+Example scene configuration:
+
+```json
+{
+  "asset_dir": "models",
+  "robot_model": "16610a.glb",
+  "robot_heading_offset_deg": 90.0,
+  "robot_model_scale": 1.0,
+  "initial_objects": false
+}
+```
+
+Omit robot_model to keep the actual measured-footprint schematic, unless you have an appropriate model of your own robot. The example model is a proxy, not 28002A. Press M to toggle detailed and schematic rendering. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. Full PBR, textures, skinning, articulation, exact field assembly, moving scoring objects and all-season field assembly are not implemented. Optional initial_objects shows only a nominal subset of starting pin positions, not measured object locations. The detailed field uses configured dimensions, rather than changing dimensions dynamically on registration. Verify alignment against surveyed field data. The GLB integration has been source-reviewed but not compiled or GUI-tested.
