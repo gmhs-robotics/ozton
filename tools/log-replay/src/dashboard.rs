@@ -16,7 +16,7 @@ fn val(r:Option<&Row>,k:&str)->String {
 fn number(r:Option<&Row>,k:&str,scale:f64)->String {
     r.and_then(|r|r.num(k)).map_or("—".into(),|v|format!("{:.2}",v*scale))
 }
-pub fn recent(s:&Session,t:f64,kind:&str)->Option<&Row>{
+pub fn recent<'a>(s:&'a Session,t:f64,kind:&str)->Option<&'a Row>{
     s.latest(kind,t).or_else(||s.streams.keys().filter(|k|k.starts_with(&format!("{kind} [")))
         .filter_map(|k|s.latest(k,t)).max_by(|a,b|a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0))))
 }
