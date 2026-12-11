@@ -45,8 +45,8 @@ impl Replay{
     pub fn render(&self,rect:eg::Rect,s:&Session,cfg:&scene::Config,assets:Option<&models::Assets>,setup:bool){
         if rect.width()<2.0||rect.height()<2.0{return;}
         // egui points and Macroquad screen coordinates may differ on HiDPI screens.
-        let scale=macroquad::miniquad::window::dpi_scale();
-        let x=(rect.min.x*scale) as i32;let y=(screen_height()-rect.max.y*scale) as i32;
+        let scale=screen_dpi_scale();
+        let x=(rect.min.x*scale) as i32;let y=((screen_height()-rect.max.y)*scale) as i32;
         let w=(rect.width()*scale) as i32;let h=(rect.height()*scale) as i32;
         let target=if self.follow{scene::estimate_at(s,self.t).map_or(Vec3::ZERO,|p|scene::ground(p.x,p.y,0.0))}else{Vec3::ZERO}+self.pan;
         let position=if self.top{target+vec3(0.0,self.distance,0.0)}else{target+vec3(self.distance*self.pitch.cos()*self.az.sin(),self.distance*self.pitch.sin(),self.distance*self.pitch.cos()*self.az.cos())};
@@ -54,7 +54,7 @@ impl Replay{
         scene::draw(s,cfg,self.t,&self.layers,self.future,self.ranges,if self.models{assets}else{None},if setup{scene::FieldLayout::Empty}else{self.layout});
         if setup {scene::draw_setup(cfg);}
         set_default_camera();
-        if !setup && s.latest("LOCALIZATION_REGISTER",self.t).is_none(){draw_text("UNREGISTERED / no field pose",rect.min.x*scale+10.0,rect.min.y*scale+25.0,18.0,ORANGE);}
+        if !setup && s.latest("LOCALIZATION_REGISTER",self.t).is_none(){draw_text("UNREGISTERED / no field pose",rect.min.x+10.0,rect.min.y+25.0,18.0,ORANGE);}
     }
     pub fn timeline(&mut self,ui:&mut eg::Ui,s:&Session){
         if !self.init{
