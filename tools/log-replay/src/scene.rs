@@ -1,52 +1,12 @@
 use crate::log::{Row, Session};
 use macroquad::prelude::*;
-use serde::Deserialize;
-use std::collections::BTreeMap;
+pub use ozton_hub::project::Config;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldLayout { Match, Skills, Empty }
 impl FieldLayout {
     pub fn label(self)->&'static str {match self{Self::Match=>"Match",Self::Skills=>"Skills",Self::Empty=>"Empty"}}
     pub fn next(self)->Self {match self{Self::Match=>Self::Skills,Self::Skills=>Self::Empty,Self::Empty=>Self::Match}}
-}
-#[derive(Clone, Deserialize)]
-#[serde(default)]
-pub struct Config {
-    pub width_m: f32, pub length_m: f32,
-    pub robot_width_m: f32, pub robot_length_m: f32, pub robot_height_m: f32,
-    pub clockwise_heading: bool, pub override_goals: bool,
-    pub sensors: BTreeMap<String, Mount>, pub obstacles: Vec<Obstacle>,
-    pub asset_dir: Option<String>, pub initial_objects: bool,
-    pub auto_survey_mounts: bool, pub range_max_age_s: f64,
-}
-#[derive(Clone, Deserialize)]
-pub struct Mount { right_m: f32, forward_m: f32, bearing_deg: f32, height_m: f32 }
-#[derive(Clone, Deserialize)]
-pub struct Obstacle { x_m: f32, y_m: f32, width_m: f32, length_m: f32, height_m: f32 }
-impl Default for Config {
-    fn default() -> Self {
-        Self { width_m: 3.5664, length_m: 3.5664, robot_width_m: 0.38,
-            robot_length_m: 0.38, robot_height_m: 0.35, clockwise_heading: false,
-            override_goals: true, sensors: BTreeMap::new(), obstacles: Vec::new(),
-            asset_dir: None, initial_objects: true, auto_survey_mounts: true, range_max_age_s: 0.5 }
-    }
-}
-impl Config {
-    pub fn for_session(&self,s:&Session)->Self {
-        let mut cfg=self.clone();
-        if !cfg.auto_survey_mounts || !cfg.sensors.is_empty(){return cfg;}
-        let known=s.rows.iter().find(|r|r.kind=="BUILD").is_some_and(|r|r.text("application")=="override"&&matches!(r.text("commit"),
-            "6961eacdd48eeb222ebafaef64132ce257961dcf"|"9deab4545837c769bba40088ef62efa8f60612ae"|"31e8f7ff87a7f21d226b92decdfe97e2f14c31fd"));
-        if known {
-            // Historical Override survey, rebased from CAD to the measured pivot (-1.46 in forward).
-            // Bearings in this JSON API are CCW from +Y, as in Ozton.
-            for (i,(right,forward,up,bearing)) in [(5.174094,-0.054914,8.125,-90.0),(-5.174094,-0.054914,8.125,90.0),
-                (5.5,1.624291,3.61811,0.0),(-6.5,-0.685898,3.61811,180.0)].into_iter().enumerate() {
-                cfg.sensors.insert(i.to_string(),Mount{right_m:right*0.0254,forward_m:(forward+1.46)*0.0254,height_m:up*0.0254,bearing_deg:bearing});
-            }
-        }
-        cfg
-    }
 }
 #[derive(Clone, Copy)]
 pub struct Pose { pub x: f32, pub y: f32, h: f32 }
@@ -122,12 +82,12 @@ fn outline(p:Pose,cfg:&Config,h:f32,c:Color) {
     let corners = [(-a,-b),(a,-b),(a,b),(-a,b)];
     for i in 0..4 {
         let (x,y)=corners[i]; let (u,v)=corners[(i+1)%4];
-        line(p.at(x,y,h,cfg),p.at(u,v,h,cfg),c);
+        line(p.at(x+cfg.robot_center_right_m,y+cfg.robot_center_forward_m,h,cfg),p.at(u+cfg.robot_center_right_m,v+cfg.robot_center_forward_m,h,cfg),c);
 
     }
-    line(p.at(0.0,0.0,h,cfg),p.at(0.0,b+0.12,h,cfg),c);
-    line(p.at(0.0,b+0.12,h,cfg),p.at(-0.06,b+0.03,h,cfg),c);
-    line(p.at(0.0,b+0.12,h,cfg),p.at(0.06,b+0.03,h,cfg),c);
+    line(p.at(0.0,0.0,h,cfg),p.at(cfg.robot_center_right_m,b+cfg.robot_center_forward_m+0.12,h,cfg),c);
+    line(p.at(0.0,b+0.12,h,cfg),p.at(cfg.robot_center_right_m-0.06,b+cfg.robot_center_forward_m+0.03,h,cfg),c);
+    line(p.at(0.0,b+0.12,h,cfg),p.at(cfg.robot_center_right_m+0.06,b+cfg.robot_center_forward_m+0.03,h,cfg),c);
 }
 fn chassis(p:Pose,cfg:&Config) {
     let a=cfg.robot_width_m/2.0;
@@ -136,7 +96,7 @@ fn chassis(p:Pose,cfg:&Config) {
     let corners=[(-a,-b),(a,-b),(a,b),(-a,b)];
     let mut vertices=Vec::with_capacity(24);
     let mut indices=Vec::with_capacity(36);
-    let point=|i:usize| {let (x,y)=corners[i%4];p.at(x,y,if i<4 {0.0}else{h},cfg)};
+    let point=|i:usize| {let (x,y)=corners[i%4];p.at(x+cfg.robot_center_right_m,y+cfg.robot_center_forward_m,if i<4 {0.0}else{h},cfg)};
     let faces=[([0,1,2,3],Color::new(0.13,0.26,0.36,1.0)),
         ([4,7,6,5],Color::new(0.36,0.72,0.93,1.0)),
         ([0,4,5,1],Color::new(0.20,0.43,0.60,1.0)),
