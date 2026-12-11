@@ -83,13 +83,8 @@ impl Live {
                 return self.connected.then_some(Ok("Controller connected"));
             }
             Ok(usb::Event::Closed(result)) => {
-                if stream.stopping() {
-                    Ok("Controller disconnected")
-                } else {
-                    result
-                        .map(|()| "Controller disconnected")
-                        .map_err(|error| format!("Controller connection ended. {error}"))
-                }
+                result.map(|()| "Controller disconnected")
+                    .map_err(|error| format!("Controller connection ended. {error}"))
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 Err("Controller reader stopped unexpectedly".into())

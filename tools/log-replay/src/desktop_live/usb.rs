@@ -97,6 +97,10 @@ pub(super) fn scan() -> mpsc::Receiver<Result<Vec<String>, String>> {
                 ports
             })
             .map_err(|e| format!("Controller discovery failed. {e}"));
+        match &result {
+            Ok(ports) => crate::desktop_journal::event("INFO", "usb", format!("discovered devices: {ports:?}")),
+            Err(error) => crate::desktop_journal::event("ERROR", "usb", error),
+        }
         let _ = tx.send(result);
     });
     rx
@@ -127,6 +131,7 @@ impl Stream {
         let published = Arc::clone(&view);
         let capture_path = capture.clone();
         thread::spawn(move || {
+            crate::desktop_journal::event("INFO", "usb", format!("opening port={system_port} capture={}", capture.display()));
             let run = || -> Result<(), String> {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -140,12 +145,16 @@ impl Stream {
                     let direct = matches!(&device, SerialDevice::Brain { .. });
                     let mut serial = device.connect(REPLY_TIMEOUT).map_err(|e| e.to_string())?;
                     let mut recording = Capture::open(&capture).map_err(|e| e.to_string())?;
+                    crate::desktop_journal::event("INFO", "usb", format!("opened direct_brain={direct}"));
                     if send.send(Event::Opened).is_err() {
                         return Ok(());
                     }
                     let mut buffer = [0u8; 4096];
                     let mut last_sync = Instant::now();
                     let mut last_view = Instant::now();
+                    let mut last_diagnostic = Instant::now();
+                    let mut raw_bytes = 0u64;
+                    let mut timeouts = 0u64;
                     loop {
                         if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
                             recording.finish().map_err(|e| e.to_string())?;
@@ -157,7 +166,7 @@ impl Stream {
                                 Ok(Ok(n)) if n > 0 => buffer[..n].to_vec(),
                                 Ok(Ok(_)) => Vec::new(),
                                 Ok(Err(e)) => return Err(e.to_string()),
-                                Err(_) => Vec::new(),
+                                Err(_) => { timeouts += 1; Vec::new() },
                             }
                         } else {
                         let reply = serial
@@ -174,6 +183,11 @@ impl Stream {
                         let reply = reply.payload.map_err(|e| e.to_string())?;
                         reply.data
                         };
+                        raw_bytes += data.len() as u64;
+                        if last_diagnostic.elapsed() >= Duration::from_secs(5) {
+                            crate::desktop_journal::event("INFO", "usb", format!("port={system_port} raw_bytes={raw_bytes} saved_bytes={} rows={} rejected={} timeouts={timeouts}", recording.bytes, recording.window.total, recording.receiver.rejected));
+                            last_diagnostic = Instant::now();
+                        }
                         if let Some(pose) = recording.push(&data).map_err(|e| e.to_string())? {
                             if let Ok(mut latest) = sample.lock() { *latest = Some(pose); }
                         }
@@ -192,6 +206,10 @@ impl Stream {
                 })
             };
             let result = run();
+            match &result {
+                Ok(()) => crate::desktop_journal::event("INFO", "usb", format!("closed port={system_port} capture={}", capture.display())),
+                Err(error) => crate::desktop_journal::event("ERROR", "usb", format!("port={system_port} capture={}: {error}", capture.display())),
+            }
             let _ = send.send(Event::Closed(result));
         });
         Self {
@@ -273,7 +291,10 @@ impl Capture {
     fn finish(&mut self) -> std::io::Result<()> { self.checkpoint() }
 }
 impl Drop for Capture {
-    fn drop(&mut self) { let _ = self.checkpoint(); }
+    fn drop(&mut self) {
+        if let Err(error) = self.checkpoint() { crate::desktop_journal::event("ERROR", "usb", format!("final capture checkpoint: {error}")); }
+        crate::desktop_journal::event("INFO", "usb", format!("capture finalized bytes={} rows={} rejected={}", self.bytes, self.window.total, self.receiver.rejected));
+    }
 }
 
 fn pose(frame: &Packet) -> Option<Sample> {

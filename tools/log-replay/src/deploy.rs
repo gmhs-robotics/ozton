@@ -135,6 +135,9 @@ pub fn build(root:&Path,logging:bool,nix:bool,mut log:impl FnMut(&str))->Result<
     let mut build_dirs=std::collections::BTreeMap::new();
     let ok=run(cmd,|err,line|{
         if !err{if let Ok(v)=serde_json::from_str::<serde_json::Value>(line){
+            if v["reason"]=="compiler-artifact" {
+                log(&format!("Cargo artifact: {} ({})",v["package_id"].as_str().unwrap_or("?"),if v["fresh"].as_bool()==Some(true){"cached"}else{"built"}));
+            }
             if v["reason"]=="build-script-executed" {
                 if let (Some(id),Some(dir))=(v["package_id"].as_str(),v["out_dir"].as_str()) { build_dirs.insert(id.to_owned(),PathBuf::from(dir)); }
             }
@@ -146,6 +149,7 @@ pub fn build(root:&Path,logging:bool,nix:bool,mut log:impl FnMut(&str))->Result<
         log(line);
     })?;
     if !ok{return Err("Release build failed. No new upload artifact was staged.".into());}
+    log("Cargo build finished");
     if ambiguous{return Err("Multiple executable paths returned; refusing ambiguous build".into());}
     let elf=elf.ok_or("Cargo did not report the requested executable")?;
     let bytes=binary(&fs::read(elf).map_err(|e|e.to_string())?)?;

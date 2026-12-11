@@ -34,6 +34,7 @@ impl Feedback {
     }
 
     fn push(&mut self, text: String, error: bool) {
+        crate::desktop_journal::event(if error { "ERROR" } else { "INFO" }, "ui", &text);
         self.next += 1;
         self.toasts.push_front(Notice {
             id: self.next,
@@ -45,6 +46,17 @@ impl Feedback {
     }
 
     pub fn status(&mut self, ui: &mut eg::Ui) {
+        let path = crate::desktop_journal::path();
+        if ui.add_enabled(path.is_some(), eg::Button::new("Hub log…"))
+            .on_hover_text(path.map_or_else(|| "Diagnostic log unavailable".into(), |p| p.display().to_string())).clicked()
+        {
+            if let Some(destination) = rfd::FileDialog::new().set_file_name("ozton-hub-diagnostics.jsonl").add_filter("Hub diagnostics", &["jsonl"]).save_file() {
+                match crate::desktop_journal::export(&destination) {
+                    Ok(()) => self.success(format!("Hub log saved to {}", destination.display())),
+                    Err(error) => self.error(format!("Could not export Hub log: {error}")),
+                }
+            }
+        }
         if self.last_error.is_some()
             && ui
                 .small_button("Last error")

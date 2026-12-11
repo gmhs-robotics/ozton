@@ -56,12 +56,19 @@ fn native_wheel_tick_gives_visible_zoom_and_inverts() {
     assert!((scale * wheel_zoom(-0.45) - 1.0).abs() < 1e-6);
 }
 
+static UI_PIXELS_PER_POINT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn set_ui_pixels_per_point(scale: f32) {
+    UI_PIXELS_PER_POINT.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
 pub fn viewport(rect: egui_macroquad::egui::Rect) -> (i32, i32, i32, i32) {
-    let dpi = screen_dpi_scale();
+    let native = screen_dpi_scale();
+    let scale = f32::from_bits(UI_PIXELS_PER_POINT.load(std::sync::atomic::Ordering::Relaxed));
+    let dpi = if scale.is_finite() && scale > 0.0 {scale} else {native};
+    let height = screen_height() * native;
     let left = (rect.min.x * dpi).round() as i32;
     let right = (rect.max.x * dpi).round() as i32;
-    let bottom = ((screen_height() - rect.max.y) * dpi).round() as i32;
-    let top = ((screen_height() - rect.min.y) * dpi).round() as i32;
+    let bottom = (height - rect.max.y * dpi).round() as i32;
+    let top = (height - rect.min.y * dpi).round() as i32;
     (left, bottom, right - left, top - bottom)
 }
 pub fn draw_field(cfg: &Config, assets: &crate::models::Assets, layout: FieldLayout) {

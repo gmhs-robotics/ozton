@@ -104,47 +104,13 @@ impl Deployment {
                 });
             });
         });
-        self.console_ui(ui);
+        if self.busy() {
+            ui.label(self.stage_label());
+            desktop_feedback::progress(ui, 220.0, self.fraction());
+        }
+        ui.label(if self.status.is_empty() { "Waiting for a build or transfer" } else { &self.status });
+        ui.small("Full output is in the global Terminal panel.");
         build
     }
-
-    fn console_ui(&self, ui: &mut eg::Ui) {
-        let p = theme::Palette::from_ui(ui);
-        theme::panel(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.heading("Output");
-                if !self.console.is_empty() && ui.small_button("Copy").clicked() {
-                    ui.ctx().copy_text(self.console.join("\n"));
-                }
-            });
-            ui.label(
-                eg::RichText::new(if self.status.is_empty() {
-                    "Waiting for a build or transfer"
-                } else {
-                    &self.status
-                })
-                .color(p.dim),
-            );
-            if self.busy() {
-                desktop_feedback::progress(ui, 170.0, None);
-            }
-            eg::ScrollArea::both()
-                .id_salt("deploy_console")
-                .max_height(294.0)
-                .stick_to_bottom(true)
-                .show_rows(
-                    ui,
-                    ui.text_style_height(&eg::TextStyle::Monospace),
-                    self.console.len(),
-                    |ui, rows| {
-                        for line in &self.console[rows] {
-                            ui.add(eg::Label::new(eg::RichText::new(line).monospace()).extend());
-                        }
-                    },
-                );
-        });
-    }
-
 
 }
