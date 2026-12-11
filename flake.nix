@@ -67,7 +67,18 @@
           libdecor
           alsa-lib
         ]);
+        # rfd's XDG portal backend links to wayland-client at build time.
+        # Keep development outputs on the host library side of the shell.
+        replayDevLibraries = pkgs.lib.optionals pkgs.stdenv.isLinux (map pkgs.lib.getDev [
+          pkgs.wayland
+          pkgs.libxkbcommon
+          pkgs.dbus
+          pkgs.libglvnd
+        ]);
+        replayPkgConfigPath = pkgs.lib.makeSearchPath "lib/pkgconfig" replayDevLibraries;
         replayShellHook = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+          # Explicitly expose .pc files, including when entering from a nested shell.
+          export PKG_CONFIG_PATH="${replayPkgConfigPath}''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
           # Prefer the host GPU driver (including AMD/NVIDIA on NixOS).
           export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath replayLibraries}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           if [ -d /run/opengl-driver/lib ]; then
@@ -77,24 +88,25 @@
       in
       {
         devShells.default = pkgs.mkShell {
+          nativeBuildInputs = [ pkgs.pkg-config ];
           buildInputs = [
             pkgs.ripgrep
             pkgs.cargo-release
             cargoV5
             devRust
-          ] ++ replayLibraries;
+          ] ++ replayLibraries ++ replayDevLibraries;
           shellHook = replayShellHook;
         };
 
         # Desktop-only environment; no cargo-v5 or embedded tool dependencies.
         devShells.hub = pkgs.mkShell {
-          packages = [ devRust pkgs.pkg-config ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.wayland.dev ];
-          buildInputs = replayLibraries;
+          nativeBuildInputs = [ devRust pkgs.pkg-config ];
+          buildInputs = replayLibraries ++ replayDevLibraries;
           shellHook = replayShellHook;
         };
         devShells.replay = pkgs.mkShell {
-          packages = [ devRust pkgs.pkg-config ];
-          buildInputs = replayLibraries;
+          nativeBuildInputs = [ devRust pkgs.pkg-config ];
+          buildInputs = replayLibraries ++ replayDevLibraries;
           shellHook = replayShellHook;
         };
       }
