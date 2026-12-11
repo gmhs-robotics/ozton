@@ -11,6 +11,11 @@ fn main()->std::process::ExitCode {
             if serde_json::to_writer(&mut out,&result).is_err()||writeln!(out).is_err()||out.flush().is_err(){return std::process::ExitCode::FAILURE;}
         }
         Ok(())
+    } else if matches!(args.first().map(String::as_str),Some("export")) {
+        match args.as_slice(){
+            [_,path,format]=>ozton_hub::log::export(std::path::Path::new(path),format,&mut out),
+            _=>Err("Usage: ozton-hub export LOG jsonl|legacy|text".into())
+        }
     } else {
         match ozton_hub::agent::dispatch(&args) {
             Ok(value)=>serde_json::to_writer_pretty(&mut out,&value).map_err(|e|e.to_string()).and_then(|_|writeln!(out).map_err(|e|e.to_string())),
