@@ -45,6 +45,16 @@ impl core::ops::Deref for Frame {
 }
 
 impl Frame {
+    #[cfg(feature = "logging")]
+    pub(crate) fn at(time: Duration) -> Self {
+        Self {
+            stamp: serial::Frame {
+                sequence: time.as_micros().try_into().unwrap_or(u64::MAX),
+                time,
+            },
+        }
+    }
+
     /// Write one diagnostic row to SD.
     pub fn row(&self, kind: &str, fields: std::fmt::Arguments<'_>) {
         self.stamp.row(kind, fields);
