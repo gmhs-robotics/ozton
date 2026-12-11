@@ -75,6 +75,12 @@ impl Planner {
                 ui.selectable_value(&mut self.cubic, false, "Line");
                 ui.checkbox(&mut self.show_footprint, "Chassis footprint");
                 ui.checkbox(&mut self.show_samples, "Samples");
+                if !self.built_paths.is_empty() {
+                    ui.checkbox(&mut self.show_built, "Built path");
+                    eg::ComboBox::from_id_salt("built_path").selected_text(&self.built_paths[self.built_index].name).show_ui(ui, |ui| {
+                        for (i, path) in self.built_paths.iter().enumerate() { ui.selectable_value(&mut self.built_index, i, &path.name); }
+                    });
+                }
                 if recording.is_some() {
                     ui.checkbox(&mut self.show_reference, "Recorded plan");
                     ui.checkbox(&mut self.show_measured, "Measured trace");
