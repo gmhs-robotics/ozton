@@ -47,8 +47,19 @@
           buildInputs = [ pkgs.udev ];
         };
         rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
-        devRust = rustToolchain.override {
-          extensions = [ "rust-analyzer" "rust-src" "clippy" ];
+        devRust = rustToolchain;
+        hubLauncher = pkgs.writeShellApplication {
+          name = "ozton-hub";
+          runtimeInputs = [ pkgs.nix pkgs.git ];
+          text = ''
+            root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+            if [ ! -f "$root/tools/log-replay/Cargo.toml" ]; then
+              echo "Run nix run .#hub from the Ozton checkout." >&2
+              exit 1
+            fi
+            cd "$root"
+            exec nix develop .#hub -c cargo run --release --manifest-path tools/log-replay/Cargo.toml --features gui --bin ozton-replay -- "$@"
+          '' ;
         };
 
         # Miniquad loads these at runtime via dlopen, not via Cargo's linker.
@@ -87,6 +98,11 @@
         '';
       in
       {
+        apps.hub = {
+          type = "app";
+          program = "${hubLauncher}/bin/ozton-hub";
+        };
+        apps.default = { type = "app"; program = "${hubLauncher}/bin/ozton-hub"; };
         devShells.default = pkgs.mkShell {
           nativeBuildInputs = [ pkgs.pkg-config ];
           buildInputs = [
