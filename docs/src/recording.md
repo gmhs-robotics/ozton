@@ -58,7 +58,13 @@ Pair the V5 Controller with the Brain and connect the Controller's USB cable to
 your computer. Start firmware built with `logging` and open **Live Robot** in
 the Hub. Select the Controller and click **Connect**. The inspector shows the
 localization status, and the field displays the latest fresh, trusted pose.
-An SD card is optional.
+An SD card is optional. The Hub automatically writes every validated USB frame
+into a binary `.log` file. With a project open, the destination is
+`<project>/runs/usb-<timestamp>.log`; without a project, Connect asks for a
+save location. Live displays the full destination path and provides **Copy path**.
+After capture stops, **Save copy…** can copy the completed log to another folder.
+No manual save is required for the original capture.
+
 Firmware uploads and the live view share the Controller port, so disconnect the
 live view before uploading. Live mode only reads the robot's console data.
 
