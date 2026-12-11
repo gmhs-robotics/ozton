@@ -56,20 +56,39 @@ fn native_wheel_tick_gives_visible_zoom_and_inverts() {
     assert!((scale * wheel_zoom(-0.45) - 1.0).abs() < 1e-6);
 }
 
-static UI_PIXELS_PER_POINT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-pub fn set_ui_pixels_per_point(scale: f32) {
-    UI_PIXELS_PER_POINT.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+// Map the actual egui screen rectangle to the framebuffer on every frame.
+static UI_SCREEN: std::sync::Mutex<Option<egui_macroquad::egui::Rect>> =
+    std::sync::Mutex::new(None);
+pub fn set_ui_screen(rect: egui_macroquad::egui::Rect) {
+    *UI_SCREEN.lock().unwrap() = Some(rect);
+}
+fn framebuffer_viewport(rect: egui_macroquad::egui::Rect, screen: egui_macroquad::egui::Rect, width: f32, height: f32) -> (i32, i32, i32, i32) {
+    let sx = width / screen.width().max(1.0);
+    let sy = height / screen.height().max(1.0);
+    let left = ((rect.min.x - screen.min.x) * sx).round() as i32;
+    let right = ((rect.max.x - screen.min.x) * sx).round() as i32;
+    let bottom = (height - (rect.max.y - screen.min.y) * sy).round() as i32;
+    let top = (height - (rect.min.y - screen.min.y) * sy).round() as i32;
+    (left, bottom, right - left, top - bottom)
 }
 pub fn viewport(rect: egui_macroquad::egui::Rect) -> (i32, i32, i32, i32) {
     let native = screen_dpi_scale();
-    let scale = f32::from_bits(UI_PIXELS_PER_POINT.load(std::sync::atomic::Ordering::Relaxed));
-    let dpi = if scale.is_finite() && scale > 0.0 {scale} else {native};
-    let height = screen_height() * native;
-    let left = (rect.min.x * dpi).round() as i32;
-    let right = (rect.max.x * dpi).round() as i32;
-    let bottom = (height - rect.max.y * dpi).round() as i32;
-    let top = (height - rect.min.y * dpi).round() as i32;
-    (left, bottom, right - left, top - bottom)
+    let screen = UI_SCREEN.lock().unwrap().unwrap_or_else(|| {
+        egui_macroquad::egui::Rect::from_min_size(
+            egui_macroquad::egui::Pos2::ZERO,
+            egui_macroquad::egui::vec2(screen_width(), screen_height()),
+        )
+    });
+    framebuffer_viewport(rect, screen, screen_width() * native, screen_height() * native)
+}
+#[test]
+fn viewport_tracks_resize_and_ui_scale() {
+    use egui_macroquad::egui::{pos2, Rect};
+    let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0));
+    let rect = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 450.0));
+    assert_eq!(framebuffer_viewport(rect, screen, 1600.0, 1200.0), (200, 300, 800, 800));
+    let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(1280.0, 720.0));
+    assert_eq!(framebuffer_viewport(screen, screen, 1920.0, 1080.0), (0, 0, 1920, 1080));
 }
 pub fn draw_field(cfg: &Config, assets: &crate::models::Assets, layout: FieldLayout) {
     assets.draw_field(layout);

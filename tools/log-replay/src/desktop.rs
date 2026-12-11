@@ -230,8 +230,8 @@ pub fn value_ui(ui: &mut eg::Ui, value: &Value) {
 fn conf() -> Conf {
     Conf {
         window_title: "Ozton Robot Hub".into(),
-        window_width: 1500,
-        window_height: 920,
+        window_width: 1600,
+        window_height: 1000,
         high_dpi: true,
         sample_count: 4,
         ..Default::default()
@@ -265,7 +265,7 @@ async fn main() {
             theme::Palette::new(app.prefs.light, app.prefs.accent).bg,
         ));
         egui_macroquad::ui(|ctx| {
-            scene::set_ui_pixels_per_point(ctx.pixels_per_point());
+            scene::set_ui_screen(ctx.screen_rect());
             app.ui(ctx);
         });
         app.render();
