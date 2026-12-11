@@ -82,6 +82,35 @@ fn run(mut cmd:Command,mut on_line:impl FnMut(bool,&str))->Result<bool,String>{
     let _=r1.join();let _=r2.join();
     Ok(child.wait().map_err(|e|e.to_string())?.success())
 }
+/// Ozton's own pinned toolchain is the compatibility contract for firmware and host tools.
+const TOOLCHAIN_FILE:&str=include_str!("../../../rust-toolchain.toml");
+fn channel(source:&str)->Result<String,String>{
+    let t:toml::Value=toml::from_str(source).map_err(|e|e.to_string())?;
+    t.get("toolchain").and_then(|v|v.get("channel")).and_then(|v|v.as_str()).map(str::to_owned).ok_or("Missing toolchain.channel".into())
+}
+fn firmware_command(root:&Path,nix:bool)->Result<(Command,String),String>{
+    let pin=channel(TOOLCHAIN_FILE)?;
+    for path in [root.join("rust-toolchain.toml"),root.join("../ozton/rust-toolchain.toml")]{
+        if path.is_file(){
+            let actual=channel(&fs::read_to_string(&path).map_err(|e|e.to_string())?)?;
+            if actual!=pin{return Err(format!("{} pins {actual}; this Hub uses {pin}. Update the project and Hub together.",path.display()));}
+        }
+    }
+    let mut cmd=if nix{
+        let mut c=Command::new("nix");c.args(["develop",".","-c","cargo"]);c
+    }else if Command::new("rustup").arg("--version").output().is_ok_and(|o|o.status.success()){
+        let mut c=Command::new("rustup");c.args(["run",&pin,"cargo"]);c
+    }else if std::env::var_os("IN_NIX_SHELL").is_some(){
+        Command::new("cargo")
+    }else{
+        return Err(format!("No rustup or Nix toolchain found; firmware requires {pin}. Launch Hub using its Nix app or install the pinned Rust toolchain."));
+    };
+    // Cargo launched the Hub itself; inherited compiler overrides must not select
+    // the host compiler or a different target when building the robot.
+    for key in ["RUSTUP_TOOLCHAIN","RUSTC","RUSTDOC","CARGO","CARGO_BUILD_TARGET","CARGO_ENCODED_RUSTFLAGS","RUSTFLAGS","RUSTC_WRAPPER","RUSTC_WORKSPACE_WRAPPER"]{cmd.env_remove(key);}
+    cmd.current_dir(root);
+    Ok((cmd,pin))
+}
 pub fn build(root:&Path,logging:bool,nix:bool,mut log:impl FnMut(&str))->Result<Artifact,String>{
     let root=root.canonicalize().map_err(|e|e.to_string())?;
     let f=discover(&root)?;
@@ -92,7 +121,8 @@ pub fn build(root:&Path,logging:bool,nix:bool,mut log:impl FnMut(&str))->Result<
     let _guard=lock(&root.join(".ozton/build.lock"))?;
     let (source_revision,source_dirty)=revision(&root);
     let (ozton_revision,ozton_dirty)=revision(&root.join("../ozton"));
-    let mut cmd=if nix{let mut c=Command::new("nix");c.args(["develop",".","-c","cargo"]);c}else{Command::new("cargo")};
+    let (mut cmd,pin)=firmware_command(&root,nix)?;
+    log(&format!("Building with Ozton toolchain {pin}"));
     cmd.current_dir(&root).args(["build","--package",&f.package,"--bin",&f.binary,"--target","thumbv7a-vex-v5","--release","--locked","--no-default-features","--message-format=json-render-diagnostics"]);
     if logging{cmd.args(["--features","logging"]);}
     let mut elf=None;let mut ambiguous=false;
