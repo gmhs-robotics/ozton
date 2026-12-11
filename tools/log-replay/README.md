@@ -18,12 +18,12 @@ Run Cargo from this directory so firmware-target configuration is not selected; 
 ## Features
 
 - Direct schema 2 DBG and schema 3/4 S/R/D decoding, percent-decoded values, independent sessions, loss/gap handling and truncated-tail detection.
-- Perspective orbit (right mouse drag), wheel zoom, overhead orthographic camera and robot following.
+- Perspective orbit (right mouse drag), middle mouse or Shift-right-drag panning, pointer-centered wheel zoom, overhead orthographic camera and robot following.
 - Tiled field, perimeter, nominal Override goals/loaders, configurable practice obstacles and chassis dimensions. Green registered-start footprint; no field-relative cube or trail is fabricated before registration.
 - Separately colored estimated, dead-reckoned, predicted, candidate and PATH_TICK trajectories; optional future traces, current pose/heading, ghost footprints, measured velocity vector and two-standard-deviation covariance ellipse.
 - Raw measured range rays at the estimated pose corresponding to acquisition time. Each sensor has a fixed color; no predicted hit, floor projection, or wall snapping. Invalid or stale measurements are omitted.
 - MCL candidate correction indicator; DSR and SD gap timeline markers.
-- Playback, pause, reset, 0.25–4x speed, scrubbing, left/right 20 ms steps, Home/End, Page Up/Down to seek previous/next recorded event, timeline hover labels, independent session selection. T toggles overhead, F toggles following, R resets the camera, J seeks registration, and G expands the graphs.
+- Playback, pause, reset, 0.25–4x speed, scrubbing, left/right 20 ms steps, Home/End, Page Up/Down to seek previous/next recorded event, timeline hover labels, independent session selection. T toggles overhead, F toggles following, R resets the camera, J seeks registration, G expands the graphs, and L cycles the field layout (Match / Skills / Empty).
 - Discover and plot every finite numeric telemetry field, including motor ports, wheel travel, IMU, range residuals, localization trust, path/PID errors, wheel commands, SD queue, and profile stages where present. Four synchronized plots with min/max pixel bucketing and a 10 ms reference for per-sample profiling durations. Click plots to seek. Profile values are inclusive; do not sum nested stages.
 - Brain-style status display (reconstructed, not captured LCD pixels), 21-port telemetry grid, battery, estimator state, measured ranges, profiling, graph presets, searchable event list with click-to-seek, and current-record inspector including BUILD provenance and untimed text. Click search, type, Enter to exit search; wheel scroll.
 
@@ -73,11 +73,11 @@ Example scene configuration:
   "robot_width_m": 0.38,
   "robot_length_m": 0.38,
   "robot_height_m": 0.35,
-  "initial_objects": false
+  "initial_objects": true
 }
 ```
 
-The robot is a solid cuboid aligned with the logged heading; its white arrow points forward. Press M to toggle detailed and schematic field rendering. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. Wall outlines are intentionally simplified. Toggle faces, transparent materials, full PBR, textures, moving scoring objects and all-season field assembly are not fully implemented. Optional initial_objects shows the 37 in-field pins and 36 in-field cups in their nominal starting arrangement, not measured object locations; off-field supplies are omitted. Verify alignment against surveyed field data. The GLB integration has been source-reviewed but not compiled or GUI-tested.
+The robot is a solid cuboid aligned with the logged heading; its white arrow points forward. Press M to toggle detailed and schematic field rendering. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. The opaque perimeter GLB is restored. Toggle faces, transparent materials, full PBR, textures, moving scoring objects and all-season field assembly are not fully implemented. The default Match arrangement shows 37 pins (including 16 nested and 5 goal pins) and 36 cups. Skills removes the five goal pins; Empty hides loose objects. The field selector changes these reference layers without reloading meshes or altering localization. Set initial_objects=false to begin in Empty mode. Actual object trajectories and off-field supplies are not shown. Verify alignment against surveyed field data. The GLB integration has been source-reviewed but not compiled or GUI-tested.
 
 ## NixOS desktop development
 
@@ -88,3 +88,7 @@ nix develop .#replay -c cargo run --release --manifest-path tools/log-replay/Car
 ```
 
 The `replay` shell includes desktop runtime libraries without building cargo-v5. The default shell also supplies the libraries for existing workflows. Miniquad dynamically opens X11 and GLX/EGL libraries, so the shell sets LD_LIBRARY_PATH and preserves the existing value. On NixOS the host OpenGL driver directory is preferred when present. Run the application inside one of these shells, including when launching an already-built binary. The default Miniquad backend is X11 (XWayland on Wayland desktops); native Wayland is not enabled by this change. No flake inputs were changed.
+
+## Local UI typeface
+
+The default is Macroquad's built-in font. To use an authorized local copy of Vsim's Override Pixel OTF, set `OZTON_REPLAY_FONT=/path/to/OverridePixel.otf`. Alternatively, set `OZTON_REPLAY_HAR=/path/to/capture.har` to load the captured font response directly from your own local HAR. No font binary is bundled or transferred, and the viewer never sends the HAR anywhere. If the font cannot be loaded it reports an error and retains the default font. The captured typeface has no explicit license metadata; obtain appropriate permission for its use.
