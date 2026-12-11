@@ -19,6 +19,7 @@ pub struct Live {
     scan: Option<mpsc::Receiver<Result<Vec<String>, String>>>,
     stream: Option<usb::Stream>,
     connected: bool,
+    retrying: bool,
     scanned: bool,
     last_capture: Option<PathBuf>,
     review_on_close: bool,
@@ -80,7 +81,16 @@ impl Live {
         let result = match stream.events.try_recv() {
             Ok(usb::Event::Opened) => {
                 self.connected = !stream.stopping();
-                return self.connected.then_some(Ok("Controller connected"));
+                self.retrying = false;
+                return self.connected.then_some(Ok("USB device connected"));
+            }
+            Ok(usb::Event::Retrying) => {
+                self.retrying = !stream.stopping();
+                return None;
+            }
+            Ok(usb::Event::Recovered) => {
+                self.retrying = false;
+                return None;
             }
             Ok(usb::Event::Closed(result)) => {
                 result.map(|()| "Controller disconnected")
@@ -92,6 +102,7 @@ impl Live {
             Err(mpsc::TryRecvError::Empty) => return None,
         };
         self.connected = false;
+        self.retrying = false;
         self.last_capture = Some(stream.capture.clone());
         if self.review_on_close {
             self.review_ready = self.last_capture.clone();
@@ -112,7 +123,7 @@ impl Live {
 
     pub fn pose(&self) -> Option<[f32; 3]> {
         let sample = self.latest()?;
-        (self.connected && sample.trusted && sample.received.elapsed() < STALE_AFTER)
+        (self.connected && !self.retrying && sample.trusted && sample.received.elapsed() < STALE_AFTER)
             .then_some(sample.position)
     }
 
@@ -120,7 +131,10 @@ impl Live {
         let p = Palette::from_ui(ui);
         if let Some(stream) = self.stream.as_mut() {
             ui.monospace(&stream.port);
-            if !self.connected {
+            if self.retrying {
+                ui.colored_label(p.yellow, "Waiting for radio reply · retrying");
+            }
+            if !self.connected || self.retrying {
                 ui.spinner();
             }
             if ui
@@ -201,6 +215,8 @@ impl Live {
                 },
                 p.dim,
             )
+        } else if self.retrying {
+            ("Waiting for controller radio reply", p.yellow)
         } else {
             match sample {
                 None => ("Waiting for localization", p.yellow),
@@ -233,7 +249,9 @@ impl Live {
                     }
                 });
         });
-        if self.connected {
+        if self.retrying {
+            ui.label("Start logging-enabled firmware on the paired Brain. Capture remains open and retries automatically.");
+        } else if self.connected {
             ui.add_space(7.0);
             ui.label(
                 eg::RichText::new(
