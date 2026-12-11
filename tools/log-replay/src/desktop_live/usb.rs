@@ -46,7 +46,7 @@ pub(crate) struct View {
     pub rows: u64,
     pub bytes: u64,
     pub rejected: u64,
-    pub session: crate::log::Session,
+    pub session: Arc<crate::log::Session>,
     pub report: serde_json::Value,
 }
 
@@ -88,7 +88,7 @@ impl Window {
         let first_window_line = self.rows.front().map_or(0, |r| r.line);
         rows.extend(self.path_reference.iter().filter(|r| r.line < first_window_line).cloned());
         rows.sort_by_key(|r| r.line);
-        let session = crate::log::Session::from_rows(rows, rejected as usize);
+        let session = Arc::new(crate::log::Session::from_rows(rows, rejected as usize));
         let report = ozton_hub::analysis::summary(&session);
         View { rows: self.total as u64, bytes, rejected, session, report }
     }

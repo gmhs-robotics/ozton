@@ -257,8 +257,12 @@ pub fn verify(root:&Path,id:&str)->Result<Artifact,String>{
     let data=fs::read(dir.join("firmware.bin")).map_err(|e|e.to_string())?;
     if a.bytes!=data.len() as u64||data.is_empty()||hash(&data)!=a.sha256{return Err("Staged binary checksum mismatch; rebuild explicitly".into());}Ok(a)
 }
-pub fn upload(root:&Path,id:&str,slot:u8,mut cold:bool,mut log:impl FnMut(&str))->Result<Artifact,String>{
+pub fn upload(root:&Path,id:&str,slot:u8,cold:bool,log:impl FnMut(&str))->Result<Artifact,String>{
+    upload_with_after(root,id,slot,cold,"none",log)
+}
+pub fn upload_with_after(root:&Path,id:&str,slot:u8,mut cold:bool,after:&str,mut log:impl FnMut(&str))->Result<Artifact,String>{
     if !(1..=8).contains(&slot){return Err("Slot must be 1–8".into());}
+    if !matches!(after,"none"|"run"|"screen"){return Err("Invalid after-upload action".into());}
     let root=root.canonicalize().map_err(|e|e.to_string())?;
     let _guard=upload_lock()?;
     let a=verify(&root,id)?;
@@ -279,13 +283,14 @@ pub fn upload(root:&Path,id:&str,slot:u8,mut cold:bool,mut log:impl FnMut(&str))
         let f=&a.firmware;
         let mut c=Command::new("cargo-v5");
         c.current_dir(&dir).args(["v5","upload","--file"]).arg(dir.join("firmware.bin"))
-            .args(["--slot",&slot.to_string(),"--name",&f.name,"--description",&f.description,"--icon",&f.icon,"--after","none","--upload-strategy",if f.differential{"differential"}else{"monolith"}]);
+            .args(["--slot",&slot.to_string(),"--name",&f.name,"--description",&f.description,"--icon",&f.icon,"--after",after,"--upload-strategy",if f.differential{"differential"}else{"monolith"}]);
         if !f.compress{c.args(["--uncompressed","true"]);}
         if cold&&f.differential{c.arg("--cold");}
         let mut output=String::new();
         log(&format!("Uploading staged {} to slot {slot} (attempt {attempt}/3)",a.id));
         if run(c,|_,line|{log(line);if output.len()<256*1024{output.push_str(line);output.push('\n');}})?{
-            log("Upload complete. Program was not automatically started.");return Ok(a);
+            log(if after=="run"{"Upload complete. Program started on Brain."}else{"Upload complete. Program was not automatically started."});
+            return Ok(a);
         }
         if output.contains("cargo_v5::patch_too_large")&&f.differential&&!cold{cold=true;log("Differential base refresh required.");}
         else if output.contains("cargo_v5::no_device"){log("No device; connect one V5 Brain or Controller by USB.");}

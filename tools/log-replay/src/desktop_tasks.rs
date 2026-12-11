@@ -2,7 +2,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{mpsc, Arc},
 };
 
 use ozton_hub::{analysis, log, project};
@@ -17,7 +17,7 @@ pub(crate) struct RunEntry {
 
 pub struct Loaded {
     pub path: PathBuf,
-    pub sessions: Vec<log::Session>,
+    pub sessions: Vec<Arc<log::Session>>,
     pub reports: Vec<Value>,
 }
 
@@ -28,6 +28,7 @@ impl Loaded {
             return Err(format!("{}: No complete records found", path.display()));
         }
         let reports = sessions.iter().map(analysis::summary).collect();
+        let sessions = sessions.into_iter().map(Arc::new).collect();
         Ok(Self {
             path,
             sessions,
@@ -257,7 +258,8 @@ impl App {
     }
 
     pub(crate) fn poll(&mut self) {
-        if let Some(result) = self.live.poll() {
+        let root = self.root().map(Path::to_path_buf);
+        if let Some(result) = self.live.poll(root.as_deref()) {
             self.refresh_runs();
             match result {
                 Ok(message) => self.succeed(message),
@@ -300,7 +302,13 @@ impl App {
         }
         if let Some(result) = self.deployment.poll() {
             match result {
-                Ok(message) => self.succeed(message),
+                Ok(message) => {
+                    self.succeed(message);
+                    if self.deployment.take_run_completed() {
+                        self.page = Page::Live;
+                        self.live.autoconnect();
+                    }
+                }
                 Err(error) => self.fail(error),
             }
         }
