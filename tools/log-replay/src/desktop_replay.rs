@@ -50,7 +50,7 @@ impl Replay{
         let w=(rect.width()*scale) as i32;let h=(rect.height()*scale) as i32;
         let target=if self.follow{scene::estimate_at(s,self.t).map_or(Vec3::ZERO,|p|scene::ground(p.x,p.y,0.0))}else{Vec3::ZERO}+self.pan;
         let position=if self.top{target+vec3(0.0,self.distance,0.0)}else{target+vec3(self.distance*self.pitch.cos()*self.az.sin(),self.distance*self.pitch.sin(),self.distance*self.pitch.cos()*self.az.cos())};
-        set_camera(&Camera3D{position,target,up:if self.top{vec3(0.0,0.0,-1.0)}else{Vec3::Y},projection:if self.top{Projection::Orthographics}else{Projection::Perspective},fovy:if self.top{self.distance}else{45.0_f32.to_radians()},aspect:Some(rect.width()/rect.height()),viewport:Some((x,y,w,h)),..Default::default()});
+        set_camera(&Camera3D{position,target,up:if self.top{vec3(0.0,0.0,-1.0)}else{Vec3::Y},projection:if self.top{Projection::Orthographics}else{Projection::Perspective},fovy:if self.top{self.distance}else{45.0_f32.to_radians()},z_near:0.05,z_far:80.0,aspect:Some(rect.width()/rect.height()),viewport:Some((x,y,w,h)),..Default::default()});
         scene::draw(s,cfg,self.t,&self.layers,self.future,self.ranges,if self.models{assets}else{None},if setup{scene::FieldLayout::Empty}else if field_preview{scene::FieldLayout::Match}else{self.layout});
         if setup {scene::draw_setup(cfg);}
         set_default_camera();
