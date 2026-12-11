@@ -4,14 +4,13 @@ use std::time::{Duration, Instant};
 
 use ozton_localization::LocalizationEstimate;
 use ozton_math::{
-    geometry::{DVec2, Pose},
-    uom::si::f64::{Angle, Length},
+    geometry::Pose,
+    uom::si::f64::Angle,
 };
 
 use crate::basic::differential::DriveOptions;
 
 mod actions;
-mod approach;
 mod chain;
 pub(super) use chain::Command;
 pub use chain::{MotionChain, MotionSegment, RunMotion};
@@ -74,149 +73,6 @@ impl Engine {
         Some(config.options(drive.track_width()))
     }
 
-    /// Direct distance/bearing PID seeking without geometric path search.
-    pub async fn move_to_point<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        point: impl Into<DVec2>,
-    ) -> Result<(), PoseMotionError<D::Error>> {
-        approach::drive_to_target(drive, point.into(), None, *self).await
-    }
-
-    /// Approach an absolute pose using continuous Boomerang feedback.
-    pub async fn move_to_pose<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        target: Pose,
-    ) -> Result<(), PoseMotionError<D::Error>> {
-        if !target.is_finite() {
-            return Err(PoseMotionError::Configuration);
-        }
-        let options = self.options(drive).ok_or(PoseMotionError::Configuration)?;
-        let reverse = self.travel.map_or_else(
-            || {
-                ozton_math::geometry::wrap_heading(
-                    ozton_math::geometry::bearing(
-                        target.position - drive.localization().pose().position,
-                    ) - drive.localization().pose().heading,
-                )
-                .value
-                .abs()
-                    > core::f64::consts::FRAC_PI_2
-            },
-            |direction| direction == TravelDirection::Backward,
-        );
-        let mut session = PoseSession::new(drive, options, self.config)?;
-        let result = session
-            .run(
-                crate::basic::differential::DifferentialTarget::DriveToPose {
-                    target,
-                    reverse,
-                    maximum_speed: options.maximum_wheel_speed,
-                },
-                self.config.timing.stage_timeout,
-            )
-            .await;
-        session.finish(result)
-    }
-
-    /// Rotate, drive straight to a position, then settle at its absolute heading.
-    pub async fn move_to_pose_straight<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        target: Pose,
-    ) -> Result<(), PoseMotionError<D::Error>> {
-        approach::drive_to_target(drive, target.position, Some(target.heading), *self).await
-    }
-
-    /// Drive a signed distance while preserving the starting heading.
-    pub async fn drive_distance<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        distance: Length,
-    ) -> Result<(), PoseMotionError<D::Error>> {
-        let heading = drive.localization().pose().heading;
-        let options = self.options(drive).ok_or(PoseMotionError::Configuration)?;
-        if !distance.value.is_finite() {
-            return Err(PoseMotionError::Configuration);
-        }
-        // The surveyed contact is a stationary localization prior, not a motion limit.
-        drive.localization_mut().release_wall_contact();
-        let mut session = PoseSession::new(drive, options, self.config)?;
-        let result = session
-            .run(
-                crate::basic::differential::DifferentialTarget::DriveDistance {
-                    meters: distance,
-                    heading: Some(heading),
-                    maximum_speed: options.maximum_wheel_speed,
-                },
-                self.config.timing.stage_timeout,
-            )
-            .await;
-        session.finish(result)
-    }
-
-    /// Execute a constant-radius forward arc.
-    pub async fn drive_arc<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        radius: Length,
-        sweep: Angle,
-    ) -> Result<(), PoseMotionError<D::Error>> {
-        let options = self.options(drive).ok_or(PoseMotionError::Configuration)?;
-        if !radius.value.is_finite()
-            || radius.value <= 0.0
-            || !sweep.value.is_finite()
-            || sweep.value.abs() > core::f64::consts::TAU
-        {
-            return Err(PoseMotionError::Configuration);
-        }
-        let mut session = PoseSession::new(drive, options, self.config)?;
-        let result = session
-            .run(
-                crate::basic::differential::DifferentialTarget::DriveArc {
-                    radius,
-                    sweep,
-                    maximum_speed: options.maximum_wheel_speed,
-                },
-                self.config.timing.stage_timeout,
-            )
-            .await;
-        session.finish(result)
-    }
-
-    /// Turn to face a field point using the physical feedback controller.
-    pub async fn turn_to_point<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        target: impl Into<DVec2>,
-    ) -> Result<(), PoseMotionError<D::Error>> {
-        let target = target.into();
-        if !target.is_finite() {
-            return Err(PoseMotionError::Configuration);
-        }
-        self.turn_target(
-            drive,
-            crate::basic::differential::DifferentialTarget::TurnToPoint { target },
-        )
-        .await
-    }
-
-    pub async fn turn_to_heading<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        heading: Angle,
-    ) -> Result<(), PoseMotionError<D::Error>> {
-        if !heading.value.is_finite() {
-            return Err(PoseMotionError::Configuration);
-        }
-        self.turn_target(
-            drive,
-            crate::basic::differential::DifferentialTarget::Turn { heading },
-        )
-        .await
-    }
-
     /// Forward swing to an absolute heading with the inside wheel group held.
     /// Only drives with explicit mixed braking/velocity support can use it.
     pub async fn swing_to_heading<D: MotionExecution + WheelActuation>(
@@ -247,17 +103,6 @@ impl Engine {
                 },
             )
             .await;
-        session.finish(result)
-    }
-
-    async fn turn_target<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        target: crate::basic::differential::DifferentialTarget,
-    ) -> Result<(), PoseMotionError<D::Error>> {
-        let options = self.options(drive).ok_or(PoseMotionError::Configuration)?;
-        let mut session = PoseSession::new(drive, options, self.config)?;
-        let result = session.run(target, self.config.timing.stage_timeout).await;
         session.finish(result)
     }
 

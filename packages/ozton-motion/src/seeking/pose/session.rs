@@ -30,6 +30,7 @@ pub(super) struct PathStage<'s, 'a> {
 pub(super) enum Arrival {
     Stop,
     Reverse,
+    Continue,
 }
 
 pub(super) struct PoseSession<'a, D: MotionExecution> {
@@ -39,6 +40,10 @@ pub(super) struct PoseSession<'a, D: MotionExecution> {
     previous_tick: Instant,
     started: Instant,
     finished: bool,
+    applied_wheels: [f64; 2],
+    last_feedback: Option<Duration>,
+    fresh_at: Instant,
+    running: bool,
 }
 
 impl<'a, D: MotionExecution> PoseSession<'a, D> {
@@ -71,7 +76,21 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             previous_tick: Instant::now(),
             started: Instant::now(),
             finished: false,
+            applied_wheels: [0.0; 2],
+            last_feedback: None,
+            fresh_at: Instant::now(),
+            running: false,
         })
+    }
+
+    pub(super) fn configure(&mut self, config: crate::MotionConfig) -> Result<(), PoseMotionError<D::Error>> {
+        let options = config.options(self.drive.track_width());
+        if !config.valid() || !options.valid() {
+            return Err(PoseMotionError::Configuration);
+        }
+        self.options = options;
+        self.config = config;
+        Ok(())
     }
 
     async fn tick(&mut self) -> Result<Duration, PoseMotionError<D::Error>> {
@@ -103,14 +122,32 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         target: DifferentialTarget,
         timeout: Duration,
     ) -> Result<(), PoseMotionError<D::Error>> {
-        self.run_with_output(target, timeout, |drive, wheels| drive.drive_wheels(wheels))
-            .await
+        self.run_arrival(target, timeout, Arrival::Stop).await
+    }
+
+    pub(super) async fn run_arrival(
+        &mut self,
+        target: DifferentialTarget,
+        timeout: Duration,
+        arrival: Arrival,
+    ) -> Result<(), PoseMotionError<D::Error>> {
+        self.run_with_arrival(target, timeout, arrival, |drive, wheels| drive.drive_wheels(wheels)).await
     }
 
     pub(super) async fn run_with_output(
         &mut self,
         target: DifferentialTarget,
         timeout: Duration,
+        output: impl FnMut(&mut D, [Velocity; 2]) -> Result<(), D::Error>,
+    ) -> Result<(), PoseMotionError<D::Error>> {
+        self.run_with_arrival(target, timeout, Arrival::Stop, output).await
+    }
+
+    async fn run_with_arrival(
+        &mut self,
+        target: DifferentialTarget,
+        timeout: Duration,
+        arrival: Arrival,
         mut output: impl FnMut(&mut D, [Velocity; 2]) -> Result<(), D::Error>,
     ) -> Result<(), PoseMotionError<D::Error>> {
         let status = match target {
@@ -175,7 +212,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             "MOTION_TARGET",
             "command={status},x_m={x:.5},y_m={y:.5},heading_rad={heading:.5},travel_m={travel:.5},radius_m={radius:.5},sweep_rad={sweep:.5}"
         );
-        let result = self.run_stage(target, timeout, status, &mut output).await;
+        let result = self.run_stage(target, timeout, status, arrival, &mut output).await;
         match &result {
             Ok(()) => {
                 log_row!(Debug, "MOTION_COMMAND", "state=complete,command={status}");
@@ -205,16 +242,19 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         output: &mut impl FnMut(&mut D, [Velocity; 2]) -> Result<(), D::Error>,
     ) -> Result<(), PoseMotionError<D::Error>> {
         let started = Instant::now();
-        self.previous_tick = started;
-        let baseline = read_feedback(self.drive)
-            .map_err(PoseMotionError::Tracking)?
-            .map(|f| f.time);
+        self.config = config;
+        if !self.running {
+            self.previous_tick = started;
+            self.fresh_at = started;
+            self.last_feedback = read_feedback(self.drive)
+                .map_err(PoseMotionError::Tracking)?
+                .map(|f| f.time);
+            self.running = true;
+        }
         let mut controller = DifferentialFeedback::new(config.tuning).with_config(config);
+        controller.record_applied_wheels(self.applied_wheels);
         let mut settled = Duration::ZERO;
         let mut warnings = MotionWarnings::default();
-        let mut last = None;
-        let mut fresh_at = Instant::now();
-        let mut interrupted = false;
         loop {
             let tick = self.tick().await?;
             let _span = ozton_diagnostics::profile::Span::new(
@@ -223,35 +263,24 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             if started.elapsed() >= timeout {
                 return Err(PoseMotionError::StageTimeout);
             }
-            let Some(feedback) = read_feedback(self.drive).map_err(PoseMotionError::Tracking)?
-            else {
-                self.drive
-                    .emergency_brake()
-                    .map_err(PoseMotionError::StopFailed)?;
-                controller.reset();
-                settled = Duration::ZERO;
-                interrupted = true;
-                if fresh_at.elapsed() > config.timing.maximum_gap {
-                    return Err(PoseMotionError::ControlGap);
-                }
-                continue;
+            let Some(feedback) = read_feedback(self.drive).map_err(PoseMotionError::Tracking)? else {
+                return Err(PoseMotionError::InvalidFeedback);
             };
-            let previous = last.or(baseline);
-            if previous.is_some_and(|time| feedback.time <= time) {
-                if fresh_at.elapsed() > config.timing.maximum_gap {
+            if self.last_feedback.is_some_and(|time| feedback.time <= time) {
+                if self.fresh_at.elapsed() > config.timing.maximum_gap {
                     return Err(PoseMotionError::ControlGap);
                 }
                 continue;
             }
-            let dt = last.map_or(tick, |time| feedback.time.saturating_sub(time));
+            let dt = self.last_feedback.map_or(tick, |time| feedback.time.saturating_sub(time));
             if dt > config.timing.maximum_gap {
                 return Err(PoseMotionError::ControlGap);
             }
             if !valid_feedback(feedback) {
                 return Err(PoseMotionError::InvalidFeedback);
             }
-            last = Some(feedback.time);
-            fresh_at = Instant::now();
+            self.last_feedback = Some(feedback.time);
+            self.fresh_at = Instant::now();
             warnings.pose(self.drive.localization().pose_trusted());
             let command = step(
                 &mut controller,
@@ -259,23 +288,27 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                     feedback,
                     dt,
                     elapsed: started.elapsed(),
-                    interrupted,
                     warnings: &mut warnings,
                     settled: &mut settled,
                     settle: options.settle,
                 },
             )?;
-            interrupted = false;
-            controller.record_applied_wheels(command.wheels);
-            if command.complete || command.brake {
+            if command.complete && !command.brake {
+                // Transit gates do not write a zero command or release output ownership.
+                return Ok(());
+            }
+            if command.brake {
                 self.drive.brake().map_err(PoseMotionError::StopFailed)?;
+                self.applied_wheels = [0.0; 2];
             } else {
                 output(
                     self.drive,
                     command.wheels.map(Velocity::new::<meter_per_second>),
                 )
                 .map_err(PoseMotionError::Drive)?;
+                self.applied_wheels = command.wheels;
             }
+            controller.record_applied_wheels(self.applied_wheels);
             self.drive.log_step(self.started.elapsed(), dt);
             if command.complete {
                 return Ok(());
@@ -288,6 +321,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         target: DifferentialTarget,
         timeout: Duration,
         status: &str,
+        arrival: Arrival,
         output: &mut impl FnMut(&mut D, [Velocity; 2]) -> Result<(), D::Error>,
     ) -> Result<(), PoseMotionError<D::Error>> {
         let config = self.config;
@@ -300,11 +334,13 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             |controller, tick| {
                 let feedback = tick.feedback;
                 let dt = tick.dt;
-                if tick.interrupted {
-                    progress = Progress::default();
-                }
                 let (wheels, ready) = controller.step(target, feedback, dt, options);
-                let complete = tick.arrived(ready);
+                let transit = arrival == Arrival::Continue && controller.transit_reached(target, feedback, options);
+                let complete = match arrival {
+                    Arrival::Continue => transit,
+                    Arrival::Reverse => ready,
+                    Arrival::Stop => tick.arrived(ready),
+                };
                 if progress.stalled(target, feedback, ready, dt, config) {
                     tick.warnings.progress();
                 } else {
@@ -330,8 +366,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 Ok(ControlCommand {
                     wheels,
                     complete,
-                    brake: ready,
-
+                    brake: arrival != Arrival::Continue && ready,
                 })
             },
             output,
@@ -415,10 +450,6 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             |controller, tick| {
                 let feedback = tick.feedback;
                 let dt = tick.dt;
-                if tick.interrupted {
-                    best = f64::INFINITY;
-                    no_progress = Duration::ZERO;
-                }
                 let observation = follower.observe(
                     feedback.pose,
                     ozton_math::qty!((options.maximum_wheel_speed.value * dt.as_secs_f64() * config.path.progress_window_scale) m),
@@ -477,7 +508,11 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 if no_progress >= config.timing.progress_timeout {
                     tick.warnings.progress();
                 }
-                let complete = if arrival == Arrival::Reverse { ready } else { tick.arrived(ready) };
+                let complete = match arrival {
+                    Arrival::Continue => reached,
+                    Arrival::Reverse => ready,
+                    Arrival::Stop => tick.arrived(ready),
+                };
                 log_row!(
                     Trace,
                     "PATH_TICK",
@@ -499,8 +534,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 Ok(ControlCommand {
                     wheels,
                     complete,
-                    brake: ready,
-
+                    brake: arrival != Arrival::Continue && ready,
                 })
             },
             &mut |drive, wheels| drive.drive_wheels(wheels),
@@ -542,10 +576,10 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
             .map_or(f64::NAN, |feedback| feedback.forward_velocity.value);
         log_checkpoint(
             final_name,
-            if arrival == Arrival::Reverse {
-                "reverse"
-            } else {
-                "stop"
+            match arrival {
+                Arrival::Reverse => "reverse",
+                Arrival::Stop => "stop",
+                Arrival::Continue => "continue",
             },
             end.pose,
             reverse,
@@ -657,7 +691,6 @@ struct ControlTick<'a> {
     feedback: Feedback,
     dt: Duration,
     elapsed: Duration,
-    interrupted: bool,
     warnings: &'a mut MotionWarnings,
     settled: &'a mut Duration,
     settle: Duration,
@@ -678,7 +711,6 @@ struct ControlCommand {
     wheels: [f64; 2],
     complete: bool,
     brake: bool,
-
 }
 
 impl<D: MotionExecution> Drop for PoseSession<'_, D> {

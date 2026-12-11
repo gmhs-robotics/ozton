@@ -12,7 +12,7 @@ use super::{
     Engine, MotionExecution, PathActions, PoseMotionError, TravelDirection,
     session::{Arrival, PathStage, PoseSession, Trajectory},
 };
-use crate::{MotionResult, config::blended_limits};
+use crate::{MotionResult, basic::differential::DifferentialTarget, config::blended_limits};
 
 #[derive(Clone, Copy)]
 pub(in crate::seeking) enum Command<'a> {
@@ -96,17 +96,55 @@ impl<'a> MotionSegment<'a> {
             }
     }
 
-    async fn direct<D: MotionExecution>(&self, drive: &mut D) -> MotionResult<D> {
-        match self.command {
-            Command::Path(_) => unreachable!("path uses shared trajectory executor"),
-            Command::Distance(d) => self.engine.drive_distance(drive, d).await,
-            Command::Heading(h) => self.engine.turn_to_heading(drive, h).await,
-            Command::TurnPoint(p) => self.engine.turn_to_point(drive, p).await,
-            Command::Point(p) => self.engine.move_to_point(drive, p).await,
-            Command::StraightPose(p) => self.engine.move_to_pose_straight(drive, p).await,
-            Command::Pose(p) => self.engine.move_to_pose(drive, p).await,
-            Command::Arc(r, s) => self.engine.drive_arc(drive, r, s).await,
+    async fn direct<D: MotionExecution>(
+        &self,
+        session: &mut PoseSession<'_, D>,
+        arrival: Arrival,
+    ) -> MotionResult<D> {
+        session.configure(self.engine.config)?;
+        let options = session.options;
+        let timeout = self.engine.config.timing.stage_timeout;
+        let pose = session.drive.localization().pose();
+        if !pose.is_finite() {
+            return Err(PoseMotionError::InvalidFeedback);
         }
+        let speed = options.maximum_wheel_speed;
+        let reverse_for = |point: DVec2| self.engine.travel.map_or_else(
+            || wrap_heading(ozton_math::geometry::bearing(point - pose.position) - pose.heading).value.abs() > core::f64::consts::FRAC_PI_2,
+            |direction| direction == TravelDirection::Backward,
+        );
+        session.drive.localization_mut().release_wall_contact();
+        let target = match self.command {
+            Command::Path(_) => return Err(PoseMotionError::Configuration),
+            Command::Distance(meters) => DifferentialTarget::DriveDistance {
+                meters, heading: Some(pose.heading), maximum_speed: speed,
+            },
+            Command::Heading(heading) => DifferentialTarget::Turn { heading },
+            Command::TurnPoint(target) => DifferentialTarget::TurnToPoint { target },
+            Command::Point(target) => DifferentialTarget::DriveToPoint {
+                target, reverse: reverse_for(target), maximum_speed: speed,
+            },
+            Command::Pose(target) => DifferentialTarget::DriveToPose {
+                target, reverse: reverse_for(target.position), maximum_speed: speed,
+            },
+            Command::Arc(radius, sweep) => DifferentialTarget::DriveArc {
+                radius, sweep, maximum_speed: speed,
+            },
+            Command::StraightPose(target) => {
+                let displacement = target.position - pose.position;
+                if displacement.length() > options.position_tolerance.value {
+                    let reverse = reverse_for(target.position);
+                    let heading = ozton_math::geometry::bearing(displacement)
+                        + if reverse { ozton_math::qty!(180 deg) } else { ozton_math::qty!(0 deg) };
+                    session.run_arrival(DifferentialTarget::Turn { heading }, timeout, Arrival::Stop).await?;
+                    session.run_arrival(DifferentialTarget::DriveToPoint {
+                        target: target.position, reverse, maximum_speed: speed,
+                    }, timeout, Arrival::Stop).await?;
+                }
+                DifferentialTarget::Turn { heading: target.heading }
+            }
+        };
+        session.run_arrival(target, timeout, arrival).await
     }
 }
 
@@ -171,6 +209,7 @@ fn body_pose(mut pose: Pose, reverse: bool) -> Pose {
 enum Junction {
     Blend,
     Reverse,
+    Continue,
     Stop,
 }
 
@@ -178,8 +217,20 @@ fn junction(a: &MotionSegment<'_>, b: &MotionSegment<'_>) -> Junction {
     if a.stop {
         return Junction::Stop;
     }
+    let direction = |segment: &MotionSegment<'_>| match segment.command {
+        Command::Path(_) => Some(segment.reverse()),
+        Command::Distance(d) if d.value != 0.0 => Some(d.value < 0.0),
+        Command::Arc(_, _) => Some(false),
+        Command::Point(_) | Command::Pose(_) => segment.engine.travel.map(|d| d == TravelDirection::Backward),
+        _ => None,
+    };
+    if let (Some(a), Some(b)) = (direction(a), direction(b))
+        && a != b
+    {
+        return Junction::Reverse;
+    }
     let (Some(p), Some(q)) = (a.path(), b.path()) else {
-        return Junction::Stop;
+        return Junction::Continue;
     };
     let end = body_pose(p.end().pose, a.reverse());
     let start = body_pose(q.start().pose, b.reverse());
@@ -209,7 +260,7 @@ struct PathPlan {
 }
 
 enum PlannedMotion {
-    Direct(usize),
+    Direct(usize, Arrival),
     Path(PathPlan),
 }
 
@@ -225,12 +276,26 @@ async fn execute<D: MotionExecution>(
     }) {
         return Err(PoseMotionError::Configuration);
     }
+    if segments.is_empty() {
+        return Ok(());
+    }
+    let config = segments[0].engine.config;
+    let options = segments[0].engine.options(drive).ok_or(PoseMotionError::Configuration)?;
+    let mut session = PoseSession::new(drive, options, config)?;
+    let outcome = execute_owned(&mut session, segments).await;
+    session.finish(outcome)
+}
+
+async fn execute_owned<D: MotionExecution>(
+    session: &mut PoseSession<'_, D>,
+    segments: &mut [MotionSegment<'_>],
+) -> MotionResult<D> {
     // Plan all compatible groups before output starts. No path joining or
     // allocation-heavy reparameterization at a physical reversal.
     let mut plan = Vec::new();
     let mut index = 0;
     while index < segments.len() {
-        if !drive.motion_active() {
+        if !session.drive.motion_active() {
             return Err(PoseMotionError::Cancelled);
         }
         if let Some(path) = segments[index].path() {
@@ -246,14 +311,16 @@ async fn execute<D: MotionExecution>(
                 }
                 end += 1;
             }
-            let arrival = if end < segments.len()
-                && junction(&segments[end - 1], &segments[end]) == Junction::Reverse
-            {
-                Arrival::Reverse
-            } else {
+            let arrival = if end == segments.len() {
                 Arrival::Stop
+            } else {
+                match junction(&segments[end - 1], &segments[end]) {
+                    Junction::Reverse => Arrival::Reverse,
+                    Junction::Continue | Junction::Blend => Arrival::Continue,
+                    Junction::Stop => Arrival::Stop,
+                }
             };
-            let (joined, uniform_scale) = plan_paths(drive, &segments[index..end]).await?;
+            let (joined, uniform_scale) = plan_paths(session.drive, &segments[index..end]).await?;
             plan.push(PlannedMotion::Path(PathPlan {
                 start: index,
                 end,
@@ -263,23 +330,32 @@ async fn execute<D: MotionExecution>(
             }));
             index = end;
         } else {
-            plan.push(PlannedMotion::Direct(index));
+            let arrival = if index + 1 == segments.len() {
+                Arrival::Stop
+            } else {
+                match junction(&segments[index], &segments[index + 1]) {
+                    Junction::Stop => Arrival::Stop,
+                    Junction::Reverse => Arrival::Reverse,
+                    Junction::Continue | Junction::Blend => Arrival::Continue,
+                }
+            };
+            plan.push(PlannedMotion::Direct(index, arrival));
             index += 1;
         }
     }
     for step in plan {
-        if !drive.motion_active() {
+        if !session.drive.motion_active() {
             return Err(PoseMotionError::Cancelled);
         }
         match step {
             PlannedMotion::Path(group) => {
-                run_paths(drive, &mut segments[group.start..group.end], &group).await?;
+                run_paths(session, &mut segments[group.start..group.end], &group).await?;
             }
-            PlannedMotion::Direct(index) => {
+            PlannedMotion::Direct(index, arrival) => {
                 let segment = &segments[index];
-                segment.direct(drive).await?;
+                segment.direct(session, arrival).await?;
                 if let Some(name) = segment.name {
-                    let pose = drive.localization().pose();
+                    let pose = session.drive.localization().pose();
                     ozton_diagnostics::log_row!(
                         Info,
                         "MOTION_DIRECT_RESULT",
@@ -303,7 +379,6 @@ async fn plan_paths<D: MotionExecution>(
     if segments.len() == 1 {
         return Ok((None, true));
     }
-    drive.brake().map_err(PoseMotionError::StopFailed)?;
     let paths: Vec<_> = segments
         .iter()
         .map(MotionSegment::path)
@@ -334,7 +409,7 @@ async fn plan_paths<D: MotionExecution>(
 }
 
 async fn run_paths<D: MotionExecution>(
-    drive: &mut D,
+    session: &mut PoseSession<'_, D>,
     segments: &mut [MotionSegment<'_>],
     plan: &PathPlan,
 ) -> MotionResult<D> {
@@ -347,7 +422,7 @@ async fn run_paths<D: MotionExecution>(
         .ok_or(PoseMotionError::Configuration)?;
     let start = body_pose(path.start().pose, reverse);
     let target = body_pose(path.end().pose, reverse);
-    let actual = drive.localization().pose();
+    let actual = session.drive.localization().pose();
     if !actual.is_finite() {
         return Err(PoseMotionError::Configuration);
     }
@@ -360,10 +435,6 @@ async fn run_paths<D: MotionExecution>(
             "Trajectory start offset exceeds tuning threshold; continuing feedback"
         );
     }
-    let options = first
-        .engine
-        .options(drive)
-        .ok_or(PoseMotionError::Configuration)?;
     let mut distance = 0.0;
     let mut timeout = Duration::ZERO;
     let mut stages = Vec::with_capacity(segments.len());
@@ -389,8 +460,8 @@ async fn run_paths<D: MotionExecution>(
         .last_mut()
         .ok_or(PoseMotionError::Configuration)?
         .end_distance = path.end().distance;
-    drive.localization_mut().release_wall_contact();
-    let mut session = PoseSession::new(drive, options, stages[0].config)?;
+    session.drive.localization_mut().release_wall_contact();
+    session.configure(stages[0].config)?;
     let started = std::time::Instant::now();
     let result = session
         .follow_group(
@@ -404,8 +475,7 @@ async fn run_paths<D: MotionExecution>(
             plan.arrival,
         )
         .await;
-    let result = session.finish(result);
-    let actual = drive.localization().pose();
+    let actual = session.drive.localization().pose();
     let elapsed = started.elapsed().as_secs_f64();
     let error = actual.position.distance(target.position);
     let heading_error = wrap_heading(actual.heading - target.heading).value;
