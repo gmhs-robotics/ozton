@@ -91,7 +91,8 @@ impl DifferentialTracking {
         )
     }
 
-    fn with_wheels(
+    #[doc(hidden)]
+    pub fn with_wheels(
         motors: [SharedMotors; 2],
         track_width: Length,
         wheels: Wheels,

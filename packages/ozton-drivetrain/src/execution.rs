@@ -6,9 +6,9 @@ use std::{
 };
 
 use ozton_localization::LocalizationEstimate;
-use ozton_math::{path::clearance::Footprint, uom::si::f64::Velocity};
+use ozton_math::{path::clearance::Footprint, uom::si::f64::{Length, Velocity}};
 
-use crate::{HasLocalization, model::DriveEncoders};
+use crate::HasLocalization;
 
 #[cfg(feature = "vex")]
 mod integration;
@@ -18,9 +18,11 @@ pub use integration::DriveMotionFault;
 /// Execute wheel commands using a localized drive and its runtime.
 /// Pose, feedback and reset state belong to the localization estimate.
 pub trait MotionExecution:
-    DriveEncoders + HasLocalization<Localization: LocalizationEstimate>
+    HasLocalization<Localization: LocalizationEstimate>
 {
     type Error;
+
+    fn track_width(&self) -> Length;
 
     /// None means the implementation explicitly permits unbounded motion.
     fn footprint(&self) -> Option<Footprint>;

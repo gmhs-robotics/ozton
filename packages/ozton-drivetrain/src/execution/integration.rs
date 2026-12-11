@@ -1,20 +1,16 @@
-//! Motion execution for a tracked drivetrain.
-#[cfg(feature = "logging")]
-use std::time::Duration;
+//! Motion access to the physical model and published localization, independent of tracking.
 use std::time::Instant;
 
-use ozton_localization::{Localization, field::Boundary};
-use ozton_math::uom::si::f64::Velocity;
-use ozton_tracking::{HasDriveWheels, Tracking, TrackingSources};
+use ozton_localization::LocalizationEstimate;
+use ozton_math::uom::si::f64::{Length, Velocity};
 use vexide::smart::PortError;
 
 use super::{MotionExecution, RangeResetDrive};
 use crate::{
-    BrakeMode, BrakeMotors, Drive, Drivetrain, Footprint, MotorGroups, WheelSpeedError,
-    model::MotionGeometry,
+    BrakeMode, BrakeMotors, Drive, Drivetrain, Footprint, WheelSpeedError,
+    model::{Differential, MotionGeometry},
 };
 
-type TrackedDrive<M, S, B> = Drivetrain<M, Tracking<S>, Localization<B>>;
 #[derive(Clone, Copy, Debug)]
 pub enum DriveMotionFault {
     Output(PortError),
@@ -49,33 +45,29 @@ impl From<WheelSpeedError> for DriveMotionFault {
     }
 }
 
-impl<M, S, B> MotionExecution for TrackedDrive<M, S, B>
-where
-    M: Drive<Error = PortError>
-        + BrakeMotors<BrakeError = PortError>
-        + MotorGroups<WheelSpeeds = [Velocity; 2]>
-        + MotionGeometry,
-    S: TrackingSources,
-    B: Boundary,
-    Tracking<S>: HasDriveWheels,
+impl<G: MotionGeometry, T, L: LocalizationEstimate> MotionExecution
+    for Drivetrain<Differential<G>, T, L>
 {
     type Error = DriveMotionFault;
 
+    fn track_width(&self) -> Length {
+        self.model.track_width().unwrap_or(ozton_math::qty!((f64::NAN) m))
+    }
+
     fn footprint(&self) -> Option<Footprint> {
-        self.footprint()
+        self.model.footprint()
     }
 
     fn drive_wheels(&mut self, speeds: [Velocity; 2]) -> Result<(), Self::Error> {
-        self.drive_wheel_speeds(speeds).map_err(Into::into)
+        self.model.drive_wheel_speeds(speeds).map_err(Into::into)
     }
 
     fn brake(&mut self) -> Result<(), Self::Error> {
-        self.stop_now().map_err(DriveMotionFault::Brake)
+        self.model.stop_now().map_err(DriveMotionFault::Brake)
     }
 
     fn emergency_brake(&mut self) -> Result<(), Self::Error> {
-        self.brake_all(BrakeMode::Brake)
-            .map_err(DriveMotionFault::Brake)
+        self.model.brake_all(BrakeMode::Brake).map_err(DriveMotionFault::Brake)
     }
 
     fn wait_until(&mut self, deadline: Instant) -> impl std::future::Future<Output = ()> {
@@ -85,50 +77,9 @@ where
     fn motion_active(&self) -> bool {
         vexide::competition::mode() == vexide::competition::CompetitionMode::Autonomous
     }
-
-    #[cfg(feature = "logging")]
-    fn log_step(&mut self, elapsed: Duration, dt: Duration) {
-        if elapsed.as_millis() / 10 == elapsed.saturating_sub(dt).as_millis() / 10
-            || !ozton_diagnostics::serial::sd_enabled()
-        {
-            return;
-        }
-        let time = ozton_diagnostics::serial::now();
-        let stamp = self.diagnostic_stamp();
-        if stamp
-            .get()
-            .is_some_and(|last| time.saturating_sub(last) < Duration::from_millis(10))
-        {
-            return;
-        }
-        stamp.set(Some(time));
-        let _span = ozton_diagnostics::profile::Span::new(
-            ozton_diagnostics::profile::Stage::HardwareReport,
-        );
-        let frame = ozton_diagnostics::serial::Frame {
-            sequence: time.as_micros().try_into().unwrap_or(u64::MAX),
-            time,
-        };
-        let feedback = self.feedback();
-        let [left, right] =
-            feedback.map(|wheel| wheel.map_or(f64::NAN, |wheel| wheel.position.value));
-        let [left_mps, right_mps] =
-            feedback.map(|wheel| wheel.map_or(f64::NAN, |wheel| wheel.velocity.value));
-        let diameter = self.wheel_diameter().value;
-        frame.row("DRIVE", format_args!("left_m={left:.5},right_m={right:.5},left_mps={left_mps:.5},right_mps={right_mps:.5},wheel_dia_m={diameter:.6}"));
-        let tracking = self.tracking();
-        if let Some(sample) = tracking.diagnostic_orientation() {
-            let (rate, acceleration) = tracking.imu_telemetry();
-            let [pitch, roll, yaw] = [sample.pitch, sample.roll, sample.yaw]
-                .map(|angle| angle.map_or(f64::NAN, |value| value.value));
-            frame.row("IMU", format_args!("port={},pitch_rad={pitch:.5},roll_rad={roll:.5},yaw_rad={yaw:.5},rate_x_dps={:.4},rate_y_dps={:.4},rate_z_dps={:.4},accel_x_g={:.5},accel_y_g={:.5},accel_z_g={:.5}", sample.port, rate[0], rate[1], rate[2], acceleration[0], acceleration[1], acceleration[2]));
-        }
-    }
 }
 
-impl<M, S, B> RangeResetDrive for TrackedDrive<M, S, B>
-where
-    M: Drive,
-    Self: MotionExecution,
+impl<G: MotionGeometry, T, L: LocalizationEstimate> RangeResetDrive
+    for Drivetrain<Differential<G>, T, L>
 {
 }

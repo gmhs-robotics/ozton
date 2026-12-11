@@ -56,6 +56,8 @@ impl LocalizationWorker {
                 }
             })
         };
+        #[cfg(feature = "logging")]
+        let stamp = drive.diagnostic_stamp();
         let sampling = Cell::new(Sampling::Running);
         let previous_activation = Cell::new(None);
         #[cfg(feature = "logging")]
@@ -116,6 +118,13 @@ impl LocalizationWorker {
                             period,
                         );
                         localization.sample(tracking);
+                        #[cfg(feature = "logging")]
+                        if ozton_diagnostics::serial::sd_enabled() {
+                            let time = ozton_diagnostics::serial::now();
+                            if crate::diagnostics::claim_drive_sample(&stamp, time) {
+                                localization.report(tracking, crate::diagnostics::Frame::at(time));
+                            }
+                        }
                     }
                 }
             }

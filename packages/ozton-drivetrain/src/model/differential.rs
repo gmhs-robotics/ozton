@@ -2,19 +2,27 @@
 use std::{cell::RefCell, rc::Rc};
 
 use glam::DVec2;
-use ozton_tracking::odometric::{SharedMotors, register_motor_group};
+use ozton_math::uom::si::f64::{Length, Velocity};
+use ozton_tracking::odometric::{
+    DifferentialTracking, DriveConfigError, SharedMotors, WheelGearing, Wheels, positive,
+    register_motor_group,
+};
 use vexide::{
     prelude::Motor,
     smart::{PortError, SmartDevice, motor::MotorType},
 };
 
 use super::{Balancing, Drive, MotionGeometry, UnboundedMotion, arcade_mix};
-use crate::{BrakeMode, BrakeMotors, Footprint, HasBraking, MotorAddress, MotorGroups};
+use crate::{
+    BrakeMode, BrakeMotors, Footprint, HasBraking, MotorAddress, MotorGroups, WheelActuation,
+    WheelCommand, WheelSpeedError,
+};
 
 /// Motors on a side receive the same fraction of their rated voltage.
 pub struct Differential<G = ()> {
     sides: [SharedMotors; 2],
     geometry: G,
+    calibration: Option<(Length, Wheels)>,
 }
 
 impl Differential {
@@ -36,11 +44,44 @@ impl Differential {
         Self {
             sides,
             geometry: (),
+            calibration: None,
         }
     }
 }
 
 impl<G> Differential<G> {
+    /// Calibrate actuation once, independently of the chosen localization sources.
+    pub fn with_wheel_calibration(
+        mut self,
+        track_width: Length,
+        diameter: Length,
+        gearing: [&[WheelGearing]; 2],
+    ) -> Result<Self, DriveConfigError> {
+        positive(track_width.value, DriveConfigError::TrackWidth)?;
+        let wheels = Wheels::geared(diameter, &self.sides, &gearing)?;
+        self.calibration = Some((track_width, wheels));
+        Ok(self)
+    }
+
+    /// A tracking source observing these motors with the same physical calibration.
+    /// Its encoder integration state is independent of actuation.
+    pub fn encoder_source(&self) -> Result<DifferentialTracking, DriveConfigError> {
+        let (width, wheels) = self.calibration.as_ref().ok_or(DriveConfigError::TrackWidth)?;
+        DifferentialTracking::with_wheels(self.sides.clone(), *width, wheels.fresh())
+    }
+
+    pub fn track_width(&self) -> Option<Length> {
+        self.calibration.as_ref().map(|(width, _)| *width)
+    }
+
+    pub fn wheel_diameter(&self) -> Option<Length> {
+        self.calibration.as_ref().map(|(_, wheels)| wheels.diameter())
+    }
+
+    pub fn drive_wheel_speeds(&mut self, speeds: [Velocity; 2]) -> Result<(), WheelSpeedError> {
+        self.drive_wheel_commands(speeds.map(WheelCommand::Velocity))
+    }
+
     pub fn shared_motors(&self) -> &[SharedMotors; 2] {
         &self.sides
     }
@@ -50,6 +91,7 @@ impl<G> Differential<G> {
         Differential {
             sides: self.sides,
             geometry: footprint,
+            calibration: self.calibration,
         }
     }
 
@@ -58,6 +100,7 @@ impl<G> Differential<G> {
         Differential {
             sides: self.sides,
             geometry: UnboundedMotion,
+            calibration: self.calibration,
         }
     }
 }
@@ -150,4 +193,23 @@ fn balance_motor_output(outputs: [f64; 2], availability: [(usize, usize); 2]) ->
     }
     let common = left.min(right);
     [outputs[0] * (common / left), outputs[1] * (common / right)]
+}
+
+impl<G> WheelActuation for Differential<G> {
+    type WheelError = WheelSpeedError;
+
+    fn drive_wheel_commands(
+        &mut self,
+        commands: [WheelCommand; 2],
+    ) -> Result<(), Self::WheelError> {
+        let Some((_, wheels)) = self.calibration.as_ref() else {
+            let _ = self.apply_brake(BrakeMode::Brake);
+            return Err(WheelSpeedError::InvalidCommand);
+        };
+        let result = super::actuation::drive_commands(wheels, &mut self.sides, &commands);
+        if result.is_err() {
+            let _ = self.apply_brake(BrakeMode::Brake);
+        }
+        result
+    }
 }
