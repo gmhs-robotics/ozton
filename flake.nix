@@ -47,6 +47,32 @@
           buildInputs = [ pkgs.udev ];
         };
         rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+        devRust = rustToolchain.override {
+          extensions = [ "rust-analyzer" "rust-src" "clippy" ];
+        };
+
+        # Miniquad loads these at runtime via dlopen, not via Cargo's linker.
+        replayLibraries = pkgs.lib.optionals pkgs.stdenv.isLinux (with pkgs; [
+          (pkgs.libx11 or pkgs.xorg.libX11)
+          (pkgs.libxi or pkgs.xorg.libXi)
+          (pkgs.libxcursor or pkgs.xorg.libXcursor)
+          (pkgs.libxrandr or pkgs.xorg.libXrandr)
+          (pkgs.libxext or pkgs.xorg.libXext)
+          (pkgs.libxinerama or pkgs.xorg.libXinerama)
+          (pkgs.libxfixes or pkgs.xorg.libXfixes)
+          libglvnd
+          wayland
+          libxkbcommon
+          libdecor
+          alsa-lib
+        ]);
+        replayShellHook = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+          # Prefer the host GPU driver (including AMD/NVIDIA on NixOS).
+          export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath replayLibraries}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          if [ -d /run/opengl-driver/lib ]; then
+            export LD_LIBRARY_PATH="/run/opengl-driver/lib:$LD_LIBRARY_PATH"
+          fi
+        '';
       in
       {
         devShells.default = pkgs.mkShell {
@@ -54,14 +80,16 @@
             pkgs.ripgrep
             pkgs.cargo-release
             cargoV5
-            (rustToolchain.override {
-              extensions = [
-                "rust-analyzer"
-                "rust-src"
-                "clippy"
-              ];
-            })
-          ];
+            devRust
+          ] ++ replayLibraries;
+          shellHook = replayShellHook;
+        };
+
+        # Desktop-only environment; no cargo-v5 or embedded tool dependencies.
+        devShells.replay = pkgs.mkShell {
+          packages = [ devRust pkgs.pkg-config ];
+          buildInputs = replayLibraries;
+          shellHook = replayShellHook;
         };
       }
     ));
