@@ -33,6 +33,7 @@ pub trait OztonCompete: Sized + 'static {
     }
 
     /// Run for one driver activation. The application owns its loop and yields between commands.
+    /// Returning `Ok(())` stops outputs for the rest of the activation.
     async fn driver(&mut self) -> Result<(), Self::Error>;
 
     /// Reset application-owned transient state without writing motor outputs.

@@ -138,23 +138,29 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
         let mut activation = super::activation::Activation::enter();
         self.enter(CompetitionMode::Driver);
         self.0.selector.status("Driver control");
-        let result = while_in_mode(
+        let Some(result) = while_in_mode(
             self.0.robot.driver(),
             CompetitionMode::Driver,
             R::CONTROL_PERIOD,
         )
-        .await;
-        if let Some(Err(error)) = result {
-            activation.renew();
-            if let Err(_error) = self.0.robot.fault_stop() {
-                crate::log_event!(
-                    Error,
-                    "competition",
-                    "Could not stop robot outputs ({_error})"
-                );
+        .await
+        else {
+            return;
+        };
+        activation.renew();
+        match result {
+            Ok(()) => self.stop(),
+            Err(error) => {
+                if let Err(_error) = self.0.robot.fault_stop() {
+                    crate::log_event!(
+                        Error,
+                        "competition",
+                        "Could not stop robot outputs ({_error})"
+                    );
+                }
+                crate::log_event!(Error, "driver", "Control fault ({error})");
+                self.0.selector.status(&error.to_string());
             }
-            crate::log_event!(Error, "driver", "Control fault ({error})");
-            self.0.selector.status(&error.to_string());
         }
     }
 
