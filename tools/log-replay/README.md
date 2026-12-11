@@ -251,3 +251,5 @@ Open **Terminal** from the bottom status bar, resize the docked panel, or pop it
 The desktop writes a per-launch JSONL diagnostic file in the Hub settings directory's `logs/` subfolder (override using `OZTON_HUB_LOG_DIR`). **Hub log…** saves a snapshot. It contains UI events, streamed build/upload output, USB discovery and connection events, and periodic capture counters. Binary robot telemetry remains in the project's `runs/` directory. Nothing is transmitted automatically. Review output before sharing.
 
 Adjust the saved UI scale in Settings → Appearance; the default is 125%. The 3D view uses the same effective pixel scale as the UI.
+
+Controller USB captures tolerate temporary `USER_READ` packet timeouts, including while waiting for robot firmware to start. The Hub waits up to 900 ms per request, backs off from 100 ms to 2 s between missed replies, retains the same capture file, and records retry/recovery in the Hub diagnostic journal. Disconnect explicitly to stop recording; genuine serial errors still terminate the capture.
