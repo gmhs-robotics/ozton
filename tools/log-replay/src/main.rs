@@ -75,8 +75,11 @@ fn conf()->Conf {Conf{window_title:"Ozton Robot Hub".into(),window_width:1500,wi
 async fn main() {
     configure_font();
     let mut args=std::env::args_os().skip(1);
-    let Some(path)=args.next().map(PathBuf::from) else {eprintln!("Usage: ozton-replay <run.log> [robot.json or scene.json]");return;};
-    let cfg=if let Some(file)=args.next() {
+    let Some(path)=args.next().map(PathBuf::from) else {eprintln!("Usage: ozton-replay <run.log> [robot.json or scene.json] | ozton-replay <robot.json>");return;};
+    let setup_mode=path.extension().and_then(|v|v.to_str())==Some("json");
+    let cfg=if setup_mode {
+        match ozton_hub::project::read_scene(&path){Ok(c)=>c,Err(e)=>{eprintln!("Invalid project: {e}");return;}}
+    } else if let Some(file)=args.next() {
         match ozton_hub::project::read_scene(&PathBuf::from(file)) {
             Ok(c)=>c,Err(e)=>{eprintln!("Invalid scene: {e}");return;}
         }
@@ -84,7 +87,7 @@ async fn main() {
     if ![cfg.width_m,cfg.length_m,cfg.robot_width_m,cfg.robot_length_m,cfg.robot_height_m].iter().all(|v|v.is_finite()&&*v>0.0) {
         eprintln!("Scene dimensions must be positive and finite");return;
     }
-    let sessions=match log::read(&path) {Ok(s) if !s.is_empty()=>s,Ok(_)=>{eprintln!("No records");return;},Err(e)=>{eprintln!("{e}");return;}};
+    let sessions=if setup_mode {vec![log::Session::default()]} else {match log::read(&path) {Ok(s) if !s.is_empty()=>s,Ok(_)=>{eprintln!("No records");return;},Err(e)=>{eprintln!("{e}");return;}}};
     let scene_configs:Vec<_>=sessions.iter().map(|s|cfg.for_session(s)).collect();
     let asset_dir=cfg.asset_dir.as_deref().map(PathBuf::from).or_else(||{
         [PathBuf::from("models"),PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models")]
@@ -101,11 +104,12 @@ async fn main() {
     let mut top=false; let mut follow=false; let mut future=false; let mut ranges=true;
     let mut layers=[true,true,true,false,false];
     let mut pan=Vec3::ZERO; let mut az=0.7f32; let mut pitch=0.95f32; let mut distance=5.5f32;
-    let mut scroll=0usize; let mut query=String::new(); let mut searching=false; let mut tab=0usize; let mut graph_focus=false;
+    let mut scroll=0usize; let mut query=String::new(); let mut searching=false; let mut tab=if setup_mode{4}else{0}; let mut graph_focus=false;
     let mut pinned=dashboard::preset(&sessions[0],0); let mut mouse=mouse_position();
     let events:Vec<Vec<(f64,String)>>=sessions.iter().map(|s| s.rows.iter()
         .filter(|r|is_event(r)).filter_map(|r|Some((r.time?,dashboard::event_title(r)))).collect()).collect();
     let log_rows:Vec<Vec<usize>>=sessions.iter().map(|s|s.rows.iter().enumerate().filter_map(|(i,r)|dashboard::event(r).then_some(i)).collect()).collect();
+    let summaries:Vec<_>=sessions.iter().map(ozton_hub::analysis::summary).collect();
     loop {
         let s=&sessions[selected]; let cfg=&scene_configs[selected]; let w=screen_width(); let h=screen_height();
         let side=(w*0.32).clamp(220.0,520.0).min(w*0.48); let left=w-side;
@@ -155,8 +159,10 @@ async fn main() {
             projection:if top {Projection::Orthographics} else {Projection::Perspective},
             fovy:if top {distance} else {45.0_f32.to_radians()},aspect:Some(left/view_h),viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
         scene::draw(s,cfg,t,&layers,future,ranges,if use_models{assets.as_ref()}else{None},field_layout);
+        if setup_mode {scene::draw_setup(cfg);}
         set_default_camera();
-        if s.latest("LOCALIZATION_REGISTER",t).is_none(){
+        if setup_mode {label("ROBOT CONFIGURATION / preview, not recorded data",14.0,87.0,18.0,SKYBLUE);}
+        else if s.latest("LOCALIZATION_REGISTER",t).is_none(){
             label("UNREGISTERED / local pose is not a field position",14.0,87.0,18.0,ORANGE);
         }
         if field_layout!=scene::FieldLayout::Empty && use_models {label("Nominal starting pieces (not tracked)",14.0,131.0,15.0,GOLD);}
@@ -227,8 +233,8 @@ async fn main() {
         }
         draw_rectangle(left,0.0,side,h,Color::new(0.09,0.105,0.135,1.0));
         let sx=left+10.0;
-        let tab_width=(side-24.0)/4.0;
-        for (i,name) in ["Brain","Graphs","Logs","Records"].iter().enumerate(){
+        let tab_width=(side-24.0)/5.0;
+        for (i,name) in ["Brain","Graphs","Logs","Records","Run"].iter().enumerate(){
             if button(name,sx+i as f32*tab_width,8.0,tab_width-3.0,tab==i){tab=i;scroll=0;}
         }
         if button(&trim(&format!("Search: {query}"),38),sx,40.0,side-20.0,searching){searching=!searching;}
@@ -244,7 +250,9 @@ async fn main() {
         }
         let filter=query.to_lowercase();
         let capacity=((h-90.0)/23.0).max(1.0) as usize;
-        if tab==0 {
+        if tab==4 {
+            scroll=dashboard::run_report(&summaries[selected],cfg,setup_mode,sx,83.0,side-20.0,h-90.0,scroll);
+        } else if tab==0 {
             scroll=dashboard::brain(s,t,sx,83.0,side-20.0,h-90.0,scroll);
         } else if tab==1 {
             let channels:Vec<_>=s.series.keys().filter(|k|k.to_lowercase().contains(&filter)).collect();
