@@ -14,7 +14,8 @@ pub use competition::{OztonCompete, Runtime};
 pub use ozton_diagnostics::{log_event, log_row, profile};
 pub use ozton_ui::{menu, selector};
 pub use startup::{
-    Application, BuildMetadata, SourceRevision, Startup, StartupError, run, run_with_metadata,
+    Application, BuildMetadata, InitResult, SourceRevision, Startup, StartupError, run,
+    run_with_metadata,
 };
 
 pub mod localization;
