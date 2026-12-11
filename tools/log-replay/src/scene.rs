@@ -11,7 +11,7 @@ pub struct Config {
     pub clockwise_heading: bool, pub override_goals: bool,
     pub sensors: BTreeMap<String, Mount>, pub obstacles: Vec<Obstacle>,
     pub asset_dir: Option<String>, pub robot_model: Option<String>,
-    pub robot_heading_offset_deg: f32, pub robot_model_scale: f32,
+    pub robot_heading_offset_deg: f32, pub robot_model_scale: f32, pub initial_objects: bool,
 }
 #[derive(Clone, Deserialize)]
 pub struct Mount { right_m: f32, forward_m: f32, bearing_deg: f32, height_m: f32 }
@@ -22,7 +22,7 @@ impl Default for Config {
         Self { width_m: 3.5664, length_m: 3.5664, robot_width_m: 0.38,
             robot_length_m: 0.38, robot_height_m: 0.35, clockwise_heading: false,
             override_goals: true, sensors: BTreeMap::new(), obstacles: Vec::new(),
-            asset_dir: None, robot_model: None, robot_heading_offset_deg: 90.0, robot_model_scale: 1.0 }
+            asset_dir: None, robot_model: None, robot_heading_offset_deg: 90.0, robot_model_scale: 1.0, initial_objects: false }
     }
 }
 #[derive(Clone, Copy)]
