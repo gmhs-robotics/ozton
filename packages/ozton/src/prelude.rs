@@ -41,7 +41,7 @@ pub use crate::{
     },
     position_xy, position_xyh, position_xyz, position_xyzh, qty, route, run, run_with_metadata,
     runtime::{
-        OztonCompete, Runtime,
+        InitResult, OztonCompete, Runtime,
         competition::{FieldRoutes, RobotRoute, RouteContext, RouteField},
     },
     shared_motors,
