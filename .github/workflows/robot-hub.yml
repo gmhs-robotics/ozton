@@ -11,6 +11,7 @@ on:
       - 'packages/ozton-motion/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
+      - 'rust-toolchain.toml'
   pull_request:
     paths:
       - 'tools/**'
@@ -34,14 +35,20 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev pkg-config libgl1-mesa-dev
-      - run: rustup toolchain install stable --profile minimal
-      - run: cargo +stable check --bin ozton-hub
-      - run: cargo +stable check --features gui --bin ozton-replay
-      - run: cargo +stable run --quiet --bin ozton-hub -- capabilities
+      - name: Install Ozton pinned toolchain
+        working-directory: .
+        run: |
+          pin=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          test -n "$pin"
+          rustup toolchain install "$pin" --profile minimal --component rust-src
+          echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
+      - run: cargo check --bin ozton-hub
+      - run: cargo check --features gui --bin ozton-replay
+      - run: cargo run --quiet --bin ozton-hub -- capabilities
       - run: |
-          printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo +stable run --quiet --bin ozton-hub -- serve
+          printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo run --quiet --bin ozton-hub -- serve
       - run: |
-          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo +stable run --quiet --bin ozton-hub -- mcp
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo run --quiet --bin ozton-hub -- mcp
       - name: Verify generated path against Ozton math
         shell: bash
         run: |
@@ -51,7 +58,7 @@ jobs:
           cat > "$tmp/plan.json" <<'JSON'
           {"schema_version":1,"routes":[{"name":"Smoke","start":{"x":-1.0,"y":-1.0},"segments":[{"Line":{"end":{"x":-1.0,"y":0.0}}},{"Cubic":{"control1":{"x":-1.0,"y":0.3},"control2":{"x":-0.6,"y":0.8},"end":{"x":0.0,"y":0.8}}}],"spacing_m":0.025}]}
           JSON
-          cargo +stable run --quiet --bin ozton-hub -- plan-rust "$tmp/plan.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["rust"])' > "$tmp/planned_paths.rs"
+          cargo run --quiet --bin ozton-hub -- plan-rust "$tmp/plan.json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["rust"])' > "$tmp/planned_paths.rs"
           mkdir -p "$tmp/src"
           cat > "$tmp/Cargo.toml" <<EOF
           [package]
@@ -88,4 +95,4 @@ jobs:
               assert!(path.end().distance>1.0);
           }
           RS
-          (cd "$tmp" && cargo +stable run --quiet)
+          (cd "$tmp" && cargo run --quiet)
