@@ -4,16 +4,19 @@
 
 use std::{io, time::Duration};
 
+mod packed;
 mod schema;
 pub mod transport;
 
-pub const FILE_HEADER: &[u8; 8] = b"OZTLOG\x02\r";
-const SYNC: [u8; 4] = [0xD3, b'O', b'Z', 0xA2];
+pub const SCHEMA: u8 = 3;
+pub const FILE_HEADER: &[u8; 1] = &[SCHEMA];
+const SYNC: [u8; 2] = [0xD3, SCHEMA];
 const PREFIX: usize = SYNC.len() + 2;
 pub const MAX_PAYLOAD: usize = 4096;
 
 mod decode;
 pub use decode::{Decoder, Packet};
+pub use packed::encode_typed;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value<'a> {
@@ -88,16 +91,23 @@ pub fn encode(
                 return Err(invalid("telemetry frame exceeds maximum size"));
             }
         }
-        let size = (output.len() - PREFIX) as u16;
-        output[SYNC.len()..PREFIX].copy_from_slice(&size.to_le_bytes());
-        let checksum = crc(&output[SYNC.len()..]);
-        output.extend_from_slice(&checksum.to_le_bytes());
-        Ok(())
+        finish(output)
     })();
     if result.is_err() {
         output.clear();
     }
     result
+}
+
+fn finish(output: &mut Vec<u8>) -> io::Result<()> {
+    let len = output.len() - PREFIX;
+    if len > MAX_PAYLOAD {
+        return Err(invalid("telemetry frame exceeds maximum size"));
+    }
+    output[SYNC.len()..PREFIX].copy_from_slice(&(len as u16).to_le_bytes());
+    let checksum = crc(&output[SYNC.len()..]);
+    output.extend_from_slice(&checksum.to_le_bytes());
+    Ok(())
 }
 
 pub trait Field {
@@ -175,6 +185,11 @@ fn push_text(output: &mut Vec<u8>, text: &str, escaped: bool) -> io::Result<()> 
     if text.len() > MAX_PAYLOAD {
         return Err(invalid("telemetry string exceeds maximum size"));
     }
+    if !escaped {
+        put_varint(output, text.len() as u64);
+        output.extend_from_slice(text.as_bytes());
+        return Ok(());
+    }
     let size = output.len();
     output.extend_from_slice(&[0; 2]);
     let mut bytes = text.as_bytes().iter().copied().peekable();
@@ -192,8 +207,15 @@ fn push_text(output: &mut Vec<u8>, text: &str, escaped: bool) -> io::Result<()> 
             output.push(byte);
         }
     }
-    let len = (output.len() - size - 2) as u16;
-    output[size..size + 2].copy_from_slice(&len.to_le_bytes());
+    let len = output.len() - size - 2;
+    if len < 128 {
+        output[size] = len as u8;
+        output.copy_within(size + 2.., size + 1);
+        output.pop();
+    } else {
+        output[size] = (len as u8 & 0x7f) | 0x80;
+        output[size + 1] = (len >> 7) as u8;
+    }
     Ok(())
 }
 
