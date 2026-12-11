@@ -1,4 +1,4 @@
-use super::{MAX_PAYLOAD, PREFIX, SYNC, Value, crc, schema};
+use super::{MAX_PAYLOAD, PREFIX, SYNC, Value, crc, packed, schema};
 
 /// One validated packet. Keep the original frame when capturing USB telemetry.
 pub struct Packet {
@@ -20,7 +20,7 @@ impl Packet {
 
     pub fn kind(&self) -> &str {
         if self.kind_id != 0 {
-            schema::kind(self.kind_id).unwrap_or_default()
+            schema::kind(if self.kind_id >= packed::PACKED { self.kind_id - packed::PACKED } else { self.kind_id }).unwrap_or_default()
         } else {
             std::str::from_utf8(&self.bytes[self.kind_start..self.kind_end]).unwrap_or_default()
         }
@@ -28,7 +28,21 @@ impl Packet {
 
     pub fn fields(&self) -> impl Iterator<Item = (&str, Value<'_>)> {
         let mut input = &self.bytes[self.kind_end..self.bytes.len() - 2];
-        std::iter::from_fn(move || field(&mut input))
+        let layout = if self.kind_id >= packed::PACKED {
+            packed::layout(self.kind_id - packed::PACKED)
+        } else {
+            None
+        };
+        let mut position = 0;
+        std::iter::from_fn(move || {
+            if let Some(layout) = layout {
+                let &(key, ty) = layout.get(position)?;
+                position += 1;
+                Some((key, packed::read_value(&mut input, ty)?))
+            } else {
+                field(&mut input)
+            }
+        })
     }
 }
 
@@ -125,17 +139,26 @@ fn metadata(mut input: &[u8]) -> Option<(u64, u64, usize, usize)> {
         label(&mut input)?;
         start
     } else {
-        schema::kind(kind_id)?;
+        schema::kind(if kind_id >= packed::PACKED { kind_id - packed::PACKED } else { kind_id })?;
         len - input.len()
     };
     let kind_end = len - input.len();
-    while !input.is_empty() {
-        field(&mut input)?;
+    if kind_id >= packed::PACKED {
+        for &(_, ty) in packed::layout(kind_id - packed::PACKED)? {
+            packed::read_value(&mut input, ty)?;
+        }
+        if !input.is_empty() {
+            return None;
+        }
+    } else {
+        while !input.is_empty() {
+            field(&mut input)?;
+        }
     }
     Some((micros, kind_id, kind_start, kind_end))
 }
 
-fn varint(input: &mut &[u8]) -> Option<u64> {
+pub(super) fn varint(input: &mut &[u8]) -> Option<u64> {
     let mut value = 0u64;
     for shift in (0..=63).step_by(7) {
         let byte = *input.split_off_first()?;
@@ -166,7 +189,7 @@ fn field<'a>(input: &mut &'a [u8]) -> Option<(&'a str, Value<'a>)> {
     };
     let value = match header & 7 {
         0 => {
-            let len = usize::from(u16::from_le_bytes(input.split_off(..2)?.try_into().ok()?));
+            let len = usize::try_from(varint(input)?).ok()?;
             Value::Text(std::str::from_utf8(input.split_off(..len)?).ok()?)
         }
         1 => Value::Bool(false),
