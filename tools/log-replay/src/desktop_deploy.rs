@@ -204,6 +204,13 @@ impl App {
         }
     }
 
+    pub(crate) fn upload_tooltip(&self) -> String {
+        format!(
+            "Immediately upload the selected staged artifact to Brain slot {}. No rebuild or confirmation.",
+            self.deployment.slot
+        )
+    }
+
     pub(crate) fn upload_blocked(&self) -> Option<&'static str> {
         if self.deployment.busy() {
             Some("Wait for the current firmware operation to finish")
