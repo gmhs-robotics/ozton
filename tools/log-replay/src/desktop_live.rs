@@ -1,7 +1,7 @@
 //! Read-only controller telemetry and the live field workspace.
 mod usb;
 
-use std::{path::Path, sync::mpsc, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{path::{Path, PathBuf}, sync::{Arc, mpsc}, time::{Duration, SystemTime, UNIX_EPOCH}};
 
 use egui_macroquad::egui as eg;
 
@@ -20,9 +20,31 @@ pub struct Live {
     stream: Option<usb::Stream>,
     connected: bool,
     scanned: bool,
+    last_capture: Option<PathBuf>,
+    review_on_close: bool,
+    review_ready: Option<PathBuf>,
 }
 
 impl Live {
+    pub(super) fn view(&self) -> Option<Arc<usb::View>> {
+        Some(self.stream.as_ref()?.view.lock().ok()?.clone())
+    }
+
+    pub fn capture_path(&self) -> Option<&Path> {
+        self.stream.as_ref().map(|stream| stream.capture.as_path()).or(self.last_capture.as_deref())
+    }
+
+    pub fn connected(&self) -> bool { self.connected }
+
+    pub fn stop_and_review(&mut self) {
+        if let Some(stream) = &mut self.stream {
+            self.review_on_close = true;
+            stream.disconnect();
+        }
+    }
+
+    pub fn take_review(&mut self) -> Option<PathBuf> { self.review_ready.take() }
+
     pub fn active(&self) -> bool {
         self.stream.is_some()
     }
@@ -76,6 +98,11 @@ impl Live {
             Err(mpsc::TryRecvError::Empty) => return None,
         };
         self.connected = false;
+        self.last_capture = Some(stream.capture.clone());
+        if self.review_on_close {
+            self.review_ready = self.last_capture.clone();
+        }
+        self.review_on_close = false;
         self.stream = None;
         Some(result)
     }
@@ -155,7 +182,11 @@ impl Live {
                         } else {
                             rfd::FileDialog::new().set_file_name(&name).add_filter("Ozton recording", &["log"]).save_file()
                         };
-                        if let Some(path) = capture { self.stream = Some(usb::Stream::open(port, path)); }
+                        if let Some(path) = capture {
+                            self.last_capture = None;
+                            self.review_on_close = false;
+                            self.stream = Some(usb::Stream::open(port, path));
+                        }
                     }
                 }
             } else if self.scan.is_none() && self.scanned {
@@ -233,36 +264,53 @@ impl App {
         if !self.live.scanned && self.live.scan.is_none() {
             self.live.scan = Some(usb::scan());
         }
-        let p = Palette::from_ui_context(ctx);
-        if ctx.screen_rect().width() >= 760.0 {
-            eg::SidePanel::right("live_inspector")
+        let view = self.live.view();
+        let root = self.root().map(Path::to_path_buf);
+        eg::TopBottomPanel::top("live_controls").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                self.live.toolbar(ui, self.deployment.busy(), root.as_deref());
+                if self.live.active() {
+                    if ui.button("Stop & review").clicked() {
+                        self.live.stop_and_review();
+                    }
+                }
+                let capture = self.live.capture_path().map(Path::to_path_buf);
+                if ui.add_enabled(capture.is_some() && !self.recordings.busy(), eg::Button::new("Review capture")).clicked() {
+                    if let Some(path) = capture { self.load_run(path); }
+                }
+                if let Some(view) = &view {
+                    ui.label(format!("{} records · {:.1} KiB · {} corrupt", view.rows, view.bytes as f64 / 1024.0, view.rejected));
+                }
+            });
+            ui.horizontal_wrapped(|ui| self.replay.toolbar(ui));
+        });
+        if let Some(view) = &view {
+            self.replay.seek(view.session.duration);
+        }
+        eg::SidePanel::right("live_inspector")
+            .resizable(true)
+            .default_width(345.0)
+            .width_range(230.0..=480.0)
+            .show(ctx, |ui| {
+                self.live.inspector(ui);
+                if let Some(view) = &view {
+                    ui.separator();
+                    self.replay.inspector(ui, &view.session, &view.report);
+                }
+            });
+        if let Some(view) = &view {
+            eg::TopBottomPanel::bottom("live_graphs")
                 .resizable(true)
-                .default_width(290.0)
-                .width_range(230.0..=390.0)
-                .frame(
-                    eg::Frame::new()
-                        .fill(p.bg)
-                        .inner_margin(eg::Margin::same(12)),
-                )
-                .show(ctx, |ui| self.live.inspector(ui));
+                .default_height(195.0)
+                .show(ctx, |ui| self.replay.live_timeline(ui, &view.session));
         }
         eg::CentralPanel::default()
-            .frame(eg::Frame::NONE.inner_margin(eg::Margin::same(12)))
+            .frame(eg::Frame::NONE)
             .show(ctx, |ui| {
-                let root = self.root().map(Path::to_path_buf);
-                ui.horizontal_wrapped(|ui| self.live.toolbar(ui, self.deployment.busy(), root.as_deref()));
-                ui.add_space(8.0);
-                if ctx.screen_rect().width() < 760.0 {
-                    self.live.inspector(ui);
-                    ui.add_space(7.0);
-                }
-                let height = ui.available_height();
-                self.field_view(
-                    ui,
-                    "Live field",
-                    "Right drag to orbit · Middle drag to pan · Scroll to zoom",
-                    height,
-                );
+                let rect = ui.available_rect_before_wrap();
+                self.viewport = Some(rect);
+                let response = ui.allocate_rect(rect, eg::Sense::click_and_drag());
+                self.replay.camera_input(ui, &response, rect);
             });
     }
 }

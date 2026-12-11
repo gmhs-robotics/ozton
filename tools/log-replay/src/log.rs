@@ -43,6 +43,13 @@ pub struct Session {
     pub streams: BTreeMap<String, Vec<usize>>,
 }
 impl Session {
+    /// Build the same indexed view used for recordings from a bounded live window.
+    pub fn from_rows(rows: Vec<Row>, skipped: usize) -> Self {
+        let mut session = Self { rows, skipped, ..Self::default() };
+        session.finish();
+        session
+    }
+
     fn finish(&mut self) {
         // Tracking snapshots can use separate clock origins from
         // log events. TRACKING_UPDATE reports both clocks on the same row.

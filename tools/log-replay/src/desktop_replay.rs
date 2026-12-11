@@ -278,13 +278,16 @@ impl crate::App {
         let old = self.session;
         eg::TopBottomPanel::top("replay_controls").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                eg::ComboBox::from_id_salt("replay_session")
-                    .selected_text(format!("Session {}", self.session + 1))
-                    .show_ui(ui, |ui| {
-                        for i in 0..run.sessions.len() {
-                            ui.selectable_value(&mut self.session, i, format!("Session {}", i + 1));
-                        }
-                    });
+                ui.strong(run.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default());
+                if run.sessions.len() > 1 {
+                    eg::ComboBox::from_id_salt("replay_session")
+                        .selected_text(format!("Session {}", self.session + 1))
+                        .show_ui(ui, |ui| {
+                            for i in 0..run.sessions.len() {
+                                ui.selectable_value(&mut self.session, i, format!("Session {}", i + 1));
+                            }
+                        });
+                }
                 self.replay.toolbar(ui);
             });
         });

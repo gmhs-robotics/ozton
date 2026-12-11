@@ -173,9 +173,16 @@ impl App {
         if let Some(rect) = self.viewport {
             self.refresh_geometry();
             if self.page == Page::Live {
-                self.replay.render_live(
-                    rect, &self.effective, self.assets.as_ref(), self.live.pose(),
-                );
+                let view = self.live.view();
+                if let Some(view) = view.as_ref().filter(|v| {
+                    self.live.pose().is_some()
+                        && scene::estimate_at(&v.session, v.session.duration).is_some()
+                }) {
+                    self.replay.render(rect, &view.session, &self.effective,
+                        self.assets.as_ref(), false, false);
+                } else {
+                    self.replay.render_live(rect, &self.effective, self.assets.as_ref(), self.live.pose());
+                }
             } else if self.page == Page::Robot {
                 self.replay.render(
                     rect,
@@ -237,7 +244,10 @@ async fn main() {
     loop {
         app.poll();
         if is_quit_requested() {
-            if app.busy() {
+            if app.live.active() {
+                app.live.stop_and_review();
+                app.fail("Closing USB capture; quit again after it finishes");
+            } else if app.busy() {
                 app.fail("Wait for active tasks to finish before closing Ozton Hub");
             } else if app.has_changes() {
                 app.pending_quit = true;
