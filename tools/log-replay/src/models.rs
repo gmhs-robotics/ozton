@@ -124,31 +124,35 @@ impl Assets {
             for (x,y,root,c) in goals {meshes.extend(game.instance(Some(root),tr(x,0.0,-y),if root=="goal_alliance"{Some(c)}else{None}));}
             // Exported tape already shares the field's X/Z orientation.
             meshes.extend(game.instance(Some("tape"),tr(0.0,0.0015,0.0),None));
-            // Reference-only initial pieces; never present them as observed game state.
-            {
-                let half_turn=Mat4::from_rotation_x(std::f32::consts::PI);
-                for &(position,up,a,b) in crate::layout::PINS {
-                    let pose=Mat4::from_translation(Vec3::from_array(position))*
-                        Mat4::from_quat(Quat::from_rotation_arc(Vec3::Y,Vec3::from_array(up).normalize()));
-                    let goal_pin=[(1.1961,0.5981),(-0.5981,-1.1961),(0.5981,1.1961),(0.0,0.0),(-1.1961,-0.5981)]
-                        .iter().any(|&(x,z)| (position[0]-x).abs()<0.001 && (position[2]-z).abs()<0.001);
-                    let target=if goal_pin{&mut goal_pins}else{&mut pieces};
-                    target.extend(game.instance(Some("pin_half"),pose,Some(rgb(a))));
-                    target.extend(game.instance(Some("pin_half"),pose*half_turn,Some(rgb(b))));
-                }
-                // Cup half geometry extends from the rim toward the center; reflect
-                // it into a top half, then rotate to produce the bottom half.
-                let upper=Mat4::from_translation(vec3(0.0,0.085,0.0))*Mat4::from_scale(vec3(1.0,-1.0,1.0));
-                for &(position,up,a,b) in crate::layout::CUPS {
-                    let pose=Mat4::from_translation(Vec3::from_array(position))*
-                        Mat4::from_quat(Quat::from_rotation_arc(Vec3::Y,Vec3::from_array(up).normalize()));
-                    let mut top=rgb(a);top.a=0.35;
-                    pieces.extend(game.instance(Some("cup_half"),pose*upper,Some(top)));
-                    pieces.extend(game.instance(Some("cup_half"),pose*half_turn*upper,Some(rgb(b))));
+            // Use actual separately modeled upper/lower halves. Match and Skills
+            // share all loose objects; Skills starts with empty goals.
+            let pin_meshes=|pose:Mat4,lower:u32,upper:u32| {
+                let mut out=field.instance(Some("pin_lower"),pose,Some(rgb(lower)));
+                out.extend(field.instance(Some("pin_upper"),pose,Some(rgb(upper))));
+                out
+            };
+            for pin in crate::layout::PINS {
+                let q=Quat::from_xyzw(pin.q[0],pin.q[1],pin.q[2],pin.q[3]).normalize();
+                let height=if pin.goal {
+                    if pin.x==0.0&&pin.z==0.0 {0.2227} else {0.1465}
+                } else {0.0395};
+                let pose=tr(pin.x,height,pin.z)*Mat4::from_quat(q);
+                let target=if pin.goal{&mut goal_pins}else{&mut pieces};
+                target.extend(pin_meshes(pose,pin.lower,pin.upper));
+            }
+            for cup in crate::layout::CUPS {
+                let pose=tr(cup.x,0.0825,cup.z)*Mat4::from_rotation_y(cup.yaw);
+                let mut clear=rgb(crate::layout::CLEAR);clear.a=0.50;
+                let grey=rgb(crate::layout::GREY);
+                let (lower,upper)=if cup.flipped{(clear,grey)}else{(grey,clear)};
+                pieces.extend(field.instance(Some("cup_lower"),pose,Some(lower)));
+                pieces.extend(field.instance(Some("cup_upper"),pose,Some(upper)));
+                if let Some((lower,upper))=cup.nested{
+                    pieces.extend(pin_meshes(pose*tr(0.0,0.085,0.0),lower,upper));
                 }
             }
-            for (x,z,yaw) in [(0.0,-1.8149,0.0),(0.0,1.8149,std::f32::consts::PI),(1.8149,0.0,-std::f32::consts::FRAC_PI_2),(-1.8149,0.0,std::f32::consts::FRAC_PI_2)] {
-                let transform=tr(x,0.3354,z)*Mat4::from_rotation_y(yaw);
+            for (x,z,yaw) in [(0.0,-1.815,0.0),(0.0,1.815,0.0),(1.815,0.0,std::f32::consts::FRAC_PI_2),(-1.815,0.0,std::f32::consts::FRAC_PI_2)] {
+                let transform=tr(x,0.3176,z)*Mat4::from_rotation_y(yaw);
                 meshes.extend(game.instance(Some("toggle_mount"),transform,None));
                 meshes.extend(game.instance(Some("toggle_bar"),transform,Some(yellow)));
             }
