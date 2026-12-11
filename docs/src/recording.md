@@ -69,3 +69,5 @@ localization status, and the field displays the latest fresh, trusted pose.
 An SD card is optional.
 Firmware uploads and the live view share the Controller port, so disconnect the
 live view before uploading. Live mode only reads the robot's console data.
+
+Path execution assigns a process-local path ID shared by PATH_PLAN, PATH_SAMPLE, PATH_TICK, PATH_RESULT, PATH_TIMING and PATH_END. PATH_SAMPLE is a bounded reference preview (not measured motion). Hub summary exposes paths by ID, exact raw microsecond timestamps, typed fields and independent SD/USB loss counters. Hot motion and localization measurement values are explicitly f32; tuning coefficients and exact typed f64 values are preserved.
