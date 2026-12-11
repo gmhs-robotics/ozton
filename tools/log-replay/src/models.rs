@@ -34,7 +34,9 @@ impl Model {
                     let color=Color::new(base.r*shade,base.g*shade,base.b*shade,base.a);
                     *vertex=Vertex::new2(vertex.position,Vec2::ZERO,color);
                 }
-                meshes.push(Mesh{vertices,indices:part.mesh.indices.clone(),texture:None});
+                let mut indices=part.mesh.indices.clone();
+                if transform.determinant()<0.0 {for tri in indices.chunks_exact_mut(3){tri.swap(1,2);}}
+                meshes.push(Mesh{vertices,indices,texture:None});
             }
         }
         meshes
@@ -119,13 +121,24 @@ impl Assets {
             for (x,y,root,c) in goals {meshes.extend(game.instance(Some(root),tr(x,0.0,-y),if root=="goal_alliance"{Some(c)}else{None}));}
             // Exported tape already shares the field's X/Z orientation.
             meshes.extend(game.instance(Some("tape"),tr(0.0,0.0015,0.0),None));
-            // Nominal display only: scoring objects are not tracked by robot logs.
+            // Reference-only initial pieces; never present them as observed game state.
             if initial_objects {
-                for (x,y) in [(1.1961,1.1961),(0.5981,0.5981),(-1.1961,-1.1961),(-0.5981,-0.5981),
-                    (-0.5981,0.0),(0.5981,0.0),(0.0,0.5981),(0.0,-0.5981)] {
-                    let c=if y>=0.0{BLUE}else{RED};
-                    meshes.extend(game.instance(Some("pin_half"),tr(x,0.005,-y),Some(c)));
-                    meshes.extend(game.instance(Some("pin_half"),tr(x,0.092,-y),Some(yellow)));
+                let half_turn=Mat4::from_rotation_x(std::f32::consts::PI);
+                for &(position,up,a,b) in crate::layout::PINS {
+                    let pose=Mat4::from_translation(Vec3::from_array(position))*
+                        Mat4::from_quat(Quat::from_rotation_arc(Vec3::Y,Vec3::from_array(up).normalize()));
+                    meshes.extend(game.instance(Some("pin_half"),pose,Some(rgb(a))));
+                    meshes.extend(game.instance(Some("pin_half"),pose*half_turn,Some(rgb(b))));
+                }
+                // Cup half geometry extends from the rim toward the center; reflect
+                // it into a top half, then rotate to produce the bottom half.
+                let upper=Mat4::from_translation(vec3(0.0,0.085,0.0))*Mat4::from_scale(vec3(1.0,-1.0,1.0));
+                for &(position,up,a,b) in crate::layout::CUPS {
+                    let pose=Mat4::from_translation(Vec3::from_array(position))*
+                        Mat4::from_quat(Quat::from_rotation_arc(Vec3::Y,Vec3::from_array(up).normalize()));
+                    let mut top=rgb(a);top.a=0.35;
+                    meshes.extend(game.instance(Some("cup_half"),pose*upper,Some(top)));
+                    meshes.extend(game.instance(Some("cup_half"),pose*half_turn*upper,Some(rgb(b))));
                 }
             }
             for (x,z,yaw) in [(0.0,-1.8149,0.0),(0.0,1.8149,std::f32::consts::PI),(1.8149,0.0,-std::f32::consts::FRAC_PI_2),(-1.8149,0.0,std::f32::consts::FRAC_PI_2)] {
