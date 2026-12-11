@@ -6,7 +6,25 @@ mod scene;
 use macroquad::prelude::*;
 use std::{collections::BTreeMap,path::PathBuf};
 
-fn label(s:&str,x:f32,y:f32,size:f32,c:Color) {draw_text(s,x,y,size,c);}
+thread_local! {static UI_FONT: std::cell::RefCell<Option<Font>>=const {std::cell::RefCell::new(None)};}
+pub fn label(s:&str,x:f32,y:f32,size:f32,c:Color) {
+    UI_FONT.with(|slot| {
+        let font=slot.borrow();
+        draw_text_ex(s,x,y,TextParams{font:font.as_ref(),font_size:size.round().max(1.0) as u16,color:c,..Default::default()});
+    });
+}
+pub fn label_width(s:&str,size:u16)->f32{
+    UI_FONT.with(|slot|measure_text(s,slot.borrow().as_ref(),size,1.0).width)
+}
+fn configure_font(){
+    // Only load a user-provided font; never bundle third-party typeface bytes.
+    if let Some(path)=std::env::var_os("OZTON_REPLAY_FONT") {
+        match std::fs::read(&path).map_err(|e|e.to_string()).and_then(|b|load_ttf_font_from_bytes(&b).map_err(|e|format!("{e:?}"))) {
+            Ok(font)=>UI_FONT.with(|slot|*slot.borrow_mut()=Some(font)),
+            Err(error)=>eprintln!("Could not load OZTON_REPLAY_FONT: {error}; using default font"),
+        }
+    }
+}
 fn trim(s:&str,n:usize)->String {s.chars().take(n).collect()}
 fn inside(x:f32,y:f32,w:f32,h:f32)->bool {
     let (mx,my)=mouse_position(); mx>=x&&mx<=x+w&&my>=y&&my<=y+h
@@ -53,6 +71,7 @@ fn is_event(r:&log::Row)->bool {
 fn conf()->Conf {Conf{window_title:"Ozton Log Replay".into(),window_width:1500,window_height:900,high_dpi:true,..Default::default()}}
 #[macroquad::main(conf)]
 async fn main() {
+    configure_font();
     let mut args=std::env::args_os().skip(1);
     let Some(path)=args.next().map(PathBuf::from) else {eprintln!("Usage: ozton-log-replay <run.log> [scene.json]");return;};
     let cfg=if let Some(file)=args.next() {
@@ -74,10 +93,12 @@ async fn main() {
         Err(error)=>{eprintln!("Detailed assets unavailable; using primitive scene: {error}");None}
     });
     let mut use_models=assets.is_some();
+    let initial_layout=if cfg.initial_objects {scene::FieldLayout::Match}else{scene::FieldLayout::Empty};
+    let mut field_layout=initial_layout;
     let mut selected=0usize; let mut t=0.0f64; let mut play=false; let mut speed=1.0f64;
     let mut top=false; let mut follow=false; let mut future=false; let mut ranges=true;
     let mut layers=[true,true,true,false,false];
-    let mut az=0.7f32; let mut pitch=0.95f32; let mut distance=5.5f32;
+    let mut pan=Vec3::ZERO; let mut az=0.7f32; let mut pitch=0.95f32; let mut distance=5.5f32;
     let mut scroll=0usize; let mut query=String::new(); let mut searching=false; let mut tab=0usize; let mut graph_focus=false;
     let mut pinned=dashboard::preset(&sessions[0],0); let mut mouse=mouse_position();
     let events:Vec<Vec<(f64,String)>>=sessions.iter().map(|s| s.rows.iter()
@@ -95,28 +116,40 @@ async fn main() {
         if !searching && is_key_pressed(KeyCode::End){t=s.duration;play=false;}
         if !searching && is_key_pressed(KeyCode::T){top=!top;}
         if !searching && is_key_pressed(KeyCode::M)&&assets.is_some(){use_models=!use_models;}
-        if !searching && is_key_pressed(KeyCode::F){follow=!follow;}
-        if !searching && is_key_pressed(KeyCode::R){az=0.7;pitch=0.95;distance=5.5;follow=false;top=false;}
+        if !searching && is_key_pressed(KeyCode::F){follow=!follow;pan=Vec3::ZERO;}
+        if !searching && is_key_pressed(KeyCode::L){field_layout=field_layout.next();}
+        if !searching && is_key_pressed(KeyCode::R){az=0.7;pitch=0.95;distance=5.5;follow=false;top=false;pan=Vec3::ZERO;}
         if !searching && is_key_pressed(KeyCode::J) {if let Some(reg)=s.latest("LOCALIZATION_REGISTER",s.duration){t=reg.time.unwrap_or(t);play=false;}}
         if play {t=(t+get_frame_time() as f64*speed).min(s.duration); if t>=s.duration{play=false;}}
         let (mx,my)=mouse_position();
         if mx<left && my<view_h && my>65.0 {
-            if is_mouse_button_down(MouseButton::Right) {az+=(mx-mouse.0)*0.008; pitch=(pitch+(my-mouse.1)*0.008).clamp(0.12,1.54);}
-            distance=(distance-mouse_wheel().1*0.35).clamp(1.2,15.0);
+            let dx=mx-mouse.0; let dy=my-mouse.1;
+            let shift=is_key_down(KeyCode::LeftShift)||is_key_down(KeyCode::RightShift);
+            if is_mouse_button_down(MouseButton::Middle)||(shift&&is_mouse_button_down(MouseButton::Right)) {
+                let camera_right=if top {Vec3::X}else{vec3(az.cos(),0.0,-az.sin())};
+                let camera_up=if top {vec3(0.0,0.0,-1.0)}else{vec3(-pitch.sin()*az.sin(),pitch.cos(),-pitch.sin()*az.cos())};
+                let metres_per_pixel=if top{distance/view_h}else{2.0*distance*(22.5_f32.to_radians()).tan()/view_h};
+                pan+=(-camera_right*dx+camera_up*dy)*metres_per_pixel;
+            } else if is_mouse_button_down(MouseButton::Right) {
+                if !top {az-=dx*0.008;pitch=(pitch+dy*0.008).clamp(0.12,1.54);}
+            }
+            distance=(distance*(-mouse_wheel().1*0.12).exp()).clamp(1.2,25.0);
         }
         mouse=(mx,my);
         clear_background(Color::new(0.045,0.055,0.075,1.0));
         let target=if follow {scene::estimate_at(s,t).map_or(Vec3::ZERO,|p|scene::ground(p.x,p.y,0.0))} else {Vec3::ZERO};
+        let target=target+pan;
         let position=if top {target+vec3(0.0,distance,0.0)} else {target+vec3(distance*pitch.cos()*az.sin(),distance*pitch.sin(),distance*pitch.cos()*az.cos())};
         set_camera(&Camera3D{position,target,up:if top {vec3(0.0,0.0,-1.0)} else {Vec3::Y},
             projection:if top {Projection::Orthographics} else {Projection::Perspective},
             fovy:if top {distance} else {45.0_f32.to_radians()},aspect:Some(left/view_h),viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
-        scene::draw(s,cfg,t,&layers,future,ranges,if use_models{assets.as_ref()}else{None});
+        scene::draw(s,cfg,t,&layers,future,ranges,if use_models{assets.as_ref()}else{None},field_layout);
         set_default_camera();
         if s.latest("LOCALIZATION_REGISTER",t).is_none(){
             label("UNREGISTERED / local pose is not a field position",14.0,87.0,18.0,ORANGE);
         }
-        if cfg.initial_objects && use_models {label("Nominal starting pieces (not tracked)",14.0,131.0,15.0,GOLD);}
+        if field_layout!=scene::FieldLayout::Empty && use_models {label("Nominal starting pieces (not tracked)",14.0,131.0,15.0,GOLD);}
+        if button(&format!("Field: {} (L)",field_layout.label()),(left-180.0).max(8.0),72.0,170.0,false){field_layout=field_layout.next();}
         if ranges {
             if cfg.sensors.is_empty(){label("Ranges: sensor mount geometry unavailable",14.0,109.0,16.0,LIGHTGRAY);}
             else {for (i,(index,name)) in [("0","X / right"),("1","Y / left"),("2","Z / front"),("3","W / rear")].iter().enumerate(){
@@ -127,7 +160,7 @@ async fn main() {
         label(if use_models {"OZTON / LOG REPLAY / CAD"}else{"OZTON / LOG REPLAY / SCHEMATIC"},12.0,20.0,20.0,WHITE);
         label(&format!("{} | session {}/{} | {} rows | {} invalid/truncated",path.display(),selected+1,sessions.len(),s.rows.len(),s.skipped),12.0,36.0,15.0,LIGHTGRAY);
         if button("Top",12.0,39.0,48.0,top){top=!top;}
-        if button("Follow",64.0,39.0,65.0,follow){follow=!follow;}
+        if button("Follow",64.0,39.0,65.0,follow){follow=!follow;pan=Vec3::ZERO;}
         if button("Future",133.0,39.0,65.0,future){future=!future;}
         if button("Ranges",202.0,39.0,70.0,ranges){ranges=!ranges;}
         for (i,name) in scene::NAMES.iter().enumerate() {
@@ -142,6 +175,7 @@ async fn main() {
         let change_session=button("Next session",215.0,timeline_y+4.0,104.0,false);
         label(&format!("{t:.3} / {:.3} s",s.duration),330.0,timeline_y+21.0,17.0,WHITE);
         if left>650.0 && button("Register (J)",495.0,timeline_y+4.0,105.0,false){if let Some(reg)=s.latest("LOCALIZATION_REGISTER",s.duration){t=reg.time.unwrap_or(t);play=false;}}
+        if left>780.0 && button(&format!("Field: {}",field_layout.label()),610.0,timeline_y+4.0,145.0,false){field_layout=field_layout.next();}
         let tx=12.0;let tw=(left-24.0).max(1.0);let ty=timeline_y+38.0;
         draw_rectangle(tx,ty,tw,12.0,DARKGRAY);
         let markers=&events[selected];
@@ -251,7 +285,7 @@ async fn main() {
                 label(&trim(row,((side-20.0)/7.0) as usize),sx,107.0+i as f32*23.0,15.0,if row.starts_with("  "){LIGHTGRAY}else{SKYBLUE});
             }
         }
-        if change_session {selected=(selected+1)%sessions.len();t=0.0;play=false;scroll=0;pinned=dashboard::preset(&sessions[selected],0);}
+        if change_session {selected=(selected+1)%sessions.len();t=0.0;play=false;scroll=0;pan=Vec3::ZERO;field_layout=initial_layout;pinned=dashboard::preset(&sessions[selected],0);}
         next_frame().await;
     }
 }
