@@ -24,17 +24,9 @@ Ozton starts the diagnostics task automatically when competition begins. It read
 
 Motor rows use the port number as the stable identifier. Shared Ozton motor groups also supply the exact software command (including voltage); for unregistered motors the SDK's available mode, brake, RPM and position target registers are recorded instead. Unknown requested values are NaN, not fabricated from measured voltage. Localization workers automatically supply pose, calibrated wheel feedback and IMU samples. During motion, a shared rate gate avoids duplicate drivetrain snapshots.
 
-The scheduler may produce fewer samples; use actual timestamps. Serialization reuses a scratch buffer. `ozton::run` handles startup error and panic logging, SD writer lifetime and the startup duration. With logging disabled, no hardware-sampling task is started.
+The scheduler may produce fewer samples; use actual timestamps. Serialization reuses a scratch buffer. The `#[ozton::main]` attribute handles startup error and panic logging, the SD/USB writer lifetime and the startup duration. With logging disabled, no hardware-sampling task is started. Low-level custom startup APIs remain available for applications that need them.
 
-For a flat `#[vexide::main]`, return `Result<(), StartupError>` and bind
-`let startup = Startup::with_metadata(metadata);` before constructing devices.
-`StartupError` logs initialization errors propagated with `?`. Call
-`startup.ready()` just before awaiting `runtime.compete()` to record initialization
-time. Keep the guard in scope through competition so it owns the SD writer.
-`Startup`, `StartupError`, and `BuildMetadata` are available in `ozton::runtime`.
-Applications using an initialization future can use `ozton::run_with_metadata`.
-
-The application supplies build-time information for the BUILD record.
+The shared build helper supplies build-time information for the BUILD record.
 Override captures both Git commits and reports each source tree
 as `clean`, `dirty`, or `unknown` when repository information is unavailable.
 A dirty commit identifies the base revision. Keep the build inputs or commit
