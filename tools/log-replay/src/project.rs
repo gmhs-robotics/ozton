@@ -162,6 +162,19 @@ pub fn apply_description(p:&mut Project,r:&ozton_description::Robot)->Result<(),
     for m in d.left.iter().chain(&d.right){p.drive.wheel_per_motor_rev_by_port.insert(r.device(&m.device)?.port,m.gearing.iter().map(|&(a,b)|a as f64/b as f64).product());}
     p.scene.validate()?;Ok(())
 }
+/// Only IDE/display metadata is persisted when robot.ron owns hardware.
+pub fn metadata_value(p:&Project,path:&Path)->Result<Value,String>{
+    let mut value=serde_json::to_value(p).map_err(|e|e.to_string())?;
+    if path.parent().unwrap_or(Path::new(".")).join("robot.ron").is_file(){
+        if let Some(root)=value.as_object_mut(){
+            for key in ["drive","ports","geometry_measured"]{root.remove(key);}
+            if let Some(scene)=root.get_mut("scene").and_then(Value::as_object_mut){
+                for key in ["robot_width_m","robot_length_m","robot_height_m","robot_center_right_m","robot_center_forward_m","sensors","auto_survey_geometry","auto_survey_mounts","clockwise_heading"]{scene.remove(key);}
+            }
+        }
+    }
+    Ok(value)
+}
 pub fn load(path:&Path)->Result<Project,String>{
     let path=manifest_for(path);
     let root=path.parent().unwrap_or(Path::new("."));
