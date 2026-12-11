@@ -96,7 +96,7 @@ impl App {
         self.field_view(
             ui,
             "Field preview",
-            "Right drag to orbit · Middle drag to pan · Scroll to zoom",
+            "Drag to orbit · Shift+drag or 2-finger to pan · Pinch / scroll to zoom",
             height - 83.0,
         );
         if let Some(project) = &self.project {
