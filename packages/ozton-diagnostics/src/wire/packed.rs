@@ -1,6 +1,7 @@
 //! Fixed-order hot record layouts. A layout ID replaces every field header.
-use super::{MAX_PAYLOAD, PREFIX, SYNC, Value, decode::varint, encode, finish, put_varint, schema};
 use std::{io, time::Duration};
+
+use super::{MAX_PAYLOAD, PREFIX, SYNC, Value, decode::varint, encode, finish, put_varint, schema};
 
 pub(super) const PACKED: u64 = 64;
 #[derive(Clone, Copy)]
@@ -15,12 +16,7 @@ pub(super) type Layout = &'static [(&'static str, Ty)];
 
 pub(super) fn layout(kind: u64) -> Option<Layout> {
     Some(match kind {
-        3 => &[
-            ("x_m", F),
-            ("y_m", F),
-            ("heading_rad", F),
-            ("trusted", B),
-        ], // LIVE_POSE
+        3 => &[("x_m", F), ("y_m", F), ("heading_rad", F), ("trusted", B)], // LIVE_POSE
         5 => &[
             ("seq", U),
             ("level", E),
@@ -41,12 +37,7 @@ pub(super) fn layout(kind: u64) -> Option<Layout> {
             ("accel_right_mps2", F),
             ("accel_forward_mps2", F),
         ], // TRACKING_INPUT
-        8 => &[
-            ("seq", U),
-            ("level", E),
-            ("index", U),
-            ("travel_m", F),
-        ], // TRACKING_WHEEL
+        8 => &[("seq", U), ("level", E), ("index", U), ("travel_m", F)],    // TRACKING_WHEEL
         17 => &[
             ("level", E),
             ("command", E),
@@ -119,7 +110,9 @@ fn write_value(out: &mut Vec<u8>, ty: Ty, value: Value<'_>) -> Option<()> {
 
 pub(super) fn read_value<'a>(input: &mut &'a [u8], ty: Ty) -> Option<Value<'a>> {
     Some(match ty {
-        F => Value::Number(f64::from(f32::from_le_bytes(input.split_off(..4)?.try_into().ok()?))),
+        F => Value::Number(f64::from(f32::from_le_bytes(
+            input.split_off(..4)?.try_into().ok()?,
+        ))),
         U => Value::Unsigned(varint(input)?),
         E => Value::Text(schema::symbol(varint(input)?)?),
         B => Value::Bool(match *input.split_off_first()? {
@@ -148,11 +141,18 @@ where
         output.clear();
         output.extend_from_slice(&SYNC);
         output.extend_from_slice(&[0; 2]);
-        put_varint(output, time.map_or(0, |t| t.as_micros().min(u128::from(u64::MAX - 1)) as u64 + 1));
+        put_varint(
+            output,
+            time.map_or(0, |t| {
+                t.as_micros().min(u128::from(u64::MAX - 1)) as u64 + 1
+            }),
+        );
         put_varint(output, PACKED + id);
         let mut items = fields.clone();
         let matched = layout.iter().all(|&(key, ty)| {
-            items.next().is_some_and(|(actual, value)| actual == key && write_value(output, ty, value).is_some())
+            items.next().is_some_and(|(actual, value)| {
+                actual == key && write_value(output, ty, value).is_some()
+            })
         }) && items.next().is_none();
         if matched && output.len() <= MAX_PAYLOAD + PREFIX {
             return finish(output);
@@ -175,7 +175,13 @@ mod tests {
             ("trusted", Value::Bool(true)),
         ];
         let mut bytes = Vec::new();
-        encode_typed(&mut bytes, "LIVE_POSE", Some(Duration::from_secs(10)), fields).unwrap();
+        encode_typed(
+            &mut bytes,
+            "LIVE_POSE",
+            Some(Duration::from_secs(10)),
+            fields,
+        )
+        .unwrap();
         assert_eq!(bytes.len(), 24);
         let mut decoder = Decoder::default();
         decoder.push(&bytes);
@@ -186,7 +192,10 @@ mod tests {
 
     #[test]
     fn custom_fields_and_exact_f64_are_not_lost() {
-        let fields = [("x_m", Value::Number(1.234567890123)), ("custom", Value::Unsigned(42))];
+        let fields = [
+            ("x_m", Value::Number(1.234567890123)),
+            ("custom", Value::Unsigned(42)),
+        ];
         let mut bytes = Vec::new();
         encode_typed(&mut bytes, "LIVE_POSE", None, fields).unwrap();
         let mut decoder = Decoder::default();

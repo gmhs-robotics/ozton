@@ -51,12 +51,8 @@ impl Frame {
 
     /// Native typed telemetry, with no formatting or numeric parsing.
     #[cfg(feature = "logging")]
-    pub fn typed<'a, I>(
-        &self,
-        level: Level,
-        kind: &str,
-        fields: I,
-    ) where
+    pub fn typed<'a, I>(&self, level: Level, kind: &str, fields: I)
+    where
         I: IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
         I::IntoIter: Clone,
     {
