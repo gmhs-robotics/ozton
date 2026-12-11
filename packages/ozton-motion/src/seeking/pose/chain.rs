@@ -9,7 +9,7 @@ use ozton_math::{
 };
 
 use super::{
-    Engine, MotionExecution, PathActions, PoseMotionError, TravelDirection,
+    Engine, MotionExecution, PoseMotionError, TravelDirection,
     session::{Arrival, PathStage, PoseSession, Trajectory},
 };
 use crate::{MotionResult, basic::differential::DifferentialTarget, config::blended_limits};
@@ -32,7 +32,6 @@ pub struct MotionSegment<'a> {
     command: Command<'a>,
     stop: bool,
     name: Option<&'a str>,
-    actions: PathActions<'a>,
 }
 
 impl<'a> MotionSegment<'a> {
@@ -42,20 +41,12 @@ impl<'a> MotionSegment<'a> {
             command,
             stop: false,
             name: None,
-            actions: PathActions::new(),
         }
     }
 
     #[must_use]
     pub fn named(mut self, name: &'a str) -> Self {
         self.name = Some(name);
-        self
-    }
-
-    /// Attach one-shot mechanism actions to a path segment.
-    #[must_use]
-    pub fn with_actions(mut self, actions: PathActions<'a>) -> Self {
-        self.actions = actions;
         self
     }
 
@@ -77,18 +68,17 @@ impl<'a> MotionSegment<'a> {
     fn valid(&self) -> bool {
         self.engine.config.valid()
             && match self.command {
-                Command::Path(path) => self.actions.valid(path),
-                Command::Distance(d) => self.actions.is_empty() && d.value.is_finite(),
-                Command::Heading(h) => self.actions.is_empty() && h.value.is_finite(),
+                Command::Path(_) => true,
+                Command::Distance(d) => d.value.is_finite(),
+                Command::Heading(h) => h.value.is_finite(),
                 Command::Point(p) | Command::TurnPoint(p) => {
-                    self.actions.is_empty() && p.is_finite()
+                    p.is_finite()
                 }
                 Command::Pose(p) | Command::StraightPose(p) => {
-                    self.actions.is_empty() && p.is_finite()
+                    p.is_finite()
                 }
                 Command::Arc(r, s) => {
-                    self.actions.is_empty()
-                        && r.value.is_finite()
+                    r.value.is_finite()
                         && r.value > 0.0
                         && s.value.is_finite()
                         && s.value.abs() <= core::f64::consts::TAU
@@ -183,11 +173,19 @@ impl<'a> MotionSegment<'a> {
 
 /// The common execution trait for any bound command or composed chain.
 #[allow(async_fn_in_trait)]
-pub trait RunMotion {
+pub trait RunMotion: Sized {
+    #[doc(hidden)]
+    fn with_execution_timing(self, period: Duration, gap: Duration) -> Self;
     async fn run<D: MotionExecution>(self, drive: &mut D) -> MotionResult<D>;
 }
 
 impl RunMotion for MotionSegment<'_> {
+    fn with_execution_timing(mut self, period: Duration, gap: Duration) -> Self {
+        self.engine.config.timing.period = period;
+        self.engine.config.timing.maximum_gap = gap;
+        self
+    }
+
     async fn run<D: MotionExecution>(self, drive: &mut D) -> MotionResult<D> {
         execute(drive, &mut [self]).await
     }
@@ -226,6 +224,14 @@ impl<'a> MotionChain<'a> {
 }
 
 impl RunMotion for MotionChain<'_> {
+    fn with_execution_timing(mut self, period: Duration, gap: Duration) -> Self {
+        for segment in &mut self.segments {
+            segment.engine.config.timing.period = period;
+            segment.engine.config.timing.maximum_gap = gap;
+        }
+        self
+    }
+
     async fn run<D: MotionExecution>(mut self, drive: &mut D) -> MotionResult<D> {
         execute(drive, &mut self.segments).await
     }
@@ -506,7 +512,6 @@ async fn run_paths<D: MotionExecution>(
             config,
             end_distance: distance.min(path.end().distance),
             name: segment.name,
-            actions: &mut segment.actions,
         });
     }
     stages

@@ -183,6 +183,6 @@ impl MotionExecutor {
 
     /// Run a bound autonomous motion using the canonical sequence lifecycle.
     pub async fn run<D: MotionExecution, R: RunMotion>(&mut self, drive: &mut D, motion: R) -> MotionResult<D> {
-        motion.run(drive).await
+        motion.with_execution_timing(self.period, self.maximum_gap).run(drive).await
     }
 }

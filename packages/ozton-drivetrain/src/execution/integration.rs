@@ -7,7 +7,7 @@ use vexide::smart::PortError;
 
 use super::{MotionExecution, RangeResetDrive};
 use crate::{
-    BrakeMode, BrakeMotors, Drive, Drivetrain, Footprint, WheelSpeedError,
+    BrakeMode, BrakeMotors, ChassisCommand, ChassisFault, Drive, Drivetrain, Footprint, WheelSpeedError,
     model::{Differential, MotionGeometry},
 };
 
@@ -60,6 +60,13 @@ impl<G: MotionGeometry, T, L: LocalizationEstimate> MotionExecution
 
     fn drive_wheels(&mut self, speeds: [Velocity; 2]) -> Result<(), Self::Error> {
         self.model.drive_wheel_speeds(speeds).map_err(Into::into)
+    }
+
+    fn apply_motion_command(&mut self, command: ChassisCommand) -> Result<(), Self::Error> {
+        self.model.apply_command(command).map_err(|error| match error {
+            ChassisFault::Device(error) => DriveMotionFault::Output(error),
+            _ => DriveMotionFault::InvalidCommand,
+        })
     }
 
     fn brake(&mut self) -> Result<(), Self::Error> {

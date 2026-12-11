@@ -18,7 +18,6 @@ use crate::Lookahead;
 pub(crate) struct PathObservation {
     pub distance: f64,
     pub cross_track: f64,
-    pub remaining_time: f64,
     pub nominal_progress_time: f64,
 }
 
@@ -94,7 +93,6 @@ impl<'path> ProfiledFollower<'path> {
         PathObservation {
             distance,
             cross_track: self.geometric.pose.position.distance(pose.position),
-            remaining_time: (path.end().time - self.geometric.time).max(0.0) / self.time_scale(),
             nominal_progress_time: self.geometric.time,
         }
     }
