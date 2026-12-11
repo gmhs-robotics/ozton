@@ -1,20 +1,38 @@
 name: Robot Hub
 on:
   push:
-    branches: [feat/log-replay-3d]
+    branches: [main, 'integration/**', 'feat/**']
     paths:
       - 'tools/log-replay/**'
       - 'tools/robot-description/**'
       - '.github/workflows/robot-hub.yml'
+      - 'packages/ozton-math/**'
+      - 'packages/ozton-tracking/**'
+      - 'packages/ozton-motion/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  pull_request:
+    paths:
+      - 'tools/**'
+      - 'packages/**'
+      - '.github/workflows/robot-hub.yml'
   workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hub-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: tools/log-replay
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev pkg-config libgl1-mesa-dev
       - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable check --bin ozton-hub
