@@ -128,7 +128,7 @@ pub(super) fn enqueue(
             if text.write_fmt(fields).is_ok() {
                 if super::formatted(packet, kind, time, sequence, Some(level.label()), text).is_ok()
                 {
-                    publish(packet, level.priority());
+                    publish(packet, kind, level.priority());
                 }
             }
         }
@@ -167,7 +167,7 @@ pub(super) fn enqueue_typed<'a, I>(
                 .into_iter()
                 .chain([("level", Value::Text(level.label()))]);
             if wire::encode_typed(&mut packet, kind, Some(time), prefix.chain(fields)).is_ok() {
-                publish(&packet, level.priority());
+                publish(&packet, kind, level.priority());
             }
         }
     }
@@ -177,14 +177,42 @@ pub(super) fn enqueue_typed<'a, I>(
 
 /// Every canonical frame is encoded once and offered independently to both sinks.
 #[cfg(target_os = "vexos")]
-fn publish(packet: &[u8], priority: bool) {
+fn publish(packet: &[u8], kind: &str, priority: bool) {
     if sd_enabled() {
         crate::sd::enqueue(packet, priority);
     }
-    usb::enqueue(packet);
+    usb::enqueue(packet, kind, priority);
 }
 
-#[cfg(target_os = "vexos")]
+// The radio profile is opt-in, and independent of the SD recording sink.
+#[cfg(all(feature = "usb-radio", not(feature = "usb-full"), any(target_os = "vexos", test)))]
+#[path = "radio.rs"]
+mod radio;
+
+#[cfg(all(target_os = "vexos", feature = "usb-radio", not(feature = "usb-full")))]
+mod usb {
+    use std::sync::Mutex;
+    use super::radio::RadioQueue;
+    static QUEUE: Mutex<RadioQueue> = Mutex::new(RadioQueue::new());
+    pub(super) fn enqueue(frame: &[u8], kind: &str, priority: bool) {
+        if let Ok(mut queue) = QUEUE.try_lock() {
+            queue.enqueue(frame, kind, priority);
+        }
+    }
+    pub(super) fn flush() {
+        if let Ok(mut queue) = QUEUE.try_lock() {
+            let free = unsafe { vex_sdk::vexSerialWriteFree(1) }.max(0) as usize;
+            // Keep at most 96 bytes in the SDK's 2048-byte output FIFO.
+            let available = free.saturating_sub(2048 - 96);
+            queue.flush(super::now(), available, |bytes| {
+                unsafe { vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), bytes.len() as u32) }
+                    .max(0) as usize
+            });
+        }
+    }
+}
+
+#[cfg(all(target_os = "vexos", any(not(feature = "usb-radio"), feature = "usb-full")))]
 mod usb {
     use std::{collections::VecDeque, sync::Mutex};
 
@@ -210,7 +238,7 @@ mod usb {
             true
         }
     }
-    pub(super) fn enqueue(frame: &[u8]) {
+    pub(super) fn enqueue(frame: &[u8], _kind: &str, _priority: bool) {
         if let Ok(mut queue) = QUEUE.try_lock() {
             if queue.dropped != 0 {
                 let mut gap = Vec::new();
@@ -275,7 +303,7 @@ pub fn live_pose(time: Duration, position: [f64; 3], trusted: bool) {
             )
             .is_ok()
             {
-                publish(&packet, false);
+                publish(&packet, "LIVE_POSE", false);
             }
         }
     }

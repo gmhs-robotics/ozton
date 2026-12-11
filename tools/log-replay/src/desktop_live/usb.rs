@@ -179,6 +179,13 @@ impl Stream {
                     let mut last_diagnostic = Instant::now();
                     let mut raw_bytes = 0u64;
                     let mut timeouts = 0u64;
+                    let mut polls = 0u64;
+                    let mut nonempty = 0u64;
+                    let mut padding = 0u64;
+                    let mut peak_chunk = 0usize;
+                    let mut poses = 0u64;
+                    let mut last_pose_time: Option<Instant> = None;
+                    let mut interval_bytes = 0u64;
                     let mut retry = LinkRetry::default();
                     loop {
                         if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
@@ -227,12 +234,22 @@ impl Stream {
                             }
                         };
                         raw_bytes += data.len() as u64;
-                        if last_diagnostic.elapsed() >= Duration::from_secs(5) {
-                            crate::desktop_journal::event("INFO", "usb", format!("port={system_port} raw_bytes={raw_bytes} saved_bytes={} rows={} rejected={} timeouts={timeouts}", recording.bytes, recording.window.total, recording.receiver.rejected));
-                            last_diagnostic = Instant::now();
-                        }
+                        interval_bytes += data.len() as u64;
+                        polls += 1;
+                        if !data.is_empty() { nonempty += 1; }
+                        padding += data.iter().filter(|&&byte| byte == 0).count() as u64;
+                        peak_chunk = peak_chunk.max(data.len());
                         if let Some(pose) = recording.push(&data).map_err(|e| e.to_string())? {
+                            poses += 1;
+                            last_pose_time = Some(Instant::now());
                             if let Ok(mut latest) = sample.lock() { *latest = Some(pose); }
+                        }
+                        if last_diagnostic.elapsed() >= Duration::from_secs(5) {
+                            let rate = interval_bytes as f64 / last_diagnostic.elapsed().as_secs_f64();
+                            let pose_age_ms = last_pose_time.map(|t| t.elapsed().as_millis());
+                            crate::desktop_journal::event("INFO", "usb", format!("port={system_port} raw_bytes={raw_bytes} rate_Bps={rate:.1} polls={polls} nonempty={nonempty} zero_padding={padding} max_chunk={peak_chunk} poses={poses} pose_age_ms={pose_age_ms:?} saved_bytes={} rows={} rejected={} timeouts={timeouts}", recording.bytes, recording.window.total, recording.receiver.rejected));
+                            last_diagnostic = Instant::now();
+                            interval_bytes = 0;
                         }
                         if last_view.elapsed() >= VIEW_INTERVAL {
                             recording.file.flush().map_err(|e| e.to_string())?;
