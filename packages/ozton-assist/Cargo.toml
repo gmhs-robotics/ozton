@@ -10,6 +10,11 @@ edition = "2024"
 workspace = true
 
 [dependencies]
+ozton-diagnostics = { workspace = true }
+vexide = { workspace = true, optional = true }
 ozton-drivetrain = { workspace = true }
 ozton-math = { workspace = true }
 ozton-motion = { workspace = true }
+
+[features]
+vex = ["dep:vexide"]

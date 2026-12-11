@@ -18,7 +18,7 @@ pub use crate::{
     Alliance,
     assist::{
         AntiTipAssist, CurvatureDrive, DriveAssist, DriveAssists, HeadingHoldAssist,
-        MotorBalanceAssist, TiltAxis,
+        MotorBalanceAssist, MotorHealth, MotorWarningAssist, TiltAxis,
     },
     autonomous::{ControlError, ControlResult},
     control::Pid,
