@@ -198,8 +198,9 @@ mod tests {
 
     #[test]
     fn mapped_opposing_ranges_measure_motion_independent_of_encoder_pose() {
-        use crate::{RangeObservation, field::Field, localizer::ranges::constrain_sample};
         use ozton_math::{localization::range::cast, qty};
+
+        use crate::{RangeObservation, field::Field, localizer::ranges::constrain_sample};
 
         let map: Vec<_> = Field::rectangle(qty!(3 m), qty!(3 m), qty!(30 cm))
             .unwrap()
