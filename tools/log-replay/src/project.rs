@@ -140,16 +140,40 @@ pub fn manifest_for(path:&Path)->PathBuf{
         if new.exists()||!legacy.exists(){new}else{legacy}
     }else{path.to_owned()}
 }
+/// Convert the authoritative description into the viewer's derived geometry.
+pub fn apply_description(p:&mut Project,r:&ozton_description::Robot)->Result<(),String>{
+    r.validate()?;
+    let [w,l]=r.geometry.size();let [x,y]=r.geometry.center();
+    p.name=r.name.clone();
+    p.scene.robot_width_m=w as f32;p.scene.robot_length_m=l as f32;
+    p.scene.robot_center_right_m=x as f32;p.scene.robot_center_forward_m=y as f32;
+    if let Some(height)=r.geometry.height{p.scene.robot_height_m=height.metres() as f32;}
+    p.geometry_measured=r.geometry.height.is_some();
+    p.scene.auto_survey_geometry=false;p.scene.auto_survey_mounts=false;p.scene.clockwise_heading=false;
+    p.scene.sensors.clear();p.ports.clear();
+    let origin=r.geometry.tracking_origin.map(|l|l.metres());
+    for d in &r.devices{p.ports.insert(d.port,d.label.clone());}
+    for (i,name) in r.tracking.ranges.iter().enumerate(){
+        let m=r.device(name)?.mount.ok_or("Range mount missing")?;let [x,y,z]=m.xyz();
+        p.scene.sensors.insert(i.to_string(),Mount{right_m:(x-origin[0]) as f32,forward_m:(y-origin[1]) as f32,height_m:(z-origin[2]) as f32,bearing_deg:m.yaw.degrees() as f32});
+    }
+    let d=&r.differential;
+    p.drive=Drive{left_motor_ports:d.left.iter().map(|m|r.device(&m.device).map(|d|d.port)).collect::<Result<Vec<_>,_>>()?,right_motor_ports:d.right.iter().map(|m|r.device(&m.device).map(|d|d.port)).collect::<Result<Vec<_>,_>>()?,track_width_m:Some(d.track_width.metres()),wheel_diameter_m:Some(d.wheel_diameter.metres()),wheel_per_motor_rev:None,wheel_per_motor_rev_by_port:BTreeMap::new()};
+    for m in d.left.iter().chain(&d.right){p.drive.wheel_per_motor_rev_by_port.insert(r.device(&m.device)?.port,m.gearing.iter().map(|&(a,b)|a as f64/b as f64).product());}
+    p.scene.validate()?;Ok(())
+}
 pub fn load(path:&Path)->Result<Project,String>{
     let path=manifest_for(path);
-    if !path.exists()&&path.file_name().is_some_and(|n|n=="ozton.json"){
-        let firmware=crate::deploy::discover(path.parent().unwrap_or(Path::new(".")))?;
-        return Ok(Project::new(firmware.package));
-    }
-    let p:Project=serde_json::from_reader(fs::File::open(&path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    let root=path.parent().unwrap_or(Path::new("."));
+    let mut p:Project=if !path.exists()&&path.file_name().is_some_and(|n|n=="ozton.json"){
+        Project::new(crate::deploy::discover(root)?.package)
+    }else{serde_json::from_reader(fs::File::open(&path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?};
+    let description=root.join("robot.ron");
+    if description.is_file(){apply_description(&mut p,&ozton_description::Robot::read(&description)?)?;}
     p.validate()?;Ok(p)
 }
 pub fn read_scene(path:&Path)->Result<Config,String>{
+    if path.is_dir()||path.file_name().is_some_and(|v|v=="robot.ron"||v=="ozton.json"||v=="robot.json"){let root=if path.is_dir(){path}else{path.parent().unwrap_or(Path::new("."))};if root.join("robot.ron").is_file(){return Ok(load(root)?.scene);}}
     let data:Value=serde_json::from_reader(fs::File::open(path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
     let mut scene=if data.get("schema_version").is_some(){let p:Project=serde_json::from_value(data).map_err(|e|e.to_string())?;p.validate()?;p.scene}else{serde_json::from_value(data).map_err(|e|e.to_string())?};
     scene.validate()?;
