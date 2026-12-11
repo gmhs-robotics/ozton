@@ -171,7 +171,7 @@ impl OverrideLayout {
     /// These movable objects must never enter the persistent optical map.
     #[cfg(not(target_os = "vexos"))]
     pub fn initial_motion_map(self) -> Option<MotionMap> {
-        let mut map = self.motion_map()?;
+        let mut map = self.fixed_motion_map()?;
         let a = qty!(598.1 mm).value;
         let b = qty!(1196.1 mm).value;
         let wall = qty!(1783.2 mm).value;
@@ -226,23 +226,35 @@ impl OverrideLayout {
                     map.add(round(DVec2::new(side * edge, t))?);
                     map.add(round(DVec2::new(t, side * edge))?);
                 }
-                // Loader envelopes: 95 mm inward depth, 107 mm conservative
-                // width, 290.6 mm from the adjacent perpendicular wall.
-                let depth = qty!(95 mm).value;
-                let loader = DVec2::new(
-                    side * (wall - depth * 0.5),
-                    along * (wall - qty!(290.6 mm).value),
-                );
-                map.add(prism(
-                    loader,
-                    DVec2::new(depth * 0.5, qty!(53.5 mm).value),
-                    qty!(583.5 mm),
-                )?);
             }
         }
         // Toggle bars are mounted atop the perimeter. The wall footprint
         // already bounds their nominal horizontal location; flush registration
         // assumes the stowed robot physically clears the overhead hardware.
+        Some(map)
+    }
+
+    /// Fixed obstacles for a cleared practice field, including goals and loaders.
+    #[cfg(not(target_os = "vexos"))]
+    pub fn fixed_motion_map(self) -> Option<MotionMap> {
+        let mut map = self.motion_map()?;
+        let wall = qty!(1783.2 mm).value;
+        let depth = qty!(95 mm).value;
+        let half = DVec2::new(depth * 0.5, qty!(53.5 mm).value);
+        // Loaders sit 290.6 mm from the adjacent perpendicular wall.
+        for side in [-1.0, 1.0] {
+            for along in [-1.0, 1.0] {
+                let center = DVec2::new(
+                    side * (wall - half.x),
+                    along * (wall - qty!(290.6 mm).value),
+                );
+                map.add(Surface::rectangle(
+                    center - half,
+                    center + half,
+                    qty!(583.5 mm),
+                )?);
+            }
+        }
         Some(map)
     }
 
@@ -320,6 +332,15 @@ mod tests {
         for layout in [OVERRIDE, OVERRIDE_SKILLS] {
             let motion = layout.motion_map().unwrap();
             assert_eq!(motion.surfaces().len(), 9);
+            let fixed = layout.fixed_motion_map().unwrap();
+            assert_eq!(fixed.surfaces().len(), 13);
+            let initial = layout.initial_motion_map().unwrap();
+            assert!(
+                fixed
+                    .surfaces()
+                    .iter()
+                    .all(|surface| initial.surfaces().contains(surface))
+            );
             let chassis = Footprint::new(qty!(38 cm), qty!(38 cm)).unwrap();
             for field in [Field::PORTABLE, Field::METAL] {
                 let map = layout.surface_map(field).unwrap();
