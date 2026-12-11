@@ -1,3 +1,4 @@
+mod dashboard;
 mod log;
 mod models;
 mod scene;
@@ -44,7 +45,7 @@ fn plot(name:&str,data:&[[f64;2]],t:f64,duration:f64,x:f32,y:f32,w:f32,h:f32,col
     label(&format!("{lo:.3} .. {hi:.3} | {value}"),x+5.0,y+h-3.0,13.0,LIGHTGRAY);
 }
 fn is_event(r:&log::Row)->bool {
-    matches!(r.kind.as_str(),"SD_GAP"|"LOCALIZATION_REGISTER") ||
+    (r.kind=="EVENT" && matches!(r.text("source"),"competition"|"autonomous"|"startup"|"IMU")) || matches!(r.kind.as_str(),"SD_GAP"|"LOCALIZATION_REGISTER") ||
     (r.kind=="DSR" && r.text("status")=="applied") ||
     (matches!(r.kind.as_str(),"MOTION_STEP"|"PATH_TICK") && r.text("complete")=="true")
 }
@@ -75,14 +76,16 @@ async fn main() {
     let mut top=false; let mut follow=false; let mut future=false; let mut ranges=true;
     let mut layers=[true,true,true,false,false];
     let mut az=0.7f32; let mut pitch=0.95f32; let mut distance=5.5f32;
-    let mut scroll=0usize; let mut query=String::new(); let mut searching=false; let mut inspector=false;
-    let mut pinned:Vec<String>=Vec::new(); let mut mouse=mouse_position();
+    let mut scroll=0usize; let mut query=String::new(); let mut searching=false; let mut tab=0usize; let mut graph_focus=false;
+    let mut pinned=dashboard::preset(&sessions[0],0); let mut mouse=mouse_position();
     let events:Vec<Vec<(f64,String)>>=sessions.iter().map(|s| s.rows.iter()
-        .filter(|r|is_event(r)).filter_map(|r|Some((r.time?,r.kind.clone()))).collect()).collect();
+        .filter(|r|is_event(r)).filter_map(|r|Some((r.time?,dashboard::event_title(r)))).collect()).collect();
+    let log_rows:Vec<Vec<usize>>=sessions.iter().map(|s|s.rows.iter().enumerate().filter_map(|(i,r)|dashboard::event(r).then_some(i)).collect()).collect();
     loop {
         let s=&sessions[selected]; let w=screen_width(); let h=screen_height();
         let side=(w*0.32).clamp(220.0,520.0).min(w*0.48); let left=w-side;
-        let view_h=(h*0.64).max(150.0); let timeline_y=view_h+6.0;
+        let view_h=(h*(if graph_focus {0.33}else{0.55})).max(150.0); let timeline_y=view_h+6.0;
+        if !searching && is_key_pressed(KeyCode::G){graph_focus=!graph_focus;}
         if !searching && is_key_pressed(KeyCode::Space){play=!play;}
         if !searching && is_key_pressed(KeyCode::Right){t=(t+0.02).min(s.duration);play=false;}
         if !searching && is_key_pressed(KeyCode::Left){t=(t-0.02).max(0.0);play=false;}
@@ -104,7 +107,7 @@ async fn main() {
         let position=if top {target+vec3(0.0,distance,0.0)} else {target+vec3(distance*pitch.cos()*az.sin(),distance*pitch.sin(),distance*pitch.cos()*az.cos())};
         set_camera(&Camera3D{position,target,up:if top {vec3(0.0,0.0,-1.0)} else {Vec3::Y},
             projection:if top {Projection::Orthographics} else {Projection::Perspective},
-            fovy:if top {distance} else {45.0_f32.to_radians()},aspect:Some(left/view_h),viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
+            fovy:if top {distance} else {45.0},aspect:Some(left/view_h),viewport:Some((0,(h-view_h) as i32,left as i32,view_h as i32)),..Default::default()});
         scene::draw(s,&cfg,t,&layers,future,ranges,if use_models{assets.as_ref()}else{None});
         set_default_camera();
         draw_rectangle(0.0,0.0,left,66.0,Color::new(0.07,0.08,0.12,1.0));
@@ -130,7 +133,7 @@ async fn main() {
         let markers=&events[selected];
         for (rt,kind) in markers {
             let px=tx+(*rt/s.duration.max(0.001)) as f32*tw;
-            draw_rectangle(px,ty,2.0,12.0,if kind=="SD_GAP"{RED}else{GOLD});
+            draw_rectangle(px,ty,2.0,12.0,if kind.starts_with("SD_GAP"){RED}else{GOLD});
         }
         if !searching && is_key_pressed(KeyCode::PageUp) {
             if let Some((rt,_))=markers.iter().rev().find(|(rt,_)|*rt<t-0.001){t=*rt;play=false;}
@@ -143,27 +146,33 @@ async fn main() {
                 let delta=|v:f64|(tx+(v/s.duration.max(0.001)) as f32*tw-mx).abs();
                 delta(*a).total_cmp(&delta(*b))
             }).filter(|(rt,_)|(tx+(*rt/s.duration.max(0.001)) as f32*tw-mx).abs()<6.0) {
-                label(&format!("{kind} | {rt:.3}s"),(mx-80.0).clamp(8.0,(left-220.0).max(8.0)),ty-8.0,14.0,GOLD);
+                label(&trim(&format!("{kind} | {rt:.3}s"),42),(mx-80.0).clamp(8.0,(left-220.0).max(8.0)),ty-8.0,14.0,GOLD);
             }
         }
         draw_rectangle(tx+(t/s.duration.max(0.001)) as f32*tw-2.0,ty-4.0,4.0,20.0,WHITE);
         if inside(tx,ty-5.0,tw,24.0)&&is_mouse_button_down(MouseButton::Left){t=((mx-tx)/tw).clamp(0.0,1.0) as f64*s.duration;play=false;}
         // Up to four user-selected channels share the replay time axis.
-        let py=timeline_y+74.0;
+        let preset_y=timeline_y+70.0;
+        let preset_names=["Pose","Velocity","Battery","Timing"];
+        for (i,name) in preset_names.iter().enumerate(){if button(name,8.0+i as f32*75.0,preset_y,70.0,false){pinned=dashboard::preset(s,i);}}
+        if button("Graphs (G)",310.0,preset_y,96.0,graph_focus){graph_focus=!graph_focus;}
+        let py=preset_y+30.0;
         if pinned.is_empty(){label("Select telemetry channels on the right to plot them.",12.0,py+22.0,18.0,LIGHTGRAY);}
-        let ph=((h-py)/pinned.len().max(1) as f32).max(42.0);
+        let ph=((h-py)/pinned.len().max(1) as f32).max(0.0);
         for (i,name) in pinned.iter().enumerate() {
-            if let Some(data)=s.series.get(name){
+            if ph>=42.0 {if let Some(data)=s.series.get(name){
                 plot(name,data,t,s.duration,8.0,py+i as f32*ph,left-16.0,ph-4.0,scene::path_color(i));
                 if inside(8.0,py+i as f32*ph,left-16.0,ph-4.0)&&is_mouse_button_pressed(MouseButton::Left) {
                     t=((mx-14.0)/(left-28.0)).clamp(0.0,1.0) as f64*s.duration;play=false;
                 }
-            }
+            }}
         }
         draw_rectangle(left,0.0,side,h,Color::new(0.09,0.105,0.135,1.0));
         let sx=left+10.0;
-        if button("Channels",sx,8.0,90.0,!inspector){inspector=false;scroll=0;}
-        if button("Records",sx+95.0,8.0,80.0,inspector){inspector=true;scroll=0;}
+        let tab_width=(side-24.0)/4.0;
+        for (i,name) in ["Brain","Graphs","Logs","Records"].iter().enumerate(){
+            if button(name,sx+i as f32*tab_width,8.0,tab_width-3.0,tab==i){tab=i;scroll=0;}
+        }
         if button(&trim(&format!("Search: {query}"),38),sx,40.0,side-20.0,searching){searching=!searching;}
         if searching {
             while let Some(ch)=get_char_pressed(){if !ch.is_control(){query.push(ch);scroll=0;}}
@@ -177,7 +186,9 @@ async fn main() {
         }
         let filter=query.to_lowercase();
         let capacity=((h-90.0)/23.0).max(1.0) as usize;
-        if !inspector {
+        if tab==0 {
+            scroll=dashboard::brain(s,t,sx,83.0,side-20.0,h-90.0,scroll);
+        } else if tab==1 {
             let channels:Vec<_>=s.series.keys().filter(|k|k.to_lowercase().contains(&filter)).collect();
             scroll=scroll.min(channels.len().saturating_sub(capacity));
             label(&format!("{} numeric channels | click to pin (4)",channels.len()),sx,83.0,15.0,LIGHTGRAY);
@@ -186,6 +197,25 @@ async fn main() {
                 if button(&trim(name,((side-24.0)/7.5) as usize),sx,90.0+i as f32*23.0,side-20.0,active){
                     if active {pinned.retain(|v|v!=*name);} else {if pinned.len()==4{pinned.remove(0);} pinned.push((**name).clone());}
                 }
+            }
+        } else if tab==2 {
+            let rows=&log_rows[selected];
+            let end=rows.partition_point(|&i|s.rows[i].time.is_none_or(|v|v<=t));
+            let filtered:Vec<_>=rows[..end].iter().rev().filter_map(|&i|{
+                let row=&s.rows[i];
+                let message=dashboard::event_title(row);
+                (filter.is_empty()||format!("{} {} {}",row.kind,row.text("level"),message).to_lowercase().contains(&filter)).then_some((row,message))
+            }).collect();
+            let count=((h-90.0)/40.0).max(1.0) as usize;
+            scroll=scroll.min(filtered.len().saturating_sub(count));
+            label(&format!("{} events through cursor | click to seek",filtered.len()),sx,83.0,15.0,LIGHTGRAY);
+            for (i,(row,msg)) in filtered.iter().skip(scroll).take(count).enumerate(){
+                let y=90.0+i as f32*40.0;
+                let c=match row.text("level"){"ERROR"=>RED,"WARN"=>ORANGE,_=>SKYBLUE};
+                if button(&format!("{:.3}s | {} | {}",row.time.unwrap_or(0.0),row.text("level"),row.kind),sx,y,side-20.0,false){
+                    if let Some(time)=row.time{t=time;play=false;}
+                }
+                label(&trim(msg,((side-25.0)/7.0) as usize),sx+4.0,y+36.0,14.0,c);
             }
         } else {
             // Latest row per stream plus untimed metadata, including build provenance.
@@ -207,7 +237,7 @@ async fn main() {
                 label(&trim(row,((side-20.0)/7.0) as usize),sx,107.0+i as f32*23.0,15.0,if row.starts_with("  "){LIGHTGRAY}else{SKYBLUE});
             }
         }
-        if change_session {selected=(selected+1)%sessions.len();t=0.0;play=false;scroll=0;pinned.clear();}
+        if change_session {selected=(selected+1)%sessions.len();t=0.0;play=false;scroll=0;pinned=dashboard::preset(&sessions[selected],0);}
         next_frame().await;
     }
 }
