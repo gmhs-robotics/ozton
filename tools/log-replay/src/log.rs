@@ -13,7 +13,7 @@ impl Row {
         self.fields.get(key).map(String::as_str).unwrap_or("")
     }
     pub fn num(&self, key: &str) -> Option<f64> {
-        let n = match self.text(key) {
+        let n: f64 = match self.text(key) {
             "true" => 1.0,
             "false" => 0.0,
             v => v.parse().ok()?,
