@@ -2,11 +2,12 @@ use std::io::{self,BufRead,Write};
 fn main()->std::process::ExitCode {
     let args:Vec<String>=std::env::args().skip(1).collect();
     let mut out=io::BufWriter::new(io::stdout().lock());
-    let result=if args.as_slice()==["serve"] {
+    let result=if matches!(args.as_slice(),[cmd] if cmd=="serve"||cmd=="mcp") {
         let stdin=io::stdin();
         for line in stdin.lock().lines(){
             let line=match line{Ok(v)=>v,Err(e)=>{eprintln!("{e}");return std::process::ExitCode::FAILURE;}};
-            let result=ozton_hub::agent::request(&line);
+            let result=if args[0]=="mcp"{ozton_hub::mcp::message(&line)}else{Some(ozton_hub::agent::request(&line))};
+            let Some(result)=result else{continue;};
             if serde_json::to_writer(&mut out,&result).is_err()||writeln!(out).is_err()||out.flush().is_err(){return std::process::ExitCode::FAILURE;}
         }
         Ok(())
