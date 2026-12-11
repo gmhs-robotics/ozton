@@ -37,7 +37,7 @@ impl PoseHistory {
         self.samples.push_back((time, pose));
     }
 
-    fn at(&self, time: Duration) -> Option<Pose> {
+    pub(super) fn at(&self, time: Duration) -> Option<Pose> {
         let &(first, _) = self.samples.front()?;
         let &(last, _) = self.samples.back()?;
         if time < first || time > last {
