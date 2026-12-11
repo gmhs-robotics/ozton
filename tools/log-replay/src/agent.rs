@@ -12,7 +12,7 @@ pub fn capabilities()->Value{
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
         "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",
         "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION",
-        "plan-inspect PLAN_JSON [ROBOT_JSON]","plan-rust PLAN_JSON","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
+        "plan-inspect PLAN_JSON [ROBOT_JSON]","plan-rust PLAN_JSON","description-read DIRECTORY","description-generate DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
         "cad":"Project manifest supports a CAD path, units, alignment and joint metadata; articulated replay pending."})
@@ -67,6 +67,8 @@ pub fn dispatch(a:&[String])->Result<Value,String>{
         "step"=>tuning::step(&session(a)?,arg(a,3)?,num(a,4)?,num(a,5)?,num(a,6)?,num(a,7)?,num(a,8)?)?,
         "plan-inspect"=>{let plan=crate::planner::Plan::load(Path::new(arg(a,1)?))?;let cfg=if let Some(p)=a.get(2){project::read_scene(Path::new(p))?}else{project::Config::default()};plan.report(&cfg)}
         "plan-rust"=>{let plan=crate::planner::Plan::load(Path::new(arg(a,1)?))?;json!({"rust":plan.rust()?,"target":"Ozton host-side build.rs","note":"Pass real path limits; export is not a firmware deployment."})}
+        "description-read"=>{let root=Path::new(arg(a,1)?);json!(ozton_description::Robot::read(&ozton_description::source_path(root))?)}
+        "description-generate"=>{let root=Path::new(arg(a,1)?);json!({"generated":ozton_description::generate(root)?})}
         "project-info"=>{let root=Path::new(arg(a,1)?);json!({"firmware":crate::deploy::discover(root)?,"project":project::load(root)?,"metadata":project::manifest_for(root)})}
         "build"=>{let root=Path::new(arg(a,1)?);let logging=match arg(a,2)?{"logging"=>true,"competition"=>false,_=>return Err("Expected competition or logging".into())};json!(crate::deploy::build(root,logging,a.get(3).is_some_and(|v|v=="nix"),|s|eprintln!("{s}"))?)}
         "builds"=>json!(crate::deploy::artifacts(Path::new(arg(a,1)?))?),
