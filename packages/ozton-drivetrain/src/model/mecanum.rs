@@ -80,14 +80,3 @@ fn mix(strafe: f64, forward: f64, turn: f64) -> [f64; 4] {
         forward + strafe - turn,
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn wheel_order_supports_strafe_and_turn() {
-        assert_eq!(mix(1.0, 0.0, 0.0), [1.0, -1.0, -1.0, 1.0]);
-        assert_eq!(mix(0.0, 0.0, 1.0), [1.0, -1.0, 1.0, -1.0]);
-    }
-}

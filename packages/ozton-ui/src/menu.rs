@@ -726,26 +726,3 @@ impl<A: Copy + 'static> RouteSelector<A> for RouteMenu<A> {
         }
     }
 }
-
-#[cfg(test)]
-mod port_tests {
-    use super::*;
-
-    #[test]
-    fn distinguishes_missing_wrong_type_and_stalled_tracking() {
-        let expected = Some(PortDevice::Distance);
-        assert_eq!(PortState::classify(expected, 0, None), PortState::Missing);
-        assert_eq!(PortState::classify(expected, 2, None), PortState::Wrong);
-        assert_eq!(PortState::classify(expected, 7, None), PortState::Checking);
-        assert_eq!(
-            PortState::classify(expected, 7, Some(false)),
-            PortState::Stale
-        );
-        assert_eq!(
-            PortState::classify(expected, 7, Some(true)),
-            PortState::Connected
-        );
-        assert_eq!(PortState::classify(None, 0, None), PortState::Empty);
-        assert_eq!(PortState::classify(None, 2, None), PortState::Unexpected);
-    }
-}

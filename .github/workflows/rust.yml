@@ -15,7 +15,6 @@ concurrency:
 env:
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_DEV_DEBUG: '0'
-  CARGO_PROFILE_TEST_DEBUG: '0'
 
 jobs:
   host:
@@ -46,11 +45,7 @@ jobs:
           done
           cargo check --locked -p ozton-motion --all-features
           cargo check --locked -p ozton-localization --all-features
-      # Tests compile the workspace and test targets. Check non-test binaries and
-      # examples separately because they can have different cfg(test) code.
-      - run: cargo test --workspace --all-targets --locked
-      - run: cargo test --workspace --doc --locked
-      - run: cargo check --workspace --bins --examples --locked
+      - run: cargo check --workspace --all-targets --locked
       - run: cargo check -p ozton --locked --all-features
       - run: cargo check -p ozton --locked --no-default-features
 

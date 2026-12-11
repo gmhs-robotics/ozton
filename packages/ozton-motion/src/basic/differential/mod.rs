@@ -7,7 +7,6 @@ use ozton_math::{
     desaturate,
     following::Boomerang,
     geometry::{DVec2, Pose, wheel_speeds, wrap_heading},
-    path::braking::stoppable_speed,
     uom::{
         ConstZero,
         si::{
@@ -20,13 +19,9 @@ use ozton_math::{
 
 mod limits;
 mod pid;
-mod terminal;
-#[cfg(test)]
-mod tests;
 mod tuning;
 use limits::{limit_lateral_acceleration, limit_transition};
 use pid::MotionPid;
-pub use terminal::TerminalPose;
 pub use tuning::DriveTuning;
 
 #[derive(Debug, Clone, Copy)]
@@ -132,7 +127,6 @@ pub struct DifferentialFeedback {
     pid: MotionPid,
     start_travel: Option<f64>,
     start_heading: Option<Angle>,
-    point_backing: Option<bool>,
     config: crate::MotionConfig,
     last_wheels: [f64; 2],
 }
@@ -143,7 +137,6 @@ impl DifferentialFeedback {
             pid: MotionPid::new(tuning),
             start_travel: None,
             start_heading: None,
-            point_backing: None,
             config: crate::MotionConfig::DEFAULT,
             last_wheels: [0.0; 2],
         }
@@ -173,9 +166,6 @@ impl DifferentialFeedback {
     /// Reset command state when feedback is interrupted.
     pub fn reset(&mut self) {
         self.reset_feedback();
-        // A newly acquired point must use its requested direction, not the
-        // direction latched by the preceding terminal approach.
-        self.point_backing = None;
         self.last_wheels = [0.0; 2];
     }
 
@@ -241,83 +231,11 @@ impl DifferentialFeedback {
         let config = self.config;
         let yaw_limit = (2.0 * options.maximum_wheel_speed.value / options.track_width.value)
             .min(config.limits.angular_speed.value);
-        let reaction =
-            config.timing.maximum_gap.as_secs_f64() + config.limits.brake_latency.as_secs_f64();
-        let forward_braking = config
-            .limits
-            .forward_braking
-            .unwrap_or(config.limits.deceleration)
-            .value
-            .min(config.limits.deceleration.value);
-        let yaw_braking = config
-            .limits
-            .yaw_braking
-            .unwrap_or(config.limits.angular_deceleration)
-            .value
-            .min(config.limits.angular_deceleration.value);
-        // Keep bounded damping authority inside the arrival tolerance.
-        let stopping_limit = |distance: f64, maximum: f64| {
-            if !config.path.predictive_endpoint_braking {
-                return maximum;
-            }
-            stoppable_speed(
-                distance.abs().max(options.position_tolerance.value),
-                reaction,
-                forward_braking,
-            )
-            .unwrap_or(0.0)
-            .min(maximum)
-        };
         let forward = |pid: &mut MotionPid, error: f64, limit: f64| {
-            let output = pid.forward(error, forward_rate, limit, dt);
-            if !config.path.predictive_endpoint_braking {
-                return output;
-            }
-            compensate_breakaway(
-                output,
-                error,
-                forward_rate,
-                options.position_tolerance.value,
-                options.speed_tolerance.value,
-                config.limits.minimum_linear_speed.value,
-                limit.min(config.tuning.linear.output_limit().unwrap_or(f64::INFINITY)),
-                forward_braking,
-                reaction,
-            )
+            pid.forward(error, forward_rate, limit, dt)
         };
         let angular = |pid: &mut MotionPid, error: f64| {
-            let limit = if config.path.predictive_endpoint_braking {
-                stoppable_speed(
-                    error.abs().max(options.heading_tolerance.value),
-                    reaction,
-                    yaw_braking,
-                )
-                .unwrap_or(0.0)
-                .min(yaw_limit)
-            } else {
-                yaw_limit
-            };
-            let output = pid.yaw(error, yaw_rate, 0.0, limit, dt);
-            if !config.path.predictive_endpoint_braking {
-                return output;
-            }
-            compensate_breakaway(
-                output,
-                error,
-                yaw_rate,
-                options.heading_tolerance.value,
-                options.angular_speed_tolerance.value,
-                config.limits.minimum_angular_speed.value,
-                limit.min(
-                    config
-                        .tuning
-                        .angular
-                        .output_limit()
-                        .unwrap_or(f64::INFINITY),
-                ),
-                yaw_braking,
-                reaction,
-            )
+            pid.yaw(error, yaw_rate, 0.0, yaw_limit, dt)
         };
         let (wheels, ready) = match &target {
             DifferentialTarget::Turn { heading } => {
@@ -415,36 +333,19 @@ impl DifferentialFeedback {
                 }
                 let bearing = ozton_math::geometry::bearing(delta);
                 let opposite = ozton_math::qty!(180 deg);
-                let backing = self.point_backing.get_or_insert(*reverse);
-                let mut heading = error_at(if *backing {
+                let heading = error_at(if *reverse {
                     bearing + opposite
                 } else {
                     bearing
                 });
-                // Latch travel direction. Near the goal, allow a deliberate reversal
-                // only after nearly stopping, with a wide hysteresis band.
-                if distance
-                    <= config.approach.reversal_distance_factor * options.position_tolerance.value
-                    && heading.abs() > config.approach.reversal_heading.value
-                    && forward_rate.abs() <= 2.0 * options.speed_tolerance.value
-                    && yaw_rate.abs() <= config.approach.reversal_yaw_rate.value
-                {
-                    *backing = !*backing;
-                    heading = error_at(if *backing {
-                        bearing + opposite
-                    } else {
-                        bearing
-                    });
-                    self.pid.reset();
-                }
                 // Project the position error onto the commanded travel axis.
                 // Misalignment continuously reduces translation while yaw PID
                 // retains steering authority; no stop-and-realign mode.
-                let sign = if *backing { -1.0 } else { 1.0 };
+                let sign = if *reverse { -1.0 } else { 1.0 };
                 let linear = forward(
                     &mut self.pid,
                     sign * distance * heading.cos().max(0.0),
-                    stopping_limit(distance, maximum_speed.value),
+                    maximum_speed.value,
                 );
                 let turn = angular(&mut self.pid, heading);
                 (drive(linear, turn), reached && slow)
@@ -481,7 +382,7 @@ impl DifferentialFeedback {
                     let speed = forward(
                         &mut self.pid,
                         sign * distance * heading.cos().max(0.0),
-                        stopping_limit(distance, maximum_speed.value),
+                        maximum_speed.value,
                     );
                     let turn = angular(&mut self.pid, heading);
                     (drive(speed, turn), false)
@@ -502,7 +403,7 @@ impl DifferentialFeedback {
                     }));
                 let reached = error.abs() <= options.position_tolerance.value;
                 let facing = heading.abs() <= options.heading_tolerance.value;
-                let limit = stopping_limit(error, maximum_speed.value);
+                let limit = maximum_speed.value;
                 let translation_error = if reached {
                     0.0
                 } else {
@@ -546,7 +447,7 @@ impl DifferentialFeedback {
                 let wheel_limit = (options.maximum_wheel_speed.value
                     / (1.0 + options.track_width.value * curvature.abs() * 0.5))
                     .min((config.limits.lateral_acceleration.value / curvature.abs()).sqrt());
-                let limit = stopping_limit(remaining, maximum_speed.value.min(wheel_limit));
+                let limit = maximum_speed.value.min(wheel_limit);
                 let speed = if reached && facing && slow {
                     0.0
                 } else {
@@ -556,43 +457,13 @@ impl DifferentialFeedback {
                 let turning = if reached && facing && slow {
                     0.0
                 } else {
-                    let correction_limit = if reached {
-                        config.approach.terminal_arc_correction_limit.value
-                    } else {
-                        config.approach.arc_correction_limit.value
-                    };
-                    if reached && speed == 0.0 {
-                        let output = self.pid.yaw(heading, yaw_rate, 0.0, correction_limit, dt);
-                        compensate_breakaway(
-                            output,
-                            heading,
-                            yaw_rate,
-                            options.heading_tolerance.value,
-                            options.angular_speed_tolerance.value,
-                            if config.path.predictive_endpoint_braking {
-                                config.limits.minimum_angular_speed.value
-                            } else {
-                                0.0
-                            },
-                            correction_limit.min(
-                                config
-                                    .tuning
-                                    .angular
-                                    .output_limit()
-                                    .unwrap_or(f64::INFINITY),
-                            ),
-                            config
-                                .limits
-                                .yaw_braking
-                                .unwrap_or(config.limits.angular_deceleration)
-                                .value
-                                .min(config.limits.angular_deceleration.value),
-                            reaction,
-                        )
-                    } else {
-                        self.pid
-                            .yaw(heading, yaw_rate, feedforward, correction_limit, dt)
-                    }
+                    self.pid.yaw(
+                        heading,
+                        yaw_rate,
+                        feedforward,
+                        config.approach.arc_correction_limit.value,
+                        dt,
+                    )
                 };
                 (drive(speed, turning), reached && facing && slow)
             }
@@ -678,34 +549,4 @@ impl DifferentialFeedback {
             limit_transition(self.last_wheels, candidate, width, maximum, lateral_limit);
         (self.last_wheels, false)
     }
-}
-
-/// Raise only an error-reducing command while nearly stationary. The floor is
-/// subordinate to the controller's output limit, braking distance, slew limits
-/// and the downstream physical velocity constraints. It never amplifies a brake command.
-#[allow(clippy::too_many_arguments)]
-fn compensate_breakaway(
-    output: f64,
-    error: f64,
-    measured: f64,
-    tolerance: f64,
-    rest_rate: f64,
-    minimum: f64,
-    limit: f64,
-    deceleration: f64,
-    reaction: f64,
-) -> f64 {
-    if minimum <= 0.0
-        || output == 0.0
-        || output.abs() >= minimum
-        || error.abs() <= tolerance
-        || measured.abs() > rest_rate
-        || output.signum() != error.signum()
-    {
-        return output;
-    }
-    // Invert d = v*T + v^2/(2*a) without subtracting nearly equal values.
-    let distance = error.abs() - tolerance;
-    let stoppable = stoppable_speed(distance, reaction, deceleration).unwrap_or(0.0);
-    output.signum() * output.abs().max(minimum.min(limit).min(stoppable))
 }

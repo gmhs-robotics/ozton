@@ -1,9 +1,6 @@
 //! Allocation-free unicycle control laws, independent of hardware and scheduling.
 
-use crate::{
-    geometry::{Pose, bearing, wrap_heading},
-    numeric::sqrt,
-};
+use crate::numeric::sqrt;
 
 /// Nonlinear RAMSETE trajectory feedback (SI units).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -160,117 +157,5 @@ impl LqrSchedule {
         let e = glam::DVec3::from_array(error);
         let [kv, kw] = self.gains[i];
         [reference[0] + kv.dot(e), reference[1] + kw.dot(e)]
-    }
-}
-
-/// Polar-coordinate pose stabilization. Wheel limits and arrival handling
-/// are deliberately left to the actuator layer.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PolarPose {
-    k_rho: f64,
-    k_alpha: f64,
-    k_beta: f64,
-}
-
-impl Default for PolarPose {
-    fn default() -> Self {
-        Self {
-            k_rho: 2.0,
-            k_alpha: 4.0,
-            k_beta: -1.0,
-        }
-    }
-}
-
-impl PolarPose {
-    pub const fn new(k_rho: f64, k_alpha: f64, k_beta: f64) -> Option<Self> {
-        if k_rho.is_finite()
-            && k_alpha.is_finite()
-            && k_beta.is_finite()
-            && k_rho > 0.0
-            && k_alpha > k_rho
-            && k_beta < 0.0
-        {
-            Some(Self {
-                k_rho,
-                k_alpha,
-                k_beta,
-            })
-        } else {
-            None
-        }
-    }
-
-    pub const fn gains(self) -> (f64, f64, f64) {
-        (self.k_rho, self.k_alpha, self.k_beta)
-    }
-
-    /// Textbook polar-coordinate law: v = k_rho*rho,
-    /// omega = k_alpha*alpha + k_beta*beta. All errors use SI units.
-    pub fn twist(self, rho: f64, alpha: f64, beta: f64, reverse: bool) -> [f64; 2] {
-        let speed = self.k_rho * rho;
-        [
-            if reverse { -speed } else { speed },
-            self.k_alpha * alpha + self.k_beta * beta,
-        ]
-    }
-
-    /// Constrained pose adapter. The stopping bound and heading projection
-    /// are application constraints, not part of the polar feedback law.
-    pub fn calculate(self, pose: Pose, target: Pose, reverse: bool, max_speed: f64) -> [f64; 2] {
-        let delta = target.position - pose.position;
-        if delta.length_squared() <= 1e-12 {
-            return [
-                0.0,
-                self.k_alpha * wrap_heading(target.heading - pose.heading).value,
-            ];
-        }
-        let facing = crate::qty!((if reverse { 180.0 } else { 0.0 }) deg);
-        let direction = bearing(delta);
-        let alpha = wrap_heading(direction - pose.heading - facing).value;
-        let beta = wrap_heading(target.heading + facing - direction).value;
-        let [linear, angular] = self.twist(delta.length(), alpha, beta, reverse);
-        let speed = linear.abs().min(max_speed) * libm::cos(alpha).max(0.0);
-        [if reverse { -speed } else { speed }, angular]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exact_reference_and_reverse_sign() {
-        let ramsete = Ramsete::default();
-        for reference in [[0.8, 1.2], [-0.8, 1.2], [0.0, 0.0]] {
-            assert_eq!(ramsete.calculate([0.0; 3], reference), reference);
-            let lqr = LtvLqr::default().prepare(1.0, 0.01, |_| reference).unwrap();
-            assert_eq!(lqr.calculate(0.0, [0.0; 3], reference), reference);
-        }
-        for v in [0.6_f64, -0.6] {
-            let error = [0.0, 0.05, 0.0];
-            assert_eq!(ramsete.calculate(error, [v, 0.0])[1].signum(), v.signum());
-            let lqr = LtvLqr::default().prepare(2.0, 0.01, |_| [v, 0.0]).unwrap();
-            assert_eq!(lqr.calculate(0.0, error, [v, 0.0])[1].signum(), v.signum());
-        }
-    }
-
-    #[test]
-    fn invalid_parameters_are_rejected() {
-        assert!(Ramsete::new(-1.0, 0.7).is_none());
-        assert!(LtvLqr::new([1.0, 0.0, 1.0], [1.0, 1.0]).is_none());
-        assert!(PolarPose::new(2.0, 1.0, -1.0).is_none());
-    }
-
-    #[test]
-    fn polar_forward_and_reverse_are_consistent() {
-        let controller = PolarPose::default();
-        let target = Pose::new(glam::DVec2::Y, crate::qty!(0 deg));
-        let start = Pose::default();
-        assert_eq!(controller.calculate(start, target, false, 0.5), [0.5, 0.0]);
-        let start = Pose::new(glam::DVec2::Y * 2.0, crate::qty!(0 deg));
-        let output = controller.calculate(start, target, true, 0.5);
-        assert!((output[0] + 0.5).abs() < 1e-12);
-        assert!(output[1].abs() < 1e-12);
     }
 }

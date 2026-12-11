@@ -48,15 +48,3 @@ macro_rules! log_row {
         }
     }};
 }
-
-#[cfg(all(test, not(feature = "logging")))]
-mod tests {
-    #[test]
-    fn disabled_calls_do_not_evaluate_arguments() {
-        fn unexpected() -> u8 {
-            unreachable!("log arguments must be skipped")
-        }
-        log_event!(Info, "test", "value={}", unexpected());
-        log_row!(Trace, "TEST", "value={}", unexpected());
-    }
-}

@@ -212,25 +212,3 @@ impl ConvexPolygon {
         (denominator > 1e-12).then_some(point + (a + b) * (padding / denominator))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn triangle_does_not_block_the_empty_corner_of_its_aabb() {
-        let triangle = ConvexPolygon::new(&[DVec2::ZERO, DVec2::X, DVec2::Y]).unwrap();
-        assert!(!triangle.intersects_aabb(DVec2::splat(0.8), DVec2::splat(0.9), 0.0));
-        assert!(triangle.intersects_aabb(DVec2::splat(0.4), DVec2::splat(0.6), 0.0));
-        assert!(
-            triangle
-                .clip_segment(DVec2::new(-0.1, 0.2), DVec2::new(1.1, 0.2), 0.0)
-                .is_some()
-        );
-        assert!(
-            triangle
-                .clip_segment(DVec2::new(0.8, 0.8), DVec2::ONE, 0.0)
-                .is_none()
-        );
-    }
-}

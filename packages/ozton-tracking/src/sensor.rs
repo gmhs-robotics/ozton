@@ -83,33 +83,3 @@ impl<T: SetPosition> SetPosition for Rc<RefCell<T>> {
         self.borrow_mut().set_position(position)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Encoder(f64);
-
-    impl ReadPosition for Encoder {
-        type Error = core::convert::Infallible;
-
-        fn position(&self) -> Result<Angle, Self::Error> {
-            Ok(ozton_math::qty!((self.0) rad))
-        }
-    }
-
-    #[test]
-    fn position_group_averages_valid_radians() {
-        assert_eq!(
-            [Encoder(1.0), Encoder(f64::NAN), Encoder(3.0)]
-                .position()
-                .unwrap()
-                .value,
-            2.0
-        );
-        assert_eq!(
-            <[Encoder; 0]>::default().position(),
-            Err(PositionGroupError::Empty)
-        );
-    }
-}

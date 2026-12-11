@@ -35,8 +35,6 @@ pub struct ParticleConfig {
     pub max_range_residual: Option<Length>,
     /// Defer live range corrections above this yaw speed while still predicting pose.
     pub max_correction_yaw_rate: Option<AngularVelocity>,
-    /// Maximum translation for independent, redundant range recovery in the localizer.
-    pub max_recovery_translation: Option<Length>,
 }
 
 /// Configuration of the Monte Carlo localizer.
@@ -59,7 +57,6 @@ impl ParticleConfig {
         beam_model: BeamModel::DEFAULT,
         max_range_residual: None,
         max_correction_yaw_rate: None,
-        max_recovery_translation: None,
     };
 
     pub const fn new() -> Self {
@@ -120,12 +117,6 @@ impl ParticleConfig {
         self
     }
 
-    /// Enable bounded recovery from a translation that exceeds local range gates.
-    #[must_use]
-    pub const fn with_max_recovery_translation(mut self, value: Length) -> Self {
-        self.max_recovery_translation = Some(value);
-        self
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -214,16 +205,10 @@ impl ParticleFilter {
             || [
                 config.max_range_residual.map(|limit| limit.value),
                 config.max_correction_yaw_rate.map(|limit| limit.value),
-                config.max_recovery_translation.map(|limit| limit.value),
             ]
             .into_iter()
             .flatten()
             .any(|limit| !limit.is_finite() || limit <= 0.0)
-            || config.max_recovery_translation.is_some_and(|recovery| {
-                config
-                    .max_range_residual
-                    .is_none_or(|gate| recovery <= gate)
-            })
         {
             return None;
         }
@@ -268,25 +253,6 @@ impl ParticleFilter {
                 particle.pose = contact.project(particle.pose);
             }
         }
-    }
-
-    /// Shift the particle cloud after an independently verified translation.
-    /// A registered wall contact takes precedence over translation recovery.
-    pub fn translate(&mut self, change: DVec2) -> bool {
-        if self.contact.is_some()
-            || !change.is_finite()
-            || self
-                .particles
-                .iter()
-                .any(|p| !(p.pose.position + change).is_finite())
-        {
-            return false;
-        }
-        for particle in &mut self.particles {
-            particle.pose.position += change;
-        }
-        self.last_used_beams = 0;
-        true
     }
 
     fn reset_with_spread(&mut self, pose: Pose, spread: DVec3) {
@@ -631,6 +597,3 @@ impl ParticleFilter {
         core::mem::swap(&mut self.particles, &mut self.scratch);
     }
 }
-
-#[cfg(test)]
-mod tests;

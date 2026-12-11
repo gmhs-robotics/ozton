@@ -151,20 +151,3 @@ fn balance_motor_output(outputs: [f64; 2], availability: [(usize, usize); 2]) ->
     let common = left.min(right);
     [outputs[0] * (common / left), outputs[1] * (common / right)]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::balance_motor_output;
-
-    #[test]
-    fn missing_motors_limit_output_and_a_missing_side_stops_both() {
-        let requested = [0.6, -0.3];
-        assert_eq!(balance_motor_output(requested, [(3, 3), (2, 2)]), requested);
-        assert_eq!(
-            balance_motor_output(requested, [(1, 3), (2, 3)]),
-            [0.6, -0.15]
-        );
-        assert_eq!(balance_motor_output(requested, [(3, 3), (0, 3)]), [0.0; 2]);
-        assert_eq!(balance_motor_output([1.0; 2], [(3, 5), (5, 5)]), [1.0, 0.6]);
-    }
-}

@@ -89,11 +89,11 @@ const MOTION: MotionConfig = MotionConfig::new()
 const BASIC: Basic = Basic::new().with_config(MOTION);
 ```
 
-A command finishes when the applicable error and velocity tolerances remain satisfied for the required settle duration. Commands return errors on invalid feedback or cancellation; progress and stage timeouts are diagnostic thresholds in the current executor. Tune physical velocity gains and braking rates on the actual robot.
+A command finishes when the applicable error and velocity tolerances remain satisfied for the required settle duration. Commands return errors on invalid feedback or cancellation; a stage timeout returns an error and low progress emits a warning. Tune physical velocity gains and braking rates on the actual robot.
 
 ## Following a prepared path
 
-Build a `Path` on the host with the robot's physical limits, then embed the samples and `limits.as_array()`. Use `motion::prepare_path` to validate the generated limits against the live calibration and the selected controller’s `.run(&mut drive, &path)` to execute it. Use `.follow(&path).with_actions(actions).run(&mut drive)` for nonblocking mechanism callbacks. The final stage settles against pose feedback.
+Build a `Path` on the host with the robot's physical limits, then embed the samples and `limits.as_array()`. Use `motion::prepare_path` to validate the generated limits against the live calibration and the selected controller’s `.run(&mut drive, &path)` to execute it. Use `.follow(&path).with_actions(actions).run(&mut drive)` for nonblocking mechanism callbacks. The final stage stops when the measured position and velocity meet their tolerances.
 
 ```rust,ignore
 use ozton::motion::{PurePursuit, prepare_path};
@@ -134,39 +134,17 @@ also support `controller.run(&mut drivetrain, &path)` as shorthand.
 `MotionSegment::named` labels checkpoint telemetry; `with_actions` attaches
 nonblocking path actions.
 
-## Optional controller features
+## Fixed lookahead
 
-Classical Pure Pursuit uses a fixed lookahead radius and the measured pose by
-default. A lookahead radius is intrinsic to Pure Pursuit; adaptive lookahead,
-pose prediction, and behind-target PID alignment are independent opt-in
-extensions. Configure them directly on the controller after applying shared
-robot settings:
+Pure Pursuit follows a fixed geometric lookahead circle using the measured pose.
 
 ```rust,ignore
-use std::time::Duration;
 use ozton::{qty, motion::{Lookahead, PurePursuit}};
-let classical = PurePursuit::new().with_config(MOTION)
+let pursuit = PurePursuit::new().with_config(MOTION)
     .with_lookahead(Lookahead::fixed(qty!(0.23 m)));
-let adaptive = classical.with_lookahead(
-    Lookahead::adaptive(qty!(0.23 m), Duration::from_millis(320), qty!(0.45 m)),
-);
-let predictive = adaptive
-    .with_prediction_latency(Duration::from_millis(125), Duration::from_millis(160))
-    .with_heading_recovery(true);
 ```
 
-Other policies use the same builder: `Lookahead::profiled` interpolates a static
-arc-length schedule (generated or tuned offline), and `Lookahead::custom` accepts
-an allocation-free function pointer with measured body velocity, yaw rate,
-reference curvature, progress and cross-track error. Custom results are bounded;
-invalid results fall back to the configured minimum. A profiled schedule must start
-at zero distance and contain strictly increasing distances and positive radii.
-The corresponding PathConfig builder is available for shared configuration
-and host simulation. Adaptive lookahead is expressed as a time horizon rather
-than a multiplier of prediction latency. RAMSETE and LTV-LQR use their own
-gain and weight builders and do not use pursuit-specific extensions. Endpoint
-settling remains shared; opt into polar feedback with `with_polar_terminal`.
-Boomerang's lead fraction is configured with `with_lead`.
+RAMSETE and LTV-LQR retain their own gain and weight configuration. Boomerang's lead fraction is configured with `with_lead`. The path follower does not switch to an endpoint correction controller.
 
 ## Wheel-constrained trajectories
 
@@ -181,7 +159,6 @@ limit. When unspecified, path construction uses the nominal linear acceleration.
 The live controller also constrains feedback wheel slew when explicitly configured.
 
 Pure Pursuit uses measured geometric progress. RAMSETE and LTV-LQR track the time-parameterized trajectory. Mechanism progress callbacks still use measured geometric progress.
-The terminal controller uses a rotate-drive-rotate PID sequence, or optional polar-coordinate pose feedback, for convergence after tracking. Use
 PathConfig::with_maximum_cross_track_error to set a diagnostic warning threshold. It does not abort the path.
 
 ## Braking and motion policy
@@ -194,10 +171,10 @@ Explicit event exclusion boundaries belong in a separately configured
 policy; none are enabled by default. Runtime feedback remains constrained by
 the configured wheel speeds, acceleration and lateral acceleration limits.
 
-Interrupted motions, terminal capture and feedback faults request explicit
+Interrupted motions and feedback faults request explicit
 motor electrical braking rather than normal resting coast. A zero-RPM
 velocity target is not equivalent to this braking command. Characterize the
-active response, actuator latency and traction on the physical robot.
+active response and traction on the physical robot.
 
 ## Authored routes
 
@@ -206,22 +183,7 @@ No command searches for another geometric route. Direct feedback follows the sel
 The command slew limiter records the applied wheel targets so subsequent
 commands begin from the previous constrained output.
 
-## Optional breakaway compensation
-
-MotionLimits::with_minimum_linear_speed and with_minimum_angular_speed configure
-measured breakaway rates; zero (default) disables them. The controller only
-raises a nonzero error-reducing command when its measured axis is nearly at
-rest and outside the arrival tolerance. Compensation is capped by the PID and
-route limits and by the stopping speed obtained from d = v*T + v^2/(2*a),
-where d is the remaining error outside the arrival band. Slew and curvature desaturation still apply afterward. Inside the arrival
-band, or during braking, the output can
-be below the configured minimum or zero. Profiled path tracking is unchanged
-until terminal feedback takes over. Characterize linear and rotational
-breakaway rates on the actual chassis rather than assuming universal values.
-
-Host path construction reuses segment lengths. Path progress keeps a monotonic segment cursor instead of searching and
-interpolating full pose/time profiles for every closest-point projection. Terminal
-feedback skips the moving-reference calculation when it will not be used.
+Path progress keeps a monotonic segment cursor instead of searching and interpolating full pose/time profiles for every closest-point projection.
 
 ## Composable motion configuration
 

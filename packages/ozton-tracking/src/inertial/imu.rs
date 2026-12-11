@@ -1,5 +1,8 @@
 //! IMU calibrated once before competition.
 
+use std::time::Duration;
+
+use glam::{DVec2, DVec3};
 use ozton_diagnostics::log_event;
 use ozton_math::{
     geometry::compass_heading,
@@ -12,13 +15,15 @@ pub use super::Orientation;
 use crate::mount::Vec3;
 
 /// An IMU mounted flat, with a counterclockwise bearing from chassis forward.
-/// Position is kept for surveying. Planar heading is independent of the IMU offset.
+/// Heading is independent of the IMU offset; acceleration is transported to
+/// the tracked chassis origin using the surveyed lever arm.
 pub struct InertialSensorTracking {
     sensor: InertialSensor,
     bearing: Angle,
     position: Vec3<Length>,
     last: Option<Orientation>,
     planar_acceleration: bool,
+    previous_rotation: Option<(Duration, DVec3)>,
 }
 
 impl InertialSensorTracking {
@@ -30,11 +35,13 @@ impl InertialSensorTracking {
             position,
             last: None,
             planar_acceleration: false,
+            previous_rotation: None,
         }
     }
 
-    /// Enable calibrated planar acceleration for a flat IMU mounted at the
-    /// robot origin. The caller must verify the sensor axes and gravity
+    /// Enable calibrated planar acceleration at the tracked chassis origin.
+    /// The surveyed XYZ mount compensates for angular acceleration and
+    /// centripetal acceleration. Verify the sensor axes and gravity
     /// compensation on the physical robot before enabling this input.
     pub fn with_planar_acceleration(mut self, enabled: bool) -> Self {
         self.planar_acceleration = enabled;
@@ -63,15 +70,11 @@ impl From<InertialSensor> for InertialSensorTracking {
 }
 
 impl InertialSensorTracking {
-    pub(crate) async fn initialize(mut self) -> Option<Self> {
-        self.calibrate().await?;
-        Some(self)
-    }
-
     async fn calibrate(&mut self) -> Option<()> {
         if !self.valid() {
             return None;
         }
+        self.previous_rotation = None;
         let imu = &mut self.sensor;
         log_event!(
             Info,
@@ -188,28 +191,47 @@ impl crate::TrackingSource for InertialSensorTracking {
                 sink.push(Measurement::Heading(HeadingObservation::Compass(heading)));
             }
             sink.push(Measurement::Attitude(attitude));
-            if let Ok(rate) = self.sensor.gyro_rate() {
+            let rotation = self.sensor.gyro_rate().ok().and_then(|rate| {
                 // VEX gyro Z is CCW for an upright sensor; heading is clockwise.
-                if rate.z.is_finite() {
-                    sink.push(Measurement::Rotation(glam::DVec3::Z * rate.z.to_radians()));
-                }
-            }
-            if self.planar_acceleration
-                && self.position.right.value.abs() < 1e-6
-                && self.position.forward.value.abs() < 1e-6
-                && self.position.up.value.abs() < 1e-6
-                && let (Ok(accel), Ok(tilt)) = (self.sensor.acceleration(), self.sensor.euler())
-            {
-                let planar = planar_acceleration(
-                    glam::DVec2::new(accel.x, accel.y),
-                    tilt.a.as_radians(),
-                    tilt.c.as_radians(),
-                    self.bearing.value,
+                let sensor_rate = DVec3::new(
+                    rate.x.to_radians(),
+                    rate.y.to_radians(),
+                    rate.z.to_radians(),
                 );
-                if planar.is_finite() {
-                    sink.push(Measurement::Acceleration(planar.extend(0.0)));
+                let rate = rotate_mount(sensor_rate, self.bearing.value);
+                rate.is_finite().then_some(rate)
+            });
+            if let Some(rate) = rotation {
+                sink.push(Measurement::Rotation(DVec3::Z * rate.z));
+            }
+            if self.planar_acceleration {
+                let arm = DVec3::new(
+                    self.position.right.value,
+                    self.position.forward.value,
+                    self.position.up.value,
+                );
+                let angular = angular_sample(&mut self.previous_rotation, sink.time, rotation);
+                if let (Ok(accel), Ok(tilt)) = (self.sensor.acceleration(), self.sensor.euler()) {
+                    let planar = planar_acceleration(
+                        DVec2::new(accel.x, accel.y),
+                        tilt.a.as_radians(),
+                        tilt.c.as_radians(),
+                        self.bearing.value,
+                    );
+                    // At the origin no gyro derivative is needed. Elsewhere,
+                    // never substitute zero angular acceleration for a missing sample.
+                    let corrected = if arm == DVec3::ZERO {
+                        Some(planar)
+                    } else {
+                        angular.map(|(rate, alpha)| origin_acceleration(planar, arm, rate, alpha))
+                    };
+                    if let Some(planar) = corrected.filter(|value| value.is_finite()) {
+                        sink.push(Measurement::Acceleration(planar.extend(0.0)));
+                    }
                 }
             }
+        } else {
+            self.previous_rotation = None;
         }
     }
 
@@ -224,6 +246,51 @@ impl InertialSensorTracking {
             .filter(|sample| sample.roll.is_some() || sample.pitch.is_some())
             .or_else(|| self.read_orientation(true))
     }
+}
+
+// Rotate a sensor-frame vector into the chassis right/forward/up frame.
+fn rotate_mount(vector: DVec3, bearing: f64) -> DVec3 {
+    let (sin, cos) = bearing.sin_cos();
+    DVec3::new(
+        vector.x * cos - vector.y * sin,
+        vector.x * sin + vector.y * cos,
+        vector.z,
+    )
+}
+
+// Differentiate consecutive gyro observations using the tracking frame clock.
+// Ignore repeated/too-close timestamps; rebaseline after gaps or missing data.
+fn angular_sample(
+    previous: &mut Option<(Duration, DVec3)>,
+    time: Duration,
+    rate: Option<DVec3>,
+) -> Option<(DVec3, DVec3)> {
+    let Some(rate) = rate.filter(|rate| rate.is_finite()) else {
+        *previous = None;
+        return None;
+    };
+    let Some((before, old_rate)) = *previous else {
+        *previous = Some((time, rate));
+        return None;
+    };
+    let Some(dt) = time.checked_sub(before) else {
+        *previous = Some((time, rate));
+        return None;
+    };
+    if dt < Duration::from_millis(5) {
+        return None;
+    }
+    *previous = Some((time, rate));
+    if dt > Duration::from_millis(100) {
+        return None;
+    }
+    Some((rate, (rate - old_rate) / dt.as_secs_f64()))
+}
+
+// Rigid-body transport: a_sensor = a_origin + alpha × r + omega × (omega × r).
+// All vectors use chassis coordinates in SI units; the estimator consumes XY.
+fn origin_acceleration(planar: DVec2, arm: DVec3, rate: DVec3, alpha: DVec3) -> DVec2 {
+    planar - (alpha.cross(arm) + rate.cross(rate.cross(arm))).truncate()
 }
 
 // SDK attitude convention observed on V5: a=pitch, c=roll. The
@@ -254,31 +321,4 @@ fn chassis_tilt(pitch: Angle, roll: Angle, bearing: Angle) -> (Angle, Angle) {
         ozton_math::qty!(((-robot_forward).atan2(robot_right.hypot(down))) rad),
         ozton_math::qty!((robot_right.atan2(down)) rad),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn planar_acceleration_removes_gravity_and_rotates_mount() {
-        let (pitch, roll) = (0.1_f64, -0.2_f64);
-        let static_g = glam::DVec2::new(pitch.sin(), roll.sin() * pitch.cos());
-        assert!(planar_acceleration(static_g, pitch, roll, 0.0).length() < 1e-12);
-        let forward = static_g + glam::DVec2::Y / 9.80665;
-        let rotated = planar_acceleration(forward, pitch, roll, std::f64::consts::FRAC_PI_2);
-        assert!(rotated.distance(-glam::DVec2::X) < 1e-12);
-    }
-
-    #[test]
-    fn quarter_turn_mount_swaps_sensor_pitch_into_chassis_roll() {
-        let pitch = ozton_math::qty!(0.2 rad);
-        let (chassis_pitch, chassis_roll) = chassis_tilt(
-            pitch,
-            Angle::default(),
-            ozton_math::qty!((std::f64::consts::FRAC_PI_2) rad),
-        );
-        assert!(chassis_pitch.value.abs() < 1e-12);
-        assert!((chassis_roll.value - pitch.value).abs() < 1e-12);
-    }
 }

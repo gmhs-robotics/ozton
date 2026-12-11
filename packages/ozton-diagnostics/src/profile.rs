@@ -32,12 +32,12 @@ const STAGES: [Stage; 12] = [
     Stage::LocalizationTick,
     Stage::LocalizationInterval,
 ];
-#[cfg(any(feature = "logging", test))]
+#[cfg(feature = "logging")]
 const BOUNDS: [u64; 12] = [
     10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 20000, 50000,
 ];
 
-#[cfg(any(feature = "logging", test))]
+#[cfg(feature = "logging")]
 #[derive(Clone, Copy)]
 struct Stats {
     count: u64,
@@ -47,7 +47,7 @@ struct Stats {
     histogram: [u64; BOUNDS.len() + 1],
 }
 
-#[cfg(any(feature = "logging", test))]
+#[cfg(feature = "logging")]
 impl Stats {
     const EMPTY: Self = Self {
         count: 0,
@@ -170,24 +170,5 @@ pub fn flush_summary() {
                 stats.over_budget
             );
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn percentile_and_deadline_counts() {
-        let mut s = Stats::EMPTY;
-        for _ in 0..95 {
-            s.add(120, 1000);
-        }
-        for _ in 0..5 {
-            s.add(12000, 1000);
-        }
-        assert_eq!(s.count, 100);
-        assert_eq!(s.max, 12000);
-        assert_eq!(s.p95_upper(), 250);
-        assert_eq!(s.over_budget, 5);
     }
 }

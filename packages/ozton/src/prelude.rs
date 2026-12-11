@@ -33,9 +33,8 @@ pub use crate::{
         localization::surface::{Surface, SurfaceMap},
     },
     motion::{
-        Basic, Boomerang, DriveTuning, Lookahead, LookaheadContext, LookaheadPoint, LtvLqr,
-        MotionChain, MotionConfig, MotionLimits, PurePursuit, Ramsete, RunMotion, SettlingConfig,
-        TravelDirection, capabilities::*, prepare_path,
+        Basic, Boomerang, DriveTuning, Lookahead, LtvLqr, MotionChain, MotionConfig, MotionLimits,
+        PurePursuit, Ramsete, RunMotion, SettlingConfig, TravelDirection, capabilities::*, prepare_path,
     },
     position_xy, position_xyh, position_xyz, position_xyzh, qty, route, run, run_with_metadata,
     runtime::{
