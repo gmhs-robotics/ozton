@@ -52,9 +52,10 @@ impl Session {
             (_, None) => std::cmp::Ordering::Greater,
         });
         for (i, row) in self.rows.iter_mut().enumerate() {
-            if let Some(time) = row.time.as_mut() {
-                *time = (*time - self.origin) / 1000.0;
-                self.duration = self.duration.max(*time);
+            if let Some(raw_time) = row.time {
+                let time = (raw_time - self.origin) / 1000.0;
+                row.time = Some(time);
+                self.duration = self.duration.max(time);
                 let id = row.identity();
                 self.streams.entry(id.clone()).or_default().push(i);
                 for key in row.fields.keys() {
@@ -62,7 +63,7 @@ impl Session {
                         continue;
                     }
                     if let Some(v) = row.num(key) {
-                        self.series.entry(format!("{id}.{key}")).or_default().push([*time, v]);
+                        self.series.entry(format!("{id}.{key}")).or_default().push([time, v]);
                     }
                 }
             }
