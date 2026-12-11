@@ -277,7 +277,10 @@ impl App {
         else {
             return;
         };
-        let same_file = source.canonicalize().ok().zip(destination.canonicalize().ok())
+        let same_file = source
+            .canonicalize()
+            .ok()
+            .zip(destination.canonicalize().ok())
             .is_some_and(|(source, destination)| source == destination);
         if same_file {
             self.succeed("USB capture is already saved at that location");
@@ -304,36 +307,59 @@ impl App {
                     }
                 }
                 let capture = self.live.capture_path().map(Path::to_path_buf);
-                if ui.add_enabled(capture.is_some() && !self.recordings.busy(), eg::Button::new("Review capture")).clicked() {
-                    if let Some(path) = capture.clone() { self.load_run(path); }
+                if ui
+                    .add_enabled(
+                        capture.is_some() && !self.recordings.busy(),
+                        eg::Button::new("Review capture"),
+                    )
+                    .clicked()
+                {
+                    if let Some(path) = capture.clone() {
+                        self.load_run(path);
+                    }
                 }
                 if let Some(path) = capture {
                     let active = self.live.active();
                     let connected = self.live.connected;
-                    let finalizing = self.live.stream.as_ref().is_some_and(usb::Stream::stopping);
+                    let finalizing = self
+                        .live
+                        .stream
+                        .as_ref()
+                        .is_some_and(usb::Stream::stopping);
                     let exists = path.is_file();
                     ui.separator();
                     ui.horizontal_wrapped(|ui| {
+                        let p = Palette::from_ui(ui);
                         let (label, color) = if active && connected {
-                            ("RECORDING · AUTO-SAVING", Palette::from_ui(ui).green)
+                            ("RECORDING · AUTO-SAVING", p.green)
                         } else if active && finalizing {
-                            ("FINALIZING LOG", Palette::from_ui(ui).yellow)
+                            ("FINALIZING LOG", p.yellow)
                         } else if active {
-                            ("OPENING LOG", Palette::from_ui(ui).yellow)
+                            ("OPENING LOG", p.yellow)
                         } else if exists {
-                            ("SAVED", Palette::from_ui(ui).green)
+                            ("SAVED", p.green)
                         } else {
-                            ("LOG UNAVAILABLE", Palette::from_ui(ui).red)
+                            ("LOG UNAVAILABLE", p.red)
                         };
                         ui.colored_label(color, label);
-                        ui.add(eg::Label::new(eg::RichText::new(path.display().to_string()).monospace().small()).truncate())
-                            .on_hover_text(path.display().to_string());
+                        ui.add(
+                            eg::Label::new(
+                                eg::RichText::new(path.display().to_string())
+                                    .monospace()
+                                    .small(),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(path.display().to_string());
                         if ui.small_button("Copy path").clicked() {
                             ui.ctx().copy_text(path.display().to_string());
                             self.succeed("Log path copied");
                         }
-                        let save_copy = ui.add_enabled(!active && exists, eg::Button::new("Save copy…"))
-                            .on_disabled_hover_text("Stop the capture first; the original is already being saved automatically.");
+                        let save_copy = ui
+                            .add_enabled(!active && exists, eg::Button::new("Save copy…"))
+                            .on_disabled_hover_text(
+                                "Stop the capture first; the original is already being saved automatically.",
+                            );
                         if save_copy.clicked() {
                             self.save_live_capture_copy(path);
                         }
