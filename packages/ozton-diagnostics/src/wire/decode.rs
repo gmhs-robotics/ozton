@@ -97,7 +97,8 @@ impl Iterator for Decoder {
                 } else {
                     let expected = u16::from_le_bytes([self.buffer[end - 2], self.buffer[end - 1]]);
                     if crc(&self.buffer[SYNC.len()..end - 2]) == expected
-                        && let Some((micros, kind_id, kind_start, kind_end)) = metadata(&self.buffer[PREFIX..end - 2])
+                        && let Some((micros, kind_id, kind_start, kind_end)) =
+                            metadata(&self.buffer[PREFIX..end - 2])
                     {
                         return Some(Packet {
                             bytes: self.buffer.drain(..end).collect(),
@@ -158,7 +159,11 @@ fn label<'a>(input: &mut &'a [u8]) -> Option<&'a str> {
 fn field<'a>(input: &mut &'a [u8]) -> Option<(&'a str, Value<'a>)> {
     let header = varint(input)?;
     let id = header >> 3;
-    let key = if id == 0 { label(input)? } else { schema::key(id)? };
+    let key = if id == 0 {
+        label(input)?
+    } else {
+        schema::key(id)?
+    };
     let value = match header & 7 {
         0 => {
             let len = usize::from(u16::from_le_bytes(input.split_off(..2)?.try_into().ok()?));
@@ -198,7 +203,13 @@ mod tests {
             ("custom_key", Value::Text("arbitrary")),
             ("trusted", Value::Bool(true)),
         ];
-        wire::encode(&mut bytes, "LOCALIZATION_POSE", Some(Duration::from_micros(1000)), fields).unwrap();
+        wire::encode(
+            &mut bytes,
+            "LOCALIZATION_POSE",
+            Some(Duration::from_micros(1000)),
+            fields,
+        )
+        .unwrap();
         assert!(bytes.len() < 70);
         let mut decoder = Decoder::default();
         decoder.push(&bytes);

@@ -159,7 +159,9 @@ pub(super) fn enqueue_typed<'a>(
         use crate::wire::{self, Value};
         static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
         if let Ok(mut packet) = FRAME.try_lock() {
-            let prefix = sequence.map(|v| ("seq", Value::Unsigned(v))).into_iter()
+            let prefix = sequence
+                .map(|v| ("seq", Value::Unsigned(v)))
+                .into_iter()
                 .chain([("level", Value::Text(level.label()))]);
             if wire::encode(&mut packet, kind, Some(time), prefix.chain(fields)).is_ok() {
                 publish(&packet, level.priority());
