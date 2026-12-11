@@ -13,6 +13,7 @@ pub(super) struct View {
     zoom: f32,
     pan: Vec2,
     projection: Option<Projection>,
+    touch: scene::TouchTracker,
 }
 
 impl Default for View {
@@ -21,6 +22,7 @@ impl Default for View {
             zoom: 1.0,
             pan: Vec2::ZERO,
             projection: None,
+            touch: scene::TouchTracker::default(),
         }
     }
 }
@@ -56,20 +58,58 @@ impl View {
         field_size: Vec2,
     ) -> Projection {
         let inner = (rect.size() - Vec2::splat(2.0 * FIELD_MARGIN)).max(Vec2::splat(1.0));
-        let (pointer, wheel, movement) = ui.input(|input| {
-            (
-                input.pointer.hover_pos(),
-                input.raw_scroll_delta.y,
-                input.pointer.delta(),
-            )
-        });
-        if response.dragged_by(eg::PointerButton::Middle) {
+        // Native touchscreen two-finger pinch-to-zoom and pan.
+        let touch = self.touch.sample(rect);
+        if touch.active_count >= 2 {
+            self.pan += touch.pan_delta;
+            if (touch.zoom_ratio - 1.0).abs() > 1e-4 {
+                let zoom = (self.zoom * touch.zoom_ratio).clamp(1.0, MAX_ZOOM);
+                if let Some(center) = touch.center {
+                    self.pan += (center - rect.center() - self.pan) * (1.0 - zoom / self.zoom);
+                }
+                self.zoom = zoom;
+            }
+        }
+        let (pointer, wheel, smooth_scroll, shift, pinch, movement, egui_touch) =
+            ui.input(|input| {
+                (
+                    input.pointer.hover_pos(),
+                    input.raw_scroll_delta.y,
+                    input.smooth_scroll_delta,
+                    input.modifiers.shift,
+                    input.zoom_delta(),
+                    input.pointer.delta(),
+                    input.multi_touch(),
+                )
+            });
+        if response.dragged_by(eg::PointerButton::Middle)
+            || response.dragged_by(eg::PointerButton::Secondary)
+        {
             self.pan += movement;
         }
-        if let Some(pointer) = pointer.filter(|_| response.hovered()) {
-            let zoom = (self.zoom * scene::wheel_zoom(wheel)).clamp(1.0, MAX_ZOOM);
-            self.pan += (pointer - rect.center() - self.pan) * (1.0 - zoom / self.zoom);
-            self.zoom = zoom;
+        if response.hovered() {
+            if let Some(mt) = egui_touch {
+                self.pan += mt.translation_delta;
+                if (mt.zoom_delta - 1.0).abs() > 1e-4 {
+                    let zoom = (self.zoom * mt.zoom_delta).clamp(1.0, MAX_ZOOM);
+                    self.pan +=
+                        (mt.center_pos - rect.center() - self.pan) * (1.0 - zoom / self.zoom);
+                    self.zoom = zoom;
+                }
+            }
+            if (pinch - 1.0).abs() > 1e-4 {
+                let zoom = (self.zoom * pinch).clamp(1.0, MAX_ZOOM);
+                if let Some(pointer) = pointer {
+                    self.pan += (pointer - rect.center() - self.pan) * (1.0 - zoom / self.zoom);
+                }
+                self.zoom = zoom;
+            } else if (shift && smooth_scroll != Vec2::ZERO) || smooth_scroll.x.abs() > 0.5 {
+                self.pan += smooth_scroll;
+            } else if let Some(pointer) = pointer.filter(|_| wheel != 0.0) {
+                let zoom = (self.zoom * scene::wheel_zoom(wheel)).clamp(1.0, MAX_ZOOM);
+                self.pan += (pointer - rect.center() - self.pan) * (1.0 - zoom / self.zoom);
+                self.zoom = zoom;
+            }
         }
         let fit = (inner.x / field_size.x).min(inner.y / field_size.y);
         let scale = fit * self.zoom;

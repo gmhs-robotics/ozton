@@ -22,6 +22,7 @@ pub struct Replay {
     distance: f32,
     pan: Vec3,
     mouse: Option<(f32, f32)>,
+    touch: scene::TouchTracker,
     tab: usize,
     filter: String,
     pinned: Vec<String>,
@@ -48,6 +49,7 @@ impl Default for Replay {
             distance: DEFAULT_CAMERA_DISTANCE,
             pan: Vec3::ZERO,
             mouse: None,
+            touch: scene::TouchTracker::default(),
             tab: 0,
             filter: String::new(),
             pinned: vec![],
@@ -120,43 +122,105 @@ impl Replay {
         }
     }
     pub fn camera_input(&mut self, ui: &eg::Ui, response: &eg::Response, rect: eg::Rect) {
-        let current = ui.input(|i| i.pointer.hover_pos()).map(|p| (p.x, p.y));
+        let (right, up) = self.axes();
+        let zoom_factor = if self.top {
+            1.0
+        } else {
+            2.0 * (22.5_f32.to_radians()).tan()
+        };
+        let scale = self.distance * zoom_factor / rect.height().max(1.0);
+
+        // 1. Touchscreen multi-touch (Macroquad native touches: 1-finger orbit/pan, 2-finger pinch+pan).
+        let touch = self.touch.sample(rect);
+        if touch.active_count >= 2 {
+            if touch.pan_delta != eg::Vec2::ZERO {
+                self.pan += (-right * touch.pan_delta.x + up * touch.pan_delta.y) * scale;
+            }
+            if (touch.zoom_ratio - 1.0).abs() > 1e-4 {
+                let before = self.distance;
+                self.distance = (before / touch.zoom_ratio).clamp(0.5, 30.0);
+                if let Some(center) = touch.center {
+                    let delta = (before - self.distance) * zoom_factor / rect.height().max(1.0);
+                    self.pan += (right * (center.x - rect.center().x)
+                        + up * (rect.center().y - center.y))
+                        * delta;
+                }
+            }
+            self.mouse = None;
+            return;
+        } else if touch.active_count == 1 && touch.one_delta != eg::Vec2::ZERO {
+            if self.top {
+                self.pan += (-right * touch.one_delta.x + up * touch.one_delta.y) * scale;
+            } else {
+                self.az -= touch.one_delta.x * 0.008;
+                self.pitch = (self.pitch + touch.one_delta.y * 0.008).clamp(0.12, 1.54);
+            }
+            self.mouse = None;
+            return;
+        }
+
+        // 2. egui multi-touch / touchpad pinch-to-zoom + smooth scroll + mouse drag.
+        let (current, primary, mid, right_button, shift, wheel, smooth_scroll, pinch, egui_touch) =
+            ui.input(|i| {
+                (
+                    i.pointer.hover_pos().map(|p| (p.x, p.y)),
+                    i.pointer.primary_down(),
+                    i.pointer.middle_down(),
+                    i.pointer.secondary_down(),
+                    i.modifiers.shift,
+                    i.raw_scroll_delta.y,
+                    i.smooth_scroll_delta,
+                    i.zoom_delta(),
+                    i.multi_touch(),
+                )
+            });
+
+        if response.hovered() || response.dragged() {
+            if let Some(mt) = egui_touch {
+                if mt.translation_delta != eg::Vec2::ZERO {
+                    self.pan += (-right * mt.translation_delta.x + up * mt.translation_delta.y) * scale;
+                }
+                if (mt.zoom_delta - 1.0).abs() > 1e-4 {
+                    let before = self.distance;
+                    self.distance = (before / mt.zoom_delta).clamp(0.5, 30.0);
+                    let delta = (before - self.distance) * zoom_factor / rect.height().max(1.0);
+                    self.pan += (right * (mt.center_pos.x - rect.center().x)
+                        + up * (rect.center().y - mt.center_pos.y))
+                        * delta;
+                }
+            }
+            if (pinch - 1.0).abs() > 1e-4 {
+                let before = self.distance;
+                self.distance = (before / pinch).clamp(0.5, 30.0);
+                if let Some((x, y)) = current {
+                    let delta = (before - self.distance) * zoom_factor / rect.height().max(1.0);
+                    self.pan +=
+                        (right * (x - rect.center().x) + up * (rect.center().y - y)) * delta;
+                }
+            }
+            // Touchpad two-finger pan when Shift is held or scrolling horizontally.
+            if (shift && smooth_scroll != eg::Vec2::ZERO) || smooth_scroll.x.abs() > 0.5 {
+                self.pan += (-right * smooth_scroll.x + up * smooth_scroll.y) * scale;
+            } else if wheel != 0.0 && (pinch - 1.0).abs() <= 1e-4 {
+                let before = self.distance;
+                self.distance = (before / scene::wheel_zoom(wheel)).clamp(0.5, 30.0);
+                if let Some((x, y)) = current {
+                    let delta = (before - self.distance) * zoom_factor / rect.height().max(1.0);
+                    self.pan +=
+                        (right * (x - rect.center().x) + up * (rect.center().y - y)) * delta;
+                }
+            }
+        }
+
         if let (Some((x, y)), Some((px, py))) = (current, self.mouse) {
             if response.hovered() || response.dragged() {
                 let dx = x - px;
                 let dy = y - py;
-                let (right, up) = self.axes();
-                let scale = if self.top {
-                    self.distance / rect.height()
-                } else {
-                    2.0 * self.distance * (22.5_f32.to_radians()).tan() / rect.height()
-                };
-                let (mid, right_button, shift, wheel) = ui.input(|i| {
-                    (
-                        i.pointer.middle_down(),
-                        i.pointer.secondary_down(),
-                        i.modifiers.shift,
-                        i.raw_scroll_delta.y,
-                    )
-                });
-                if mid || (right_button && shift) {
+                if mid || ((right_button || primary) && shift) || (self.top && primary) {
                     self.pan += (-right * dx + up * dy) * scale;
-                } else if right_button && !self.top {
+                } else if (right_button || primary) && !self.top {
                     self.az -= dx * 0.008;
                     self.pitch = (self.pitch + dy * 0.008).clamp(0.12, 1.54);
-                }
-                if wheel != 0.0 {
-                    let before = self.distance;
-                    self.distance = (before / scene::wheel_zoom(wheel)).clamp(0.5, 30.0);
-                    let delta = (before - self.distance)
-                        * if self.top {
-                            1.0
-                        } else {
-                            2.0 * (22.5_f32.to_radians()).tan()
-                        }
-                        / rect.height();
-                    self.pan +=
-                        (right * (x - rect.center().x) + up * (rect.center().y - y)) * delta;
                 }
             }
         }

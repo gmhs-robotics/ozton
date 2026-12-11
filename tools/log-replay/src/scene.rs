@@ -85,6 +85,81 @@ pub fn viewport(rect: egui_macroquad::egui::Rect) -> (i32, i32, i32, i32) {
     });
     framebuffer_viewport(rect, screen, screen_width() * native, screen_height() * native)
 }
+
+/// Convert Macroquad screen-space coordinates to egui logical coordinates.
+pub fn mq_to_egui(pos: Vec2) -> egui_macroquad::egui::Pos2 {
+    let screen = UI_SCREEN.lock().unwrap().unwrap_or_else(|| {
+        egui_macroquad::egui::Rect::from_min_size(
+            egui_macroquad::egui::Pos2::ZERO,
+            egui_macroquad::egui::vec2(screen_width(), screen_height()),
+        )
+    });
+    let sx = screen.width() / screen_width().max(1.0);
+    let sy = screen.height() / screen_height().max(1.0);
+    egui_macroquad::egui::pos2(screen.min.x + pos.x * sx, screen.min.y + pos.y * sy)
+}
+
+/// Reusable multi-touch tracker for touchscreen pinch-to-zoom and two-finger pan.
+#[derive(Default)]
+pub struct TouchTracker {
+    prev_two: Option<(egui_macroquad::egui::Pos2, f32)>,
+    prev_one: Option<(u64, egui_macroquad::egui::Pos2)>,
+}
+
+pub struct TouchFrame {
+    pub active_count: usize,
+    pub one_delta: egui_macroquad::egui::Vec2,
+    pub pan_delta: egui_macroquad::egui::Vec2,
+    pub zoom_ratio: f32,
+    pub center: Option<egui_macroquad::egui::Pos2>,
+}
+
+impl TouchTracker {
+    pub fn sample(&mut self, rect: egui_macroquad::egui::Rect) -> TouchFrame {
+        use macroquad::input::{touches, TouchPhase};
+        let mut active: Vec<(u64, egui_macroquad::egui::Pos2)> = touches()
+            .into_iter()
+            .filter(|t| !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled))
+            .map(|t| (t.id, mq_to_egui(t.position)))
+            .filter(|(_, p)| rect.contains(*p))
+            .collect();
+        active.sort_by_key(|(id, _)| *id);
+        let mut frame = TouchFrame {
+            active_count: active.len(),
+            one_delta: egui_macroquad::egui::Vec2::ZERO,
+            pan_delta: egui_macroquad::egui::Vec2::ZERO,
+            zoom_ratio: 1.0,
+            center: None,
+        };
+        if active.len() >= 2 {
+            let a = active[0].1;
+            let b = active[1].1;
+            let center = egui_macroquad::egui::pos2((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+            let dist = a.distance(b).max(1.0);
+            if let Some((prev_center, prev_dist)) = self.prev_two {
+                frame.pan_delta = center - prev_center;
+                frame.zoom_ratio = (dist / prev_dist.max(1.0)).clamp(0.5, 2.0);
+            }
+            frame.center = Some(center);
+            self.prev_two = Some((center, dist));
+            self.prev_one = None;
+        } else if active.len() == 1 {
+            let (id, pos) = active[0];
+            if let Some((prev_id, prev_pos)) = self.prev_one {
+                if prev_id == id {
+                    frame.one_delta = pos - prev_pos;
+                }
+            }
+            frame.center = Some(pos);
+            self.prev_one = Some((id, pos));
+            self.prev_two = None;
+        } else {
+            self.prev_one = None;
+            self.prev_two = None;
+        }
+        frame
+    }
+}
 #[test]
 fn viewport_tracks_resize_and_ui_scale() {
     use egui_macroquad::egui::{pos2, Rect};
