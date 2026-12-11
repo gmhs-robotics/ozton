@@ -17,6 +17,22 @@ use crate::{
     basic::differential::{DifferentialFeedback, DifferentialTarget, DriveOptions},
 };
 
+/// A stopping path needs pose feedback while it still has steering room.
+fn terminal_capture(remaining: f64, distance: f64, lookahead: f64) -> bool {
+    remaining <= 1e-6 || (remaining <= lookahead && distance <= lookahead)
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_capture_recovers_when_projection_reaches_end() {
+    // Recorded Override failure: progress reached 0.431846 m, while the
+    // robot was still 70.745 mm and 64.7 degrees from the goal pose.
+    assert!(terminal_capture(0.0, 0.070745, 0.1));
+    assert!(terminal_capture(0.075, 0.085, 0.1));
+    assert!(!terminal_capture(0.15, 0.085, 0.1));
+    assert!(!terminal_capture(0.075, 0.2, 0.1));
+}
+
 pub(super) struct Trajectory<'a> {
     pub path: &'a ozton_math::path::Path,
     pub reverse: bool,
@@ -447,6 +463,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         let final_options = configs.last().ok_or(PoseMotionError::Configuration)?.1;
         let mut best = f64::INFINITY;
         let mut no_progress = Duration::ZERO;
+        let mut terminal = false;
         log_event!(Info, "motion", "Trajectory: started");
         let end = path.end();
         let planned_duration = follower.planned_duration();
@@ -533,15 +550,52 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 let heading_error = wrap_heading(target.heading - feedback.pose.heading)
                     .value
                     .abs();
-                let reached = stage_index + 1 == stages.len()
-                    && distance <= options.position_tolerance.value;
+                let final_stage = stage_index + 1 == stages.len();
+                let remaining = (end.distance - observation.distance).max(0.0);
+                let reached = final_stage && distance <= options.position_tolerance.value;
                 let slow = feedback.forward_velocity.value.powi(2) + feedback.lateral_velocity.value.powi(2)
                     <= options.speed_tolerance.value.powi(2)
                     && feedback.angular_velocity.value.abs() <= options.angular_speed_tolerance.value;
-                let ready = reached && slow;
-                let requested = if reached { [0.0; 2] } else { follower.command(feedback.pose, reverse, dt) };
-                let (wheels, _) = controller.limit_step(requested, ready, dt, options);
-                let objective = end.distance - observation.distance;
+                // Geometric progress is monotonic, but arrival is not: a robot
+                // can pass the final projection while still far from its pose.
+                // Hand the final approach to the existing pose PID before the
+                // zero-speed profile runs out. Continuous transit is unchanged.
+                if !terminal && final_stage && arrival != Arrival::Continue
+                    && terminal_capture(remaining, distance, config.path.lookahead.nominal().value)
+                {
+                    terminal = true;
+                    best = f64::INFINITY;
+                    no_progress = Duration::ZERO;
+                    log_event!(Info, "motion", "Trajectory: terminal pose feedback");
+                }
+                let (requested, wheels, ready) = if terminal {
+                    let (wheels, ready) = controller.step(
+                        DifferentialTarget::DriveToPose {
+                            target,
+                            reverse,
+                            maximum_speed: options.maximum_wheel_speed,
+                        },
+                        feedback,
+                        dt,
+                        options,
+                    );
+                    (wheels, wheels, ready)
+                } else {
+                    let ready = reached && slow
+                        && (arrival == Arrival::Continue || heading_error <= options.heading_tolerance.value);
+                    let requested = if reached && arrival == Arrival::Continue {
+                        [0.0; 2]
+                    } else {
+                        follower.command(feedback.pose, reverse, dt)
+                    };
+                    let (wheels, _) = controller.limit_step(requested, ready, dt, options);
+                    (requested, wheels, ready)
+                };
+                let objective = if terminal {
+                    distance + config.path.progress_heading_weight.value * heading_error
+                } else {
+                    remaining
+                };
                 if ready || objective < best - config.path.progress_distance.value {
                     best = objective;
                     no_progress = Duration::ZERO;
