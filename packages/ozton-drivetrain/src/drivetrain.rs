@@ -56,7 +56,10 @@ impl<M: Drive, T, L> Drivetrain<M, T, L> {
     }
 
     /// Apply a common chassis command directly to the model.
-    pub fn apply_command(&mut self, command: crate::ChassisCommand) -> Result<(), crate::ChassisFault<M::Error>> {
+    pub fn apply_command(
+        &mut self,
+        command: crate::ChassisCommand,
+    ) -> Result<(), crate::ChassisFault<M::Error>> {
         self.driver_output = true;
         self.model.apply_command(command)
     }
@@ -123,7 +126,10 @@ impl<M: Drive, T, L> Drive for Drivetrain<M, T, L> {
         self.model.supports_lateral()
     }
 
-    fn apply_command(&mut self, command: crate::ChassisCommand) -> Result<(), crate::ChassisFault<Self::Error>> {
+    fn apply_command(
+        &mut self,
+        command: crate::ChassisCommand,
+    ) -> Result<(), crate::ChassisFault<Self::Error>> {
         Drivetrain::apply_command(self, command)
     }
 

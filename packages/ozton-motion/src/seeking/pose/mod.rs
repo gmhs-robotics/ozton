@@ -57,10 +57,7 @@ impl Engine {
         Ok(())
     }
 
-    pub(super) fn options(
-        self,
-        drive: &impl MotionExecution,
-    ) -> Option<DriveOptions> {
+    pub(super) fn options(self, drive: &impl MotionExecution) -> Option<DriveOptions> {
         let config = self.config;
         config.valid().then_some(())?;
         Some(config.options(drive.track_width()))
