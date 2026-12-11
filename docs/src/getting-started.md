@@ -22,7 +22,7 @@ The code below is included directly from the repository's [first_robot.rs](https
 
 `Differential` owns the left and right motor groups. `Drive::arcade` mixes normalized forward and turn inputs, typically between −1 and 1. A value of 0.25 commands a quarter of the available voltage.
 
-The async main function uses vexide's normal entry attribute and passes a robot-initialization block to `ozton::run`. Ozton handles startup failures, startup timing and optional diagnostics. Return the configured runtime with `Ok(...)`; Ozton runs event for you. No separate initialization function or custom entry macro is required.
+The `#[ozton::main]` attribute wraps the VEX entrypoint, starts diagnostics and records build provenance before initialization. Return `Result<Runtime<Robot>, E>` (or `Result<impl ozton::runtime::Application, E>`); Ozton handles errors and runs competition. The shared build helper supplies application and Ozton revisions automatically. Without it, unavailable provenance fields are recorded as `unknown`.
 
 `Runtime` owns the robot. The `route!` entry registers the single autonomous choice in the Brain selector. Driver control reads the controller each interval and yields so the executor can run other tasks and observe mode changes.
 
