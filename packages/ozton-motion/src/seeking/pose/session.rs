@@ -87,7 +87,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         ozton_diagnostics::profile::record(
             ozton_diagnostics::profile::Stage::ControlInterval,
             dt,
-            period + Duration::from_millis(1),
+            period.saturating_add(self.config.timing.profiling_slack),
         );
         if !self.drive.motion_active() {
             return Err(PoseMotionError::Cancelled);
@@ -305,7 +305,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 }
                 let (wheels, ready) = controller.step(target, feedback, dt, options);
                 let complete = tick.arrived(ready);
-                if progress.stalled(target, feedback, ready, dt, config.timing.progress_timeout) {
+                if progress.stalled(target, feedback, ready, dt, config) {
                     tick.warnings.progress();
                 } else {
                     tick.warnings.progress_reported = false;
@@ -421,7 +421,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 }
                 let observation = follower.observe(
                     feedback.pose,
-                    ozton_math::qty!((options.maximum_wheel_speed.value * dt.as_secs_f64() * 2.0) m),
+                    ozton_math::qty!((options.maximum_wheel_speed.value * dt.as_secs_f64() * config.path.progress_window_scale) m),
                 );
                 while stage_index + 1 < stages.len()
                     && observation.distance >= stages[stage_index].end_distance - 1e-7
@@ -442,7 +442,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                     }
                 }
                 let cross = observation.cross_track;
-                tick.warnings.cross_track(cross, config.path.maximum_cross_track_error.value);
+                tick.warnings.cross_track(cross, config.path.maximum_cross_track_error.value, config.path.cross_track_clear_fraction);
                 let stage = &mut stages[stage_index];
                 let remaining = if stage_index + 1 == end_times.len() {
                     observation.remaining_time
@@ -467,7 +467,7 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
                 let requested = if reached { [0.0; 2] } else { follower.command(feedback.pose, reverse, dt) };
                 let (wheels, _) = controller.limit_step(requested, ready, dt, options);
                 let objective = end.distance - observation.distance;
-                if ready || objective < best - 0.002 {
+                if ready || objective < best - config.path.progress_distance.value {
                     best = objective;
                     no_progress = Duration::ZERO;
                     tick.warnings.progress_reported = false;
@@ -727,7 +727,7 @@ impl Progress {
         feedback: Feedback,
         ready: bool,
         dt: Duration,
-        timeout: Duration,
+        config: crate::MotionConfig,
     ) -> bool {
         let start = *self.start.get_or_insert(feedback);
         let pose = feedback.pose;
@@ -735,14 +735,14 @@ impl Progress {
             DifferentialTarget::DriveToPoint { target, .. } => pose.position.distance(target),
             DifferentialTarget::DriveToPose { target, .. } => {
                 pose.position.distance(target.position)
-                    + 0.1 * wrap_heading(target.heading - pose.heading).value.abs()
+                    + config.path.progress_heading_weight.value * wrap_heading(target.heading - pose.heading).value.abs()
             }
             DifferentialTarget::Turn { heading } | DifferentialTarget::Swing { heading, .. } => {
                 wrap_heading(heading - pose.heading).value.abs()
             }
             DifferentialTarget::TurnToPoint { target } => {
                 let delta = target - pose.position;
-                if delta.length() <= 1e-9 {
+                if delta.length() <= config.settling.position_tolerance.value {
                     0.0
                 } else {
                     wrap_heading(ozton_math::geometry::bearing(delta) - pose.heading)
@@ -767,8 +767,8 @@ impl Progress {
         let improvement = match target {
             DifferentialTarget::Turn { .. }
             | DifferentialTarget::Swing { .. }
-            | DifferentialTarget::TurnToPoint { .. } => 0.01,
-            _ => 0.002,
+            | DifferentialTarget::TurnToPoint { .. } => config.path.progress_heading.value,
+            _ => config.path.progress_distance.value,
         };
         let best = self.best.get_or_insert(error);
         if ready || error < *best - improvement {
@@ -777,7 +777,7 @@ impl Progress {
         } else {
             self.elapsed += dt;
         }
-        self.elapsed >= timeout
+        self.elapsed >= config.timing.progress_timeout
     }
 }
 
@@ -798,7 +798,7 @@ impl MotionWarnings {
         }
     }
 
-    fn cross_track(&mut self, error: f64, threshold: f64) {
+    fn cross_track(&mut self, error: f64, threshold: f64, clear_fraction: f64) {
         if error > threshold && !self.cross_track_reported {
             log_event!(
                 Warn,
@@ -806,7 +806,7 @@ impl MotionWarnings {
                 "Cross-track error above tuning threshold; continuing feedback"
             );
             self.cross_track_reported = true;
-        } else if error <= threshold * 0.5 {
+        } else if error <= threshold * clear_fraction {
             self.cross_track_reported = false;
         }
     }

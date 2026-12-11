@@ -71,13 +71,20 @@ impl Default for LtvLqr {
 }
 
 impl LtvLqr {
-    pub fn new(state: [f64; 3], input: [f64; 2]) -> Option<Self> {
-        if !state
-            .into_iter()
-            .chain(input)
-            .all(|x| x.is_finite() && x > 0.0)
-        {
-            return None;
+    pub const fn new(state: [f64; 3], input: [f64; 2]) -> Option<Self> {
+        let mut i = 0;
+        while i < state.len() {
+            if !state[i].is_finite() || state[i] <= 0.0 {
+                return None;
+            }
+            i += 1;
+        }
+        i = 0;
+        while i < input.len() {
+            if !input[i].is_finite() || input[i] <= 0.0 {
+                return None;
+            }
+            i += 1;
         }
         Some(Self { state, input })
     }
