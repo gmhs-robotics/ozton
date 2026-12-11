@@ -5,7 +5,7 @@ use super::{Deployment, Operation};
 use crate::{desktop_feedback, theme};
 
 impl Deployment {
-    pub fn ui(&mut self, ui: &mut eg::Ui, blocked: Option<&'static str>) -> bool {
+    pub fn ui(&mut self, ui: &mut eg::Ui, blocked: Option<&'static str>, live_active: bool) -> bool {
         theme::section(
             ui,
             "Build & deploy",
@@ -91,9 +91,10 @@ impl Deployment {
                     ui.checkbox(&mut self.cold, "Refresh differential base");
                     if ui
                         .add_enabled(
-                            self.selected.is_some(),
+                            self.selected.is_some() && !live_active,
                             eg::Button::new("Upload selected build"),
                         )
+                        .on_disabled_hover_text(if live_active { "Disconnect Live Robot before uploading firmware" } else { "Select a staged build" })
                         .on_hover_text("Review the artifact and destination slot before transfer")
                         .clicked()
                     {

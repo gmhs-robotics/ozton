@@ -6,7 +6,6 @@ pub use ozton_hub::project::Config;
 pub enum FieldLayout { Match, Skills, Empty }
 impl FieldLayout {
     pub fn label(self)->&'static str {match self{Self::Match=>"Match",Self::Skills=>"Skills",Self::Empty=>"Empty"}}
-    pub fn next(self)->Self {match self{Self::Match=>Self::Skills,Self::Skills=>Self::Empty,Self::Empty=>Self::Match}}
 }
 #[derive(Clone, Copy)]
 pub struct Pose { pub x: f32, pub y: f32, h: f32 }
@@ -44,6 +43,19 @@ pub fn estimate_at(s: &Session,t:f64) -> Option<Pose> {
 pub fn range_color(index:&str)->Color {
     match index {"0"=>RED,"1"=>LIME,"2"=>SKYBLUE,"3"=>YELLOW,_=>MAGENTA}
 }
+/// Convert egui-macroquad's fractional wheel points to a cursor-centered zoom.
+pub fn wheel_zoom(scroll: f32) -> f32 {
+    (scroll * 0.35).clamp(-0.55, 0.55).exp()
+}
+
+#[cfg(test)]
+#[test]
+fn native_wheel_tick_gives_visible_zoom_and_inverts() {
+    let scale = wheel_zoom(0.45);
+    assert!(scale > 1.15 && scale < 1.25);
+    assert!((scale * wheel_zoom(-0.45) - 1.0).abs() < 1e-6);
+}
+
 pub fn viewport(rect: egui_macroquad::egui::Rect) -> (i32, i32, i32, i32) {
     let dpi = screen_dpi_scale();
     let left = (rect.min.x * dpi).round() as i32;
@@ -189,6 +201,10 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
             }
         }
     }
+}
+
+pub fn draw_live_robot([x, y, h]: [f32; 3], cfg: &Config) {
+    chassis(Pose { x, y, h }, cfg);
 }
 
 pub fn draw_setup(cfg:&Config){

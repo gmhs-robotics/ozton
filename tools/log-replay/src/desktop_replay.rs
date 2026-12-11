@@ -137,7 +137,7 @@ impl Replay {
                 }
                 if wheel != 0.0 {
                     let before = self.distance;
-                    self.distance = (before * (-wheel * 0.002).exp()).clamp(0.5, 30.0);
+                    self.distance = (before / scene::wheel_zoom(wheel)).clamp(0.5, 30.0);
                     let delta = (before - self.distance)
                         * if self.top {
                             1.0
@@ -184,6 +184,53 @@ impl Replay {
         } else {
             Vec3::ZERO
         } + self.pan;
+        if !self.activate_camera(rect, target) {
+            return;
+        }
+        scene::draw(
+            s,
+            cfg,
+            self.t,
+            &self.layers,
+            self.future,
+            self.ranges,
+            assets,
+            if setup {
+                scene::FieldLayout::Empty
+            } else if field_preview {
+                scene::FieldLayout::Match
+            } else {
+                self.layout
+            },
+        );
+        if setup {
+            scene::draw_setup(cfg);
+        }
+        set_default_camera();
+    }
+
+    pub fn render_live(
+        &self,
+        rect: eg::Rect,
+        cfg: &scene::Config,
+        assets: Option<&models::Assets>,
+        pose: Option<[f32; 3]>,
+    ) {
+        if self.activate_camera(rect, self.pan) {
+            if let Some(assets) = assets {
+                scene::draw_field(cfg, assets, scene::FieldLayout::Match);
+            }
+            if let Some(position) = pose {
+                scene::draw_live_robot(position, cfg);
+            }
+            set_default_camera();
+        }
+    }
+
+    fn activate_camera(&self, rect: eg::Rect, target: Vec3) -> bool {
+        if rect.width() < 2.0 || rect.height() < 2.0 {
+            return false;
+        }
         let position = if self.top {
             target + vec3(0.0, self.distance, 0.0)
         } else {
@@ -218,26 +265,7 @@ impl Replay {
             viewport: Some(scene::viewport(rect)),
             ..Default::default()
         });
-        scene::draw(
-            s,
-            cfg,
-            self.t,
-            &self.layers,
-            self.future,
-            self.ranges,
-            assets,
-            if setup {
-                scene::FieldLayout::Empty
-            } else if field_preview {
-                scene::FieldLayout::Match
-            } else {
-                self.layout
-            },
-        );
-        if setup {
-            scene::draw_setup(cfg);
-        }
-        set_default_camera();
+        true
     }
 }
 

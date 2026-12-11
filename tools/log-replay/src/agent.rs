@@ -7,7 +7,7 @@ pub fn capabilities()->Value{
         "commands":[
         "capabilities","inspect LOG","compare LOG LOG ...","channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
         "query LOG SESSION KIND START_S END_S OFFSET LIMIT","series LOG SESSION CHANNEL START_S END_S OFFSET LIMIT",
-        "decode LOG SESSION OFFSET LIMIT","export LOG jsonl|legacy|text (CLI only; streaming output)","calibrate CSV [EXPERIMENT]",
+        "decode LOG SESSION OFFSET LIMIT","export LOG jsonl|text (CLI only; streaming output)","calibrate CSV [EXPERIMENT]",
         "tracking-error LOG SESSION TARGET MEASURED START_S END_S MAX_AGE_S",
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
         "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",

@@ -1,0 +1,256 @@
+//! Read-only controller telemetry and the live field workspace.
+mod usb;
+
+use std::{sync::mpsc, time::Duration};
+
+use egui_macroquad::egui as eg;
+
+use crate::{
+    App,
+    theme::{self, Palette},
+};
+
+const STALE_AFTER: Duration = Duration::from_millis(1500);
+
+#[derive(Default)]
+pub struct Live {
+    ports: Vec<String>,
+    selected: Option<String>,
+    scan: Option<mpsc::Receiver<Result<Vec<String>, String>>>,
+    stream: Option<usb::Stream>,
+    connected: bool,
+    scanned: bool,
+}
+
+impl Live {
+    pub fn active(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    pub fn poll(&mut self) -> Option<Result<&'static str, String>> {
+        if let Some(scan) = &self.scan {
+            match scan.try_recv() {
+                Ok(result) => {
+                    self.scan = None;
+                    self.scanned = true;
+                    match result {
+                        Ok(ports) => {
+                            if !self
+                                .selected
+                                .as_ref()
+                                .is_some_and(|port| ports.contains(port))
+                            {
+                                self.selected = (ports.len() == 1).then(|| ports[0].clone());
+                            }
+                            self.ports = ports;
+                        }
+                        Err(error) => return Some(Err(error)),
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.scan = None;
+                    self.scanned = true;
+                    return Some(Err("Controller discovery stopped unexpectedly".into()));
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        let stream = self.stream.as_ref()?;
+        let result = match stream.events.try_recv() {
+            Ok(usb::Event::Opened) => {
+                self.connected = !stream.stopping();
+                return self.connected.then_some(Ok("Controller connected"));
+            }
+            Ok(usb::Event::Closed(result)) => {
+                if stream.stopping() {
+                    Ok("Controller disconnected")
+                } else {
+                    result
+                        .map(|()| "Controller disconnected")
+                        .map_err(|error| format!("Controller connection ended. {error}"))
+                }
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err("Controller reader stopped unexpectedly".into())
+            }
+            Err(mpsc::TryRecvError::Empty) => return None,
+        };
+        self.connected = false;
+        self.stream = None;
+        Some(result)
+    }
+
+    fn latest(&self) -> Option<usb::Sample> {
+        self.stream
+            .as_ref()?
+            .latest
+            .lock()
+            .ok()
+            .and_then(|sample| *sample)
+    }
+
+    pub fn pose(&self) -> Option<[f32; 3]> {
+        let sample = self.latest()?;
+        (self.connected && sample.trusted && sample.received.elapsed() < STALE_AFTER)
+            .then_some(sample.position)
+    }
+
+    fn toolbar(&mut self, ui: &mut eg::Ui, uploading: bool) {
+        let p = Palette::from_ui(ui);
+        if let Some(stream) = self.stream.as_mut() {
+            ui.monospace(&stream.port);
+            if !self.connected {
+                ui.spinner();
+            }
+            if ui
+                .add_enabled(!stream.stopping(), eg::Button::new("Disconnect"))
+                .on_hover_text("Release the USB controller")
+                .clicked()
+            {
+                stream.disconnect();
+                self.connected = false;
+            }
+        } else {
+            if ui
+                .add_enabled(self.scan.is_none(), eg::Button::new("Find controllers"))
+                .on_hover_text("Scan USB for VEX V5 Controllers")
+                .clicked()
+            {
+                self.scan = Some(usb::scan());
+            }
+            if self.scan.is_some() {
+                ui.spinner();
+            }
+            if !self.ports.is_empty() {
+                eg::ComboBox::from_id_salt("live_controller")
+                    .selected_text(self.selected.as_deref().unwrap_or("Choose controller"))
+                    .show_ui(ui, |ui| {
+                        for port in &self.ports {
+                            ui.selectable_value(&mut self.selected, Some(port.clone()), port);
+                        }
+                    });
+                if ui
+                    .add_enabled_ui(
+                        !uploading && self.selected.is_some() && self.scan.is_none(),
+                        |ui| theme::primary(ui, "Connect"),
+                    )
+                    .inner
+                    .on_disabled_hover_text(if uploading {
+                        "Wait for the firmware upload"
+                    } else {
+                        "Choose a controller"
+                    })
+                    .on_hover_text("Read localization from the selected controller")
+                    .clicked()
+                {
+                    if let Some(port) = self.selected.clone() {
+                        self.stream = Some(usb::Stream::open(port));
+                    }
+                }
+            } else if self.scan.is_none() && self.scanned {
+                ui.colored_label(p.dim, "No USB controllers found");
+            }
+        }
+    }
+
+    fn inspector(&self, ui: &mut eg::Ui) {
+        let p = Palette::from_ui(ui);
+        let sample = self.latest();
+        let (status, color) = if !self.connected {
+            (
+                if self.active() {
+                    "Opening USB link"
+                } else {
+                    "Disconnected"
+                },
+                p.dim,
+            )
+        } else {
+            match sample {
+                None => ("Waiting for localization", p.yellow),
+                Some(sample) if sample.received.elapsed() >= STALE_AFTER => {
+                    ("Telemetry stale", p.yellow)
+                }
+                Some(sample) if !sample.trusted => ("Pose untrusted", p.yellow),
+                Some(_) => ("Receiving pose", p.green),
+            }
+        };
+        theme::panel(ui).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.heading("Localization");
+            ui.colored_label(color, status);
+            ui.separator();
+            let pose = self.pose();
+            eg::Grid::new("live_pose")
+                .spacing([18.0, 8.0])
+                .show(ui, |ui| {
+                    for (label, value, unit) in [
+                        ("Field X", pose.map(|p| p[0]), "m"),
+                        ("Field Y", pose.map(|p| p[1]), "m"),
+                        ("Heading", pose.map(|p| p[2].to_degrees()), "°"),
+                    ] {
+                        ui.label(label);
+                        ui.monospace(
+                            value.map_or("—".into(), |value| format!("{value:.2} {unit}")),
+                        );
+                        ui.end_row();
+                    }
+                });
+        });
+        if self.connected {
+            ui.add_space(7.0);
+            ui.label(
+                eg::RichText::new(
+                    "Run logging-enabled firmware and register the robot’s start pose.",
+                )
+                .color(p.dim),
+            );
+        } else if !self.active() {
+            ui.add_space(7.0);
+            ui.label(
+                eg::RichText::new(
+                    "Connect a V5 Controller by USB and pair it with the robot’s Brain.",
+                )
+                .color(p.dim),
+            );
+        }
+    }
+}
+
+impl App {
+    pub(crate) fn live_ui(&mut self, ctx: &eg::Context) {
+        if !self.live.scanned && self.live.scan.is_none() {
+            self.live.scan = Some(usb::scan());
+        }
+        let p = Palette::from_ui_context(ctx);
+        if ctx.screen_rect().width() >= 760.0 {
+            eg::SidePanel::right("live_inspector")
+                .resizable(true)
+                .default_width(290.0)
+                .width_range(230.0..=390.0)
+                .frame(
+                    eg::Frame::new()
+                        .fill(p.bg)
+                        .inner_margin(eg::Margin::same(12)),
+                )
+                .show(ctx, |ui| self.live.inspector(ui));
+        }
+        eg::CentralPanel::default()
+            .frame(eg::Frame::NONE.inner_margin(eg::Margin::same(12)))
+            .show(ctx, |ui| {
+                ui.horizontal_wrapped(|ui| self.live.toolbar(ui, self.deployment.busy()));
+                ui.add_space(8.0);
+                if ctx.screen_rect().width() < 760.0 {
+                    self.live.inspector(ui);
+                    ui.add_space(7.0);
+                }
+                let height = ui.available_height();
+                self.field_view(
+                    ui,
+                    "Live field",
+                    "Right drag to orbit · Middle drag to pan · Scroll to zoom",
+                    height,
+                );
+            });
+    }
+}

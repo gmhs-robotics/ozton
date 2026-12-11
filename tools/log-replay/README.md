@@ -16,6 +16,7 @@ The top workspace tabs switch the tools shown in the center. **BUILD** compiles 
 - Robot setup: geometry preview, measured footprint, drivetrain, gearing, smart ports, range sensor mounts, tracking/controller/mechanism settings and CAD reference.
 - Path planner: top-down CAD canvas with bounded pan and zoom, route and waypoint editing, plan files, and Rust export.
 - Build & deploy: release profiles, live build output, staged artifacts, and slot confirmation before upload.
+- Live Robot: read-only pose and localization status over the controller USB cable. Build the robot firmware with `logging`, pair the controller to the Brain, select its USB port, and connect. The field displays a fresh, registered pose.
 - Run library: import multiple logs, search, open and refresh.
 - 3D replay: resizable inspector/timeline, synchronized plots, event navigation, field layouts, right-drag orbit, middle-drag pan, pointer-centered scroll zoom.
 - Diagnostics: recorded phases, route outcomes, sensor and localization health, profile maxima, exportable JSON.
@@ -67,15 +68,14 @@ The manifest records geometry, pivot offset, range mounts, drive gearing and por
 - `fit-feedforward`: fit applied voltage against measured speed and acceleration.
 - `query`, `series`, `decode`: paginated records/series for agent analysis.
 
-See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Do not use computed coefficients as automatically safe robot settings. Robot Hub replaces the old ozton-tools host crate. The Python decoder is now a thin compatibility launcher for `ozton-hub export LOG jsonl|legacy|text`; all analysis and decoding live in the hub.
+See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Do not use computed coefficients as automatically safe robot settings. Robot Hub replaces the old ozton-tools host crate. The Python decoder is now a thin compatibility launcher for `ozton-hub export LOG jsonl|text`; all analysis and decoding live in the hub.
 
 
-## Legacy launch notes
+## Launch without Nix
 
 From a desktop with Ozton's pinned Rust nightly and Macroquad's system graphics dependencies:
 
 ```sh
-git switch feat/log-replay-3d
 cd tools/log-replay
 cargo run --release --features gui --bin ozton-replay
 
@@ -85,7 +85,7 @@ Run Cargo from this directory so firmware-target configuration is not selected; 
 
 ## Features
 
-- Direct schema 2 DBG and schema 3/4 S/R/D decoding, percent-decoded values, independent sessions, loss/gap handling and truncated-tail detection.
+- Versioned binary recordings with typed fields, microsecond timestamps, checksum recovery, and truncated-tail detection.
 - Perspective orbit (right mouse drag), middle mouse or Shift-right-drag panning, pointer-centered wheel zoom, overhead orthographic camera and robot following.
 - Tiled field, perimeter, nominal Override goals/loaders, configurable practice obstacles and chassis dimensions. Green registered-start footprint; no field-relative cube or trail is fabricated before registration.
 - Separately colored estimated, dead-reckoned, predicted, candidate and PATH_TICK trajectories; optional future traces, current pose/heading, ghost footprints, measured velocity vector and two-standard-deviation covariance ellipse.
@@ -132,6 +132,8 @@ The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340
 ## Detailed model pack
 
 The checked-in models/ directory contains 11 native-ready field and scoring-object GLBs and SHA256SUMS; no robot models. The viewer bundles field.glb and override.glb. Projects can supply compatible GLBs through their scene settings. No separate download is needed. The asset redistribution permission was confirmed by the user; no Vsim runtime code is required.
+
+The CAD field includes the four VEX GPS code strips and tagCircle21h7 targets on the Override goals. Reference data comes from the [VEX Override field drawings and assembly guide](https://manuals.vex.com/v5/override/v2.2/appendix-a/), [VEX GPS strip installation guide](https://kb.vex.com/hc/en-us/articles/4402678201620-Mounting-the-GPS-Field-Code-Strips), and [Override Fusion part library](https://github.com/VEX-CAD/VEX-CAD-Fusion-360-Library/tree/main/Field%20Elements/Override). The targets are rendered for field reference. The desktop app does not simulate GPS or camera measurements.
 
 Example scene configuration:
 
