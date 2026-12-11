@@ -123,7 +123,7 @@ fn ellipse(p:Pose,xx:f64,xy:f64,yy:f64) {
     };
     for i in 0..64 {line(point(i),point(i+1),MAGENTA);}
 }
-pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:bool,assets:Option<&crate::models::Assets>,layout:FieldLayout) {
+pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:bool,reference:bool,assets:Option<&crate::models::Assets>,layout:FieldLayout) {
     let reg=s.latest("LOCALIZATION_REGISTER",t);
     if let Some(assets) = assets {
         draw_field(cfg, assets, layout);
@@ -155,6 +155,28 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
         if i!=0 {
             if let Some(p)=field_latest(s,k,t,reg).filter(|r|r.time.is_some_and(|v|t-v<0.5)).and_then(|r|Pose::read(r,"")) {
                 outline(p,cfg,0.025+i as f32*0.005,path_color(i));
+            }
+        }
+    }
+    if reference {
+        // Draw the firmware's reference, not a fit to the measured trace.
+        if let Some(id) = s.active_path_id(t) {
+            let samples = s.path_samples(id);
+            let mut prior = None;
+            for row in samples.into_iter().filter(|r| r.line > reg.line && r.line < next_registration) {
+                if let Some(p) = Pose::read(row, "") {
+                    if let Some(q) = prior {
+                        let q: Pose = q;
+                        // Two short dashes per span keep the reference visually distinct.
+                        let a = ground(q.x, q.y, 0.055);
+                        let b = ground(p.x, p.y, 0.055);
+                        line(a, a.lerp(b, 0.7), WHITE);
+                    }
+                    prior = Some(p);
+                }
+            }
+            if let Some(p) = prior {
+                draw_sphere(ground(p.x,p.y,0.055),0.025,None,WHITE);
             }
         }
     }

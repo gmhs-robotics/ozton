@@ -8,7 +8,7 @@ use super::{Handle, Planner};
 use crate::theme;
 
 impl Planner {
-    pub fn ui(&mut self, ctx: &eg::Context, cfg: &Config) {
+    pub fn ui(&mut self, ctx: &eg::Context, cfg: &Config, recording: Option<&crate::log::Session>) {
         let keyboard = !ctx.wants_keyboard_input();
         if keyboard && ctx.input(|i| i.modifiers.command && i.key_pressed(eg::Key::Z)) {
             if ctx.input(|i| i.modifiers.shift) {
@@ -75,6 +75,10 @@ impl Planner {
                 ui.selectable_value(&mut self.cubic, false, "Line");
                 ui.checkbox(&mut self.show_footprint, "Chassis footprint");
                 ui.checkbox(&mut self.show_samples, "Samples");
+                if recording.is_some() {
+                    ui.checkbox(&mut self.show_reference, "Recorded plan");
+                    ui.checkbox(&mut self.show_measured, "Measured trace");
+                }
                 ui.checkbox(&mut self.feet, "Inches");
                 if ui
                     .button("Fit field")
@@ -146,7 +150,7 @@ impl Planner {
             });
         eg::CentralPanel::default()
             .frame(eg::Frame::NONE)
-            .show(ctx, |ui| self.canvas(ui, cfg));
+            .show(ctx, |ui| self.canvas(ui, cfg, recording));
         if let Some(path) = self.pending_load.clone() {
             let mut action = 0;
             let modal = eg::Modal::new(eg::Id::new("unsaved_path_changes")).show(ctx, |ui| {

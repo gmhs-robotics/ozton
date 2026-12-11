@@ -86,7 +86,8 @@ impl App {
                     .as_ref()
                     .map(|p| p.scene.clone())
                     .unwrap_or_default();
-                self.planner.ui(ctx, &scene);
+                let recording = self.recordings.loaded.as_ref().and_then(|run| run.sessions.get(self.session));
+                self.planner.ui(ctx, &scene, recording);
             }
             Page::Live => self.live_ui(ctx),
             Page::Replay if self.recordings.loaded.is_some() => self.replay_ui(ctx),

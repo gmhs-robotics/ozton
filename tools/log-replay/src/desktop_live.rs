@@ -34,8 +34,6 @@ impl Live {
         self.stream.as_ref().map(|stream| stream.capture.as_path()).or(self.last_capture.as_deref())
     }
 
-    pub fn connected(&self) -> bool { self.connected }
-
     pub fn stop_and_review(&mut self) {
         if let Some(stream) = &mut self.stream {
             self.review_on_close = true;

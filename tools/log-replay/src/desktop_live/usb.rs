@@ -21,7 +21,7 @@ const VIEW_INTERVAL: Duration = Duration::from_millis(350);
 const VIEW_ROWS: usize = 12_000;
 
 #[derive(Default)]
-pub(super) struct View {
+pub(crate) struct View {
     pub rows: u64,
     pub bytes: u64,
     pub rejected: u64,
@@ -33,6 +33,7 @@ pub(super) struct View {
 struct Window {
     rows: VecDeque<crate::log::Row>,
     registration: Option<crate::log::Row>,
+    path_reference: Vec<crate::log::Row>,
     total: usize,
 }
 
@@ -42,6 +43,13 @@ impl Window {
         let row = crate::log::Row::from_packet(packet, self.total);
         if row.kind == "LOCALIZATION_REGISTER" {
             self.registration = Some(row.clone());
+            self.path_reference.clear();
+        }
+        if row.kind == "PATH_PLAN" {
+            self.path_reference.clear();
+        }
+        if matches!(row.kind.as_str(), "PATH_PLAN" | "PATH_SAMPLE") && self.path_reference.len() < 256 {
+            self.path_reference.push(row.clone());
         }
         if self.rows.len() == VIEW_ROWS {
             self.rows.pop_front();
@@ -56,6 +64,9 @@ impl Window {
                 rows.insert(0, registration.clone());
             }
         }
+        let first_window_line = self.rows.front().map_or(0, |r| r.line);
+        rows.extend(self.path_reference.iter().filter(|r| r.line < first_window_line).cloned());
+        rows.sort_by_key(|r| r.line);
         let session = crate::log::Session::from_rows(rows, rejected as usize);
         let report = ozton_hub::analysis::summary(&session);
         View { rows: self.total as u64, bytes, rejected, session, report }
