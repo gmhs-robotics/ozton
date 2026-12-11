@@ -38,15 +38,6 @@ impl Model {
         }
         meshes
     }
-    pub fn draw(&self, transform:Mat4) {
-        for parts in self.parts.values() {
-            for part in parts {
-                let mut vertices=part.mesh.vertices.clone();
-                for vertex in &mut vertices {vertex.position=transform.transform_point3(vertex.position);}
-                draw_mesh(&Mesh{vertices,indices:part.mesh.indices.clone(),texture:None});
-            }
-        }
-    }
 }
 fn walk(node:gltf::Node<'_>, parent:Mat4, bytes:&[u8], output:&mut Vec<Part>)->Result<(),String>{
     let local=Mat4::from_cols_array_2d(&node.transform().matrix());
@@ -98,10 +89,9 @@ fn walk(node:gltf::Node<'_>, parent:Mat4, bytes:&[u8], output:&mut Vec<Part>)->R
 
 pub struct Assets {
     pub field: Vec<Mesh>,
-    pub robot: Option<Model>,
 }
 impl Assets {
-    pub fn load(dir:&Path, robot:Option<&str>, width:f32,length:f32,goals:bool,initial_objects:bool)->Result<Self,String>{
+    pub fn load(dir:&Path, width:f32,length:f32,goals:bool,initial_objects:bool)->Result<Self,String>{
         let field=Model::load(&dir.join("field.glb"))?;
         let game=if goals {Some(Model::load(&dir.join("override.glb"))?)} else {None};
         let mut meshes=Vec::new();
@@ -143,8 +133,7 @@ impl Assets {
                 meshes.extend(game.instance(Some("loader_rail"),transform,None));
             }}
         }
-        let robot=robot.map(|name|Model::load(&dir.join(name))).transpose()?;
-        Ok(Self {field:meshes,robot})
+        Ok(Self {field:meshes})
     }
     pub fn draw_field(&self){for mesh in &self.field{draw_mesh(mesh);}}
 }
