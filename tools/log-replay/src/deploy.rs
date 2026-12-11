@@ -19,7 +19,7 @@ pub fn discover(root:&Path)->Result<Firmware,String>{
     if !(1..=8).contains(&slot){return Err("Cargo V5 slot must be 1–8".into());}
     let bins=t.get("bin").and_then(|v|v.as_array());
     let binary=p.get("default-run").and_then(|v|v.as_str()).or_else(||bins.filter(|b|b.len()==1).and_then(|b|b[0].get("name")).and_then(|v|v.as_str())).unwrap_or(&package).to_owned();
-    Ok(Firmware{binary,name:package.clone(),package,description:p.get("description").and_then(|v|v.as_str()).unwrap_or("Uploaded with Ozton Robot Hub").into(),slot:slot as u8,
+    Ok(Firmware{binary,name:package.clone(),package,description:p.get("description").and_then(|v|v.as_str()).unwrap_or("Uploaded with cargo-v5.").into(),slot:slot as u8,
         icon:get("icon").and_then(|v|v.as_str()).unwrap_or("robot").into(),differential:get("upload-strategy").and_then(|v|v.as_str())==Some("differential"),
         compress:get("compress").and_then(|v|v.as_bool()).unwrap_or(true),logging_available:t.get("features").and_then(|v|v.get("logging")).is_some()})
 }
@@ -189,7 +189,19 @@ pub fn upload(root:&Path,id:&str,slot:u8,mut cold:bool,mut log:impl FnMut(&str))
     let root=root.canonicalize().map_err(|e|e.to_string())?;
     let _guard=upload_lock()?;
     let a=verify(&root,id)?;
-    let dir=directory(&root,id)?;
+    let artifact_dir=directory(&root,id)?;
+    // cargo-v5 stores its differential base next to the input BIN. Use a
+    // persistent transfer directory per project, not per immutable snapshot,
+    // or every new build would require a cold upload.
+    let dir=root.join(".ozton/transfer");
+    fs::create_dir_all(dir.join("src")).map_err(|e|e.to_string())?;
+    let bytes=fs::read(artifact_dir.join("firmware.bin")).map_err(|e|e.to_string())?;
+    if hash(&bytes)!=a.sha256{return Err("Firmware changed after verification".into());}
+    ozton_description::atomic(&dir.join("firmware.bin"),&bytes)?;
+    for file in ["Cargo.toml","src/main.rs"]{
+        let bytes=fs::read(artifact_dir.join(file)).map_err(|e|e.to_string())?;
+        ozton_description::atomic(&dir.join(file),&bytes)?;
+    }
     for attempt in 1..=3{
         let f=&a.firmware;
         let mut c=Command::new("cargo-v5");
