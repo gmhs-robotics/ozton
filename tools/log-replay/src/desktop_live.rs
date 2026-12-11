@@ -37,6 +37,7 @@ impl Live {
     pub fn stop_and_review(&mut self) {
         if let Some(stream) = &mut self.stream {
             self.review_on_close = true;
+            self.connected = false;
             stream.disconnect();
         }
     }
