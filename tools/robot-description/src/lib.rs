@@ -151,7 +151,64 @@ impl Robot{
         s.push_str("#[cfg(target_os = \"vexos\")]\npub const SMART_PORTS: &[ozton::ui::menu::ExpectedPort] = {\n    use ozton::ui::menu::{ExpectedPort as P, PortDevice::*};\n    &[\n");
         let mut devices=self.devices.iter().collect::<Vec<_>>();devices.sort_by_key(|d|d.port);
         for d in devices{let kind=match d.kind{DeviceKind::Radio=>"Radio",DeviceKind::Motor(..)=>"Motor",DeviceKind::Rotation(_)=>"Rotation",DeviceKind::Inertial=>"Inertial",DeviceKind::Distance=>"Distance"};writeln!(s,"        P::new({}, {kind}, {:?}),",d.port,d.label).unwrap();}
-        s.push_str("    ]\n};\n");Ok(s)
+        s.push_str("    ]\n};\n");
+        self.hardware_rust(&mut s);
+        Ok(s)
+    }
+
+    fn hardware_rust(&self, s: &mut String) {
+        let tuple = |items: Vec<String>| if items.is_empty() { "()".into() } else { format!("({},)", items.join(", ")) };
+        let drive = if self.tracking.drive_encoders { "(ozton::prelude::DifferentialTracking,)" } else { "()" };
+        let imu = if self.tracking.imu.is_some() { "(ozton::prelude::InertialSensorTracking,)" } else { "()" };
+        let ranges = tuple(self.tracking.ranges.iter().map(|_| "ozton::prelude::DistanceTracker".into()).collect());
+        let wheels = tuple(self.tracking.wheels.iter().map(|_| "ozton::tracking::odometric::wheel::MountedWheel<ozton::prelude::TrackingWheel<vexide::prelude::RotationSensor>>".into()).collect());
+        writeln!(s, "#[cfg(target_os = \"vexos\")]\npub type DriveModel = ozton::prelude::Differential<Footprint>;").unwrap();
+        writeln!(s, "#[cfg(target_os = \"vexos\")]\npub type RobotTracking = ozton::prelude::Tracking<ozton::prelude::Sources<{drive}, {imu}, {ranges}, {wheels}>>;").unwrap();
+        s.push_str(r#"#[cfg(target_os = "vexos")]
+macro_rules! drive_and_tracking {
+    ($p:ident) => {{
+        use ozton::prelude::*;
+        use ozton::tracking::odometric::wheel::MountedWheel;
+        use vexide::prelude::*;
+        use $crate::robot_config as config;
+        let footprint = config::footprint().ok_or("invalid chassis footprint or survey origin")?;
+        let left = config::drive_motors!($p, left);
+        let right = config::drive_motors!($p, right);
+        let left_gearing = config::drive_gearing!(left);
+        let right_gearing = config::drive_gearing!(right);
+        let model = Differential::new(left, right)
+            .with_footprint(footprint)
+            .with_motor_balance(config::MOTOR_BALANCE)
+            .with_wheel_calibration(config::TRACK_WIDTH, config::DRIVE_WHEEL_DIAMETER, [&left_gearing, &right_gearing])?;
+        let mounts = MountFrame::new().with_origin(config::TRACKING_ORIGIN);
+        let builder = Tracking::builder();
+"#);
+        if self.tracking.drive_encoders { s.push_str("        let builder = builder.with_drive(model.encoder_source()?);\n"); }
+        if let Some(imu) = &self.tracking.imu {
+            let n = imu.to_ascii_uppercase();
+            writeln!(s, "        let builder = builder.with_orientation(InertialSensorTracking::at_mount(config::device!($p, {imu}), mounts.mount(config::{n}_MOUNT)).with_planar_acceleration(config::PLANAR_ACCELERATION));").unwrap();
+        }
+        if !self.tracking.wheels.is_empty() {
+            let wheels = tuple(self.tracking.wheels.iter().map(|w| {
+                let d=&w.device; let n=d.to_ascii_uppercase();
+                format!("MountedWheel::at_mount(config::device!($p, {d}), config::{n}_DIAMETER, config::{n}_GEARING, mounts.mount(config::{n}_MOUNT))")
+            }).collect());
+            writeln!(s, "        let builder = builder.with_extra({wheels});").unwrap();
+        }
+        if !self.tracking.ranges.is_empty() {
+            let ranges = tuple(self.tracking.ranges.iter().map(|d| {
+                let n=d.to_ascii_uppercase();
+                format!("DistanceTracker::at_mount(config::device!($p, {d}), mounts.mount(config::{n}_MOUNT))")
+            }).collect());
+            writeln!(s, "        let builder = builder.with_ranges({ranges});").unwrap();
+        }
+        s.push_str(r#"        let tracking = builder.build().await?;
+        (model, tracking)
+    }};
+}
+#[cfg(target_os = "vexos")]
+pub(crate) use drive_and_tracking;
+"#);
     }
 }
 fn constructor(d:&Device,p:&str)->Option<String>{

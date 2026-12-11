@@ -139,3 +139,35 @@ pub const SMART_PORTS: &[ozton::ui::menu::ExpectedPort] = {
         P::new(21, Distance, "Right range"),
     ]
 };
+#[cfg(target_os = "vexos")]
+pub type DriveModel = ozton::prelude::Differential<Footprint>;
+#[cfg(target_os = "vexos")]
+pub type RobotTracking = ozton::prelude::Tracking<ozton::prelude::Sources<(ozton::prelude::DifferentialTracking,), (ozton::prelude::InertialSensorTracking,), (ozton::prelude::DistanceTracker, ozton::prelude::DistanceTracker, ozton::prelude::DistanceTracker, ozton::prelude::DistanceTracker,), (ozton::tracking::odometric::wheel::MountedWheel<ozton::prelude::TrackingWheel<vexide::prelude::RotationSensor>>,)>>;
+#[cfg(target_os = "vexos")]
+macro_rules! drive_and_tracking {
+    ($p:ident) => {{
+        use ozton::prelude::*;
+        use ozton::tracking::odometric::wheel::MountedWheel;
+        use vexide::prelude::*;
+        use $crate::robot_config as config;
+        let footprint = config::footprint().ok_or("invalid chassis footprint or survey origin")?;
+        let left = config::drive_motors!($p, left);
+        let right = config::drive_motors!($p, right);
+        let left_gearing = config::drive_gearing!(left);
+        let right_gearing = config::drive_gearing!(right);
+        let model = Differential::new(left, right)
+            .with_footprint(footprint)
+            .with_motor_balance(config::MOTOR_BALANCE)
+            .with_wheel_calibration(config::TRACK_WIDTH, config::DRIVE_WHEEL_DIAMETER, [&left_gearing, &right_gearing])?;
+        let mounts = MountFrame::new().with_origin(config::TRACKING_ORIGIN);
+        let builder = Tracking::builder();
+        let builder = builder.with_drive(model.encoder_source()?);
+        let builder = builder.with_orientation(InertialSensorTracking::at_mount(config::device!($p, imu), mounts.mount(config::IMU_MOUNT)).with_planar_acceleration(config::PLANAR_ACCELERATION));
+        let builder = builder.with_extra((MountedWheel::at_mount(config::device!($p, lateral), config::LATERAL_DIAMETER, config::LATERAL_GEARING, mounts.mount(config::LATERAL_MOUNT)),));
+        let builder = builder.with_ranges((DistanceTracker::at_mount(config::device!($p, right_range), mounts.mount(config::RIGHT_RANGE_MOUNT)), DistanceTracker::at_mount(config::device!($p, left_range), mounts.mount(config::LEFT_RANGE_MOUNT)), DistanceTracker::at_mount(config::device!($p, front_range), mounts.mount(config::FRONT_RANGE_MOUNT)), DistanceTracker::at_mount(config::device!($p, rear_range), mounts.mount(config::REAR_RANGE_MOUNT)),));
+        let tracking = builder.build().await?;
+        (model, tracking)
+    }};
+}
+#[cfg(target_os = "vexos")]
+pub(crate) use drive_and_tracking;
