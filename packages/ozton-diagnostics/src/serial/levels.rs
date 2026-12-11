@@ -138,12 +138,8 @@ pub(super) fn enqueue(
 }
 
 /// Emit an independently timestamped native typed row.
-pub fn row_typed<'a, I>(
-    level: Level,
-    time: Duration,
-    kind: &str,
-    fields: I,
-) where
+pub fn row_typed<'a, I>(level: Level, time: Duration, kind: &str, fields: I)
+where
     I: IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
     I::IntoIter: Clone,
 {
