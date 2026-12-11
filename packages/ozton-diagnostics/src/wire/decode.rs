@@ -20,7 +20,12 @@ impl Packet {
 
     pub fn kind(&self) -> &str {
         if self.kind_id != 0 {
-            schema::kind(if self.kind_id >= packed::PACKED { self.kind_id - packed::PACKED } else { self.kind_id }).unwrap_or_default()
+            schema::kind(if self.kind_id >= packed::PACKED {
+                self.kind_id - packed::PACKED
+            } else {
+                self.kind_id
+            })
+            .unwrap_or_default()
         } else {
             std::str::from_utf8(&self.bytes[self.kind_start..self.kind_end]).unwrap_or_default()
         }
@@ -139,7 +144,11 @@ fn metadata(mut input: &[u8]) -> Option<(u64, u64, usize, usize)> {
         label(&mut input)?;
         start
     } else {
-        schema::kind(if kind_id >= packed::PACKED { kind_id - packed::PACKED } else { kind_id })?;
+        schema::kind(if kind_id >= packed::PACKED {
+            kind_id - packed::PACKED
+        } else {
+            kind_id
+        })?;
         len - input.len()
     };
     let kind_end = len - input.len();
