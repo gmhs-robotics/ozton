@@ -1,5 +1,7 @@
 [package]
-name = "ozton-log-replay"
+name = "ozton-hub"
+autobins = false
+default-run = "ozton-hub"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
@@ -8,10 +10,27 @@ publish = false
 # Deliberately independent of the firmware workspace and VEX target.
 [workspace]
 
+[features]
+default = []
+gui = ["dep:macroquad", "dep:gltf"]
+
+[lib]
+name = "ozton_hub"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ozton-hub"
+path = "src/hub.rs"
+
+[[bin]]
+name = "ozton-replay"
+path = "src/main.rs"
+required-features = ["gui"]
+
 [dependencies]
-macroquad = "0.4"
+macroquad = { version = "0.4", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 percent-encoding = "2"
 
-gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"], optional = true }
