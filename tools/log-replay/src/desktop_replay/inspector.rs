@@ -35,12 +35,13 @@ impl Replay {
                 );
                 ui.heading("Smart ports");
                 eg::Grid::new("port_grid").num_columns(7).show(ui, |ui| {
-                    for port in 1..=21 {
+                    for port in 1u8..=21 {
                         let row = s
-                            .streams
-                            .keys()
+                            .port_streams
+                            .get(&port)
+                            .into_iter()
+                            .flatten()
                             .filter_map(|k| s.latest(k, self.t))
-                            .filter(|r| r.num("port") == Some(port as f64))
                             .max_by(|a, b| a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0)));
                         let color = match row {
                             Some(r) if self.t - r.time.unwrap_or(self.t) > 1.0 => p.dim,
@@ -109,9 +110,10 @@ impl Replay {
                 }
             }
             3 => {
-                for r in s.rows.iter().filter(|r| analysis::event(r)) {
+                for &idx in &s.event_indices {
+                    let r = &s.rows[idx];
                     let title = analysis::event_title(r);
-                    if !title.to_lowercase().contains(&filter) {
+                    if !filter.is_empty() && !title.to_lowercase().contains(&filter) {
                         continue;
                     }
                     if ui
@@ -169,19 +171,35 @@ impl Replay {
             if let Some(duration) = plan.num("duration_s") { ui.label(format!("Nominal duration: {duration:.3} s")); }
         }
         if let Some(tick) = tick {
-            for (label, key, scale, unit) in [
-                ("Cross-track error", "cross_m", 1000.0, "mm"),
-                ("Remaining position error", "error_m", 1000.0, "mm"),
-                ("Heading error", "heading_error_rad", 180.0 / std::f64::consts::PI, "deg"),
-                ("Measured forward velocity", "forward_mps", 1.0, "m/s"),
-                ("Left wheel request", "requested_left_mps", 1.0, "m/s"),
-                ("Right wheel request", "requested_right_mps", 1.0, "m/s"),
-                ("Control interval", "dt_us", 0.001, "ms"),
-            ] {
-                if let Some(value) = tick.num(key) {
-                    theme::metric(ui, label, &format!("{:.3} {unit}", value * scale), p.accent);
-                }
-            }
+            let items: Vec<_> = [
+                ("Cross-track", "cross_m", 1000.0, "mm"),
+                ("Pos error", "error_m", 1000.0, "mm"),
+                ("Heading err", "heading_error_rad", 180.0 / std::f64::consts::PI, "deg"),
+                ("Forward vel", "forward_mps", 1.0, "m/s"),
+                ("Left req", "requested_left_mps", 1.0, "m/s"),
+                ("Right req", "requested_right_mps", 1.0, "m/s"),
+                ("Control dt", "dt_us", 0.001, "ms"),
+            ]
+            .into_iter()
+            .filter_map(|(label, key, scale, unit)| {
+                let value = tick.num(key)?;
+                Some((label, format!("{:.2} {unit}", value * scale)))
+            })
+            .collect();
+            let col_w = ((ui.available_width() - 8.0) * 0.5).max(100.0);
+            eg::Grid::new("motion_kpis")
+                .num_columns(2)
+                .spacing([6.0, 6.0])
+                .min_col_width(col_w)
+                .max_col_width(col_w)
+                .show(ui, |ui| {
+                    for (idx, (label, formatted)) in items.iter().enumerate() {
+                        theme::compact_metric(ui, label, formatted, p.accent);
+                        if idx % 2 == 1 {
+                            ui.end_row();
+                        }
+                    }
+                });
         }
         ui.horizontal_wrapped(|ui| {
             for (label, keys) in [

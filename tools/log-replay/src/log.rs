@@ -42,6 +42,10 @@ pub struct Session {
     pub series: BTreeMap<String, Vec<[f64; 2]>>,
     pub streams: BTreeMap<String, Vec<usize>>,
     pub planned_paths: BTreeMap<u64, Vec<usize>>,
+    /// Pre-indexed row indices matching `analysis::event`, avoiding per-frame full scans.
+    pub event_indices: Vec<usize>,
+    /// Pre-indexed stream names per V5 Smart Port (1..=21).
+    pub port_streams: BTreeMap<u8, Vec<String>>,
 }
 impl Session {
     /// Build the same indexed view used for recordings from a bounded live window.
@@ -80,7 +84,14 @@ impl Session {
             (None, _) => std::cmp::Ordering::Less,
             (_, None) => std::cmp::Ordering::Greater,
         });
+        self.event_indices.clear();
+        self.port_streams.clear();
+        let mut seen_port_streams: std::collections::BTreeSet<(u8, String)> =
+            std::collections::BTreeSet::new();
         for (i, row) in self.rows.iter_mut().enumerate() {
+            if crate::analysis::event(row) {
+                self.event_indices.push(i);
+            }
             if let Some(raw_time) = row.time {
                 let time = (raw_time - self.origin) / 1000.0;
                 row.time = Some(time);
@@ -91,6 +102,12 @@ impl Session {
                     }
                 }
                 let id = row.identity();
+                if let Some(port) = row.num("port").filter(|&p| (1.0..=21.0).contains(&p)) {
+                    let port = port as u8;
+                    if seen_port_streams.insert((port, id.clone())) {
+                        self.port_streams.entry(port).or_default().push(id.clone());
+                    }
+                }
                 self.streams.entry(id.clone()).or_default().push(i);
                 for (key, value) in &row.typed {
                     if ["t_ms", "sample_ms", "sample_us", "seq", "sequence", "port", "index", "path_id", "sample_index"].contains(&key.as_str()) {
@@ -102,18 +119,35 @@ impl Session {
                 }
             }
         }
+        // Pre-sort and deduplicate planned path samples once so per-frame reads are O(k).
+        for indices in self.planned_paths.values_mut() {
+            indices.sort_by_key(|&i| {
+                self.rows[i]
+                    .typed_fields()
+                    .get("sample_index")
+                    .and_then(serde_json::Value::as_u64)
+                    .unwrap_or(u64::MAX)
+            });
+            indices.dedup_by_key(|i| {
+                self.rows[*i]
+                    .typed_fields()
+                    .get("sample_index")
+                    .and_then(serde_json::Value::as_u64)
+            });
+        }
     }
     pub fn active_path_id(&self, time: f64) -> Option<u64> {
         self.latest("PATH_PLAN", time)?.typed_fields().get("path_id")?.as_u64()
     }
 
-    /// Reference preview samples are sorted by the actual firmware sample index.
+    /// Reference preview samples, already sorted and deduplicated by firmware sample index.
     pub fn path_samples(&self, id: u64) -> Vec<&Row> {
-        let mut rows: Vec<_> = self.planned_paths.get(&id).into_iter().flatten()
-            .filter_map(|&i| self.rows.get(i)).collect();
-        rows.sort_by_key(|r| r.typed_fields().get("sample_index").and_then(serde_json::Value::as_u64).unwrap_or(u64::MAX));
-        rows.dedup_by_key(|r| r.typed_fields().get("sample_index").and_then(serde_json::Value::as_u64));
-        rows
+        self.planned_paths
+            .get(&id)
+            .into_iter()
+            .flatten()
+            .filter_map(|&i| self.rows.get(i))
+            .collect()
     }
 
     pub fn sample_time(&self, ms:f64)->f64 {(ms+self.tracking_offset_ms.unwrap_or(0.0)-self.origin)/1000.0}

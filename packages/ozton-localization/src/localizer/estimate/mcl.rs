@@ -62,7 +62,11 @@ impl PoseEstimator for Mcl {
         self.filter.set_contact_constraint(contact);
     }
     fn predict(&mut self, delta: BodyDelta, seconds: f64) -> bool {
-        self.yaw_rate = delta.heading.value.abs() / seconds;
+        self.yaw_rate = if seconds.is_finite() && seconds > 0.0 {
+            delta.heading.value.abs() / seconds
+        } else {
+            0.0
+        };
         let _span =
             ozton_diagnostics::profile::Span::new(ozton_diagnostics::profile::Stage::MclPredict);
         self.filter.predict(delta);

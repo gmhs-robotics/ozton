@@ -18,13 +18,21 @@ enum Message {
 enum Operation {
     Build,
     Upload,
+    BuildAndUpload,
+    BuildUploadAndRun,
 }
 
 impl Operation {
+    fn builds(self) -> bool {
+        matches!(self, Self::Build | Self::BuildAndUpload | Self::BuildUploadAndRun)
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::Build => "Building release firmware",
             Self::Upload => "Uploading staged firmware",
+            Self::BuildAndUpload => "Building & uploading firmware",
+            Self::BuildUploadAndRun => "Building, uploading & running",
         }
     }
 
@@ -32,6 +40,8 @@ impl Operation {
         match self {
             Self::Build => "Firmware staged",
             Self::Upload => "Firmware uploaded",
+            Self::BuildAndUpload => "Firmware built & uploaded",
+            Self::BuildUploadAndRun => "Firmware running on Brain",
         }
     }
 }
@@ -51,11 +61,16 @@ pub struct Deployment {
     compiled: usize,
     cargo_units: Option<(u32, u32)>,
     status: String,
+    run_completed: bool,
 }
 
 impl Deployment {
     pub fn busy(&self) -> bool {
         self.active.is_some()
+    }
+
+    pub fn take_run_completed(&mut self) -> bool {
+        std::mem::take(&mut self.run_completed)
     }
 
     pub(crate) fn selected_paths(&self) -> Option<PathBuf> {
@@ -64,21 +79,22 @@ impl Deployment {
 
     pub fn progress(&self) -> Option<&'static str> {
         self.active.as_ref().map(|(job, _)| match job {
-            Operation::Build if self.stage >= 2 => "Staging firmware",
-            Operation::Build if self.stage == 1 => "Compiling firmware",
+            op if op.builds() && self.stage >= 4 => "Uploading firmware",
+            op if op.builds() && self.stage >= 2 => "Staging firmware",
+            op if op.builds() && self.stage == 1 => "Compiling firmware",
             _ => job.label(),
         })
     }
 
     pub fn fraction(&self) -> Option<f32> {
         match self.active.as_ref()?.0 {
-            Operation::Build if self.stage == 1 => self.cargo_units.map(|(done,total)| done as f32 / total as f32),
+            op if op.builds() && self.stage == 1 => self.cargo_units.map(|(done,total)| done as f32 / total as f32),
             _ => None,
         }
     }
     pub fn stage_label(&self) -> String {
-        if matches!(self.active.as_ref().map(|(op,_)| op), Some(Operation::Upload)) {
-            return "Transferring staged firmware".into();
+        if matches!(self.active.as_ref().map(|(op,_)| op), Some(Operation::Upload)) || self.stage >= 4 {
+            return "Transferring firmware to Brain".into();
         }
         match self.stage {
             0 => "Preparing toolchain".into(),
@@ -160,18 +176,27 @@ impl Deployment {
         self.active = Some((operation, rx));
         self.status = operation.label().into();
         std::thread::spawn(move || {
-            let source = match operation { Operation::Build => "build", Operation::Upload => "upload" };
+            let source = match operation {
+                Operation::Build => "build",
+                Operation::Upload => "upload",
+                Operation::BuildAndUpload => "build+upload",
+                Operation::BuildUploadAndRun => "run",
+            };
             crate::desktop_journal::event("INFO", source, format!("start project={} artifact={id:?} logging={logging} nix={nix} slot={slot} cold={cold}", root.display()));
-            let log = |line: &str| {
+            let mut log = |line: &str| {
                 crate::desktop_journal::event("INFO", source, line);
                 let _ = tx.send(Message::Line(line.to_owned()));
             };
             let result = match operation {
-                Operation::Build => deploy::build(&root, logging, nix, log),
+                Operation::Build => deploy::build(&root, logging, nix, &mut log),
                 Operation::Upload => match id {
-                    Some(id) => deploy::upload(&root, &id, slot, cold, log),
+                    Some(id) => deploy::upload(&root, &id, slot, cold, &mut log),
                     None => Err("Select a staged build".into()),
                 },
+                Operation::BuildAndUpload => deploy::build(&root, logging, nix, &mut log)
+                    .and_then(|artifact| deploy::upload_with_after(&root, &artifact.id, slot, cold, "none", &mut log)),
+                Operation::BuildUploadAndRun => deploy::build(&root, logging, nix, &mut log)
+                    .and_then(|artifact| deploy::upload_with_after(&root, &artifact.id, slot, cold, "run", &mut log)),
             };
             match &result {
                 Ok(a) => crate::desktop_journal::event("INFO", source, format!("completed artifact={}", a.id)),
@@ -188,7 +213,7 @@ impl Deployment {
         for _ in 0..1000 {
             match receiver.try_recv() {
                 Ok(Message::Line(line)) => {
-                    if matches!(operation, Operation::Build) {
+                    if operation.builds() {
                         if let Some(counts) = deploy::cargo_progress(&line) {
                             self.cargo_units = Some(counts);
                             self.stage = self.stage.max(1);
@@ -196,6 +221,7 @@ impl Deployment {
                         if line.starts_with("Cargo artifact: ") { self.compiled += 1; self.stage = self.stage.max(1); }
                         if line.starts_with("Cargo build finished") { self.stage = self.stage.max(2); }
                         if line.starts_with("Staged ") && line.contains("SHA-256") { self.stage = self.stage.max(3); }
+                        if line.starts_with("Uploading staged ") { self.stage = self.stage.max(4); }
                     }
                 }
                 Ok(Message::Done(result)) => {
@@ -220,6 +246,9 @@ impl Deployment {
                     .iter()
                     .find(|a| a.id == artifact.id)
                     .map(|a| a.id.clone());
+                if matches!(operation, Operation::BuildUploadAndRun) {
+                    self.run_completed = true;
+                }
                 Ok(operation.completed())
             }
             Err(error) => {
@@ -245,34 +274,44 @@ impl App {
 
     pub(crate) fn upload_tooltip(&self) -> String {
         format!(
-            "Immediately upload the selected staged artifact to Brain slot {}. No rebuild or confirmation.",
+            "Build and upload firmware to Brain slot {} without starting it  (Ctrl+Shift+U)",
             self.deployment.slot
         )
     }
 
-    pub(crate) fn upload_blocked(&self) -> Option<&'static str> {
-        if self.terminal.busy() {
-            Some("Wait for the terminal command to finish")
-        } else if self.deployment.busy() {
-            Some("Wait for the current firmware operation to finish")
+    pub(crate) fn run_tooltip(&self) -> String {
+        format!(
+            "Build, upload to Brain slot {}, and immediately start the program  (Ctrl+Shift+R)",
+            self.deployment.slot
+        )
+    }
+
+    pub(crate) fn pipeline_blocked(&self) -> Option<&'static str> {
+        if let Some(reason) = self.build_blocked() {
+            Some(reason)
         } else if self.live.active() {
             Some("Disconnect the Live USB capture before uploading")
-        } else if self.deployment.root.is_none() {
-            Some("Open a robot project before uploading firmware")
-        } else if self.deployment.selected.is_none() {
-            Some("Build firmware to create a staged artifact first")
         } else {
             None
         }
     }
 
     pub(crate) fn start_upload(&mut self) {
-        if let Some(reason) = self.upload_blocked() {
+        if let Some(reason) = self.pipeline_blocked() {
             self.fail(reason);
             return;
         }
         self.terminal.reveal();
-        self.deployment.launch(Operation::Upload);
+        self.deployment.launch(Operation::BuildAndUpload);
+    }
+
+    pub(crate) fn start_run(&mut self) {
+        if let Some(reason) = self.pipeline_blocked() {
+            self.fail(reason);
+            return;
+        }
+        self.terminal.reveal();
+        self.deployment.launch(Operation::BuildUploadAndRun);
     }
 
     pub(crate) fn start_build(&mut self) {

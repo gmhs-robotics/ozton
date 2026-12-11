@@ -24,6 +24,7 @@ pub struct Live {
     last_capture: Option<PathBuf>,
     review_on_close: bool,
     review_ready: Option<PathBuf>,
+    pending_autoconnect: bool,
 }
 
 impl Live {
@@ -49,7 +50,21 @@ impl Live {
         self.stream.is_some()
     }
 
-    pub fn poll(&mut self) -> Option<Result<&'static str, String>> {
+    pub fn connected(&self) -> bool {
+        self.connected
+    }
+
+    pub fn autoconnect(&mut self) {
+        if self.active() {
+            return;
+        }
+        self.pending_autoconnect = true;
+        if self.scan.is_none() {
+            self.scan = Some(usb::scan());
+        }
+    }
+
+    pub fn poll(&mut self, root: Option<&Path>) -> Option<Result<&'static str, String>> {
         if let Some(scan) = &self.scan {
             match scan.try_recv() {
                 Ok(result) => {
@@ -62,19 +77,44 @@ impl Live {
                                 .as_ref()
                                 .is_some_and(|port| ports.contains(port))
                             {
-                                self.selected = (ports.len() == 1).then(|| ports[0].clone());
+                                self.selected = ports.first().cloned();
                             }
                             self.ports = ports;
                         }
-                        Err(error) => return Some(Err(error)),
+                        Err(error) => {
+                            self.pending_autoconnect = false;
+                            return Some(Err(error));
+                        }
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.scan = None;
                     self.scanned = true;
+                    self.pending_autoconnect = false;
                     return Some(Err("Controller discovery stopped unexpectedly".into()));
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if self.pending_autoconnect && self.scan.is_none() && !self.active() {
+            self.pending_autoconnect = false;
+            if let Some(port) = self.selected.clone().or_else(|| self.ports.first().cloned()) {
+                let stamp = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis();
+                let name = format!("usb-{stamp}.log");
+                let capture = if let Some(root) = root {
+                    let runs = root.join("runs");
+                    std::fs::create_dir_all(&runs).ok().map(|()| runs.join(&name))
+                } else {
+                    Some(std::env::temp_dir().join(&name))
+                };
+                if let Some(path) = capture {
+                    self.last_capture = None;
+                    self.review_on_close = false;
+                    self.stream = Some(usb::Stream::open(port, path));
+                }
             }
         }
         let stream = self.stream.as_ref()?;

@@ -1,6 +1,7 @@
 //! Per-run VEX Brain telemetry with bounded staging and resumable writes.
 
 use std::{
+    collections::VecDeque,
     fs::File,
     io::{self, Write},
     sync::{
@@ -18,8 +19,7 @@ const BUFFER_BYTES: usize = 4 * 1024 * 1024;
 const RESERVED_BYTES: usize = 32 * 1024;
 
 struct Pending {
-    bytes: Vec<u8>,
-    head: usize,
+    bytes: VecDeque<u8>,
     dropped_rows: u64,
     gap: Vec<u8>,
     file: Option<File>,
@@ -28,8 +28,7 @@ struct Pending {
 }
 
 static PENDING: Mutex<Pending> = Mutex::new(Pending {
-    bytes: Vec::new(),
-    head: 0,
+    bytes: VecDeque::new(),
     dropped_rows: 0,
     gap: Vec::new(),
     file: None,
@@ -77,7 +76,6 @@ pub fn enable_at_startup() -> Option<io::Result<String>> {
     } else {
         ENABLED.store(false, Ordering::Relaxed);
         pending.bytes.clear();
-        pending.head = 0;
     }
     Some(result)
 }
@@ -96,10 +94,7 @@ pub(crate) fn enqueue(frame: &[u8], priority: bool) {
         pending.dropped_rows = pending.dropped_rows.saturating_add(1);
         return;
     }
-    if pending.bytes.len() + frame.len() > limit {
-        pending.compact();
-    }
-    pending.bytes.extend_from_slice(frame);
+    pending.bytes.extend(frame);
 }
 
 pub fn queued_bytes() -> usize {
@@ -143,14 +138,7 @@ pub fn flush_chunk(max_bytes: usize, sync: bool) -> io::Result<usize> {
 
 impl Pending {
     fn queued_bytes(&self) -> usize {
-        self.bytes.len() - self.head
-    }
-
-    fn compact(&mut self) {
-        let remaining = self.queued_bytes();
-        self.bytes.copy_within(self.head.., 0);
-        self.bytes.truncate(remaining);
-        self.head = 0;
+        self.bytes.len()
     }
 
     fn write_chunk(&mut self, file: &mut impl Write, max_bytes: usize) -> io::Result<usize> {
@@ -162,34 +150,31 @@ impl Pending {
                 [("dropped_rows", Value::Unsigned(self.dropped_rows))],
             )?;
             if self.queued_bytes() + self.gap.len() <= BUFFER_BYTES {
-                if self.bytes.len() + self.gap.len() > BUFFER_BYTES {
-                    self.compact();
-                }
-                self.bytes.extend_from_slice(&self.gap);
+                self.bytes.extend(&self.gap);
                 self.dropped_rows = 0;
             }
         }
-        let len = self.queued_bytes().min(max_bytes);
-        let end = self.head + len;
-        while self.head < end {
-            match file.write(&self.bytes[self.head..end]) {
+        let target = self.queued_bytes().min(max_bytes);
+        let mut total_written = 0;
+        while total_written < target {
+            let remaining = target - total_written;
+            let (front, _) = self.bytes.as_slices();
+            let slice = &front[..front.len().min(remaining)];
+            match file.write(slice) {
                 Ok(0) => {
                     return Err(io::Error::new(
                         io::ErrorKind::WriteZero,
                         "SD write made no progress",
                     ));
                 }
-                Ok(written) => self.head += written,
+                Ok(written) => {
+                    self.bytes.drain(..written);
+                    total_written += written;
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) => return Err(error),
             }
         }
-        if self.head == self.bytes.len() {
-            self.bytes.clear();
-            self.head = 0;
-        } else if self.head >= 64 * 1024 && self.head >= self.bytes.len() / 2 {
-            self.compact();
-        }
-        Ok(len)
+        Ok(total_written)
     }
 }

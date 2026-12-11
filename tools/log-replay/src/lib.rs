@@ -6,7 +6,7 @@ pub mod csv;
 pub mod project;
 pub mod tuning;
 pub mod agent;
-
+pub mod instance;
 pub mod mcp;
 
 pub mod planner;

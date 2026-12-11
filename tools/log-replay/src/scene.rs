@@ -10,9 +10,13 @@ impl FieldLayout {
 #[derive(Clone, Copy)]
 pub struct Pose { pub x: f32, pub y: f32, h: f32 }
 impl Pose {
-    fn read(row: &Row, prefix: &str) -> Option<Self> {
-        let get = |k: &str| row.num(&format!("{prefix}{k}")).map(|v| v as f32).filter(|v| v.is_finite());
+    fn read(row: &Row) -> Option<Self> {
+        let get = |k: &str| row.num(k).map(|v| v as f32).filter(|v| v.is_finite());
         Some(Self { x: get("x_m")?, y: get("y_m")?, h: get("heading_rad")? })
+    }
+    fn read_start(row: &Row) -> Option<Self> {
+        let get = |k: &str| row.num(k).map(|v| v as f32).filter(|v| v.is_finite());
+        Some(Self { x: get("start_x_m")?, y: get("start_y_m")?, h: get("start_heading_rad")? })
     }
     fn at(self, right: f32, forward: f32, height: f32, cfg: &Config) -> Vec3 {
         let a = if cfg.clockwise_heading { self.h } else { -self.h };
@@ -35,10 +39,10 @@ fn field_latest<'a>(s:&'a Session,stream:&str,t:f64,registration:&Row)->Option<&
 }
 pub fn estimate_at(s: &Session,t:f64) -> Option<Pose> {
     let reg=s.latest("LOCALIZATION_REGISTER",t)?;
-    field_latest(s,POSES[0],t,reg).and_then(|r|Pose::read(r,""))
-        .or_else(||field_latest(s,"MOTION_STEP",t,reg).and_then(|r|Pose::read(r,"")))
-        .or_else(||field_latest(s,"PATH_TICK",t,reg).and_then(|r|Pose::read(r,"")))
-        .or_else(||Pose::read(reg,"start_"))
+    field_latest(s,POSES[0],t,reg).and_then(Pose::read)
+        .or_else(||field_latest(s,"MOTION_STEP",t,reg).and_then(Pose::read))
+        .or_else(||field_latest(s,"PATH_TICK",t,reg).and_then(Pose::read))
+        .or_else(||Pose::read_start(reg))
 }
 pub fn range_color(index:&str)->Color {
     match index {"0"=>RED,"1"=>LIME,"2"=>SKYBLUE,"3"=>YELLOW,_=>MAGENTA}
@@ -167,7 +171,7 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
                 let Some(time)=row.time else {continue};
                 if !future && time>t {break;}
                 if row.line<=reg.line || row.line>=next_registration || time<registered_time {continue;}
-                if let Some(p)=Pose::read(row,"") {
+                if let Some(p)=Pose::read(row) {
                     if let Some((pt,q))=prior {
                         if time-pt<0.5 {
                             let mut c=path_color(i); if time>t {c.a=0.25;}
@@ -179,7 +183,7 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
             }
         }
         if i!=0 {
-            if let Some(p)=field_latest(s,k,t,reg).filter(|r|r.time.is_some_and(|v|t-v<0.5)).and_then(|r|Pose::read(r,"")) {
+            if let Some(p)=field_latest(s,k,t,reg).filter(|r|r.time.is_some_and(|v|t-v<0.5)).and_then(Pose::read) {
                 outline(p,cfg,0.025+i as f32*0.005,path_color(i));
             }
         }
@@ -190,7 +194,7 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
             let samples = s.path_samples(id);
             let mut prior = None;
             for row in samples.into_iter().filter(|r| r.line > reg.line && r.line < next_registration) {
-                if let Some(p) = Pose::read(row, "") {
+                if let Some(p) = Pose::read(row) {
                     if let Some(q) = prior {
                         let q: Pose = q;
                         // Two short dashes per span keep the reference visually distinct.
@@ -206,7 +210,7 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
             }
         }
     }
-    let start=Pose::read(reg,"start_");
+    let start=Pose::read_start(reg);
     if let Some(p)=start {outline(p,cfg,0.03,GREEN); draw_sphere(ground(p.x,p.y,0.03),0.03,None,GREEN);}
     if let Some(p)=estimate_at(s,t) {
         chassis(p,cfg);
@@ -222,8 +226,15 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
             }
         }
         if ranges {for (k,m) in &cfg.sensors {
-            let stream=format!("LOCALIZATION_RANGE [index={k}]");
-            let Some(r)=field_latest(s,&stream,t,reg) else {continue};
+            let owned;
+            let stream: &str = match k.as_str() {
+                "0" => "LOCALIZATION_RANGE [index=0]",
+                "1" => "LOCALIZATION_RANGE [index=1]",
+                "2" => "LOCALIZATION_RANGE [index=2]",
+                "3" => "LOCALIZATION_RANGE [index=3]",
+                other => { owned = format!("LOCALIZATION_RANGE [index={other}]"); &owned }
+            };
+            let Some(r)=field_latest(s,stream,t,reg) else {continue};
             let Some(acquisition)=r.num("sample_ms").map(|ms|s.sample_time(ms))
                 .filter(|v|*v>=registered_time && *v<=t && t-*v<=cfg.range_max_age_s) else {continue};
             let Some(sensor_pose)=estimate_at(s,acquisition) else {continue};

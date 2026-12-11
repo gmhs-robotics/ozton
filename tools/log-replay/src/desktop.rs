@@ -71,10 +71,14 @@ struct App {
     tuning: desktop_tuning::Tuning,
     assets: Option<models::Assets>,
     assets_key: String,
+    geometry_key: String,
     viewport: Option<eg::Rect>,
     effective: Config,
     diagnostic_filter: String,
     analysis_tab: usize,
+    #[cfg(unix)]
+    ipc: Option<ozton_hub::instance::HubServer>,
+    ipc_sig: String,
 }
 
 impl App {
@@ -94,6 +98,19 @@ impl App {
         self.deployment.busy() || self.recordings.busy() || self.terminal.busy()
     }
 
+    pub(crate) fn request_close(&mut self) {
+        if self.live.active() {
+            self.live.stop_and_review();
+            self.fail("Closing USB capture; close again after it finishes");
+        } else if self.busy() {
+            self.fail("Wait for active tasks to finish before closing Ozton Hub");
+        } else if self.has_changes() {
+            self.pending_quit = true;
+        } else {
+            self.exit = true;
+        }
+    }
+
     fn select_session(&mut self, index: usize) {
         self.session = index;
         self.replay.reset();
@@ -101,10 +118,121 @@ impl App {
     }
 
     fn session(&self) -> Option<&log::Session> {
-        self.recordings.loaded.as_ref()?.sessions.get(self.session)
+        self.recordings
+            .loaded
+            .as_ref()?
+            .sessions
+            .get(self.session)
+            .map(std::sync::Arc::as_ref)
+    }
+
+    #[cfg(unix)]
+    fn sync_ipc(&mut self) {
+        let Some(ipc) = self.ipc.as_ref() else {
+            return;
+        };
+        let live_view = self.live.view();
+        let live_active = self.live.active();
+        let live_connected = self.live.connected();
+        let live_capture = self.live.capture_path().map(Path::to_path_buf);
+        let live_pose = self.live.pose();
+        let (live_rows, live_bytes) = live_view
+            .as_ref()
+            .map_or((0, 0), |v| (v.rows, v.bytes));
+        let (open_log, session_count, duration_s) = if let Some(run) = &self.recordings.loaded {
+            (
+                Some(run.path.clone()),
+                run.sessions.len(),
+                run.sessions
+                    .get(self.session)
+                    .map_or(0.0, |s| s.duration),
+            )
+        } else if let Some(view) = &live_view {
+            (live_capture.clone(), 1, view.session.duration)
+        } else {
+            (None, 0, 0.0)
+        };
+        let cursor_bucket = (self.replay.t * 20.0).round() as i64;
+        let sig = format!(
+            "{:?}|{:?}|{}|{:?}|{}|{}|{}|{}|{}",
+            self.manifest,
+            open_log,
+            self.session,
+            self.page.label(),
+            cursor_bucket,
+            live_active,
+            live_connected,
+            live_rows,
+            live_bytes
+        );
+        if sig == self.ipc_sig {
+            return;
+        }
+        self.ipc_sig = sig;
+        let active_session = if self.page == Page::Live {
+            live_view
+                .as_ref()
+                .map(|v| std::sync::Arc::clone(&v.session))
+                .or_else(|| {
+                    self.recordings
+                        .loaded
+                        .as_ref()
+                        .and_then(|r| r.sessions.get(self.session))
+                        .map(std::sync::Arc::clone)
+                })
+        } else {
+            self.recordings
+                .loaded
+                .as_ref()
+                .and_then(|r| r.sessions.get(self.session))
+                .map(std::sync::Arc::clone)
+                .or_else(|| live_view.as_ref().map(|v| std::sync::Arc::clone(&v.session)))
+        };
+        ipc.update(ozton_hub::instance::HubSnapshot {
+            summary: ozton_hub::instance::WorkspaceSummary {
+                project_dir: self.root().map(Path::to_path_buf),
+                project_name: self.project.as_ref().map(|p| p.name.clone()),
+                active_page: self.page.label().to_owned(),
+                open_log,
+                session_index: self.session,
+                session_count,
+                cursor_s: self.replay.t,
+                duration_s,
+                live_active,
+                live_connected,
+                live_capture,
+                live_pose,
+                live_rows,
+                live_bytes,
+            },
+            active_session,
+        });
     }
 
     fn refresh_geometry(&mut self) {
+        let session_rows = if self.page == Page::Replay {
+            self.session().map_or(0, |s| s.rows.len())
+        } else {
+            0
+        };
+        let loaded_path = if self.page == Page::Replay {
+            self.recordings.loaded.as_ref().map(|r| r.path.as_path())
+        } else {
+            None
+        };
+        let geom_key = format!(
+            "{:?}|{}|{:?}|{}|{}|{}",
+            self.manifest,
+            self.dirty,
+            loaded_path,
+            self.session,
+            session_rows,
+            self.assets.is_some()
+        );
+        if self.geometry_key == geom_key {
+            return;
+        }
+        self.geometry_key = geom_key;
         let mut cfg = self
             .project
             .as_ref()
@@ -249,15 +377,11 @@ async fn main() {
     prevent_quit();
     loop {
         app.poll();
+        #[cfg(unix)]
+        app.sync_ipc();
         if is_quit_requested() {
-            if app.live.active() {
-                app.live.stop_and_review();
-                app.fail("Closing USB capture; quit again after it finishes");
-            } else if app.busy() {
-                app.fail("Wait for active tasks to finish before closing Ozton Hub");
-            } else if app.has_changes() {
-                app.pending_quit = true;
-            } else {
+            app.request_close();
+            if app.exit {
                 break;
             }
         }
