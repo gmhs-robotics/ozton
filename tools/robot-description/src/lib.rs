@@ -103,7 +103,7 @@ impl Robot{
         if let Some(imu)=&self.tracking.imu{let d=self.device(imu)?;if d.kind!=DeviceKind::Inertial||d.mount.is_none()||!sources.insert(imu){return Err("Invalid tracking IMU".into());}}
         if self.tracking.ranges.len()>8{return Err("Too many range sources (maximum 8)".into());}
         for range in &self.tracking.ranges{let d=self.device(range)?;if d.kind!=DeviceKind::Distance||d.mount.is_none()||!sources.insert(range){return Err(format!("Invalid range {range}"));}}
-        let reserved=["TRACK_WIDTH","DRIVE_WHEEL_DIAMETER","TRACKING_ORIGIN","MOTOR_BALANCE","DRIVE_ENCODERS","PLANAR_ACCELERATION","SOURCE_RON","RANGE_NAMES","SMART_PORTS"];
+        let reserved=["TRACK_WIDTH","DRIVE_WHEEL_DIAMETER","TRACKING_ORIGIN","MOTOR_BALANCE","DRIVE_ENCODERS","PLANAR_ACCELERATION","SOURCE_RON","RANGE_NAMES","WHEEL_NAMES","IMU_NAME","SMART_PORTS"];
         for (k,v) in &self.settings{if !ident(k)||k.to_ascii_uppercase()!=*k||reserved.contains(&k.as_str())||upper.iter().any(|n|k==&format!("{n}_MOUNT")||k==&format!("{n}_PORT")||k==&format!("{n}_DIAMETER")||k==&format!("{n}_GEARING")){return Err(format!("Invalid or reserved setting name {k}"));}v.rust()?;}
         Ok(())
     }
@@ -118,6 +118,8 @@ impl Robot{
         writeln!(s,"pub fn footprint() -> Option<Footprint> {{\n    Footprint::from_extents({}, {}, {}, {})\n        .and_then(|f| f.with_reference_offset(DVec2::new(TRACKING_ORIGIN.right.value, TRACKING_ORIGIN.forward.value)))\n}}",g.left.rust(),g.right.rust(),g.rear.rust(),g.front.rust()).unwrap();
         writeln!(s,"pub const MOTOR_BALANCE: bool = {};\npub const DRIVE_ENCODERS: bool = {};\npub const PLANAR_ACCELERATION: bool = {};",d.motor_balance,self.tracking.drive_encoders,self.tracking.planar_acceleration).unwrap();
         writeln!(s,"pub const RANGE_NAMES: &[&str] = &{:?};",self.tracking.ranges).unwrap();
+        writeln!(s,"pub const WHEEL_NAMES: &[&str] = &{:?};",self.tracking.wheels.iter().map(|w|w.device.as_str()).collect::<Vec<_>>()).unwrap();
+        writeln!(s,"pub const IMU_NAME: Option<&str> = {:?};",self.tracking.imu.as_deref()).unwrap();
         for d in &self.devices{
             let n=d.name.to_ascii_uppercase();writeln!(s,"pub const {n}_PORT: u8 = {};",d.port).unwrap();
             if let Some(m)=d.mount{writeln!(s,"pub const {n}_MOUNT: (Vec3<Length>, Angle) = (Vec3::new({}, {}, {}), {});",m.right.rust(),m.forward.rust(),m.up.rust(),m.yaw.rust()).unwrap();}
