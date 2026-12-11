@@ -24,11 +24,12 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          profile: minimal
-          toolchain: nightly-2026-11-07
-          components: rust-src, rustfmt
+      - name: Install Ozton pinned toolchain
+        run: |
+          pin=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          test -n "$pin"
+          rustup toolchain install "$pin" --profile minimal --component rust-src --component rustfmt
+          echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
       - run: cargo fmt --all --check
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
@@ -56,11 +57,12 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
-        with:
-          profile: minimal
-          toolchain: nightly-2026-11-07
-          components: rust-src
+      - name: Install Ozton pinned toolchain
+        run: |
+          pin=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          test -n "$pin"
+          rustup toolchain install "$pin" --profile minimal --component rust-src --component rustfmt
+          echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
       # Keep build-std artifacts: metadata-based Rust caches can prune the
       # custom target's sysroot crates because they are not workspace dependencies.
       - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
