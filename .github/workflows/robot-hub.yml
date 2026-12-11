@@ -12,6 +12,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
+      - 'flake.nix'
   pull_request:
     paths:
       - 'tools/**'
