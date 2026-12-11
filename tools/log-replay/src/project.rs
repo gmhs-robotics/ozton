@@ -1,0 +1,172 @@
+//! Versioned, portable robot project and survey. SI units unless specified.
+use crate::log::Session;
+use serde::{Serialize,Deserialize};
+use serde_json::{Value,json};
+use std::{collections::BTreeMap,fs,io,path::{Path,PathBuf}};
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub width_m: f32, pub length_m: f32,
+    pub robot_width_m: f32, pub robot_length_m: f32, pub robot_height_m: f32,
+    pub robot_center_right_m:f32, pub robot_center_forward_m:f32,
+    pub auto_survey_geometry:bool,
+    pub clockwise_heading: bool, pub override_goals: bool,
+    pub sensors: BTreeMap<String, Mount>, pub obstacles: Vec<Obstacle>,
+    pub asset_dir: Option<String>, pub initial_objects: bool,
+    pub auto_survey_mounts: bool, pub range_max_age_s: f64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Mount { pub right_m: f32, pub forward_m: f32, pub bearing_deg: f32, pub height_m: f32 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Obstacle { pub x_m: f32, pub y_m: f32, pub width_m: f32, pub length_m: f32, pub height_m: f32 }
+impl Default for Config {
+    fn default() -> Self {
+        Self { width_m: 3.5664, length_m: 3.5664, robot_width_m: 0.38,
+            robot_length_m: 0.38, robot_height_m: 0.35, robot_center_right_m:0.0, robot_center_forward_m:0.0, auto_survey_geometry:true, clockwise_heading: false,
+            override_goals: true, sensors: BTreeMap::new(), obstacles: Vec::new(),
+            asset_dir: None, initial_objects: true, auto_survey_mounts: true, range_max_age_s: 0.5 }
+    }
+}
+impl Config {
+    pub fn for_session(&self,s:&Session)->Self {
+        let mut cfg=self.clone();
+        let known=s.rows.iter().find(|r|r.kind=="BUILD").is_some_and(|r|r.text("application")=="override"&&matches!(r.text("commit"),
+            "6961eacdd48eeb222ebafaef64132ce257961dcf"|"9deab4545837c769bba40088ef62efa8f60612ae"|"31e8f7ff87a7f21d226b92decdfe97e2f14c31fd"));
+        if known && cfg.auto_survey_geometry {
+            cfg.robot_width_m=15.1*0.0254;
+            cfg.robot_length_m=15.0*0.0254;
+            cfg.robot_center_right_m=0.0;
+            cfg.robot_center_forward_m=((7.238196-7.761804)/2.0+1.46)*0.0254;
+        }
+        if known && cfg.auto_survey_mounts && cfg.sensors.is_empty() {
+            // Historical Override survey, rebased from CAD to the measured pivot (-1.46 in forward).
+            // Bearings in this JSON API are CCW from +Y, as in Ozton.
+            for (i,(right,forward,up,bearing)) in [(5.174094,-0.054914,8.125,-90.0),(-5.174094,-0.054914,8.125,90.0),
+                (5.5,1.624291,3.61811,0.0),(-6.5,-0.685898,3.61811,180.0)].into_iter().enumerate() {
+                cfg.sensors.insert(i.to_string(),Mount{right_m:right*0.0254,forward_m:(forward+1.46)*0.0254,height_m:up*0.0254,bearing_deg:bearing});
+            }
+        }
+        cfg
+    }
+}
+
+impl Config {
+    pub fn validate(&self)->Result<(),String>{
+        if ![self.width_m,self.length_m,self.robot_width_m,self.robot_length_m,self.robot_height_m].iter().all(|v|v.is_finite()&&*v>0.0){return Err("Scene dimensions must be positive and finite".into());}
+        if ![self.robot_center_right_m,self.robot_center_forward_m].iter().all(|v|v.is_finite()){return Err("Non-finite chassis reference offset".into());}
+        if !self.range_max_age_s.is_finite()||self.range_max_age_s<=0.0{return Err("Range age must be positive".into());}
+        for (index,m) in &self.sensors{
+            if index.parse::<u32>().is_err()||![m.right_m,m.forward_m,m.bearing_deg,m.height_m].iter().all(|v|v.is_finite())||m.height_m<0.0{return Err(format!("Invalid sensor mount {index}"));}
+        }
+        for o in &self.obstacles{
+            if ![o.x_m,o.y_m,o.width_m,o.length_m,o.height_m].iter().all(|v|v.is_finite())||[o.width_m,o.length_m,o.height_m].iter().any(|v|*v<=0.0){return Err("Invalid obstacle dimensions".into());}
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Drive {
+    pub left_motor_ports:Vec<u8>,
+    pub right_motor_ports:Vec<u8>,
+    pub wheel_diameter_m:Option<f64>,
+    pub track_width_m:Option<f64>,
+    pub wheel_per_motor_rev:Option<f64>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Cad {
+    pub path:PathBuf,
+    pub metres_per_unit:f64,
+    pub translation_right_forward_up_m:[f64;3],
+    pub rotation_xyzw:[f64;4],
+    #[serde(default)]
+    pub joints:BTreeMap<String,Value>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Project {
+    pub schema_version:u32,
+    pub name:String,
+    pub scene:Config,
+    #[serde(default)]
+    pub geometry_measured:bool,
+    #[serde(default)]
+    pub drive:Drive,
+    #[serde(default)]
+    pub ports:BTreeMap<u8,String>,
+    #[serde(default)]
+    pub controllers:BTreeMap<String,Value>,
+    #[serde(default)]
+    pub cad:Option<Cad>,
+}
+impl Project {
+    pub fn new(name:String)->Self{
+        let mut scene=Config::default();
+        scene.auto_survey_geometry=false;scene.auto_survey_mounts=false;
+        Self{schema_version:1,name,scene,geometry_measured:false,drive:Drive::default(),ports:BTreeMap::new(),controllers:BTreeMap::new(),cad:None}
+    }
+    pub fn validate(&self)->Result<Vec<String>,String>{
+        if self.schema_version!=1||self.name.trim().is_empty(){return Err("Expected project schema_version=1 and nonempty name".into());}
+        self.scene.validate()?;
+        let mut warnings=Vec::new();
+        if !self.geometry_measured{warnings.push("Chassis geometry is not marked measured; default dimensions are illustrative.".into());}
+        let mut seen=std::collections::BTreeSet::new();
+        for &port in self.drive.left_motor_ports.iter().chain(&self.drive.right_motor_ports){
+            if !(1..=21).contains(&port)||!seen.insert(port){return Err(format!("Invalid or duplicate drive motor port {port}"));}
+        }
+        for &port in self.ports.keys(){if !(1..=21).contains(&port){return Err(format!("Invalid smart port {port}"));}}
+        for (name,value) in [("wheel_diameter_m",self.drive.wheel_diameter_m),("track_width_m",self.drive.track_width_m),("wheel_per_motor_rev",self.drive.wheel_per_motor_rev)]{
+            match value{Some(v) if !v.is_finite()||v<=0.0=>return Err(format!("Invalid {name}")),None=>warnings.push(format!("Missing {name}")),_=>{}}
+        }
+        if let Some(cad)=&self.cad{
+            if !cad.metres_per_unit.is_finite()||cad.metres_per_unit<=0.0||!cad.translation_right_forward_up_m.iter().chain(&cad.rotation_xyzw).all(|v|v.is_finite())||cad.rotation_xyzw.iter().map(|v|v*v).sum::<f64>()<=1e-12{return Err("Invalid CAD transform".into());}
+            warnings.push("CAD is stored as metadata; articulated rendering is not yet implemented.".into());
+        }
+        Ok(warnings)
+    }
+}
+pub fn load(path:&Path)->Result<Project,String>{
+    let p:Project=serde_json::from_reader(fs::File::open(path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    p.validate()?;Ok(p)
+}
+pub fn read_scene(path:&Path)->Result<Config,String>{
+    let data:Value=serde_json::from_reader(fs::File::open(path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    let mut scene=if data.get("schema_version").is_some(){let p:Project=serde_json::from_value(data).map_err(|e|e.to_string())?;p.validate()?;p.scene}else{serde_json::from_value(data).map_err(|e|e.to_string())?};
+    scene.validate()?;
+    if let Some(dir)=&mut scene.asset_dir {let p=Path::new(dir);if p.is_relative(){*dir=path.parent().unwrap_or(Path::new(".")).join(p).to_string_lossy().into_owned();}}
+    Ok(scene)
+}
+pub fn init(root:&Path,name:String)->Result<Value,String>{
+    let p=Project::new(name);
+    p.validate()?;
+    fs::create_dir_all(root.join("runs")).map_err(|e|e.to_string())?;
+    fs::create_dir_all(root.join("cad")).map_err(|e|e.to_string())?;
+    let path=root.join("robot.json");
+    let file=fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e|e.to_string())?;
+    serde_json::to_writer_pretty(file,&p).map_err(|e|e.to_string())?;
+    Ok(json!({"project":path,"warnings":p.validate()?}))
+}
+pub fn runs(root:&Path)->Result<Value,String>{
+    load(&root.join("robot.json"))?;
+    let mut files=Vec::new();
+    for entry in fs::read_dir(root.join("runs")).map_err(|e|e.to_string())?{
+        let e=entry.map_err(|e|e.to_string())?;let p=e.path();
+        if e.file_type().map_err(|e|e.to_string())?.is_file()&&p.extension().and_then(|v|v.to_str()).is_some_and(|v|v.eq_ignore_ascii_case("log")){
+            files.push(json!({"path":p,"bytes":e.metadata().map_err(|e|e.to_string())?.len()}));
+        }
+    }
+    files.sort_by(|a,b|a["path"].as_str().cmp(&b["path"].as_str()));
+    Ok(json!({"runs":files}))
+}
+pub fn import(root:&Path,input:&Path)->Result<Value,String>{
+    load(&root.join("robot.json"))?;
+    let sessions=crate::log::read(input).map_err(|e|e.to_string())?;
+    if !sessions.iter().any(|s|s.rows.iter().any(|r|r.kind=="SESSION"||r.kind=="BUILD"||r.kind=="LOCALIZATION_POSE"||r.kind=="MOTOR"||r.kind=="EVENT")){
+        return Err("No recognized robot records".into());
+    }
+    let name=input.file_name().ok_or("Missing filename")?;
+    let destination=root.join("runs").join(name);
+    let mut src=fs::File::open(input).map_err(|e|e.to_string())?;
+    let mut dst=fs::OpenOptions::new().write(true).create_new(true).open(&destination).map_err(|e|e.to_string())?;
+    let bytes=match io::copy(&mut src,&mut dst){Ok(n)=>n,Err(e)=>{drop(dst);let _=fs::remove_file(&destination);return Err(e.to_string());}};
+    Ok(json!({"path":destination,"bytes":bytes,"sessions":sessions.len()}))
+}
