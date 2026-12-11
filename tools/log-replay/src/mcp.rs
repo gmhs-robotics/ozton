@@ -17,6 +17,7 @@ const TOOLS:&[(&str,&str,&[(&str,&str)])]=&[
     ("plan_rust","Generate Ozton host-build Rust from an authored route plan.",&[("plan_json","string")]),
     ("description_read","Read validated RON hardware description, dimensions and controller settings.",&[("directory","string")]),
     ("description_generate","Regenerate the owned Rust configuration module from robot.ron.",&[("directory","string")]),
+    ("scaffold_build","Create a missing build.rs using shared Ozton build support; never overwrite an existing script.",&[("directory","string")]),
     ("project_info","Inspect a Rust application and optional Ozton project metadata.",&[("directory","string")]),
     ("builds","List locally staged immutable firmware builds.",&[("directory","string")]),
     ("verify_build","Verify the checksum of a staged firmware build.",&[("directory","string"),("id","string")]),
@@ -30,7 +31,7 @@ fn definitions()->Vec<Value>{
         let properties:serde_json::Map<String,Value>=args.iter().map(|(key,kind)|((*key).into(),json!({"type":if *kind=="optional_string"{"string"}else{*kind}}))).collect();
         let required:Vec<_>=args.iter().filter(|(_,kind)|*kind!="optional_string").map(|(k,_)|*k).collect();
         json!({"name":name,"description":description,"inputSchema":{"type":"object","properties":properties,"required":required,"additionalProperties":false},
-            "annotations":{"readOnlyHint":!matches!(*name,"init"|"import"|"description_generate"),"destructiveHint":false}})
+            "annotations":{"readOnlyHint":!matches!(*name,"init"|"import"|"description_generate"|"scaffold_build"),"destructiveHint":false}})
     }).collect()
 }
 fn call(params:&Value)->Result<Value,String>{
