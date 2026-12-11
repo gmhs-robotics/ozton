@@ -23,7 +23,7 @@ pub use crate::{
     autonomous::{ControlError, ControlResult},
     control::Pid,
     drivetrain::{
-        BrakeMode, BrakeMotors, Drive, Drivetrain, Footprint, HasBraking, HasLocalization,
+        BrakeMode, BrakeMotors, ChassisCommand, ChassisFault, Drive, Drivetrain, Footprint, HasBraking, HasLocalization,
         LateralDrive, MotionExecution, MotorAddress, WheelActuation, WheelCommand, WheelGearing,
         model::{Differential, DriveConfigError, Mecanum},
     },
@@ -33,6 +33,7 @@ pub use crate::{
         localization::surface::{Surface, SurfaceMap},
     },
     motion::{
+        Arcade, Tank, Holonomic, MotionController, MotionExecutor, MotionOutput, RobotState,
         Basic, Boomerang, DriveTuning, Lookahead, LtvLqr, MotionChain, MotionConfig, MotionLimits,
         PurePursuit, Ramsete, RunMotion, SettlingConfig, TravelDirection, capabilities::*,
         prepare_path,

@@ -13,3 +13,7 @@ mod seeking;
 
 pub use basic::differential::DriveTuning;
 pub use seeking::*;
+mod executor;
+pub use executor::*;
+mod driver;
+pub use driver::*;

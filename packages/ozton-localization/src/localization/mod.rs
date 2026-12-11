@@ -254,6 +254,18 @@ impl<B: Boundary> Localization<B> {
         sample: SensorSample<'_>,
         track_width: Option<Length>,
     ) -> Result<Option<Feedback>, Fault> {
+        let tilt = sample.observations.iter().find_map(|observation| {
+            if observation.time != sample.time {
+                return None;
+            }
+            match observation.measurement {
+                ozton_math::localization::observation::Measurement::Attitude(attitude) => {
+                    let [pitch, roll] = [attitude.pitch?, attitude.roll?];
+                    (pitch.value.is_finite() && roll.value.is_finite()).then_some([pitch, roll])
+                }
+                _ => None,
+            }
+        });
         let (snapshot, wheels, ranges, mut rates) = self.observations.read(sample);
         if self.drive.is_none() || self.wheels.has_forward_projection() {
             rates.forward_rate = None;
@@ -343,6 +355,7 @@ impl<B: Boundary> Localization<B> {
         Ok(Some(Feedback {
             time: snapshot.time,
             pose: update.pose,
+            tilt,
             forward_travel: ozton_math::qty!((self.localizer.forward_travel()) m),
             forward_velocity: Velocity::new::<meter_per_second>(update.forward_velocity),
             lateral_velocity: Velocity::new::<meter_per_second>(update.lateral_velocity),
