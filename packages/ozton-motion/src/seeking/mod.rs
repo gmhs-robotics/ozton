@@ -4,7 +4,7 @@ mod controllers;
 mod pose;
 pub use controllers::*;
 pub use pose::{
-    MotionChain, MotionSegment, PathActions, PoseMotionError, RunMotion, TravelDirection,
+    MotionChain, MotionSegment, PoseMotionError, RunMotion, TravelDirection,
     WallContact,
 };
 

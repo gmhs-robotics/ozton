@@ -8,7 +8,7 @@ use std::{
 use ozton_localization::LocalizationEstimate;
 use ozton_math::{path::clearance::Footprint, uom::si::f64::{Length, Velocity}};
 
-use crate::HasLocalization;
+use crate::{ChassisCommand, HasLocalization};
 
 #[cfg(feature = "vex")]
 mod integration;
@@ -27,6 +27,7 @@ pub trait MotionExecution:
     /// None means the implementation explicitly permits unbounded motion.
     fn footprint(&self) -> Option<Footprint>;
     fn drive_wheels(&mut self, speeds: [Velocity; 2]) -> Result<(), Self::Error>;
+    fn apply_motion_command(&mut self, command: ChassisCommand) -> Result<(), Self::Error>;
     /// Resting stop, which may use passive coast.
     fn brake(&mut self) -> Result<(), Self::Error>;
     /// Immediate active stop. Implementations must not silently coast.
