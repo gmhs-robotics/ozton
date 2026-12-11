@@ -76,6 +76,11 @@ fn ident(s:&str)->bool{
 }
 fn positive(v:f64)->bool{v.is_finite()&&v>0.0}
 impl Robot{
+    /// Incomplete draft for a new survey; validation prevents generation until measured.
+    pub fn draft(name:String)->Self{
+        let zero=Length::Mm(0.0);
+        Self{schema_version:1,name,geometry:Geometry{left:zero,right:zero,rear:zero,front:zero,height:None,tracking_origin:[zero;3]},devices:vec![],differential:Differential{track_width:zero,wheel_diameter:zero,left:vec![],right:vec![],motor_balance:false},tracking:Tracking{drive_encoders:false,wheels:vec![],imu:None,planar_acceleration:false,ranges:vec![]},settings:BTreeMap::new()}
+    }
     pub fn parse(source:&str)->Result<Self,String>{let r:Self=ron::from_str(source).map_err(|e|e.to_string())?;r.validate()?;Ok(r)}
     pub fn read(path:&Path)->Result<Self,String>{Self::parse(&fs::read_to_string(path).map_err(|e|e.to_string())?)}
     pub fn pretty(&self)->Result<String,String>{self.validate()?;ron::ser::to_string_pretty(self,ron::ser::PrettyConfig::default()).map_err(|e|e.to_string())}
