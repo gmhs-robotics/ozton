@@ -24,7 +24,7 @@ impl Model {
             if root.is_some_and(|v|v!=name) {continue;}
             for part in parts {
                 let mut vertices=part.mesh.vertices.clone();
-                let color = tint.filter(|_|matches!(part.material.as_str(),"goal"|"alliance"|"perimeter"));
+                let color = tint.filter(|_|matches!(part.material.as_str(),"goal"|"alliance"|"perimeter"|"pin"|"cup"));
                 for vertex in &mut vertices {
                     vertex.position=transform.transform_point3(vertex.position);
                     if let Some(c)=color {
@@ -101,7 +101,7 @@ pub struct Assets {
     pub robot: Option<Model>,
 }
 impl Assets {
-    pub fn load(dir:&Path, robot:Option<&str>, width:f32,length:f32,goals:bool)->Result<Self,String>{
+    pub fn load(dir:&Path, robot:Option<&str>, width:f32,length:f32,goals:bool,initial_objects:bool)->Result<Self,String>{
         let field=Model::load(&dir.join("field.glb"))?;
         let game=if goals {Some(Model::load(&dir.join("override.glb"))?)} else {None};
         let mut meshes=Vec::new();
@@ -126,7 +126,16 @@ impl Assets {
             for (x,y,root,c) in goals {meshes.extend(game.instance(Some(root),tr(x,0.0,-y),Some(c)));}
             // The nominal tape asset's red/blue stations run along the X axis;
             // rotate into Ozton's +Y-forward alliance convention.
-            meshes.extend(game.instance(Some("tape"),tr(0.0,0.003,0.0)*Mat4::from_rotation_y(-std::f32::consts::FRAC_PI_2),None));
+            meshes.extend(game.instance(Some("tape"),tr(0.0,0.003,0.0)*Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2),None));
+            // Nominal display only: scoring objects are not tracked by robot logs.
+            if initial_objects {
+                for (x,y) in [(1.1961,1.1961),(0.5981,0.5981),(-1.1961,-1.1961),(-0.5981,-0.5981),
+                    (-0.5981,0.0),(0.5981,0.0),(0.0,0.5981),(0.0,-0.5981)] {
+                    let c=if y>=0.0{BLUE}else{RED};
+                    meshes.extend(game.instance(Some("pin_half"),tr(x,0.005,-y),Some(c)));
+                    meshes.extend(game.instance(Some("pin_half"),tr(x,0.092,-y),Some(yellow)));
+                }
+            }
             for side in [-1.0f32,1.0] {for along in [-1.0f32,1.0] {
                 let transform=tr(side*(width/2.0-0.0475),0.0,along*(length/2.0-0.2906))
                     *Mat4::from_rotation_y(side*std::f32::consts::FRAC_PI_2);
