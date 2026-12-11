@@ -1,9 +1,10 @@
-//! Read-only telemetry for every connected V5 smart motor.
+//! Read-only telemetry for connected V5 smart motors and rotation sensors.
 //! No SmartPort or Motor is constructed, and no device state is changed.
 use ozton_diagnostics::serial::Frame;
 use vex_sdk::{
     V5_DeviceType, V5_MAX_DEVICE_PORTS, V5MotorControlMode, V5MotorEncoderUnits,
-    vexDeviceGetByIndex, vexDeviceGetStatus, vexDeviceMotorActualVelocityGet,
+    vexDeviceAbsEncPositionGet, vexDeviceAbsEncVelocityGet, vexDeviceGetByIndex,
+    vexDeviceGetStatus, vexDeviceMotorActualVelocityGet,
     vexDeviceMotorBrakeModeGet, vexDeviceMotorCurrentGet, vexDeviceMotorEncoderUnitsGet,
     vexDeviceMotorModeGet, vexDeviceMotorPositionGet, vexDeviceMotorTargetGet,
     vexDeviceMotorTemperatureGet, vexDeviceMotorTorqueGet, vexDeviceMotorVelocityGet,
@@ -11,7 +12,7 @@ use vex_sdk::{
 };
 use vexide::smart::motor::MotorControl;
 
-/// Discover connected motors from one device table snapshot and report measured
+/// Discover connected motors and rotation sensors from one device table snapshot and report measured
 /// values. Firmware target registers are reported separately from software commands.
 pub fn sample(frame: Frame) {
     let mut devices = [V5_DeviceType::kDeviceTypeNoSensor; V5_MAX_DEVICE_PORTS];
@@ -21,6 +22,32 @@ pub fn sample(frame: Frame) {
     }
     let targets = crate::odometric::command_targets();
     for (index, kind) in devices.iter().take(21).enumerate() {
+        if *kind == V5_DeviceType::kDeviceTypeAbsEncSensor {
+            let port = index + 1;
+            // SAFETY: the table identifies a rotation sensor on a valid port.
+            // These are raw SDK readings, not the application's calibrated axis.
+            let sample = unsafe {
+                let device = vexDeviceGetByIndex(index as u32);
+                if device.is_null() {
+                    continue;
+                }
+                (
+                    f64::from(vexDeviceAbsEncPositionGet(device)) / 100.0,
+                    f64::from(vexDeviceAbsEncVelocityGet(device)) / 100.0,
+                )
+            };
+            use ozton_diagnostics::{serial::Level, wire::Value};
+            frame.typed(
+                Level::Debug,
+                "ROTATION",
+                [
+                    ("port", Value::Unsigned(port as u64)),
+                    ("raw_position_deg", Value::measurement(sample.0)),
+                    ("raw_velocity_dps", Value::measurement(sample.1)),
+                ],
+            );
+            continue;
+        }
         if *kind != V5_DeviceType::kDeviceTypeMotorSensor {
             continue;
         }
