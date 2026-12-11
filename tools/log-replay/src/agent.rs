@@ -12,7 +12,7 @@ pub fn capabilities()->Value{
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
         "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",
         "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION",
-        "init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
+        "plan-inspect PLAN_JSON [ROBOT_JSON]","plan-rust PLAN_JSON","init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "effects":"Only init/import write files; neither overwrites existing files. No firmware mutations.",
         "cad":"Project manifest supports a CAD path, units, alignment and joint metadata; articulated replay pending."})
@@ -65,6 +65,8 @@ pub fn dispatch(a:&[String])->Result<Value,String>{
         "fit-response"=>tuning::response(&session(a)?,arg(a,3)?,arg(a,4)?,num(a,5)?,num(a,6)?,num(a,7)?,num(a,8)?,num(a,9)?)?,
         "fit-feedforward"=>tuning::feedforward(&session(a)?,arg(a,3)?,arg(a,4)?,arg(a,5)?,num(a,6)?,num(a,7)?,num(a,8)?)?,
         "step"=>tuning::step(&session(a)?,arg(a,3)?,num(a,4)?,num(a,5)?,num(a,6)?,num(a,7)?,num(a,8)?)?,
+        "plan-inspect"=>{let plan=crate::planner::Plan::load(Path::new(arg(a,1)?))?;let cfg=if let Some(p)=a.get(2){project::read_scene(Path::new(p))?}else{project::Config::default()};plan.report(&cfg)}
+        "plan-rust"=>{let plan=crate::planner::Plan::load(Path::new(arg(a,1)?))?;json!({"rust":plan.rust()?,"target":"Ozton host-side build.rs","note":"Pass real path limits; export is not a firmware deployment."})}
         "init"=>project::init(Path::new(arg(a,1)?),arg(a,2)?.to_owned())?,
         "validate"=>{let p=project::load(Path::new(arg(a,1)?))?;json!({"valid":true,"warnings":p.validate()?,"project":p})}
         "import"=>project::import(Path::new(arg(a,1)?),Path::new(arg(a,2)?))?,
