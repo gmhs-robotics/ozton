@@ -178,6 +178,7 @@ impl App {
                     self.live.pose().is_some()
                         && scene::estimate_at(&v.session, v.session.duration).is_some()
                 }) {
+                    self.replay.t = view.session.duration;
                     self.replay.render(rect, &view.session, &self.effective,
                         self.assets.as_ref(), false, false);
                 } else {

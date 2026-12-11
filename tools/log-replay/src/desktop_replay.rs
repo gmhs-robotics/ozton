@@ -12,6 +12,7 @@ pub struct Replay {
     follow: bool,
     future: bool,
     ranges: bool,
+    reference: bool,
     layers: [bool; 5],
     layout: scene::FieldLayout,
     az: f32,
@@ -35,6 +36,7 @@ impl Default for Replay {
             follow: false,
             future: false,
             ranges: true,
+            reference: true,
             layers: [true, true, true, false, false],
             layout: scene::FieldLayout::Match,
             az: 0.7,
@@ -84,6 +86,8 @@ impl Replay {
         }
         ui.toggle_value(&mut self.future, "Future trail")
             .on_hover_text("Show recorded poses ahead of the playback cursor");
+        ui.toggle_value(&mut self.reference, "Planned path")
+            .on_hover_text("Show firmware-recorded reference as a dashed white line");
         ui.toggle_value(&mut self.ranges, "Measured ranges")
             .on_hover_text("Show range readings as rays on the field");
         eg::ComboBox::from_id_salt("field_mode")
@@ -194,6 +198,7 @@ impl Replay {
             &self.layers,
             self.future,
             self.ranges,
+            self.reference,
             assets,
             if setup {
                 scene::FieldLayout::Empty

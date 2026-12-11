@@ -89,7 +89,7 @@ impl Replay {
                 let x = eg::lerp(rect.x_range(), (t / s.duration.max(0.001)) as f32);
                 ui.painter().line_segment(
                     [eg::pos2(x, rect.top()), eg::pos2(x, rect.bottom())],
-                    eg::Stroke::new(1.0_f32, if r.kind == "SD_GAP" { p.red } else { p.accent }),
+                    eg::Stroke::new(1.0_f32, if matches!(r.kind.as_str(), "SD_GAP" | "USB_GAP") { p.red } else { p.accent }),
                 );
             }
         }
@@ -130,6 +130,8 @@ impl Replay {
                 "LOCALIZATION_POSE [source=estimate].x_m",
                 "LOCALIZATION_POSE [source=estimate].y_m",
                 "LOCALIZATION.forward_mps",
+                "PATH_TICK.cross_m",
+                "PATH_TICK.forward_mps",
             ]
             .into_iter()
             .filter(|k| s.series.contains_key(*k))

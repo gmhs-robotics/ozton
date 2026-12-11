@@ -13,7 +13,7 @@ impl Replay {
         theme::tabs(
             ui,
             &mut self.tab,
-            &["Brain", "Graphs", "Events", "Records", "Run"],
+            &["Motion", "Brain", "Graphs", "Events", "Records", "Run"],
         );
         ui.add(
             eg::TextEdit::singleline(&mut self.filter)
@@ -21,7 +21,8 @@ impl Replay {
         );
         let filter = self.filter.to_lowercase();
         eg::ScrollArea::vertical().show(ui, |ui| match self.tab {
-            0 => {
+            0 => self.motion_inspector(ui, s),
+            1 => {
                 theme::metric(ui, "Replay cursor", &format!("{:.3}s", self.t), p.accent);
                 let registered = s.latest("LOCALIZATION_REGISTER", self.t).is_some();
                 ui.colored_label(
@@ -90,7 +91,7 @@ impl Replay {
                     }
                 }
             }
-            1 => {
+            2 => {
                 ui.label("Select numeric channels to display in the timeline.");
                 for key in s
                     .series
@@ -107,7 +108,7 @@ impl Replay {
                     }
                 }
             }
-            2 => {
+            3 => {
                 for r in s.rows.iter().filter(|r| analysis::event(r)) {
                     let title = analysis::event_title(r);
                     if !title.to_lowercase().contains(&filter) {
@@ -122,7 +123,7 @@ impl Replay {
                     }
                 }
             }
-            3 => {
+            4 => {
                 for key in s
                     .streams
                     .keys()
@@ -143,5 +144,68 @@ impl Replay {
             }
             _ => crate::value_ui(ui, report),
         });
+    }
+    fn motion_inspector(&mut self, ui: &mut eg::Ui, s: &Session) {
+        let p = theme::Palette::from_ui(ui);
+        let Some(id) = s.active_path_id(self.t) else {
+            ui.label("Waiting for a firmware PATH_PLAN record.");
+            return;
+        };
+        ui.heading(format!("Path {id}"));
+        let plan = s.latest("PATH_PLAN", self.t);
+        let tick = s.latest("PATH_TICK", self.t).filter(|r| r.num("path_id") == Some(id as f64));
+        let end = s.latest("PATH_END", self.t).filter(|r| r.num("path_id") == Some(id as f64));
+        if let Some(end) = end {
+            let success = end.text("state") == "complete";
+            ui.colored_label(if success { p.green } else { p.red }, format!("{} {}", end.text("state"), end.text("reason")));
+        } else {
+            ui.colored_label(p.accent, "Executing / awaiting completion");
+        }
+        if let Some(plan) = plan {
+            if let (Some(length), Some(progress)) = (plan.num("length_m"), tick.and_then(|r| r.num("progress_m"))) {
+                ui.add(eg::ProgressBar::new((progress / length.max(0.001)).clamp(0.0, 1.0) as f32)
+                    .text(format!("{progress:.3} / {length:.3} m")));
+            }
+            if let Some(duration) = plan.num("duration_s") { ui.label(format!("Nominal duration: {duration:.3} s")); }
+        }
+        if let Some(tick) = tick {
+            for (label, key, scale, unit) in [
+                ("Cross-track error", "cross_m", 1000.0, "mm"),
+                ("Remaining position error", "error_m", 1000.0, "mm"),
+                ("Heading error", "heading_error_rad", 180.0 / std::f64::consts::PI, "deg"),
+                ("Measured forward velocity", "forward_mps", 1.0, "m/s"),
+                ("Left wheel request", "requested_left_mps", 1.0, "m/s"),
+                ("Right wheel request", "requested_right_mps", 1.0, "m/s"),
+                ("Control interval", "dt_us", 0.001, "ms"),
+            ] {
+                if let Some(value) = tick.num(key) {
+                    theme::metric(ui, label, &format!("{:.3} {unit}", value * scale), p.accent);
+                }
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            for (label, keys) in [
+                ("Tracking error", &["PATH_TICK.cross_m", "PATH_TICK.error_m", "PATH_TICK.heading_error_rad"][..]),
+                ("Wheel commands", &["PATH_TICK.requested_left_mps", "PATH_TICK.requested_right_mps", "PATH_TICK.left_mps", "PATH_TICK.right_mps"][..]),
+                ("Velocity", &["PATH_TICK.forward_mps", "PATH_TICK.lateral_mps", "PATH_TICK.yaw_radps"][..]),
+            ] {
+                if ui.button(label).clicked() {
+                    self.pinned = keys.iter().filter(|k| s.series.contains_key(**k)).map(|k| (*k).to_owned()).collect();
+                }
+            }
+        });
+        let reference = s.path_samples(id);
+        ui.label(format!("{} recorded reference samples", reference.len()));
+        let speed: Vec<[f64; 2]> = reference.iter().filter_map(|r| Some([r.num("progress_m")?, r.num("speed_mps")?])).collect();
+        let actual: Vec<[f64; 2]> = s.streams.get("PATH_TICK").into_iter().flatten()
+            .filter_map(|&i| s.rows.get(i)).filter(|r| r.time.is_some_and(|t| t <= self.t) && r.num("path_id") == Some(id as f64))
+            .filter_map(|r| Some([r.num("progress_m")?, r.num("forward_mps")?.abs()])).collect();
+        if speed.len() > 1 || actual.len() > 1 {
+            ui.small("Speed vs distance · planned (blue), measured magnitude (green)");
+            egui_plot::Plot::new("path_speed_progress").height(145.0).show(ui, |plot| {
+                plot.line(egui_plot::Line::new(egui_plot::PlotPoints::from(speed)).color(p.blue));
+                plot.line(egui_plot::Line::new(egui_plot::PlotPoints::from(actual)).color(p.green));
+            });
+        }
     }
 }
