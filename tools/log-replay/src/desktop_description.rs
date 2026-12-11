@@ -98,7 +98,11 @@ impl DescriptionEditor{
             }
             4=>{
                 for (key,value)in &mut r.settings{ui.push_id(key,|ui|{ui.label(key);match value{
-                    Setting::Scalar(v)|Setting::Mps(v)|Setting::Mps2(v)|Setting::Radps(v)|Setting::Radps2(v)=>{ui.small(match value{_=>""});changed|=scalar(ui,v);}
+                    Setting::Scalar(v)=>{changed|=scalar(ui,v);}
+                    Setting::Mps(v)=>{ui.small("m/s");changed|=scalar(ui,v);}
+                    Setting::Mps2(v)=>{ui.small("m/s²");changed|=scalar(ui,v);}
+                    Setting::Radps(v)=>{ui.small("rad/s");changed|=scalar(ui,v);}
+                    Setting::Radps2(v)=>{ui.small("rad/s²");changed|=scalar(ui,v);}
                     Setting::Flag(v)=>changed|=ui.checkbox(v,"Enabled").changed(),
                     Setting::Count(v)=>changed|=ui.add(eg::DragValue::new(v)).changed(),
                     Setting::Millis(v)=>changed|=ui.add(eg::DragValue::new(v).suffix(" ms")).changed(),
