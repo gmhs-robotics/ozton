@@ -89,16 +89,17 @@ impl Deployment {
                     ui.label("Brain slot");
                     ui.add(eg::DragValue::new(&mut self.slot).range(1..=8));
                     ui.checkbox(&mut self.cold, "Refresh differential base");
-                    if ui
-                        .add_enabled(
-                            self.selected.is_some() && !live_active,
-                            eg::Button::new("Upload selected build"),
-                        )
+                    let upload = ui
+                        .add_enabled_ui(self.selected.is_some() && !live_active, |ui| {
+                            theme::primary(ui, "Upload now")
+                        })
+                        .inner;
+                    if upload
                         .on_disabled_hover_text(if live_active { "Disconnect Live Robot before uploading firmware" } else { "Select a staged build" })
-                        .on_hover_text("Review the artifact and destination slot before transfer")
+                        .on_hover_text("Immediately upload this staged build to the selected Brain slot. No rebuild or confirmation.")
                         .clicked()
                     {
-                        self.confirm = true;
+                        self.launch(Operation::Upload);
                     }
                 });
             });
@@ -145,34 +146,5 @@ impl Deployment {
         });
     }
 
-    pub fn confirm_ui(&mut self, ctx: &eg::Context) {
-        if !self.confirm {
-            return;
-        }
-        let modal = eg::Modal::new(eg::Id::new("confirm_firmware_upload")).show(ctx, |ui| {
-            ui.set_width(440.0);
-            ui.heading("Confirm firmware upload");
-            ui.label(format!(
-                "Overwrite Brain slot {} with this staged build?",
-                self.slot
-            ));
-            ui.monospace(self.selected.as_deref().unwrap_or_default());
-            ui.label("Connect one V5 Brain or Controller and keep the robot disabled.");
-            ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
-                    return Some(false);
-                }
-                theme::primary(ui, "Upload now").clicked().then_some(true)
-            })
-            .inner
-        });
-        if let Some(upload) = modal.inner {
-            self.confirm = false;
-            if upload {
-                self.launch(Operation::Upload);
-            }
-        } else if modal.should_close() {
-            self.confirm = false;
-        }
-    }
+
 }
