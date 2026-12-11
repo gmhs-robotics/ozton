@@ -10,8 +10,7 @@ pub struct Config {
     pub robot_width_m: f32, pub robot_length_m: f32, pub robot_height_m: f32,
     pub clockwise_heading: bool, pub override_goals: bool,
     pub sensors: BTreeMap<String, Mount>, pub obstacles: Vec<Obstacle>,
-    pub asset_dir: Option<String>, pub robot_model: Option<String>,
-    pub robot_heading_offset_deg: f32, pub robot_model_scale: f32, pub initial_objects: bool,
+    pub asset_dir: Option<String>, pub initial_objects: bool,
 }
 #[derive(Clone, Deserialize)]
 pub struct Mount { right_m: f32, forward_m: f32, bearing_deg: f32, height_m: f32 }
@@ -22,7 +21,7 @@ impl Default for Config {
         Self { width_m: 3.5664, length_m: 3.5664, robot_width_m: 0.38,
             robot_length_m: 0.38, robot_height_m: 0.35, clockwise_heading: false,
             override_goals: true, sensors: BTreeMap::new(), obstacles: Vec::new(),
-            asset_dir: None, robot_model: None, robot_heading_offset_deg: 90.0, robot_model_scale: 1.0, initial_objects: false }
+            asset_dir: None, initial_objects: false }
     }
 }
 #[derive(Clone, Copy)]
@@ -82,26 +81,40 @@ fn field(cfg: &Config, w:f32,l:f32) {
         draw_cube(ground(o.x_m,o.y_m,o.height_m/2.0),vec3(o.width_m,o.height_m,o.length_m),None,BROWN);
     }
 }
-fn outline(p:Pose,cfg:&Config,h:f32,c:Color,solid:bool) {
+fn outline(p:Pose,cfg:&Config,h:f32,c:Color) {
     let a=cfg.robot_width_m/2.0; let b=cfg.robot_length_m/2.0;
     let corners = [(-a,-b),(a,-b),(a,b),(-a,b)];
     for i in 0..4 {
         let (x,y)=corners[i]; let (u,v)=corners[(i+1)%4];
         line(p.at(x,y,h,cfg),p.at(u,v,h,cfg),c);
-        if solid {
-            line(p.at(x,y,0.025,cfg),p.at(x,y,h,cfg),c);
-            line(p.at(x,y,0.025,cfg),p.at(u,v,0.025,cfg),c);
-        }
+
     }
     line(p.at(0.0,0.0,h,cfg),p.at(0.0,b+0.12,h,cfg),c);
     line(p.at(0.0,b+0.12,h,cfg),p.at(-0.06,b+0.03,h,cfg),c);
     line(p.at(0.0,b+0.12,h,cfg),p.at(0.06,b+0.03,h,cfg),c);
-    if solid {
-        for side in [-1.0,1.0] { for along in [-0.72,-0.24,0.24,0.72] {
-            draw_sphere(p.at(side*a,along*b,0.04,cfg),0.035,None,DARKGRAY);
-        }}
-        draw_sphere(p.at(0.0,0.0,h*0.65,cfg),0.065,None,c);
+}
+fn chassis(p:Pose,cfg:&Config) {
+    let a=cfg.robot_width_m/2.0;
+    let b=cfg.robot_length_m/2.0;
+    let h=cfg.robot_height_m;
+    let corners=[(-a,-b),(a,-b),(a,b),(-a,b)];
+    let mut vertices=Vec::with_capacity(24);
+    let mut indices=Vec::with_capacity(36);
+    let point=|i:usize| {let (x,y)=corners[i%4];p.at(x,y,if i<4 {0.0}else{h},cfg)};
+    let faces=[([0,1,2,3],Color::new(0.13,0.26,0.36,1.0)),
+        ([4,7,6,5],Color::new(0.36,0.72,0.93,1.0)),
+        ([0,4,5,1],Color::new(0.20,0.43,0.60,1.0)),
+        ([1,5,6,2],Color::new(0.25,0.52,0.73,1.0)),
+        ([2,6,7,3],Color::new(0.30,0.62,0.83,1.0)),
+        ([3,7,4,0],Color::new(0.18,0.39,0.55,1.0))];
+    for (face,color) in faces {
+        let i=vertices.len() as u16;
+        for v in face {vertices.push(Vertex::new2(point(v),Vec2::ZERO,color));}
+        indices.extend_from_slice(&[i,i+1,i+2,i,i+2,i+3]);
     }
+    draw_mesh(&Mesh{vertices,indices,texture:None});
+    for i in 0..4 {line(point(i),point(i+4),WHITE);}
+    outline(p,cfg,h+0.001,WHITE);
 }
 fn ellipse(p:Pose,xx:f64,xy:f64,yy:f64) {
     if xx<0.0 || yy<0.0 || xx*yy<xy*xy {return;}
@@ -145,22 +158,16 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
         }
         if i!=0 {
             if let Some(p)=s.latest(k,t).filter(|r|r.time.is_some_and(|v|t-v<0.5)).and_then(|r|Pose::read(r,"")) {
-                outline(p,cfg,0.025+i as f32*0.005,path_color(i),false);
+                outline(p,cfg,0.025+i as f32*0.005,path_color(i));
             }
         }
     }
     let start=reg.and_then(|r|Pose::read(r,"start_"))
         .or_else(|| s.streams.get(POSES[0]).and_then(|v|v.first()).and_then(|&i|Pose::read(&s.rows[i],"")));
-    if let Some(p)=start {outline(p,cfg,0.03,GREEN,false); draw_sphere(ground(p.x,p.y,0.03),0.03,None,GREEN);}
+    if let Some(p)=start {outline(p,cfg,0.03,GREEN); draw_sphere(ground(p.x,p.y,0.03),0.03,None,GREEN);}
     if let Some(p)=estimate_at(s,t) {
-        if let Some(model)=assets.and_then(|a|a.robot.as_ref()) {
-            let yaw=if cfg.clockwise_heading {-p.h}else{p.h};
-            let transform=Mat4::from_translation(ground(p.x,p.y,0.0)) *
-                Mat4::from_rotation_y(yaw+cfg.robot_heading_offset_deg.to_radians()) *
-                Mat4::from_scale(Vec3::splat(cfg.robot_model_scale));
-            model.draw(transform);
-        } else {outline(p,cfg,cfg.robot_height_m,SKYBLUE,true);}
-        outline(p,cfg,0.008,WHITE,false);
+        chassis(p,cfg);
+        outline(p,cfg,0.008,WHITE);
         if let Some(r)=s.latest("VELOCITY_UNCERTAINTY",t).filter(|r|r.time.is_some_and(|v|t-v<0.5)) {
             if let (Some(xx),Some(xy),Some(yy))=(r.num("cov_xx_m2"),r.num("cov_xy_m2"),r.num("cov_yy_m2")) {
                 ellipse(p,xx,xy,yy);
