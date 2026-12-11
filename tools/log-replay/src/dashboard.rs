@@ -1,12 +1,12 @@
 use crate::log::{Row,Session};
 use macroquad::prelude::*;
 
-fn text(s:&str,x:f32,y:f32,c:Color){draw_text(s,x,y,16.0,c);}
+fn text(s:&str,x:f32,y:f32,c:Color){crate::label(s,x,y,16.0,c);}
 fn clipped(s:&str,w:f32)->String {
     let mut out=String::new();
     for c in s.chars(){
         out.push(c);
-        if measure_text(&out,None,16,1.0).width>w {out.pop();break;}
+        if crate::label_width(&out,16)>w {out.pop();break;}
     }
     out
 }
