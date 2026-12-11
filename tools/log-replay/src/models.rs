@@ -94,19 +94,22 @@ fn rgb(hex:u32)->Color {Color::new(((hex>>16)&255) as f32/255.0,((hex>>8)&255) a
 
 pub struct Assets {
     pub field: Vec<Mesh>,
+    pub pieces: Vec<Mesh>,
+    pub goal_pins: Vec<Mesh>,
 }
 impl Assets {
-    pub fn load(dir:&Path, width:f32,length:f32,goals:bool,initial_objects:bool)->Result<Self,String>{
+    pub fn load(dir:&Path, width:f32,length:f32,goals:bool,_initial_objects:bool)->Result<Self,String>{
         let field=Model::load(&dir.join("field.glb"))?;
         let game=if goals {Some(Model::load(&dir.join("override.glb"))?)} else {None};
         let mut meshes=Vec::new();
+        let mut pieces=Vec::new();
+        let mut goal_pins=Vec::new();
         let tr=|x,y,z|Mat4::from_translation(vec3(x,y,z));
         let scale=Mat4::from_scale(vec3(width/3.5668,1.0,length/3.5668));
         let tile=rgb(3618877);
         let red=rgb(13707826); let blue=rgb(2907094); let neutral=rgb(3158584);
         if !field.has("perimeter")||!field.has("tile"){return Err("Missing perimeter or tile component".into());}
-        // The source layout uses translucent wall outlines rather than the opaque perimeter mesh.
-        // Draw the walls separately so they cannot hide the measured range endpoints.
+        meshes.extend(field.instance(Some("perimeter"),scale,Some(rgb(12830671))));
         for x in 0..6 {for y in 0..6 {
             let center=tr((x as f32-2.5)*0.598058,0.000711,(y as f32-2.5)*0.598058);
             meshes.extend(field.instance(Some("tile"),scale*center*Mat4::from_rotation_x(std::f32::consts::PI),Some(tile)));
@@ -122,13 +125,16 @@ impl Assets {
             // Exported tape already shares the field's X/Z orientation.
             meshes.extend(game.instance(Some("tape"),tr(0.0,0.0015,0.0),None));
             // Reference-only initial pieces; never present them as observed game state.
-            if initial_objects {
+            {
                 let half_turn=Mat4::from_rotation_x(std::f32::consts::PI);
                 for &(position,up,a,b) in crate::layout::PINS {
                     let pose=Mat4::from_translation(Vec3::from_array(position))*
                         Mat4::from_quat(Quat::from_rotation_arc(Vec3::Y,Vec3::from_array(up).normalize()));
-                    meshes.extend(game.instance(Some("pin_half"),pose,Some(rgb(a))));
-                    meshes.extend(game.instance(Some("pin_half"),pose*half_turn,Some(rgb(b))));
+                    let goal_pin=[(1.1961,0.5981),(-0.5981,-1.1961),(0.5981,1.1961),(0.0,0.0),(-1.1961,-0.5981)]
+                        .iter().any(|&(x,z)| (position[0]-x).abs()<0.001 && (position[2]-z).abs()<0.001);
+                    let target=if goal_pin{&mut goal_pins}else{&mut pieces};
+                    target.extend(game.instance(Some("pin_half"),pose,Some(rgb(a))));
+                    target.extend(game.instance(Some("pin_half"),pose*half_turn,Some(rgb(b))));
                 }
                 // Cup half geometry extends from the rim toward the center; reflect
                 // it into a top half, then rotate to produce the bottom half.
@@ -137,8 +143,8 @@ impl Assets {
                     let pose=Mat4::from_translation(Vec3::from_array(position))*
                         Mat4::from_quat(Quat::from_rotation_arc(Vec3::Y,Vec3::from_array(up).normalize()));
                     let mut top=rgb(a);top.a=0.35;
-                    meshes.extend(game.instance(Some("cup_half"),pose*upper,Some(top)));
-                    meshes.extend(game.instance(Some("cup_half"),pose*half_turn*upper,Some(rgb(b))));
+                    pieces.extend(game.instance(Some("cup_half"),pose*upper,Some(top)));
+                    pieces.extend(game.instance(Some("cup_half"),pose*half_turn*upper,Some(rgb(b))));
                 }
             }
             for (x,z,yaw) in [(0.0,-1.8149,0.0),(0.0,1.8149,std::f32::consts::PI),(1.8149,0.0,-std::f32::consts::FRAC_PI_2),(-1.8149,0.0,std::f32::consts::FRAC_PI_2)] {
@@ -153,7 +159,11 @@ impl Assets {
                 meshes.extend(game.instance(Some("loader_rail"),transform,None));
             }}
         }
-        Ok(Self {field:meshes})
+        Ok(Self {field:meshes,pieces,goal_pins})
     }
-    pub fn draw_field(&self){for mesh in &self.field{draw_mesh(mesh);}}
+    pub fn draw_field(&self,layout:crate::scene::FieldLayout){
+        for mesh in &self.field{draw_mesh(mesh);}
+        if layout!=crate::scene::FieldLayout::Empty {for mesh in &self.pieces{draw_mesh(mesh);}}
+        if layout==crate::scene::FieldLayout::Match {for mesh in &self.goal_pins{draw_mesh(mesh);}}
+    }
 }
