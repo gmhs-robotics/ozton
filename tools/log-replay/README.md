@@ -228,3 +228,7 @@ Physical upload is deliberately not exposed as an MCP tool. The current project 
 
 ## Toolchain
 The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code generation. The Hub invokes the pinned compiler for firmware builds, not the compiler inherited from the desktop process. An application's own pin must match Ozton's; incompatible pins are rejected. The Vexide release is locked to 0.9.0-beta.1. Nix reads the same root toolchain file; CI reads its channel rather than maintaining a second compiler pin.
+
+## Production workflow
+
+Launch the desktop app from the Ozton checkout with `nix run .#hub`. Open the sibling Rust application folder. The Hub validates and regenerates robot.ron-derived Rust before building; it creates a minimal build.rs when absent and preserves existing custom build scripts. Shared build support is in tools/robot-description/build_support.rs and path_support.rs. Build and upload remain separate. Differential transfer bases persist per project and slot in .ozton/transfer; immutable firmware snapshots remain in .ozton/builds. Use Calibration & tuning / Drive load or Pulse response instead of the old Override Python fitter. Drive load requires the recorded gearing and wheel size to match the current description; pulse fitting requires bidirectional excitation for a validated candidate. Physical transfer remains a separate hardware check.
