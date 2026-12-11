@@ -7,7 +7,7 @@ struct Journal {
     file: Mutex<File>,
 }
 static JOURNAL: OnceLock<Option<Journal>> = OnceLock::new();
-static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+static LINES: Mutex<(usize, VecDeque<String>)> = Mutex::new((0, VecDeque::new()));
 
 fn now_ms() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()
@@ -43,13 +43,14 @@ pub(crate) fn event(level: &str, source: &str, message: impl AsRef<str>) {
     }
     if let Ok(mut lines) = LINES.lock() {
         for line in message.lines() {
-            lines.push_back(format!("[{source}] {level} {line}"));
-            if lines.len() > 4000 { lines.pop_front(); }
+            lines.0 += 1;
+            lines.1.push_back(format!("[{source}] {level} {line}"));
+            if lines.1.len() > 4000 { lines.1.pop_front(); }
         }
     }
 }
-pub(crate) fn lines() -> Vec<String> {
-    LINES.lock().map(|lines| lines.iter().cloned().collect()).unwrap_or_default()
+pub(crate) fn snapshot() -> (usize, Vec<String>) {
+    LINES.lock().map(|lines| (lines.0, lines.1.iter().cloned().collect())).unwrap_or_default()
 }
 pub(crate) fn initialize() {
     event("INFO", "hub", format!("started version={} os={} arch={} pid={}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH, std::process::id()));
