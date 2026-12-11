@@ -10,6 +10,8 @@ pub struct Config {
     pub robot_width_m: f32, pub robot_length_m: f32, pub robot_height_m: f32,
     pub clockwise_heading: bool, pub override_goals: bool,
     pub sensors: BTreeMap<String, Mount>, pub obstacles: Vec<Obstacle>,
+    pub asset_dir: Option<String>, pub robot_model: Option<String>,
+    pub robot_heading_offset_deg: f32, pub robot_model_scale: f32,
 }
 #[derive(Clone, Deserialize)]
 pub struct Mount { right_m: f32, forward_m: f32, bearing_deg: f32, height_m: f32 }
@@ -19,7 +21,8 @@ impl Default for Config {
     fn default() -> Self {
         Self { width_m: 3.5664, length_m: 3.5664, robot_width_m: 0.38,
             robot_length_m: 0.38, robot_height_m: 0.35, clockwise_heading: false,
-            override_goals: true, sensors: BTreeMap::new(), obstacles: Vec::new() }
+            override_goals: true, sensors: BTreeMap::new(), obstacles: Vec::new(),
+            asset_dir: None, robot_model: None, robot_heading_offset_deg: 90.0, robot_model_scale: 1.0 }
     }
 }
 #[derive(Clone, Copy)]
@@ -113,11 +116,14 @@ fn ellipse(p:Pose,xx:f64,xy:f64,yy:f64) {
     };
     for i in 0..64 {line(point(i),point(i+1),MAGENTA);}
 }
-pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:bool) {
+pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:bool,assets:Option<&crate::models::Assets>) {
     let reg=s.latest("LOCALIZATION_REGISTER",t);
     let w=reg.and_then(|r|r.num("width_m")).filter(|x|*x>0.0).map_or(cfg.width_m,|x|x as f32);
     let l=reg.and_then(|r|r.num("length_m")).filter(|x|*x>0.0).map_or(cfg.length_m,|x|x as f32);
-    field(cfg,w,l);
+    if let Some(assets)=assets {
+        assets.draw_field();
+        for o in &cfg.obstacles {draw_cube(ground(o.x_m,o.y_m,o.height_m/2.0),vec3(o.width_m,o.height_m,o.length_m),None,BROWN);}
+    } else {field(cfg,w,l);}
     for (i,k) in POSES.iter().enumerate() {
         if !layers[i] {continue;}
         if let Some(indices)=s.streams.get(*k) {
@@ -147,7 +153,13 @@ pub fn draw(s:&Session,cfg:&Config,t:f64,layers:&[bool;5],future:bool,ranges:boo
         .or_else(|| s.streams.get(POSES[0]).and_then(|v|v.first()).and_then(|&i|Pose::read(&s.rows[i],"")));
     if let Some(p)=start {outline(p,cfg,0.03,GREEN,false); draw_sphere(ground(p.x,p.y,0.03),0.03,None,GREEN);}
     if let Some(p)=estimate_at(s,t) {
-        outline(p,cfg,cfg.robot_height_m,SKYBLUE,true);
+        if let Some(model)=assets.and_then(|a|a.robot.as_ref()) {
+            let yaw=if cfg.clockwise_heading {-p.h}else{p.h};
+            let transform=Mat4::from_translation(ground(p.x,p.y,0.0)) *
+                Mat4::from_rotation_y(yaw+cfg.robot_heading_offset_deg.to_radians()) *
+                Mat4::from_scale(Vec3::splat(cfg.robot_model_scale));
+            model.draw(transform);
+        } else {outline(p,cfg,cfg.robot_height_m,SKYBLUE,true);}
         outline(p,cfg,0.008,WHITE,false);
         if let Some(r)=s.latest("VELOCITY_UNCERTAINTY",t).filter(|r|r.time.is_some_and(|v|t-v<0.5)) {
             if let (Some(xx),Some(xy),Some(yy))=(r.num("cov_xx_m2"),r.num("cov_xy_m2"),r.num("cov_yy_m2")) {
