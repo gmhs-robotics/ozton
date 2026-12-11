@@ -188,3 +188,48 @@ pub fn parse(mut reader: impl BufRead) -> io::Result<Vec<Session>> {
     for session in &mut sessions { session.finish(); }
     Ok(sessions)
 }
+
+pub fn export(path:&Path,format:&str,mut out:impl io::Write)->Result<(),String>{
+    use percent_encoding::{utf8_percent_encode,CONTROLS,AsciiSet};
+    const ESC:&AsciiSet=&CONTROLS.add(b',').add(b'%').add(b'=');
+    let sessions=read(path).map_err(|e|e.to_string())?;
+    if !matches!(format,"jsonl"|"legacy"|"text"){return Err("Export format must be jsonl, legacy or text".into());}
+    for (session,s) in sessions.iter().enumerate(){
+        let mut rows:Vec<_>=s.rows.iter().collect();
+        rows.sort_by_key(|r|r.line);
+        for r in rows{
+            if r.kind=="TEXT"{continue;}
+            match format{
+                "jsonl"=>{
+                    let mut object=serde_json::Map::new();
+                    object.insert("session".into(),serde_json::json!(session+1));
+                    object.insert("kind".into(),serde_json::json!(r.kind));
+                    for(k,v)in &r.fields{
+                        if matches!(k.as_str(),"session"|"kind"){continue;}
+                        let value=if r.kind=="BUILD"&&k!="t_ms"{serde_json::json!(v)}
+                            else if v=="true"||v=="false"{serde_json::json!(v=="true")}
+                            else if matches!(v.to_ascii_lowercase().as_str(),"nan"|"inf"|"-inf"|"none"){serde_json::Value::Null}
+                            else if let Ok(n)=v.parse::<i64>(){serde_json::json!(n)}
+                            else if let Ok(n)=v.parse::<u64>(){serde_json::json!(n)}
+                            else if let Ok(n)=v.parse::<f64>(){serde_json::json!(n)}
+                            else{serde_json::json!(v)};
+                        object.insert(k.clone(),value);
+                    }
+                    serde_json::to_writer(&mut out,&object).map_err(|e|e.to_string())?;
+                    writeln!(out).map_err(|e|e.to_string())?;
+                }
+                "legacy"=>{
+                    write!(out,"DBG,{}",r.kind).map_err(|e|e.to_string())?;
+                    for(k,v)in &r.fields{write!(out,",{}={}",k,utf8_percent_encode(v,ESC)).map_err(|e|e.to_string())?;}
+                    writeln!(out).map_err(|e|e.to_string())?;
+                }
+                _=>{
+                    writeln!(out,"session {}  {:>9}  {:<20}  {}",session+1,
+                        r.time.map(|v|format!("{v:.3}s")).unwrap_or_default(),r.kind,
+                        if r.kind=="EVENT"{crate::analysis::event_title(r)}else{format!("{:?}",r.fields)}).map_err(|e|e.to_string())?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
