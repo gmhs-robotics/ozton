@@ -1,5 +1,6 @@
 mod dashboard;
 mod log;
+mod layout;
 mod models;
 mod scene;
 use macroquad::prelude::*;
@@ -115,6 +116,7 @@ async fn main() {
         if s.latest("LOCALIZATION_REGISTER",t).is_none(){
             label("UNREGISTERED / local pose is not a field position",14.0,87.0,18.0,ORANGE);
         }
+        if cfg.initial_objects && use_models {label("Nominal starting pieces (not tracked)",14.0,131.0,15.0,GOLD);}
         if ranges {
             if cfg.sensors.is_empty(){label("Ranges: sensor mount geometry unavailable",14.0,109.0,16.0,LIGHTGRAY);}
             else {for (i,(index,name)) in [("0","X / right"),("1","Y / left"),("2","Z / front"),("3","W / rear")].iter().enumerate(){
