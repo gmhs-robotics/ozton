@@ -82,11 +82,13 @@ where
             if started.elapsed() >= self.timeout {
                 return Err(MotionError::StageTimeout);
             }
-            let fb = ctx
-                .drive
-                .localization
-                .feedback()?
-                .ok_or(MotionError::InvalidFeedback)?;
+            let Some(fb) = ctx.drive.localization.feedback()? else {
+                if last_fresh.elapsed() >= Duration::from_millis(80) {
+                    return Err(MotionError::ControlGap);
+                }
+                ctx.wait_tick().await;
+                continue;
+            };
             if last_time.is_some_and(|t| fb.time <= t) {
                 if last_fresh.elapsed() >= Duration::from_millis(80) {
                     return Err(MotionError::ControlGap);

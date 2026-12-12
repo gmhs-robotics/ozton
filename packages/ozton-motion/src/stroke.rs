@@ -201,18 +201,23 @@ where
             return Err(MotionError::Configuration);
         }
         ctx.reset_stage();
-        let read = |drive: &Drivetrain<M, T, L>| -> Result<f64, MotionError<M::Error>> {
-            let fb = drive
-                .localization
-                .feedback()?
-                .ok_or(MotionError::InvalidFeedback)?;
-            if !fb.forward_travel.value.is_finite() {
-                return Err(MotionError::InvalidFeedback);
-            }
-            Ok(fb.forward_travel.value)
-        };
+        const MAX_FEEDBACK_GAP: Duration = Duration::from_millis(80);
         ctx.last_wheels = None;
-        let baseline = read(ctx.drive)?;
+        let wait_baseline = Instant::now();
+        let (baseline, mut last_time) = loop {
+            ctx.check_hooks()?;
+            if let Some(fb) = ctx.drive.localization.feedback()? {
+                if !fb.forward_travel.value.is_finite() {
+                    return Err(MotionError::InvalidFeedback);
+                }
+                break (fb.forward_travel.value, Some(fb.time));
+            }
+            if wait_baseline.elapsed() >= MAX_FEEDBACK_GAP {
+                return Err(MotionError::ControlGap);
+            }
+            ctx.wait_tick().await;
+        };
+        let mut last_fresh = Instant::now();
         for (target, effort) in [
             (baseline + self.advance.value, self.forward_effort),
             (
@@ -223,12 +228,30 @@ where
             let started = Instant::now();
             loop {
                 ctx.check_hooks()?;
-                let travel = read(ctx.drive)?;
-                if (effort > 0.0 && travel >= target) || (effort < 0.0 && travel <= target) {
-                    break;
-                }
                 if started.elapsed() >= self.timeout {
                     return Err(MotionError::StageTimeout);
+                }
+                let Some(fb) = ctx.drive.localization.feedback()? else {
+                    if last_fresh.elapsed() >= MAX_FEEDBACK_GAP {
+                        return Err(MotionError::ControlGap);
+                    }
+                    ctx.wait_tick().await;
+                    continue;
+                };
+                if !fb.forward_travel.value.is_finite() {
+                    return Err(MotionError::InvalidFeedback);
+                }
+                if last_time.is_some_and(|t| fb.time <= t) {
+                    if last_fresh.elapsed() >= MAX_FEEDBACK_GAP {
+                        return Err(MotionError::ControlGap);
+                    }
+                } else {
+                    last_time = Some(fb.time);
+                    last_fresh = Instant::now();
+                    let travel = fb.forward_travel.value;
+                    if (effort > 0.0 && travel >= target) || (effort < 0.0 && travel <= target) {
+                        break;
+                    }
                 }
                 ctx.drive
                     .model

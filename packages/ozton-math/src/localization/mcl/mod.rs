@@ -82,6 +82,12 @@ impl ParticleConfig {
     }
 
     #[must_use]
+    pub const fn with_initial_position_spread(mut self, xy: Length, heading: Angle) -> Self {
+        self.initial_spread = DVec3::new(xy.value, xy.value, heading.value);
+        self
+    }
+
+    #[must_use]
     pub const fn with_motion_noise(mut self, noise: DVec3) -> Self {
         self.motion_noise = noise;
         self

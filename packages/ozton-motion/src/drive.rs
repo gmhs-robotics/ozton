@@ -217,15 +217,10 @@ impl Curvature {
     }
 
     pub fn command(&mut self, throttle: f64, turn: f64) -> DriveStep<'_, Self, ()> {
-        let adjusted_turn = if throttle.abs() > self.quick_turn_threshold {
-            turn * throttle.abs()
-        } else {
-            turn
-        };
         DriveStep {
             controller: self,
             assist: None,
-            axes: [0.0, throttle, adjusted_turn],
+            axes: [0.0, throttle, turn],
         }
     }
 }
@@ -365,9 +360,14 @@ impl<M: Drive, T, L, A: DriveAssist<M, T, L>> MotionStep<Drivetrain<M, T, L>>
         drive: &mut Drivetrain<M, T, L>,
         dt: Duration,
     ) -> Result<StepStatus, Self::Error> {
-        let [mut forward, mut turn] =
+        let [mut forward, raw_turn] =
             clean_axes([self.axes[1], self.axes[2]], self.controller.deadband)
                 .ok_or(MotionError::Configuration)?;
+        let mut turn = if forward.abs() > self.controller.quick_turn_threshold {
+            raw_turn * forward.abs()
+        } else {
+            raw_turn
+        };
         if let Some(assist) = self.assist.as_mut() {
             assist.apply(&mut forward, &mut turn, drive, dt);
         }
@@ -390,10 +390,13 @@ impl<M: LateralDrive, T: ProvidesHeading, L, A: DriveAssist<M, T, L>>
     fn step(
         &mut self,
         drive: &mut Drivetrain<M, T, L>,
-        _: Duration,
+        dt: Duration,
     ) -> Result<StepStatus, Self::Error> {
-        let [right, forward, turn] =
+        let [right, mut forward, mut turn] =
             clean_axes(self.axes, self.controller.deadband).ok_or(MotionError::Configuration)?;
+        if let Some(assist) = self.assist.as_mut() {
+            assist.apply(&mut forward, &mut turn, drive, dt);
+        }
         let mut translation = DVec2::new(right, forward);
         if self.controller.field_centric {
             let heading = drive

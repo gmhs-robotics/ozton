@@ -25,7 +25,17 @@ impl RobotModel {
         } else {
             cad.path.clone()
         };
-        let gltf = gltf::Gltf::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let gltf = gltf::Gltf::open(&path).map_err(|e| {
+            let msg = e.to_string();
+            if msg.contains("bufferView: Missing data") {
+                format!(
+                    "{}: GLB uses compressed mesh accessors (e.g. KHR_draco_mesh_compression). Re-export without Draco compression or decompress with `gltf-transform copy`.",
+                    path.display()
+                )
+            } else {
+                format!("{}: {msg}", path.display())
+            }
+        })?;
         let bytes = gltf.blob.as_deref().ok_or("Expected embedded GLB buffer")?;
         let scene = gltf
             .default_scene()
@@ -84,9 +94,17 @@ impl RobotModel {
         } else {
             Quat::IDENTITY
         };
+        let is_z_up_cad = gltf
+            .extensions_used()
+            .any(|ext| ext.eq_ignore_ascii_case("PTC_onshape_metadata"))
+            || gltf.document.as_json().asset.generator.as_deref().is_some_and(|g| {
+                let low = g.to_ascii_lowercase();
+                low.contains("onshape") || low.contains("solidworks") || low.contains("fusion")
+            });
+        let z_is_vertical = (raw_size.z < raw_size.x * 0.65 && raw_size.z < raw_size.y * 0.65)
+            || (raw_size.z > raw_size.x * 1.05 && raw_size.z > raw_size.y * 1.05);
         let is_identity = user_rot.dot(Quat::IDENTITY).abs() > 0.9999;
-        let rot = if is_identity && raw_size.z < raw_size.x * 0.65 && raw_size.z < raw_size.y * 0.65
-        {
+        let rot = if is_identity && (is_z_up_cad || z_is_vertical) {
             notes.push("Auto-rotated Z-up→Y-up".into());
             Quat::from_rotation_x(-FRAC_PI_2)
         } else {
@@ -143,7 +161,7 @@ impl RobotModel {
                 });
             }
         }
-        let gpu = GpuMesh::from_triangles(&vertices)?;
+        let gpu = GpuMesh::from_triangles(&vertices, true)?;
 
         let elapsed_ms = started.elapsed().as_millis();
         crate::desktop_journal::event(
@@ -224,8 +242,8 @@ fn walk_node(
                 let p1 = positions[i1];
                 let p2 = positions[i2];
                 let face_n = (p1 - p0).cross(p2 - p0);
-                // Skip degenerate zero-area triangles.
-                if face_n.length_squared() < 1e-12 {
+                // Skip only truly degenerate zero-area triangles (1e-12 drops valid sub-mm CAD bevels).
+                if face_n.length_squared() < 1e-20 {
                     continue;
                 }
                 let fallback_n = face_n.normalize();

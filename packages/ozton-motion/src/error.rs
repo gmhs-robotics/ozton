@@ -1,9 +1,7 @@
 //! Typed error hierarchy for all motion controllers.
 use core::fmt;
 
-use ozton_drivetrain::ChassisFault;
-#[cfg(target_os = "vexos")]
-use ozton_drivetrain::WheelSpeedError;
+use ozton_drivetrain::{ChassisFault, WheelSpeedError};
 use ozton_localization::{Fault as TrackingFault, LocalizationError};
 
 /// Error returned by any motion step or asynchronous motion chain.
@@ -19,7 +17,6 @@ pub enum MotionError<D> {
     Cancelled,
     Action(Box<dyn core::error::Error>),
     Drive(ChassisFault<D>),
-    #[cfg(target_os = "vexos")]
     WheelSpeed(WheelSpeedError),
     StopFailed(D),
     StopFailedAfter {
@@ -43,7 +40,6 @@ impl<D> MotionError<D> {
             Self::Cancelled => "cancelled",
             Self::Action(_) => "action_fault",
             Self::Drive(_) => "drive_fault",
-            #[cfg(target_os = "vexos")]
             Self::WheelSpeed(_) => "wheel_speed_fault",
             Self::StopFailed(_) | Self::StopFailedAfter { .. } => "stop_failed",
         }
@@ -63,7 +59,6 @@ impl<D: fmt::Debug + fmt::Display> fmt::Display for MotionError<D> {
             Self::Cancelled => f.write_str("motion cancelled"),
             Self::Action(error) => write!(f, "motion action failed: {error}"),
             Self::Drive(e) => write!(f, "drive output fault: {e:?}"),
-            #[cfg(target_os = "vexos")]
             Self::WheelSpeed(e) => write!(f, "wheel velocity fault: {e:?}"),
             Self::StopFailed(e) => write!(f, "failed to stop drivetrain: {e}"),
             Self::StopFailedAfter { cause, stop } => {
@@ -96,7 +91,6 @@ impl<D> From<ChassisFault<D>> for MotionError<D> {
     }
 }
 
-#[cfg(target_os = "vexos")]
 impl<D> From<WheelSpeedError> for MotionError<D> {
     fn from(err: WheelSpeedError) -> Self {
         Self::WheelSpeed(err)

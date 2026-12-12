@@ -2,6 +2,7 @@
 pub mod agent;
 pub mod instance;
 pub mod mcp;
+pub mod sim;
 
 pub use ozton_analysis::{
     analysis, calibration, coast_fit, csv, deploy, drivetrain_fit, log, project, tuning,

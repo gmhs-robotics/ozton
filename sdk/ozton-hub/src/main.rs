@@ -16,6 +16,7 @@ mod desktop_project;
 mod desktop_replay;
 mod desktop_robot;
 mod desktop_shell;
+mod desktop_sim;
 mod desktop_tasks;
 mod desktop_terminal;
 mod desktop_theme;
@@ -47,6 +48,7 @@ pub(crate) enum FieldSource {
     #[default]
     Live,
     Recording,
+    Sim,
 }
 
 #[derive(Default)]
@@ -75,6 +77,7 @@ struct App {
     editor: desktop_editor::Editor,
     replay: desktop_replay::Replay,
     live: desktop_live::Live,
+    sim: desktop_sim::Sim,
     tuning: desktop_tuning::Tuning,
     assets: Option<models::Assets>,
     assets_key: String,
@@ -108,6 +111,7 @@ impl App {
     }
 
     pub(crate) fn request_close(&mut self) {
+        self.sim.stop();
         if self.live.active() {
             self.live.stop_and_review();
             self.fail("Closing USB capture; close again after it finishes");
@@ -364,6 +368,52 @@ impl App {
                                 self.assets.as_ref(),
                                 self.robot_model.as_ref(),
                                 self.live.pose(),
+                            );
+                        }
+                    }
+                    FieldSource::Sim => {
+                        #[cfg(unix)]
+                        {
+                            let sim_view = self.sim.view();
+                            let truth = self.sim.truth();
+                            let trail = self.sim.trail();
+                            let dynamic_pieces: Option<Vec<scene::DynamicPiece>> =
+                                self.sim.pieces().map(|list| {
+                                    list.into_iter()
+                                        .filter(|p| p.active)
+                                        .map(|p| scene::DynamicPiece {
+                                            is_cup: p.is_cup,
+                                            variant: p.variant,
+                                            x_m: p.x_m,
+                                            y_m: p.y_m,
+                                            z_m: p.z_m,
+                                            q: p.q,
+                                        })
+                                        .collect()
+                                });
+                            if let Some(v) = &sim_view {
+                                self.replay.t = v.session.duration;
+                            }
+                            self.replay.render_sim(
+                                rect,
+                                sim_view.as_ref().map(|v| v.session.as_ref()),
+                                &self.effective,
+                                self.assets.as_ref(),
+                                self.robot_model.as_ref(),
+                                dynamic_pieces.as_deref(),
+                                truth.map(|t| [t.x_m, t.y_m, t.heading_rad]),
+                                truth.is_some_and(|t| t.colliding),
+                                &trail,
+                            );
+                        }
+                        #[cfg(not(unix))]
+                        {
+                            self.replay.render_live(
+                                rect,
+                                &self.effective,
+                                self.assets.as_ref(),
+                                self.robot_model.as_ref(),
+                                None,
                             );
                         }
                     }

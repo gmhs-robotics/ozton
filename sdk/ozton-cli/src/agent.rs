@@ -14,7 +14,7 @@ pub fn capabilities() -> Value {
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
         "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",
         "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION","fit-drive-load LOG SESSION PROJECT START_S END_S","fit-pulses LOG SESSION","fit-coast LOG SESSION",
-        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
+        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","run-sim DIRECTORY [blue_right|red_left|skills] [DURATION_S] [rebuild|norebuild]","init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
         "cad":"Project manifest supports a CAD path, units, alignment and joint metadata; articulated replay pending."})
@@ -325,6 +325,16 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
         }
         "builds" => json!(crate::deploy::artifacts(Path::new(arg(a, 1)?))?),
         "verify-build" => json!(crate::deploy::verify(Path::new(arg(a, 1)?), arg(a, 2)?)?),
+        "run-sim" => {
+            let root = Path::new(arg(a, 1)?);
+            let route = a.get(2).map(String::as_str).unwrap_or("blue_right");
+            let duration_s: f64 = if a.len() > 3 { num(a, 3)? } else { 25.0 };
+            let rebuild = a
+                .get(4)
+                .map(String::as_str)
+                .map_or(true, |v| !matches!(v, "0" | "false" | "norebuild" | "no"));
+            crate::sim::run(root, route, duration_s, rebuild)?
+        }
         "init" => project::init(Path::new(arg(a, 1)?), arg(a, 2)?.to_owned())?,
         "validate" => {
             let p = project::load(Path::new(arg(a, 1)?))?;

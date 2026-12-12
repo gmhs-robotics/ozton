@@ -20,3 +20,6 @@ fs2 = "0.4"
 
 ozton-analysis = { path = "../ozton-analysis" }
 ozton-robot = { path = "../ozton-robot" }
+ozton-diagnostics = { path = "../../packages/ozton-diagnostics" }
+
+[lints]

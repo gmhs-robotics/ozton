@@ -198,12 +198,23 @@ const TOOLS: &[ToolDef] = &[
         "Import a log into a robot project; never overwrite a log.",
         &[("directory", "string"), ("log", "string")],
     ),
+    (
+        "run_sim",
+        "Compile (if needed) and execute an autonomous route headlessly in the 2D drivetrain physics simulator, saving a .log file and returning completion, events, pose error, DSR bounds, snaking, and collision metrics.",
+        &[
+            ("directory", "string"),
+            ("route", "optional_string"),
+            ("duration_s", "optional_number"),
+            ("rebuild", "optional_boolean"),
+        ],
+    ),
 ];
 
 fn schema_type(kind: &str) -> &'static str {
     match kind {
         "string" | "optional_string" => "string",
         "integer" | "optional_integer" => "integer",
+        "boolean" | "optional_boolean" => "boolean",
         _ => "number",
     }
 }
@@ -235,7 +246,7 @@ fn definitions() -> Vec<Value> {
                     "additionalProperties": false
                 },
                 "annotations": {
-                    "readOnlyHint": !matches!(*name, "init" | "import"),
+                    "readOnlyHint": !matches!(*name, "init" | "import" | "run_sim"),
                     "destructiveHint": false
                 }
             })
@@ -260,6 +271,32 @@ fn call(params: &Value) -> Result<Value, String> {
         .any(|k| !spec.iter().any(|(key, _)| k.as_str() == *key))
     {
         return Err("Unknown argument".into());
+    }
+
+    if name == "run_sim" {
+        let dir = input
+            .get("directory")
+            .and_then(Value::as_str)
+            .ok_or("Missing directory")?;
+        let route = match input.get("route") {
+            None => "blue_right".to_owned(),
+            Some(v) => format_arg("route", "optional_string", v)?,
+        };
+        let duration_s = match input.get("duration_s") {
+            None => "25".to_owned(),
+            Some(v) => format_arg("duration_s", "optional_number", v)?,
+        };
+        let rebuild = match input.get("rebuild") {
+            None => "true".to_owned(),
+            Some(v) => format_arg("rebuild", "optional_boolean", v)?,
+        };
+        return crate::agent::dispatch(&[
+            "run-sim".into(),
+            dir.to_owned(),
+            route,
+            duration_s,
+            rebuild,
+        ]);
     }
 
     let is_session_tool = SESSION_TOOLS.contains(&name);
@@ -351,6 +388,10 @@ fn format_arg(key: &str, kind: &str, v: &Value) -> Result<String, String> {
             .as_u64()
             .ok_or_else(|| format!("{key} must be a nonnegative integer"))?
             .to_string()),
+        "boolean" | "optional_boolean" => Ok(v
+            .as_bool()
+            .ok_or_else(|| format!("{key} must be a boolean"))?
+            .to_string()),
         _ => Ok(v
             .as_f64()
             .filter(|v| v.is_finite())
@@ -427,6 +468,7 @@ mod tests {
             .expect("expected tools/list response");
         let tools = response["result"]["tools"].as_array().expect("tools array");
         assert!(tools.iter().any(|t| t["name"] == "workspace_state"));
+        assert!(tools.iter().any(|t| t["name"] == "run_sim"));
         let inspect = tools
             .iter()
             .find(|t| t["name"] == "inspect")

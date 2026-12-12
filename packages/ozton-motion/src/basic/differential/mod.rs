@@ -130,6 +130,7 @@ pub struct DifferentialFeedback {
     config: crate::MotionConfig,
     last_wheels: [f64; 2],
     pose_position_settled: bool,
+    pose_recentering: bool,
     pub(crate) continuous_handoff: bool,
 }
 
@@ -142,6 +143,7 @@ impl DifferentialFeedback {
             config: crate::MotionConfig::DEFAULT,
             last_wheels: [0.0; 2],
             pose_position_settled: false,
+            pose_recentering: false,
             continuous_handoff: false,
         }
     }
@@ -190,6 +192,7 @@ impl DifferentialFeedback {
 
     /// Returns wheel speeds in metres per second and whether the latest sample
     /// meets all arrival tolerances. The caller applies the required settle time.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn step(
         &mut self,
         target: DifferentialTarget,
@@ -398,8 +401,9 @@ impl DifferentialFeedback {
             } => {
                 let distance = feedback.pose.position.distance(target.position);
                 let final_error = error_at(target.heading);
+                let pos_hyst = if self.continuous_handoff { 1.0 } else { 1.5 };
                 let in_position = if self.pose_position_settled {
-                    distance <= options.position_tolerance.value * 1.5
+                    distance <= options.position_tolerance.value * pos_hyst
                 } else {
                     distance <= options.position_tolerance.value
                 };
@@ -420,17 +424,79 @@ impl DifferentialFeedback {
                     } else {
                         target_local.y > 0.0
                     };
-                    let near_final_line = !overshot
-                        && distance <= (options.position_tolerance.value * 4.0).max(0.06)
-                        && target_local.x.abs() <= options.position_tolerance.value * 0.9;
-                    if (overshot || near_final_line)
-                        && final_error.abs() <= core::f64::consts::FRAC_PI_3
-                    {
-                        // Drive smoothly along the target axis instead of chasing a
-                        // close boomerang carrot that commands wild heading swings.
+                    let sign = if *reverse { -1.0 } else { 1.0 };
+                    let behind = if *reverse {
+                        target_local.y
+                    } else {
+                        -target_local.y
+                    };
+                    let pullback = (target_local.x.abs() * 2.5).clamp(0.08, 0.14);
+                    if overshot && target_local.x.abs() > options.position_tolerance.value * 1.1 {
+                        self.pose_recentering = true;
+                    } else if behind >= pullback {
+                        self.pose_recentering = false;
+                    }
+                    let near_off_axis = !overshot
+                        && !self.pose_recentering
+                        && distance <= (options.position_tolerance.value * 12.0).max(0.16);
+                    if self.pose_recentering && final_error.abs() <= core::f64::consts::FRAC_PI_3 {
+                        // Latched pullback when overshot laterally: steer opposite cross-track
+                        // while reversing so we return onto the target centerline instead of parallel-backing.
+                        let reverse_steer = (-sign * (target_local.x * 1.2).atan2(0.12))
+                            .clamp(-0.35, 0.35);
+                        let desired_heading =
+                            ozton_math::qty!((target.heading.value + reverse_steer) rad);
+                        let reverse_err = error_at(desired_heading);
+                        let pull_remaining = (pullback - behind).max(0.0);
+                        let pull_brake = (2.0 * config.limits.deceleration.value * pull_remaining)
+                            .sqrt()
+                            .max(0.12);
+                        let align_gate = (1.0 - (reverse_err.abs() - 0.15).max(0.0) / 0.30).clamp(0.0, 1.0);
+                        let speed = forward(
+                            &mut self.pid,
+                            -sign * pull_remaining.max(0.03) * align_gate,
+                            maximum_speed.value.min(0.24).min(pull_brake),
+                        );
+                        let turn = angular(&mut self.pid, reverse_err);
+                        (drive(speed, turn), false)
+                    } else if overshot && final_error.abs() <= core::f64::consts::FRAC_PI_3 {
                         let along = feedback.pose.to_local(target.position).y;
                         let speed = forward(&mut self.pid, along, maximum_speed.value);
                         let turn = angular(&mut self.pid, final_error);
+                        (drive(speed, turn), false)
+                    } else if near_off_axis {
+                        // Close to target: bounded cross-track steering smoothly aligns onto the
+                        // final line without atan2 spikes as along -> 0, while respecting the
+                        // longitudinal stopping distance to the target plane so we don't overshoot y = 0.
+                        let cross_steer =
+                            sign * (target_local.x * 1.2).atan2(distance.max(0.11));
+                        let desired_heading =
+                            ozton_math::qty!((target.heading.value + cross_steer) rad);
+                        let heading = error_at(desired_heading);
+                        let brake_cap = (2.0 * config.limits.deceleration.value * behind.max(0.0))
+                            .sqrt()
+                            .max(0.16);
+                        let coast_cap = if self.continuous_handoff {
+                            if target_local.x.abs() > options.position_tolerance.value * 0.75 {
+                                brake_cap
+                            } else {
+                                f64::INFINITY
+                            }
+                        } else {
+                            config.settling.coast_speed_limit(distance).min(brake_cap)
+                        };
+                        let align_scale = final_error.cos().max(0.25);
+                        let heading_gate = if target_local.x.abs() > options.position_tolerance.value * 0.85 {
+                            (1.0 - (heading.abs() - 0.10).max(0.0) / 0.25).clamp(0.0, 1.0)
+                        } else {
+                            heading.cos().max(0.0)
+                        };
+                        let speed = forward(
+                            &mut self.pid,
+                            sign * distance * heading.cos().max(0.0) * align_scale * heading_gate,
+                            maximum_speed.value.min(coast_cap),
+                        );
+                        let turn = angular(&mut self.pid, heading);
                         (drive(speed, turn), false)
                     } else {
                         let Some(guidance) = Boomerang::new(config.approach.boomerang_lead) else {

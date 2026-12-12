@@ -11,7 +11,6 @@ pub enum Level {
     Trace,
 }
 
-#[cfg(target_os = "vexos")]
 impl Level {
     pub(super) fn label(self) -> &'static str {
         match self {
@@ -43,7 +42,7 @@ pub fn enabled(_level: Level) -> bool {
 
 /// Logging is independent of the SD card; USB remains available without it.
 pub fn recording_enabled() -> bool {
-    cfg!(target_os = "vexos")
+    cfg!(target_os = "vexos") || !cfg!(test)
 }
 
 // Hardware runtimes can register their existing monotonic clock. Host users
@@ -117,7 +116,6 @@ pub(super) fn enqueue(
     sequence: Option<u64>,
     fields: fmt::Arguments<'_>,
 ) {
-    #[cfg(target_os = "vexos")]
     if recording_enabled() {
         use fmt::Write as _;
         static SCRATCH: std::sync::Mutex<(String, Vec<u8>)> =
@@ -125,16 +123,13 @@ pub(super) fn enqueue(
         if let Ok(mut scratch) = SCRATCH.try_lock() {
             let (text, packet) = &mut *scratch;
             text.clear();
-            if text.write_fmt(fields).is_ok() {
-                if super::formatted(packet, kind, time, sequence, Some(level.label()), text).is_ok()
-                {
-                    publish(packet, level.priority());
-                }
+            if text.write_fmt(fields).is_ok()
+                && super::formatted(packet, kind, time, sequence, Some(level.label()), text).is_ok()
+            {
+                publish(packet, level.priority());
             }
         }
     }
-    #[cfg(not(target_os = "vexos"))]
-    let _ = (level, time, kind, sequence, fields);
 }
 
 /// Emit an independently timestamped native typed row.
@@ -157,34 +152,33 @@ pub(super) fn enqueue_typed<'a, I>(
     I: IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
     I::IntoIter: Clone,
 {
-    #[cfg(target_os = "vexos")]
-    {
-        use crate::wire::{self, Value};
-        static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-        if let Ok(mut packet) = FRAME.try_lock() {
-            let prefix = sequence
-                .map(|v| ("seq", Value::Unsigned(v)))
-                .into_iter()
-                .chain([("level", Value::Text(level.label()))]);
-            if wire::encode_typed(&mut packet, kind, Some(time), prefix.chain(fields)).is_ok() {
-                publish(&packet, level.priority());
-            }
+    if !recording_enabled() {
+        return;
+    }
+    use crate::wire::{self, Value};
+    static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+    if let Ok(mut packet) = FRAME.try_lock() {
+        let prefix = sequence
+            .map(|v| ("seq", Value::Unsigned(v)))
+            .into_iter()
+            .chain([("level", Value::Text(level.label()))]);
+        if wire::encode_typed(&mut packet, kind, Some(time), prefix.chain(fields)).is_ok() {
+            publish(&packet, level.priority());
         }
     }
-    #[cfg(not(target_os = "vexos"))]
-    let _ = (level, time, kind, sequence, fields);
 }
 
 /// Every canonical frame is encoded once and offered independently to both sinks.
-#[cfg(target_os = "vexos")]
 fn publish(packet: &[u8], priority: bool) {
+    #[cfg(target_os = "vexos")]
     if sd_enabled() {
         crate::sd::enqueue(packet, priority);
     }
+    #[cfg(not(target_os = "vexos"))]
+    let _ = priority;
     usb::enqueue(packet);
 }
 
-#[cfg(target_os = "vexos")]
 mod usb {
     use std::{collections::VecDeque, sync::Mutex};
 
@@ -235,12 +229,29 @@ mod usb {
         if let Ok(mut queue) = QUEUE.try_lock() {
             let bytes = queue.bytes.as_slices().0;
             // Respect FIFO capacity. Never wait for a host or for buffer space.
+            // SAFETY: querying channel 1 USB FIFO capacity has no memory safety preconditions.
             let free = unsafe { vex_sdk::vexSerialWriteFree(1) }.max(0) as usize;
             let len = bytes.len().min(free).min(4096);
             if len == 0 {
                 return;
             }
-            let written = unsafe { vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), len as u32) };
+            #[cfg(target_os = "vexos")]
+            let written = {
+                // SAFETY: `bytes.as_ptr()` is valid for `len` bytes.
+                unsafe { vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), len as u32) }
+            };
+            #[cfg(not(target_os = "vexos"))]
+            let written = {
+                let mut count = 0i32;
+                for &byte in &bytes[..len] {
+                    // SAFETY: writing one byte to USB channel 1 has no pointer preconditions.
+                    if unsafe { vex_sdk::vexSerialWriteChar(1, byte) } < 0 {
+                        break;
+                    }
+                    count += 1;
+                }
+                count
+            };
             if written > 0 {
                 queue.bytes.drain(..(written as usize).min(len));
             }
@@ -250,35 +261,32 @@ mod usb {
 
 /// Drain the bounded USB queue from the background diagnostics task.
 pub fn flush_usb() {
-    #[cfg(target_os = "vexos")]
     usb::flush();
 }
 
 /// The live pose is a normal canonical record, present in both recordings.
 pub fn live_pose(time: Duration, position: [f64; 3], trusted: bool) {
-    #[cfg(target_os = "vexos")]
-    {
-        use crate::wire::{self, Value};
-        static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
-        if let Ok(mut packet) = FRAME.try_lock() {
-            let [x, y, heading] = position;
-            if wire::encode_typed(
-                &mut packet,
-                "LIVE_POSE",
-                Some(time),
-                [
-                    ("x_m", Value::measurement(x)),
-                    ("y_m", Value::measurement(y)),
-                    ("heading_rad", Value::measurement(heading)),
-                    ("trusted", Value::Bool(trusted)),
-                ],
-            )
-            .is_ok()
-            {
-                publish(&packet, false);
-            }
+    if !recording_enabled() {
+        return;
+    }
+    use crate::wire::{self, Value};
+    static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+    if let Ok(mut packet) = FRAME.try_lock() {
+        let [x, y, heading] = position;
+        if wire::encode_typed(
+            &mut packet,
+            "LIVE_POSE",
+            Some(time),
+            [
+                ("x_m", Value::measurement(x)),
+                ("y_m", Value::measurement(y)),
+                ("heading_rad", Value::measurement(heading)),
+                ("trusted", Value::Bool(trusted)),
+            ],
+        )
+        .is_ok()
+        {
+            publish(&packet, false);
         }
     }
-    #[cfg(not(target_os = "vexos"))]
-    let _ = (time, position, trusted);
 }
