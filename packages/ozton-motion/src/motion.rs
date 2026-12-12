@@ -50,7 +50,11 @@ pub trait MotionDrive {
     fn traveled_meters(&self) -> Option<f64>;
 }
 
-impl<M: Drive + HasBraking, T, L: LocalizationEstimate> MotionDrive for Drivetrain<M, T, L> {
+impl<M, T, L> MotionDrive for Drivetrain<M, T, L>
+where
+    M: Drive + HasBraking<BrakeError = M::Error>,
+    L: LocalizationEstimate,
+{
     type Fault = M::Error;
 
     fn brake_drive(&mut self, mode: BrakeMode) -> Result<(), Self::Fault> {
