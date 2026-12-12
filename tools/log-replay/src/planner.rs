@@ -2,27 +2,36 @@
 //! Coordinates are metres, +X right, +Y forward, heading CCW from +Y.
 //! This module is shared by the desktop editor, CLI and MCP. It has no GPU dependencies.
 use serde::{Serialize,Deserialize};
-use std::{path::Path,fs};
+use std::{fs, ops::{Add, Mul, Sub}, path::Path};
 #[derive(Clone,Copy,Debug,Default,Serialize,Deserialize,PartialEq)]
 pub struct Point{pub x:f64,pub y:f64}
+impl Add for Point {
+    type Output = Self;
+    fn add(self, b: Self) -> Self { Self::new(self.x + b.x, self.y + b.y) }
+}
+impl Sub for Point {
+    type Output = Self;
+    fn sub(self, b: Self) -> Self { Self::new(self.x - b.x, self.y - b.y) }
+}
+impl Mul<f64> for Point {
+    type Output = Self;
+    fn mul(self, k: f64) -> Self { Self::new(self.x * k, self.y * k) }
+}
 impl Point{
     pub fn new(x:f64,y:f64)->Self{Self{x,y}}
-    pub fn add(self,b:Self)->Self{Self::new(self.x+b.x,self.y+b.y)}
-    pub fn sub(self,b:Self)->Self{Self::new(self.x-b.x,self.y-b.y)}
-    pub fn mul(self,k:f64)->Self{Self::new(self.x*k,self.y*k)}
     pub fn distance(self,b:Self)->f64{(self.x-b.x).hypot(self.y-b.y)}
-    pub fn lerp(self,b:Self,t:f64)->Self{self.add(b.sub(self).mul(t))}
+    pub fn lerp(self,b:Self,t:f64)->Self{self+(b-self)*t}
     fn finite(self)->bool{self.x.is_finite()&&self.y.is_finite()}
 }
 #[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq)]
 pub enum Segment{Line{end:Point},Cubic{control1:Point,control2:Point,end:Point}}
 impl Segment{
     pub fn end(self)->Point{match self{Self::Line{end}|Self::Cubic{end,..}=>end}}
-    pub fn set_end(&mut self,p:Point){match self{Self::Line{end}=>*end=p,Self::Cubic{control2,end,..}=>{*control2=control2.add(p.sub(*end));*end=p;}}}
+    pub fn set_end(&mut self,p:Point){match self{Self::Line{end}=>*end=p,Self::Cubic{control2,end,..}=>{*control2=*control2+(p-*end);*end=p;}}}
     pub fn controls(self)->Vec<Point>{match self{Self::Line{end}=>vec![end],Self::Cubic{control1,control2,end}=>vec![control1,control2,end]}}
     pub fn eval(self,start:Point,t:f64)->Point{match self{
         Self::Line{end}=>if t==1.0{end}else{start.lerp(end,t)},
-        Self::Cubic{control1:b,control2:c,end:d}=>{let u=1.0-t;start.mul(u*u*u).add(b.mul(3.0*u*u*t)).add(c.mul(3.0*u*t*t)).add(d.mul(t*t*t))}
+        Self::Cubic{control1:b,control2:c,end:d}=>{let u=1.0-t;start*(u*u*u)+b*(3.0*u*u*t)+c*(3.0*u*t*t)+d*(t*t*t)}
     }}
     fn control_length(self,start:Point)->f64{match self{Self::Line{end}=>start.distance(end),Self::Cubic{control1,control2,end}=>start.distance(control1)+control1.distance(control2)+control2.distance(end)}}
 }
@@ -40,9 +49,9 @@ impl Route{
         self.segments.push(if cubic{Segment::Cubic{control1:a.lerp(end,1.0/3.0),control2:a.lerp(end,2.0/3.0),end}}else{Segment::Line{end}});
     }
     pub fn set_start(&mut self,p:Point){
-        if let Some(Segment::Cubic{control1,..})=self.segments.first_mut(){*control1=control1.add(p.sub(self.start));}self.start=p;
+        if let Some(Segment::Cubic{control1,..})=self.segments.first_mut(){*control1=*control1+(p-self.start);}self.start=p;
     }
-    pub fn set_end(&mut self,i:usize,p:Point){let old=self.segments[i].end();self.segments[i].set_end(p);if let Some(Segment::Cubic{control1,..})=self.segments.get_mut(i+1){*control1=control1.add(p.sub(old));}}
+    pub fn set_end(&mut self,i:usize,p:Point){let old=self.segments[i].end();self.segments[i].set_end(p);if let Some(Segment::Cubic{control1,..})=self.segments.get_mut(i+1){*control1=*control1+(p-old);}}
     pub fn toggle(&mut self,i:usize){let a=self.start_of(i);let end=self.segments[i].end();self.segments[i]=match self.segments[i]{Segment::Line{..}=>Segment::Cubic{control1:a.lerp(end,1.0/3.0),control2:a.lerp(end,2.0/3.0),end},_=>Segment::Line{end}};}
     pub fn split(&mut self,i:usize,t:f64){
         let a=self.start_of(i);
@@ -85,7 +94,7 @@ impl Plan{
             Ok(pts)=>{
                 let length=pts.windows(2).map(|p|p[0].distance(p[1])).sum::<f64>();
                 let out=pts.iter().filter(|p|p.x.abs()>cfg.width_m as f64/2.0||p.y.abs()>cfg.length_m as f64/2.0).count();
-                let sharp=pts.windows(3).filter(|p|{let a=p[1].sub(p[0]);let b=p[2].sub(p[1]);a.x*b.x+a.y*b.y<0.0}).count();
+                let sharp=pts.windows(3).filter(|p|{let a=p[1]-p[0];let b=p[2]-p[1];a.x*b.x+a.y*b.y<0.0}).count();
                 serde_json::json!({"name":r.name,"samples":pts.len(),"length_m":length,"out_of_field_center_samples":out,"sharp_reversals":sharp})
             }
             Err(e)=>serde_json::json!({"name":r.name,"error":e})

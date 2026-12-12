@@ -17,7 +17,7 @@ pub fn capabilities()->Value{
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
         "cad":"Project manifest supports a CAD path, units, alignment and joint metadata; articulated replay pending."})
 }
-fn arg<'a>(a:&'a [String],i:usize)->Result<&'a str,String>{a.get(i).map(String::as_str).ok_or_else(||format!("Missing argument {i}; run capabilities"))}
+fn arg(a:&[String],i:usize)->Result<&str,String>{a.get(i).map(String::as_str).ok_or_else(||format!("Missing argument {i}; run capabilities"))}
 fn num<T:std::str::FromStr>(a:&[String],i:usize)->Result<T,String>{arg(a,i)?.parse().map_err(|_|format!("Invalid numeric argument {i}"))}
 fn sessions(path:&str)->Result<Vec<log::Session>,String>{
     let s=log::read(Path::new(path)).map_err(|e|e.to_string())?;
