@@ -465,7 +465,7 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
         let (feedback, dt) =
             next_fresh_feedback(ctx, &mut last_time, timeout, config.timing.maximum_gap).await?;
         if seed_slew {
-            if let Some(wheels) = ctx.last_wheels.take() {
+            if let Some(wheels) = ctx.last_wheels {
                 controller.seed_wheels(wheels);
             } else {
                 controller.seed_velocity(feedback, options);
@@ -515,6 +515,9 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
         if handoff == Handoff::Stop && ready && settled >= options.settle {
             ctx.last_wheels = None;
             ctx.end_brake_mode = released_brake.unwrap_or(config.settling.brake_mode);
+            ctx.drive
+                .brake_drive(ctx.end_brake_mode)
+                .map_err(MotionError::StopFailed)?;
             return Ok(());
         }
 
