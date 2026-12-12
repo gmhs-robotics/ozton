@@ -141,6 +141,10 @@ impl StrokePair {
             settle: Duration::from_millis(40),
         }
     }
+    pub fn displacement(self) -> Length {
+        self.advance - self.reverse
+    }
+
     pub const fn with_effort(mut self, forward: f64, reverse: f64) -> Self {
         self.forward_effort = forward;
         self.reverse_effort = reverse;
@@ -235,5 +239,19 @@ impl<M: Drive + HasBraking, T, L: LocalizationEstimate> Motion<Drivetrain<M, T, 
             ctx.wait_tick().await;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ozton_math::qty;
+
+    #[test]
+    fn toggle_cycles_preserve_surveyed_wall_gap() {
+        let first = Stroke::forward_back(qty!(3 in), qty!(5 in));
+        let second = Stroke::forward_back(qty!(6 in), qty!(6 in));
+        let final_gap = qty!(3 in) + first.displacement() + second.displacement();
+        assert!((final_gap - qty!(1 in)).value.abs() < 1e-9);
     }
 }
