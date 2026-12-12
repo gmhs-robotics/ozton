@@ -244,8 +244,9 @@ impl<M: Drive + HasBraking, T, L: LocalizationEstimate> Motion<Drivetrain<M, T, 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use ozton_math::qty;
+
+    use super::*;
 
     #[test]
     fn toggle_cycles_preserve_surveyed_wall_gap() {
