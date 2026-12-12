@@ -1,0 +1,14 @@
+[package]
+name = "ozton-robot"
+version = "0.2.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_yaml_ng = "0.10"
+thiserror = "2"
+
+[lints]
+workspace = true

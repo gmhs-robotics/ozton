@@ -1,0 +1,9 @@
+//! Headless CLI, JSON-line agent server, live IPC, and stdio MCP adapter.
+pub mod agent;
+pub mod instance;
+pub mod mcp;
+
+pub use ozton_analysis::{
+    analysis, calibration, coast_fit, csv, deploy, drivetrain_fit, log, project, tuning,
+};
+pub use ozton_robot as description;

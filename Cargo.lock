@@ -241,15 +241,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ozton-description"
-version = "0.2.0"
-dependencies = [
- "serde",
- "serde_yaml_ng",
- "thiserror",
-]
-
-[[package]]
 name = "ozton-diagnostics"
 version = "0.4.0"
 dependencies = [
@@ -288,7 +279,7 @@ dependencies = [
 name = "ozton-macros"
 version = "0.4.0"
 dependencies = [
- "ozton-description",
+ "ozton-robot",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -316,6 +307,15 @@ dependencies = [
  "ozton-math",
  "ozton-tracking",
  "vexide",
+]
+
+[[package]]
+name = "ozton-robot"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_yaml_ng",
+ "thiserror",
 ]
 
 [[package]]

@@ -1,6 +1,10 @@
 # Development and deployment
 
-Ozton is a Rust workspace. Use its pinned nightly and V5 build configuration. If you contribute code, keep examples and guides synchronized with the exact API you change.
+Ozton splits its workspace between **VEX V5 framework crates** (`packages/`) and **host SDK crates** (`sdk/`).
+
+## Framework verification
+
+From the repository root, using the checked-in Rust toolchain:
 
 ```sh
 cargo fmt --all --check
@@ -11,23 +15,32 @@ cargo check -p ozton --locked --no-default-features
 cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
 ```
 
-These commands check host compilation and cross-compilation. The automated test suite is temporarily removed. For hardware validation,
-build the exact firmware revisions with logging enabled. Match the BUILD record
-to the source, compare localization against measured positions, and inspect
-`PROFILE` for V5 control, MCL and SD latency under the installed field geometry.
-Keep logging off for event unless you deliberately need it.
+## Ozton SDK verification
 
-## Documentation
+Enter the Nix hub shell so host graphics/udev dependencies are available and the desktop target is used instead of `build-std`:
 
-The book uses [mdBook](https://rust-lang.github.io/mdBook/). Chapters live in `docs/src`, the navigation is defined in `docs/src/SUMMARY.md`, and the configuration is in `docs/book.toml`. Install mdBook 0.5.3 locally, then run:
+```sh
+nix develop .#hub -c cargo check --manifest-path sdk/Cargo.toml --workspace --all-targets
+nix develop .#hub -c cargo test --manifest-path sdk/Cargo.toml -p ozton-analysis --lib
+nix develop .#hub -c cargo fmt --manifest-path sdk/Cargo.toml -- --check
+```
+
+For hardware validation, build with logging enabled, match the recorded `BUILD` metadata to your source commit, compare estimated pose against measured positions, and inspect `PROFILE` rows for V5 control, MCL, and SD write timing. Keep `logging` disabled for event unless you specifically need telemetry.
+
+## Building this book
+
+The documentation uses [mdBook](https://rust-lang.github.io/mdBook/). Chapters live in `docs/src`, navigation is defined in `docs/src/SUMMARY.md`, and configuration is in `docs/book.toml`.
 
 ```sh
 mdbook serve docs --open
 mdbook build docs
 ```
 
-Vercel uses the root `vercel.json` to install the pinned, checksum-verified mdBook binary and build the book. The output is `docs/book`. The Vercel project is intended to track `gmhs-robotics/ozton`. Once its Git connection is active, pushes to the production branch update [ozton.eli.best](https://ozton.eli.best), while other branches receive preview URLs. Keep `main` as the long-term production branch after the development changes are merged. To verify a deployment, compare the commit SHA in Vercel with the commit you pushed. The independent Documentation GitHub Actions workflow checks the book on changes, without requiring firmware compilation.
+Vercel builds `docs/book` automatically on pushes using `vercel.json`.
 
 ## Contributing
 
-Keep robot-specific tuning in your application, not in library defaults. Rewrite the regression suite before relying on automated behavior validation. Document behavior and failure modes rather than only listing APIs.
+- Keep robot-specific dimensions, ports, and tuning inside your robot project, never in library defaults.
+- Split files approaching ~200 lines into focused sibling modules.
+- Commit changes with conventional commit messages (`feat:`, `fix:`, `docs:`, `refactor:`).
+- Keep examples and book chapters aligned with API changes.
