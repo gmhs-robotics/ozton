@@ -228,6 +228,16 @@ impl Basic {
         MotionSegment::new(self.engine, Command::Distance(distance))
     }
 
+    /// Drive up to the point's forward projection while holding the current heading.
+    pub fn forward_to(self, point: DVec2) -> MotionSegment<'static> {
+        MotionSegment::new(self.engine, Command::ForwardTo(point))
+    }
+
+    /// Face the point once, then drive straight while holding that bearing.
+    pub fn straight_to(self, point: DVec2) -> MotionSegment<'static> {
+        MotionSegment::new(self.engine, Command::StraightPoint(point))
+    }
+
     pub fn to_heading(self, heading: Angle) -> MotionSegment<'static> {
         MotionSegment::new(self.engine, Command::Heading(heading))
     }

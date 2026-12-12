@@ -234,7 +234,11 @@ impl<'a, D: MotionExecution> PoseSession<'a, D> {
         match &result {
             Ok(()) => {
                 log_row!(Debug, "MOTION_COMMAND", "state=complete,command={status}");
-                log_event!(Info, "motion", "{status}: settled");
+                if arrival == Arrival::Continue {
+                    log_event!(Info, "motion", "{status}: transit reached");
+                } else {
+                    log_event!(Info, "motion", "{status}: settled");
+                }
             }
             Err(error) => log_row!(
                 Debug,

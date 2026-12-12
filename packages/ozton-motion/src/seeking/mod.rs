@@ -4,7 +4,8 @@ mod controllers;
 mod pose;
 pub use controllers::*;
 pub use pose::{
-    MotionChain, MotionSegment, PoseMotionError, RunMotion, TravelDirection, WallContact,
+    ChainedMotion, MotionChain, MotionSegment, PoseMotionError, RunMotion, SequentialMotion,
+    TravelDirection, WallContact,
 };
 
 /// Private execution configuration, not a public controller.

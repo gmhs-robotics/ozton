@@ -9,7 +9,7 @@ use crate::basic::differential::DriveOptions;
 
 mod chain;
 pub(super) use chain::Command;
-pub use chain::{MotionChain, MotionSegment, RunMotion};
+pub use chain::{ChainedMotion, MotionChain, MotionSegment, RunMotion, SequentialMotion};
 mod error;
 mod session;
 pub use error::PoseMotionError;
