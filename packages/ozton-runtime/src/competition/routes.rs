@@ -65,6 +65,7 @@ pub struct Route<R, E = crate::control_error::ControlError> {
     perimeter: Perimeter,
     only_alliance: Option<Alliance>,
     only_side: Option<Side>,
+    starts: Option<&'static [(Alliance, Side)]>,
     base_alliance: Alliance,
     base_side: Side,
     mirror: Option<MirrorFn>,
@@ -83,6 +84,7 @@ impl<R: 'static, E: 'static> Route<R, E> {
             perimeter: Perimeter::Portable,
             only_alliance: None,
             only_side: None,
+            starts: None,
             base_alliance: Alliance::Blue,
             base_side: Side::Right,
             mirror: None,
@@ -115,6 +117,13 @@ impl<R: 'static, E: 'static> Route<R, E> {
     pub const fn side(mut self, side: Side) -> Self {
         self.only_side = Some(side);
         self.base_side = side;
+        self
+    }
+
+    /// Restrict the route to the specified alliance/side combinations.
+    #[must_use]
+    pub const fn starts(mut self, starts: &'static [(Alliance, Side)]) -> Self {
+        self.starts = Some(starts);
         self
     }
 
@@ -156,6 +165,12 @@ impl<R: 'static, E: 'static> Route<R, E> {
             return None;
         }
         if self.only_side.is_some_and(|s| s != side) {
+            return None;
+        }
+        if self
+            .starts
+            .is_some_and(|starts| !starts.contains(&(alliance, side)))
+        {
             return None;
         }
         let mirror = self.mirror.map_or(FieldTransform::Identity, |f| {
