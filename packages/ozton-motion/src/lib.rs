@@ -26,7 +26,7 @@ pub use error::{MotionError, PoseMotionError};
 pub use lookahead::Lookahead;
 pub use motion::{
     Handoff, Mirrorable, Motion, MotionContext, MotionDrive, MotionOps, MotionStep, StepMotion,
-    StepStatus,
+    StepStatus, Wait,
 };
 pub use seeking::{
     Basic, Boomerang, DifferentialModel, LtvLqr, PurePursuit, Ramsete, SeekMotion, TravelDirection,

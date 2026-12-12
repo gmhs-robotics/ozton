@@ -609,3 +609,44 @@ where
         next.execute(ctx).await
     }
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct Wait(Duration);
+
+impl Wait {
+    pub const fn new(duration: Duration) -> Self {
+        Self(duration)
+    }
+}
+
+impl MotionOps for Wait {}
+impl Mirrorable for Wait {
+    fn mirrored(self, _: FieldTransform) -> Self {
+        self
+    }
+}
+impl<D: MotionDrive> Motion<D> for Wait {
+    type Error = MotionError<D::Fault>;
+    fn entry_handoff(&self) -> Handoff {
+        Handoff::Stop
+    }
+    fn handoff(&self) -> Handoff {
+        Handoff::Stop
+    }
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        ctx.reset_stage();
+        ctx.check_hooks()?;
+        ctx.drive
+            .brake_drive(BrakeMode::Coast)
+            .map_err(MotionError::StopFailed)?;
+        while ctx.stage_elapsed() < self.0 {
+            ctx.check_hooks()?;
+            ctx.wait_tick().await;
+        }
+        ctx.check_hooks()
+    }
+}
