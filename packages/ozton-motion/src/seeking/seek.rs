@@ -572,7 +572,10 @@ async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
 
     let mut last_time = ctx.drive.localization.feedback()?.map(|f| f.time);
     let end = path.end();
-    let target_pose = transform.pose(end.pose);
+    let mut target_pose = transform.pose(end.pose);
+    if reverse {
+        target_pose.heading = wrap_heading(target_pose.heading + qty!(180 deg));
+    }
     let mut terminal = false;
 
     log_event!(Info, "motion", "Path follower started");
@@ -590,12 +593,20 @@ async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
         let remaining = (end.distance - obs.distance).max(0.0);
         let distance_to_end = feedback.pose.position.distance(target_pose.position);
 
-        if handoff == Handoff::Continuous && remaining <= options.position_tolerance.value {
+        let heading_error = wrap_heading(target_pose.heading - feedback.pose.heading)
+            .value
+            .abs();
+        if handoff == Handoff::Continuous
+            && remaining <= options.position_tolerance.value
+            && distance_to_end <= options.position_tolerance.value
+            && heading_error <= options.heading_tolerance.value
+        {
             return Ok(());
         }
 
-        if handoff == Handoff::Stop
-            && !terminal
+        // Progress alone is not an arrival certificate. Preserve a rolling
+        // handoff only after reaching the actual endpoint pose.
+        if !terminal
             && (remaining <= 1e-6
                 || (remaining <= config.path.lookahead.nominal().value
                     && distance_to_end <= config.path.lookahead.nominal().value))
