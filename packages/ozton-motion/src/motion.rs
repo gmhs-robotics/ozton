@@ -10,7 +10,7 @@ use std::{
 
 pub use combinators::{
     Action, AsyncAction, AtDistance, AtTime, CancelWhen, Chain, Deferred, OnEnd, OnStart,
-    StopAfter, When, WithPeriod, WithTimeout,
+    StopAfter, Wait, When, WithPeriod, WithTimeout,
 };
 use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking};
 use ozton_field::FieldTransform;

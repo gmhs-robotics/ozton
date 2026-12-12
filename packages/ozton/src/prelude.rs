@@ -27,7 +27,7 @@ pub use crate::{
         Lookahead, LtvLqr, Mirrorable, Motion, MotionConfig, MotionContext, MotionError,
         MotionLimits, MotionOps, MotionStep, MotionTiming, PathConfig, PathGuidance, PurePursuit,
         Ramsete, RateFilters, SeekMotion, SettlingConfig, StepMotion, StepStatus, StoppingConfig,
-        Stroke, Tank, TiltAxis, TravelDirection, prepare_path, settle, try_distance_reset,
+        Stroke, Tank, TiltAxis, TravelDirection, Wait, prepare_path, settle, try_distance_reset,
     },
     position_xy, position_xyh, position_xyz, position_xyzh, qty, run, run_with_metadata,
     runtime::{InitResult, MotorHealth, MotorWarning, Route, RunContext, Runtime},
