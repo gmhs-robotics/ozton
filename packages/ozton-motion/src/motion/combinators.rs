@@ -570,9 +570,20 @@ where
         ctx.drive
             .brake_drive(BrakeMode::Brake)
             .map_err(MotionError::StopFailed)?;
-        (self.0)()
-            .await
-            .map_err(|e| MotionError::Action(Box::new(e)))?;
+        ctx.last_wheels = None;
+        let mut action = std::pin::pin!((self.0)());
+        let result = std::future::poll_fn(|cx| {
+            if let Err(error) = ctx.check_hooks() {
+                return std::task::Poll::Ready(Err(error));
+            }
+            match action.as_mut().poll(cx) {
+                std::task::Poll::Ready(result) => std::task::Poll::Ready(
+                    result.map_err(|e| MotionError::Action(Box::new(e))),
+                ),
+                std::task::Poll::Pending => std::task::Poll::Pending,
+            }
+        }).await;
+        result?;
         ctx.check_hooks()
     }
 }
@@ -639,6 +650,7 @@ impl<D: MotionDrive> Motion<D> for Wait {
         'c: 'a,
     {
         ctx.reset_stage();
+        ctx.last_wheels = None;
         ctx.check_hooks()?;
         ctx.drive
             .brake_drive(BrakeMode::Coast)

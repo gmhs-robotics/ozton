@@ -83,6 +83,7 @@ impl<M: Drive + HasBraking, T, L: LocalizationEstimate> Motion<Drivetrain<M, T, 
             return Err(MotionError::Configuration);
         }
         ctx.reset_stage();
+        ctx.last_wheels = None;
         if !ctx.drive.localization.pose_trusted() {
             return Err(MotionError::Unlocalized);
         }
