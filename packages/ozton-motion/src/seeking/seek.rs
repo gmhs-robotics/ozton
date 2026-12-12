@@ -367,6 +367,7 @@ async fn next_fresh_feedback<M: DifferentialModel, T, L: LocalizationEstimate>(
     timeout: Duration,
     max_gap: Duration,
 ) -> Result<(Feedback, Duration), MotionError<M::Error>> {
+    let waiting_since = std::time::Instant::now();
     loop {
         ctx.check_hooks()?;
         if ctx.stage_elapsed() >= timeout {
@@ -381,7 +382,7 @@ async fn next_fresh_feedback<M: DifferentialModel, T, L: LocalizationEstimate>(
             return Err(MotionError::InvalidFeedback);
         }
         if last_time.is_some_and(|t| fb.time <= t) {
-            if dt > max_gap {
+            if waiting_since.elapsed() >= max_gap {
                 return Err(MotionError::ControlGap);
             }
             continue;
@@ -409,7 +410,7 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
 
     let mut last_time = ctx.drive.localization.feedback()?.map(|f| f.time);
     let mut settled = Duration::ZERO;
-    let mut coasting = false;
+    let mut released_brake: Option<BrakeMode> = None;
 
     loop {
         let (feedback, dt) =
@@ -421,16 +422,16 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
         }
 
         if handoff == Handoff::Stop
-            && !coasting
+            && released_brake.is_none()
             && let Some(rem) = controller.remaining_stopping_distance(&target, feedback)
             && config
                 .settling
                 .should_release_coast(rem, feedback.forward_velocity.value)
         {
-            coasting = true;
             let mode = config
                 .settling
                 .release_brake_mode(rem, feedback.forward_velocity.value);
+            released_brake = Some(mode);
             ctx.drive
                 .brake_drive(mode)
                 .map_err(MotionError::StopFailed)?;
@@ -451,14 +452,17 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
         let slow = feedback.forward_velocity.value.abs() <= options.speed_tolerance.value
             && feedback.angular_velocity.value.abs() <= options.angular_speed_tolerance.value;
 
-        if handoff == Handoff::Stop && ((ready && settled >= options.settle) || (coasting && slow))
-        {
+        if handoff == Handoff::Stop && ready && settled >= options.settle {
             return Ok(());
         }
 
-        if coasting || (handoff == Handoff::Stop && ready) {
+        // A glide is not arrival. Resume feedback control if stopped outside tolerance.
+        if released_brake.is_some() && slow && !ready {
+            released_brake = None;
+        }
+        if released_brake.is_some() || (handoff == Handoff::Stop && ready) {
             ctx.drive
-                .brake_drive(config.settling.brake_mode)
+                .brake_drive(released_brake.unwrap_or(config.settling.brake_mode))
                 .map_err(MotionError::StopFailed)?;
         } else if let Some(held_side) = held {
             let mut cmds =
