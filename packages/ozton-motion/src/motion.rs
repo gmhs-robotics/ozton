@@ -9,7 +9,8 @@ use std::{
 };
 
 pub use combinators::{
-    Action, AsyncAction, Deferred, AtDistance, AtTime, CancelWhen, Chain, OnEnd, OnStart, StopAfter, When, WithPeriod, WithTimeout,
+    Action, AsyncAction, AtDistance, AtTime, CancelWhen, Chain, Deferred, OnEnd, OnStart,
+    StopAfter, When, WithPeriod, WithTimeout,
 };
 use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking};
 use ozton_field::FieldTransform;
@@ -246,14 +247,20 @@ pub trait MotionOps: Sized {
     }
 
     /// Wait for a fallible subsystem operation while the drivetrain is stopped.
-    fn then_async<F>(self, action: F) -> Chain<Self, AsyncAction<F>> {
-        self.then(AsyncAction(action))
+    fn then_async<F, Fut>(self, action: F) -> Chain<Self, AsyncAction<F, Fut>>
+    where
+        F: FnOnce() -> Fut,
+    {
+        self.then(AsyncAction(action, core::marker::PhantomData))
     }
 
     /// Resolve a motion at execution time. The callback receives the field transform
     /// and must return a motion in the actual (already transformed) field frame.
     fn then_deferred<F>(self, resolve: F) -> Chain<Self, Deferred<F>> {
-        self.then(Deferred { resolve, transform: FieldTransform::Identity })
+        self.then(Deferred {
+            resolve,
+            transform: FieldTransform::Identity,
+        })
     }
 
     fn stop(self) -> StopAfter<Self> {
@@ -317,11 +324,17 @@ pub trait MotionOps: Sized {
 pub trait Motion<D: MotionDrive>: MotionOps {
     type Error;
 
-    fn entry_handoff(&self) -> Handoff { Handoff::Continuous }
+    fn entry_handoff(&self) -> Handoff {
+        Handoff::Continuous
+    }
 
     /// Known longitudinal direction at the entry/exit of a motion, when available.
-    fn entry_direction(&self) -> Option<crate::TravelDirection> { None }
-    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.entry_direction() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> {
+        None
+    }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> {
+        self.entry_direction()
+    }
 
     fn handoff(&self) -> Handoff {
         Handoff::Continuous

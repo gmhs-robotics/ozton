@@ -107,8 +107,12 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
 
     fn entry_handoff(&self) -> Handoff {
         match self.command {
-            Command::StraightPoint(_) | Command::StraightPose(_) | Command::Heading(_)
-            | Command::TurnPoint(_) | Command::Swing(_) | Command::ForwardTo(_) => Handoff::Stop,
+            Command::StraightPoint(_)
+            | Command::StraightPose(_)
+            | Command::Heading(_)
+            | Command::TurnPoint(_)
+            | Command::Swing(_)
+            | Command::ForwardTo(_) => Handoff::Stop,
             Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
             _ => Handoff::Continuous,
         }
@@ -116,7 +120,10 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
 
     fn handoff(&self) -> Handoff {
         match self.command {
-            Command::Heading(_) | Command::TurnPoint(_) | Command::Swing(_) | Command::StraightPose(_)
+            Command::Heading(_)
+            | Command::TurnPoint(_)
+            | Command::Swing(_)
+            | Command::StraightPose(_)
             | Command::ForwardTo(_) => Handoff::Stop,
             Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
             _ => Handoff::Continuous,

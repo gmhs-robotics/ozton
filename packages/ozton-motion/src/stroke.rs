@@ -132,57 +132,103 @@ pub struct StrokePair {
 }
 impl StrokePair {
     pub const fn new(advance: Length, reverse: Length) -> Self {
-        Self { advance, reverse, forward_effort: 0.324, reverse_effort: 0.45,
-            timeout: Duration::from_secs(1), settle: Duration::from_millis(40) }
+        Self {
+            advance,
+            reverse,
+            forward_effort: 0.324,
+            reverse_effort: 0.45,
+            timeout: Duration::from_secs(1),
+            settle: Duration::from_millis(40),
+        }
     }
     pub const fn with_effort(mut self, forward: f64, reverse: f64) -> Self {
-        self.forward_effort = forward; self.reverse_effort = reverse; self
+        self.forward_effort = forward;
+        self.reverse_effort = reverse;
+        self
     }
     pub const fn with_leg_timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout; self
+        self.timeout = timeout;
+        self
     }
     pub const fn with_settle(mut self, settle: Duration) -> Self {
-        self.settle = settle; self
+        self.settle = settle;
+        self
     }
 }
 impl crate::MotionOps for StrokePair {}
 impl Mirrorable for StrokePair {
-    fn mirrored(self, _: FieldTransform) -> Self { self }
+    fn mirrored(self, _: FieldTransform) -> Self {
+        self
+    }
 }
-impl<M: Drive + HasBraking, T, L: LocalizationEstimate> Motion<Drivetrain<M,T,L>> for StrokePair {
+impl<M: Drive + HasBraking, T, L: LocalizationEstimate> Motion<Drivetrain<M, T, L>> for StrokePair {
     type Error = MotionError<M::Error>;
-    fn handoff(&self) -> Handoff { Handoff::Stop }
-    fn entry_handoff(&self) -> Handoff { Handoff::Stop }
-    async fn execute<'c,'a>(self, ctx: &'a mut MotionContext<'c,Drivetrain<M,T,L>>) -> Result<(),Self::Error>
-    where Self:'c, 'c:'a,
+    fn handoff(&self) -> Handoff {
+        Handoff::Stop
+    }
+    fn entry_handoff(&self) -> Handoff {
+        Handoff::Stop
+    }
+    async fn execute<'c, 'a>(
+        self,
+        ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
+    ) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
     {
-        if ![self.advance.value,self.reverse.value,self.forward_effort,self.reverse_effort]
-            .into_iter().all(|v| v.is_finite() && v > 0.0)
-            || self.forward_effort > 1.0 || self.reverse_effort > 1.0 || self.timeout.is_zero() {
+        if ![
+            self.advance.value,
+            self.reverse.value,
+            self.forward_effort,
+            self.reverse_effort,
+        ]
+        .into_iter()
+        .all(|v| v.is_finite() && v > 0.0)
+            || self.forward_effort > 1.0
+            || self.reverse_effort > 1.0
+            || self.timeout.is_zero()
+        {
             return Err(MotionError::Configuration);
         }
         ctx.reset_stage();
-        let read = |drive: &Drivetrain<M,T,L>| -> Result<f64,MotionError<M::Error>> {
-            let fb = drive.localization.feedback()?.ok_or(MotionError::InvalidFeedback)?;
-            if !fb.forward_travel.value.is_finite() { return Err(MotionError::InvalidFeedback); }
+        let read = |drive: &Drivetrain<M, T, L>| -> Result<f64, MotionError<M::Error>> {
+            let fb = drive
+                .localization
+                .feedback()?
+                .ok_or(MotionError::InvalidFeedback)?;
+            if !fb.forward_travel.value.is_finite() {
+                return Err(MotionError::InvalidFeedback);
+            }
             Ok(fb.forward_travel.value)
         };
         let baseline = read(ctx.drive)?;
         for (target, effort) in [
             (baseline + self.advance.value, self.forward_effort),
-            (baseline + self.advance.value - self.reverse.value, -self.reverse_effort),
+            (
+                baseline + self.advance.value - self.reverse.value,
+                -self.reverse_effort,
+            ),
         ] {
             let started = Instant::now();
             loop {
                 ctx.check_hooks()?;
                 let travel = read(ctx.drive)?;
-                if (effort > 0.0 && travel >= target) || (effort < 0.0 && travel <= target) { break; }
-                if started.elapsed() >= self.timeout { return Err(MotionError::StageTimeout); }
-                ctx.drive.model.apply_command(ChassisCommand::effort(0.0,effort,0.0))?;
+                if (effort > 0.0 && travel >= target) || (effort < 0.0 && travel <= target) {
+                    break;
+                }
+                if started.elapsed() >= self.timeout {
+                    return Err(MotionError::StageTimeout);
+                }
+                ctx.drive
+                    .model
+                    .apply_command(ChassisCommand::effort(0.0, effort, 0.0))?;
                 ctx.wait_tick().await;
             }
         }
-        ctx.drive.brake_drive(BrakeMode::Coast).map_err(MotionError::StopFailed)?;
+        ctx.drive
+            .brake_drive(BrakeMode::Coast)
+            .map_err(MotionError::StopFailed)?;
         let started = Instant::now();
         while started.elapsed() < self.settle {
             ctx.check_hooks()?;
