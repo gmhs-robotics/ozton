@@ -2,6 +2,7 @@
 
 use std::{
     convert::Infallible,
+    fmt::Display,
     future::{Future, pending, poll_fn},
     ops::ControlFlow,
     pin::{Pin, pin},
@@ -15,12 +16,10 @@ use vexide::{
     time::sleep,
 };
 
-use super::{OztonCompete, Runtime};
+use super::Runtime;
 use crate::clock::CONTROL_PERIOD;
 
-/// Vexide dispatches modes and cancels their futures. Ozton supplies the tick,
-/// output cleanup, route selection and telemetry within each mode.
-pub(crate) async fn compete<R: OztonCompete>(robot: Runtime<R>) -> ! {
+pub(crate) async fn compete<R: 'static, E: Display + 'static>(robot: Runtime<R, E>) -> ! {
     let _startup = crate::startup::Startup::begin();
     #[cfg(feature = "logging")]
     let _diagnostics = crate::diagnostics::start_diagnostics();
@@ -28,9 +27,9 @@ pub(crate) async fn compete<R: OztonCompete>(robot: Runtime<R>) -> ! {
         Info,
         "competition",
         "Ready with {:.1} ms control period",
-        R::CONTROL_PERIOD.as_secs_f64() * 1000.0
+        robot.control_period.as_secs_f64() * 1000.0
     );
-    match CompetitionRuntime::<Runtime<R>, Infallible, _, _, _, _, _>::builder(robot)
+    match CompetitionRuntime::<Runtime<R, E>, Infallible, _, _, _, _, _>::builder(robot)
         .on_connect(connection_changed)
         .on_disconnect(connection_changed)
         .while_disabled(|robot| mode_future(robot, CompetitionMode::Disabled))
@@ -40,20 +39,16 @@ pub(crate) async fn compete<R: OztonCompete>(robot: Runtime<R>) -> ! {
         .await {}
 }
 
-fn connection_changed<R: OztonCompete>(
-    robot: &mut Runtime<R>,
+fn connection_changed<R: 'static, E: Display + 'static>(
+    robot: &mut Runtime<R, E>,
 ) -> Pin<Box<dyn Future<Output = ControlFlow<Infallible>> + '_>> {
     Box::pin(async {
         super::activation::advance();
-        CompetitionSession(robot).stop();
+        robot.stop_robot();
         ControlFlow::Continue(())
     })
 }
 
-/// Vexide 0.9 polls the old callback once after observing a phase change.
-/// Returning Ready here can make it incorrectly consume the connected or
-/// disconnected phase as if that hook had completed. Quiesce and let vexide
-/// drop the old callback instead.
 async fn hold_mode(work: impl Future<Output = ()>, mut active: impl FnMut() -> bool) {
     let mut work = pin!(Some(work));
     poll_fn(|cx| {
@@ -65,13 +60,16 @@ async fn hold_mode(work: impl Future<Output = ()>, mut active: impl FnMut() -> b
         {
             work.set(None);
         }
-        // Never signal completion of a mode callback to a different phase.
         Poll::<()>::Pending
     })
     .await;
 }
 
-async fn run_mode<R: OztonCompete>(robot: &mut Runtime<R>, mode: CompetitionMode, connected: bool) {
+async fn run_mode<R: 'static, E: Display + 'static>(
+    robot: &mut Runtime<R, E>,
+    mode: CompetitionMode,
+    connected: bool,
+) {
     let work = async {
         let mut session = CompetitionSession(robot);
         match mode {
@@ -87,12 +85,10 @@ async fn run_mode<R: OztonCompete>(robot: &mut Runtime<R>, mode: CompetitionMode
     .await;
 }
 
-fn mode_future<R: OztonCompete>(
-    robot: &mut Runtime<R>,
+fn mode_future<R: 'static, E: Display + 'static>(
+    robot: &mut Runtime<R, E>,
     mode: CompetitionMode,
 ) -> Pin<Box<dyn Future<Output = ControlFlow<Infallible>> + '_>> {
-    // Capture the connection identity when vexide creates the callback, not
-    // when it first polls it. An unpolled callback may already be obsolete.
     let connected = competition::is_connected();
     Box::pin(async move {
         run_mode(robot, mode, connected).await;
@@ -100,23 +96,12 @@ fn mode_future<R: OztonCompete>(
     })
 }
 
-pub(super) struct CompetitionSession<'a, R: OztonCompete>(pub(super) &'a mut Runtime<R>);
+pub(super) struct CompetitionSession<'a, R, E>(pub(super) &'a mut Runtime<R, E>);
 
-impl<R: OztonCompete> CompetitionSession<'_, R> {
-    pub(super) fn stop(&mut self) {
-        if let Err(_error) = self.0.robot.stop() {
-            crate::log_event!(
-                Error,
-                "competition",
-                "Could not stop robot outputs ({_error})"
-            );
-        }
-    }
-
+impl<R: 'static, E: Display + 'static> CompetitionSession<'_, R, E> {
     fn enter(&mut self, mode: CompetitionMode) {
-        // Enabled-mode handoff cancels execution, not latched device commands.
         if mode == CompetitionMode::Disabled {
-            self.stop();
+            self.0.stop_robot();
         }
         crate::log_event!(Info, "competition", "Entered {mode:?} mode");
         self.0.selector.poll(mode == CompetitionMode::Disabled);
@@ -129,7 +114,7 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
         while_in_mode(
             pending::<()>(),
             CompetitionMode::Disabled,
-            R::CONTROL_PERIOD,
+            self.0.control_period,
         )
         .await;
     }
@@ -138,10 +123,16 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
         let mut activation = super::activation::Activation::enter();
         self.enter(CompetitionMode::Driver);
         self.0.selector.status("Driver control");
+        let period = self.0.control_period;
+        let ctx = self.0.driver_context();
+        let Some(driver_op) = self.0.driver_op.clone() else {
+            while_in_mode(pending::<()>(), CompetitionMode::Driver, period).await;
+            return;
+        };
         let Some(result) = while_in_mode(
-            self.0.robot.driver(),
+            driver_op(&mut self.0.robot, ctx),
             CompetitionMode::Driver,
-            R::CONTROL_PERIOD,
+            period,
         )
         .await
         else {
@@ -149,15 +140,10 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
         };
         activation.renew();
         match result {
-            Ok(()) => self.stop(),
+            Ok(()) => self.0.stop_robot(),
             Err(error) => {
-                if let Err(_error) = self.0.robot.fault_stop() {
-                    crate::log_event!(
-                        Error,
-                        "competition",
-                        "Could not stop robot outputs ({_error})"
-                    );
-                }
+                self.0.fault_stop_robot();
+                let _ = &error;
                 crate::log_event!(Error, "driver", "Control fault ({error})");
                 self.0.selector.status(&error.to_string());
             }
@@ -168,69 +154,56 @@ impl<R: OztonCompete> CompetitionSession<'_, R> {
         let mut activation = super::activation::Activation::enter();
         let mode = CompetitionMode::Autonomous;
         self.enter(mode);
-        let runtime = &mut *self.0;
-        if let Some(route) = runtime.selector.action() {
-            // The scope ends on completion, fault, or cancellation, even if the
-            // competition switch remains in Autonomous.
+        let period = self.0.control_period;
+        if let Some(route) = self.0.selected_route() {
             #[cfg(all(feature = "logging", target_os = "vexos"))]
             let _route_scope = super::activation::RouteScope::enter();
-            runtime
+            self.0
                 .selector
                 .status(&format!("Autonomous: {}", route.label));
             crate::log_event!(
                 Info,
                 "autonomous",
-                "Starting route {:?}, alliance={:?}",
+                "Starting route {:?}, alliance={:?}, side={:?}",
                 route.label,
-                route.alliance
+                route.context.alliance,
+                route.context.side
             );
-            let Some(result) =
-                while_in_mode(route.run(&mut runtime.robot), mode, R::CONTROL_PERIOD).await
+            let Some(result) = while_in_mode(route.run(&mut self.0.robot), mode, period).await
             else {
                 return;
             };
             if competition::mode() != mode {
-                // Do not write motor outputs or status for an obsolete activation.
                 return;
             }
             activation.renew();
             let completed = match result {
-                Ok(()) => match runtime.robot.stop() {
-                    Ok(()) => {
-                        crate::log_event!(Info, "autonomous", "Completed route {:?}", route.label);
-                        true
-                    }
-                    Err(error) => {
-                        runtime.route_failed(route.label, error);
-                        false
-                    }
-                },
+                Ok(()) => {
+                    self.0.stop_robot();
+                    crate::log_event!(Info, "autonomous", "Completed route {:?}", route.label);
+                    true
+                }
                 Err(error) => {
-                    let stopped = runtime.robot.fault_stop();
-                    runtime.route_failed(route.label, error);
-                    if let Err(error) = stopped {
-                        runtime.route_failed(route.label, error);
-                    }
+                    self.0.fault_stop_robot();
+                    self.0.route_failed(route.label, error);
                     false
                 }
             };
-            // Stop outputs and record the actual motion end before SD I/O.
-            // Do not announce completion until the entire log is checkpointed.
             #[cfg(feature = "logging")]
             let saved = crate::diagnostics::flush_sd_logging();
             #[cfg(not(feature = "logging"))]
             let saved = true;
             if completed {
-                runtime.selector.status(if saved {
+                self.0.selector.status(if saved {
                     "Autonomous complete"
                 } else {
                     "Autonomous complete (SD error)"
                 });
             }
         } else {
-            runtime.selector.status("Autonomous disabled");
+            self.0.selector.status("Autonomous disabled");
         }
-        while_in_mode(pending::<()>(), mode, R::CONTROL_PERIOD).await;
+        while_in_mode(pending::<()>(), mode, period).await;
     }
 }
 

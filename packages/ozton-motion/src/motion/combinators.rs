@@ -1,0 +1,398 @@
+//! Composable combinators for chaining, subsystem triggers, cancellation, and mirroring.
+use std::time::Duration;
+
+use ozton_field::FieldTransform;
+use ozton_math::uom::si::f64::Length;
+
+use super::{Handoff, Mirrorable, Motion, MotionContext, MotionDrive, MotionOps, TickControl};
+use crate::MotionError;
+
+pub struct Chain<A, B> {
+    pub(super) first: A,
+    pub(super) second: B,
+}
+
+impl<A, B> MotionOps for Chain<A, B> {}
+
+impl<A, B> Chain<A, B> {
+    pub const fn new(first: A, second: B) -> Self {
+        Self { first, second }
+    }
+}
+
+impl<D: MotionDrive, A: Motion<D>, B: Motion<D, Error = A::Error>> Motion<D> for Chain<A, B> {
+    type Error = A::Error;
+
+    fn handoff(&self) -> Handoff {
+        self.second.handoff()
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        let outer = ctx.handoff;
+        ctx.handoff = self.first.handoff();
+        self.first.execute(ctx).await?;
+        ctx.handoff = outer;
+        self.second.execute(ctx).await
+    }
+}
+
+impl<A: Mirrorable, B: Mirrorable> Mirrorable for Chain<A, B> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            first: self.first.mirrored(transform),
+            second: self.second.mirrored(transform),
+        }
+    }
+}
+
+pub struct StopAfter<M> {
+    pub(super) inner: M,
+}
+
+impl<D: MotionDrive, M: Motion<D>> Motion<D> for StopAfter<M> {
+    type Error = M::Error;
+
+    fn handoff(&self) -> Handoff {
+        Handoff::Stop
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        let outer = ctx.handoff;
+        ctx.handoff = Handoff::Stop;
+        let res = self.inner.execute(ctx).await;
+        ctx.handoff = outer;
+        res
+    }
+}
+
+impl<M: Mirrorable> Mirrorable for StopAfter<M> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            inner: self.inner.mirrored(transform),
+        }
+    }
+}
+
+pub struct OnStart<M, F> {
+    pub(super) inner: M,
+    pub(super) callback: F,
+}
+
+impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for OnStart<M, F> {
+    type Error = M::Error;
+
+    fn handoff(&self) -> Handoff {
+        self.inner.handoff()
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        (self.callback)();
+        self.inner.execute(ctx).await
+    }
+}
+
+impl<M: Mirrorable, F> Mirrorable for OnStart<M, F> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            inner: self.inner.mirrored(transform),
+            callback: self.callback,
+        }
+    }
+}
+
+pub struct OnEnd<M, F> {
+    pub(super) inner: M,
+    pub(super) callback: F,
+}
+
+impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for OnEnd<M, F> {
+    type Error = M::Error;
+
+    fn handoff(&self) -> Handoff {
+        self.inner.handoff()
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        self.inner.execute(ctx).await?;
+        (self.callback)();
+        Ok(())
+    }
+}
+
+impl<M: Mirrorable, F> Mirrorable for OnEnd<M, F> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            inner: self.inner.mirrored(transform),
+            callback: self.callback,
+        }
+    }
+}
+
+pub struct AtTime<M, F> {
+    pub(super) inner: M,
+    pub(super) delay: Duration,
+    pub(super) callback: F,
+}
+
+impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for AtTime<M, F> {
+    type Error = M::Error;
+
+    fn handoff(&self) -> Handoff {
+        self.inner.handoff()
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        let delay = self.delay;
+        let mut cb = Some(self.callback);
+        ctx.push_hook(Box::new(move |_, elapsed, _| {
+            if elapsed >= delay
+                && let Some(f) = cb.take()
+            {
+                f();
+            }
+            TickControl::Continue
+        }));
+        let res = self.inner.execute(ctx).await;
+        ctx.pop_hook();
+        res
+    }
+}
+
+impl<M: Mirrorable, F> Mirrorable for AtTime<M, F> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            inner: self.inner.mirrored(transform),
+            delay: self.delay,
+            callback: self.callback,
+        }
+    }
+}
+
+pub struct AtDistance<M, F> {
+    pub(super) inner: M,
+    pub(super) distance: Length,
+    pub(super) callback: F,
+}
+
+impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for AtDistance<M, F> {
+    type Error = M::Error;
+
+    fn handoff(&self) -> Handoff {
+        self.inner.handoff()
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        let threshold = self.distance.value.abs();
+        let mut cb = Some(self.callback);
+        ctx.push_hook(Box::new(move |_, _, traveled| {
+            if traveled >= threshold
+                && let Some(f) = cb.take()
+            {
+                f();
+            }
+            TickControl::Continue
+        }));
+        let res = self.inner.execute(ctx).await;
+        ctx.pop_hook();
+        res
+    }
+}
+
+impl<M: Mirrorable, F> Mirrorable for AtDistance<M, F> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            inner: self.inner.mirrored(transform),
+            distance: self.distance,
+            callback: self.callback,
+        }
+    }
+}
+
+pub struct When<M, P, F> {
+    pub(super) inner: M,
+    pub(super) predicate: P,
+    pub(super) callback: F,
+}
+
+impl<D: MotionDrive, M: Motion<D>, P: FnMut(&D) -> bool, F: FnOnce()> Motion<D> for When<M, P, F> {
+    type Error = M::Error;
+
+    fn handoff(&self) -> Handoff {
+        self.inner.handoff()
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        let mut pred = self.predicate;
+        let mut cb = Some(self.callback);
+        ctx.push_hook(Box::new(move |drive, _, _| {
+            if cb.is_some()
+                && pred(drive)
+                && let Some(f) = cb.take()
+            {
+                f();
+            }
+            TickControl::Continue
+        }));
+        let res = self.inner.execute(ctx).await;
+        ctx.pop_hook();
+        res
+    }
+}
+
+impl<M: Mirrorable, P, F> Mirrorable for When<M, P, F> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            inner: self.inner.mirrored(transform),
+            predicate: self.predicate,
+            callback: self.callback,
+        }
+    }
+}
+
+pub struct CancelWhen<M, P> {
+    pub(super) inner: M,
+    pub(super) predicate: P,
+}
+
+impl<D: MotionDrive, M: Motion<D, Error = MotionError<D::Fault>>, P: FnMut() -> bool> Motion<D>
+    for CancelWhen<M, P>
+{
+    type Error = M::Error;
+
+    fn handoff(&self) -> Handoff {
+        self.inner.handoff()
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        let mut pred = self.predicate;
+        ctx.push_hook(Box::new(move |_, _, _| {
+            if pred() {
+                TickControl::Cancel
+            } else {
+                TickControl::Continue
+            }
+        }));
+        let res = self.inner.execute(ctx).await;
+        ctx.pop_hook();
+        res
+    }
+}
+
+impl<M: Mirrorable, P> Mirrorable for CancelWhen<M, P> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            inner: self.inner.mirrored(transform),
+            predicate: self.predicate,
+        }
+    }
+}
+
+impl<M> MotionOps for StopAfter<M> {}
+impl<M, F> MotionOps for OnStart<M, F> {}
+impl<M, F> MotionOps for OnEnd<M, F> {}
+impl<M, F> MotionOps for AtTime<M, F> {}
+impl<M, F> MotionOps for AtDistance<M, F> {}
+impl<M, P, F> MotionOps for When<M, P, F> {}
+impl<M, P> MotionOps for CancelWhen<M, P> {}
+impl<M> MotionOps for WithPeriod<M> {}
+impl<M> MotionOps for WithTimeout<M> {}
+
+pub struct WithPeriod<M> {
+    pub(super) inner: M,
+    pub(super) period: Duration,
+}
+
+impl<D: MotionDrive, M: Motion<D>> Motion<D> for WithPeriod<M> {
+    type Error = M::Error;
+
+    fn handoff(&self) -> Handoff {
+        self.inner.handoff()
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        let prev = ctx.period;
+        ctx.period = self.period;
+        let res = self.inner.execute(ctx).await;
+        ctx.period = prev;
+        res
+    }
+}
+
+impl<M: Mirrorable> Mirrorable for WithPeriod<M> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            inner: self.inner.mirrored(transform),
+            period: self.period,
+        }
+    }
+}
+
+pub struct WithTimeout<M> {
+    pub(super) inner: M,
+    pub(super) timeout: Duration,
+}
+
+impl<D: MotionDrive, M: Motion<D>> Motion<D> for WithTimeout<M> {
+    type Error = M::Error;
+
+    fn handoff(&self) -> Handoff {
+        self.inner.handoff()
+    }
+
+    async fn execute<'c, 'a>(self, ctx: &'a mut MotionContext<'c, D>) -> Result<(), Self::Error>
+    where
+        Self: 'c,
+        'c: 'a,
+    {
+        let prev = ctx.stage_timeout;
+        ctx.stage_timeout = Some(self.timeout);
+        let res = self.inner.execute(ctx).await;
+        ctx.stage_timeout = prev;
+        res
+    }
+}
+
+impl<M: Mirrorable> Mirrorable for WithTimeout<M> {
+    fn mirrored(self, transform: FieldTransform) -> Self {
+        Self {
+            inner: self.inner.mirrored(transform),
+            timeout: self.timeout,
+        }
+    }
+}

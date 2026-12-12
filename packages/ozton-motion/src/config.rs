@@ -1,15 +1,16 @@
 //! Robot-specific physical motion configuration. All scalar dynamics use SI units.
 use std::time::Duration;
 
-use ozton_math::{
-    path::{Limits, Path},
-    uom::si::f64::{Acceleration, Angle, AngularAcceleration, AngularVelocity, Length, Velocity},
+use ozton_math::uom::si::f64::{
+    Acceleration, Angle, AngularAcceleration, AngularVelocity, Length, Velocity,
 };
 
 use crate::{
-    Lookahead,
+    Lookahead, StoppingConfig,
     basic::differential::{DriveOptions, DriveTuning},
 };
+
+pub type SettlingConfig = StoppingConfig;
 
 /// Kinematic limits.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -130,66 +131,6 @@ impl RateFilters {
     #[must_use]
     pub const fn with_angular_rate_filter(mut self, value: Duration) -> Self {
         self.angular_rate_filter = value;
-        self
-    }
-}
-
-/// Arrival tolerances and continuous settling duration.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SettlingConfig {
-    pub position_tolerance: Length,
-    pub heading_tolerance: Angle,
-    pub velocity_tolerance: Velocity,
-    pub angular_velocity_tolerance: AngularVelocity,
-    pub settle: Duration,
-}
-
-impl Default for SettlingConfig {
-    fn default() -> Self {
-        Self::DEFAULT
-    }
-}
-
-impl SettlingConfig {
-    pub const DEFAULT: Self = Self {
-        position_tolerance: ozton_math::qty!(0.025 m),
-        heading_tolerance: ozton_math::qty!(0.06 rad),
-        velocity_tolerance: ozton_math::units::qty!(0.04 m/s),
-        angular_velocity_tolerance: ozton_math::units::qty!(0.12 rad/s),
-        settle: Duration::from_millis(120),
-    };
-
-    pub const fn new() -> Self {
-        Self::DEFAULT
-    }
-
-    #[must_use]
-    pub const fn with_position_tolerance(mut self, value: Length) -> Self {
-        self.position_tolerance = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_heading_tolerance(mut self, value: Angle) -> Self {
-        self.heading_tolerance = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_velocity_tolerance(mut self, value: Velocity) -> Self {
-        self.velocity_tolerance = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_angular_velocity_tolerance(mut self, value: AngularVelocity) -> Self {
-        self.angular_velocity_tolerance = value;
-        self
-    }
-
-    #[must_use]
-    pub const fn with_settle(mut self, value: Duration) -> Self {
-        self.settle = value;
         self
     }
 }
@@ -407,7 +348,7 @@ pub struct MotionConfig {
     pub tuning: DriveTuning,
     pub limits: MotionLimits,
     pub rates: RateFilters,
-    pub settling: SettlingConfig,
+    pub settling: StoppingConfig,
     pub timing: MotionTiming,
     pub path: PathConfig,
     pub approach: ApproachConfig,
@@ -424,7 +365,7 @@ impl MotionConfig {
         tuning: DriveTuning::STANDARD,
         limits: MotionLimits::DEFAULT,
         rates: RateFilters::DEFAULT,
-        settling: SettlingConfig::DEFAULT,
+        settling: StoppingConfig::DEFAULT,
         timing: MotionTiming::DEFAULT,
         path: PathConfig::DEFAULT,
         approach: ApproachConfig::DEFAULT,
@@ -447,7 +388,13 @@ impl MotionConfig {
     }
 
     #[must_use]
-    pub const fn with_settling(mut self, value: SettlingConfig) -> Self {
+    pub const fn with_settling(mut self, value: StoppingConfig) -> Self {
+        self.settling = value;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_stopping(mut self, value: StoppingConfig) -> Self {
         self.settling = value;
         self
     }
@@ -504,15 +451,11 @@ impl MotionConfig {
                 self.limits.angular_speed.value,
                 self.limits.angular_acceleration.value,
                 self.limits.angular_deceleration.value,
-                self.settling.position_tolerance.value,
-                self.settling.heading_tolerance.value,
-                self.settling.velocity_tolerance.value,
-                self.settling.angular_velocity_tolerance.value,
-                self.path.maximum_cross_track_error.value,
                 self.approach.arc_correction_limit.value,
             ]
             .into_iter()
             .all(|v| v.is_finite() && v > 0.0)
+            && self.settling.valid()
             && self
                 .limits
                 .wheel_acceleration
@@ -571,48 +514,4 @@ impl MotionConfig {
                 .unwrap_or(self.limits.acceleration),
         )
     }
-}
-
-fn restrictive(mut a: Limits, b: Limits) -> Limits {
-    a.linear_speed = a.linear_speed.min(b.linear_speed);
-    a.wheel_speed = a.wheel_speed.min(b.wheel_speed);
-    a.acceleration = a.acceleration.min(b.acceleration);
-    a.deceleration = a.deceleration.min(b.deceleration);
-    a.lateral_acceleration = a.lateral_acceleration.min(b.lateral_acceleration);
-    a.wheel_acceleration = a.wheel_acceleration.min(b.wheel_acceleration);
-    a
-}
-
-fn scale(config: MotionConfig) -> f64 {
-    if config.path.guidance == PathGuidance::PurePursuit {
-        1.0
-    } else {
-        config.path.reference_speed_scale
-    }
-}
-
-/// Shared limits for a compatible, continuous multi-controller trajectory.
-pub(crate) fn blended_limits<'a>(
-    segments: impl IntoIterator<Item = (&'a Path, MotionConfig)>,
-) -> Option<(Limits, bool)> {
-    let mut segments = segments.into_iter().peekable();
-    let &(first, config) = segments.peek()?;
-    let first_scale = scale(config);
-    let mut limits = first.limits();
-    let mut minimum_scale = first_scale;
-    let mut uniform_scale = true;
-    for (path, config) in segments {
-        limits = restrictive(limits, path.limits());
-        limits = restrictive(limits, config.path_limits(limits.track_width));
-        let s = scale(config);
-        minimum_scale = minimum_scale.min(s);
-        uniform_scale &= (s - first_scale).abs() < 1e-9;
-    }
-    // A mixed time scale uses one common speed ceiling, never independent
-    // time dilation at the controller junction.
-    if !uniform_scale {
-        limits.linear_speed.value *= minimum_scale;
-        limits.wheel_speed.value *= minimum_scale;
-    }
-    Some((limits, uniform_scale))
 }

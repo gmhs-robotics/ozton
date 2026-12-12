@@ -39,6 +39,11 @@ impl InertialSensorTracking {
         }
     }
 
+    /// Construct from a `Mounted<InertialSensor>` produced by `#[ozton::main("robot.yaml")]`.
+    pub fn mounted(mounted: crate::Mounted<InertialSensor>) -> Self {
+        Self::at_mount(mounted.device, mounted.mount)
+    }
+
     /// Enable calibrated planar acceleration at the tracked chassis origin.
     /// The surveyed XYZ mount compensates for angular acceleration and
     /// centripetal acceleration. Verify the sensor axes and gravity

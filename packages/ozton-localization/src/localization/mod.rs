@@ -1,5 +1,5 @@
 //! Convert timestamped tracking observations into robot pose and motion.
-use std::time::Duration;
+use std::{cell::RefCell, fmt, rc::Rc, time::Duration};
 
 #[cfg(feature = "logging")]
 use ozton_diagnostics::log_event;
@@ -23,7 +23,7 @@ pub(crate) mod wheel_odometry;
 
 use crate::{
     Feedback, RangeFeedback,
-    field::{Boundary, FieldBoundary},
+    field::{Boundary, FieldBoundary, SurfaceMap},
     localizer::{DistanceReset, Estimator, Fault, Localizer, PoseTrust},
 };
 
@@ -33,11 +33,39 @@ mod observations;
 mod telemetry;
 pub use builder::{LocalizationBuilder, OdometrySettings, RangeRequired};
 
-/// Pose estimator state. Accepts observations without owning or reading hardware.
-pub struct Localization<B = ()> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LocalizationError {
+    InvalidFieldConfig,
+    MissingRangeSensors,
+    InvalidEstimatorConfig,
+    InvalidPose,
+    Unlocalized,
+    InvalidContactWall,
+}
+
+impl fmt::Display for LocalizationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidFieldConfig => f.write_str("invalid field geometry or surface map"),
+            Self::MissingRangeSensors => {
+                f.write_str("estimator or DSR requires mapped range sensors")
+            }
+            Self::InvalidEstimatorConfig => f.write_str("invalid localization estimator config"),
+            Self::InvalidPose => f.write_str("pose coordinates or heading must be finite"),
+            Self::Unlocalized => {
+                f.write_str("localization is not active (call set_pose before motion)")
+            }
+            Self::InvalidContactWall => f.write_str("invalid flush-wall contact constraint"),
+        }
+    }
+}
+
+impl std::error::Error for LocalizationError {}
+
+struct LocalizationInner<B> {
     localizer: Localizer<'static>,
     boundary: B,
-    // Original sensor masks must survive height compilation for map changes.
+    active: bool,
     range_mounts: Vec<crate::RangeSensorConfig>,
     wheels: WheelOdometry,
     observations: observations::Observations,
@@ -52,6 +80,19 @@ pub struct Localization<B = ()> {
     telemetry: telemetry::Telemetry,
 }
 
+/// Shareable pose estimator handle. Sleeps with zero CPU cost until `set_pose` activates it.
+pub struct Localization<B = ()> {
+    inner: Rc<RefCell<LocalizationInner<B>>>,
+}
+
+impl<B> Clone for Localization<B> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: Rc::clone(&self.inner),
+        }
+    }
+}
+
 impl Localization {
     pub fn builder() -> LocalizationBuilder {
         LocalizationBuilder::new()
@@ -59,105 +100,219 @@ impl Localization {
 }
 
 impl Localization<FieldBoundary> {
-    /// Compute the tracked pose from the chassis's lower-left bounding corner,
-    /// measured inward from the field's left and rear walls.
     pub fn pose_from_corner(&self, footprint: Footprint, offset: DVec2, heading: Angle) -> Pose {
         let (min, _) = footprint.bounds(Pose::new(DVec2::ZERO, heading));
-        Pose::new(-self.boundary.half_extents() + offset - min, heading)
+        Pose::new(-self.boundary().half_extents() + offset - min, heading)
     }
 
-    /// Register the surveyed pose of a chassis flush against a real wall.
-    /// The caller verifies physical contact; a virtual motion exclusion is
-    /// not a valid contact observation.
     pub fn set_pose_at_contact(
-        &mut self,
+        &self,
         pose: Pose,
         footprint: Footprint,
         wall: WallContact,
         tangential_sigma: Length,
-    ) -> bool {
+    ) -> Result<(), LocalizationError> {
+        let mut inner = self.inner.borrow_mut();
         let Some(contact) = WallContactConstraint::new(
             wall,
             footprint,
-            self.boundary.half_extents(),
+            inner.boundary.half_extents(),
             pose,
             tangential_sigma,
         ) else {
-            return false;
+            return Err(LocalizationError::InvalidContactWall);
         };
-        if !self.localizer.set_pose_at_contact(pose, contact) {
-            return false;
+        if !inner.localizer.set_pose_at_contact(pose, contact) {
+            return Err(LocalizationError::InvalidPose);
         }
-        self.last_reset = DistanceReset::Idle;
-        self.feedback = Ok(None);
-        self.wheels.observe(&[]);
-        self.log_pose_registration(pose, true);
-        true
+        inner.active = true;
+        inner.last_reset = DistanceReset::Idle;
+        inner.feedback = Ok(None);
+        inner.wheels.observe(&[]);
+        inner.log_pose_registration(pose, true);
+        Ok(())
     }
 }
 
 impl<B: Boundary> Localization<B> {
-    /// Install new optical geometry without changing hardware or perimeter.
-    /// Call while stopped, then register a known pose before autonomous motion.
-    pub fn set_surface_map(&mut self, map: crate::field::SurfaceMap) -> bool {
-        if !self
-            .localizer
-            .replace_map(map.faces().collect(), &self.range_mounts)
-        {
-            return false;
-        }
-        self.last_reset = DistanceReset::Idle;
-        self.feedback = Ok(None);
-        self.wheels.observe(&[]);
-        true
+    pub fn is_active(&self) -> bool {
+        self.inner.borrow().active
     }
 
-    /// Surveyed contact registration bounds, or unit when not configured.
+    pub fn set_surface_map(&self, map: SurfaceMap) -> Result<(), LocalizationError> {
+        let mut inner = self.inner.borrow_mut();
+        let mounts = inner.range_mounts.clone();
+        if !inner.localizer.replace_map(map.faces().collect(), &mounts) {
+            return Err(LocalizationError::InvalidFieldConfig);
+        }
+        inner.last_reset = DistanceReset::Idle;
+        inner.feedback = Ok(None);
+        inner.wheels.observe(&[]);
+        Ok(())
+    }
+
     pub fn boundary(&self) -> B {
-        self.boundary
+        self.inner.borrow().boundary
     }
 
     pub fn wall_contact(&self) -> Option<WallContact> {
-        self.localizer.wall_contact()
+        self.inner.borrow().localizer.wall_contact()
     }
 
-    pub fn release_wall_contact(&mut self) {
-        self.localizer.release_wall_contact();
+    pub fn release_wall_contact(&self) {
+        self.inner.borrow_mut().localizer.release_wall_contact();
     }
 
-    /// Keep raw tracking and logging active while suspending all external corrections.
-    pub fn set_corrections_enabled(&mut self, enabled: bool) {
-        self.localizer.set_corrections_enabled(enabled);
-        self.last_reset = DistanceReset::Idle;
+    pub fn set_corrections_enabled(&self, enabled: bool) {
+        self.inner
+            .borrow_mut()
+            .localizer
+            .set_corrections_enabled(enabled);
     }
 
-    pub fn pause(&mut self) {
-        self.feedback = Ok(None);
-        self.localizer.invalidate_pose();
-        self.wheels.observe(&[]);
+    /// Pause estimation and clear pose trust so background tasks burn zero CPU while idle.
+    pub fn pause(&self) {
+        let mut inner = self.inner.borrow_mut();
+        inner.active = false;
+        inner.feedback = Ok(None);
+        inner.localizer.invalidate_pose();
+        inner.wheels.observe(&[]);
+        inner.last_reset = DistanceReset::Idle;
     }
 
-    pub fn pose(&self) -> Pose {
-        self.localizer.pose()
+    pub fn clear_pose(&self) {
+        self.pause();
+    }
+
+    /// Current pose estimate, or `None` when localization has not been initialized.
+    pub fn pose(&self) -> Option<Pose> {
+        let inner = self.inner.borrow();
+        if !inner.active {
+            return None;
+        }
+        let pose = inner.localizer.pose();
+        pose.is_finite().then_some(pose)
     }
 
     pub fn pose_trusted(&self) -> bool {
-        self.localizer.pose_trust() == PoseTrust::Trusted
+        let inner = self.inner.borrow();
+        inner.active && inner.localizer.pose_trust() == PoseTrust::Trusted
     }
 
-    /// Sets the field pose and clears the odometry baselines. IMU observations
-    /// contribute heading changes from the next baseline sample.
-    pub fn set_pose(&mut self, pose: Pose) -> bool {
-        if !self.localizer.set_pose(pose) {
+    /// Register a known starting pose and activate estimation.
+    pub fn set_pose(&self, pose: Pose) -> Result<(), LocalizationError> {
+        let mut inner = self.inner.borrow_mut();
+        if !inner.localizer.set_pose(pose) {
+            return Err(LocalizationError::InvalidPose);
+        }
+        inner.active = true;
+        inner.last_reset = DistanceReset::Idle;
+        inner.feedback = Ok(None);
+        inner.wheels.observe(&[]);
+        inner.log_pose_registration(pose, false);
+        Ok(())
+    }
+
+    /// Mechanically reset field XY position while preserving the current trusted heading.
+    pub fn reset_xy(&self, position: DVec2) -> Result<Pose, LocalizationError> {
+        if !position.is_finite() {
+            return Err(LocalizationError::InvalidPose);
+        }
+        let current = self.pose().ok_or(LocalizationError::Unlocalized)?;
+        if !self.pose_trusted() {
+            return Err(LocalizationError::Unlocalized);
+        }
+        let updated = Pose::new(position, current.heading);
+        self.set_pose(updated)?;
+        Ok(updated)
+    }
+
+    pub fn set_estimator(&self, estimator: Estimator, shadow: bool) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        if !inner.localizer.set_estimator(estimator, shadow) {
             return false;
         }
-        self.last_reset = DistanceReset::Idle;
-        self.feedback = Ok(None);
-        self.wheels.observe(&[]);
-        self.log_pose_registration(pose, false);
+        if matches!(estimator, Estimator::Odometry) {
+            inner.localizer.disable_range_inspection();
+        }
+        log_row!(
+            Info,
+            "LOCALIZATION_ESTIMATOR",
+            "mcl={},shadow={shadow}",
+            matches!(estimator, Estimator::Mcl(_))
+        );
         true
     }
 
+    pub fn set_dsr_config(&self, config: crate::DsrConfig) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        if !inner.localizer.set_dsr_config(config) {
+            return false;
+        }
+        inner.last_reset = DistanceReset::Idle;
+        true
+    }
+
+    pub fn request_distance_reset(&self) {
+        let mut inner = self.inner.borrow_mut();
+        inner.last_reset = DistanceReset::Idle;
+        if let Ok(Some(feedback)) = &mut inner.feedback {
+            feedback.reset_accepted = false;
+        }
+        inner.localizer.request_distance_reset();
+    }
+
+    pub fn cancel_distance_reset(&self) {
+        self.inner.borrow_mut().localizer.cancel_distance_reset();
+    }
+
+    pub fn distance_reset_axes(&self) -> u8 {
+        match self.inner.borrow().last_reset {
+            DistanceReset::Applied { axes } => axes,
+            _ => 0,
+        }
+    }
+
+    pub fn set_occluded(&self, mask: u8) {
+        self.inner.borrow_mut().occluded = mask;
+    }
+
+    pub fn occluded(&self) -> u8 {
+        self.inner.borrow().occluded
+    }
+
+    pub fn uses_drive_encoders(&self) -> bool {
+        self.inner.borrow().drive.is_some()
+    }
+
+    pub fn position_covariance(&self) -> Option<glam::DMat2> {
+        self.inner.borrow().localizer.position_covariance()
+    }
+
+    pub fn velocity_uncertainty(&self) -> [f64; 3] {
+        self.inner.borrow().localizer.velocity_uncertainty()
+    }
+
+    pub fn feedback(&self) -> Result<Option<Feedback>, Fault> {
+        self.inner.borrow().feedback
+    }
+
+    pub fn update(
+        &self,
+        sample: SensorSample<'_>,
+        track_width: Option<Length>,
+    ) -> Result<Option<Feedback>, Fault> {
+        let mut inner = self.inner.borrow_mut();
+        if !inner.active {
+            return Ok(None);
+        }
+        let result = inner.update_sample(sample, track_width);
+        inner.feedback = result;
+        result
+    }
+}
+
+impl<B: Boundary> LocalizationInner<B> {
     fn log_pose_registration(&self, pose: Pose, wall_contact: bool) {
         let [width, length] = self
             .boundary
@@ -171,82 +326,6 @@ impl<B: Boundary> Localization<B> {
             pose.position.y,
             pose.heading.value
         );
-    }
-
-    pub fn set_estimator(&mut self, estimator: Estimator, shadow: bool) -> bool {
-        if !self.localizer.set_estimator(estimator, shadow) {
-            return false;
-        }
-        if matches!(estimator, Estimator::Odometry) {
-            self.localizer.disable_range_inspection();
-        }
-        log_row!(
-            Info,
-            "LOCALIZATION_ESTIMATOR",
-            "mcl={},shadow={shadow}",
-            matches!(estimator, Estimator::Mcl(_))
-        );
-        true
-    }
-
-    pub fn set_dsr_config(&mut self, config: crate::DsrConfig) -> bool {
-        if !self.localizer.set_dsr_config(config) {
-            return false;
-        }
-        self.last_reset = DistanceReset::Idle;
-        true
-    }
-
-    pub fn request_distance_reset(&mut self) {
-        self.last_reset = DistanceReset::Idle;
-        if let Ok(Some(feedback)) = &mut self.feedback {
-            feedback.reset_accepted = false;
-        }
-        self.localizer.request_distance_reset();
-    }
-
-    pub fn cancel_distance_reset(&mut self) {
-        self.localizer.cancel_distance_reset();
-    }
-
-    pub fn distance_reset_axes(&self) -> u8 {
-        match self.last_reset {
-            DistanceReset::Applied { axes } => axes,
-            _ => 0,
-        }
-    }
-
-    pub fn set_occluded(&mut self, mask: u8) {
-        self.occluded = mask;
-    }
-
-    pub fn occluded(&self) -> u8 {
-        self.occluded
-    }
-
-    pub fn uses_drive_encoders(&self) -> bool {
-        self.drive.is_some()
-    }
-
-    pub fn position_covariance(&self) -> Option<glam::DMat2> {
-        self.localizer.position_covariance()
-    }
-
-    pub fn velocity_uncertainty(&self) -> [f64; 3] {
-        self.localizer.velocity_uncertainty()
-    }
-
-    pub fn feedback(&self) -> Result<Option<Feedback>, Fault> {
-        self.feedback
-    }
-
-    pub fn update(
-        &mut self,
-        sample: SensorSample<'_>,
-        track_width: Option<Length>,
-    ) -> Result<Option<Feedback>, Fault> {
-        self.feedback = self.update_sample(sample, track_width);
-        self.feedback
     }
 
     fn update_sample(
@@ -368,24 +447,24 @@ impl<B: Boundary> Localization<B> {
 
 impl<B: Boundary> TracksPosition for Localization<B> {
     fn position(&self) -> glam::DVec2 {
-        self.localizer.position()
+        self.inner.borrow().localizer.position()
     }
 }
 impl<B: Boundary> TracksHeading for Localization<B> {
     fn heading(&self) -> Angle {
-        self.localizer.heading()
+        self.inner.borrow().localizer.heading()
     }
 }
 impl<B: Boundary> TracksForwardTravel for Localization<B> {
     fn forward_travel(&self) -> f64 {
-        self.localizer.forward_travel()
+        self.inner.borrow().localizer.forward_travel()
     }
 }
 impl<B: Boundary> TracksVelocity for Localization<B> {
     fn linear_velocity(&self) -> f64 {
-        self.localizer.linear_velocity()
+        self.inner.borrow().localizer.linear_velocity()
     }
     fn angular_velocity(&self) -> f64 {
-        self.localizer.angular_velocity()
+        self.inner.borrow().localizer.angular_velocity()
     }
 }

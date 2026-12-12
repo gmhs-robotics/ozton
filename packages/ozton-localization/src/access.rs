@@ -6,17 +6,22 @@ use crate::{Fault, Feedback, Localization, field::Boundary};
 
 /// Localization state required by field-relative motion.
 pub trait LocalizationEstimate {
-    fn pose(&self) -> Pose;
+    fn is_active(&self) -> bool;
+    fn pose(&self) -> Option<Pose>;
     fn pose_trusted(&self) -> bool;
     fn feedback(&self) -> Result<Option<Feedback>, Fault>;
     fn wall_contact(&self) -> Option<WallContact>;
-    fn release_wall_contact(&mut self);
-    fn request_distance_reset(&mut self);
-    fn cancel_distance_reset(&mut self);
+    fn release_wall_contact(&self);
+    fn request_distance_reset(&self);
+    fn cancel_distance_reset(&self);
 }
 
 impl<B: Boundary> LocalizationEstimate for Localization<B> {
-    fn pose(&self) -> Pose {
+    fn is_active(&self) -> bool {
+        Localization::is_active(self)
+    }
+
+    fn pose(&self) -> Option<Pose> {
         Localization::pose(self)
     }
 
@@ -32,15 +37,15 @@ impl<B: Boundary> LocalizationEstimate for Localization<B> {
         Localization::wall_contact(self)
     }
 
-    fn release_wall_contact(&mut self) {
+    fn release_wall_contact(&self) {
         Localization::release_wall_contact(self);
     }
 
-    fn request_distance_reset(&mut self) {
+    fn request_distance_reset(&self) {
         Localization::request_distance_reset(self);
     }
 
-    fn cancel_distance_reset(&mut self) {
+    fn cancel_distance_reset(&self) {
         Localization::cancel_distance_reset(self);
     }
 }

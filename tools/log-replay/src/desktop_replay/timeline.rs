@@ -17,7 +17,11 @@ impl Replay {
                     self.play(s.duration);
                 }
             }
-            let step = if ui.input(|i| i.modifiers.shift) { 0.25 } else { 0.05 };
+            let step = if ui.input(|i| i.modifiers.shift) {
+                0.25
+            } else {
+                0.05
+            };
             if ui.input(|i| i.key_pressed(eg::Key::ArrowLeft)) {
                 self.seek((self.t - step).max(0.0));
             }
@@ -114,8 +118,18 @@ impl Replay {
             if let Some(t) = r.time {
                 let x = eg::lerp(rect.x_range(), (t / denom) as f32);
                 ui.painter().line_segment(
-                    [eg::pos2(x, rect.top() + 1.0), eg::pos2(x, rect.bottom() - 1.0)],
-                    eg::Stroke::new(1.5_f32, if matches!(r.kind.as_str(), "SD_GAP" | "USB_GAP") { p.red } else { p.accent }),
+                    [
+                        eg::pos2(x, rect.top() + 1.0),
+                        eg::pos2(x, rect.bottom() - 1.0),
+                    ],
+                    eg::Stroke::new(
+                        1.5_f32,
+                        if matches!(r.kind.as_str(), "SD_GAP" | "USB_GAP") {
+                            p.red
+                        } else {
+                            p.accent
+                        },
+                    ),
                 );
                 if let Some(hx) = hover_x {
                     let dist = (hx - x).abs();

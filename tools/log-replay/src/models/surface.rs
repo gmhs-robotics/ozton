@@ -1,6 +1,7 @@
 //! Reconstruct shading across CAD triangle boundaries without rounding the mesh.
-use macroquad::prelude::*;
 use std::collections::HashMap;
+
+use macroquad::prelude::*;
 
 #[derive(Clone, Copy)]
 pub(super) struct Face {
@@ -18,7 +19,10 @@ pub(super) fn prepare(
     // topology only at micron precision, retaining the original coordinates.
     let keys: Vec<_> = positions
         .iter()
-        .map(|p| p.to_array().map(|v| (f64::from(v) * 1_000_000.0).round() as i64))
+        .map(|p| {
+            p.to_array()
+                .map(|v| (f64::from(v) * 1_000_000.0).round() as i64)
+        })
         .collect();
     let mut faces = Vec::<Face>::new();
     let mut unique = HashMap::new();
@@ -46,7 +50,10 @@ pub(super) fn prepare(
         for v in vertices {
             incident.entry(keys[v]).or_default().push(index);
         }
-        faces.push(Face { indices: vertices, normal });
+        faces.push(Face {
+            indices: vertices,
+            normal,
+        });
         two_sided.push(false);
     }
 

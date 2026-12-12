@@ -1,4 +1,4 @@
-//! Source collections keep devices inline and dispatch periodic samples through their concrete types.
+//! Source collections keep devices inline and emit raw timestamped observations.
 
 use std::time::Duration;
 
@@ -24,6 +24,12 @@ pub trait TrackingSources {
     }
 
     #[doc(hidden)]
+    #[cfg(feature = "vex")]
+    fn selected_drive_mut(&mut self) -> Option<&mut crate::odometric::DifferentialTracking> {
+        None
+    }
+
+    #[doc(hidden)]
     const DIFFERENTIAL_COUNT: usize;
 
     fn heading(&self) -> Option<Angle> {
@@ -35,7 +41,7 @@ pub trait TrackingSources {
     }
 
     #[doc(hidden)]
-    fn describe(&self, layout: &mut SourceLayout) -> Result<(), super::TrackingBuildError>;
+    fn describe(&self, layout: &mut SourceLayout) -> Result<(), super::TrackingError>;
 
     #[doc(hidden)]
     #[cfg(feature = "vex")]
@@ -52,10 +58,9 @@ pub(super) type Startup<'a> = <SourceInitialization<'a> as IntoIterator>::Item;
 
 impl TrackingSources for () {
     const SOURCE_COUNT: usize = 0;
-
     const DIFFERENTIAL_COUNT: usize = 0;
 
-    fn describe(&self, _: &mut SourceLayout) -> Result<(), super::TrackingBuildError> {
+    fn describe(&self, _: &mut SourceLayout) -> Result<(), super::TrackingError> {
         Ok(())
     }
 
@@ -73,13 +78,17 @@ impl TrackingSources for () {
 
 impl<S: TrackingSource, const N: usize> TrackingSources for [S; N] {
     const SOURCE_COUNT: usize = N;
-
     const DIFFERENTIAL_COUNT: usize = N * S::DIFFERENTIAL_ENCODERS as usize;
     const HAS_SELECTED_DRIVE: bool = N == 1 && S::DIFFERENTIAL_ENCODERS;
 
     #[cfg(feature = "vex")]
     fn selected_drive(&self) -> Option<&crate::odometric::DifferentialTracking> {
         self.iter().find_map(TrackingSource::drive_source)
+    }
+
+    #[cfg(feature = "vex")]
+    fn selected_drive_mut(&mut self) -> Option<&mut crate::odometric::DifferentialTracking> {
+        self.iter_mut().find_map(TrackingSource::drive_source_mut)
     }
 
     fn heading(&self) -> Option<Angle> {
@@ -90,7 +99,7 @@ impl<S: TrackingSource, const N: usize> TrackingSources for [S; N] {
         self.iter().find_map(TrackingSource::tilt)
     }
 
-    fn describe(&self, layout: &mut SourceLayout) -> Result<(), super::TrackingBuildError> {
+    fn describe(&self, layout: &mut SourceLayout) -> Result<(), super::TrackingError> {
         for source in self {
             layout.register(source)?;
         }
@@ -125,10 +134,7 @@ pub struct SourceLayout {
 }
 
 impl SourceLayout {
-    pub fn register(
-        &mut self,
-        source: &impl TrackingSource,
-    ) -> Result<(), super::TrackingBuildError> {
+    pub fn register(&mut self, source: &impl TrackingSource) -> Result<(), super::TrackingError> {
         self.register_config(source, source.range_mount())
     }
 
@@ -136,18 +142,18 @@ impl SourceLayout {
         &mut self,
         source: &impl TrackingSource,
         mount: Option<RangeSensorConfig>,
-    ) -> Result<(), super::TrackingBuildError> {
-        use super::TrackingBuildError;
+    ) -> Result<(), super::TrackingError> {
+        use super::TrackingError;
         let index = self.next_source;
         self.next_source += 1;
         if let Some(mount) = mount {
             self.ranges
                 .try_push((index, mount))
-                .map_err(|_| TrackingBuildError::RangeLayout)?;
+                .map_err(|_| TrackingError::RangeLayout)?;
         }
         if let Some(projection) = source.wheel_projection() {
             if !projection.is_finite() {
-                return Err(TrackingBuildError::WheelGeometry);
+                return Err(TrackingError::WheelGeometry);
             }
             self.wheels.push((index, projection));
         }

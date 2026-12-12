@@ -1,24 +1,7 @@
-//! Robot localization and tracking.
+//! Robot localization and tracking sources.
 //!
-//! This crate provides traits and systems for tracking and localizing the position, orientation,
-//! velocity, and forward travel of a mobile robot in a 2D environment. The goal is to measure
-//! accurate data about the robot and provide it to motion algorithms.
-//!
-//! The traits provided in this crate allow for motion algorithms to operate generically over any
-//! tracking system implementation, provided that the implementation measures the necessary data.
-//!
-//! Tracking systems may choose to implement the following traits for motion algorithms to use:
-//!
-//! - [`TracksPosition`], for tracking the robot's 2D position (odometry).
-//! - [`TracksHeading`], for tracking the robot's absolute orientation (heading).
-//! - [`TracksVelocity`], for tracking the robot's linear and angular velocity.
-//! - [`TracksForwardTravel`], for tracking the robot's signed forward wheel travel.
-//!
-//! Use mounted wheel observations with the localization crate for pose estimation.
-//!
-//! # Units
-//!
-//! Use metres, radians, seconds and SI derivatives.
+//! Tracking sources report raw timestamped observations without estimating pose
+//! or ranking source priority.
 
 pub mod absolute;
 #[cfg(all(feature = "vex", feature = "logging"))]
@@ -26,65 +9,118 @@ pub mod absolute;
 pub mod hardware;
 pub mod inertial;
 mod measurement;
-pub use measurement::MeasurementSink;
-pub use sampling::{Sources, Tracking, TrackingSources};
+pub mod mount;
 pub mod odometric;
 pub mod range;
 pub mod sampling;
 pub mod sensor;
 
+pub use measurement::MeasurementSink;
+pub use mount::Mounted;
+pub use ozton_math::localization::observation::{
+    DisplacementObservation, HeadingObservation, Measurement, Observation, ReadHeading, ReadTilt,
+    TracksForwardTravel, TracksHeading, TracksPosition, TracksVelocity,
+};
+pub use sampling::{Tracking, TrackingBuildError, TrackingError, TrackingSources};
 pub use sensor::{ReadPosition, SetPosition};
 
-/// A tracking configuration. Optional reporting is not a motion capability.
+/// Data capability: source set can report heading.
+pub trait ProvidesHeading {
+    fn heading(&self) -> Option<ozton_math::uom::si::f64::Angle>;
+}
+
+/// Data capability: source set can report chassis pitch/roll tilt.
+pub trait ProvidesTilt {
+    fn tilt(&self) -> Option<[ozton_math::uom::si::f64::Angle; 2]>;
+}
+
+/// Data capability: source set includes range sensors.
+pub trait ProvidesRanges {
+    fn has_ranges(&self) -> bool;
+}
+
+/// Data capability: source set can report calibrated differential drive encoders.
+pub trait ProvidesDriveEncoders {
+    fn drive_track_width(&self) -> Option<ozton_math::uom::si::f64::Length>;
+    fn read_drive_positions(&self) -> [Option<ozton_math::uom::si::f64::Length>; 2];
+}
+
+/// A tracking configuration.
 pub trait TrackingSystem {
-    /// Whether a calibrated differential drive source has been selected.
     const HAS_SELECTED_DRIVE: bool = false;
 
-    /// Observe the explicitly selected source for diagnostics and generic
-    /// observation ingestion. Physical wheel commands require HasDriveWheels.
     #[doc(hidden)]
     #[cfg(feature = "vex")]
-    fn selected_drive(&self) -> Option<&odometric::DifferentialTracking> {
+    fn with_selected_drive<R>(
+        &self,
+        f: impl FnOnce(&odometric::DifferentialTracking) -> R,
+    ) -> Option<R> {
+        let _ = f;
         None
     }
 }
 
-/// A tracking configuration with a statically selected calibrated differential
-/// drive-wheel source. Hardware failures remain runtime errors.
-#[cfg(feature = "vex")]
-pub trait HasDriveWheels: TrackingSystem {
-    fn calibrated_drive(&self) -> &odometric::DifferentialTracking;
-    fn calibrated_drive_mut(&mut self) -> &mut odometric::DifferentialTracking;
-}
-
-/// Explicit no-op tracking type for drivetrains that do not have odometry.
-///
-/// This keeps the drivetrain type intact while intentionally not implementing any of the motion
-/// data traits. Any route-following or feedback motion API that requires tracking information will
-/// therefore fail at compile time rather than silently behaving as if real odometry exists.
+/// Explicit no-op tracking type for drivetrains without odometry.
 #[derive(Default, Debug, Clone, Copy, Eq, PartialEq, Hash)]
 pub struct NoTracking;
 
 impl TrackingSystem for NoTracking {}
 impl TrackingSystem for () {}
 
-pub use ozton_math::localization::observation::{
-    DisplacementObservation, HeadingObservation, Measurement, Observation, ReadHeading, ReadTilt,
-    TracksForwardTravel, TracksHeading, TracksPosition, TracksVelocity,
-};
-
-pub mod mount;
+impl ProvidesHeading for NoTracking {
+    fn heading(&self) -> Option<ozton_math::uom::si::f64::Angle> {
+        None
+    }
+}
+impl ProvidesHeading for () {
+    fn heading(&self) -> Option<ozton_math::uom::si::f64::Angle> {
+        None
+    }
+}
+impl ProvidesTilt for NoTracking {
+    fn tilt(&self) -> Option<[ozton_math::uom::si::f64::Angle; 2]> {
+        None
+    }
+}
+impl ProvidesTilt for () {
+    fn tilt(&self) -> Option<[ozton_math::uom::si::f64::Angle; 2]> {
+        None
+    }
+}
+impl ProvidesRanges for NoTracking {
+    fn has_ranges(&self) -> bool {
+        false
+    }
+}
+impl ProvidesRanges for () {
+    fn has_ranges(&self) -> bool {
+        false
+    }
+}
+impl ProvidesDriveEncoders for NoTracking {
+    fn drive_track_width(&self) -> Option<ozton_math::uom::si::f64::Length> {
+        None
+    }
+    fn read_drive_positions(&self) -> [Option<ozton_math::uom::si::f64::Length>; 2] {
+        [None, None]
+    }
+}
+impl ProvidesDriveEncoders for () {
+    fn drive_track_width(&self) -> Option<ozton_math::uom::si::f64::Length> {
+        None
+    }
+    fn read_drive_positions(&self) -> [Option<ozton_math::uom::si::f64::Length>; 2] {
+        [None, None]
+    }
+}
 
 /// Optional one-time startup for a source that needs calibration or device readiness.
 pub type SourceInitialization<'a> = Option<
-    std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<(), sampling::TrackingBuildError>> + 'a>,
-    >,
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), sampling::TrackingError>> + 'a>>,
 >;
 
-/// A source can emit any measurement, regardless of how its hardware works.
+/// A tracking source emits timestamped measurements without estimating pose.
 pub trait TrackingSource: Sized {
-    /// Whether this is a calibrated differential encoder source.
     const DIFFERENTIAL_ENCODERS: bool = false;
 
     fn heading(&self) -> Option<ozton_math::uom::si::f64::Angle> {
@@ -100,18 +136,21 @@ pub trait TrackingSource: Sized {
         None
     }
 
+    #[cfg(feature = "vex")]
+    fn drive_source_mut(&mut self) -> Option<&mut odometric::DifferentialTracking> {
+        None
+    }
+
     fn initialize(&mut self) -> SourceInitialization<'_> {
         None
     }
 
     fn sample(&mut self, sink: &mut MeasurementSink<'_>);
 
-    /// Projection of cumulative wheel travel onto chassis right, forward and yaw.
     fn wheel_projection(&self) -> Option<glam::DVec3> {
         None
     }
 
-    /// Field-ranging geometry when this source emits range measurements.
     fn range_mount(&self) -> Option<range::RangeSensorConfig> {
         None
     }

@@ -17,11 +17,16 @@ pub(crate) struct Preferences {
     pub(crate) accent: theme::Accent,
     pub(crate) scale: Option<f32>,
 }
+
 impl Preferences {
     pub(crate) fn ui_scale(&self) -> f32 {
-        self.scale.filter(|v| v.is_finite()).unwrap_or(1.25).clamp(0.8, 2.0)
+        self.scale
+            .filter(|v| v.is_finite())
+            .unwrap_or(1.25)
+            .clamp(0.8, 2.0)
     }
 }
+
 pub(crate) fn prefs_path() -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -30,6 +35,7 @@ pub(crate) fn prefs_path() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
         .join("ozton-hub/settings.json")
 }
+
 pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
     let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))
         .map_err(|e| e.to_string())?;
@@ -38,6 +44,7 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Stri
     temp.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }
+
 impl App {
     pub(crate) fn new() -> Self {
         let prefs = fs::File::open(prefs_path())
@@ -100,7 +107,6 @@ impl App {
                 self.dirty = false;
                 self.recordings = Runs::default();
                 self.live = Default::default();
-                self.planner = Default::default();
                 self.select_session(0);
                 self.editor = Default::default();
                 self.description
@@ -113,11 +119,36 @@ impl App {
                 self.manifest = Some(path);
                 self.refresh_runs();
                 self.persist_preferences();
-                self.page = Page::Home;
+                self.page = Page::Robot;
                 self.succeed("Project opened");
             }
             Err(error) => self.fail(error),
         }
+    }
+
+    pub(crate) fn close_project(&mut self) {
+        if self.description.has_changes() || self.dirty {
+            self.fail("Save or discard edits before closing the project");
+            return;
+        }
+        if self.busy() || self.live.active() {
+            self.fail("Wait for active tasks to finish before closing the project");
+            return;
+        }
+        self.project = None;
+        self.manifest = None;
+        self.dirty = false;
+        self.deployment.set_root(None);
+        self.recordings = Runs::default();
+        self.runs.clear();
+        self.live = Default::default();
+        self.select_session(0);
+        self.editor = Default::default();
+        self.description = Default::default();
+        self.assets_key.clear();
+        self.prefs.last_project = None;
+        self.persist_preferences();
+        self.page = Page::Robot;
     }
 
     pub(crate) fn save(&mut self) -> bool {

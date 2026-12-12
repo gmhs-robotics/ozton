@@ -1,9 +1,13 @@
 use std::{
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
 };
 
 use ozton_hub::deploy::{self, Artifact, Firmware};
+use ozton_v5::{UploadEvent, UploadStage};
 
 use crate::App;
 
@@ -11,6 +15,7 @@ mod ui;
 
 enum Message {
     Line(String),
+    Upload(UploadEvent),
     Done(Result<Box<Artifact>, String>),
 }
 
@@ -24,7 +29,10 @@ enum Operation {
 
 impl Operation {
     fn builds(self) -> bool {
-        matches!(self, Self::Build | Self::BuildAndUpload | Self::BuildUploadAndRun)
+        matches!(
+            self,
+            Self::Build | Self::BuildAndUpload | Self::BuildUploadAndRun
+        )
     }
 
     fn label(self) -> &'static str {
@@ -56,10 +64,11 @@ pub struct Deployment {
     nix: bool,
     slot: u8,
     cold: bool,
-    active: Option<(Operation, mpsc::Receiver<Message>)>,
+    active: Option<(Operation, Arc<AtomicBool>, mpsc::Receiver<Message>)>,
     stage: u8,
     compiled: usize,
     cargo_units: Option<(u32, u32)>,
+    upload_event: Option<UploadEvent>,
     status: String,
     run_completed: bool,
 }
@@ -69,16 +78,18 @@ impl Deployment {
         self.active.is_some()
     }
 
+    pub fn cancel(&self) {
+        if let Some((_, flag, _)) = &self.active {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
     pub fn take_run_completed(&mut self) -> bool {
         std::mem::take(&mut self.run_completed)
     }
 
-    pub(crate) fn selected_paths(&self) -> Option<PathBuf> {
-        Some(self.root.as_ref()?.join(".ozton/builds").join(self.selected.as_ref()?).join("paths"))
-    }
-
     pub fn progress(&self) -> Option<&'static str> {
-        self.active.as_ref().map(|(job, _)| match job {
+        self.active.as_ref().map(|(job, _, _)| match job {
             op if op.builds() && self.stage >= 4 => "Uploading firmware",
             op if op.builds() && self.stage >= 2 => "Staging firmware",
             op if op.builds() && self.stage == 1 => "Compiling firmware",
@@ -87,27 +98,68 @@ impl Deployment {
     }
 
     pub fn fraction(&self) -> Option<f32> {
-        match self.active.as_ref()?.0 {
-            op if op.builds() && self.stage == 1 => self.cargo_units.map(|(done,total)| done as f32 / total as f32),
+        let (job, _, _) = self.active.as_ref()?;
+        if let Some(ev) = &self.upload_event {
+            if ev.total_bytes > 0 {
+                return Some((ev.bytes_sent as f32 / ev.total_bytes as f32).clamp(0.0, 1.0));
+            }
+        }
+        match job {
+            op if op.builds() && self.stage == 1 => self
+                .cargo_units
+                .map(|(done, total)| done as f32 / total as f32),
             _ => None,
         }
     }
+
     pub fn stage_label(&self) -> String {
-        if matches!(self.active.as_ref().map(|(op,_)| op), Some(Operation::Upload)) || self.stage >= 4 {
+        if let Some(ev) = &self.upload_event {
+            let stage_name = match ev.stage {
+                UploadStage::Connecting => "Connecting USB",
+                UploadStage::SwitchingRadio => "Switching radio channel",
+                UploadStage::CheckingMetadata => "Checking Brain metadata",
+                UploadStage::UploadingIni => "Uploading INI",
+                UploadStage::UploadingBase => "Uploading base binary",
+                UploadStage::BuildingPatch => "Building patch",
+                UploadStage::UploadingPatch => "Uploading patch",
+                UploadStage::UploadingMonolith => "Uploading binary",
+                UploadStage::Finalizing => "Finalizing slot",
+            };
+            return if ev.total_bytes > 0 {
+                let pct = (ev.bytes_sent as f64 / ev.total_bytes as f64) * 100.0;
+                format!(
+                    "{stage_name} ({}) · {pct:.0}% · {:.1} KiB/s · ETA {:.1}s",
+                    ev.file_name,
+                    ev.speed_bps / 1024.0,
+                    ev.eta_secs
+                )
+            } else {
+                stage_name.to_owned()
+            };
+        }
+        if matches!(
+            self.active.as_ref().map(|(op, _, _)| op),
+            Some(Operation::Upload)
+        ) || self.stage >= 4
+        {
             return "Transferring firmware to Brain".into();
         }
         match self.stage {
             0 => "Preparing toolchain".into(),
-            1 => self.cargo_units.map_or_else(|| format!("Compiling · {} artifacts reported", self.compiled), |(done,total)| format!("Compiling · {done}/{total} units")),
+            1 => self.cargo_units.map_or_else(
+                || format!("Compiling · {} artifacts reported", self.compiled),
+                |(done, total)| format!("Compiling · {done}/{total} units"),
+            ),
             2 => "Cargo finished · staging".into(),
             _ => "Artifact written".into(),
         }
     }
+
     pub fn build_blocked(&self) -> Option<&'static str> {
         if self.root.is_none() {
             Some("Open a robot project to build firmware")
         } else if self.firmware.is_none() {
-            Some("Firmware settings could not be read. See Build & deploy.")
+            Some("Firmware settings could not be read. See Deploy.")
         } else if self.busy() {
             Some("Wait for the current firmware operation to finish")
         } else {
@@ -170,10 +222,13 @@ impl Deployment {
         let id = self.selected.clone();
         let (logging, nix, slot, cold) = (self.logging, self.nix, self.slot, self.cold);
         let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_worker = Arc::clone(&cancel);
         self.stage = 0;
         self.compiled = 0;
         self.cargo_units = None;
-        self.active = Some((operation, rx));
+        self.upload_event = None;
+        self.active = Some((operation, cancel, rx));
         self.status = operation.label().into();
         std::thread::spawn(move || {
             let source = match operation {
@@ -182,32 +237,92 @@ impl Deployment {
                 Operation::BuildAndUpload => "build+upload",
                 Operation::BuildUploadAndRun => "run",
             };
-            crate::desktop_journal::event("INFO", source, format!("start project={} artifact={id:?} logging={logging} nix={nix} slot={slot} cold={cold}", root.display()));
+            crate::desktop_journal::event(
+                "INFO",
+                source,
+                format!(
+                    "start project={} artifact={id:?} logging={logging} nix={nix} slot={slot} cold={cold}",
+                    root.display()
+                ),
+            );
+            let tx_ev = tx.clone();
             let mut log = |line: &str| {
                 crate::desktop_journal::event("INFO", source, line);
                 let _ = tx.send(Message::Line(line.to_owned()));
             };
+            let on_upload = |ev: UploadEvent| {
+                let _ = tx_ev.send(Message::Upload(ev));
+            };
             let result = match operation {
-                Operation::Build => deploy::build(&root, logging, nix, &mut log),
+                Operation::Build => {
+                    deploy::build_cancellable(&root, logging, nix, Some(cancel_worker), &mut log)
+                }
                 Operation::Upload => match id {
-                    Some(id) => deploy::upload(&root, &id, slot, cold, &mut log),
+                    Some(id) => deploy::upload_with_events(
+                        &root,
+                        &id,
+                        slot,
+                        cold,
+                        "none",
+                        Some(cancel_worker),
+                        on_upload,
+                        log,
+                    ),
                     None => Err("Select a staged build".into()),
                 },
-                Operation::BuildAndUpload => deploy::build(&root, logging, nix, &mut log)
-                    .and_then(|artifact| deploy::upload_with_after(&root, &artifact.id, slot, cold, "none", &mut log)),
-                Operation::BuildUploadAndRun => deploy::build(&root, logging, nix, &mut log)
-                    .and_then(|artifact| deploy::upload_with_after(&root, &artifact.id, slot, cold, "run", &mut log)),
+                Operation::BuildAndUpload => deploy::build_cancellable(
+                    &root,
+                    logging,
+                    nix,
+                    Some(cancel_worker.clone()),
+                    &mut log,
+                )
+                .and_then(|artifact| {
+                    deploy::upload_with_events(
+                        &root,
+                        &artifact.id,
+                        slot,
+                        cold,
+                        "none",
+                        Some(cancel_worker),
+                        on_upload,
+                        log,
+                    )
+                }),
+                Operation::BuildUploadAndRun => deploy::build_cancellable(
+                    &root,
+                    logging,
+                    nix,
+                    Some(cancel_worker.clone()),
+                    &mut log,
+                )
+                .and_then(|artifact| {
+                    deploy::upload_with_events(
+                        &root,
+                        &artifact.id,
+                        slot,
+                        cold,
+                        "run",
+                        Some(cancel_worker),
+                        on_upload,
+                        log,
+                    )
+                }),
             };
             match &result {
-                Ok(a) => crate::desktop_journal::event("INFO", source, format!("completed artifact={}", a.id)),
+                Ok(a) => crate::desktop_journal::event(
+                    "INFO",
+                    source,
+                    format!("completed artifact={}", a.id),
+                ),
                 Err(e) => crate::desktop_journal::event("ERROR", source, e),
             }
-            let _ = tx.send(Message::Done(result.map(Box::new)));
+            let _ = tx_ev.send(Message::Done(result.map(Box::new)));
         });
     }
 
     pub fn poll(&mut self) -> Option<Result<&'static str, String>> {
-        let (operation, receiver) = self.active.as_ref()?;
+        let (operation, _, receiver) = self.active.as_ref()?;
         let operation = *operation;
         let mut outcome = None;
         for _ in 0..1000 {
@@ -218,11 +333,24 @@ impl Deployment {
                             self.cargo_units = Some(counts);
                             self.stage = self.stage.max(1);
                         }
-                        if line.starts_with("Cargo artifact: ") { self.compiled += 1; self.stage = self.stage.max(1); }
-                        if line.starts_with("Cargo build finished") { self.stage = self.stage.max(2); }
-                        if line.starts_with("Staged ") && line.contains("SHA-256") { self.stage = self.stage.max(3); }
-                        if line.starts_with("Uploading staged ") { self.stage = self.stage.max(4); }
+                        if line.starts_with("Cargo artifact: ") {
+                            self.compiled += 1;
+                            self.stage = self.stage.max(1);
+                        }
+                        if line.starts_with("Cargo build finished") {
+                            self.stage = self.stage.max(2);
+                        }
+                        if line.starts_with("Staged ") && line.contains("SHA-256") {
+                            self.stage = self.stage.max(3);
+                        }
+                        if line.starts_with("Uploading staged ") {
+                            self.stage = self.stage.max(4);
+                        }
                     }
+                }
+                Ok(Message::Upload(ev)) => {
+                    self.stage = self.stage.max(4);
+                    self.upload_event = Some(ev);
                 }
                 Ok(Message::Done(result)) => {
                     outcome = Some(result);
@@ -237,6 +365,7 @@ impl Deployment {
         }
         let outcome = outcome?;
         self.active = None;
+        self.upload_event = None;
         Some(match outcome {
             Ok(artifact) => {
                 self.status = operation.completed().into();
@@ -264,9 +393,9 @@ impl App {
         if self.terminal.busy() {
             Some("Wait for the terminal command to finish")
         } else if self.description.has_changes() {
-            Some("Save the robot description in Robot setup before building")
+            Some("Save robot.yaml in Robot setup before building")
         } else if self.dirty {
-            Some("Save project settings in Robot Setup before building")
+            Some("Save project settings in Robot setup before building")
         } else {
             self.deployment.build_blocked()
         }

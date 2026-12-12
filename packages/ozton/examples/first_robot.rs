@@ -1,4 +1,4 @@
-//! A first V5 robot: two motors, driver control and a timed autonomous.
+//! A first V5 robot: two motors, driver control, and an inline autonomous route.
 use std::time::Duration;
 
 use ozton::prelude::*;
@@ -10,36 +10,27 @@ struct Robot {
 }
 
 impl Robot {
-    async fn forward(&mut self) -> Result<(), PortError> {
-        self.drive.arcade(0.25, 0.0)?;
+    async fn forward(&mut self, _ctx: RunContext) -> Result<(), PortError> {
+        self.drive.drive_vector(DVec2::new(0.0, 0.25), 0.0)?;
         sleep(Duration::from_millis(500)).await;
-        self.stop()
-    }
-}
-
-impl OztonCompete for Robot {
-    type Error = PortError;
-    const ROUTES: &'static [RobotRoute<Self>] = &[route!("Forward", Self::forward)];
-
-    fn stop(&mut self) -> Result<(), Self::Error> {
-        self.drive.arcade(0.0, 0.0)
+        self.drive.stop_now()
     }
 
-    async fn driver(&mut self) -> Result<(), Self::Error> {
+    async fn driver(&mut self, _ctx: RunContext) -> Result<(), PortError> {
         loop {
             if let Ok(input) = self.controller.state() {
                 self.drive
-                    .arcade(input.left_stick.y(), input.right_stick.x())?;
+                    .drive_vector(DVec2::new(0.0, input.left_stick.y()), input.right_stick.x())?;
             } else {
-                self.stop()?;
+                self.drive.stop_now()?;
             }
-            sleep(Self::CONTROL_PERIOD).await;
+            sleep(Duration::from_millis(10)).await;
         }
     }
 }
 
 #[ozton::main]
-async fn main(p: Peripherals) -> Result<Runtime<Robot>, PortError> {
+async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
     let robot = Robot {
         drive: Differential::new(
             [Motor::new(p.port_1, Gearset::Green, Direction::Reverse)],
@@ -48,5 +39,11 @@ async fn main(p: Peripherals) -> Result<Runtime<Robot>, PortError> {
         controller: p.primary_controller,
     };
     let ui = Ui::builder(p.display).build();
-    Ok(Runtime::new(robot).with_ui(ui))
+    Ok(Runtime::new(robot)
+        .with_ui(ui)
+        .on_stop(|r| {
+            let _ = r.drive.stop_now();
+        })
+        .driver(Robot::driver)
+        .routes([Route::new("Forward", Robot::forward)]))
 }

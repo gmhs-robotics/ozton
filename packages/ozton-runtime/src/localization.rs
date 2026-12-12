@@ -1,64 +1,106 @@
-//! Run a drivetrain's localization at the robot's control period.
+//! Background lazy localization worker. Sleeps with zero CPU cost until `set_pose`
+//! activates localization or while the robot is Disabled.
+
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use ozton_localization::{Localization, field::Boundary};
-use ozton_tracking::{Tracking, TrackingSources, TrackingSystem};
-use vexide::competition::CompetitionMode;
-mod worker;
-pub use worker::LocalizationWorker;
+use ozton_tracking::{ProvidesDriveEncoders, Tracking, TrackingSources, TrackingSystem};
+use vexide::{
+    competition::{self, CompetitionMode},
+    task::{Task, spawn},
+};
 
-/// Modes in which the runtime should sample tracking and update the estimate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LocalizationSchedule {
-    /// Update during disabled, autonomous, and driver control.
-    Always,
-    /// Update only in autonomous. Reestablish sensor baselines after a pause.
-    Autonomous,
-}
+use crate::clock::sleep;
 
-impl LocalizationSchedule {
-    const fn runs_in(self, mode: CompetitionMode) -> bool {
-        matches!(self, Self::Always) || matches!(mode, CompetitionMode::Autonomous)
-    }
-}
-
-/// An estimator that can consume samples from the given tracking configuration.
-pub trait LocalizationInput<T> {
-    fn sample(&mut self, tracking: &mut T);
-    fn pause(&mut self);
-
+/// Keeps the background localization task alive and coordinates mode transitions.
+pub struct LocalizationWorker {
+    _task: Task<()>,
     #[cfg(feature = "logging")]
-    #[doc(hidden)]
-    fn report(&self, _tracking: &T, _frame: crate::diagnostics::Frame) {}
+    _diagnostics: Rc<dyn Fn(crate::diagnostics::Frame)>,
+    mode_hook: Rc<dyn Fn(CompetitionMode)>,
 }
 
-impl<S: TrackingSources, B: Boundary> LocalizationInput<Tracking<S>> for Localization<B>
-where
-    Tracking<S>: TrackingSystem,
-{
-    fn sample(&mut self, tracking: &mut Tracking<S>) {
-        const {
-            assert!(
-                S::DIFFERENTIAL_COUNT == 0 || <Tracking<S> as TrackingSystem>::HAS_SELECTED_DRIVE,
-                "place differential encoders first in the tuple or select them with Sources::with_drive"
-            );
+impl LocalizationWorker {
+    pub fn start<S: TrackingSources + 'static, B: Boundary + 'static>(
+        tracking: Tracking<S>,
+        localization: Localization<B>,
+        period: Duration,
+    ) -> Self
+    where
+        Tracking<S>: TrackingSystem + ProvidesDriveEncoders,
+    {
+        let mut obs_buf = Vec::new();
+        let last_stamp = Rc::new(Cell::new(None::<Duration>));
+
+        #[cfg(feature = "logging")]
+        let diagnostics = {
+            let tracking = tracking.clone();
+            let localization = localization.clone();
+            let stamp = Rc::clone(&last_stamp);
+            crate::diagnostics::register(move |frame| {
+                if !localization.is_active() {
+                    return;
+                }
+                if crate::diagnostics::claim_drive_sample(&stamp, frame.time) {
+                    crate::diagnostics::report_localization(&localization, &tracking, frame);
+                }
+            })
+        };
+        let _ = &last_stamp;
+
+        let loc_mode = localization.clone();
+        let mode_hook = Rc::new(move |mode: CompetitionMode| {
+            if mode == CompetitionMode::Disabled {
+                loc_mode.cancel_distance_reset();
+                loc_mode.pause();
+            }
+        });
+
+        let task = spawn(async move {
+            loop {
+                let started = Instant::now();
+                let mode = competition::mode();
+                if mode != CompetitionMode::Disabled && localization.is_active() {
+                    let width = tracking.drive_track_width();
+                    let span = crate::profile::Span::new(crate::profile::Stage::Tracking);
+                    let sample = tracking.sample_into(localization.occluded(), &mut obs_buf);
+                    drop(span);
+                    let _span = crate::profile::Span::new(crate::profile::Stage::Localization);
+                    let _ = localization.update(sample, width);
+                    #[cfg(feature = "logging")]
+                    if ozton_diagnostics::serial::recording_enabled() {
+                        let time = ozton_diagnostics::serial::now();
+                        if crate::diagnostics::claim_drive_sample(&last_stamp, time) {
+                            crate::diagnostics::report_localization(
+                                &localization,
+                                &tracking,
+                                crate::diagnostics::Frame::at(time),
+                            );
+                        }
+                    }
+                }
+                sleep(
+                    period
+                        .saturating_sub(started.elapsed())
+                        .max(Duration::from_millis(1)),
+                )
+                .await;
+            }
+        });
+
+        Self {
+            _task: task,
+            #[cfg(feature = "logging")]
+            _diagnostics: diagnostics,
+            mode_hook,
         }
-        let width = tracking.selected_drive().map(|source| source.track_width());
-        let span = crate::profile::Span::new(crate::profile::Stage::Tracking);
-        let sample = tracking.sample(self.occluded());
-        drop(span);
-        let _span = crate::profile::Span::new(crate::profile::Stage::Localization);
-        let _ = self.update(sample, width);
     }
 
-    #[cfg(feature = "logging")]
-    fn report(&self, tracking: &Tracking<S>, frame: crate::diagnostics::Frame) {
-        use crate::diagnostics::ComponentReport;
-        ComponentReport::report(self, frame);
-        tracking.report(frame);
-    }
-
-    fn pause(&mut self) {
-        self.cancel_distance_reset();
-        Localization::pause(self);
+    pub(crate) fn mode_changed(&self, mode: CompetitionMode) {
+        (self.mode_hook)(mode);
     }
 }
