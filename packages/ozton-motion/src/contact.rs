@@ -4,26 +4,19 @@ use std::time::{Duration, Instant};
 use ozton_drivetrain::{BrakeMode, ChassisCommand, Drive, Drivetrain, HasBraking};
 use ozton_field::FieldTransform;
 use ozton_localization::LocalizationEstimate;
-use ozton_math::{geometry::direction, qty, uom::si::f64::Length};
 
 use crate::{Handoff, Mirrorable, Motion, MotionContext, MotionDrive, MotionError, MotionOps};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Contact {
-    expected: Length,
     effort: f64,
-    overtravel: Length,
-    window: Length,
     timeout: Duration,
     dwell: Duration,
 }
 impl Contact {
-    pub const fn new(expected: Length) -> Self {
+    pub const fn new() -> Self {
         Self {
-            expected,
             effort: 0.32,
-            overtravel: qty!(2.5 in),
-            window: qty!(1.25 in),
             timeout: Duration::from_secs(2),
             dwell: Duration::from_millis(60),
         }
@@ -36,14 +29,14 @@ impl Contact {
         self.timeout = timeout;
         self
     }
-    pub const fn with_window(mut self, window: Length, overtravel: Length) -> Self {
-        self.window = window;
-        self.overtravel = overtravel;
-        self
-    }
     pub const fn with_dwell(mut self, dwell: Duration) -> Self {
         self.dwell = dwell;
         self
+    }
+}
+impl Default for Contact {
+    fn default() -> Self {
+        Self::new()
     }
 }
 impl MotionOps for Contact {}
@@ -58,9 +51,6 @@ where
     L: LocalizationEstimate,
 {
     type Error = MotionError<M::Error>;
-    fn entry_handoff(&self) -> Handoff {
-        Handoff::Stop
-    }
     fn handoff(&self) -> Handoff {
         Handoff::Stop
     }
@@ -72,14 +62,8 @@ where
         Self: 'c,
         'c: 'a,
     {
-        if ![
-            self.expected.value,
-            self.effort,
-            self.window.value,
-            self.overtravel.value,
-        ]
-        .into_iter()
-        .all(|v| v.is_finite() && v > 0.0)
+        if !self.effort.is_finite()
+            || self.effort <= 0.0
             || self.effort > 1.0
             || self.timeout.is_zero()
             || self.dwell.is_zero()
@@ -88,15 +72,6 @@ where
         }
         ctx.reset_stage();
         ctx.last_wheels = None;
-        if !ctx.drive.localization.pose_trusted() {
-            return Err(MotionError::Unlocalized);
-        }
-        let start = ctx
-            .drive
-            .localization
-            .pose()
-            .ok_or(MotionError::Unlocalized)?;
-        let forward = direction(start.heading);
         let started = Instant::now();
         let mut last_fresh = Instant::now();
         let mut last_time = None;
@@ -106,9 +81,6 @@ where
             ctx.check_hooks()?;
             if started.elapsed() >= self.timeout {
                 return Err(MotionError::StageTimeout);
-            }
-            if !ctx.drive.localization.pose_trusted() {
-                return Err(MotionError::Unlocalized);
             }
             let fb = ctx
                 .drive
@@ -122,29 +94,17 @@ where
             } else {
                 last_time = Some(fb.time);
                 last_fresh = Instant::now();
-                let progress = (fb.pose.position - start.position).dot(forward);
                 let velocity = fb.forward_velocity.value;
-                if !progress.is_finite() || !velocity.is_finite() {
+                if !velocity.is_finite() {
                     return Err(MotionError::InvalidFeedback);
                 }
-                if progress > self.expected.value + self.overtravel.value {
-                    return Err(MotionError::NoProgress);
-                }
                 peak = peak.max(velocity);
-                let near = progress + self.window.value >= self.expected.value;
-                // A fast rolling entry must not make normal forward travel
-                // look like a seated contact.
-                let threshold = if near {
-                    (peak * 0.5).clamp(0.05, 0.10)
-                } else {
-                    0.05
-                };
+                // Detect sustained resistance from the fall in forward speed,
+                // independently of the estimated field position.
+                let threshold = (peak * 0.5).clamp(0.05, 0.10);
                 if peak >= 0.05 && velocity.abs() <= threshold {
                     let since = stopped_since.get_or_insert(fb.time);
                     if fb.time.saturating_sub(*since) >= self.dwell {
-                        if !near {
-                            return Err(MotionError::NoProgress);
-                        }
                         ctx.drive
                             .brake_drive(BrakeMode::Brake)
                             .map_err(MotionError::StopFailed)?;
