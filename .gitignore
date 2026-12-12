@@ -1,6 +1,7 @@
 /target/
 /.vercel/
-/tools/log-replay/target/
-/tools/ozton-v5/target/
-/tools/robot-description/target/
-/tools/robot-description/Cargo.lock
+/sdk/target/
+/sdk/ozton-hub/target/
+/sdk/ozton-v5/target/
+/sdk/ozton-robot/target/
+/sdk/ozton-robot/Cargo.lock

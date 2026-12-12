@@ -1,0 +1,23 @@
+[package]
+name = "ozton-analysis"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "ozton_analysis"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+toml = "0.8"
+sha2 = "0.10"
+fs2 = "0.4"
+tokio = { version = "1", features = ["rt", "time"] }
+
+ozton-robot = { path = "../ozton-robot" }
+ozton-diagnostics = { path = "../../packages/ozton-diagnostics" }
+ozton-v5 = { path = "../ozton-v5" }

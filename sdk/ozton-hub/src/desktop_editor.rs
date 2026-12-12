@@ -1,0 +1,122 @@
+//! Field and CAD visual metadata editor. Hardware description lives in `robot.yaml`.
+use std::collections::BTreeMap;
+
+use egui_macroquad::egui as eg;
+use ozton_analysis::project::{Cad, Project};
+
+#[derive(Default)]
+pub struct Editor;
+
+fn metres(ui: &mut eg::Ui, label: &str, value: &mut f32) -> bool {
+    let mut mm = *value * 1000.0;
+    let changed = ui
+        .horizontal(|ui| {
+            ui.label(label);
+            ui.add(
+                eg::DragValue::new(&mut mm)
+                    .speed(0.5)
+                    .suffix(" mm")
+                    .fixed_decimals(2),
+            )
+            .changed()
+        })
+        .inner;
+    if changed {
+        *value = mm / 1000.0;
+    }
+    changed
+}
+
+impl Editor {
+    /// Field layout and CAD preview metadata (independent of `robot.yaml` hardware).
+    pub fn metadata_ui(&mut self, ui: &mut eg::Ui, p: &mut Project) -> bool {
+        let mut changed = metres(ui, "Field width", &mut p.scene.width_m);
+        changed |= metres(ui, "Field length", &mut p.scene.length_m);
+        changed |= ui
+            .checkbox(
+                &mut p.scene.override_goals,
+                "Override goals and field fixtures",
+            )
+            .changed();
+        changed |= ui
+            .checkbox(
+                &mut p.scene.initial_objects,
+                "Show starting scoring objects",
+            )
+            .changed();
+        changed |= ui
+            .add(
+                eg::DragValue::new(&mut p.scene.range_max_age_s)
+                    .speed(0.01)
+                    .prefix("Maximum range age ")
+                    .suffix(" s"),
+            )
+            .changed();
+        changed
+    }
+
+    /// Robot GLB model selector and placement offset relative to the tracking origin.
+    pub fn cad_ui(&mut self, ui: &mut eg::Ui, p: &mut Project) -> bool {
+        let mut changed = false;
+        ui.separator();
+        ui.heading("Robot model (GLB)");
+        ui.label("Visual mesh shown instead of the box. Footprint, center, and sensor mount markers stay visible.");
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Import robot GLB…").clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("glTF binary", &["glb"])
+                    .pick_file()
+                {
+                    p.cad = Some(Cad {
+                        path,
+                        metres_per_unit: 1.0,
+                        translation_right_forward_up_m: [0.0; 3],
+                        rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+                        joints: BTreeMap::new(),
+                    });
+                    changed = true;
+                }
+            }
+            if p.cad.is_some() && ui.button("Remove GLB").clicked() {
+                p.cad = None;
+                changed = true;
+            }
+        });
+        if let Some(cad) = &mut p.cad {
+            ui.label(
+                eg::RichText::new(cad.path.display().to_string())
+                    .small()
+                    .monospace(),
+            );
+            ui.collapsing("Model alignment", |ui| {
+                changed |= ui
+                    .add(
+                        eg::DragValue::new(&mut cad.metres_per_unit)
+                            .speed(0.001)
+                            .prefix("Metres per model unit "),
+                    )
+                    .changed();
+                for (i, name) in ["Right", "Forward", "Up"].iter().enumerate() {
+                    changed |= ui
+                        .add(
+                            eg::DragValue::new(&mut cad.translation_right_forward_up_m[i])
+                                .speed(0.001)
+                                .prefix(format!("{name} "))
+                                .suffix(" m"),
+                        )
+                        .changed();
+                }
+                for (i, name) in ["Qx", "Qy", "Qz", "Qw"].iter().enumerate() {
+                    changed |= ui
+                        .add(
+                            eg::DragValue::new(&mut cad.rotation_xyzw[i])
+                                .speed(0.01)
+                                .prefix(format!("{name} ")),
+                        )
+                        .changed();
+                }
+            });
+        }
+        changed
+    }
+}

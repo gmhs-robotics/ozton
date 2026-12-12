@@ -1,15 +1,24 @@
-# Build your first robot with Ozton
+# The Ozton Book
 
-Ozton helps you write VEX V5 robot code in Rust. It runs on vexide, so you still use the familiar Motor, Controller and sensor types. Ozton adds drivetrain models, tracking, autonomous motion and a competition runtime.
+Ozton is a competition robotics framework and desktop SDK for building VEX V5 robots in Rust on top of [vexide](https://vexide.dev/).
 
-You do not need a particle filter, a CAD model or even a tracking wheel to get started. Make the robot drive first. Once the motors turn the right way, add a way to measure how far it has moved. Then add position-based autonomous routines.
+It combines two complementary halves in one repository:
 
-## Where to begin
+1. **The Ozton Framework (`packages/`)** — `no_std`-friendly VEX V5 firmware crates providing drivetrain models, sensor tracking, localization (odometry, IMU, distance sensors, MCL, stationary DSR), motion controllers, profiled paths, field geometry, binary telemetry, a Brain selector UI, and a competition runtime.
+2. **The Ozton SDK (`sdk/`)** — host-side engineering workspace:
+   - **Ozton Hub** (`sdk/ozton-hub`) — native 3D desktop app (`ozton-hub`) for robot setup, live USB telemetry, 3D field replay, diagnostics, calibration/tuning, and one-click firmware deployment.
+   - **Ozton CLI** (`sdk/ozton-cli`) — headless CLI, JSON-line server (`serve`), live IPC, and local stdio MCP server (`ozton-cli mcp`).
+   - **Ozton Analysis** (`sdk/ozton-analysis`) — core log decoding, analysis, calibration/response fitting, project management, and build staging.
+   - **Ozton Robot** (`sdk/ozton-robot`) — lean `robot.yaml` hardware schema for chassis footprint, smart ports, motor gearsets, and sensor mounts.
+   - **Ozton V5** (`sdk/ozton-v5`) — V5 serial/CDC2 connection, wireless radio channel switching, ELF-to-BIN conversion, differential patching, upload, and slot control.
 
-- [Getting started](getting-started.md) walks through a complete two-motor robot.
-- [Coordinates and units](coordinates.md) explains the coordinate system used throughout the API.
-- [Localization](localization.md) explains how to register your sensors and estimate the robot's position.
-- [Motion commands](motion.md) explains which controller to use for each task.
-- [API map](api.md) points to the types and source code.
+## Start fast
 
-This guide describes the fix/motion-convergence development branch. Its API is not necessarily the same as a published crate or main. Pin the exact revision you have tested on your robot. Read [development](development.md) before updating competition firmware.
+- Want to drive a robot in five minutes? Go straight to [Your first robot](getting-started.md).
+- Want to understand how every crate fits together? Read [Philosophy and architecture](architecture.md).
+- Ready to configure devices, view live telemetry, and deploy from your laptop? Jump to [Ozton Hub](sdk-hub.md).
+- Tuning odometry, distance resets, or PID loops? See [Tracking and localization](localization.md), [Calibration](calibration.md), and [Logging and profiling](recording.md).
+
+## What stays yours
+
+Ozton owns reusable math, hardware conversions, estimation, motion execution, telemetry framing, and competition dispatch. Your robot repository owns its physical measurements, port assignments, mechanism logic, driver controls, and autonomous routines. You keep full access to vexide's native `Motor`, `Controller`, `DistanceSensor`, `InertialSensor`, and `RotationSensor` types.

@@ -1,7 +1,7 @@
 //! Application entrypoint attribute for Ozton robot firmware.
 use std::path::PathBuf;
 
-use ozton_description::{Device, DeviceKind, Length, MotorKind, Robot};
+use ozton_robot::{Device, DeviceKind, Length, MotorKind, Robot};
 use proc_macro::TokenStream;
 use proc_macro2::Span;
 use quote::{format_ident, quote};

@@ -1,6 +1,6 @@
 # Programmed autonomous
 
-Register each choice with `route!("Match", Self::match_route)` in `OztonCompete::ROUTES`. Ozton dispatches the selected async routine. See [Competition routes](routes.md) for a complete registration example.
+Register each choice with `Route::new("Match", Robot::match_route)` on `Runtime::new(robot).routes([...])`. Ozton dispatches the selected async routine. See [Competition routes](routes.md) for route registration details.
 
 Use `Basic` for distance, heading and point commands, `Boomerang` for continuous pose acquisition, and a typed trajectory follower for prepared paths. Import `ozton::motion::capabilities::*` to use the supported commands. Register the surveyed starting pose through the drivetrain localization before executing motion.
 
