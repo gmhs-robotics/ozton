@@ -155,6 +155,14 @@ impl DifferentialFeedback {
         self
     }
 
+    /// Initialize physical slew state from measured chassis velocity at a junction.
+    pub(crate) fn seed_velocity(&mut self, feedback: Feedback, options: DriveOptions) {
+        self.last_wheels = [
+            feedback.forward_velocity.value - feedback.angular_velocity.value * options.track_width.value * 0.5,
+            feedback.forward_velocity.value + feedback.angular_velocity.value * options.track_width.value * 0.5,
+        ];
+    }
+
     pub(crate) fn remaining_stopping_distance(
         &self,
         target: &DifferentialTarget,
