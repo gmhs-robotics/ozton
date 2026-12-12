@@ -105,8 +105,7 @@ pub struct Project {
 }
 impl Project {
     pub fn new(name:String)->Self{
-        let mut scene=Config::default();
-        scene.auto_survey_geometry=false;scene.auto_survey_mounts=false;
+        let scene=Config{auto_survey_geometry:false,auto_survey_mounts:false,..Config::default()};
         Self{schema_version:1,name,scene,geometry_measured:false,drive:Drive::default(),ports:BTreeMap::new(),controllers:BTreeMap::new(),tracking:BTreeMap::new(),mechanisms:BTreeMap::new(),cad:None}
     }
     pub fn validate(&self)->Result<Vec<String>,String>{

@@ -74,6 +74,7 @@ impl HubServer {
         fs::create_dir_all(&dir).ok()?;
         let lock = fs::OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .open(lock_path())
