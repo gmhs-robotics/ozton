@@ -18,6 +18,8 @@ use crate::{MotionResult, basic::differential::DifferentialTarget, config::blend
 pub(in crate::seeking) enum Command<'a> {
     Path(&'a Path),
     Distance(Length),
+    ForwardTo(DVec2),
+    StraightPoint(DVec2),
     Heading(Angle),
     TurnPoint(DVec2),
     Point(DVec2),
@@ -59,6 +61,11 @@ impl<'a> MotionSegment<'a> {
         MotionChain::new().then(self).then(next)
     }
 
+    /// Append a custom motion that can take over from a moving drivetrain.
+    pub fn then_custom<R: RunMotion>(self, next: R) -> ChainedMotion<'a, R> {
+        MotionChain::new().then(self).then_custom(next)
+    }
+
     /// Require full settling before transferring to the next motion.
     #[must_use]
     pub fn stop(mut self) -> Self {
@@ -87,7 +94,10 @@ impl<'a> MotionSegment<'a> {
                 Command::Path(_) => true,
                 Command::Distance(d) => d.value.is_finite(),
                 Command::Heading(h) => h.value.is_finite(),
-                Command::Point(p) | Command::TurnPoint(p) => p.is_finite(),
+                Command::Point(p)
+                | Command::TurnPoint(p)
+                | Command::ForwardTo(p)
+                | Command::StraightPoint(p) => p.is_finite(),
                 Command::Pose(p) | Command::StraightPose(p) => p.is_finite(),
                 Command::Arc(r, s) => {
                     r.value.is_finite()
@@ -132,6 +142,40 @@ impl<'a> MotionSegment<'a> {
                 heading: Some(pose.heading),
                 maximum_speed: speed,
             },
+            Command::ForwardTo(target) | Command::StraightPoint(target) => {
+                let mut pose = pose;
+                if matches!(self.command, Command::StraightPoint(_)) {
+                    let delta = target - pose.position;
+                    if delta.length() <= options.position_tolerance.value {
+                        return Ok(());
+                    }
+                    let heading = ozton_math::geometry::bearing(delta);
+                    if wrap_heading(heading - pose.heading).value.abs()
+                        > options.heading_tolerance.value
+                    {
+                        session
+                            .run_arrival(
+                                DifferentialTarget::Turn { heading },
+                                timeout,
+                                Arrival::Stop,
+                            )
+                            .await?;
+                        pose = session.drive.localization().pose();
+                    }
+                }
+                let distance = pose.to_local(target).y;
+                if !distance.is_finite() || distance < -options.position_tolerance.value {
+                    return Err(PoseMotionError::InvalidFeedback);
+                }
+                if distance <= options.position_tolerance.value {
+                    return Ok(());
+                }
+                DifferentialTarget::DriveDistance {
+                    meters: ozton_math::qty!((distance) m),
+                    heading: Some(pose.heading),
+                    maximum_speed: speed,
+                }
+            }
             Command::Heading(heading) => DifferentialTarget::Turn { heading },
             Command::TurnPoint(target) => DifferentialTarget::TurnToPoint { target },
             Command::Point(target) => DifferentialTarget::DriveToPoint {
@@ -189,6 +233,34 @@ pub trait RunMotion: Sized {
     #[doc(hidden)]
     fn with_execution_timing(self, period: Duration, gap: Duration) -> Self;
     async fn run<D: MotionExecution>(self, drive: &mut D) -> MotionResult<D>;
+
+    /// Run another complete motion after this one succeeds.
+    fn then_motion<R: RunMotion>(self, next: R) -> SequentialMotion<Self, R> {
+        SequentialMotion { first: self, next }
+    }
+}
+
+/// Complete motions executed in order, including custom motions and motion chains.
+pub struct SequentialMotion<A, B> {
+    first: A,
+    next: B,
+}
+
+impl<A: RunMotion, B: RunMotion> RunMotion for SequentialMotion<A, B> {
+    fn with_execution_timing(self, period: Duration, gap: Duration) -> Self {
+        Self {
+            first: self.first.with_execution_timing(period, gap),
+            next: self.next.with_execution_timing(period, gap),
+        }
+    }
+
+    async fn run<D: MotionExecution>(self, drive: &mut D) -> MotionResult<D> {
+        self.first.run(drive).await?;
+        if !drive.motion_active() {
+            return Err(PoseMotionError::Cancelled);
+        }
+        self.next.run(drive).await
+    }
 }
 
 impl RunMotion for MotionSegment<'_> {
@@ -222,6 +294,12 @@ impl<'a> MotionChain<'a> {
         self
     }
 
+    /// Append a custom motion. A forward distance or path hands off in motion
+    /// unless explicitly stopped. Other commands settle before the handoff.
+    pub fn then_custom<R: RunMotion>(self, next: R) -> ChainedMotion<'a, R> {
+        ChainedMotion { chain: self, next }
+    }
+
     /// Require full settling at this segment's end even if the next can blend.
     #[must_use]
     pub fn then_stop(mut self, mut segment: MotionSegment<'a>) -> Self {
@@ -249,6 +327,56 @@ impl RunMotion for MotionChain<'_> {
     }
 }
 
+/// A chain ending in a motion implemented outside the built-in controllers.
+pub struct ChainedMotion<'a, R> {
+    chain: MotionChain<'a>,
+    next: R,
+}
+
+impl<R: RunMotion> ChainedMotion<'_, R> {
+    pub async fn run<D: MotionExecution>(self, drive: &mut D) -> MotionResult<D> {
+        RunMotion::run(self, drive).await
+    }
+}
+
+impl<R: RunMotion> RunMotion for ChainedMotion<'_, R> {
+    fn with_execution_timing(self, period: Duration, gap: Duration) -> Self {
+        Self {
+            chain: self.chain.with_execution_timing(period, gap),
+            next: self.next.with_execution_timing(period, gap),
+        }
+    }
+
+    async fn run<D: MotionExecution>(mut self, drive: &mut D) -> MotionResult<D> {
+        if self.chain.segments.is_empty() {
+            return self.next.run(drive).await;
+        }
+        let mut session = start_session(drive, &self.chain.segments)?;
+        let outcome = match execute_owned(&mut session, &mut self.chain.segments, true).await {
+            Ok(()) if session.drive.motion_active() => self.next.run(session.drive).await,
+            Ok(()) => Err(PoseMotionError::Cancelled),
+            Err(error) => Err(error),
+        };
+        session.finish(outcome)
+    }
+}
+
+fn terminal_arrival(segment: &MotionSegment<'_>, has_custom_tail: bool) -> Arrival {
+    if has_custom_tail
+        && !segment.stop
+        && (matches!(segment.command, Command::Distance(distance) if distance.value > 0.0)
+            || matches!(
+                segment.command,
+                Command::ForwardTo(_) | Command::StraightPoint(_)
+            )
+            || (segment.path().is_some() && !segment.reverse()))
+    {
+        Arrival::Continue
+    } else {
+        Arrival::Stop
+    }
+}
+
 fn body_pose(mut pose: Pose, reverse: bool) -> Pose {
     if reverse {
         pose.heading += ozton_math::qty!(180 deg);
@@ -272,7 +400,10 @@ fn junction(a: &MotionSegment<'_>, b: &MotionSegment<'_>) -> Junction {
         )
         || matches!(
             b.command,
-            Command::Heading(_) | Command::TurnPoint(_) | Command::StraightPose(_)
+            Command::Heading(_)
+                | Command::TurnPoint(_)
+                | Command::StraightPose(_)
+                | Command::StraightPoint(_)
         )
     {
         return Junction::Stop;
@@ -280,7 +411,7 @@ fn junction(a: &MotionSegment<'_>, b: &MotionSegment<'_>) -> Junction {
     let direction = |segment: &MotionSegment<'_>| match segment.command {
         Command::Path(_) => Some(segment.reverse()),
         Command::Distance(d) if d.value != 0.0 => Some(d.value < 0.0),
-        Command::Arc(_, _) => Some(false),
+        Command::Arc(_, _) | Command::ForwardTo(_) | Command::StraightPoint(_) => Some(false),
         Command::Point(_) | Command::Pose(_) => segment
             .engine
             .travel
@@ -343,6 +474,19 @@ async fn execute<D: MotionExecution>(
     drive: &mut D,
     segments: &mut [MotionSegment<'_>],
 ) -> MotionResult<D> {
+    if segments.is_empty() {
+        return Ok(());
+    }
+    let mut session = start_session(drive, segments)?;
+    let outcome = execute_owned(&mut session, segments, false).await;
+    session.finish(outcome)
+}
+
+fn start_session<'d, D: MotionExecution>(
+    drive: &'d mut D,
+    segments: &[MotionSegment<'_>],
+) -> MotionResult<D, PoseSession<'d, D>> {
+    let first = segments.first().ok_or(PoseMotionError::Configuration)?;
     if segments.iter().any(|s| {
         !s.valid()
             || s.path().is_some_and(|p| {
@@ -351,22 +495,17 @@ async fn execute<D: MotionExecution>(
     }) {
         return Err(PoseMotionError::Configuration);
     }
-    if segments.is_empty() {
-        return Ok(());
-    }
-    let config = segments[0].engine.config;
-    let options = segments[0]
+    let options = first
         .engine
         .options(drive)
         .ok_or(PoseMotionError::Configuration)?;
-    let mut session = PoseSession::new(drive, options, config)?;
-    let outcome = execute_owned(&mut session, segments).await;
-    session.finish(outcome)
+    PoseSession::new(drive, options, first.engine.config)
 }
 
 async fn execute_owned<D: MotionExecution>(
     session: &mut PoseSession<'_, D>,
     segments: &mut [MotionSegment<'_>],
+    has_custom_tail: bool,
 ) -> MotionResult<D> {
     // Plan all compatible groups before output starts. No path joining or
     // allocation-heavy reparameterization at a physical reversal.
@@ -390,7 +529,7 @@ async fn execute_owned<D: MotionExecution>(
                 end += 1;
             }
             let arrival = if end == segments.len() {
-                Arrival::Stop
+                terminal_arrival(&segments[end - 1], has_custom_tail)
             } else {
                 match junction(&segments[end - 1], &segments[end]) {
                     Junction::Reverse => Arrival::Reverse,
@@ -409,7 +548,7 @@ async fn execute_owned<D: MotionExecution>(
             index = end;
         } else {
             let arrival = if index + 1 == segments.len() {
-                Arrival::Stop
+                terminal_arrival(&segments[index], has_custom_tail)
             } else {
                 match junction(&segments[index], &segments[index + 1]) {
                     Junction::Stop => Arrival::Stop,
@@ -568,4 +707,34 @@ async fn run_paths<D: MotionExecution>(
     );
     let _ = (elapsed, error, heading_error);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use ozton_math::qty;
+
+    use super::*;
+    use crate::Basic;
+
+    #[test]
+    fn straight_approach_hands_off_to_custom_motion_without_settling() {
+        let basic = Basic::new();
+        let clear_wall = basic.forward_to(DVec2::new(0.0, 0.1));
+        let approach = basic.straight_to(DVec2::new(0.2, 0.3));
+
+        assert_eq!(junction(&clear_wall, &approach), Junction::Stop);
+        assert!(matches!(
+            terminal_arrival(&approach, true),
+            Arrival::Continue
+        ));
+        assert!(matches!(terminal_arrival(&approach, false), Arrival::Stop));
+        assert!(matches!(
+            terminal_arrival(&approach.stop(), true),
+            Arrival::Stop
+        ));
+        assert!(matches!(
+            terminal_arrival(&basic.distance(qty!(-1 in)), true),
+            Arrival::Stop
+        ));
+    }
 }
