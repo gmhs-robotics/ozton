@@ -13,6 +13,7 @@ pub(crate) enum Page {
     #[default]
     Home,
     Robot,
+    Code,
     Planner,
     Deploy,
     Live,
@@ -24,9 +25,10 @@ pub(crate) enum Page {
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 11] = [
         Self::Home,
         Self::Robot,
+        Self::Code,
         Self::Planner,
         Self::Deploy,
         Self::Live,
@@ -41,6 +43,7 @@ impl Page {
         match self {
             Self::Home => "Overview",
             Self::Robot => "Robot Setup",
+            Self::Code => "Code",
             Self::Planner => "Path Planner",
             Self::Deploy => "Build & Deploy",
             Self::Live => "Live",
@@ -56,6 +59,7 @@ impl Page {
         match self {
             Self::Home => "Open projects and preview the field",
             Self::Robot => "Configure geometry, hardware and sensors",
+            Self::Code => "Edit, search, check and commit the project source",
             Self::Planner => "Author autonomous paths and export host-side Rust",
             Self::Deploy => "Review build output and transfer staged firmware",
             Self::Live => "Capture and inspect USB telemetry from a V5 Brain or paired controller",
@@ -97,6 +101,7 @@ impl App {
                 self.planner.ui(ctx, &scene, recording);
             }
             Page::Live => self.live_ui(ctx),
+            Page::Code => self.code_ui(ctx),
             Page::Replay if self.recordings.loaded.is_some() => self.replay_ui(ctx),
             Page::Robot if self.project.is_some() && ctx.screen_rect().width() >= 760.0 => {
                 eg::SidePanel::right("robot_editor")
@@ -156,7 +161,7 @@ impl App {
                             self.tuning.ui(ui, session, root);
                         }
                         Page::Settings => self.settings_ui(ui, ctx),
-                        Page::Home | Page::Planner | Page::Live => unreachable!(),
+                        Page::Home | Page::Planner | Page::Live | Page::Code => unreachable!(),
                     });
             });
     }
@@ -355,6 +360,7 @@ impl App {
                         widgets.inactive.bg_stroke = eg::Stroke::NONE;
                         for (label, pages) in [
                             ("Robot", &[Page::Home, Page::Robot][..]),
+                            ("Code", &[Page::Code][..]),
                             ("Plan", &[Page::Planner][..]),
                             ("Telemetry", &[Page::Live, Page::Runs, Page::Replay, Page::Analysis, Page::Tuning][..]),
                         ] {

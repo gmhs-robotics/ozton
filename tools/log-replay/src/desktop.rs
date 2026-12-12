@@ -21,6 +21,7 @@ mod desktop_tasks;
 mod desktop_theme;
 mod desktop_tuning;
 mod desktop_values;
+mod ide;
 mod layout;
 mod models;
 mod scene;
@@ -48,6 +49,7 @@ struct App {
     deployment: desktop_deploy::Deployment,
     terminal: desktop_terminal::Terminal,
     planner: desktop_planner::Planner,
+    ide: ide::Ide,
     prefs: Preferences,
     page: Page,
     project: Option<Project>,
