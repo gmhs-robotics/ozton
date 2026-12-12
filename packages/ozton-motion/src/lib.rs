@@ -17,6 +17,7 @@ pub use config::{
     ApproachConfig, MotionConfig, MotionLimits, MotionTiming, PathConfig, PathGuidance,
     RateFilters, SettlingConfig,
 };
+pub use contact::Contact;
 pub use drive::{
     AntiTip, Arcade, AssistedDriver, Curvature, DriveAssist, DriveStep, HeadingHold,
     HeadingLearningConfig, Holonomic, Tank, TiltAxis,
@@ -33,4 +34,3 @@ pub use seeking::{
 };
 pub use stopping::StoppingConfig;
 pub use stroke::{Stroke, StrokePair};
-pub use contact::Contact;
