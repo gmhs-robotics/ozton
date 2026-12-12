@@ -97,26 +97,6 @@ pub fn cargo_progress(line: &str) -> Option<(u32, u32)> {
     let total = total.parse().ok()?;
     (total > 0 && done <= total).then_some((done, total))
 }
-
-#[cfg(test)]
-mod output_tests {
-    use super::*;
-    #[test]
-    fn carriage_return_progress_is_streamed() {
-        let mut input = BufReader::with_capacity(3, &b"one\rtwo\r\nthree\nfour"[..]);
-        let mut rows = Vec::new();
-        read_output(&mut input, |line| { rows.push(line); true }).unwrap();
-        assert_eq!(rows, ["one", "two", "three", "four"]);
-    }
-    #[test]
-    fn parses_only_valid_cargo_counts() {
-        assert_eq!(cargo_progress("    Building [====>    ] 17/42: ozton"), Some((17, 42)));
-        assert_eq!(cargo_progress("\x1b[K    Building [==] 42/42"), Some((42, 42)));
-        assert_eq!(cargo_progress("Building [=] 7/2"), None);
-        assert_eq!(cargo_progress("Building [=] 0/0"), None);
-        assert_eq!(cargo_progress("error: expected 2/3"), None);
-    }
-}
 /// Streams both child outputs while keeping machine-readable Cargo artifact selection.
 fn run(mut cmd:Command,mut on_line:impl FnMut(bool,&str))->Result<bool,String>{
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -248,7 +228,7 @@ pub fn artifacts(root:&Path)->Result<Vec<Artifact>,String>{
             if let Ok(a)=serde_json::from_reader::<_,Artifact>(file){if a.schema_version==1&&e.file_name().to_str()==Some(a.id.as_str()){items.push(a);}}
         }
     }
-    items.sort_by(|a,b|b.created_unix_ms.cmp(&a.created_unix_ms));Ok(items)
+    items.sort_by_key(|a|std::cmp::Reverse(a.created_unix_ms));Ok(items)
 }
 pub fn verify(root:&Path,id:&str)->Result<Artifact,String>{
     let dir=directory(root,id)?;
@@ -300,4 +280,24 @@ pub fn upload_with_after(root:&Path,id:&str,slot:u8,mut cold:bool,after:&str,mut
         if attempt<3{std::thread::sleep(Duration::from_secs(attempt));}
     }
     Err("Upload failed after three attempts; no rebuild was attempted".into())
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+    #[test]
+    fn carriage_return_progress_is_streamed() {
+        let mut input = BufReader::with_capacity(3, &b"one\rtwo\r\nthree\nfour"[..]);
+        let mut rows = Vec::new();
+        read_output(&mut input, |line| { rows.push(line); true }).unwrap();
+        assert_eq!(rows, ["one", "two", "three", "four"]);
+    }
+    #[test]
+    fn parses_only_valid_cargo_counts() {
+        assert_eq!(cargo_progress("    Building [====>    ] 17/42: ozton"), Some((17, 42)));
+        assert_eq!(cargo_progress("\x1b[K    Building [==] 42/42"), Some((42, 42)));
+        assert_eq!(cargo_progress("Building [=] 7/2"), None);
+        assert_eq!(cargo_progress("Building [=] 0/0"), None);
+        assert_eq!(cargo_progress("error: expected 2/3"), None);
+    }
 }

@@ -38,6 +38,7 @@ fn fit(rows:&[Sample])->Option<[f64;3]>{
 fn rmse(rows:&[Sample],m:[f64;3])->f64{
     (rows.iter().map(|r|(r.y1-(m[0]*r.y0+m[1]*r.u+m[2])).powi(2)).sum::<f64>()/rows.len() as f64).sqrt()
 }
+#[allow(clippy::too_many_arguments)]
 pub fn response(s:&Session,input:&str,output:&str,start:f64,end:f64,dt:f64,max_delay:f64,lambda:f64)->Result<Value,String>{
     bounds(s,start,end)?;
     if !dt.is_finite()||dt<=0.0||!max_delay.is_finite()||max_delay<0.0||!lambda.is_finite()||lambda<=0.0||max_delay/dt>100.0{return Err("Require positive dt/lambda and <=100 delay steps".into());}

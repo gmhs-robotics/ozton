@@ -121,31 +121,29 @@ impl Planner {
                 Handle::Start => route
                     .segments
                     .first()
-                    .map(|seg| seg.eval(route.start, 0.01).sub(route.start)),
+                    .map(|seg| seg.eval(route.start, 0.01) - route.start),
                 Handle::End(i) => Some(
-                    route.segments[i]
-                        .end()
-                        .sub(route.segments[i].eval(route.start_of(i), 0.99)),
+                    route.segments[i].end() - route.segments[i].eval(route.start_of(i), 0.99),
                 ),
                 _ => None,
             };
             if let Some(d) = direction.filter(|d| d.x.hypot(d.y) > 1e-9) {
                 let n = d.x.hypot(d.y);
-                let forward = d.mul(1.0 / n);
+                let forward = d * (1.0 / n);
                 let right = Point::new(forward.y, -forward.x);
                 let center = q
-                    .add(right.mul(cfg.robot_center_right_m as f64))
-                    .add(forward.mul(cfg.robot_center_forward_m as f64));
+                    + right * (cfg.robot_center_right_m as f64)
+                    + forward * (cfg.robot_center_forward_m as f64);
                 let a = cfg.robot_width_m as f64 / 2.0;
                 let b = cfg.robot_length_m as f64 / 2.0;
                 let corners = [(-a, -b), (a, -b), (a, b), (-a, b), (-a, -b)]
-                    .map(|(x, y)| pos(center.add(right.mul(x)).add(forward.mul(y))));
+                    .map(|(x, y)| pos(center + right * x + forward * y));
                 let outside = corners.iter().any(|v| !bounds.contains(*v));
                 painter.add(eg::Shape::line(
                     corners.to_vec(),
                     Stroke::new(2.0_f32, if outside { p.red } else { p.green }),
                 ));
-                line(q, q.add(forward.mul(b + 0.08)), p.green, 2.0);
+                line(q, q + forward * (b + 0.08), p.green, 2.0);
             }
         }
         let nearest = mouse.and_then(|m| {

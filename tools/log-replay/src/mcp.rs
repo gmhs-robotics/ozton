@@ -17,7 +17,9 @@ const SESSION_TOOLS: &[&str] = &[
     "step",
 ];
 
-const TOOLS: &[(&str, &str, &[(&str, &str)])] = &[
+type ToolDef = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
+
+const TOOLS: &[ToolDef] = &[
     (
         "workspace_state",
         "Inspect the currently running Ozton Hub instance: open project, active recording or live USB capture, session index, and playback cursor.",
