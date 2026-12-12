@@ -25,6 +25,8 @@ impl<D: MotionDrive, A: Motion<D>, B: Motion<D, Error = A::Error>> Motion<D> for
     type Error = A::Error;
 
     fn entry_handoff(&self) -> Handoff { self.first.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.first.entry_direction().or_else(|| self.second.entry_direction()) }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.second.exit_direction().or_else(|| self.first.exit_direction()) }
 
     fn handoff(&self) -> Handoff {
         self.second.handoff()
@@ -36,7 +38,9 @@ impl<D: MotionDrive, A: Motion<D>, B: Motion<D, Error = A::Error>> Motion<D> for
         'c: 'a,
     {
         let outer = ctx.handoff;
-        ctx.handoff = if self.first.handoff() == Handoff::Stop || self.second.entry_handoff() == Handoff::Stop {
+        let reverses = self.first.exit_direction().zip(self.second.entry_direction())
+            .is_some_and(|(a,b)| a != b);
+        ctx.handoff = if reverses || self.first.handoff() == Handoff::Stop || self.second.entry_handoff() == Handoff::Stop {
             Handoff::Stop
         } else { Handoff::Continuous };
         self.first.execute(ctx).await?;
@@ -62,6 +66,8 @@ impl<D: MotionDrive, M: Motion<D>> Motion<D> for StopAfter<M> {
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff { self.inner.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.inner.entry_direction() }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.inner.exit_direction() }
 
     fn handoff(&self) -> Handoff {
         Handoff::Stop
@@ -97,6 +103,8 @@ impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for OnStart<M, F> {
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff { self.inner.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.inner.entry_direction() }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.inner.exit_direction() }
 
     fn handoff(&self) -> Handoff {
         self.inner.handoff()
@@ -130,6 +138,8 @@ impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for OnEnd<M, F> {
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff { self.inner.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.inner.entry_direction() }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.inner.exit_direction() }
 
     fn handoff(&self) -> Handoff {
         self.inner.handoff()
@@ -165,6 +175,8 @@ impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for AtTime<M, F> {
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff { self.inner.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.inner.entry_direction() }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.inner.exit_direction() }
 
     fn handoff(&self) -> Handoff {
         self.inner.handoff()
@@ -211,6 +223,8 @@ impl<D: MotionDrive, M: Motion<D>, F: FnOnce()> Motion<D> for AtDistance<M, F> {
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff { self.inner.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.inner.entry_direction() }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.inner.exit_direction() }
 
     fn handoff(&self) -> Handoff {
         self.inner.handoff()
@@ -257,6 +271,8 @@ impl<D: MotionDrive, M: Motion<D>, P: FnMut(&D) -> bool, F: FnOnce()> Motion<D> 
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff { self.inner.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.inner.entry_direction() }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.inner.exit_direction() }
 
     fn handoff(&self) -> Handoff {
         self.inner.handoff()
@@ -305,6 +321,8 @@ impl<D: MotionDrive, M: Motion<D, Error = MotionError<D::Fault>>, P: FnMut() -> 
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff { self.inner.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.inner.entry_direction() }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.inner.exit_direction() }
 
     fn handoff(&self) -> Handoff {
         self.inner.handoff()
@@ -357,6 +375,8 @@ impl<D: MotionDrive, M: Motion<D>> Motion<D> for WithPeriod<M> {
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff { self.inner.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.inner.entry_direction() }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.inner.exit_direction() }
 
     fn handoff(&self) -> Handoff {
         self.inner.handoff()
@@ -393,6 +413,8 @@ impl<D: MotionDrive, M: Motion<D>> Motion<D> for WithTimeout<M> {
     type Error = M::Error;
 
     fn entry_handoff(&self) -> Handoff { self.inner.entry_handoff() }
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { self.inner.entry_direction() }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.inner.exit_direction() }
 
     fn handoff(&self) -> Handoff {
         self.inner.handoff()
