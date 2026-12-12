@@ -1,5 +1,5 @@
-//! Background lazy localization worker. Sleeps with zero CPU cost until `set_pose`
-//! activates localization or while the robot is Disabled.
+//! Background localization worker. Sleeps until `set_pose` activates localization;
+//! preserves and tracks the registered pose across competition mode transitions.
 
 use std::{
     cell::Cell,
@@ -10,7 +10,7 @@ use std::{
 use ozton_localization::{Localization, field::Boundary};
 use ozton_tracking::{ProvidesDriveEncoders, Tracking, TrackingSources, TrackingSystem};
 use vexide::{
-    competition::{self, CompetitionMode},
+    competition::CompetitionMode,
     task::{Task, spawn},
 };
 
@@ -56,15 +56,15 @@ impl LocalizationWorker {
         let mode_hook = Rc::new(move |mode: CompetitionMode| {
             if mode == CompetitionMode::Disabled {
                 loc_mode.cancel_distance_reset();
-                loc_mode.pause();
+                // Keep the pose and observation history across autonomous/driver handoff.
+                loc_mode.release_wall_contact();
             }
         });
 
         let task = spawn(async move {
             loop {
                 let started = Instant::now();
-                let mode = competition::mode();
-                if mode != CompetitionMode::Disabled && localization.is_active() {
+                if localization.is_active() {
                     let width = tracking.drive_track_width();
                     let span = crate::profile::Span::new(crate::profile::Stage::Tracking);
                     let sample = tracking.sample_into(localization.occluded(), &mut obs_buf);
