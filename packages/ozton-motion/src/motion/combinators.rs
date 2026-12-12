@@ -572,19 +572,19 @@ where
             .map_err(MotionError::StopFailed)?;
         ctx.last_wheels = None;
         let mut action = std::pin::pin!((self.0)());
-        let result = std::future::poll_fn(|cx| {
-            if let Err(error) = ctx.check_hooks() {
-                return std::task::Poll::Ready(Err(error));
+        loop {
+            ctx.check_hooks()?;
+            // Poll once per control tick even if the action does not wake us.
+            let result = std::future::poll_fn(|cx| {
+                std::task::Poll::Ready(action.as_mut().poll(cx))
+            })
+            .await;
+            if let std::task::Poll::Ready(result) = result {
+                result.map_err(|e| MotionError::Action(Box::new(e)))?;
+                return ctx.check_hooks();
             }
-            match action.as_mut().poll(cx) {
-                std::task::Poll::Ready(result) => std::task::Poll::Ready(
-                    result.map_err(|e| MotionError::Action(Box::new(e))),
-                ),
-                std::task::Poll::Pending => std::task::Poll::Pending,
-            }
-        }).await;
-        result?;
-        ctx.check_hooks()
+            ctx.wait_tick().await;
+        }
     }
 }
 

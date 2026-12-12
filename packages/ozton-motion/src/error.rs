@@ -22,7 +22,10 @@ pub enum MotionError<D> {
     #[cfg(target_os = "vexos")]
     WheelSpeed(WheelSpeedError),
     StopFailed(D),
-    StopFailedAfter { cause: Box<Self>, stop: D },
+    StopFailedAfter {
+        cause: Box<Self>,
+        stop: D,
+    },
 }
 
 pub type PoseMotionError<D> = MotionError<D>;
