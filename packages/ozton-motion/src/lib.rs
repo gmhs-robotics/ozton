@@ -2,6 +2,7 @@
 
 mod basic;
 pub mod config;
+mod contact;
 pub mod drive;
 pub mod error;
 mod lookahead;
@@ -31,4 +32,5 @@ pub use seeking::{
     prepare_path, settle, try_distance_reset,
 };
 pub use stopping::StoppingConfig;
-pub use stroke::Stroke;
+pub use stroke::{Stroke, StrokePair};
+pub use contact::Contact;
