@@ -7,9 +7,7 @@ mod seek;
 use std::time::{Duration, Instant};
 
 pub use controllers::{Basic, Boomerang, LtvLqr, PurePursuit, Ramsete};
-use ozton_drivetrain::{
-    BrakeMode, Drive, Drivetrain, HasBraking, MotionGeometry, WheelActuation,
-};
+use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking, MotionGeometry, WheelActuation};
 use ozton_localization::LocalizationEstimate;
 use ozton_math::{
     path::{Path, PathSample},
