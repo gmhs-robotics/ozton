@@ -59,8 +59,8 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                     && crate::competition::activation::route_running();
                 let autonomous_ended = was_autonomous && !autonomous;
                 was_autonomous = autonomous;
-                let driver = vexide::competition::mode()
-                    == vexide::competition::CompetitionMode::Driver;
+                let driver =
+                    vexide::competition::mode() == vexide::competition::CompetitionMode::Driver;
                 let driver_ended = was_driver && !driver;
                 was_driver = driver;
                 let run_ended = autonomous_ended || driver_ended;
