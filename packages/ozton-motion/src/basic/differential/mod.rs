@@ -442,8 +442,8 @@ impl DifferentialFeedback {
                     if self.pose_recentering && final_error.abs() <= core::f64::consts::FRAC_PI_3 {
                         // Latched pullback when overshot laterally: steer opposite cross-track
                         // while reversing so we return onto the target centerline instead of parallel-backing.
-                        let reverse_steer = (-sign * (target_local.x * 1.2).atan2(0.12))
-                            .clamp(-0.35, 0.35);
+                        let reverse_steer =
+                            (-sign * (target_local.x * 1.2).atan2(0.12)).clamp(-0.35, 0.35);
                         let desired_heading =
                             ozton_math::qty!((target.heading.value + reverse_steer) rad);
                         let reverse_err = error_at(desired_heading);
@@ -451,7 +451,8 @@ impl DifferentialFeedback {
                         let pull_brake = (2.0 * config.limits.deceleration.value * pull_remaining)
                             .sqrt()
                             .max(0.12);
-                        let align_gate = (1.0 - (reverse_err.abs() - 0.15).max(0.0) / 0.30).clamp(0.0, 1.0);
+                        let align_gate =
+                            (1.0 - (reverse_err.abs() - 0.15).max(0.0) / 0.30).clamp(0.0, 1.0);
                         let speed = forward(
                             &mut self.pid,
                             -sign * pull_remaining.max(0.03) * align_gate,
@@ -468,8 +469,7 @@ impl DifferentialFeedback {
                         // Close to target: bounded cross-track steering smoothly aligns onto the
                         // final line without atan2 spikes as along -> 0, while respecting the
                         // longitudinal stopping distance to the target plane so we don't overshoot y = 0.
-                        let cross_steer =
-                            sign * (target_local.x * 1.2).atan2(distance.max(0.11));
+                        let cross_steer = sign * (target_local.x * 1.2).atan2(distance.max(0.11));
                         let desired_heading =
                             ozton_math::qty!((target.heading.value + cross_steer) rad);
                         let heading = error_at(desired_heading);
@@ -486,11 +486,12 @@ impl DifferentialFeedback {
                             config.settling.coast_speed_limit(distance).min(brake_cap)
                         };
                         let align_scale = final_error.cos().max(0.25);
-                        let heading_gate = if target_local.x.abs() > options.position_tolerance.value * 0.85 {
-                            (1.0 - (heading.abs() - 0.10).max(0.0) / 0.25).clamp(0.0, 1.0)
-                        } else {
-                            heading.cos().max(0.0)
-                        };
+                        let heading_gate =
+                            if target_local.x.abs() > options.position_tolerance.value * 0.85 {
+                                (1.0 - (heading.abs() - 0.10).max(0.0) / 0.25).clamp(0.0, 1.0)
+                            } else {
+                                heading.cos().max(0.0)
+                            };
                         let speed = forward(
                             &mut self.pid,
                             sign * distance * heading.cos().max(0.0) * align_scale * heading_gate,
