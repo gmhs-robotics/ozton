@@ -132,7 +132,13 @@ where
                 }
                 peak = peak.max(velocity);
                 let near = progress + self.window.value >= self.expected.value;
-                let threshold = if near { 0.05_f64.max(peak * 0.5) } else { 0.05 };
+                // A fast rolling entry must not make normal forward travel
+                // look like a seated contact.
+                let threshold = if near {
+                    (peak * 0.5).clamp(0.05, 0.10)
+                } else {
+                    0.05
+                };
                 if peak >= 0.05 && velocity.abs() <= threshold {
                     let since = stopped_since.get_or_insert(fb.time);
                     if fb.time.saturating_sub(*since) >= self.dwell {
