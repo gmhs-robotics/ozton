@@ -105,6 +105,35 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
 {
     type Error = MotionError<M::Error>;
 
+    fn entry_handoff(&self) -> Handoff {
+        match self.command {
+            Command::StraightPoint(_) | Command::StraightPose(_) | Command::Heading(_)
+            | Command::TurnPoint(_) | Command::Swing(_) | Command::ForwardTo(_) => Handoff::Stop,
+            Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
+            _ => Handoff::Continuous,
+        }
+    }
+
+    fn handoff(&self) -> Handoff {
+        match self.command {
+            Command::Heading(_) | Command::TurnPoint(_) | Command::Swing(_) | Command::StraightPose(_)
+            | Command::ForwardTo(_) => Handoff::Stop,
+            Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
+            _ => Handoff::Continuous,
+        }
+    }
+
+    fn entry_direction(&self) -> Option<TravelDirection> {
+        match self.command {
+            Command::Distance(d) if d.value > 0.0 => Some(TravelDirection::Forward),
+            Command::Distance(d) if d.value < 0.0 => Some(TravelDirection::Backward),
+            Command::StraightPoint(_) | Command::Arc(_, _) => Some(TravelDirection::Forward),
+            Command::Path(_) => Some(self.engine.travel.unwrap_or(TravelDirection::Forward)),
+            Command::Point(_) | Command::Pose(_) => self.engine.travel,
+            _ => None,
+        }
+    }
+
     async fn execute<'c, 'a>(
         self,
         ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
@@ -411,10 +440,15 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
     let mut last_time = ctx.drive.localization.feedback()?.map(|f| f.time);
     let mut settled = Duration::ZERO;
     let mut released_brake: Option<BrakeMode> = None;
+    let mut seed_slew = true;
 
     loop {
         let (feedback, dt) =
             next_fresh_feedback(ctx, &mut last_time, timeout, config.timing.maximum_gap).await?;
+        if seed_slew || released_brake.is_some() {
+            controller.seed_velocity(feedback, options);
+            seed_slew = false;
+        }
         let (wheels, ready) = controller.step(target, feedback, dt, options);
 
         if handoff == Handoff::Continuous && controller.transit_reached(target, feedback, options) {
