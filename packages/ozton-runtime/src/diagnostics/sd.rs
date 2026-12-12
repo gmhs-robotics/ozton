@@ -45,6 +45,7 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
             let mut last_sync = Instant::now();
             let mut last_summary = Instant::now();
             let mut was_autonomous = false;
+            let mut was_driver = false;
             let mut draining = false;
             let mut delay = Duration::from_millis(100);
             let mut bytes_written = 0usize;
@@ -58,11 +59,16 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                     && crate::competition::activation::route_running();
                 let autonomous_ended = was_autonomous && !autonomous;
                 was_autonomous = autonomous;
+                let driver = vexide::competition::mode()
+                    == vexide::competition::CompetitionMode::Driver;
+                let driver_ended = was_driver && !driver;
+                was_driver = driver;
+                let run_ended = autonomous_ended || driver_ended;
                 let queued_bytes = sd::queued_bytes();
                 // Normal completion checkpoints synchronously. During motion
                 // use bounded batches and a time-based durability checkpoint,
                 // even when the queue is far below its pressure threshold.
-                draining |= autonomous_ended && (queued_bytes != 0 || dirty);
+                draining |= run_ended && (queued_bytes != 0 || dirty);
                 peak_queue = peak_queue.max(queued_bytes);
                 let checkpoint_due = last_sync.elapsed() >= Duration::from_secs(1);
                 let threshold = if autonomous { 8 * 1024 } else { 32 * 1024 };
@@ -73,7 +79,7 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                     delay = Duration::from_millis(100);
                     continue;
                 }
-                if autonomous_ended || last_summary.elapsed() >= Duration::from_secs(5) {
+                if run_ended || last_summary.elapsed() >= Duration::from_secs(5) {
                     ozton_diagnostics::profile::flush_summary();
                     let queued_bytes = sd::queued_bytes();
                     peak_queue = peak_queue.max(queued_bytes);
@@ -94,7 +100,7 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                 let chunk = if autonomous { 8 * 1024 } else { 32 * 1024 };
                 let sync = checkpoint_due
                     || failed
-                    || autonomous_ended
+                    || run_ended
                     || (draining && sd::queued_bytes() <= chunk);
                 dirty |= sd::queued_bytes() != 0;
                 let started = Instant::now();
@@ -117,10 +123,10 @@ pub(crate) fn start_sd_logging() -> Option<vexide::task::Task<()>> {
                     dirty = false;
                     if draining && sd::queued_bytes() == 0 {
                         draining = false;
-                        log_event!(Info, "SD", "Autonomous log drained and synced");
+                        log_event!(Info, "SD", "Competition log drained and synced");
                     }
                 }
-                let minimum_delay = if draining && !autonomous {
+                let minimum_delay = if draining && !autonomous && !driver {
                     Duration::from_millis(10)
                 } else if autonomous {
                     Duration::from_millis(100)
