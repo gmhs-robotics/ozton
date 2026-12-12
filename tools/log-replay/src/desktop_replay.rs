@@ -178,7 +178,8 @@ impl Replay {
         if response.hovered() || response.dragged() {
             if let Some(mt) = egui_touch {
                 if mt.translation_delta != eg::Vec2::ZERO {
-                    self.pan += (-right * mt.translation_delta.x + up * mt.translation_delta.y) * scale;
+                    self.pan +=
+                        (-right * mt.translation_delta.x + up * mt.translation_delta.y) * scale;
                 }
                 if (mt.zoom_delta - 1.0).abs() > 1e-4 {
                     let before = self.distance;
@@ -358,28 +359,37 @@ impl crate::App {
         let old = self.session;
         eg::TopBottomPanel::top("replay_controls").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.strong(&run_name).on_hover_text(run_path.display().to_string());
+                ui.strong(&run_name)
+                    .on_hover_text(run_path.display().to_string());
                 let save_copy = ui
                     .add_enabled(
                         !self.live.active() && run_path.is_file(),
                         eg::Button::new("Save copy…"),
                     )
-                    .on_disabled_hover_text(
-                        "Stop the active USB capture before saving a copy.",
-                    );
+                    .on_disabled_hover_text("Stop the active USB capture before saving a copy.");
                 if save_copy.clicked() {
                     self.save_recording_copy(run_path.clone());
                 }
                 if ui.small_button("Copy path").clicked() {
-                    ui.ctx().copy_text(run_path.display().to_string());
-                    self.succeed("Log path copied");
+                    if crate::clipboard::set_text(&run_path.display().to_string()) {
+                        self.succeed("Log path copied");
+                    } else {
+                        self.fail("Clipboard unavailable");
+                    }
+                }
+                if ui.small_button("Open folder").clicked() {
+                    crate::clipboard::open_folder(&run_path);
                 }
                 if session_count > 1 {
                     eg::ComboBox::from_id_salt("replay_session")
                         .selected_text(format!("Session {}", self.session + 1))
                         .show_ui(ui, |ui| {
                             for i in 0..session_count {
-                                ui.selectable_value(&mut self.session, i, format!("Session {}", i + 1));
+                                ui.selectable_value(
+                                    &mut self.session,
+                                    i,
+                                    format!("Session {}", i + 1),
+                                );
                             }
                         });
                 }

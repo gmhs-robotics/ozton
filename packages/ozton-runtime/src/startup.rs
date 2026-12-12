@@ -3,7 +3,7 @@
 use std::{fmt::Display, future::Future, process::ExitCode};
 
 /// Standard fallible initialization result for an Ozton competition robot.
-pub type InitResult<R> = Result<crate::Runtime<R>, Box<dyn std::error::Error>>;
+pub type InitResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 /// Git revision and working-tree state captured by the application's build.
 /// Use `"unknown"` when building from a source archive without Git information.
@@ -94,7 +94,7 @@ pub trait Application {
     async fn compete(self) -> !;
 }
 
-impl<R: crate::OztonCompete> Application for crate::Runtime<R> {
+impl<R: 'static, E: Display + 'static> Application for crate::Runtime<R, E> {
     async fn compete(self) -> ! {
         crate::Runtime::compete(self).await
     }

@@ -42,11 +42,31 @@ impl ButtonEdge {
     }
 }
 
+/// Return `true` only on the rising edge when `pressed` transitions from `false` to `true`.
+pub fn button_edge(held: &mut bool, pressed: bool) -> bool {
+    let previous = core::mem::replace(held, pressed);
+    pressed && !previous
+}
+
 /// Zero non-finite or neutral inputs while preserving stick magnitude outside the deadzone.
 pub fn deadzone(value: f64, threshold: f64) -> f64 {
     if value.is_finite() && value.abs() > threshold {
         value
     } else {
         0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn button_edge_fires_once_per_press() {
+        let mut held = false;
+        assert!(button_edge(&mut held, true));
+        assert!(!button_edge(&mut held, true));
+        assert!(!button_edge(&mut held, false));
+        assert!(button_edge(&mut held, true));
     }
 }

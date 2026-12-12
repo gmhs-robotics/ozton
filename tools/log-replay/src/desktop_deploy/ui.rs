@@ -5,7 +5,12 @@ use super::{Deployment, Operation};
 use crate::{desktop_feedback, theme};
 
 impl Deployment {
-    pub fn ui(&mut self, ui: &mut eg::Ui, blocked: Option<&'static str>, live_active: bool) -> bool {
+    pub fn ui(
+        &mut self,
+        ui: &mut eg::Ui,
+        blocked: Option<&'static str>,
+        live_active: bool,
+    ) -> bool {
         theme::section(
             ui,
             "Build & deploy",
@@ -96,21 +101,49 @@ impl Deployment {
                         .inner;
                     if upload
                         .on_disabled_hover_text(if live_active { "Disconnect Live Robot before uploading firmware" } else { "Select a staged build" })
-                        .on_hover_text("Immediately upload this staged build to the selected Brain slot. No rebuild or confirmation.")
+                        .on_hover_text("Immediately upload this staged build to the selected Brain slot over native USB/controller CDC2.")
                         .clicked()
                     {
                         self.launch(Operation::Upload);
+                    }
+                    if ui
+                        .add_enabled(!live_active, eg::Button::new("Run slot"))
+                        .on_hover_text("Start the program currently in the selected slot")
+                        .clicked()
+                    {
+                        self.status = match ozton_hub::deploy::run_slot(self.slot) {
+                            Ok(port) => format!("Started slot {} via {port}", self.slot),
+                            Err(e) => e,
+                        };
+                    }
+                    if ui
+                        .add_enabled(!live_active, eg::Button::new("Stop slot"))
+                        .on_hover_text("Stop the program currently running in the selected slot")
+                        .clicked()
+                    {
+                        self.status = match ozton_hub::deploy::stop_slot(self.slot) {
+                            Ok(port) => format!("Stopped slot {} via {port}", self.slot),
+                            Err(e) => e,
+                        };
                     }
                 });
             });
         });
         if self.busy() {
-            ui.label(self.stage_label());
-            desktop_feedback::progress(ui, 220.0, self.fraction());
+            ui.horizontal(|ui| {
+                ui.label(self.stage_label());
+                desktop_feedback::progress(ui, 240.0, self.fraction());
+                if ui.button("Cancel").clicked() {
+                    self.cancel();
+                }
+            });
         }
-        ui.label(if self.status.is_empty() { "Waiting for a build or transfer" } else { &self.status });
+        ui.label(if self.status.is_empty() {
+            "Waiting for a build or transfer"
+        } else {
+            &self.status
+        });
         ui.small("Full output is in the global Terminal panel.");
         build
     }
-
 }

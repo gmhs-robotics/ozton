@@ -16,12 +16,12 @@ pub trait RouteSelector<A> {
     fn status(&mut self, message: &str);
 }
 
-/// Prebound actions indexed by [match, skills][red, blue].
-/// None means the route is unavailable for that combination.
+/// Prebound actions indexed by `[match=0, skills=1][red=0, blue=1][left=0, right=1]`.
+/// `None` means the route is unavailable for that combination.
 pub struct RouteChoice<A> {
     pub label: &'static str,
     pub action: A,
-    pub variants: [[Option<A>; 2]; 2],
+    pub variants: [[[Option<A>; 2]; 2]; 2],
 }
 
 /// Expected device type on a V5 smart port.
@@ -156,7 +156,7 @@ impl PortInventory {
             last_packet: [None; 21],
             seen_packet: [false; 21],
             last_scan: None,
-            open: true,
+            open: false,
         }
     }
 
@@ -287,6 +287,7 @@ pub struct RouteMenu<A: Copy + 'static> {
     theme: SimpleSelectTheme,
     background: Option<Background>,
     alliance: usize,
+    side: usize,
     field: usize,
     selected: Option<usize>,
     page: usize,
@@ -319,7 +320,8 @@ impl<A: Copy + 'static> RouteMenu<A> {
             empty,
             theme,
             background,
-            alliance: 0,
+            alliance: 1,
+            side: 1,
             field: 0,
             selected: None,
             page: 0,
@@ -344,7 +346,7 @@ impl<A: Copy + 'static> RouteMenu<A> {
         self.routes
             .iter()
             .enumerate()
-            .filter(|(_, route)| route.variants[self.field][self.alliance].is_some())
+            .filter(|(_, route)| route.variants[self.field][self.alliance][self.side].is_some())
     }
 
     fn select_first(&mut self) {
@@ -358,7 +360,7 @@ impl<A: Copy + 'static> RouteMenu<A> {
     fn action(&self) -> A {
         self.selected
             .and_then(|index| self.routes.get(index))
-            .and_then(|route| route.variants[self.field][self.alliance])
+            .and_then(|route| route.variants[self.field][self.alliance][self.side])
             .unwrap_or(self.empty)
     }
 
@@ -367,8 +369,17 @@ impl<A: Copy + 'static> RouteMenu<A> {
             return false;
         }
         if let Some(ports) = &mut self.ports {
-            if y >= Self::STATUS && x >= Display::HORIZONTAL_RESOLUTION * 2 / 3 {
-                ports.open = !ports.open;
+            if ports.open && y >= Self::STATUS && x >= Display::HORIZONTAL_RESOLUTION * 2 / 3 {
+                ports.open = false;
+                self.dirty = true;
+                return false;
+            }
+            if !ports.open
+                && ports.faults() > 0
+                && y >= Self::STATUS
+                && x >= Display::HORIZONTAL_RESOLUTION * 2 / 3
+            {
+                ports.open = true;
                 self.dirty = true;
                 return false;
             }
@@ -377,16 +388,24 @@ impl<A: Copy + 'static> RouteMenu<A> {
             }
         }
         if y < Self::HEADER {
-            let tab = (x / (Display::HORIZONTAL_RESOLUTION / 4)) as usize;
-            if tab < 2 && self.field == 0 && tab != self.alliance {
-                self.alliance = tab;
-                self.select_first();
-                return true;
-            }
-            if (2..4).contains(&tab) && tab - 2 != self.field {
-                self.field = tab - 2;
-                self.select_first();
-                return true;
+            let tab = (x / (Display::HORIZONTAL_RESOLUTION / 6)) as usize;
+            match tab {
+                0 | 1 if self.field == 0 && tab != self.alliance => {
+                    self.alliance = tab;
+                    self.select_first();
+                    return true;
+                }
+                2 | 3 if tab - 2 != self.side => {
+                    self.side = tab - 2;
+                    self.select_first();
+                    return true;
+                }
+                4 | 5 if tab - 4 != self.field => {
+                    self.field = tab - 4;
+                    self.select_first();
+                    return true;
+                }
+                _ => {}
             }
         } else if y < Self::NAV {
             let row = ((y - Self::HEADER) / Self::ROW) as usize;
@@ -536,13 +555,16 @@ impl<A: Copy + 'static> RouteMenu<A> {
             background(&mut self.display, area, theme.background_default);
         }
         let white = Color::new(255, 255, 255);
-        let tab_width = width / 4;
-        for (index, label) in ["RED", "BLUE", "MATCH", "SKILLS"].into_iter().enumerate() {
+        let tab_width = width / 6;
+        for (index, label) in ["RED", "BLUE", "LEFT", "RIGHT", "MATCH", "SKILLS"]
+            .into_iter()
+            .enumerate()
+        {
             let x = index as i16 * tab_width;
-            let selected = if index < 2 {
-                self.field == 0 && self.alliance == index
-            } else {
-                self.field == index - 2
+            let selected = match index {
+                0 | 1 => self.field == 0 && self.alliance == index,
+                2 | 3 => self.side == index - 2,
+                _ => self.field == index - 4,
             };
             let color = match (index, selected, self.field) {
                 (0, true, _) => Color::new(183, 40, 48),
@@ -559,7 +581,7 @@ impl<A: Copy + 'static> RouteMenu<A> {
             } else {
                 white
             };
-            Self::text(&mut self.display, label, x + 12, 12, text_color);
+            Self::text(&mut self.display, label, x + 8, 12, text_color);
             if selected {
                 let marker = Rect::new(
                     [x + 4, Self::HEADER - 7],
@@ -634,13 +656,10 @@ impl<A: Copy + 'static> RouteMenu<A> {
         } else {
             "Portable | Route selected"
         };
+        let has_fault = self.enabled && self.ports.as_ref().is_some_and(|ports| ports.faults() > 0);
         let end = status
             .char_indices()
-            .nth(if self.enabled && self.ports.is_some() {
-                26
-            } else {
-                32
-            })
+            .nth(if has_fault { 26 } else { 32 })
             .map_or(status.len(), |(i, _)| i);
         Self::text(
             &mut self.display,
@@ -651,32 +670,23 @@ impl<A: Copy + 'static> RouteMenu<A> {
         );
         if self.enabled
             && let Some(ports) = &self.ports
+            && ports.faults() > 0
         {
             let faults = ports.faults();
-            let label = if faults != 0 {
-                format!("Ports: {faults} bad")
-            } else if ports.pending() != 0 {
-                "Ports: checking".into()
-            } else {
-                "Ports: OK".into()
-            };
+            let label = format!("! {faults} port(s) bad");
             self.display.fill(
                 &Rect::new(
                     [width * 2 / 3, Self::STATUS],
                     [width - 2, Display::VERTICAL_RESOLUTION - 2],
                 ),
-                theme.background_active,
+                Color::new(140, 28, 34),
             );
             Self::text(
                 &mut self.display,
                 &label,
-                width * 2 / 3 + 5,
+                width * 2 / 3 + 6,
                 Self::STATUS + 3,
-                if faults != 0 {
-                    PortState::Missing.color()
-                } else {
-                    theme.text_selected
-                },
+                Color::new(255, 220, 220),
             );
         }
         self.display.render();

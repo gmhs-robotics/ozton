@@ -134,6 +134,10 @@ impl TrackingSource for DifferentialTracking {
         Some(self)
     }
 
+    fn drive_source_mut(&mut self) -> Option<&mut Self> {
+        Some(self)
+    }
+
     fn sample(&mut self, sink: &mut MeasurementSink<'_>) {
         let feedback = self.read_wheels();
         let positions = feedback.map(|sample| sample.map(|wheel| wheel.position));

@@ -97,7 +97,7 @@ pub(super) fn layout(kind: u64) -> Option<Layout> {
 
 fn write_value(out: &mut Vec<u8>, ty: Ty, value: Value<'_>) -> Option<()> {
     match (ty, value) {
-        (F, Value::Number(v)) if (v as f32 as f64).to_bits() == v.to_bits() => {
+        (F, Value::Number(v)) if f64::from(v as f32).to_bits() == v.to_bits() => {
             out.extend_from_slice(&(v as f32).to_le_bytes());
         }
         (U, Value::Unsigned(v)) => put_varint(out, v),

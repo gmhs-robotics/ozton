@@ -1,13 +1,17 @@
 //! Read-only controller telemetry and the live field workspace.
 mod usb;
 
-use std::{path::{Path, PathBuf}, sync::{Arc, mpsc}, time::{Duration, SystemTime, UNIX_EPOCH}};
+use std::{
+    path::{Path, PathBuf},
+    sync::{mpsc, Arc},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use egui_macroquad::egui as eg;
 
 use crate::{
-    App,
     theme::{self, Palette},
+    App,
 };
 
 const STALE_AFTER: Duration = Duration::from_millis(1500);
@@ -33,7 +37,10 @@ impl Live {
     }
 
     pub fn capture_path(&self) -> Option<&Path> {
-        self.stream.as_ref().map(|stream| stream.capture.as_path()).or(self.last_capture.as_deref())
+        self.stream
+            .as_ref()
+            .map(|stream| stream.capture.as_path())
+            .or(self.last_capture.as_deref())
     }
 
     pub fn stop_and_review(&mut self) {
@@ -44,7 +51,9 @@ impl Live {
         }
     }
 
-    pub fn take_review(&mut self) -> Option<PathBuf> { self.review_ready.take() }
+    pub fn take_review(&mut self) -> Option<PathBuf> {
+        self.review_ready.take()
+    }
 
     pub fn active(&self) -> bool {
         self.stream.is_some()
@@ -98,7 +107,11 @@ impl Live {
         }
         if self.pending_autoconnect && self.scan.is_none() && !self.active() {
             self.pending_autoconnect = false;
-            if let Some(port) = self.selected.clone().or_else(|| self.ports.first().cloned()) {
+            if let Some(port) = self
+                .selected
+                .clone()
+                .or_else(|| self.ports.first().cloned())
+            {
                 let stamp = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
@@ -106,7 +119,9 @@ impl Live {
                 let name = format!("usb-{stamp}.log");
                 let capture = if let Some(root) = root {
                     let runs = root.join("runs");
-                    std::fs::create_dir_all(&runs).ok().map(|()| runs.join(&name))
+                    std::fs::create_dir_all(&runs)
+                        .ok()
+                        .map(|()| runs.join(&name))
                 } else {
                     Some(std::env::temp_dir().join(&name))
                 };
@@ -132,10 +147,9 @@ impl Live {
                 self.retrying = false;
                 return None;
             }
-            Ok(usb::Event::Closed(result)) => {
-                result.map(|()| "Controller disconnected")
-                    .map_err(|error| format!("Controller connection ended. {error}"))
-            }
+            Ok(usb::Event::Closed(result)) => result
+                .map(|()| "Controller disconnected")
+                .map_err(|error| format!("Controller connection ended. {error}")),
             Err(mpsc::TryRecvError::Disconnected) => {
                 Err("Controller reader stopped unexpectedly".into())
             }
@@ -163,7 +177,10 @@ impl Live {
 
     pub fn pose(&self) -> Option<[f32; 3]> {
         let sample = self.latest()?;
-        (self.connected && !self.retrying && sample.trusted && sample.received.elapsed() < STALE_AFTER)
+        (self.connected
+            && !self.retrying
+            && sample.trusted
+            && sample.received.elapsed() < STALE_AFTER)
             .then_some(sample.position)
     }
 
@@ -219,16 +236,25 @@ impl Live {
                     .clicked()
                 {
                     if let Some(port) = self.selected.clone() {
-                        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+                        let stamp = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis();
                         let name = format!("usb-{stamp}.log");
                         let capture = if let Some(root) = root {
                             let runs = root.join("runs");
                             match std::fs::create_dir_all(&runs) {
                                 Ok(()) => Some(runs.join(&name)),
-                                Err(error) => { ui.colored_label(p.red, error.to_string()); None }
+                                Err(error) => {
+                                    ui.colored_label(p.red, error.to_string());
+                                    None
+                                }
                             }
                         } else {
-                            rfd::FileDialog::new().set_file_name(&name).add_filter("Ozton recording", &["log"]).save_file()
+                            rfd::FileDialog::new()
+                                .set_file_name(&name)
+                                .add_filter("Ozton recording", &["log"])
+                                .save_file()
                         };
                         if let Some(path) = capture {
                             self.last_capture = None;
@@ -318,10 +344,14 @@ impl App {
             return;
         }
         if !source.is_file() {
-            self.fail(format!("USB capture file is unavailable: {}", source.display()));
+            self.fail(format!(
+                "USB capture file is unavailable: {}",
+                source.display()
+            ));
             return;
         }
-        let name = source.file_name()
+        let name = source
+            .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| "usb-capture.log".into());
         let Some(destination) = rfd::FileDialog::new()
@@ -396,18 +426,22 @@ impl App {
                             ("LOG UNAVAILABLE", p.red)
                         };
                         ui.colored_label(color, label);
+                        let mut path_str = path.display().to_string();
                         ui.add(
-                            eg::Label::new(
-                                eg::RichText::new(path.display().to_string())
-                                    .monospace()
-                                    .small(),
-                            )
-                            .truncate(),
+                            eg::TextEdit::singleline(&mut path_str)
+                                .font(eg::TextStyle::Monospace)
+                                .desired_width(260.0),
                         )
                         .on_hover_text(path.display().to_string());
                         if ui.small_button("Copy path").clicked() {
-                            ui.ctx().copy_text(path.display().to_string());
-                            self.succeed("Log path copied");
+                            if crate::clipboard::set_text(&path.display().to_string()) {
+                                self.succeed("Log path copied");
+                            } else {
+                                self.fail("Clipboard unavailable");
+                            }
+                        }
+                        if ui.small_button("Open folder").clicked() {
+                            crate::clipboard::open_folder(&path);
                         }
                         let save_copy = ui
                             .add_enabled(!active && exists, eg::Button::new("Save copy…"))

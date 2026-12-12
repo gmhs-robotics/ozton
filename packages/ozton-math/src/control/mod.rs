@@ -12,7 +12,7 @@ mod tbh;
 use core::time::Duration;
 
 pub use bang_bang::BangBang;
-pub use controller::Direction;
+pub use controller::{ButtonEdge, Direction, button_edge, deadzone};
 pub use feedforward::{
     ArmFeedforward, ArmFeedforwardSetpoint, ElevatorFeedforward, ElevatorFeedforwardSetpoint,
     MotorFeedforward, MotorFeedforwardSetpoint,

@@ -39,6 +39,28 @@ impl App {
             });
         });
         let p = theme::Palette::from_ui(ui);
+        if let Some(root) = self.root().map(std::path::Path::to_path_buf) {
+            let runs_dir = root.join("runs");
+            let mut dir_text = runs_dir.display().to_string();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(eg::RichText::new("Log directory:").small().color(p.dim));
+                ui.add(
+                    eg::TextEdit::singleline(&mut dir_text)
+                        .font(eg::TextStyle::Monospace)
+                        .desired_width(320.0),
+                );
+                if ui.small_button("Copy path").clicked() {
+                    if crate::clipboard::set_text(&dir_text) {
+                        self.succeed("Runs directory path copied");
+                    } else {
+                        self.fail("Clipboard unavailable");
+                    }
+                }
+                if ui.small_button("Open folder").clicked() {
+                    crate::clipboard::open_folder(&runs_dir);
+                }
+            });
+        }
         theme::panel(ui).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.heading("Project recordings");
@@ -81,7 +103,7 @@ impl App {
                                 .selected(active == Some(&entry.path))
                                 .truncate()
                                 .min_size(eg::vec2(
-                                    (ui.available_width() - 94.0).max(90.0),
+                                    (ui.available_width() - 165.0).max(90.0),
                                     row_height,
                                 ));
                             if ui
@@ -90,6 +112,9 @@ impl App {
                                 .clicked()
                             {
                                 selected = Some(entry.path.clone());
+                            }
+                            if ui.small_button("Copy path").clicked() {
+                                crate::clipboard::set_text(&entry.path.display().to_string());
                             }
                             let size = if entry.bytes < 1024 * 1024 {
                                 format!("{:.1} KiB", entry.bytes as f64 / 1024.0)
@@ -117,7 +142,14 @@ impl App {
                 ui.heading("Appearance");
                 let mut changed = ui.checkbox(&mut self.prefs.light, "Light theme").changed();
                 let mut scale = self.prefs.ui_scale();
-                if ui.add(eg::Slider::new(&mut scale, 0.8..=2.0).step_by(0.05).text("UI scale")).changed() {
+                if ui
+                    .add(
+                        eg::Slider::new(&mut scale, 0.8..=2.0)
+                            .step_by(0.05)
+                            .text("UI scale"),
+                    )
+                    .changed()
+                {
                     self.prefs.scale = Some(scale);
                     changed = true;
                 }

@@ -1,6 +1,7 @@
 //! Native Ozton engineering workspace.
 pub use ozton_hub::log;
 
+mod clipboard;
 mod desktop_commands;
 mod desktop_deploy;
 mod desktop_description;
@@ -9,19 +10,16 @@ mod desktop_editor;
 mod desktop_feedback;
 mod desktop_home;
 mod desktop_journal;
-mod desktop_terminal;
 mod desktop_live;
 mod desktop_pages;
-mod desktop_planner;
 mod desktop_project;
 mod desktop_replay;
 mod desktop_robot;
 mod desktop_shell;
 mod desktop_tasks;
+mod desktop_terminal;
 mod desktop_theme;
 mod desktop_tuning;
-mod desktop_values;
-mod ide;
 mod layout;
 mod models;
 mod scene;
@@ -48,8 +46,6 @@ fn open_dialog(ext: &[&str]) -> Option<PathBuf> {
 struct App {
     deployment: desktop_deploy::Deployment,
     terminal: desktop_terminal::Terminal,
-    planner: desktop_planner::Planner,
-    ide: ide::Ide,
     prefs: Preferences,
     page: Page,
     project: Option<Project>,
@@ -93,7 +89,7 @@ impl App {
     }
 
     fn has_changes(&self) -> bool {
-        self.dirty || self.description.has_changes() || self.planner.has_changes()
+        self.dirty || self.description.has_changes()
     }
 
     fn busy(&self) -> bool {
@@ -138,16 +134,12 @@ impl App {
         let live_connected = self.live.connected();
         let live_capture = self.live.capture_path().map(Path::to_path_buf);
         let live_pose = self.live.pose();
-        let (live_rows, live_bytes) = live_view
-            .as_ref()
-            .map_or((0, 0), |v| (v.rows, v.bytes));
+        let (live_rows, live_bytes) = live_view.as_ref().map_or((0, 0), |v| (v.rows, v.bytes));
         let (open_log, session_count, duration_s) = if let Some(run) = &self.recordings.loaded {
             (
                 Some(run.path.clone()),
                 run.sessions.len(),
-                run.sessions
-                    .get(self.session)
-                    .map_or(0.0, |s| s.duration),
+                run.sessions.get(self.session).map_or(0.0, |s| s.duration),
             )
         } else if let Some(view) = &live_view {
             (live_capture.clone(), 1, view.session.duration)
@@ -188,7 +180,11 @@ impl App {
                 .as_ref()
                 .and_then(|r| r.sessions.get(self.session))
                 .map(std::sync::Arc::clone)
-                .or_else(|| live_view.as_ref().map(|v| std::sync::Arc::clone(&v.session)))
+                .or_else(|| {
+                    live_view
+                        .as_ref()
+                        .map(|v| std::sync::Arc::clone(&v.session))
+                })
         };
         ipc.update(ozton_hub::instance::HubSnapshot {
             summary: ozton_hub::instance::WorkspaceSummary {
@@ -298,9 +294,7 @@ impl App {
     }
 
     fn render(&mut self) {
-        if self.page == Page::Planner {
-            self.refresh_geometry();
-            self.planner.render(&self.effective, self.assets.as_ref());
+        if self.project.is_none() {
             return;
         }
         if let Some(rect) = self.viewport {
@@ -312,10 +306,21 @@ impl App {
                         && scene::estimate_at(&v.session, v.session.duration).is_some()
                 }) {
                     self.replay.t = view.session.duration;
-                    self.replay.render(rect, &view.session, &self.effective,
-                        self.assets.as_ref(), false, false);
+                    self.replay.render(
+                        rect,
+                        &view.session,
+                        &self.effective,
+                        self.assets.as_ref(),
+                        false,
+                        false,
+                    );
                 } else {
-                    self.replay.render_live(rect, &self.effective, self.assets.as_ref(), self.live.pose());
+                    self.replay.render_live(
+                        rect,
+                        &self.effective,
+                        self.assets.as_ref(),
+                        self.live.pose(),
+                    );
                 }
             } else if self.page == Page::Robot {
                 self.replay.render(
@@ -325,15 +330,6 @@ impl App {
                     self.assets.as_ref(),
                     true,
                     false,
-                );
-            } else if self.page == Page::Home {
-                self.replay.render(
-                    rect,
-                    &log::Session::default(),
-                    &self.effective,
-                    self.assets.as_ref(),
-                    false,
-                    true,
                 );
             } else if let Some(run) = self.recordings.loaded.as_ref() {
                 self.replay.render(
@@ -391,8 +387,28 @@ async fn main() {
             theme::Palette::new(app.prefs.light, app.prefs.accent).bg,
         ));
         egui_macroquad::ui(|ctx| {
+            let paste_shortcut = (is_key_down(KeyCode::LeftControl)
+                || is_key_down(KeyCode::RightControl)
+                || is_key_down(KeyCode::LeftSuper)
+                || is_key_down(KeyCode::RightSuper))
+                && is_key_pressed(KeyCode::V);
+            let shift_insert = (is_key_down(KeyCode::LeftShift)
+                || is_key_down(KeyCode::RightShift))
+                && is_key_pressed(KeyCode::Insert);
+            if paste_shortcut || shift_insert {
+                if let Some(text) = clipboard::get_text() {
+                    ctx.input_mut(|i| i.events.push(eg::Event::Paste(text)));
+                }
+            }
             scene::set_ui_screen(ctx.screen_rect());
             app.ui(ctx);
+            ctx.output_mut(|o| {
+                for cmd in &o.commands {
+                    if let eg::OutputCommand::CopyText(text) = cmd {
+                        clipboard::set_text(text);
+                    }
+                }
+            });
         });
         app.render();
         set_default_camera();

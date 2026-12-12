@@ -13,6 +13,7 @@ pub(crate) struct QuickActions {
 enum Action {
     New,
     Open,
+    CloseProject,
     Save,
     OpenRecording,
     Import,
@@ -23,10 +24,11 @@ enum Action {
 }
 
 impl Action {
-    const FILE: [Self; 6] = [
+    const FILE: [Self; 7] = [
         Self::New,
         Self::Open,
         Self::Save,
+        Self::CloseProject,
         Self::OpenRecording,
         Self::Import,
         Self::Export,
@@ -36,6 +38,7 @@ impl Action {
         match self {
             Self::New => "New robot project…",
             Self::Open => "Open project folder…",
+            Self::CloseProject => "Close project",
             Self::Save => "Save project settings",
             Self::OpenRecording => "Open recording…",
             Self::Import => "Import recordings…",
@@ -50,11 +53,14 @@ impl Action {
         match self {
             Self::New => !app.busy() && !app.dirty && !app.description.has_changes(),
             Self::Open => !app.busy(),
+            Self::CloseProject => app.project.is_some() && !app.busy() && !app.live.active(),
             Self::Save => app.project.is_some() && app.dirty,
-            Self::OpenRecording | Self::Import | Self::Run => !app.recordings.busy(),
-            Self::Export => app.recordings.loaded.is_some(),
+            Self::OpenRecording | Self::Import | Self::Run => {
+                app.project.is_some() && !app.recordings.busy()
+            }
+            Self::Export => app.project.is_some() && app.recordings.loaded.is_some(),
             Self::Build => app.build_blocked().is_none(),
-            Self::Workspace(_) => true,
+            Self::Workspace(_) => app.project.is_some(),
         }
     }
 
@@ -62,6 +68,7 @@ impl Action {
         match self {
             Self::New => app.new_project(),
             Self::Open => app.pick_project(),
+            Self::CloseProject => app.close_project(),
             Self::Save => {
                 app.save();
             }
@@ -118,7 +125,6 @@ impl App {
             || self.pending_quit
             || self.command.is_some()
             || self.feedback.showing_details()
-            || self.planner.confirming()
     }
 
     pub(crate) fn dialogs(&mut self, ctx: &eg::Context) {

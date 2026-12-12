@@ -61,16 +61,18 @@ impl App {
                 });
             }
         } else if self.project.is_some() {
-            if ui.button("Create authoritative robot.ron").clicked() {
+            if ui.button("Create robot.yaml").clicked() {
                 if let (Some(root), Some(p)) =
                     (self.root().map(Path::to_path_buf), self.project.as_ref())
                 {
                     self.description.create(&root, p.name.clone());
                 }
             }
-            ui.small("Legacy project metadata remains available; create a measured RON description for Rust generation.");
+            ui.small(
+                "Create a lean robot.yaml description for chassis geometry, ports, and mounts.",
+            );
             if let Some(project) = &mut self.project {
-                if self.editor.ui(ui, project) {
+                if self.editor.metadata_ui(ui, project) {
                     self.dirty = true;
                 }
             }

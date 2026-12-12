@@ -14,10 +14,15 @@ const SESSION_TOOLS: &[&str] = &[
     "fit_feedforward",
     "fit_drive_load",
     "fit_pulses",
+    "fit_coast",
     "step",
 ];
 
-type ToolDef = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
+type ToolDef = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, &'static str)],
+);
 
 const TOOLS: &[ToolDef] = &[
     (
@@ -135,6 +140,11 @@ const TOOLS: &[ToolDef] = &[
         &[("log", "optional_string"), ("session", "optional_integer")],
     ),
     (
+        "fit_coast",
+        "Fit coast deceleration, glide distances, stopping reversals, and recommended StoppingConfig from recorded DRIVE logs.",
+        &[("log", "optional_string"), ("session", "optional_integer")],
+    ),
+    (
         "step",
         "Compute observed rise time, overshoot and settling over a declared step.",
         &[
@@ -149,28 +159,8 @@ const TOOLS: &[ToolDef] = &[
         ],
     ),
     (
-        "plan_inspect",
-        "Inspect authored path geometry and sample count, optionally using project field dimensions.",
-        &[("plan_json", "string"), ("robot_json", "optional_string")],
-    ),
-    (
-        "plan_rust",
-        "Generate Ozton host-build Rust from an authored route plan.",
-        &[("plan_json", "string")],
-    ),
-    (
         "description_read",
-        "Read validated RON hardware description, dimensions and controller settings.",
-        &[("directory", "string")],
-    ),
-    (
-        "description_generate",
-        "Regenerate the owned Rust configuration module from robot.ron.",
-        &[("directory", "string")],
-    ),
-    (
-        "scaffold_build",
-        "Create a missing build.rs using shared Ozton build support; never overwrite an existing script.",
+        "Read validated YAML robot description, dimensions, devices, and sensor mounts.",
         &[("directory", "string")],
     ),
     (
@@ -245,7 +235,7 @@ fn definitions() -> Vec<Value> {
                     "additionalProperties": false
                 },
                 "annotations": {
-                    "readOnlyHint": !matches!(*name, "init" | "import" | "description_generate" | "scaffold_build"),
+                    "readOnlyHint": !matches!(*name, "init" | "import"),
                     "destructiveHint": false
                 }
             })
@@ -314,10 +304,7 @@ fn call(params: &Value) -> Result<Value, String> {
 
         for &(key, kind) in *spec {
             if key == "log" {
-                let value = explicit_log
-                    .or(hub_log)
-                    .unwrap_or("<live>")
-                    .to_owned();
+                let value = explicit_log.or(hub_log).unwrap_or("<live>").to_owned();
                 args.push(value);
                 continue;
             }
@@ -404,7 +391,9 @@ pub fn message(line: &str) -> Option<Value> {
         Some("ping") => json!({}),
         Some("tools/list") => json!({"tools": definitions()}),
         Some("tools/call") => match call(&v["params"]) {
-            Ok(r) => json!({"content": [{"type": "text", "text": r.to_string()}], "isError": false}),
+            Ok(r) => {
+                json!({"content": [{"type": "text", "text": r.to_string()}], "isError": false})
+            }
             Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
         },
         _ => {

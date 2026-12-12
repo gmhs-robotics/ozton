@@ -1,18 +1,48 @@
-//! Read-only telemetry for connected V5 smart motors and rotation sensors.
-//! No SmartPort or Motor is constructed, and no device state is changed.
+//! Read-only telemetry for connected V5 smart motors, rotation sensors, and distance sensors.
+//! No SmartPort or device wrapper is constructed, and no device state is changed.
+use std::cell::RefCell;
+
 use ozton_diagnostics::serial::Frame;
 use vex_sdk::{
     V5_DeviceType, V5_MAX_DEVICE_PORTS, V5MotorControlMode, V5MotorEncoderUnits,
-    vexDeviceAbsEncPositionGet, vexDeviceAbsEncVelocityGet, vexDeviceGetByIndex,
-    vexDeviceGetStatus, vexDeviceMotorActualVelocityGet, vexDeviceMotorBrakeModeGet,
-    vexDeviceMotorCurrentGet, vexDeviceMotorEncoderUnitsGet, vexDeviceMotorModeGet,
-    vexDeviceMotorPositionGet, vexDeviceMotorTargetGet, vexDeviceMotorTemperatureGet,
-    vexDeviceMotorTorqueGet, vexDeviceMotorVelocityGet, vexDeviceMotorVoltageGet,
+    vexDeviceAbsEncPositionGet, vexDeviceAbsEncVelocityGet, vexDeviceDistanceConfidenceGet,
+    vexDeviceDistanceDistanceGet, vexDeviceGetByIndex, vexDeviceGetStatus,
+    vexDeviceMotorActualVelocityGet, vexDeviceMotorBrakeModeGet, vexDeviceMotorCurrentGet,
+    vexDeviceMotorEncoderUnitsGet, vexDeviceMotorModeGet, vexDeviceMotorPositionGet,
+    vexDeviceMotorTargetGet, vexDeviceMotorTemperatureGet, vexDeviceMotorTorqueGet,
+    vexDeviceMotorVelocityGet, vexDeviceMotorVoltageGet,
 };
 use vexide::smart::motor::MotorControl;
 
-/// Discover connected motors and rotation sensors from one device table snapshot and report measured
-/// values. Firmware target registers are reported separately from software commands.
+std::thread_local! {
+    static PORT_LABELS: RefCell<[Option<&'static str>; 21]> = const { RefCell::new([None; 21]) };
+}
+
+/// Register human-readable device names from the robot manifest for automatic telemetry.
+pub fn set_port_labels(entries: impl IntoIterator<Item = (u8, &'static str)>) {
+    PORT_LABELS.with(|labels| {
+        let mut labels = labels.borrow_mut();
+        for (port, label) in entries {
+            if (1..=21).contains(&port) {
+                labels[usize::from(port - 1)] = Some(label);
+            }
+        }
+    });
+}
+
+fn port_name(index: usize, buf: &mut String) {
+    buf.clear();
+    let custom = PORT_LABELS.with(|labels| labels.borrow()[index]);
+    if let Some(label) = custom {
+        buf.push_str(label);
+    } else {
+        use core::fmt::Write;
+        let _ = write!(buf, "port_{}", index + 1);
+    }
+}
+
+/// Discover connected motors, rotation sensors, and distance sensors from one device table
+/// snapshot and report measured values automatically.
 pub fn sample(frame: Frame) {
     let mut devices = [V5_DeviceType::kDeviceTypeNoSensor; V5_MAX_DEVICE_PORTS];
     // SAFETY: the buffer is the SDK's documented maximum device table length.
@@ -20,7 +50,35 @@ pub fn sample(frame: Frame) {
         vexDeviceGetStatus(devices.as_mut_ptr());
     }
     let targets = crate::odometric::command_targets();
+    let mut name_buf = String::new();
     for (index, kind) in devices.iter().take(21).enumerate() {
+        if *kind == V5_DeviceType::kDeviceTypeDistanceSensor {
+            let port = index + 1;
+            // SAFETY: valid smart-port index for a distance sensor; read-only SDK calls.
+            let sample = unsafe {
+                let device = vexDeviceGetByIndex(index as u32);
+                if device.is_null() {
+                    continue;
+                }
+                (
+                    vexDeviceDistanceDistanceGet(device),
+                    vexDeviceDistanceConfidenceGet(device),
+                )
+            };
+            port_name(index, &mut name_buf);
+            use ozton_diagnostics::{serial::Level, wire::Value};
+            frame.typed(
+                Level::Debug,
+                "DISTANCE",
+                [
+                    ("name", Value::Text(&name_buf)),
+                    ("port", Value::Unsigned(port as u64)),
+                    ("raw_mm", Value::Unsigned(u64::from(sample.0))),
+                    ("confidence", Value::Unsigned(u64::from(sample.1))),
+                ],
+            );
+            continue;
+        }
         if *kind == V5_DeviceType::kDeviceTypeAbsEncSensor {
             let port = index + 1;
             // SAFETY: the table identifies a rotation sensor on a valid port.
@@ -35,11 +93,13 @@ pub fn sample(frame: Frame) {
                     f64::from(vexDeviceAbsEncVelocityGet(device)) / 100.0,
                 )
             };
+            port_name(index, &mut name_buf);
             use ozton_diagnostics::{serial::Level, wire::Value};
             frame.typed(
                 Level::Debug,
                 "ROTATION",
                 [
+                    ("name", Value::Text(&name_buf)),
                     ("port", Value::Unsigned(port as u64)),
                     ("raw_position_deg", Value::measurement(sample.0)),
                     ("raw_velocity_dps", Value::measurement(sample.1)),
@@ -113,8 +173,10 @@ pub fn sample(frame: Frame) {
             }
             None => ("sdk", f64::NAN, target_rpm, target_deg),
         };
+        port_name(index, &mut name_buf);
+        let safe_name = ozton_diagnostics::serial::field(&name_buf);
         frame.row("MOTOR", format_args!(
-            "name=port_{port},port={port},measured_v={volts:.3},current_a={current:.3},temp_c={temperature:.2},rpm={rpm:.2},torque_nm={torque:.4},request_v={request_v:.3},position_deg={position:.3},command_mode={command_mode},request_rpm={request_rpm},request_deg={request_deg},brake_mode=sdk_{brake},sdk_mode={mode}"
+            "name={safe_name},port={port},measured_v={volts:.3},current_a={current:.3},temp_c={temperature:.2},rpm={rpm:.2},torque_nm={torque:.4},request_v={request_v:.3},position_deg={position:.3},command_mode={command_mode},request_rpm={request_rpm},request_deg={request_deg},brake_mode=sdk_{brake},sdk_mode={mode}"
         ));
     }
 }

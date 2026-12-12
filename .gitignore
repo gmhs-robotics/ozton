@@ -1,3 +1,6 @@
 /target/
 /.vercel/
 /tools/log-replay/target/
+/tools/ozton-v5/target/
+/tools/robot-description/target/
+/tools/robot-description/Cargo.lock

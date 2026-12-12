@@ -3,16 +3,24 @@ use std::{
     fs::{File, OpenOptions},
     io::{BufWriter, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc},
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
 
 use ozton_diagnostics::wire::{self, transport::Receiver, Packet, Value};
 use vex_v5_serial::{
+    protocol::{
+        cdc::cmds::USER_CDC,
+        cdc2::{
+            controller::{UserDataPacket, UserDataPayload},
+            ecmds::USER_READ,
+            Cdc2ReplyPacket,
+        },
+        Decode, DecodeError,
+    },
+    serial::{find_devices, SerialDevice},
     Connection,
-    protocol::{Decode, DecodeError, cdc::cmds::USER_CDC, cdc2::{Cdc2ReplyPacket, ecmds::USER_READ, controller::{UserDataPacket, UserDataPayload}}},
-    serial::{SerialDevice, find_devices},
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
@@ -32,7 +40,9 @@ struct LinkRetry {
 impl LinkRetry {
     fn missed(&mut self) -> Duration {
         self.consecutive = self.consecutive.saturating_add(1);
-        RETRY_MIN.saturating_mul(1 << (self.consecutive - 1).min(5)).min(RETRY_MAX)
+        RETRY_MIN
+            .saturating_mul(1 << (self.consecutive - 1).min(5))
+            .min(RETRY_MAX)
     }
     fn received(&mut self) -> u32 {
         std::mem::take(&mut self.consecutive)
@@ -69,7 +79,9 @@ impl Window {
         if row.kind == "PATH_PLAN" {
             self.path_reference.clear();
         }
-        if matches!(row.kind.as_str(), "PATH_PLAN" | "PATH_SAMPLE") && self.path_reference.len() < 256 {
+        if matches!(row.kind.as_str(), "PATH_PLAN" | "PATH_SAMPLE")
+            && self.path_reference.len() < 256
+        {
             self.path_reference.push(row.clone());
         }
         if self.rows.len() == VIEW_ROWS {
@@ -86,11 +98,22 @@ impl Window {
             }
         }
         let first_window_line = self.rows.front().map_or(0, |r| r.line);
-        rows.extend(self.path_reference.iter().filter(|r| r.line < first_window_line).cloned());
+        rows.extend(
+            self.path_reference
+                .iter()
+                .filter(|r| r.line < first_window_line)
+                .cloned(),
+        );
         rows.sort_by_key(|r| r.line);
         let session = Arc::new(crate::log::Session::from_rows(rows, rejected as usize));
         let report = ozton_hub::analysis::summary(&session);
-        View { rows: self.total as u64, bytes, rejected, session, report }
+        View {
+            rows: self.total as u64,
+            bytes,
+            rejected,
+            session,
+            report,
+        }
     }
 }
 
@@ -109,7 +132,8 @@ pub(super) fn scan() -> mpsc::Receiver<Result<Vec<String>, String>> {
                 let mut ports: Vec<String> = devices
                     .into_iter()
                     .filter_map(|d| match d {
-                        SerialDevice::Controller { system_port } | SerialDevice::Brain { system_port, .. } => Some(system_port),
+                        SerialDevice::Controller { system_port }
+                        | SerialDevice::Brain { system_port, .. } => Some(system_port),
                         _ => None,
                     })
                     .collect();
@@ -119,7 +143,11 @@ pub(super) fn scan() -> mpsc::Receiver<Result<Vec<String>, String>> {
             })
             .map_err(|e| format!("Controller discovery failed. {e}"));
         match &result {
-            Ok(ports) => crate::desktop_journal::event("INFO", "usb", format!("discovered devices: {ports:?}")),
+            Ok(ports) => crate::desktop_journal::event(
+                "INFO",
+                "usb",
+                format!("discovered devices: {ports:?}"),
+            ),
             Err(error) => crate::desktop_journal::event("ERROR", "usb", error),
         }
         let _ = tx.send(result);
@@ -154,7 +182,11 @@ impl Stream {
         let published = Arc::clone(&view);
         let capture_path = capture.clone();
         thread::spawn(move || {
-            crate::desktop_journal::event("INFO", "usb", format!("opening port={system_port} capture={}", capture.display()));
+            crate::desktop_journal::event(
+                "INFO",
+                "usb",
+                format!("opening port={system_port} capture={}", capture.display()),
+            );
             let run = || -> Result<(), String> {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -344,8 +376,16 @@ impl Stream {
             };
             let result = run();
             match &result {
-                Ok(()) => crate::desktop_journal::event("INFO", "usb", format!("closed port={system_port} capture={}", capture.display())),
-                Err(error) => crate::desktop_journal::event("ERROR", "usb", format!("port={system_port} capture={}: {error}", capture.display())),
+                Ok(()) => crate::desktop_journal::event(
+                    "INFO",
+                    "usb",
+                    format!("closed port={system_port} capture={}", capture.display()),
+                ),
+                Err(error) => crate::desktop_journal::event(
+                    "ERROR",
+                    "usb",
+                    format!("port={system_port} capture={}: {error}", capture.display()),
+                ),
             }
             let _ = send.send(Event::Closed(result));
         });
@@ -370,7 +410,9 @@ impl Stream {
 
 // The upstream reply decodes stdout as a NUL-terminated UTF-8 String.
 // Decode the same CDC packet as bytes instead; the envelope tolerates padding.
-struct RawPayload { data: Vec<u8> }
+struct RawPayload {
+    data: Vec<u8>,
+}
 impl Decode for RawPayload {
     fn decode(data: &mut &[u8]) -> Result<Self, DecodeError> {
         let _channel = u8::decode(data)?;
@@ -392,7 +434,12 @@ impl Capture {
         let mut file = BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?);
         file.write_all(wire::FILE_HEADER)?;
         file.flush()?;
-        Ok(Self { receiver: Receiver::default(), file, window: Window::default(), bytes: wire::FILE_HEADER.len() as u64 })
+        Ok(Self {
+            receiver: Receiver::default(),
+            file,
+            window: Window::default(),
+            bytes: wire::FILE_HEADER.len() as u64,
+        })
     }
     fn push(&mut self, data: &[u8]) -> std::io::Result<Option<Sample>> {
         let mut result = Ok(());
@@ -404,15 +451,25 @@ impl Capture {
         self.receiver.push(data, |packet| {
             if result.is_ok() {
                 result = file.write_all(packet.bytes());
-                if result.is_ok() { *bytes += packet.bytes().len() as u64; window.push(&packet); }
+                if result.is_ok() {
+                    *bytes += packet.bytes().len() as u64;
+                    window.push(&packet);
+                }
             }
-            if let Some(pose) = pose(&packet) { latest = Some(pose); }
+            if let Some(pose) = pose(&packet) {
+                latest = Some(pose);
+            }
         });
         result?;
         let lost = self.receiver.rejected.saturating_sub(rejected);
         if lost > 0 {
             let mut gap = Vec::new();
-            wire::encode(&mut gap, "USB_GAP", None, [("corrupt_frames", Value::Unsigned(lost))])?;
+            wire::encode(
+                &mut gap,
+                "USB_GAP",
+                None,
+                [("corrupt_frames", Value::Unsigned(lost))],
+            )?;
             self.file.write_all(&gap)?;
             self.bytes += gap.len() as u64;
         }
@@ -425,17 +482,34 @@ impl Capture {
         self.file.flush()?;
         self.file.get_ref().sync_data()
     }
-    fn finish(&mut self) -> std::io::Result<()> { self.checkpoint() }
+    fn finish(&mut self) -> std::io::Result<()> {
+        self.checkpoint()
+    }
 }
 impl Drop for Capture {
     fn drop(&mut self) {
-        if let Err(error) = self.checkpoint() { crate::desktop_journal::event("ERROR", "usb", format!("final capture checkpoint: {error}")); }
-        crate::desktop_journal::event("INFO", "usb", format!("capture finalized bytes={} rows={} rejected={}", self.bytes, self.window.total, self.receiver.rejected));
+        if let Err(error) = self.checkpoint() {
+            crate::desktop_journal::event(
+                "ERROR",
+                "usb",
+                format!("final capture checkpoint: {error}"),
+            );
+        }
+        crate::desktop_journal::event(
+            "INFO",
+            "usb",
+            format!(
+                "capture finalized bytes={} rows={} rejected={}",
+                self.bytes, self.window.total, self.receiver.rejected
+            ),
+        );
     }
 }
 
 fn pose(frame: &Packet) -> Option<Sample> {
-    if frame.kind() != "LIVE_POSE" { return None; }
+    if frame.kind() != "LIVE_POSE" {
+        return None;
+    }
     let mut position = [f32::NAN; 3];
     let mut trusted = false;
     for field in frame.fields() {
@@ -448,7 +522,9 @@ fn pose(frame: &Packet) -> Option<Sample> {
         }
     }
     position.iter().all(|x| x.is_finite()).then(|| Sample {
-        position, trusted, received: Instant::now(),
+        position,
+        trusted,
+        received: Instant::now(),
     })
 }
 
@@ -459,10 +535,18 @@ fn capture_matches_sd_recording_byte_for_byte() {
     let path = directory.path().join("capture.log");
     let mut capture = Capture::open(&path).unwrap();
     let mut frame = Vec::new();
-    wire::encode(&mut frame, "LIVE_POSE", None, [
-        ("x_m", Value::Number(0.25)), ("y_m", Value::Number(-0.5)),
-        ("heading_rad", Value::Number(1.25)), ("trusted", Value::Bool(true)),
-    ]).unwrap();
+    wire::encode(
+        &mut frame,
+        "LIVE_POSE",
+        None,
+        [
+            ("x_m", Value::Number(0.25)),
+            ("y_m", Value::Number(-0.5)),
+            ("heading_rad", Value::Number(1.25)),
+            ("trusted", Value::Bool(true)),
+        ],
+    )
+    .unwrap();
     let mut envelope = Vec::new();
     wire::transport::wrap(&frame, &mut envelope);
     let mut sample = None;
@@ -485,7 +569,9 @@ fn controller_retry_backs_off_and_resets_on_reply() {
     let mut retry = LinkRetry::default();
     assert_eq!(retry.missed(), Duration::from_millis(100));
     assert_eq!(retry.missed(), Duration::from_millis(200));
-    for _ in 0..12 { retry.missed(); }
+    for _ in 0..12 {
+        retry.missed();
+    }
     assert_eq!(retry.missed(), RETRY_MAX);
     assert_eq!(retry.received(), 15);
     assert_eq!(retry.missed(), RETRY_MIN);

@@ -288,7 +288,13 @@ pub fn compact_metric(ui: &mut eg::Ui, label: &str, value: &str, color: Color32)
             ui.set_min_width(ui.available_width());
             ui.vertical(|ui| {
                 ui.label(RichText::new(label).size(11.0).color(p.dim));
-                ui.label(RichText::new(value).size(15.0).monospace().strong().color(color));
+                ui.label(
+                    RichText::new(value)
+                        .size(15.0)
+                        .monospace()
+                        .strong()
+                        .color(color),
+                );
             });
         });
 }

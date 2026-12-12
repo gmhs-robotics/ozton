@@ -130,6 +130,7 @@ pub struct DifferentialFeedback {
     config: crate::MotionConfig,
     last_wheels: [f64; 2],
     pose_position_settled: bool,
+    pub(crate) continuous_handoff: bool,
 }
 
 impl DifferentialFeedback {
@@ -141,6 +142,7 @@ impl DifferentialFeedback {
             config: crate::MotionConfig::DEFAULT,
             last_wheels: [0.0; 2],
             pose_position_settled: false,
+            continuous_handoff: false,
         }
     }
 
@@ -153,11 +155,23 @@ impl DifferentialFeedback {
         self
     }
 
-    /// Switch feedback settings without discarding the applied wheel state.
-    pub(crate) fn reconfigure(&mut self, config: crate::MotionConfig) {
-        let wheels = self.last_wheels;
-        *self = Self::new(config.tuning).with_config(config);
-        self.last_wheels = wheels;
+    pub(crate) fn remaining_stopping_distance(
+        &self,
+        target: &DifferentialTarget,
+        feedback: Feedback,
+    ) -> Option<f64> {
+        match target {
+            DifferentialTarget::DriveToPoint { target, .. } => {
+                Some(feedback.pose.position.distance(*target))
+            }
+            DifferentialTarget::DriveToPose { target, .. } => {
+                Some(feedback.pose.position.distance(target.position))
+            }
+            DifferentialTarget::DriveDistance { meters, .. } => self
+                .start_travel
+                .map(|start| (meters.value - (feedback.forward_travel.value - start)).abs()),
+            _ => None,
+        }
     }
 
     /// Returns wheel speeds in metres per second and whether the latest sample
@@ -350,10 +364,15 @@ impl DifferentialFeedback {
                 // Misalignment continuously reduces translation while yaw PID
                 // retains steering authority; no stop-and-realign mode.
                 let sign = if *reverse { -1.0 } else { 1.0 };
+                let coast_cap = if self.continuous_handoff {
+                    f64::INFINITY
+                } else {
+                    config.settling.coast_speed_limit(distance)
+                };
                 let linear = forward(
                     &mut self.pid,
                     sign * distance * heading.cos().max(0.0),
-                    maximum_speed.value,
+                    maximum_speed.value.min(coast_cap),
                 );
                 let turn = angular(&mut self.pid, heading);
                 (drive(linear, turn), reached && slow)
@@ -414,10 +433,15 @@ impl DifferentialFeedback {
                         };
                         let heading = error_at(facing);
                         let sign = if *reverse { -1.0 } else { 1.0 };
+                        let coast_cap = if self.continuous_handoff {
+                            f64::INFINITY
+                        } else {
+                            config.settling.coast_speed_limit(distance)
+                        };
                         let speed = forward(
                             &mut self.pid,
                             sign * distance * heading.cos().max(0.0),
-                            maximum_speed.value,
+                            maximum_speed.value.min(coast_cap),
                         );
                         let turn = angular(&mut self.pid, heading);
                         (drive(speed, turn), false)
@@ -439,7 +463,12 @@ impl DifferentialFeedback {
                     }));
                 let reached = error.abs() <= options.position_tolerance.value;
                 let facing = heading.abs() <= options.heading_tolerance.value;
-                let limit = maximum_speed.value;
+                let coast_cap = if self.continuous_handoff {
+                    f64::INFINITY
+                } else {
+                    config.settling.coast_speed_limit(error.abs())
+                };
+                let limit = maximum_speed.value.min(coast_cap);
                 let translation_error = if reached {
                     0.0
                 } else {
@@ -555,10 +584,6 @@ impl DifferentialFeedback {
         }
     }
 
-    pub fn record_applied_wheels(&mut self, wheels: [f64; 2]) {
-        self.last_wheels = wheels;
-    }
-
     /// Apply coupled linear/angular command slew constraints without changing the public target API.
     pub fn limit_step(
         &mut self,
@@ -636,8 +661,9 @@ impl DifferentialFeedback {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use ozton_math::qty;
+
+    use super::*;
 
     fn sample_feedback(pose: Pose) -> Feedback {
         Feedback {
@@ -673,8 +699,14 @@ mod tests {
         assert!(!ready);
         let linear = (desired[0] + desired[1]) * 0.5;
         let angular = (desired[1] - desired[0]) / options.track_width.value;
-        assert!(linear < -0.05, "expected smooth reverse, got linear={linear}");
-        assert!(angular.abs() < 0.5, "expected gentle heading trim, got angular={angular}");
+        assert!(
+            linear < -0.05,
+            "expected smooth reverse, got linear={linear}"
+        );
+        assert!(
+            angular.abs() < 0.5,
+            "expected gentle heading trim, got angular={angular}"
+        );
     }
 
     #[test]
@@ -709,7 +741,10 @@ mod tests {
         );
         assert!(controller.pose_position_settled);
         let linear = (desired[0] + desired[1]) * 0.5;
-        assert!(linear.abs() < 1e-6, "expected in-place heading settle, got linear={linear}");
+        assert!(
+            linear.abs() < 1e-6,
+            "expected in-place heading settle, got linear={linear}"
+        );
     }
 
     #[test]
@@ -733,7 +768,10 @@ mod tests {
         assert!(!ready);
         let linear = (desired[0] + desired[1]) * 0.5;
         let angular = (desired[1] - desired[0]) / options.track_width.value;
-        assert!(linear > 0.01, "expected smooth forward creep, got linear={linear}");
+        assert!(
+            linear > 0.01,
+            "expected smooth forward creep, got linear={linear}"
+        );
         assert!(
             angular.abs() < 0.5,
             "expected gentle heading trim instead of boomerang spin, got angular={angular}"

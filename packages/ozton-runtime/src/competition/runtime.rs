@@ -1,97 +1,242 @@
-//! Competition dispatch for a robot assembled by the application.
+//! Explicit builder-driven competition runtime.
 
 use std::{fmt::Display, time::Duration};
 
-use ozton_ui::{RouteChoice, RouteSelector, RouteUi};
+use ozton_field::{Alliance, Setup, Side};
+use ozton_localization::{Localization, field::Boundary};
+use ozton_tracking::{ProvidesDriveEncoders, Tracking, TrackingSources, TrackingSystem};
+use ozton_ui::{RouteChoice, RouteSelector, RouteUi, menu::ExpectedPort};
 use vexide::competition::CompetitionMode;
 
-use super::{Alliance, RobotRoute, RouteField, selector_task::TaskSelector, session};
+use super::{
+    BoundRoute, Route, RunContext,
+    routes::{AsyncRobotCall, OpFn},
+    selector_task::TaskSelector,
+    session,
+};
 use crate::{clock::CONTROL_PERIOD, localization::LocalizationWorker};
 
-/// Hardware and behavior supplied by an application to the competition runtime.
-#[allow(async_fn_in_trait)]
-pub trait OztonCompete: Sized + 'static {
-    type Error: Display + 'static;
+type UiFactory =
+    Box<dyn FnOnce(Vec<RouteChoice<Option<usize>>>) -> Box<dyn RouteSelector<Option<usize>>>>;
 
-    const CONTROL_PERIOD: Duration = CONTROL_PERIOD;
+type LocStarter = Box<dyn FnOnce(Duration) -> LocalizationWorker>;
+type StopHook<R> = Box<dyn FnMut(&mut R)>;
+type ModeHook<R> = Box<dyn FnMut(&mut R, CompetitionMode)>;
 
-    /// Stop outputs after disable, connection changes, completion or failure.
-    /// A direct enabled-mode handoff does not call this hook.
-    fn stop(&mut self) -> Result<(), Self::Error>;
-
-    /// Stop after a control fault. Robots with active braking should override this.
-    fn fault_stop(&mut self) -> Result<(), Self::Error> {
-        self.stop()
-    }
-
-    /// Autonomous routines offered by the Brain selector, in menu order.
-    const ROUTES: &'static [RobotRoute<Self>] = &[];
-
-    /// Create the localization worker once, after hardware initialization.
-    fn start_localization(&self) -> Option<LocalizationWorker> {
-        None
-    }
-
-    /// Run for one driver activation. The application owns its loop and yields between commands.
-    /// Returning `Ok(())` stops outputs for the rest of the activation.
-    async fn driver(&mut self) -> Result<(), Self::Error>;
-
-    /// Reset application-owned transient state without writing motor outputs.
-    fn mode_changed(&mut self, _mode: CompetitionMode) {}
-}
-
-/// Runs competition lifecycle and owns its selector.
-pub struct Runtime<R: OztonCompete> {
+/// Runs competition lifecycle, UI route selection, lazy localization, and automatic telemetry.
+pub struct Runtime<R, E = crate::control_error::ControlError> {
     pub(super) robot: R,
-    pub(super) selector: TaskSelector<Option<RobotRoute<R>>>,
+    routes: Vec<Route<R, E>>,
+    bound_routes: Vec<BoundRoute<R, E>>,
+    ui_factory: Option<UiFactory>,
+    pub(super) selector: TaskSelector<Option<usize>>,
+    pub(super) control_period: Duration,
+    localization_period: Duration,
+    localization_starter: Option<LocStarter>,
     localization: Option<LocalizationWorker>,
+    ports: Option<&'static [ExpectedPort]>,
+    pub(super) driver_op: Option<OpFn<R, E>>,
+    pub(super) stop_hook: Option<StopHook<R>>,
+    pub(super) fault_stop_hook: Option<StopHook<R>>,
+    pub(super) mode_hook: Option<ModeHook<R>>,
 }
 
-impl<R: OztonCompete> Runtime<R> {
-    /// Create a runtime with autonomous selection disabled until a UI is supplied.
+impl<R: 'static, E: Display + 'static> Runtime<R, E> {
     pub fn new(robot: R) -> Self {
         Self {
             robot,
+            routes: Vec::new(),
+            bound_routes: Vec::new(),
+            ui_factory: None,
             selector: TaskSelector::new(Box::new(DisabledSelector)),
+            control_period: CONTROL_PERIOD,
+            localization_period: CONTROL_PERIOD,
+            localization_starter: None,
             localization: None,
+            ports: None,
+            driver_op: None,
+            stop_hook: None,
+            fault_stop_hook: None,
+            mode_hook: None,
         }
     }
 
-    /// Give the runtime a selector for the robot's registered routes.
-    /// An empty route list leaves the runtime without a selector.
     #[must_use]
-    pub fn with_ui(self, ui: impl RouteUi<Option<RobotRoute<R>>>) -> Self {
-        self.with_routes(ui, R::ROUTES)
+    pub fn with_ui<U: RouteUi<Option<usize>> + 'static>(mut self, ui: U) -> Self {
+        self.ui_factory = Some(Box::new(move |choices| {
+            Box::new(ui.into_selector(choices.into_iter(), None))
+        }));
+        self
     }
 
-    /// Register the route menu at runtime construction rather than on the robot trait.
+    /// Supply the expected smart port manifest (used for automatic device telemetry labels).
     #[must_use]
-    pub fn with_routes(
+    pub fn with_ports(mut self, ports: &'static [ExpectedPort]) -> Self {
+        self.ports = Some(ports);
+        self
+    }
+
+    /// Attach a lazy background localization task driven by `(Tracking, Localization)`.
+    /// Burns zero CPU while Disabled or before `localization.set_pose(...)` is called.
+    #[must_use]
+    pub fn with_localization<S: TrackingSources + 'static, B: Boundary + 'static>(
         mut self,
-        ui: impl RouteUi<Option<RobotRoute<R>>>,
-        routes: &[RobotRoute<R>],
-    ) -> Self {
-        if !routes.is_empty() {
-            let choices = routes.iter().map(|route| {
-                let variants = [RouteField::Match, RouteField::Skills].map(|field| {
-                    [Alliance::Red, Alliance::Blue]
-                        .map(|alliance| route.selected(field, alliance).map(Some))
-                });
-                RouteChoice {
-                    label: route.label,
-                    action: Some(*route),
-                    variants,
-                }
-            });
-            self.selector = TaskSelector::new(Box::new(ui.into_selector(choices, None)));
-        }
+        select: impl FnOnce(&R) -> (&Tracking<S>, &Localization<B>),
+    ) -> Self
+    where
+        Tracking<S>: TrackingSystem + ProvidesDriveEncoders,
+    {
+        let (tracking, localization) = select(&self.robot);
+        let tracking = tracking.clone();
+        let localization = localization.clone();
+        self.localization_starter = Some(Box::new(move |period| {
+            LocalizationWorker::start(tracking, localization, period)
+        }));
+        self
+    }
+
+    #[must_use]
+    pub const fn with_localization_period(mut self, period: Duration) -> Self {
+        self.localization_period = period;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_control_period(mut self, period: Duration) -> Self {
+        self.control_period = period;
+        self
+    }
+
+    #[must_use]
+    pub fn on_stop(mut self, stop: impl FnMut(&mut R) + 'static) -> Self {
+        self.stop_hook = Some(Box::new(stop));
+        self
+    }
+
+    #[must_use]
+    pub fn on_fault_stop(mut self, stop: impl FnMut(&mut R) + 'static) -> Self {
+        self.fault_stop_hook = Some(Box::new(stop));
+        self
+    }
+
+    #[must_use]
+    pub fn on_mode_change(mut self, hook: impl FnMut(&mut R, CompetitionMode) + 'static) -> Self {
+        self.mode_hook = Some(Box::new(hook));
+        self
+    }
+
+    #[must_use]
+    pub fn driver<F>(mut self, op: F) -> Self
+    where
+        F: Copy + 'static + for<'a> AsyncRobotCall<'a, R, E>,
+    {
+        self.driver_op = Some(std::rc::Rc::new(move |robot, ctx| {
+            Box::pin(op.call(robot, ctx))
+        }));
+        self
+    }
+
+    #[must_use]
+    pub fn routes(mut self, routes: impl IntoIterator<Item = Route<R, E>>) -> Self {
+        self.routes.extend(routes);
         self
     }
 
     pub async fn compete(mut self) -> ! {
-        self.localization = self.robot.start_localization();
+        #[cfg(all(feature = "logging", target_os = "vexos"))]
+        if let Some(ports) = self.ports {
+            ozton_tracking::hardware::set_port_labels(
+                ports.iter().map(|entry| (entry.port, entry.label)),
+            );
+        }
+
+        if let Some(starter) = self.localization_starter.take() {
+            self.localization = Some(starter(self.localization_period));
+        }
+
+        if let Some(factory) = self.ui_factory.take() {
+            let mut bound = Vec::new();
+            let mut choices = Vec::with_capacity(self.routes.len());
+            for route in &self.routes {
+                let mut default_id = None;
+                let variants = [Setup::Match, Setup::Skills].map(|setup| {
+                    [Alliance::Red, Alliance::Blue].map(|alliance| {
+                        [Side::Left, Side::Right].map(|side| {
+                            route.select(setup, alliance, side).map(|b| {
+                                let id = bound.len();
+                                bound.push(b);
+                                default_id.get_or_insert(id);
+                                Some(id)
+                            })
+                        })
+                    })
+                });
+                choices.push(RouteChoice {
+                    label: route.label,
+                    action: default_id,
+                    variants,
+                });
+            }
+            self.bound_routes = bound;
+            self.selector = TaskSelector::new(factory(choices));
+        }
+
         let _selector_task = self.selector.start();
         session::compete(self).await
+    }
+
+    pub(super) fn selected_route(&self) -> Option<BoundRoute<R, E>> {
+        self.selector
+            .action()
+            .and_then(|id| self.bound_routes.get(id))
+            .cloned()
+    }
+
+    pub(super) fn stop_robot(&mut self) {
+        if let Some(hook) = &mut self.stop_hook {
+            hook(&mut self.robot);
+        }
+    }
+
+    pub(super) fn fault_stop_robot(&mut self) {
+        if let Some(hook) = &mut self.fault_stop_hook {
+            hook(&mut self.robot);
+        } else {
+            self.stop_robot();
+        }
+    }
+
+    pub(super) fn mode_changed(&mut self, mode: CompetitionMode) {
+        if mode == CompetitionMode::Disabled {
+            self.selector.status("Select autonomous route");
+        }
+        if let Some(localization) = &self.localization {
+            localization.mode_changed(mode);
+        }
+        if let Some(hook) = &mut self.mode_hook {
+            hook(&mut self.robot, mode);
+        }
+    }
+
+    pub(super) fn driver_context(&self) -> RunContext {
+        if let Some(route) = self.selected_route() {
+            RunContext {
+                mode: CompetitionMode::Driver,
+                mirror: ozton_field::FieldTransform::Identity,
+                ..route.context
+            }
+        } else {
+            RunContext {
+                mode: CompetitionMode::Driver,
+                ..RunContext::default()
+            }
+        }
+    }
+
+    pub(super) fn route_failed(&mut self, label: &str, error: E) {
+        let _ = (label, &error);
+        crate::log_event!(Error, "autonomous", "Route {label:?} stopped ({error})");
+        self.selector.status("Autonomous stopped");
     }
 }
 
@@ -107,21 +252,4 @@ impl<A> RouteSelector<Option<A>> for DisabledSelector {
     }
 
     fn status(&mut self, _: &str) {}
-}
-
-impl<R: OztonCompete> Runtime<R> {
-    pub(super) fn mode_changed(&mut self, mode: CompetitionMode) {
-        if mode == CompetitionMode::Disabled {
-            self.selector.status("Select autonomous route");
-        }
-        if let Some(localization) = &self.localization {
-            localization.mode_changed(mode);
-        }
-        self.robot.mode_changed(mode);
-    }
-
-    pub(super) fn route_failed(&mut self, label: &str, error: R::Error) {
-        crate::log_event!(Error, "autonomous", "Route {label:?} stopped ({error})");
-        self.selector.status("Autonomous stopped");
-    }
 }

@@ -4,6 +4,37 @@ pub use ozton_math::units::Vec3;
 pub use ozton_math::uom;
 use ozton_math::{geometry::DVec2, path::clearance::Footprint};
 use uom::si::f64::{Angle, Length};
+
+/// A hardware device paired with its surveyed `(position, yaw)` mount in robot coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mounted<D> {
+    pub device: D,
+    pub mount: (Vec3<Length>, Angle),
+}
+
+impl<D> Mounted<D> {
+    pub const fn new(device: D, mount: (Vec3<Length>, Angle)) -> Self {
+        Self { device, mount }
+    }
+
+    pub fn into_parts(self) -> (D, (Vec3<Length>, Angle)) {
+        (self.device, self.mount)
+    }
+}
+
+impl<D> core::ops::Deref for Mounted<D> {
+    type Target = D;
+
+    fn deref(&self) -> &Self::Target {
+        &self.device
+    }
+}
+
+impl<D> core::ops::DerefMut for Mounted<D> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.device
+    }
+}
 /// A chassis direction used to label a horizontal measurement axis.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MountDirection {

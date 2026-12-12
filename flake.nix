@@ -1,16 +1,7 @@
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-
     flake-utils.url = "github:numtide/flake-utils";
-    cargo-v5 = {
-      url = "github:gmhs-robotics/cargo-v5/main";
-      flake = false;
-    };
-    vex-v5-serial = {
-      url = "github:vexide/vex-v5-serial";
-      flake = false;
-    };
     rust-overlay.url = "github:oxalica/rust-overlay";
   };
 
@@ -18,8 +9,6 @@
     {
       nixpkgs,
       flake-utils,
-      cargo-v5,
-      vex-v5-serial,
       rust-overlay,
       ...
     }:
@@ -29,22 +18,6 @@
         pkgs = import nixpkgs {
           inherit system;
           overlays = [ (import rust-overlay) ];
-        };
-        # cargo-v5 expects vex-v5-serial in a sibling checkout.
-        cargoV5 = pkgs.rustPlatform.buildRustPackage {
-          pname = "cargo-v5";
-          inherit ((builtins.fromTOML (builtins.readFile "${cargo-v5}/Cargo.toml")).package) version;
-          src = pkgs.runCommand "cargo-v5-source" { } ''
-            mkdir -p "$out"
-            cp -R ${cargo-v5} "$out/cargo-v5"
-            cp -R ${vex-v5-serial} "$out/vex-v5-serial"
-          '';
-          cargoRoot = "cargo-v5";
-          buildAndTestSubdir = "cargo-v5";
-          cargoLock.lockFile = "${cargo-v5}/Cargo.lock";
-          buildFeatures = [ "field-control" ];
-          nativeBuildInputs = [ pkgs.pkg-config ];
-          buildInputs = [ pkgs.udev ];
         };
         rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
         devRust = rustToolchain;
@@ -109,7 +82,6 @@
           buildInputs = [
             pkgs.ripgrep
             pkgs.cargo-release
-            cargoV5
             devRust
           ] ++ replayLibraries ++ replayDevLibraries;
           shellHook = replayShellHook;
@@ -118,7 +90,7 @@
         # Desktop IDE also builds and deploys firmware.
         devShells.hub = pkgs.mkShell {
           nativeBuildInputs = [ devRust pkgs.pkg-config ];
-          buildInputs = [ cargoV5 pkgs.git ] ++ replayLibraries ++ replayDevLibraries;
+          buildInputs = [ pkgs.git ] ++ replayLibraries ++ replayDevLibraries;
           shellHook = replayShellHook;
         };
         devShells.replay = pkgs.mkShell {

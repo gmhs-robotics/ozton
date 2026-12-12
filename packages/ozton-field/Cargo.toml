@@ -1,0 +1,17 @@
+[package]
+name = "ozton-field"
+version = "0.4.0"
+edition = "2024"
+repository.workspace = true
+license.workspace = true
+description = "Unified field geometry, game presets, optical/motion maps, and route mirroring."
+
+[features]
+default = []
+override = []
+
+[dependencies]
+ozton-math.workspace = true
+
+[lints]
+workspace = true

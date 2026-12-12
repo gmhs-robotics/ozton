@@ -18,7 +18,7 @@ vexide = { workspace = true, features = ["full", "default-sdk"] }
 
 [dependencies]
 ozton-macros = { version = "0.4.0", path = "../ozton-macros" }
-ozton-assist = { workspace = true, features = ["vex"] }
+ozton-field = { workspace = true }
 ozton-ui = { workspace = true }
 ozton-localization = { workspace = true }
 ozton-diagnostics = { workspace = true }
@@ -30,3 +30,4 @@ ozton-tracking = { workspace = true, features = ["vex"] }
 
 [features]
 logging = ["ozton-runtime/logging", "ozton-localization/logging", "ozton-motion/logging"]
+override = ["ozton-field/override", "ozton-runtime/override"]

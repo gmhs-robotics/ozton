@@ -1,103 +1,18 @@
-//! Standard motion capabilities, implemented only by controllers that support them.
+//! Typed motion controller templates returning composable `SeekMotion` values.
 use std::time::Duration;
 
-use ozton_drivetrain::{MotionExecution, RangeResetDrive, WheelActuation};
 use ozton_math::{
     geometry::{DVec2, Pose},
-    path::{Path, PathSample},
+    path::Path,
     uom::si::f64::{Angle, Length, Velocity},
 };
 
-use super::{Engine, MotionSegment, PoseMotionError, RunMotion, TravelDirection, pose::Command};
-use crate::{DriveTuning, Lookahead, MotionConfig, MotionLimits, PathGuidance, SettlingConfig};
+use super::{
+    Engine, TravelDirection,
+    seek::{Command, SeekMotion},
+};
+use crate::{DriveTuning, Lookahead, MotionConfig, MotionLimits, PathGuidance, StoppingConfig};
 
-pub type MotionResult<D, T = ()> = Result<T, PoseMotionError<<D as MotionExecution>::Error>>;
-
-/// A controller implements only the commands it supports. The drivetrain
-/// is borrowed for each command, so different controllers can use the same
-/// localization estimate without binding or owning the hardware.
-#[allow(async_fn_in_trait)]
-pub mod capabilities {
-    use super::*;
-
-    /// Signed distance, preserving heading.
-    pub trait DriveDistance {
-        async fn drive_distance<D: MotionExecution>(
-            &self,
-            drive: &mut D,
-            distance: Length,
-        ) -> MotionResult<D>;
-    }
-
-    /// Absolute heading turn.
-    pub trait TurnToHeading {
-        async fn turn_to_heading<D: MotionExecution>(
-            &self,
-            drive: &mut D,
-            heading: Angle,
-        ) -> MotionResult<D>;
-    }
-
-    /// Turn toward a field position.
-    pub trait TurnToPoint {
-        async fn turn_to_point<D: MotionExecution>(
-            &self,
-            drive: &mut D,
-            point: DVec2,
-        ) -> MotionResult<D>;
-    }
-
-    /// Move to a field position, final heading free.
-    pub trait MoveToPoint {
-        async fn move_to_point<D: MotionExecution>(
-            &self,
-            drive: &mut D,
-            point: DVec2,
-        ) -> MotionResult<D>;
-    }
-
-    /// Move to an absolute field pose.
-    pub trait MoveToPose {
-        async fn move_to_pose<D: MotionExecution>(
-            &self,
-            drive: &mut D,
-            pose: Pose,
-        ) -> MotionResult<D>;
-    }
-
-    /// Drive a constant-radius arc with signed sweep.
-    pub trait DriveArc {
-        async fn drive_arc<D: MotionExecution>(
-            &self,
-            drive: &mut D,
-            radius: Length,
-            sweep: Angle,
-        ) -> MotionResult<D>;
-    }
-
-    /// Swing to a heading with one wheel group held.
-    pub trait SwingToHeading {
-        async fn swing_to_heading<D: MotionExecution + WheelActuation>(
-            &self,
-            drive: &mut D,
-            heading: Angle,
-        ) -> MotionResult<D>
-        where
-            D::Error: From<D::WheelError>;
-    }
-
-    /// Follow a prepared trajectory using this controller's tracking law.
-    pub trait FollowPath {
-        type Command<'a>: RunMotion + 'a;
-
-        fn follow<'a>(&self, path: &'a Path) -> Self::Command<'a>;
-    }
-}
-
-use capabilities::*;
-
-// All templates share physical limits and feedback timing, not capabilities.
-// The selected tracking law survives configuration replacement.
 macro_rules! controller {
     ($(#[$doc:meta])* $name:ident, $guidance:expr) => {
         $(#[$doc])*
@@ -145,7 +60,13 @@ macro_rules! controller {
             }
 
             #[must_use]
-            pub const fn with_settling(mut self, settling: SettlingConfig) -> Self {
+            pub const fn with_stopping(mut self, stopping: StoppingConfig) -> Self {
+                self.engine.config.settling = stopping;
+                self
+            }
+
+            #[must_use]
+            pub const fn with_settling(mut self, settling: StoppingConfig) -> Self {
                 self.engine.config.settling = settling;
                 self
             }
@@ -190,7 +111,7 @@ macro_rules! controller {
 }
 
 controller!(
-    /// Conventional distance, point, heading and straight-pose PID.
+    /// Conventional distance, point, heading, swing, arc, and straight-pose PID.
     Basic,
     PathGuidance::PurePursuit
 );
@@ -216,127 +137,68 @@ controller!(
 );
 
 impl Basic {
-    pub fn heading(self, heading: Angle) -> MotionSegment<'static> {
+    pub fn distance(self, distance: Length) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::Distance(distance))
+    }
+
+    pub fn forward_to(self, point: DVec2) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::ForwardTo(point))
+    }
+
+    pub fn straight_to(self, point: DVec2) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::StraightPoint(point))
+    }
+
+    pub fn to_heading(self, heading: Angle) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::Heading(heading))
+    }
+
+    pub fn heading(self, heading: Angle) -> SeekMotion<'static> {
         self.to_heading(heading)
     }
 
-    pub fn point(self, point: DVec2) -> MotionSegment<'static> {
+    pub fn toward(self, point: DVec2) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::TurnPoint(point))
+    }
+
+    pub fn to_point(self, point: DVec2) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::Point(point))
+    }
+
+    pub fn point(self, point: DVec2) -> SeekMotion<'static> {
         self.to_point(point)
     }
 
-    pub fn distance(self, distance: Length) -> MotionSegment<'static> {
-        MotionSegment::new(self.engine, Command::Distance(distance))
+    pub fn to_pose(self, pose: Pose) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::StraightPose(pose))
     }
 
-    /// Drive up to the point's forward projection while holding the current heading.
-    pub fn forward_to(self, point: DVec2) -> MotionSegment<'static> {
-        MotionSegment::new(self.engine, Command::ForwardTo(point))
+    pub fn arc(self, radius: Length, sweep: Angle) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::Arc(radius, sweep))
     }
 
-    /// Face the point once, then drive straight while holding that bearing.
-    pub fn straight_to(self, point: DVec2) -> MotionSegment<'static> {
-        MotionSegment::new(self.engine, Command::StraightPoint(point))
-    }
-
-    pub fn to_heading(self, heading: Angle) -> MotionSegment<'static> {
-        MotionSegment::new(self.engine, Command::Heading(heading))
-    }
-
-    pub fn toward(self, point: DVec2) -> MotionSegment<'static> {
-        MotionSegment::new(self.engine, Command::TurnPoint(point))
-    }
-
-    pub fn to_point(self, point: DVec2) -> MotionSegment<'static> {
-        MotionSegment::new(self.engine, Command::Point(point))
-    }
-
-    pub fn to_pose(self, pose: Pose) -> MotionSegment<'static> {
-        MotionSegment::new(self.engine, Command::StraightPose(pose))
-    }
-
-    pub fn arc(self, radius: Length, sweep: Angle) -> MotionSegment<'static> {
-        MotionSegment::new(self.engine, Command::Arc(radius, sweep))
+    pub fn swing_to_heading(self, heading: Angle) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::Swing(heading))
     }
 }
 
-impl DriveDistance for Basic {
-    async fn drive_distance<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        distance: Length,
-    ) -> MotionResult<D> {
-        self.distance(distance).run(drive).await
+impl Boomerang {
+    pub fn to_pose(self, pose: Pose) -> SeekMotion<'static> {
+        SeekMotion::new(self.engine, Command::Pose(pose))
     }
-}
 
-impl TurnToHeading for Basic {
-    async fn turn_to_heading<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        heading: Angle,
-    ) -> MotionResult<D> {
-        self.to_heading(heading).run(drive).await
+    pub fn pose(self, pose: Pose) -> SeekMotion<'static> {
+        self.to_pose(pose)
     }
-}
 
-impl TurnToPoint for Basic {
-    async fn turn_to_point<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        point: DVec2,
-    ) -> MotionResult<D> {
-        self.toward(point).run(drive).await
-    }
-}
-
-impl MoveToPoint for Basic {
-    async fn move_to_point<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        point: DVec2,
-    ) -> MotionResult<D> {
-        self.to_point(point).run(drive).await
-    }
-}
-
-impl MoveToPose for Basic {
-    async fn move_to_pose<D: MotionExecution>(&self, drive: &mut D, pose: Pose) -> MotionResult<D> {
-        self.to_pose(pose).run(drive).await
-    }
-}
-
-impl DriveArc for Basic {
-    async fn drive_arc<D: MotionExecution>(
-        &self,
-        drive: &mut D,
-        radius: Length,
-        sweep: Angle,
-    ) -> MotionResult<D> {
-        self.arc(radius, sweep).run(drive).await
-    }
-}
-
-impl SwingToHeading for Basic {
-    async fn swing_to_heading<D: MotionExecution + WheelActuation>(
-        &self,
-        drive: &mut D,
-        heading: Angle,
-    ) -> MotionResult<D>
-    where
-        D::Error: From<D::WheelError>,
-    {
-        self.engine.swing_to_heading(drive, heading).await
-    }
-}
-
-impl MoveToPose for Boomerang {
-    async fn move_to_pose<D: MotionExecution>(&self, drive: &mut D, pose: Pose) -> MotionResult<D> {
-        self.to_pose(pose).run(drive).await
+    #[must_use]
+    pub const fn with_lead(mut self, lead: f64) -> Self {
+        self.engine.config.approach = self.engine.config.approach.with_boomerang_lead(lead);
+        self
     }
 }
 
 impl PurePursuit {
-    /// Choose the geometric lookahead policy used by Pure Pursuit.
     #[must_use]
     pub const fn with_lookahead(mut self, radius: Lookahead) -> Self {
         self.engine.config.path = self.engine.config.path.with_lookahead(radius);
@@ -352,65 +214,9 @@ impl PurePursuit {
             .with_maximum_cross_track_error(error);
         self
     }
-
-    /// Install the selected field localization and the authored start pose as
-    /// one operation, then check stationary alignment before allowing motion.
-    pub async fn initialize_path<D, B>(
-        self,
-        drive: &mut D,
-        mut localization: ozton_localization::Localization<B>,
-        samples: &'static [PathSample],
-        limits: [f64; 7],
-    ) -> MotionResult<D, Path>
-    where
-        B: ozton_localization::field::Boundary,
-        D: MotionExecution
-            + ozton_drivetrain::HasLocalization<Localization = ozton_localization::Localization<B>>,
-    {
-        let path = self.engine.prepare_path(drive, samples, limits)?;
-        drive.brake().map_err(PoseMotionError::StopFailed)?;
-        if !localization.set_pose(path.start().pose) {
-            return Err(PoseMotionError::Configuration);
-        }
-        *drive.localization_mut() = localization;
-        self.engine
-            .settle(drive, self.engine.config.timing.initialization_settle)
-            .await?;
-        let start = path.start().pose;
-        let actual = drive.localization().pose();
-        if !actual.is_finite()
-            || actual.position.distance(start.position)
-                > self.engine.config.path.initial_position_tolerance.value
-            || ozton_math::geometry::wrap_heading(actual.heading - start.heading)
-                .value
-                .abs()
-                > self.engine.config.path.initial_heading_tolerance.value
-        {
-            return Err(PoseMotionError::UntrustedPose);
-        }
-        Ok(path)
-    }
-}
-
-impl Boomerang {
-    pub fn pose(self, pose: Pose) -> MotionSegment<'static> {
-        self.to_pose(pose)
-    }
-
-    pub fn to_pose(self, pose: Pose) -> MotionSegment<'static> {
-        MotionSegment::new(self.engine, Command::Pose(pose))
-    }
-
-    /// Fraction of remaining distance projected behind the goal.
-    #[must_use]
-    pub const fn with_lead(mut self, lead: f64) -> Self {
-        self.engine.config.approach = self.engine.config.approach.with_boomerang_lead(lead);
-        self
-    }
 }
 
 impl Ramsete {
-    /// Set the nonlinear feedback gains. Invalid gains fail motion validation.
     #[must_use]
     pub const fn with_gains(mut self, b: f64, zeta: f64) -> Self {
         self.engine.config.path.guidance = PathGuidance::Ramsete { b, zeta };
@@ -419,7 +225,6 @@ impl Ramsete {
 }
 
 impl LtvLqr {
-    /// Set state and input cost weights. Invalid weights fail motion validation.
     #[must_use]
     pub const fn with_weights(mut self, state: [f64; 3], input: [f64; 2]) -> Self {
         self.engine.config.path.guidance = PathGuidance::Lqr { state, input };
@@ -430,67 +235,11 @@ impl LtvLqr {
 macro_rules! path_follower {
     ($($name:ident),+ $(,)?) => {$(
         impl $name {
-            /// Bind a prepared trajectory to this tracking law.
-            pub fn follow(self, path: &Path) -> MotionSegment<'_> {
-                MotionSegment::new(self.engine, Command::Path(path))
-            }
-
-            /// Run a single trajectory without constructing a chain.
-            pub async fn run<D: MotionExecution>(self, drive: &mut D, path: &Path) -> MotionResult<D> {
-                self.follow(path).run(drive).await
-            }
-        }
-
-        impl FollowPath for $name {
-            type Command<'a> = MotionSegment<'a>;
-
-            fn follow<'a>(&self, path: &'a Path) -> Self::Command<'a> {
-                (*self).follow(path)
+            pub fn follow<'a>(self, path: &'a Path) -> SeekMotion<'a> {
+                SeekMotion::new(self.engine, Command::Path(path))
             }
         }
     )+};
 }
 
 path_follower!(PurePursuit, Ramsete, LtvLqr);
-
-/// Validate host-generated path samples against the configured physical limits.
-pub fn prepare_path<D: MotionExecution>(
-    drive: &D,
-    config: MotionConfig,
-    samples: &'static [PathSample],
-    limits: [f64; 7],
-) -> MotionResult<D, Path> {
-    Engine {
-        config,
-        travel: None,
-    }
-    .prepare_path(drive, samples, limits)
-}
-
-/// Hold the drivetrain stationary while the localization estimate settles.
-pub async fn settle<D: MotionExecution>(
-    drive: &mut D,
-    config: MotionConfig,
-    duration: Duration,
-) -> MotionResult<D> {
-    Engine {
-        config,
-        travel: None,
-    }
-    .settle(drive, duration)
-    .await
-}
-
-/// Request a stationary distance-sensor localization correction.
-pub async fn try_distance_reset<D: RangeResetDrive>(
-    drive: &mut D,
-    config: MotionConfig,
-    timeout: Duration,
-) -> MotionResult<D, bool> {
-    Engine {
-        config,
-        travel: None,
-    }
-    .try_distance_reset(drive, timeout)
-    .await
-}

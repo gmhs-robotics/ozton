@@ -1,0 +1,414 @@
+//! Driver motion controllers (`Arcade`, `Tank`, `Curvature`, `Holonomic`) and
+//! independent composable assists (`HeadingHold`, `AntiTip`).
+mod heading;
+
+use std::time::Duration;
+
+pub use heading::{HeadingHold, HeadingLearningConfig};
+use ozton_drivetrain::{ChassisCommand, Drive, Drivetrain, LateralDrive};
+use ozton_math::{
+    control::{Pid, controller::deadzone, drive::AntiTip as AntiTipMath},
+    geometry::{DVec2, rotation},
+    uom::si::f64::Angle,
+};
+use ozton_tracking::{ProvidesHeading, ProvidesTilt};
+
+use crate::{Handoff, MotionError, MotionStep, StepStatus};
+
+/// Axis read for anti-tip stability control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TiltAxis {
+    Pitch,
+    Roll,
+}
+
+/// Independent driver-assist filter applied to `(forward, turn)` commands.
+pub trait DriveAssist<M, T, L> {
+    fn apply(
+        &mut self,
+        forward: &mut f64,
+        turn: &mut f64,
+        drive: &Drivetrain<M, T, L>,
+        dt: Duration,
+    );
+    fn reset(&mut self) {}
+}
+
+impl<M, T, L> DriveAssist<M, T, L> for () {
+    fn apply(&mut self, _: &mut f64, _: &mut f64, _: &Drivetrain<M, T, L>, _: Duration) {}
+}
+
+impl<M, T: ProvidesHeading, L> DriveAssist<M, T, L> for HeadingHold {
+    fn apply(
+        &mut self,
+        forward: &mut f64,
+        turn: &mut f64,
+        drive: &Drivetrain<M, T, L>,
+        dt: Duration,
+    ) {
+        // Turn sign convention: `ChassisCommand::effort(0, fwd, -turn)` -> pass negated heading.
+        let heading = drive.tracking.heading().map(|h| -h);
+        *turn = self.update_turn(*forward, *turn, heading, dt);
+    }
+
+    fn reset(&mut self) {
+        HeadingHold::reset(self);
+    }
+}
+
+/// Independent tip-prevention assist: owns its own tilt PID and threshold.
+pub struct AntiTip {
+    controller: AntiTipMath,
+    axis: TiltAxis,
+}
+
+impl AntiTip {
+    pub fn new(pid: Pid, threshold: Angle, axis: TiltAxis, max_correction: f64) -> Self {
+        Self {
+            controller: AntiTipMath::new(pid, threshold, 1.0, max_correction),
+            axis,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.controller.reset();
+    }
+}
+
+impl<M, T: ProvidesTilt, L> DriveAssist<M, T, L> for AntiTip {
+    fn apply(&mut self, forward: &mut f64, _: &mut f64, drive: &Drivetrain<M, T, L>, dt: Duration) {
+        let Some([pitch, roll]) = drive.tracking.tilt() else {
+            self.controller.reset();
+            return;
+        };
+        let tilt = match self.axis {
+            TiltAxis::Pitch => pitch,
+            TiltAxis::Roll => roll,
+        };
+        *forward = (*forward + self.controller.correction(tilt, dt)).clamp(-1.0, 1.0);
+    }
+
+    fn reset(&mut self) {
+        self.controller.reset();
+    }
+}
+
+impl<M, T, L, A: DriveAssist<M, T, L>, B: DriveAssist<M, T, L>> DriveAssist<M, T, L> for (A, B) {
+    fn apply(
+        &mut self,
+        forward: &mut f64,
+        turn: &mut f64,
+        drive: &Drivetrain<M, T, L>,
+        dt: Duration,
+    ) {
+        self.0.apply(forward, turn, drive, dt);
+        self.1.apply(forward, turn, drive, dt);
+    }
+
+    fn reset(&mut self) {
+        self.0.reset();
+        self.1.reset();
+    }
+}
+
+fn clean_axes<const N: usize>(input: [f64; N], deadband: f64) -> Option<[f64; N]> {
+    if !deadband.is_finite()
+        || !(0.0..1.0).contains(&deadband)
+        || input.iter().any(|axis| !axis.is_finite())
+    {
+        return None;
+    }
+    Some(input.map(|axis| deadzone(axis.clamp(-1.0, 1.0), deadband)))
+}
+
+/// Differential arcade driver controller (single-tick `MotionStep`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Arcade {
+    deadband: f64,
+}
+
+impl Arcade {
+    pub const fn new() -> Self {
+        Self { deadband: 0.0 }
+    }
+
+    #[must_use]
+    pub const fn with_deadband(mut self, deadband: f64) -> Self {
+        self.deadband = deadband;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_assist<A>(self, assist: A) -> AssistedDriver<Self, A> {
+        AssistedDriver {
+            controller: self,
+            assist,
+        }
+    }
+
+    pub fn command(&mut self, forward: f64, turn: f64) -> DriveStep<'_, Self, ()> {
+        DriveStep {
+            controller: self,
+            assist: None,
+            axes: [0.0, forward, turn],
+        }
+    }
+}
+
+/// Differential tank driver controller (single-tick `MotionStep`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Tank {
+    deadband: f64,
+}
+
+impl Tank {
+    pub const fn new() -> Self {
+        Self { deadband: 0.0 }
+    }
+
+    #[must_use]
+    pub const fn with_deadband(mut self, deadband: f64) -> Self {
+        self.deadband = deadband;
+        self
+    }
+
+    pub fn command(&mut self, left: f64, right: f64) -> DriveStep<'_, Self, ()> {
+        DriveStep {
+            controller: self,
+            assist: None,
+            axes: [0.0, (left + right) * 0.5, (left - right) * 0.5],
+        }
+    }
+}
+
+/// Cheesy / curvature differential driver controller.
+#[derive(Clone, Copy, Debug)]
+pub struct Curvature {
+    deadband: f64,
+    quick_turn_threshold: f64,
+}
+
+impl Default for Curvature {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Curvature {
+    pub const fn new() -> Self {
+        Self {
+            deadband: 0.0,
+            quick_turn_threshold: 0.1,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_deadband(mut self, deadband: f64) -> Self {
+        self.deadband = deadband;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_assist<A>(self, assist: A) -> AssistedDriver<Self, A> {
+        AssistedDriver {
+            controller: self,
+            assist,
+        }
+    }
+
+    pub fn command(&mut self, throttle: f64, turn: f64) -> DriveStep<'_, Self, ()> {
+        let adjusted_turn = if throttle.abs() > self.quick_turn_threshold {
+            turn * throttle.abs()
+        } else {
+            turn
+        };
+        DriveStep {
+            controller: self,
+            assist: None,
+            axes: [0.0, throttle, adjusted_turn],
+        }
+    }
+}
+
+/// Holonomic driver controller (supports optional field-centric rotation).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Holonomic {
+    deadband: f64,
+    field_centric: bool,
+}
+
+impl Holonomic {
+    pub const fn new() -> Self {
+        Self {
+            deadband: 0.0,
+            field_centric: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_deadband(mut self, deadband: f64) -> Self {
+        self.deadband = deadband;
+        self
+    }
+
+    #[must_use]
+    pub const fn field_centric(mut self) -> Self {
+        self.field_centric = true;
+        self
+    }
+
+    pub fn command(&mut self, right: f64, forward: f64, turn: f64) -> DriveStep<'_, Self, ()> {
+        DriveStep {
+            controller: self,
+            assist: None,
+            axes: [right, forward, turn],
+        }
+    }
+}
+
+/// A driver controller paired with an independent pipeline of [`DriveAssist`]s.
+pub struct AssistedDriver<C, A> {
+    pub controller: C,
+    pub assist: A,
+}
+
+impl<C, A> AssistedDriver<C, A> {
+    pub fn with_assist<B>(self, next: B) -> AssistedDriver<C, (A, B)> {
+        AssistedDriver {
+            controller: self.controller,
+            assist: (self.assist, next),
+        }
+    }
+
+    pub fn command(&mut self, forward: f64, turn: f64) -> DriveStep<'_, C, A> {
+        DriveStep {
+            controller: &mut self.controller,
+            assist: Some(&mut self.assist),
+            axes: [0.0, forward, turn],
+        }
+    }
+
+    pub fn reset(&mut self) {
+        // Assist reset can be called directly on `self.assist` when typed.
+    }
+}
+
+/// Single-tick command produced by `Arcade`/`Tank`/`Curvature`/`Holonomic`.
+/// Implements [`MotionStep`] directly.
+pub struct DriveStep<'a, C, A> {
+    controller: &'a mut C,
+    assist: Option<&'a mut A>,
+    axes: [f64; 3],
+}
+
+impl<M: Drive, T, L, A: DriveAssist<M, T, L>> MotionStep<Drivetrain<M, T, L>>
+    for DriveStep<'_, Arcade, A>
+{
+    type Error = MotionError<M::Error>;
+
+    fn step(
+        &mut self,
+        drive: &mut Drivetrain<M, T, L>,
+        dt: Duration,
+    ) -> Result<StepStatus, Self::Error> {
+        let [mut forward, mut turn] =
+            clean_axes([self.axes[1], self.axes[2]], self.controller.deadband)
+                .ok_or(MotionError::Configuration)?;
+        if let Some(assist) = self.assist.as_mut() {
+            assist.apply(&mut forward, &mut turn, drive, dt);
+        }
+        drive
+            .model
+            .apply_command(ChassisCommand::effort(0.0, forward, -turn))?;
+        Ok(StepStatus::Done)
+    }
+
+    fn handoff(&self) -> Handoff {
+        Handoff::Continuous
+    }
+}
+
+impl<M: Drive, T, L, A: DriveAssist<M, T, L>> MotionStep<Drivetrain<M, T, L>>
+    for DriveStep<'_, Tank, A>
+{
+    type Error = MotionError<M::Error>;
+
+    fn step(
+        &mut self,
+        drive: &mut Drivetrain<M, T, L>,
+        dt: Duration,
+    ) -> Result<StepStatus, Self::Error> {
+        let [mut forward, mut turn] =
+            clean_axes([self.axes[1], self.axes[2]], self.controller.deadband)
+                .ok_or(MotionError::Configuration)?;
+        if let Some(assist) = self.assist.as_mut() {
+            assist.apply(&mut forward, &mut turn, drive, dt);
+        }
+        drive
+            .model
+            .apply_command(ChassisCommand::effort(0.0, forward, -turn))?;
+        Ok(StepStatus::Done)
+    }
+
+    fn handoff(&self) -> Handoff {
+        Handoff::Continuous
+    }
+}
+
+impl<M: Drive, T, L, A: DriveAssist<M, T, L>> MotionStep<Drivetrain<M, T, L>>
+    for DriveStep<'_, Curvature, A>
+{
+    type Error = MotionError<M::Error>;
+
+    fn step(
+        &mut self,
+        drive: &mut Drivetrain<M, T, L>,
+        dt: Duration,
+    ) -> Result<StepStatus, Self::Error> {
+        let [mut forward, mut turn] =
+            clean_axes([self.axes[1], self.axes[2]], self.controller.deadband)
+                .ok_or(MotionError::Configuration)?;
+        if let Some(assist) = self.assist.as_mut() {
+            assist.apply(&mut forward, &mut turn, drive, dt);
+        }
+        drive
+            .model
+            .apply_command(ChassisCommand::effort(0.0, forward, -turn))?;
+        Ok(StepStatus::Done)
+    }
+
+    fn handoff(&self) -> Handoff {
+        Handoff::Continuous
+    }
+}
+
+impl<M: LateralDrive, T: ProvidesHeading, L, A: DriveAssist<M, T, L>>
+    MotionStep<Drivetrain<M, T, L>> for DriveStep<'_, Holonomic, A>
+{
+    type Error = MotionError<M::Error>;
+
+    fn step(
+        &mut self,
+        drive: &mut Drivetrain<M, T, L>,
+        _: Duration,
+    ) -> Result<StepStatus, Self::Error> {
+        let [right, forward, turn] =
+            clean_axes(self.axes, self.controller.deadband).ok_or(MotionError::Configuration)?;
+        let mut translation = DVec2::new(right, forward);
+        if self.controller.field_centric {
+            let heading = drive
+                .tracking
+                .heading()
+                .ok_or(MotionError::InvalidFeedback)?;
+            translation = rotation(-heading).rotate(translation);
+        }
+        drive
+            .model
+            .apply_command(ChassisCommand::effort(translation.x, translation.y, -turn))?;
+        Ok(StepStatus::Done)
+    }
+
+    fn handoff(&self) -> Handoff {
+        Handoff::Continuous
+    }
+}

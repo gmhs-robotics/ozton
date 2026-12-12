@@ -1,5 +1,10 @@
+use std::{
+    collections::BTreeMap,
+    io::{self, Read},
+    path::Path,
+};
+
 use ozton_diagnostics::wire::{self, Packet};
-use std::{collections::BTreeMap, io::{self, Read}, path::Path};
 
 #[derive(Debug, Clone)]
 pub struct Row {
@@ -22,12 +27,18 @@ impl Row {
     }
     pub fn identity(&self) -> String {
         let ids = ["source", "port", "index", "name", "axis", "stage"];
-        let tags: Vec<_> = ids.iter().filter_map(|k| {
-            let v = self.text(k);
-            (!v.is_empty()).then(|| format!("{k}={v}"))
-        }).collect();
-        if tags.is_empty() { self.kind.clone() }
-        else { format!("{} [{}]", self.kind, tags.join(" ")) }
+        let tags: Vec<_> = ids
+            .iter()
+            .filter_map(|k| {
+                let v = self.text(k);
+                (!v.is_empty()).then(|| format!("{k}={v}"))
+            })
+            .collect();
+        if tags.is_empty() {
+            self.kind.clone()
+        } else {
+            format!("{} [{}]", self.kind, tags.join(" "))
+        }
     }
 }
 
@@ -50,7 +61,11 @@ pub struct Session {
 impl Session {
     /// Build the same indexed view used for recordings from a bounded live window.
     pub fn from_rows(rows: Vec<Row>, skipped: usize) -> Self {
-        let mut session = Self { rows, skipped, ..Self::default() };
+        let mut session = Self {
+            rows,
+            skipped,
+            ..Self::default()
+        };
         session.finish();
         session
     }
@@ -58,27 +73,50 @@ impl Session {
     fn finish(&mut self) {
         // Tracking snapshots can use separate clock origins from
         // log events. TRACKING_UPDATE reports both clocks on the same row.
-        let mut offsets:Vec<f64>=self.rows.iter().filter(|r|r.kind=="TRACKING_UPDATE")
-            .filter_map(|r|Some(r.time?-r.num("snapshot_ms")?)).filter(|v|v.is_finite()).collect();
+        let mut offsets: Vec<f64> = self
+            .rows
+            .iter()
+            .filter(|r| r.kind == "TRACKING_UPDATE")
+            .filter_map(|r| Some(r.time? - r.num("snapshot_ms")?))
+            .filter(|v| v.is_finite())
+            .collect();
         offsets.sort_by(f64::total_cmp);
-        if offsets.len()>=2 {
-            let median=offsets[offsets.len()/2];
+        if offsets.len() >= 2 {
+            let median = offsets[offsets.len() / 2];
             // Only align a consistent offset; never silently invent timing.
-            if offsets.iter().filter(|&&v|(v-median).abs()<=5.0).count()*4>=offsets.len()*3 {
-                self.tracking_offset_ms=Some(median);
+            if offsets
+                .iter()
+                .filter(|&&v| (v - median).abs() <= 5.0)
+                .count()
+                * 4
+                >= offsets.len() * 3
+            {
+                self.tracking_offset_ms = Some(median);
             }
         }
-        if let Some(offset)=self.tracking_offset_ms {
+        if let Some(offset) = self.tracking_offset_ms {
             for row in &mut self.rows {
-                if matches!(row.kind.as_str(),"LOCALIZATION"|"LOCALIZATION_POSE"|"LOCALIZATION_RANGE"|"VELOCITY_UNCERTAINTY"|"TRACKING_INPUT"|"TRACKING_WHEEL") {
-                    row.time=row.time.map(|v|v+offset);
+                if matches!(
+                    row.kind.as_str(),
+                    "LOCALIZATION"
+                        | "LOCALIZATION_POSE"
+                        | "LOCALIZATION_RANGE"
+                        | "VELOCITY_UNCERTAINTY"
+                        | "TRACKING_INPUT"
+                        | "TRACKING_WHEEL"
+                ) {
+                    row.time = row.time.map(|v| v + offset);
                 }
             }
         }
-        self.origin = self.rows.iter().filter_map(|r| r.time)
-            .min_by(f64::total_cmp).unwrap_or(0.0);
+        self.origin = self
+            .rows
+            .iter()
+            .filter_map(|r| r.time)
+            .min_by(f64::total_cmp)
+            .unwrap_or(0.0);
         // Keep untimed metadata accessible without assigning it a fabricated clock.
-        self.rows.sort_by(|a,b| match (a.time,b.time) {
+        self.rows.sort_by(|a, b| match (a.time, b.time) {
             (Some(a), Some(b)) => a.total_cmp(&b),
             (None, None) => std::cmp::Ordering::Equal,
             (None, _) => std::cmp::Ordering::Less,
@@ -97,7 +135,11 @@ impl Session {
                 row.time = Some(time);
                 self.duration = self.duration.max(time);
                 if row.kind == "PATH_SAMPLE" {
-                    if let Some(id) = row.typed_fields().get("path_id").and_then(serde_json::Value::as_u64) {
+                    if let Some(id) = row
+                        .typed_fields()
+                        .get("path_id")
+                        .and_then(serde_json::Value::as_u64)
+                    {
                         self.planned_paths.entry(id).or_default().push(i);
                     }
                 }
@@ -110,11 +152,26 @@ impl Session {
                 }
                 self.streams.entry(id.clone()).or_default().push(i);
                 for (key, value) in &row.typed {
-                    if ["t_ms", "sample_ms", "sample_us", "seq", "sequence", "port", "index", "path_id", "sample_index"].contains(&key.as_str()) {
+                    if [
+                        "t_ms",
+                        "sample_ms",
+                        "sample_us",
+                        "seq",
+                        "sequence",
+                        "port",
+                        "index",
+                        "path_id",
+                        "sample_index",
+                    ]
+                    .contains(&key.as_str())
+                    {
                         continue;
                     }
                     if let Some(v) = numeric(value) {
-                        self.series.entry(format!("{id}.{key}")).or_default().push([time, v]);
+                        self.series
+                            .entry(format!("{id}.{key}"))
+                            .or_default()
+                            .push([time, v]);
                     }
                 }
             }
@@ -137,7 +194,10 @@ impl Session {
         }
     }
     pub fn active_path_id(&self, time: f64) -> Option<u64> {
-        self.latest("PATH_PLAN", time)?.typed_fields().get("path_id")?.as_u64()
+        self.latest("PATH_PLAN", time)?
+            .typed_fields()
+            .get("path_id")?
+            .as_u64()
     }
 
     /// Reference preview samples, already sorted and deduplicated by firmware sample index.
@@ -150,7 +210,9 @@ impl Session {
             .collect()
     }
 
-    pub fn sample_time(&self, ms:f64)->f64 {(ms+self.tracking_offset_ms.unwrap_or(0.0)-self.origin)/1000.0}
+    pub fn sample_time(&self, ms: f64) -> f64 {
+        (ms + self.tracking_offset_ms.unwrap_or(0.0) - self.origin) / 1000.0
+    }
     pub fn latest(&self, stream: &str, time: f64) -> Option<&Row> {
         let indices = self.streams.get(stream)?;
         let end = indices.partition_point(|&i| self.rows[i].time.is_some_and(|t| t <= time));
@@ -172,7 +234,14 @@ impl Row {
             fields.insert("t_ms".into(), ms.to_string());
             typed.insert("t_ms".into(), serde_json::json!(ms));
         }
-        Self { kind: packet.kind().into(), fields, line: ordinal, time, timestamp_us, typed }
+        Self {
+            kind: packet.kind().into(),
+            fields,
+            line: ordinal,
+            time,
+            timestamp_us,
+            typed,
+        }
     }
 }
 
@@ -191,18 +260,29 @@ pub fn parse(reader: impl Read) -> io::Result<Vec<Session>> {
     Ok(vec![session])
 }
 
-fn scan(mut reader: impl Read, mut record: impl FnMut(Packet) -> io::Result<()>) -> io::Result<usize> {
+fn scan(
+    mut reader: impl Read,
+    mut record: impl FnMut(Packet) -> io::Result<()>,
+) -> io::Result<usize> {
     let mut schema = [0u8];
     reader.read_exact(&mut schema)?;
     if schema[0] != wire::SCHEMA {
-        return Err(io::Error::new(io::ErrorKind::InvalidData,
-            format!("Recording schema {} does not match {}", schema[0], wire::SCHEMA)));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "Recording schema {} does not match {}",
+                schema[0],
+                wire::SCHEMA
+            ),
+        ));
     }
     let mut decoder = wire::Decoder::default();
     let mut bytes = [0; 8192];
     loop {
         let count = reader.read(&mut bytes)?;
-        if count == 0 { break; }
+        if count == 0 {
+            break;
+        }
         decoder.push(&bytes[..count]);
         for packet in decoder.by_ref() {
             record(packet)?;
@@ -222,7 +302,8 @@ pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), 
             scan(io::BufReader::new(file), |packet| {
                 serde_json::to_writer(&mut out, &json_record(&packet))?;
                 writeln!(out)
-            }).map_err(|error| error.to_string())?;
+            })
+            .map_err(|error| error.to_string())?;
         }
         "text" => {
             let sessions = read(path).map_err(|error| error.to_string())?;
@@ -230,11 +311,22 @@ pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), 
                 let mut rows: Vec<_> = session.rows.iter().collect();
                 rows.sort_by_key(|row| row.line);
                 for row in rows {
-                    let time = row.time.map(|time| format!("{time:.3}s")).unwrap_or_default();
-                    let fields = if row.kind == "EVENT" { crate::analysis::event_title(row) }
-                        else { format!("{:?}", row.fields) };
-                    writeln!(out, "session {}  {time:>9}  {:<20}  {fields}", index + 1, row.kind)
-                        .map_err(|error| error.to_string())?;
+                    let time = row
+                        .time
+                        .map(|time| format!("{time:.3}s"))
+                        .unwrap_or_default();
+                    let fields = if row.kind == "EVENT" {
+                        crate::analysis::event_title(row)
+                    } else {
+                        format!("{:?}", row.fields)
+                    };
+                    writeln!(
+                        out,
+                        "session {}  {time:>9}  {:<20}  {fields}",
+                        index + 1,
+                        row.kind
+                    )
+                    .map_err(|error| error.to_string())?;
                 }
             }
         }
@@ -244,7 +336,9 @@ pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), 
 }
 
 fn numeric(value: &serde_json::Value) -> Option<f64> {
-    value.as_f64().or_else(|| value.as_bool().map(|v| if v { 1.0 } else { 0.0 }))
+    value
+        .as_f64()
+        .or_else(|| value.as_bool().map(|v| if v { 1.0 } else { 0.0 }))
         .filter(|v| v.is_finite())
 }
 
@@ -276,23 +370,31 @@ fn json_record(packet: &Packet) -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::time::Duration;
+
+    use super::*;
 
     #[test]
     fn reads_binary_frames_and_preserves_typed_json() {
         let mut recording = wire::FILE_HEADER.to_vec();
         let mut frame = Vec::new();
-        wire::encode(&mut frame, "POSE", Some(Duration::from_micros(12345)), [
-            ("serial", wire::Value::Text("0012")),
-            ("trusted", wire::Value::Bool(true)),
-        ]).unwrap();
+        wire::encode(
+            &mut frame,
+            "POSE",
+            Some(Duration::from_micros(12345)),
+            [
+                ("serial", wire::Value::Text("0012")),
+                ("trusted", wire::Value::Bool(true)),
+            ],
+        )
+        .unwrap();
         recording.extend(&frame);
         let mut records = Vec::new();
         scan(recording.as_slice(), |packet| {
             records.push(json_record(&packet));
             Ok(())
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(records[0]["serial"], "0012");
         assert_eq!(records[0]["trusted"], true);
         assert_eq!(records[0]["t_ms"], 12.345);
@@ -305,18 +407,23 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 #[test]
 fn indexes_reference_by_path_and_sample_index() {
     let mut recording = wire::FILE_HEADER.to_vec();
     let mut frame = Vec::new();
     for (i, path_id, sample_index) in [(0, 3, 1), (1, 4, 0), (2, 3, 0)] {
-        wire::encode(&mut frame, "PATH_SAMPLE", Some(std::time::Duration::from_millis(i)), [
-            ("path_id", wire::Value::Unsigned(path_id)),
-            ("sample_index", wire::Value::Unsigned(sample_index)),
-            ("x_m", wire::Value::Number(sample_index as f64)),
-        ]).unwrap();
+        wire::encode(
+            &mut frame,
+            "PATH_SAMPLE",
+            Some(std::time::Duration::from_millis(i)),
+            [
+                ("path_id", wire::Value::Unsigned(path_id)),
+                ("sample_index", wire::Value::Unsigned(sample_index)),
+                ("x_m", wire::Value::Number(sample_index as f64)),
+            ],
+        )
+        .unwrap();
         recording.extend_from_slice(&frame);
     }
     let sessions = parse(recording.as_slice()).unwrap();

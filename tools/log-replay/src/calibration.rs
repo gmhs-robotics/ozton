@@ -1,6 +1,7 @@
 //! Least-squares calibration and reproducible fit diagnostics.
 
 use std::{error::Error, f64::consts::PI};
+
 use serde::Serialize;
 /// Reference measurements come from a tape measure, fixture, or calibrated sensor.
 /// Record each experiment under a separate name when fitting different hardware.
@@ -67,12 +68,10 @@ impl CalibrationSample {
         };
         Ok(Some(sample))
     }
-
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidSample;
-
 
 pub const COLUMNS: &str = "kind               a                       b                       c
 straight           reference distance (m)  left wheel turns        right wheel turns

@@ -1,22 +1,5 @@
 {
   "nodes": {
-    "cargo-v5": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1795431684,
-        "narHash": "sha256-rAu1hiJRztnCvrR2i7Rq9v6loioRNuyZRhtNy8gvZN8=",
-        "owner": "gmhs-robotics",
-        "repo": "cargo-v5",
-        "rev": "41bb549ffe5cf9c7cad962330ce1e68ed5339de1",
-        "type": "github"
-      },
-      "original": {
-        "owner": "gmhs-robotics",
-        "ref": "main",
-        "repo": "cargo-v5",
-        "type": "github"
-      }
-    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -69,11 +52,9 @@
     },
     "root": {
       "inputs": {
-        "cargo-v5": "cargo-v5",
         "flake-utils": "flake-utils",
         "nixpkgs": "nixpkgs",
-        "rust-overlay": "rust-overlay",
-        "vex-v5-serial": "vex-v5-serial"
+        "rust-overlay": "rust-overlay"
       }
     },
     "rust-overlay": {
@@ -106,22 +87,6 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
-        "type": "github"
-      }
-    },
-    "vex-v5-serial": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1793336677,
-        "narHash": "sha256-Rwdtv+uorT545dl+QF7QgK2R4laHLewtOzakl2aFY58=",
-        "owner": "vexide",
-        "repo": "vex-v5-serial",
-        "rev": "265dc8c71523e6e2fc9ca1d2448038ce57984a0b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "vexide",
-        "repo": "vex-v5-serial",
         "type": "github"
       }
     }
