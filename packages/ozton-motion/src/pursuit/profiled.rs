@@ -17,8 +17,6 @@ use crate::Lookahead;
 
 pub(crate) struct PathObservation {
     pub distance: f64,
-    pub cross_track: f64,
-    pub nominal_progress_time: f64,
 }
 
 pub(crate) struct ProfiledFollower<'path> {
@@ -73,37 +71,12 @@ impl<'path> ProfiledFollower<'path> {
         Some(self)
     }
 
-    fn time_scale(&self) -> f64 {
-        if matches!(self.guidance, Guidance::PurePursuit) {
-            1.0
-        } else {
-            self.reference_speed_scale
-        }
-    }
-
-    pub fn planned_duration(&self) -> f64 {
-        self.progress.path().end().time / self.time_scale()
-    }
-
     pub fn observe(&mut self, pose: Pose, advance_limit: Length) -> PathObservation {
         self.progress.update(pose.position, advance_limit);
         let path = self.progress.path();
         let distance = self.progress.distance();
         self.geometric = path.at_distance(ozton_math::qty!((distance) m));
-        PathObservation {
-            distance,
-            cross_track: self.geometric.pose.position.distance(pose.position),
-            nominal_progress_time: self.geometric.time,
-        }
-    }
-
-    pub fn seek(&mut self, distance: f64) {
-        self.progress.seek(distance);
-        self.geometric = self
-            .progress
-            .path()
-            .at_distance(ozton_math::qty!((distance) m));
-        self.elapsed = self.geometric.time / self.time_scale();
+        PathObservation { distance }
     }
 
     pub fn command(&mut self, pose: Pose, reverse: bool, dt: core::time::Duration) -> [f64; 2] {

@@ -3,7 +3,7 @@ use ozton_math::localization::observation::{ObservationLayout, ObservationLayout
 use super::*;
 use crate::{
     Config, DsrConfig, RangeRoles,
-    field::{Boundary, FieldBoundary, SurfaceMap},
+    field::{Boundary, Field, FieldBoundary, SurfaceMap},
 };
 
 /// Which available observations contribute to the odometry prediction.
@@ -62,6 +62,7 @@ pub struct RangeRequired;
 pub struct LocalizationBuilder<B = (), R = ()> {
     map: SurfaceMap,
     boundary: B,
+    invalid_field: bool,
     estimator: Estimator,
     odometry: OdometrySettings,
     dsr: Option<DsrConfig>,
@@ -74,6 +75,7 @@ impl Default for LocalizationBuilder {
         Self {
             map: SurfaceMap::new(),
             boundary: (),
+            invalid_field: false,
             estimator: Estimator::Odometry,
             odometry: OdometrySettings::new(),
             dsr: None,
@@ -90,14 +92,37 @@ impl LocalizationBuilder {
 }
 
 impl<B: Boundary, R> LocalizationBuilder<B, R> {
-    /// Supply the surveyed optical map. No motion policy is attached.
+    /// Configure both surface map and contact bounds from a unified `Field` preset.
+    pub fn with_field(self, field: &impl Field) -> LocalizationBuilder<FieldBoundary, R> {
+        match (field.surface_map(), field.contact_bounds()) {
+            (Some(map), Some(boundary)) => LocalizationBuilder {
+                map,
+                boundary,
+                invalid_field: self.invalid_field,
+                estimator: self.estimator,
+                odometry: self.odometry,
+                dsr: self.dsr,
+                velocity: self.velocity,
+                range_requirement: self.range_requirement,
+            },
+            _ => LocalizationBuilder {
+                map: SurfaceMap::new(),
+                boundary: FieldBoundary::UNIT,
+                invalid_field: true,
+                estimator: self.estimator,
+                odometry: self.odometry,
+                dsr: self.dsr,
+                velocity: self.velocity,
+                range_requirement: self.range_requirement,
+            },
+        }
+    }
+
     pub fn with_surface_map(mut self, map: SurfaceMap) -> Self {
         self.map = map;
         self
     }
 
-    /// Optional measured physical bounds for corner/flush-wall registration.
-    /// Does not add optical faces or configure motion containment.
     pub fn with_contact_bounds(
         self,
         boundary: FieldBoundary,
@@ -105,6 +130,7 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
         LocalizationBuilder {
             map: self.map,
             boundary,
+            invalid_field: self.invalid_field,
             estimator: self.estimator,
             odometry: self.odometry,
             dsr: self.dsr,
@@ -117,6 +143,7 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
         LocalizationBuilder {
             map: self.map,
             boundary: self.boundary,
+            invalid_field: self.invalid_field,
             estimator: self.estimator,
             odometry: self.odometry,
             dsr: self.dsr,
@@ -125,8 +152,6 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
         }
     }
 
-    /// Select a range-capable estimator. For pure odometry, use the default builder.
-    /// A runtime estimator selection is conservatively treated as range-capable.
     pub fn with_estimator(
         mut self,
         estimator: impl Into<Estimator>,
@@ -157,7 +182,10 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
         self,
         layout: ObservationLayout<'_>,
         require_ranges: bool,
-    ) -> Option<Localization<B>> {
+    ) -> Result<Localization<B>, LocalizationError> {
+        if self.invalid_field {
+            return Err(LocalizationError::InvalidFieldConfig);
+        }
         let map: Vec<_> = self.map.faces().collect();
         let mounts: Vec<_> = layout.ranges.iter().map(|&(_, mount)| mount).collect();
         let mut localizer = Localizer::new_owned(
@@ -165,7 +193,8 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
             Pose::default(),
             map,
             mounts.clone(),
-        )?;
+        )
+        .ok_or(LocalizationError::InvalidEstimatorConfig)?;
         if require_ranges {
             let roles = match self.estimator {
                 Estimator::Odometry => RangeRoles::ALL,
@@ -173,49 +202,56 @@ impl<B: Boundary, R> LocalizationBuilder<B, R> {
                 Estimator::Mcl(_) => RangeRoles::MCL,
             };
             if !localizer.has_mapped_ranges(roles) {
-                return None;
+                return Err(LocalizationError::MissingRangeSensors);
             }
         }
         if let Some(dsr) = self.dsr
             && (!localizer.has_mapped_ranges(RangeRoles::DSR) || !localizer.set_dsr_config(dsr))
         {
-            return None;
+            return Err(LocalizationError::MissingRangeSensors);
         }
         if !localizer.set_velocity_config(self.velocity) {
-            return None;
+            return Err(LocalizationError::InvalidEstimatorConfig);
         }
         if matches!(self.estimator, Estimator::Odometry) {
             localizer.disable_range_inspection();
         }
-        Some(Localization {
-            localizer,
-            boundary: self.boundary,
-            range_mounts: mounts,
-            wheels: WheelOdometry::new(layout.wheels.iter().map(|&(_, projection)| projection)),
-            observations: super::observations::Observations::new(layout),
-            drive: self.odometry.drive,
-            use_imu: self.odometry.use_imu,
-            occluded: 0,
-            last_reset: DistanceReset::Idle,
-            feedback: Ok(None),
-            #[cfg(feature = "logging")]
-            fault: None,
-            #[cfg(feature = "logging")]
-            telemetry: Default::default(),
+        Ok(Localization {
+            inner: Rc::new(RefCell::new(LocalizationInner {
+                localizer,
+                boundary: self.boundary,
+                active: false,
+                range_mounts: mounts,
+                wheels: WheelOdometry::new(layout.wheels.iter().map(|&(_, projection)| projection)),
+                observations: super::observations::Observations::new(layout),
+                drive: self.odometry.drive,
+                use_imu: self.odometry.use_imu,
+                occluded: 0,
+                last_reset: DistanceReset::Idle,
+                feedback: Ok(None),
+                #[cfg(feature = "logging")]
+                fault: None,
+                #[cfg(feature = "logging")]
+                telemetry: Default::default(),
+            })),
         })
     }
 }
 
 impl<B: Boundary> LocalizationBuilder<B> {
-    /// Build odometry from the configured tracking sources or a supplied layout.
-    pub fn build(self, tracking: &impl ObservationLayoutSource) -> Option<Localization<B>> {
+    pub fn build(
+        self,
+        tracking: &impl ObservationLayoutSource,
+    ) -> Result<Localization<B>, LocalizationError> {
         self.build_inner(tracking.observation_layout(), false)
     }
 }
 
 impl<B: Boundary> LocalizationBuilder<B, RangeRequired> {
-    /// Validate the mapped range layout at startup.
-    pub fn build(self, tracking: &impl ObservationLayoutSource) -> Option<Localization<B>> {
+    pub fn build(
+        self,
+        tracking: &impl ObservationLayoutSource,
+    ) -> Result<Localization<B>, LocalizationError> {
         self.build_inner(tracking.observation_layout(), true)
     }
 }

@@ -26,6 +26,11 @@ impl<S: ReadPosition> MountedWheel<TrackingWheel<S>> {
         Self::from_rotary(sensor, diameter, gearing, bearing, position)
     }
 
+    /// Construct from a `Mounted<S>` produced by `#[ozton::main("robot.yaml")]`.
+    pub fn mounted(mounted: crate::Mounted<S>, diameter: Length, gearing: Option<f64>) -> Self {
+        Self::at_mount(mounted.device, diameter, gearing, mounted.mount)
+    }
+
     /// Mount a rotary encoder on a tracking wheel. Gearing is wheel turns
     /// per encoder turn. Pass `None` for a direct drive.
     pub fn from_rotary(

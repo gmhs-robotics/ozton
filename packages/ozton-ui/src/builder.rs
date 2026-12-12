@@ -82,11 +82,16 @@ impl UiBuilder {
         self
     }
 
-    /// Show all smart ports and compare them with the robot's expected wiring.
+    /// Show a non-blocking warning if any configured port is disconnected or faulty.
     /// Hardware scans occur only during Disabled mode.
     pub fn with_port_inventory(mut self, wiring: &'static [ExpectedPort]) -> Self {
         self.ports = Some(wiring);
         self
+    }
+
+    /// Alias for [`Self::with_port_inventory`].
+    pub fn with_ports(self, wiring: &'static [ExpectedPort]) -> Self {
+        self.with_port_inventory(wiring)
     }
 
     pub fn build(self) -> Ui {

@@ -19,17 +19,8 @@ pub fn read(reader: impl BufRead, name: Option<&str>) -> Result<Dataset, Box<dyn
         let mut fields = line.split(',');
         let parsed = core::array::from_fn::<_, 9, _>(|_| fields.next());
         let row = index + 2;
-        let [
-            Some(version),
-            Some(timestamp),
-            Some(kind),
-            Some(label),
-            Some(a),
-            Some(b),
-            Some(c),
-            Some(_),
-            Some(_),
-        ] = parsed
+        let [Some(version), Some(timestamp), Some(kind), Some(label), Some(a), Some(b), Some(c), Some(_), Some(_)] =
+            parsed
         else {
             return Err(format!("malformed telemetry row {row}").into());
         };

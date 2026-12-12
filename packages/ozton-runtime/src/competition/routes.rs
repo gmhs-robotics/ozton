@@ -1,183 +1,199 @@
-use std::{future::Future, pin::Pin};
+//! Uniform robot operations (`Route` and `driver`) and `RunContext`.
+use std::{future::Future, pin::Pin, rc::Rc};
 
-use super::{Alliance, OztonCompete};
+use ozton_field::{Alliance, FieldTransform, Perimeter, Setup, Side};
+use vexide::competition::CompetitionMode;
 
-type RouteHandler<R> =
-    for<'a> fn(
-        &'a mut R,
-        RouteContext,
-    ) -> Pin<Box<dyn Future<Output = Result<(), <R as OztonCompete>::Error>> + 'a>>;
-
-/// Competition layout category, independent of the physical perimeter or game.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RouteField {
-    Match,
-    Skills,
+/// Competition context passed uniformly to both autonomous routes and driver control.
+#[derive(Clone, Copy, Debug)]
+pub struct RunContext {
+    pub alliance: Alliance,
+    pub side: Side,
+    pub setup: Setup,
+    pub perimeter: Perimeter,
+    pub mirror: FieldTransform,
+    pub mode: CompetitionMode,
 }
 
-/// Selected competition context; skills deliberately has no alliance.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RouteContext {
-    pub alliance: Option<Alliance>,
-    pub field: RouteField,
-}
-
-impl RouteContext {
-    /// The stock selector assumes the portable perimeter.
-    pub const fn override_field(self) -> ozton_localization::field::OverrideField {
-        use ozton_localization::field::OverrideField;
-        match self.field {
-            RouteField::Match => OverrideField::MATCH_PORTABLE,
-            RouteField::Skills => OverrideField::SKILLS_PORTABLE,
+impl Default for RunContext {
+    fn default() -> Self {
+        Self {
+            alliance: Alliance::Blue,
+            side: Side::Right,
+            setup: Setup::Match,
+            perimeter: Perimeter::Portable,
+            mirror: FieldTransform::Identity,
+            mode: CompetitionMode::Disabled,
         }
     }
 }
 
-/// Robots with field-bound routes must install the selected layout before
-/// executing the route. An error prevents the route callback from running.
-pub trait FieldRoutes: OztonCompete {
-    fn prepare_route_field(&mut self, field: RouteField) -> Result<(), Self::Error>;
+impl RunContext {
+    #[cfg(feature = "override")]
+    pub const fn override_field(self) -> ozton_field::override_game::OverrideField {
+        ozton_field::override_game::OverrideField::new(self.perimeter, self.setup)
+    }
 }
 
-/// A named async routine registered with `route!` and run by Ozton.
-pub struct RobotRoute<R: OztonCompete> {
+/// Async robot operation signature shared by `driver` and autonomous `Route`s:
+/// `async fn(&mut Robot, RunContext) -> Result<(), E>`.
+pub trait AsyncRobotCall<'a, R, E> {
+    type Fut: Future<Output = Result<(), E>> + 'a;
+    fn call(self, robot: &'a mut R, ctx: RunContext) -> Self::Fut;
+}
+
+impl<'a, R: 'a, E, F, Fut> AsyncRobotCall<'a, R, E> for F
+where
+    F: FnOnce(&'a mut R, RunContext) -> Fut,
+    Fut: Future<Output = Result<(), E>> + 'a,
+{
+    type Fut = Fut;
+    fn call(self, robot: &'a mut R, ctx: RunContext) -> Fut {
+        self(robot, ctx)
+    }
+}
+
+pub(crate) type OpFn<R, E> =
+    Rc<dyn for<'a> Fn(&'a mut R, RunContext) -> Pin<Box<dyn Future<Output = Result<(), E>> + 'a>>>;
+
+pub(crate) type MirrorFn = fn(Alliance, Side, Alliance, Side) -> FieldTransform;
+
+/// Named autonomous routine registered inline on [`crate::Runtime`].
+pub struct Route<R, E = crate::control_error::ControlError> {
     pub label: &'static str,
-    pub field: Option<RouteField>,
-    pub alliance: Option<Alliance>,
-    handler: RouteHandler<R>,
+    setup: Option<Setup>,
+    perimeter: Perimeter,
+    only_alliance: Option<Alliance>,
+    only_side: Option<Side>,
+    base_alliance: Alliance,
+    base_side: Side,
+    mirror: Option<MirrorFn>,
+    op: OpFn<R, E>,
 }
 
-impl<R: OztonCompete> RobotRoute<R> {
-    #[doc(hidden)]
-    pub const fn new(label: &'static str, handler: RouteHandler<R>) -> Self {
+impl<R: 'static, E: 'static> Route<R, E> {
+    /// Register an autonomous method (`Route::new("Match Opening", Self::route_match)`).
+    pub fn new<F>(label: &'static str, op: F) -> Self
+    where
+        F: Copy + 'static + for<'a> AsyncRobotCall<'a, R, E>,
+    {
         Self {
             label,
-            field: None,
-            alliance: None,
-            handler,
+            setup: None,
+            perimeter: Perimeter::Portable,
+            only_alliance: None,
+            only_side: None,
+            base_alliance: Alliance::Blue,
+            base_side: Side::Right,
+            mirror: None,
+            op: Rc::new(move |robot, ctx| Box::pin(op.call(robot, ctx))),
         }
     }
 
-    #[doc(hidden)]
-    pub const fn for_field(
-        label: &'static str,
-        field: RouteField,
-        handler: RouteHandler<R>,
-    ) -> Self {
-        Self {
-            label,
-            field: Some(field),
-            alliance: None,
-            handler,
-        }
+    #[must_use]
+    pub const fn setup(mut self, setup: Setup) -> Self {
+        self.setup = Some(setup);
+        self
     }
 
-    #[doc(hidden)]
-    pub const fn for_alliance(
-        label: &'static str,
+    #[must_use]
+    pub const fn perimeter(mut self, perimeter: Perimeter) -> Self {
+        self.perimeter = perimeter;
+        self
+    }
+
+    /// Restrict this route to a single alliance (disables mirroring across alliances).
+    #[must_use]
+    pub const fn alliance(mut self, alliance: Alliance) -> Self {
+        self.only_alliance = Some(alliance);
+        self.base_alliance = alliance;
+        self
+    }
+
+    /// Restrict this route to a single side (disables mirroring across sides).
+    #[must_use]
+    pub const fn side(mut self, side: Side) -> Self {
+        self.only_side = Some(side);
+        self.base_side = side;
+        self
+    }
+
+    /// Declare the `(alliance, side)` this route was authored for so mirroring can
+    /// transform it onto any other alliance or side selected on the Brain UI.
+    #[must_use]
+    pub const fn base(mut self, alliance: Alliance, side: Side) -> Self {
+        self.base_alliance = alliance;
+        self.base_side = side;
+        self
+    }
+
+    /// Mirror this route using a custom `(base_alliance, base_side, target_alliance, target_side)` transform.
+    #[must_use]
+    pub const fn mirror_with(mut self, f: MirrorFn) -> Self {
+        self.mirror = Some(f);
+        self
+    }
+
+    /// Mirror this route using the canonical 2026-2027 Override field symmetry
+    /// (`Rotate180` across Red/Blue, `ReflectDiagonal` across Left/Right).
+    #[cfg(feature = "override")]
+    #[must_use]
+    pub const fn mirror_override(mut self) -> Self {
+        self.mirror = Some(ozton_field::override_game::OverrideField::transform);
+        self
+    }
+
+    pub(crate) fn select(
+        &self,
+        setup: Setup,
         alliance: Alliance,
-        handler: RouteHandler<R>,
-    ) -> Self {
-        Self {
-            label,
-            field: None,
-            alliance: Some(alliance),
-            handler,
-        }
-    }
-
-    #[doc(hidden)]
-    pub const fn contextual(
-        label: &'static str,
-        field: RouteField,
-        alliance: Option<Alliance>,
-        handler: RouteHandler<R>,
-    ) -> Self {
-        Self {
-            label,
-            field: Some(field),
-            alliance,
-            handler,
-        }
-    }
-
-    /// Bind a registered route to a compatible selector choice.
-    pub fn selected(mut self, field: RouteField, alliance: Alliance) -> Option<Self> {
-        if self.field.is_some_and(|configured| configured != field)
-            || self
-                .alliance
-                .is_some_and(|configured| field == RouteField::Skills || configured != alliance)
-        {
+        side: Side,
+    ) -> Option<BoundRoute<R, E>> {
+        if self.setup.is_some_and(|s| s != setup) {
             return None;
         }
-        self.field = Some(field);
-        self.alliance = (field == RouteField::Match).then_some(alliance);
-        Some(self)
-    }
-
-    pub fn context(self) -> RouteContext {
-        RouteContext {
-            field: self.field.unwrap_or(RouteField::Match),
-            alliance: if self.field == Some(RouteField::Skills) {
-                None
-            } else {
-                self.alliance
+        if setup == Setup::Match && self.only_alliance.is_some_and(|a| a != alliance) {
+            return None;
+        }
+        if self.only_side.is_some_and(|s| s != side) {
+            return None;
+        }
+        let mirror = self.mirror.map_or(FieldTransform::Identity, |f| {
+            f(self.base_alliance, self.base_side, alliance, side)
+        });
+        Some(BoundRoute {
+            label: self.label,
+            op: Rc::clone(&self.op),
+            context: RunContext {
+                alliance,
+                side,
+                setup,
+                perimeter: self.perimeter,
+                mirror,
+                mode: CompetitionMode::Autonomous,
             },
+        })
+    }
+}
+
+pub struct BoundRoute<R, E> {
+    pub label: &'static str,
+    pub context: RunContext,
+    op: OpFn<R, E>,
+}
+
+impl<R, E> Clone for BoundRoute<R, E> {
+    fn clone(&self) -> Self {
+        Self {
+            label: self.label,
+            context: self.context,
+            op: Rc::clone(&self.op),
         }
     }
-
-    pub(super) async fn run(self, robot: &mut R) -> Result<(), R::Error> {
-        (self.handler)(robot, self.context()).await
-    }
 }
 
-impl<R: OztonCompete> Copy for RobotRoute<R> {}
-
-impl<R: OztonCompete> Clone for RobotRoute<R> {
-    fn clone(&self) -> Self {
-        *self
+impl<R, E> BoundRoute<R, E> {
+    pub(crate) async fn run(&self, robot: &mut R) -> Result<(), E> {
+        (self.op)(robot, self.context).await
     }
-}
-
-/// Register an async function, method, or closure, such as `route!("Skills", Self::skills)`.
-/// The handler takes `&mut R` and returns `Result<(), R::Error>`.
-/// An optional `alliance = Alliance::Red` passes that alliance to the handler
-/// immediately after the robot argument, before any additional arguments.
-/// Use `field = RouteField::Match, alliance = any` for a shared contextual route;
-/// its handler receives the selected `RouteContext`.
-#[macro_export]
-macro_rules! route {
-    ($label:expr, field = $field:expr, alliance = any, $handler:expr $(, $argument:expr)* $(,)?) => {
-        $crate::competition::RobotRoute::contextual($label, $field, None, |robot, context| {
-            ::std::boxed::Box::pin(($handler)(robot, context $(, $argument)*))
-        })
-    };
-    ($label:expr, field = $field:expr, alliance = $alliance:expr, $handler:expr $(, $argument:expr)* $(,)?) => {
-        $crate::competition::RobotRoute::contextual($label, $field, Some($alliance), |robot, context| {
-            ::std::boxed::Box::pin(($handler)(robot, context $(, $argument)*))
-        })
-    };
-    ($label:expr, alliance = $alliance:expr, $handler:expr $(, $argument:expr)* $(,)?) => {
-        $crate::competition::RobotRoute::for_alliance($label, $alliance, |robot, _context| {
-            ::std::boxed::Box::pin(($handler)(robot, $alliance $(, $argument)*))
-        })
-    };
-    ($label:expr, field = $field:expr, $handler:expr $(,)?) => {
-        $crate::competition::RobotRoute::for_field($label, $field, |robot, _context| {
-            ::std::boxed::Box::pin(async move {
-                $crate::competition::FieldRoutes::prepare_route_field(robot, $field)?;
-                ($handler)(robot).await
-            })
-        })
-    };
-    ($label:expr, $handler:expr, $argument:expr $(,)?) => {
-        $crate::competition::RobotRoute::new($label, |robot, _context| {
-            ::std::boxed::Box::pin(($handler)(robot, $argument))
-        })
-    };
-    ($label:expr, $handler:expr $(,)?) => {
-        $crate::competition::RobotRoute::new($label, |robot, _context| {
-            ::std::boxed::Box::pin(($handler)(robot))
-        })
-    };
 }

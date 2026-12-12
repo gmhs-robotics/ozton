@@ -5,21 +5,23 @@ pub mod competition;
 pub mod control_error;
 pub use ozton_drivetrain::device;
 pub mod diagnostics;
+pub mod localization;
 pub mod mechanism;
 pub mod motor;
+pub mod motor_warning;
 pub mod protection;
 mod startup;
 pub mod task;
-pub use competition::{OztonCompete, Runtime};
+
+pub use competition::{BoundRoute, Route, RunContext, Runtime};
+pub use localization::LocalizationWorker;
+pub use motor_warning::{MotorHealth, MotorWarning, MotorWarningAssist};
 pub use ozton_diagnostics::{log_event, log_row, profile};
 pub use ozton_ui::{menu, selector};
 pub use startup::{
     Application, BuildMetadata, InitResult, SourceRevision, Startup, StartupError, run,
     run_with_metadata,
 };
-
-pub mod localization;
-pub use localization::LocalizationSchedule;
 
 /// Retries an initial reference until established. Reconnection preserves the zero.
 #[derive(Debug, Default)]

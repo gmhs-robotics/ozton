@@ -1,25 +1,24 @@
-//! Sample a tuple or list of tracking sources without estimating pose.
+//! Sample a tuple or array of tracking sources without estimating pose or ranking priority.
 
-use std::time::Duration;
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use futures_util::future::join_all;
 use glam::DVec3;
 pub use ozton_math::localization::observation::SensorSample;
 use ozton_math::{
     localization::observation::{ObservationLayout, ObservationLayoutSource},
-    uom::si::f64::Length,
+    uom::si::f64::{Angle, Length},
 };
 #[cfg(feature = "vex")]
 use vexide::time::LowResolutionTime;
 
 #[cfg(feature = "vex")]
+use crate::inertial::{InertialSensorTracking, Orientation};
+#[cfg(feature = "vex")]
+use crate::odometric::DifferentialTracking;
 use crate::{
-    HasDriveWheels,
-    inertial::{InertialSensorTracking, Orientation},
-    odometric::{DifferentialTracking, DriveEncoders},
-};
-use crate::{
-    Observation, ReadHeading, ReadTilt, TrackingSystem,
+    Observation, ProvidesDriveEncoders, ProvidesHeading, ProvidesRanges, ProvidesTilt, ReadHeading,
+    ReadTilt, TrackingSystem,
     range::{MAX_RANGES, RangeSensorConfig},
 };
 
@@ -28,11 +27,10 @@ fn stamp(time: LowResolutionTime) -> Duration {
     time.duration_since(LowResolutionTime::EPOCH)
 }
 
-/// A wheel-travel source in meters. A missing observation returns None.
+/// A wheel-travel source in meters. A missing observation returns `None`.
 pub trait WheelSource {
     fn read_travel(&self) -> Option<Length>;
 
-    /// Performs any configuration checks before the source is installed.
     fn valid(&self) -> bool {
         true
     }
@@ -45,13 +43,15 @@ impl WheelSource for () {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TrackingBuildError {
+pub enum TrackingError {
     WheelGeometry,
     RangeLayout,
     ImuStartup,
 }
 
-impl std::fmt::Display for TrackingBuildError {
+pub type TrackingBuildError = TrackingError;
+
+impl std::fmt::Display for TrackingError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::WheelGeometry => f.write_str("invalid tracking-wheel geometry"),
@@ -61,28 +61,28 @@ impl std::fmt::Display for TrackingBuildError {
     }
 }
 
-impl std::error::Error for TrackingBuildError {}
+impl std::error::Error for TrackingError {}
 
 mod sources;
 mod tuples;
 pub use sources::TrackingSources;
-mod roles;
-pub use roles::Sources;
 #[doc(hidden)]
 pub use sources::{Capture, SourceLayout};
 
-/// Live sources and their observations. Pose and estimator state belong to localization.
+/// Live sources and their raw observations. Pose and estimator state belong to localization.
 pub struct Tracking<S> {
-    sources: S,
-    range_layout: arrayvec::ArrayVec<(usize, RangeSensorConfig), MAX_RANGES>,
-    wheel_mounts: Vec<(usize, DVec3)>,
-    observations: Vec<Observation>,
+    sources: Rc<RefCell<S>>,
+    range_layout: Rc<[(usize, RangeSensorConfig)]>,
+    wheel_mounts: Rc<[(usize, DVec3)]>,
 }
 
-impl Tracking<()> {
-    /// Start a role-based tracking builder.
-    pub const fn builder() -> Sources {
-        Sources::new()
+impl<S> Clone for Tracking<S> {
+    fn clone(&self) -> Self {
+        Self {
+            sources: Rc::clone(&self.sources),
+            range_layout: Rc::clone(&self.range_layout),
+            wheel_mounts: Rc::clone(&self.wheel_mounts),
+        }
     }
 }
 
@@ -90,20 +90,71 @@ impl<S: TrackingSources> TrackingSystem for Tracking<S> {
     const HAS_SELECTED_DRIVE: bool = S::HAS_SELECTED_DRIVE;
 
     #[cfg(feature = "vex")]
-    fn selected_drive(&self) -> Option<&DifferentialTracking> {
-        self.sources.selected_drive()
+    fn with_selected_drive<R>(&self, f: impl FnOnce(&DifferentialTracking) -> R) -> Option<R> {
+        let sources = self.sources.borrow();
+        sources.selected_drive().map(f)
+    }
+}
+
+impl<S: TrackingSources> ProvidesHeading for Tracking<S> {
+    fn heading(&self) -> Option<Angle> {
+        self.sources.borrow().heading()
+    }
+}
+
+impl<S: TrackingSources> ProvidesTilt for Tracking<S> {
+    fn tilt(&self) -> Option<[Angle; 2]> {
+        self.sources.borrow().tilt()
+    }
+}
+
+impl<S: TrackingSources> ProvidesRanges for Tracking<S> {
+    fn has_ranges(&self) -> bool {
+        !self.range_layout.is_empty()
+    }
+}
+
+impl<S: TrackingSources> ProvidesDriveEncoders for Tracking<S> {
+    fn drive_track_width(&self) -> Option<Length> {
+        #[cfg(feature = "vex")]
+        {
+            self.sources
+                .borrow()
+                .selected_drive()
+                .map(DifferentialTracking::track_width)
+        }
+        #[cfg(not(feature = "vex"))]
+        {
+            None
+        }
+    }
+
+    fn read_drive_positions(&self) -> [Option<Length>; 2] {
+        #[cfg(feature = "vex")]
+        {
+            self.sources
+                .borrow_mut()
+                .selected_drive_mut()
+                .map_or([None, None], |drive| {
+                    drive.read_wheels().map(|s| s.map(|w| w.position))
+                })
+        }
+        #[cfg(not(feature = "vex"))]
+        {
+            [None, None]
+        }
     }
 }
 
 impl<S: TrackingSources> ReadHeading for Tracking<S> {
-    fn read_heading(&self) -> Option<ozton_math::uom::si::f64::Angle> {
-        self.sources.heading()
+    fn read_heading(&self) -> Option<Angle> {
+        ProvidesHeading::heading(self)
     }
 }
 
 impl<S: TrackingSources> ReadTilt for Tracking<S> {
-    fn read_tilt(&self) -> Option<[ozton_math::uom::si::f64::Angle; 2]> {
-        self.sources.tilt()
+    fn read_tilt(&self) -> Option<[Angle; 2]> {
+        ProvidesTilt::tilt(self)
     }
 }
 
@@ -114,8 +165,8 @@ impl<S: TrackingSources> ObservationLayoutSource for Tracking<S> {
 }
 
 impl<S: TrackingSources> Tracking<S> {
-    /// Initialize the tuple or list of sources concurrently before the first sample.
-    pub async fn new(mut sources: S) -> Result<Self, TrackingBuildError> {
+    /// Initialize a tuple or array of sources concurrently (`Tracking::new((a, b, c)).await`).
+    pub async fn new(mut sources: S) -> Result<Self, TrackingError> {
         const {
             assert!(
                 S::DIFFERENTIAL_COUNT <= 1,
@@ -123,7 +174,7 @@ impl<S: TrackingSources> Tracking<S> {
             );
         }
         if S::DIFFERENTIAL_COUNT != 0 && !S::HAS_SELECTED_DRIVE {
-            return Err(TrackingBuildError::WheelGeometry);
+            return Err(TrackingError::WheelGeometry);
         }
         let mut layout = SourceLayout::default();
         sources.describe(&mut layout)?;
@@ -131,50 +182,14 @@ impl<S: TrackingSources> Tracking<S> {
             result?;
         }
         Ok(Self {
-            observations: Vec::with_capacity(S::SOURCE_COUNT),
-            range_layout: layout.ranges,
-            sources,
-            wheel_mounts: layout.wheels,
+            sources: Rc::new(RefCell::new(sources)),
+            range_layout: Rc::from(layout.ranges.as_slice()),
+            wheel_mounts: Rc::from(layout.wheels),
         })
     }
-}
 
-#[cfg(feature = "vex")]
-impl<H: TrackingSources, R: TrackingSources, E: TrackingSources> HasDriveWheels
-    for Tracking<Sources<(DifferentialTracking,), H, R, E>>
-{
-    fn calibrated_drive(&self) -> &DifferentialTracking {
-        &self.sources.drive.0
-    }
-
-    fn calibrated_drive_mut(&mut self) -> &mut DifferentialTracking {
-        &mut self.sources.drive.0
-    }
-}
-
-#[cfg(feature = "vex")]
-impl<S> DriveEncoders for Tracking<S>
-where
-    Self: HasDriveWheels,
-{
-    fn track_width(&self) -> Length {
-        self.calibrated_drive().track_width()
-    }
-
-    fn tracking_positions(&mut self) -> [Option<Length>; 2] {
-        self.calibrated_drive_mut()
-            .read_wheels()
-            .map(|sample| sample.map(|sample| sample.position))
-    }
-}
-
-impl<S: TrackingSources> Tracking<S> {
     pub fn has_ranges(&self) -> bool {
         !self.range_layout.is_empty()
-    }
-
-    pub fn sources(&self) -> &S {
-        &self.sources
     }
 
     pub fn observation_layout(&self) -> ObservationLayout<'_> {
@@ -190,34 +205,50 @@ impl<S: TrackingSources> Tracking<S> {
 
     #[cfg(feature = "vex")]
     pub fn diagnostic_orientation(&self) -> Option<Orientation> {
-        self.sources.diagnostic_imu()?.diagnostic_orientation()
+        self.sources
+            .borrow()
+            .diagnostic_imu()?
+            .diagnostic_orientation()
     }
 
     #[cfg(feature = "vex")]
     pub fn imu_telemetry(&self) -> ([f64; 3], [f64; 3]) {
-        self.sources.diagnostic_imu().map_or(
+        self.sources.borrow().diagnostic_imu().map_or(
             ([f64::NAN; 3], [f64::NAN; 3]),
             InertialSensorTracking::telemetry,
         )
     }
 
     #[cfg(feature = "vex")]
-    pub fn sample(&mut self, occluded_ranges: u8) -> SensorSample<'_> {
-        self.sample_at(stamp(LowResolutionTime::now()), occluded_ranges)
+    pub fn sample_into<'a>(
+        &self,
+        occluded_ranges: u8,
+        observations: &'a mut Vec<Observation>,
+    ) -> SensorSample<'a> {
+        self.sample_at_into(
+            stamp(LowResolutionTime::now()),
+            occluded_ranges,
+            observations,
+        )
     }
 
-    /// Sample all sources at a timestamp from the caller's monotonic clock.
-    pub fn sample_at(&mut self, time: Duration, occluded_ranges: u8) -> SensorSample<'_> {
-        self.observations.clear();
-        self.sources.capture(&mut Capture::new(
+    /// Sample all sources into `observations` at a monotonic timestamp.
+    pub fn sample_at_into<'a>(
+        &self,
+        time: Duration,
+        occluded_ranges: u8,
+        observations: &'a mut Vec<Observation>,
+    ) -> SensorSample<'a> {
+        observations.clear();
+        self.sources.borrow_mut().capture(&mut Capture::new(
             time,
             occluded_ranges,
             &self.range_layout,
-            &mut self.observations,
+            observations,
         ));
         SensorSample {
             time,
-            observations: &self.observations,
+            observations: observations.as_slice(),
         }
     }
 }

@@ -1,152 +1,377 @@
-//! Authoritative RON hardware editor. Handwritten behavior is never modified.
+//! Lean YAML hardware description editor (`robot.yaml`). Behavior stays in Rust.
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+
 use egui_macroquad::egui as eg;
-use ozton_hub::description::{self as d,Robot,Length,Angle,DeviceKind,Direction,MotorKind,Setting};
-use std::{path::{Path,PathBuf},fs};
+use ozton_hub::description::{self as d, Angle, DeviceKind, Length, MotorKind, Robot};
+
 #[derive(Default)]
-pub struct DescriptionEditor{
-    root:Option<PathBuf>,baseline:String,draft:Option<Robot>,pub dirty:bool,
-    tab:usize,message:String,new_file:bool,
+pub struct DescriptionEditor {
+    root: Option<PathBuf>,
+    baseline: String,
+    draft: Option<Robot>,
+    pub dirty: bool,
+    tab: usize,
+    message: String,
+    new_file: bool,
 }
-fn length(ui:&mut eg::Ui,label:&str,v:&mut Length)->bool{
-    let (mut unit,mut value)=match *v{Length::M(v)=>(0,v),Length::Mm(v)=>(1,v),Length::Cm(v)=>(2,v),Length::In(v)=>(3,v),Length::Ft(v)=>(4,v)};
-    let old=unit;let mut changed=false;
-    ui.horizontal(|ui|{ui.label(label);changed|=ui.add(eg::DragValue::new(&mut value).speed(0.01).fixed_decimals(6)).changed();
-        eg::ComboBox::from_id_salt(label).selected_text(["m","mm","cm","in","ft"][unit]).show_ui(ui,|ui|{for (i,n) in ["m","mm","cm","in","ft"].iter().enumerate(){ui.selectable_value(&mut unit,i,*n);}});
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path.parent().unwrap_or(Path::new("."));
+    let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    temp.write_all(bytes).map_err(|e| e.to_string())?;
+    temp.as_file().sync_all().map_err(|e| e.to_string())?;
+    temp.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn length(ui: &mut eg::Ui, label: &str, v: &mut Length) -> bool {
+    let (mut unit, mut value) = match *v {
+        Length::M(v) => (0, v),
+        Length::Mm(v) => (1, v),
+        Length::Cm(v) => (2, v),
+        Length::In(v) => (3, v),
+        Length::Ft(v) => (4, v),
+    };
+    let old = unit;
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(label);
+        changed |= ui
+            .add(eg::DragValue::new(&mut value).speed(0.01).fixed_decimals(5))
+            .changed();
+        eg::ComboBox::from_id_salt(label)
+            .selected_text(["m", "mm", "cm", "in", "ft"][unit])
+            .show_ui(ui, |ui| {
+                for (i, n) in ["m", "mm", "cm", "in", "ft"].iter().enumerate() {
+                    ui.selectable_value(&mut unit, i, *n);
+                }
+            });
     });
-    if old!=unit{value=match unit{0=>v.metres(),1=>v.metres()/0.001,2=>v.metres()/0.01,3=>v.metres()/0.0254,_=>v.metres()/0.3048};changed=true;}
-    if changed{*v=match unit{0=>Length::M(value),1=>Length::Mm(value),2=>Length::Cm(value),3=>Length::In(value),_=>Length::Ft(value)};}changed
-}
-fn angle(ui:&mut eg::Ui,label:&str,v:&mut Angle)->bool{
-    let (mut rad,mut value)=match *v{Angle::Deg(v)=>(false,v),Angle::Rad(v)=>(true,v)};
-    let old=rad;let mut changed=false;
-    ui.horizontal(|ui|{ui.label(label);changed|=ui.add(eg::DragValue::new(&mut value).speed(0.1).fixed_decimals(5)).changed();ui.selectable_value(&mut rad,false,"deg");ui.selectable_value(&mut rad,true,"rad");});
-    if old!=rad{value=if rad{v.degrees().to_radians()}else{v.degrees()};changed=true;}
-    if changed{*v=if rad{Angle::Rad(value)}else{Angle::Deg(value)};}changed
-}
-fn direction(ui:&mut eg::Ui,dir:&mut Direction)->bool{
-    ui.horizontal(|ui|ui.selectable_value(dir,Direction::Forward,"Forward").changed()|ui.selectable_value(dir,Direction::Reverse,"Reverse").changed()).inner
-}
-fn scalar(ui:&mut eg::Ui,v:&mut f64)->bool{ui.add(eg::DragValue::new(v).speed(0.01).fixed_decimals(6)).changed()}
-impl DescriptionEditor{
-    pub fn open(&mut self,root:&Path){
-        *self=Self::default();let path=d::source_path(root);
-        if let Ok(source)=fs::read_to_string(&path){match Robot::parse(&source){Ok(r)=>{self.root=Some(root.to_owned());self.baseline=source;self.draft=Some(r);},Err(e)=>self.message=e}}
+    if old != unit {
+        value = match unit {
+            0 => v.metres(),
+            1 => v.metres() / 0.001,
+            2 => v.metres() / 0.01,
+            3 => v.metres() / 0.0254,
+            _ => v.metres() / 0.3048,
+        };
+        changed = true;
     }
-    pub fn create(&mut self,root:&Path,name:String){
-        *self=Self::default();self.root=Some(root.to_owned());self.draft=Some(Robot::draft(name));self.new_file=true;self.dirty=true;
+    if changed {
+        *v = match unit {
+            0 => Length::M(value),
+            1 => Length::Mm(value),
+            2 => Length::Cm(value),
+            3 => Length::In(value),
+            _ => Length::Ft(value),
+        };
     }
-    pub fn active(&self)->bool{self.draft.is_some()}
-    pub fn has_changes(&self)->bool{self.dirty}
-    fn save(&mut self)->Result<Robot,String>{
-        let root=self.root.as_ref().ok_or("No project")?;
-        let draft=self.draft.as_ref().ok_or("No description")?;
-        let path=d::source_path(root);
-        if self.new_file{if path.exists(){return Err("robot.ron already exists; reopen project".into());}}else if fs::read_to_string(&path).map_err(|e|e.to_string())?!=self.baseline{return Err("robot.ron changed externally; reopen project before saving".into());}
-        let source=if self.dirty{draft.pretty()?+"\n"}else{self.baseline.clone()};
-        let code=draft.rust(&source)?;
-        let generated=d::generated_path(root);
-        if generated.exists()&&!fs::read_to_string(&generated).map_err(|e|e.to_string())?.starts_with("// @generated by ozton-description."){return Err("Refusing to overwrite handwritten configuration".into());}
-        // If either write fails, Override's build-time consistency check rejects stale configuration.
-        d::atomic(&path,source.as_bytes())?;
-        self.baseline=source;
-        self.new_file=false;
-        d::atomic(&generated,code.as_bytes())?;
-        self.dirty=false;self.message="Saved robot.ron and regenerated src/robot_config.rs".into();Ok(draft.clone())
+    changed
+}
+
+fn angle(ui: &mut eg::Ui, label: &str, v: &mut Angle) -> bool {
+    let (mut rad, mut value) = match *v {
+        Angle::Deg(v) => (false, v),
+        Angle::Rad(v) => (true, v),
+    };
+    let old = rad;
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(label);
+        changed |= ui
+            .add(eg::DragValue::new(&mut value).speed(0.1).fixed_decimals(4))
+            .changed();
+        ui.selectable_value(&mut rad, false, "deg");
+        ui.selectable_value(&mut rad, true, "rad");
+    });
+    if old != rad {
+        value = if rad {
+            v.degrees().to_radians()
+        } else {
+            v.degrees()
+        };
+        changed = true;
     }
-    pub fn ui(&mut self,ui:&mut eg::Ui)->Option<Robot>{
-        let mut saved=None;
-        ui.horizontal(|ui|{
-            if crate::theme::primary(ui,"Save RON + generate Rust").clicked(){match self.save(){Ok(r)=>saved=Some(r),Err(e)=>self.message=e}}
-            if ui.button(if self.new_file{"Discard draft"}else{"Reload"}).clicked(){if let Some(root)=self.root.clone(){self.open(&root);}}
-        });
-        if let Some(root)=self.root.as_ref(){if !root.join("build.rs").exists()&&ui.add_enabled(!self.dirty,eg::Button::new("Generate build.rs")).clicked(){self.message=match d::scaffold_build(root){Ok(p)=>format!("Created {}",p.display()),Err(e)=>e};}}
-        ui.label("robot.ron is authoritative. Custom mechanisms, controller composition and routines remain Rust.");
-        crate::theme::tabs(ui,&mut self.tab,&["Geometry","Devices","Drive","Tracking","Settings"]);
-        let Some(r)=&mut self.draft else{return saved;};
-        let mut changed=false;
-        match self.tab{
-            0=>{
-                changed|=ui.text_edit_singleline(&mut r.name).changed();
-                for(label,v)in [("Left",&mut r.geometry.left),("Right",&mut r.geometry.right),("Rear",&mut r.geometry.rear),("Front",&mut r.geometry.front)]{changed|=length(ui,label,v);}
-                let mut height=r.geometry.height.is_some();if ui.checkbox(&mut height,"Height measured").changed(){r.geometry.height=height.then_some(Length::Mm(350.0));changed=true;}
-                if let Some(v)=&mut r.geometry.height{changed|=length(ui,"Height",v);}
-                ui.heading("Tracking origin in survey coordinates");
-                for(i,label)in ["Origin right","Origin forward","Origin up"].iter().enumerate(){changed|=length(ui,label,&mut r.geometry.tracking_origin[i]);}
+    if changed {
+        *v = if rad {
+            Angle::Rad(value)
+        } else {
+            Angle::Deg(value)
+        };
+    }
+    changed
+}
+
+impl DescriptionEditor {
+    pub fn open(&mut self, root: &Path) {
+        *self = Self::default();
+        let path = d::source_path(root);
+        if let Ok(source) = fs::read_to_string(&path) {
+            match Robot::parse(&source) {
+                Ok(r) => {
+                    self.root = Some(root.to_owned());
+                    self.baseline = source;
+                    self.draft = Some(r);
+                }
+                Err(e) => self.message = e.to_string(),
             }
-            1=>{
-                let mut remove=None;
-                for device in &mut r.devices{ui.push_id(&device.name,|ui|{
-                    ui.collapsing(format!("{:02} / {}",device.port,device.label),|ui|{
-                        changed|=ui.text_edit_singleline(&mut device.label).changed();
-                        changed|=ui.add(eg::DragValue::new(&mut device.port).range(1..=21).prefix("Smart port ")).changed();
-                        ui.horizontal_wrapped(|ui|{for (label,kind) in [("Motor",DeviceKind::Motor(MotorKind::Blue,Direction::Forward)),("Rotation",DeviceKind::Rotation(Direction::Forward)),("IMU",DeviceKind::Inertial),("Range",DeviceKind::Distance),("Radio",DeviceKind::Radio)]{if ui.selectable_label(std::mem::discriminant(&device.kind)==std::mem::discriminant(&kind),label).clicked(){if std::mem::discriminant(&device.kind)!=std::mem::discriminant(&kind){device.kind=kind;changed=true;}}}});
-                        match &mut device.kind{
-                            DeviceKind::Motor(k,dir)=>{ui.horizontal(|ui|{for kind in [MotorKind::Red,MotorKind::Green,MotorKind::Blue,MotorKind::Exp]{changed|=ui.selectable_value(k,kind,format!("{kind:?}")).changed();}});changed|=direction(ui,dir);}
-                            DeviceKind::Rotation(dir)=>{changed|=direction(ui,dir);}
-                            k=>{ui.label(format!("{k:?}"));}
-                        }
-                        let mut mounted=device.mount.is_some();if ui.checkbox(&mut mounted,"Surveyed mount").changed(){device.mount=mounted.then_some(d::Mount{right:Length::Mm(0.0),forward:Length::Mm(0.0),up:Length::Mm(0.0),yaw:Angle::Deg(0.0)});changed=true;}
-                        if let Some(m)=&mut device.mount{
-                            changed|=length(ui,"Right",&mut m.right);changed|=length(ui,"Forward",&mut m.forward);changed|=length(ui,"Up",&mut m.up);changed|=angle(ui,"Yaw CCW from forward",&mut m.yaw);
-                        }
-                        if ui.button("Remove device").clicked(){remove=Some(device.name.clone());}
-                    });
-                });}
-                if let Some(name)=remove{r.devices.retain(|v|v.name!=name);changed=true;}
-                if ui.button("Add device").clicked(){if let Some(port)=(1..=21).find(|port|!r.devices.iter().any(|v|v.port==*port)){let name=(1..).map(|i|format!("device_{i}")).find(|name|!r.devices.iter().any(|v|v.name==*name)).unwrap();r.devices.push(d::Device{name,label:format!("Port {port}"),port,kind:DeviceKind::Motor(MotorKind::Blue,Direction::Forward),mount:None});changed=true;}}
-                ui.small("Adding or removing devices may require updating the robot's Rust configuration.");
+        }
+    }
+
+    pub fn create(&mut self, root: &Path, name: String) {
+        *self = Self::default();
+        self.root = Some(root.to_owned());
+        self.draft = Some(Robot::draft(name));
+        self.new_file = true;
+        self.dirty = true;
+    }
+
+    pub fn active(&self) -> bool {
+        self.draft.is_some()
+    }
+
+    pub fn has_changes(&self) -> bool {
+        self.dirty
+    }
+
+    fn save(&mut self) -> Result<Robot, String> {
+        let root = self.root.as_ref().ok_or("No project")?;
+        let draft = self.draft.as_ref().ok_or("No description")?;
+        let path = d::source_path(root);
+        if self.new_file {
+            if path.exists() {
+                return Err("robot.yaml already exists; reopen project".into());
             }
-            2=>{
-                changed|=length(ui,"Track width",&mut r.differential.track_width);changed|=length(ui,"Wheel diameter",&mut r.differential.wheel_diameter);changed|=ui.checkbox(&mut r.differential.motor_balance,"Motor balance").changed();
-                let choices:Vec<String>=r.devices.iter().filter(|v|matches!(v.kind,DeviceKind::Motor(..))).map(|v|v.name.clone()).collect();
-                for(side,motors)in [("Left",&mut r.differential.left),("Right",&mut r.differential.right)]{
-                    ui.heading(side);let mut remove=None;
-                    for (i,m)in motors.iter_mut().enumerate(){ui.push_id((side,i),|ui|{
-                        eg::ComboBox::from_id_salt("device").selected_text(&m.device).show_ui(ui,|ui|{for name in &choices{changed|=ui.selectable_value(&mut m.device,name.clone(),name).changed();}});
-                        let mut stage=None;for (j,(a,b))in m.gearing.iter_mut().enumerate(){ui.horizontal(|ui|{changed|=ui.add(eg::DragValue::new(a).range(1..=1000)).changed();ui.label("driver : driven");changed|=ui.add(eg::DragValue::new(b).range(1..=1000)).changed();if ui.small_button("Remove").clicked(){stage=Some(j);}});}
-                        if let Some(j)=stage{m.gearing.remove(j);changed=true;}
-                        if ui.button("Add gear stage").clicked(){m.gearing.push((1,1));changed=true;}
-                        if ui.button("Remove motor").clicked(){remove=Some(i);}
-                    });}
-                    if let Some(i)=remove{motors.remove(i);changed=true;}
-                    if ui.button("Add motor").clicked(){if let Some(name)=choices.iter().find(|name|!motors.iter().any(|m|&m.device==*name)){motors.push(d::DriveMotor{device:name.clone(),gearing:vec![(1,1)]});changed=true;}}
+        } else if fs::read_to_string(&path).map_err(|e| e.to_string())? != self.baseline {
+            return Err("robot.yaml changed externally; reopen project before saving".into());
+        }
+        let source = if self.dirty {
+            draft.to_yaml().map_err(|e| e.to_string())?
+        } else {
+            self.baseline.clone()
+        };
+        atomic_write(&path, source.as_bytes())?;
+        self.baseline = source;
+        self.new_file = false;
+        self.dirty = false;
+        self.message = "Saved robot.yaml".into();
+        Ok(draft.clone())
+    }
+
+    pub fn ui(&mut self, ui: &mut eg::Ui) -> Option<Robot> {
+        let mut saved = None;
+        ui.horizontal(|ui| {
+            if crate::theme::primary(ui, "Save robot.yaml").clicked() {
+                match self.save() {
+                    Ok(r) => saved = Some(r),
+                    Err(e) => self.message = e,
                 }
             }
-            3=>{
-                changed|=ui.checkbox(&mut r.tracking.planar_acceleration,"Use planar IMU acceleration").changed();
-                changed|=ui.checkbox(&mut r.tracking.drive_encoders,"Use drive encoders").changed();
-                eg::ComboBox::from_id_salt("imu").selected_text(r.tracking.imu.as_deref().unwrap_or("None")).show_ui(ui,|ui|{changed|=ui.selectable_value(&mut r.tracking.imu,None,"None").changed();for v in &r.devices{if v.kind==DeviceKind::Inertial{changed|=ui.selectable_value(&mut r.tracking.imu,Some(v.name.clone()),&v.name).changed();}}});
-                let mut remove_wheel=None;
-                for (i,w) in r.tracking.wheels.iter_mut().enumerate(){ui.push_id(&w.device,|ui|{ui.label(&w.device);changed|=length(ui,"Wheel diameter",&mut w.diameter);let mut geared=w.gearing.is_some();if ui.checkbox(&mut geared,"External gearing").changed(){w.gearing=geared.then_some(1.0);changed=true;}if let Some(v)=&mut w.gearing{changed|=scalar(ui,v);}if ui.small_button("Remove tracking wheel").clicked(){remove_wheel=Some(i);}});}
-                if let Some(i)=remove_wheel{r.tracking.wheels.remove(i);changed=true;}
-                if ui.button("Add tracking wheel").clicked(){if let Some(v)=r.devices.iter().find(|v|matches!(v.kind,DeviceKind::Rotation(_))&&!r.tracking.wheels.iter().any(|w|w.device==v.name)){r.tracking.wheels.push(d::Wheel{device:v.name.clone(),diameter:Length::Mm(0.0),gearing:None});changed=true;}}
-                ui.label("Range sources in observation order");let mut remove=None;let mut swap=None;
-                for(i,name)in r.tracking.ranges.iter_mut().enumerate(){ui.push_id(i,|ui|{ui.horizontal(|ui|{eg::ComboBox::from_id_salt("range").selected_text(name.as_str()).show_ui(ui,|ui|{for v in &r.devices{if v.kind==DeviceKind::Distance{changed|=ui.selectable_value(name,v.name.clone(),&v.name).changed();}}});if ui.small_button("Up").clicked()&&i>0{swap=Some(i);}if ui.small_button("Remove").clicked(){remove=Some(i);}});});}
-                if let Some(i)=swap{r.tracking.ranges.swap(i,i-1);changed=true;}
-                if let Some(i)=remove{r.tracking.ranges.remove(i);changed=true;}
-                if ui.button("Add range source").clicked(){if let Some(v)=r.devices.iter().find(|v|v.kind==DeviceKind::Distance&&!r.tracking.ranges.contains(&v.name)){r.tracking.ranges.push(v.name.clone());changed=true;}}
-                ui.small("Source selection and ordering are explicit; handwritten tracking composition is retained.");
+            if ui
+                .button(if self.new_file {
+                    "Discard draft"
+                } else {
+                    "Reload"
+                })
+                .clicked()
+            {
+                if let Some(root) = self.root.clone() {
+                    self.open(&root);
+                }
             }
-            4=>{
-                for (key,value)in &mut r.settings{ui.push_id(key,|ui|{ui.label(key);match value{
-                    Setting::Scalar(v)=>{changed|=scalar(ui,v);}
-                    Setting::Mps(v)=>{ui.small("m/s");changed|=scalar(ui,v);}
-                    Setting::Mps2(v)=>{ui.small("m/s²");changed|=scalar(ui,v);}
-                    Setting::Radps(v)=>{ui.small("rad/s");changed|=scalar(ui,v);}
-                    Setting::Radps2(v)=>{ui.small("rad/s²");changed|=scalar(ui,v);}
-                    Setting::Flag(v)=>changed|=ui.checkbox(v,"Enabled").changed(),
-                    Setting::Count(v)=>changed|=ui.add(eg::DragValue::new(v)).changed(),
-                    Setting::Millis(v)=>changed|=ui.add(eg::DragValue::new(v).suffix(" ms")).changed(),
-                    Setting::Length(v)=>changed|=length(ui,"Length",v),
-                    Setting::Angle(v)=>changed|=angle(ui,"Angle",v),
-                }});}
+        });
+        ui.label("robot.yaml defines physical chassis geometry, smart ports, and sensor mounts. Motion and controller settings stay in Rust.");
+        crate::theme::tabs(ui, &mut self.tab, &["Geometry", "Devices"]);
+        let Some(r) = &mut self.draft else {
+            return saved;
+        };
+        let mut changed = false;
+        match self.tab {
+            0 => {
+                changed |= ui.text_edit_singleline(&mut r.name).changed();
+                for (label, v) in [
+                    ("Left", &mut r.geometry.left),
+                    ("Right", &mut r.geometry.right),
+                    ("Rear", &mut r.geometry.rear),
+                    ("Front", &mut r.geometry.front),
+                ] {
+                    changed |= length(ui, label, v);
+                }
+                let mut height = r.geometry.height.is_some();
+                if ui.checkbox(&mut height, "Height measured").changed() {
+                    r.geometry.height = height.then_some(Length::Mm(350.0));
+                    changed = true;
+                }
+                if let Some(v) = &mut r.geometry.height {
+                    changed |= length(ui, "Height", v);
+                }
+                ui.heading("Tracking origin in survey coordinates");
+                for (i, label) in ["Origin right", "Origin forward", "Origin up"]
+                    .iter()
+                    .enumerate()
+                {
+                    changed |= length(ui, label, &mut r.geometry.tracking_origin[i]);
+                }
             }
-            _=>unreachable!(),
+            _ => {
+                let mut remove = None;
+                for (name, device) in &mut r.devices {
+                    ui.push_id(name, |ui| {
+                        let label_text = device.display_label(name);
+                        ui.collapsing(
+                            format!("{:02} / {name} ({label_text})", device.port),
+                            |ui| {
+                                let mut custom_label = device.label.clone().unwrap_or_default();
+                                if ui
+                                    .horizontal(|ui| {
+                                        ui.label("Label");
+                                        ui.text_edit_singleline(&mut custom_label).changed()
+                                    })
+                                    .inner
+                                {
+                                    device.label =
+                                        (!custom_label.trim().is_empty()).then_some(custom_label);
+                                    changed = true;
+                                }
+                                changed |= ui
+                                    .add(
+                                        eg::DragValue::new(&mut device.port)
+                                            .range(1..=21)
+                                            .prefix("Smart port "),
+                                    )
+                                    .changed();
+                                ui.horizontal_wrapped(|ui| {
+                                    for (label, kind) in [
+                                        ("Motor", DeviceKind::Motor),
+                                        ("Rotation", DeviceKind::Rotation),
+                                        ("IMU", DeviceKind::Inertial),
+                                        ("Range", DeviceKind::Distance),
+                                        ("Radio", DeviceKind::Radio),
+                                    ] {
+                                        if ui.selectable_label(device.kind == kind, label).clicked()
+                                            && device.kind != kind
+                                        {
+                                            device.kind = kind;
+                                            if kind == DeviceKind::Motor && device.gearset.is_none()
+                                            {
+                                                device.gearset = Some(MotorKind::Blue);
+                                            } else if kind != DeviceKind::Motor {
+                                                device.gearset = None;
+                                            }
+                                            if !matches!(
+                                                kind,
+                                                DeviceKind::Motor | DeviceKind::Rotation
+                                            ) {
+                                                device.reversed = false;
+                                            }
+                                            changed = true;
+                                        }
+                                    }
+                                });
+                                match device.kind {
+                                    DeviceKind::Motor => {
+                                        ui.horizontal(|ui| {
+                                            for kind in [
+                                                MotorKind::Red,
+                                                MotorKind::Green,
+                                                MotorKind::Blue,
+                                                MotorKind::Exp,
+                                            ] {
+                                                changed |= ui
+                                                    .selectable_value(
+                                                        &mut device.gearset,
+                                                        Some(kind),
+                                                        format!("{kind:?}"),
+                                                    )
+                                                    .changed();
+                                            }
+                                        });
+                                        changed |=
+                                            ui.checkbox(&mut device.reversed, "Reversed").changed();
+                                    }
+                                    DeviceKind::Rotation => {
+                                        changed |=
+                                            ui.checkbox(&mut device.reversed, "Reversed").changed();
+                                    }
+                                    _ => {}
+                                }
+                                let mut mounted = device.mount.is_some();
+                                if ui.checkbox(&mut mounted, "Surveyed mount").changed() {
+                                    device.mount = mounted.then_some(d::Mount {
+                                        right: Length::Mm(0.0),
+                                        forward: Length::Mm(0.0),
+                                        up: Length::Mm(0.0),
+                                        yaw: Angle::Deg(0.0),
+                                    });
+                                    changed = true;
+                                }
+                                if let Some(m) = &mut device.mount {
+                                    changed |= length(ui, "Right", &mut m.right);
+                                    changed |= length(ui, "Forward", &mut m.forward);
+                                    changed |= length(ui, "Up", &mut m.up);
+                                    changed |= angle(ui, "Yaw CCW from forward", &mut m.yaw);
+                                }
+                                if ui.button("Remove device").clicked() {
+                                    remove = Some(name.clone());
+                                }
+                            },
+                        );
+                    });
+                }
+                if let Some(name) = remove {
+                    r.devices.remove(&name);
+                    changed = true;
+                }
+                if ui.button("Add device").clicked() {
+                    if let Some(port) =
+                        (1..=21).find(|port| !r.devices.values().any(|v| v.port == *port))
+                    {
+                        if let Some(name) = (1..)
+                            .map(|i| format!("device_{i}"))
+                            .find(|name| !r.devices.contains_key(name))
+                        {
+                            r.devices.insert(
+                                name,
+                                d::Device {
+                                    port,
+                                    kind: DeviceKind::Motor,
+                                    gearset: Some(MotorKind::Blue),
+                                    reversed: false,
+                                    label: None,
+                                    mount: None,
+                                },
+                            );
+                            changed = true;
+                        }
+                    }
+                }
+                ui.small("Adding, renaming, or removing devices updates the generated `Hardware` fields in Rust.");
+            }
         }
-        if changed{self.dirty=true;}
-        match r.validate(){Ok(())=>{ui.colored_label(crate::theme::Palette::from_ui(ui).green,"VALID DESCRIPTION");},Err(e)=>{ui.colored_label(crate::theme::Palette::from_ui(ui).red,e);}}
-        if self.has_changes(){ui.label("Unsaved robot description changes");}
-        if !self.message.is_empty(){ui.label(&self.message);}
+        if changed {
+            self.dirty = true;
+        }
+        match r.validate() {
+            Ok(()) => {
+                ui.colored_label(
+                    crate::theme::Palette::from_ui(ui).green,
+                    "VALID DESCRIPTION",
+                );
+            }
+            Err(e) => {
+                ui.colored_label(crate::theme::Palette::from_ui(ui).red, e.to_string());
+            }
+        }
+        if self.has_changes() {
+            ui.label("Unsaved robot.yaml changes");
+        }
+        if !self.message.is_empty() {
+            ui.label(&self.message);
+        }
         saved
     }
 }

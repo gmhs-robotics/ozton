@@ -47,6 +47,11 @@ impl DistanceTracker {
         }
     }
 
+    /// Construct from a `Mounted<DistanceSensor>` produced by `#[ozton::main("robot.yaml")]`.
+    pub fn mounted(mounted: crate::Mounted<DistanceSensor>) -> Self {
+        Self::at_mount(mounted.device, mounted.mount)
+    }
+
     /// Correct a characterized sensor transport/acquisition delay.
     #[must_use]
     pub fn with_latency(mut self, latency: Duration) -> Self {

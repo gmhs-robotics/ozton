@@ -2,7 +2,7 @@
 
 use macroquad::prelude::*;
 
-use super::{Model, rgb};
+use super::{rgb, Model};
 
 /// Black cells, left to right, in the five Override tagCircle21h7 targets.
 /// The full 9-cell grid includes the reversed border used by this family.

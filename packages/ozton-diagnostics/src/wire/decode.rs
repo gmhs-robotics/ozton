@@ -209,7 +209,9 @@ fn field<'a>(input: &mut &'a [u8]) -> Option<(&'a str, Value<'a>)> {
             Value::Signed(((n >> 1) as i64) ^ -((n & 1) as i64))
         }
         5 => Value::Number(f64::from_le_bytes(input.split_off(..8)?.try_into().ok()?)),
-        6 => Value::Number(f32::from_le_bytes(input.split_off(..4)?.try_into().ok()?) as f64),
+        6 => Value::Number(f64::from(f32::from_le_bytes(
+            input.split_off(..4)?.try_into().ok()?,
+        ))),
         7 => Value::Text(schema::symbol(varint(input)?)?),
         _ => return None,
     };

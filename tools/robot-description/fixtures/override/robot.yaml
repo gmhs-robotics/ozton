@@ -1,0 +1,29 @@
+name: Override
+
+geometry:
+  left: 7.55 in
+  right: 7.55 in
+  rear: 7.761804 in
+  front: 7.238196 in
+  tracking_origin: [0 in, -1.46 in, 0 in]
+
+devices:
+  radio:         { port: 1,  kind: radio }
+  left_range:    { port: 2,  kind: distance, mount: { right: -5.174094 in, forward: -0.054914 in, up: 8.125 in, yaw: 90 deg } }
+  rear_range:    { port: 3,  kind: distance, mount: { right: -6.5 in, forward: -0.685898 in, up: 3.61811 in, yaw: 180 deg } }
+  lift:          { port: 4,  kind: motor, gearset: green }
+  rollers:       { port: 5,  kind: motor, gearset: green }
+  banshee:       { port: 6,  kind: motor, gearset: exp }
+  pivot_encoder: { port: 7,  kind: rotation }
+  pivot:         { port: 8,  kind: motor, gearset: exp }
+  lift_encoder:  { port: 9,  kind: rotation }
+  front_range:   { port: 10, kind: distance, mount: { right: 5.5 in, forward: 1.624291 in, up: 3.61811 in, yaw: 0 deg } }
+  left_blue_a:   { port: 11, kind: motor, gearset: blue, reversed: true }
+  left_blue_b:   { port: 12, kind: motor, gearset: blue, reversed: true }
+  left_exp:      { port: 13, kind: motor, gearset: exp, reversed: true }
+  imu:           { port: 15, kind: inertial, mount: { right: -0.245161 in, forward: 0.493578 in, up: 2.941929 in, yaw: 0 deg } }
+  lateral:       { port: 17, kind: rotation, mount: { right: 0.50391 in, forward: -0.167717 in, up: 1 in, yaw: -90 deg } }
+  right_exp:     { port: 18, kind: motor, gearset: exp }
+  right_blue_a:  { port: 19, kind: motor, gearset: blue }
+  right_blue_b:  { port: 20, kind: motor, gearset: blue }
+  right_range:   { port: 21, kind: distance, mount: { right: 5.174094 in, forward: -0.054914 in, up: 8.125 in, yaw: -90 deg } }

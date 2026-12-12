@@ -1,6 +1,6 @@
 [package]
 name = "ozton-localization"
-description = "Pose estimation and field maps for Ozton."
+description = "Pose estimation and localizer state for Ozton."
 repository.workspace = true
 license.workspace = true
 version = "0.4.0"
@@ -11,9 +11,9 @@ workspace = true
 
 [dependencies]
 ozton-diagnostics = { workspace = true }
+ozton-field = { workspace = true }
 glam = { workspace = true }
 ozton-math = { workspace = true }
 
 [features]
 logging = ["ozton-diagnostics/logging"]
-

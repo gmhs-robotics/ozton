@@ -124,7 +124,12 @@ fn handle_client(mut stream: std::os::unix::net::UnixStream, shared: &Arc<RwLock
     };
     let mut reader = BufReader::new(reader_stream);
     let mut line = String::new();
-    if reader.read_line(&mut line).ok().filter(|&n| n > 0).is_none() {
+    if reader
+        .read_line(&mut line)
+        .ok()
+        .filter(|&n| n > 0)
+        .is_none()
+    {
         return;
     }
     let response = match serde_json::from_str::<Value>(&line) {
@@ -146,7 +151,10 @@ fn handle_request(request: &Value, shared: &Arc<RwLock<HubSnapshot>>) -> Value {
             let mut state = serde_json::to_value(&guard.summary).unwrap_or(Value::Null);
             if let Some(obj) = state.as_object_mut() {
                 obj.insert("running".into(), json!(true));
-                obj.insert("in_memory_session".into(), json!(guard.active_session.is_some()));
+                obj.insert(
+                    "in_memory_session".into(),
+                    json!(guard.active_session.is_some()),
+                );
             }
             json!({"ok": true, "result": state})
         }
