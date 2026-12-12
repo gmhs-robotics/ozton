@@ -441,11 +441,7 @@ mod tests {
 
         fn brake_drive(&mut self, _: BrakeMode) -> Result<(), Self::Fault> {
             self.brakes += 1;
-            if self.fail_stop {
-                Err("brake")
-            } else {
-                Ok(())
-            }
+            if self.fail_stop { Err("brake") } else { Ok(()) }
         }
         fn motion_active(&self) -> bool {
             self.active
@@ -489,7 +485,10 @@ mod tests {
             active: true,
             ..Default::default()
         };
-        run(Probe(Handoff::Continuous).then(Probe(Handoff::Stop)).run(&mut drive)).unwrap();
+        run(Probe(Handoff::Continuous)
+            .then(Probe(Handoff::Stop))
+            .run(&mut drive))
+        .unwrap();
         assert_eq!(drive.brakes, 1);
     }
 
