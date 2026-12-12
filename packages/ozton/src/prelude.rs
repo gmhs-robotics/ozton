@@ -22,7 +22,7 @@ pub use crate::{
     },
     math::geometry::{DVec2, Pose, bearing, direction, wrap_heading},
     motion::{
-        AntiTip, ApproachConfig, Arcade, AssistedDriver, Basic, Boomerang, Curvature, DriveAssist,
+        AntiTip, ApproachConfig, Arcade, AssistedDriver, Basic, Boomerang, Contact, Curvature, DriveAssist,
         DriveTuning, Handoff, HeadingHold, HeadingLearningConfig, Holonomic, Lookahead, LtvLqr,
         Mirrorable, Motion, MotionConfig, MotionContext, MotionError, MotionLimits, MotionOps,
         MotionStep, MotionTiming, PathConfig, PathGuidance, PurePursuit, Ramsete, RateFilters,
