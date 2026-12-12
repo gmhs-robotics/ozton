@@ -306,6 +306,45 @@ impl Replay {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_sim(
+        &self,
+        rect: eg::Rect,
+        session: Option<&Session>,
+        cfg: &scene::Config,
+        assets: Option<&models::Assets>,
+        robot_model: Option<&models::RobotModel>,
+        dynamic_pieces: Option<&[scene::DynamicPiece]>,
+        truth_pose: Option<[f32; 3]>,
+        colliding: bool,
+        truth_trail: &[[f32; 3]],
+    ) {
+        let target = if self.follow {
+            truth_pose.map_or(Vec3::ZERO, |[x, y, _]| scene::ground(x, y, 0.0))
+        } else {
+            Vec3::ZERO
+        } + self.pan;
+        if !self.activate_camera(rect, target) {
+            return;
+        }
+        scene::draw_sim(
+            session,
+            cfg,
+            self.t,
+            &self.layers,
+            self.ranges,
+            self.reference,
+            assets,
+            robot_model,
+            self.layout,
+            dynamic_pieces,
+            truth_pose,
+            colliding,
+            truth_trail,
+        );
+        set_default_camera();
+    }
+
     fn activate_camera(&self, rect: eg::Rect, target: Vec3) -> bool {
         if rect.width() < 2.0 || rect.height() < 2.0 {
             return false;
@@ -320,6 +359,7 @@ impl Replay {
                     self.distance * self.pitch.cos() * self.az.cos(),
                 )
         };
+        scene::set_camera_scale(position, self.top.then_some(self.distance));
         set_camera(&Camera3D {
             position,
             target,
@@ -338,8 +378,8 @@ impl Replay {
             } else {
                 45.0_f32.to_radians()
             },
-            z_near: 0.05,
-            z_far: 80.0,
+            z_near: 0.08,
+            z_far: 35.0,
             aspect: Some(rect.width() / rect.height()),
             viewport: Some(scene::viewport(rect)),
             ..Default::default()
@@ -394,6 +434,8 @@ impl crate::App {
             self.live.ensure_scanned();
         }
         let live_view = self.live.view();
+        #[cfg(unix)]
+        let sim_view = self.sim.view();
         let root = self.root().map(Path::to_path_buf);
         let old_session = self.session;
 
@@ -407,9 +449,16 @@ impl crate::App {
                     "Recording",
                 )
                 .on_hover_text("Replay a recorded .log file on the 3D field");
+                ui.selectable_value(&mut self.field_source, FieldSource::Sim, "Sim")
+                    .on_hover_text("Run Override's real autonomous route in the 2D drivetrain physics simulator");
                 ui.separator();
 
                 match self.field_source {
+                    FieldSource::Sim => {
+                        if let Some(path) = self.sim.toolbar(ui, root.as_deref()) {
+                            self.load_run(path);
+                        }
+                    }
                     FieldSource::Live => {
                         self.live.toolbar(
                             ui,
@@ -544,6 +593,12 @@ impl crate::App {
                 self.replay.seek(view.session.duration);
             }
         }
+        #[cfg(unix)]
+        if self.field_source == FieldSource::Sim {
+            if let Some(view) = &sim_view {
+                self.replay.seek(view.session.duration);
+            }
+        }
 
         let recording_data = if self.field_source == FieldSource::Recording {
             self.recordings.loaded.as_ref().map(|run| {
@@ -561,6 +616,32 @@ impl crate::App {
             .width_range(223.0..=(ctx.screen_rect().width() * 0.48).max(223.0))
             .default_width(345.0)
             .show(ctx, |ui| match self.field_source {
+                FieldSource::Sim => {
+                    #[cfg(unix)]
+                    let est = sim_view
+                        .as_ref()
+                        .and_then(|v| {
+                            scene::estimate_at(&v.session, v.session.duration).map(|p| {
+                                // Extract heading from latest pose row if available
+                                let h = v
+                                    .session
+                                    .latest("LOCALIZATION_POSE [source=estimate]", v.session.duration)
+                                    .and_then(|r| r.num("heading_rad"))
+                                    .unwrap_or(0.0) as f32;
+                                (p.x, p.y, h)
+                            })
+                        });
+                    #[cfg(not(unix))]
+                    let est = None;
+                    self.sim.inspector(ui, est);
+                    #[cfg(unix)]
+                    if let Some(view) = &sim_view {
+                        if view.rows > 0 {
+                            ui.separator();
+                            self.replay.inspector(ui, &view.session, &view.report);
+                        }
+                    }
+                }
                 FieldSource::Live => {
                     self.live.inspector(ui);
                     if let Some(view) = &live_view {
@@ -589,6 +670,18 @@ impl crate::App {
 
         let timeline_max = (ctx.screen_rect().height() * 0.42).max(115.0);
         match self.field_source {
+            FieldSource::Sim => {
+                #[cfg(unix)]
+                if let Some(view) = &sim_view {
+                    if view.rows > 0 {
+                        eg::TopBottomPanel::bottom("field_timeline")
+                            .resizable(true)
+                            .height_range(115.0..=timeline_max)
+                            .default_height(190.0_f32.min(timeline_max))
+                            .show(ctx, |ui| self.replay.live_timeline(ui, &view.session));
+                    }
+                }
+            }
             FieldSource::Live => {
                 if let Some(view) = &live_view {
                     eg::TopBottomPanel::bottom("field_timeline")

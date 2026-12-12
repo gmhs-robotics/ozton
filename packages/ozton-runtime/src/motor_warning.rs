@@ -12,13 +12,17 @@ const HIGH_CURRENT_AMPS: f64 = 2.2;
 pub struct MotorHealth {
     pub temperature_c: Option<f64>,
     pub current_a: Option<f64>,
+    pub over_current: bool,
+    pub over_temperature: bool,
 }
 
 impl MotorHealth {
     pub fn from_motor(motor: &vexide::prelude::Motor) -> Self {
         Self {
-            temperature_c: motor.temperature().ok(),
-            current_a: motor.current().ok(),
+            temperature_c: motor.temperature().ok().filter(|v| v.is_finite()),
+            current_a: motor.current().ok().filter(|v| v.is_finite()),
+            over_current: motor.is_over_current() == Ok(true),
+            over_temperature: motor.is_over_temperature() == Ok(true),
         }
     }
 }
@@ -67,6 +71,7 @@ impl Severity {
 /// Emits non-blocking controller rumble patterns when a monitored motor overheats or stalls.
 pub struct MotorWarning {
     name: &'static str,
+    current_limit: f64,
     last_sample: Option<Instant>,
     high_current_since: Option<Instant>,
     last_alert: Option<(Severity, Instant)>,
@@ -79,6 +84,7 @@ impl MotorWarning {
     pub const fn new(name: &'static str) -> Self {
         Self {
             name,
+            current_limit: HIGH_CURRENT_AMPS,
             last_sample: None,
             high_current_since: None,
             last_alert: None,
@@ -86,35 +92,35 @@ impl MotorWarning {
         }
     }
 
-    pub fn update(&mut self, controller: &mut Controller, read: impl FnOnce() -> MotorHealth) {
-        let now = Instant::now();
-        if self
-            .last_sample
-            .is_some_and(|last| now.saturating_duration_since(last) < SAMPLE_PERIOD)
-        {
-            return;
+    /// Override the sustained current threshold (A) for a motor with a different rating.
+    #[must_use]
+    pub fn with_current_limit(mut self, amperes: f64) -> Self {
+        if amperes.is_finite() && amperes > 0.0 {
+            self.current_limit = amperes;
         }
-        self.last_sample = Some(now);
-        let health = read();
-        let temp_sev =
-            health
-                .temperature_c
-                .filter(|t| t.is_finite())
-                .map_or(Severity::Nominal, |t| {
-                    let s = Severity::from_temp(t);
-                    if s < self.warned_temp && t <= 46.0 {
-                        Severity::Nominal
-                    } else {
-                        s
-                    }
-                });
-        if temp_sev > self.warned_temp || temp_sev == Severity::Nominal {
-            self.warned_temp = temp_sev;
-        }
+        self
+    }
 
-        let current_sev = if health
+    fn evaluate(&mut self, now: Instant, health: MotorHealth) -> Option<Severity> {
+        if let Some(t) = health.temperature_c.filter(|t| t.is_finite()) {
+            let observed = Severity::from_temp(t);
+            let cooling = Severity::from_temp(t + 4.0);
+            if observed >= self.warned_temp || cooling < self.warned_temp {
+                self.warned_temp = observed;
+            }
+        }
+        let temp_sev = if health.over_temperature {
+            self.warned_temp.max(Severity::Hot55)
+        } else {
+            self.warned_temp
+        };
+
+        let current_sev = if health.over_current {
+            self.high_current_since.get_or_insert(now);
+            Severity::Current
+        } else if health
             .current_a
-            .is_some_and(|c| c.is_finite() && c.abs() >= HIGH_CURRENT_AMPS)
+            .is_some_and(|c| c.is_finite() && c.abs() >= self.current_limit)
         {
             let since = *self.high_current_since.get_or_insert(now);
             if now.saturating_duration_since(since) >= CURRENT_HOLD {
@@ -129,7 +135,8 @@ impl MotorWarning {
 
         let sev = temp_sev.max(current_sev);
         if sev == Severity::Nominal {
-            return;
+            self.last_alert = None;
+            return None;
         }
         let should_alert = match self.last_alert {
             None => true,
@@ -137,6 +144,23 @@ impl MotorWarning {
         };
         if should_alert {
             self.last_alert = Some((sev, now));
+            Some(sev)
+        } else {
+            None
+        }
+    }
+
+    pub fn update(&mut self, controller: &mut Controller, read: impl FnOnce() -> MotorHealth) {
+        let now = Instant::now();
+        if self
+            .last_sample
+            .is_some_and(|last| now.saturating_duration_since(last) < SAMPLE_PERIOD)
+        {
+            return;
+        }
+        self.last_sample = Some(now);
+        let health = read();
+        if let Some(sev) = self.evaluate(now, health) {
             let pattern = sev.rumble();
             let _ = controller.try_rumble(pattern);
             let _ = self.name;
@@ -147,5 +171,76 @@ impl MotorWarning {
                 self.name
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thermal_hysteresis_holds_each_stage_for_four_degrees() {
+        let mut warning = MotorWarning::new("lift");
+        let t0 = Instant::now();
+        assert_eq!(
+            warning.evaluate(
+                t0,
+                MotorHealth {
+                    temperature_c: Some(60.0),
+                    ..Default::default()
+                }
+            ),
+            Some(Severity::Hot60)
+        );
+        // Cooling slightly below 60 C stays latched at Hot60 (no stage drop / re-trigger chatter).
+        let t1 = t0 + Duration::from_secs(9);
+        assert_eq!(
+            warning.evaluate(
+                t1,
+                MotorHealth {
+                    temperature_c: Some(58.0),
+                    ..Default::default()
+                }
+            ),
+            Some(Severity::Hot60)
+        );
+        // Dropping >= 4 C below 60 C (55.5 C) releases down to Hot55.
+        let t2 = t1 + Duration::from_secs(9);
+        assert_eq!(
+            warning.evaluate(
+                t2,
+                MotorHealth {
+                    temperature_c: Some(55.5),
+                    ..Default::default()
+                }
+            ),
+            Some(Severity::Hot55)
+        );
+    }
+
+    #[test]
+    fn firmware_flags_and_custom_current_limit_trigger_alerts() {
+        let mut warning = MotorWarning::new("pivot").with_current_limit(1.1);
+        let t0 = Instant::now();
+        assert_eq!(
+            warning.evaluate(
+                t0,
+                MotorHealth {
+                    over_current: true,
+                    ..Default::default()
+                }
+            ),
+            Some(Severity::Current)
+        );
+        assert_eq!(
+            warning.evaluate(
+                t0 + Duration::from_millis(100),
+                MotorHealth {
+                    over_temperature: true,
+                    ..Default::default()
+                }
+            ),
+            Some(Severity::Hot55)
+        );
     }
 }

@@ -27,3 +27,5 @@ ozton-cli = { path = "../ozton-cli" }
 ozton-robot = { path = "../ozton-robot" }
 ozton-diagnostics = { path = "../../packages/ozton-diagnostics" }
 ozton-v5 = { path = "../ozton-v5" }
+
+[lints]

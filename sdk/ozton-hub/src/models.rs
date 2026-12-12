@@ -196,6 +196,8 @@ pub struct Assets {
     pub field: GpuMesh,
     pub pieces: GpuMesh,
     pub goal_pins: GpuMesh,
+    pub pin_variants: [GpuMesh; 5],
+    pub cup_variants: [GpuMesh; 2],
 }
 impl Assets {
     pub fn load(
@@ -344,10 +346,38 @@ impl Assets {
                 }
             }
         }
+        let pin_mesh_pair = |lower: u32, upper: u32| -> Result<GpuMesh, String> {
+            let mut out = field.instance(Some("pin_lower"), Mat4::IDENTITY, Some(rgb(lower)));
+            out.extend(field.instance(Some("pin_upper"), Mat4::IDENTITY, Some(rgb(upper))));
+            GpuMesh::from_mq_meshes(&out)
+        };
+        let cup_mesh_pair = |flipped: bool| -> Result<GpuMesh, String> {
+            let mut clear = rgb(crate::layout::CLEAR);
+            clear.a = 0.50;
+            let grey = rgb(crate::layout::GREY);
+            let (lower, upper) = if flipped {
+                (clear, grey)
+            } else {
+                (grey, clear)
+            };
+            let mut out = field.instance(Some("cup_lower"), Mat4::IDENTITY, Some(lower));
+            out.extend(field.instance(Some("cup_upper"), Mat4::IDENTITY, Some(upper)));
+            GpuMesh::from_mq_meshes(&out)
+        };
+        let pin_variants = [
+            pin_mesh_pair(crate::layout::YELLOW, crate::layout::YELLOW)?,
+            pin_mesh_pair(crate::layout::BLUE, crate::layout::YELLOW)?,
+            pin_mesh_pair(crate::layout::RED, crate::layout::YELLOW)?,
+            pin_mesh_pair(crate::layout::BLUE, crate::layout::RED)?,
+            pin_mesh_pair(crate::layout::RED, crate::layout::BLUE)?,
+        ];
+        let cup_variants = [cup_mesh_pair(false)?, cup_mesh_pair(true)?];
         Ok(Self {
             field: GpuMesh::from_mq_meshes(&meshes)?,
             pieces: GpuMesh::from_mq_meshes(&pieces)?,
             goal_pins: GpuMesh::from_mq_meshes(&goal_pins)?,
+            pin_variants,
+            cup_variants,
         })
     }
     pub fn draw_field(&self, layout: crate::scene::FieldLayout) {
@@ -358,5 +388,25 @@ impl Assets {
         if layout == crate::scene::FieldLayout::Match {
             self.goal_pins.draw(Mat4::IDENTITY);
         }
+    }
+    pub fn draw_field_dynamic(&self, pieces: &[crate::scene::DynamicPiece]) {
+        self.field.draw(Mat4::IDENTITY);
+        // Draw opaque pins first, then translucent cups so nested pins remain visible inside cups.
+        let pins = pieces.iter().filter(|p| !p.is_cup).map(|p| {
+            let mesh = &self.pin_variants[(p.variant as usize).min(self.pin_variants.len() - 1)];
+            let q = Quat::from_xyzw(p.q[0], p.q[1], p.q[2], p.q[3]).normalize();
+            let world =
+                Mat4::from_translation(crate::scene::ground(p.x_m, p.y_m, p.z_m)) * Mat4::from_quat(q);
+            (mesh, world)
+        });
+        GpuMesh::draw_instances(pins);
+        let cups = pieces.iter().filter(|p| p.is_cup).map(|p| {
+            let mesh = &self.cup_variants[(p.variant as usize).min(self.cup_variants.len() - 1)];
+            let q = Quat::from_xyzw(p.q[0], p.q[1], p.q[2], p.q[3]).normalize();
+            let world =
+                Mat4::from_translation(crate::scene::ground(p.x_m, p.y_m, p.z_m)) * Mat4::from_quat(q);
+            (mesh, world)
+        });
+        GpuMesh::draw_instances(cups);
     }
 }

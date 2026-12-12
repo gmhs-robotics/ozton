@@ -66,11 +66,11 @@ where
     }
 
     fn motion_active(&self) -> bool {
-        #[cfg(target_os = "vexos")]
+        #[cfg(not(test))]
         {
             vexide::competition::mode() != vexide::competition::CompetitionMode::Disabled
         }
-        #[cfg(not(target_os = "vexos"))]
+        #[cfg(test)]
         {
             true
         }
@@ -180,9 +180,9 @@ impl<'a, D: MotionDrive> MotionContext<'a, D> {
 
     pub async fn wait_tick(&mut self) -> Duration {
         let deadline = self.last_tick + self.period;
-        #[cfg(target_os = "vexos")]
+        #[cfg(not(test))]
         vexide::time::sleep_until(deadline).await;
-        #[cfg(not(target_os = "vexos"))]
+        #[cfg(test)]
         {
             let rem = deadline.saturating_duration_since(Instant::now());
             if !rem.is_zero() {

@@ -261,6 +261,13 @@ impl App {
 
     pub(crate) fn poll(&mut self) {
         let root = self.root().map(Path::to_path_buf);
+        if let Some(result) = self.sim.poll(root.as_deref()) {
+            self.refresh_runs();
+            match result {
+                Ok(message) => self.succeed(message),
+                Err(error) => self.fail(error),
+            }
+        }
         if let Some(result) = self.live.poll(root.as_deref()) {
             self.refresh_runs();
             match result {

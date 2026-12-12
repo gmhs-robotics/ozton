@@ -5,8 +5,8 @@ use std::cell::Cell;
 use macroquad::{
     miniquad::{
         Bindings, BlendFactor, BlendState, BlendValue, BufferId, BufferLayout, BufferSource,
-        BufferType, BufferUsage, Comparison, CullFace, Equation, FrontFaceOrder, Pipeline,
-        PipelineParams, RenderingBackend, ShaderMeta, ShaderSource, UniformBlockLayout,
+        BufferType, BufferUsage, Comparison, CullFace, Equation, FrontFaceOrder, PassAction,
+        Pipeline, PipelineParams, RenderingBackend, ShaderMeta, ShaderSource, UniformBlockLayout,
         UniformDesc, UniformType, UniformsSource, VertexAttribute, VertexFormat,
     },
     prelude::*,
@@ -46,11 +46,20 @@ struct Uniforms {
 }
 
 thread_local! {
-    static STATIC_PIPELINE: Cell<Option<Pipeline>> = const { Cell::new(None) };
+    static PIPELINE_DOUBLE_SIDED: Cell<Option<Pipeline>> = const { Cell::new(None) };
+    static PIPELINE_CULL_BACK: Cell<Option<Pipeline>> = const { Cell::new(None) };
 }
 
-fn get_or_create_pipeline(ctx: &mut dyn RenderingBackend) -> Result<Pipeline, String> {
-    if let Some(p) = STATIC_PIPELINE.with(Cell::get) {
+fn get_or_create_pipeline(
+    ctx: &mut dyn RenderingBackend,
+    cull_back: bool,
+) -> Result<Pipeline, String> {
+    let slot = if cull_back {
+        &PIPELINE_CULL_BACK
+    } else {
+        &PIPELINE_DOUBLE_SIDED
+    };
+    if let Some(p) = slot.with(Cell::get) {
         return Ok(p);
     }
     let meta = ShaderMeta {
@@ -76,7 +85,11 @@ fn get_or_create_pipeline(ctx: &mut dyn RenderingBackend) -> Result<Pipeline, St
         ],
         shader,
         PipelineParams {
-            cull_face: CullFace::Nothing,
+            cull_face: if cull_back {
+                CullFace::Back
+            } else {
+                CullFace::Nothing
+            },
             front_face_order: FrontFaceOrder::CounterClockwise,
             depth_test: Comparison::LessOrEqual,
             depth_write: true,
@@ -88,7 +101,7 @@ fn get_or_create_pipeline(ctx: &mut dyn RenderingBackend) -> Result<Pipeline, St
             ..Default::default()
         },
     );
-    STATIC_PIPELINE.with(|cell| cell.set(Some(pipeline)));
+    slot.with(|cell| cell.set(Some(pipeline)));
     Ok(pipeline)
 }
 
@@ -114,10 +127,10 @@ pub struct GpuMesh {
 
 impl GpuMesh {
     /// Uploads triangle vertex slices (`len % 3 == 0`) once into immutable VRAM buffers.
-    pub fn from_triangles(vertices: &[GpuVertex]) -> Result<Self, String> {
+    pub fn from_triangles(vertices: &[GpuVertex], cull_back: bool) -> Result<Self, String> {
         let gl = unsafe { get_internal_gl() };
         let ctx = &mut *gl.quad_context;
-        let pipeline = get_or_create_pipeline(ctx)?;
+        let pipeline = get_or_create_pipeline(ctx, cull_back)?;
         let chunk_verts = MAX_TRIS_PER_BATCH * 3;
         let mut batches = Vec::with_capacity(vertices.len().div_ceil(chunk_verts));
         for chunk in vertices.chunks(chunk_verts) {
@@ -167,7 +180,7 @@ impl GpuMesh {
                 });
             }
         }
-        Self::from_triangles(&verts)
+        Self::from_triangles(&verts, false)
     }
 
     pub fn draw_calls(&self) -> usize {
@@ -181,15 +194,55 @@ impl GpuMesh {
         }
         let gl = unsafe { get_internal_gl() };
         let proj = gl.quad_gl.get_projection_matrix();
+        let (vx, vy, vw, vh) = gl.quad_gl.get_viewport();
+        if vw <= 0 || vh <= 0 {
+            return;
+        }
         // Flush any queued Macroquad immediate-mode geometry before switching pipelines.
         gl.quad_gl.draw(gl.quad_context, proj);
         let ctx = &mut *gl.quad_context;
         let uniforms = Uniforms { mvp: proj * world };
+        ctx.begin_default_pass(PassAction::Nothing);
         ctx.apply_pipeline(&self.pipeline);
+        ctx.apply_viewport(vx, vy, vw, vh);
+        ctx.apply_scissor_rect(vx, vy, vw, vh);
         ctx.apply_uniforms(UniformsSource::table(&uniforms));
         for batch in &self.batches {
             ctx.apply_bindings(&batch.bindings);
             ctx.draw(0, batch.num_elements, 1);
         }
+        ctx.end_render_pass();
+    }
+
+    /// Draws many `(mesh, world)` instances inside a single GPU render pass.
+    pub fn draw_instances<'a>(items: impl IntoIterator<Item = (&'a Self, Mat4)>) {
+        let mut iter = items.into_iter().peekable();
+        let Some(&(first_mesh, _)) = iter.peek() else {
+            return;
+        };
+        let gl = unsafe { get_internal_gl() };
+        let proj = gl.quad_gl.get_projection_matrix();
+        let (vx, vy, vw, vh) = gl.quad_gl.get_viewport();
+        if vw <= 0 || vh <= 0 {
+            return;
+        }
+        gl.quad_gl.draw(gl.quad_context, proj);
+        let ctx = &mut *gl.quad_context;
+        ctx.begin_default_pass(PassAction::Nothing);
+        ctx.apply_pipeline(&first_mesh.pipeline);
+        ctx.apply_viewport(vx, vy, vw, vh);
+        ctx.apply_scissor_rect(vx, vy, vw, vh);
+        for (mesh, world) in iter {
+            if mesh.batches.is_empty() {
+                continue;
+            }
+            let uniforms = Uniforms { mvp: proj * world };
+            ctx.apply_uniforms(UniformsSource::table(&uniforms));
+            for batch in &mesh.batches {
+                ctx.apply_bindings(&batch.bindings);
+                ctx.draw(0, batch.num_elements, 1);
+            }
+        }
+        ctx.end_render_pass();
     }
 }

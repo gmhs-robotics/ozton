@@ -1,0 +1,16 @@
+[workspace]
+
+[package]
+name = "vex-sdk-mock"
+version = "0.2.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Physics-backed VEX V5 SDK simulator for running Ozton robot binaries on host."
+publish = false
+
+[lib]
+name = "vex_sdk_mock"
+path = "src/lib.rs"
+
+[dependencies]
+vex-sdk = "0.29.0"

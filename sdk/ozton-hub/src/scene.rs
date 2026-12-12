@@ -3,6 +3,16 @@ pub use ozton_analysis::project::Config;
 
 use crate::log::{Row, Session};
 
+#[derive(Clone, Copy, Debug)]
+pub struct DynamicPiece {
+    pub is_cup: bool,
+    pub variant: u8,
+    pub x_m: f32,
+    pub y_m: f32,
+    pub z_m: f32,
+    pub q: [f32; 4],
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldLayout {
     Match,
@@ -110,12 +120,61 @@ fn field_latest<'a>(s: &'a Session, stream: &str, t: f64, registration: &Row) ->
                     .is_some_and(|v| v >= registration.time.unwrap_or(0.0))
         })
 }
+fn field_interp(s: &Session, stream: &str, t: f64, registration: &Row) -> Option<Pose> {
+    let indices = s.streams.get(stream)?;
+    let next = s
+        .streams
+        .get("LOCALIZATION_REGISTER")
+        .and_then(|rows| {
+            rows.iter()
+                .map(|&i| &s.rows[i])
+                .find(|r| r.line > registration.line)
+        })
+        .map_or(usize::MAX, |r| r.line);
+    let reg_t = registration.time.unwrap_or(0.0);
+    let in_segment = |row: &Row| {
+        row.line > registration.line && row.line < next && row.time.is_some_and(|v| v >= reg_t)
+    };
+    let end = indices.partition_point(|&i| s.rows[i].time.is_some_and(|v| v <= t));
+    let before = indices[..end]
+        .iter()
+        .rev()
+        .map(|&i| &s.rows[i])
+        .find(|row| in_segment(row))
+        .and_then(|row| Some((row.time?, Pose::read(row)?)));
+    let after = indices[end..]
+        .iter()
+        .map(|&i| &s.rows[i])
+        .take_while(|row| row.line < next)
+        .find(|row| in_segment(row))
+        .and_then(|row| Some((row.time?, Pose::read(row)?)));
+
+    match (before, after) {
+        (Some((t0, p0)), Some((t1, p1))) if t1 > t0 + 1e-6 => {
+            let u = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32;
+            let mut dh = p1.h - p0.h;
+            while dh > std::f32::consts::PI {
+                dh -= std::f32::consts::TAU;
+            }
+            while dh < -std::f32::consts::PI {
+                dh += std::f32::consts::TAU;
+            }
+            Some(Pose {
+                x: p0.x + (p1.x - p0.x) * u,
+                y: p0.y + (p1.y - p0.y) * u,
+                h: p0.h + dh * u,
+            })
+        }
+        (Some((_, p0)), _) => Some(p0),
+        (None, _) => None,
+    }
+}
+
 pub fn estimate_at(s: &Session, t: f64) -> Option<Pose> {
     let reg = s.latest("LOCALIZATION_REGISTER", t)?;
-    field_latest(s, POSES[0], t, reg)
-        .and_then(Pose::read)
-        .or_else(|| field_latest(s, "MOTION_STEP", t, reg).and_then(Pose::read))
-        .or_else(|| field_latest(s, "PATH_TICK", t, reg).and_then(Pose::read))
+    field_interp(s, POSES[0], t, reg)
+        .or_else(|| field_interp(s, "MOTION_STEP", t, reg))
+        .or_else(|| field_interp(s, "PATH_TICK", t, reg))
         .or_else(|| Pose::read_start(reg))
 }
 pub fn range_color(index: &str) -> Color {
@@ -140,11 +199,116 @@ fn native_wheel_tick_gives_visible_zoom_and_inverts() {
     assert!((scale * wheel_zoom(-0.45) - 1.0).abs() < 1e-6);
 }
 
+#[cfg(test)]
+#[test]
+fn range_mount_for_index_resolves_by_distance_packet_port_and_estimate_interpolates() {
+    use std::time::Duration;
+
+    use ozton_analysis::project::Mount;
+    use ozton_diagnostics::wire::{self, Value};
+
+    let mut recording = wire::FILE_HEADER.to_vec();
+    let mut frame = Vec::new();
+    let mut push = |us: u64, kind: &str, fields: Vec<(&str, Value<'_>)>| {
+        wire::encode(&mut frame, kind, Some(Duration::from_micros(us)), fields).unwrap();
+        recording.extend_from_slice(&frame);
+    };
+    push(
+        1_000,
+        "LOCALIZATION_REGISTER",
+        vec![
+            ("start_x_m", Value::measurement(0.0)),
+            ("start_y_m", Value::measurement(0.0)),
+            ("start_heading_rad", Value::measurement(0.0)),
+        ],
+    );
+    push(
+        1_500,
+        "DISTANCE_PACKET",
+        vec![
+            ("index", Value::Unsigned(0)),
+            ("port", Value::Unsigned(21)),
+            ("read_ok", Value::Bool(true)),
+            ("object", Value::Bool(true)),
+            ("occluded", Value::Bool(false)),
+        ],
+    );
+    push(
+        2_000,
+        "LOCALIZATION_POSE",
+        vec![
+            ("source", Value::Text("estimate")),
+            ("x_m", Value::measurement(0.0)),
+            ("y_m", Value::measurement(0.0)),
+            ("heading_rad", Value::measurement(3.041_592_65)),
+        ],
+    );
+    push(
+        52_000,
+        "LOCALIZATION_POSE",
+        vec![
+            ("source", Value::Text("estimate")),
+            ("x_m", Value::measurement(1.0)),
+            ("y_m", Value::measurement(0.0)),
+            ("heading_rad", Value::measurement(-3.041_592_65)),
+        ],
+    );
+    let sessions = crate::log::parse(recording.as_slice()).unwrap();
+    let session = &sessions[0];
+    let mut cfg = Config::default();
+    // Alphabetical key order in robot.yaml puts front_range at "0" and right_range (port 21) at "3".
+    cfg.sensors.insert(
+        "0".into(),
+        Mount {
+            port: Some(10),
+            right_m: 0.14,
+            forward_m: 0.08,
+            bearing_deg: 0.0,
+            height_m: 0.09,
+        },
+    );
+    cfg.sensors.insert(
+        "3".into(),
+        Mount {
+            port: Some(21),
+            right_m: 0.13,
+            forward_m: 0.036,
+            bearing_deg: -90.0,
+            height_m: 0.20,
+        },
+    );
+
+    let r0 = &session.rows[0];
+    let mount = range_mount_for_index(session, &cfg, "0", 0.026, r0).expect("port-matched mount");
+    assert_eq!(mount.port, Some(21));
+
+    let mid = estimate_at(session, 0.026).expect("interpolated pose");
+    assert!((mid.x - 0.5).abs() < 1e-3, "mid.x = {}", mid.x);
+    assert!(
+        mid.h.abs() > 3.10,
+        "heading should wrap across pi, got {}",
+        mid.h
+    );
+}
+
 // Map the actual egui screen rectangle to the framebuffer on every frame.
 static UI_SCREEN: std::sync::Mutex<Option<egui_macroquad::egui::Rect>> =
     std::sync::Mutex::new(None);
+static CAMERA_SCALE: std::sync::Mutex<(Vec3, Option<f32>)> =
+    std::sync::Mutex::new((Vec3::ZERO, None));
+
 pub fn set_ui_screen(rect: egui_macroquad::egui::Rect) {
     *UI_SCREEN.lock().unwrap() = Some(rect);
+}
+
+pub fn set_camera_scale(position: Vec3, ortho_distance: Option<f32>) {
+    *CAMERA_SCALE.lock().unwrap() = (position, ortho_distance);
+}
+
+fn screen_radius(point: Vec3, scale: f32, min_r: f32, max_r: f32) -> f32 {
+    let (cam_pos, ortho) = *CAMERA_SCALE.lock().unwrap();
+    let dist = ortho.unwrap_or_else(|| cam_pos.distance(point));
+    (dist * scale).clamp(min_r, max_r)
 }
 fn framebuffer_viewport(
     rect: egui_macroquad::egui::Rect,
@@ -276,6 +440,26 @@ pub fn draw_field(cfg: &Config, assets: &crate::models::Assets, layout: FieldLay
         );
     }
 }
+fn draw_field_maybe_dynamic(
+    cfg: &Config,
+    assets: &crate::models::Assets,
+    layout: FieldLayout,
+    dynamic_pieces: Option<&[DynamicPiece]>,
+) {
+    if let Some(pieces) = dynamic_pieces {
+        assets.draw_field_dynamic(pieces);
+        for obstacle in &cfg.obstacles {
+            draw_cube(
+                ground(obstacle.x_m, obstacle.y_m, obstacle.height_m / 2.0),
+                vec3(obstacle.width_m, obstacle.height_m, obstacle.length_m),
+                None,
+                BROWN,
+            );
+        }
+    } else {
+        draw_field(cfg, assets, layout);
+    }
+}
 fn outline(p: Pose, cfg: &Config, h: f32, c: Color) {
     let a = cfg.robot_width_m / 2.0;
     let b = cfg.robot_length_m / 2.0;
@@ -338,9 +522,9 @@ fn center_markers(p: Pose, cfg: &Config) {
         cfg,
     );
     let origin = p.at(0.0, 0.0, 0.016, cfg);
-    draw_sphere(center, 0.012, None, WHITE);
+    draw_sphere(center, screen_radius(center, 0.0045, 0.0015, 0.022), None, WHITE);
     if (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4) {
-        draw_sphere(origin, 0.012, None, YELLOW);
+        draw_sphere(origin, screen_radius(origin, 0.0045, 0.0015, 0.022), None, YELLOW);
         line(origin, center, YELLOW);
     }
 }
@@ -424,9 +608,122 @@ pub fn draw(
     robot_model: Option<&crate::models::RobotModel>,
     layout: FieldLayout,
 ) {
+    draw_inner(
+        s,
+        cfg,
+        t,
+        layers,
+        future,
+        ranges,
+        reference,
+        assets,
+        robot_model,
+        layout,
+        None,
+        true,
+    );
+}
+
+fn range_mount_for_index<'a>(
+    s: &Session,
+    cfg: &'a Config,
+    k: &str,
+    t: f64,
+    reg: &Row,
+) -> Option<&'a ozton_analysis::project::Mount> {
+    let suffix = format!(" index={k}]");
+    let port = s
+        .streams
+        .keys()
+        .filter(|name| name.starts_with("DISTANCE_PACKET [") && name.ends_with(&suffix))
+        .find_map(|name| {
+            field_latest(s, name, t, reg)
+                .or_else(|| {
+                    s.streams
+                        .get(name)
+                        .and_then(|ids| ids.first().map(|&i| &s.rows[i]))
+                })
+                .and_then(|row| row.num("port"))
+                .map(|p| p.round() as u8)
+        });
+    if let Some(port) = port {
+        if let Some(mount) = cfg.sensors.values().find(|m| m.port == Some(port)) {
+            return Some(mount);
+        }
+    }
+    cfg.sensors.get(k)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw_sim(
+    s: Option<&Session>,
+    cfg: &Config,
+    t: f64,
+    layers: &[bool; 5],
+    ranges: bool,
+    reference: bool,
+    assets: Option<&crate::models::Assets>,
+    robot_model: Option<&crate::models::RobotModel>,
+    layout: FieldLayout,
+    dynamic_pieces: Option<&[DynamicPiece]>,
+    truth_pose: Option<[f32; 3]>,
+    colliding: bool,
+    truth_trail: &[[f32; 3]],
+) {
+    if let Some(session) = s {
+        draw_inner(
+            session,
+            cfg,
+            t,
+            layers,
+            false,
+            ranges,
+            reference,
+            assets,
+            None,
+            layout,
+            dynamic_pieces,
+            false,
+        );
+    } else if let Some(assets) = assets {
+        draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
+    }
+
+    // Draw true physics trail in bright cyan
+    let trail_color = Color::new(0.15, 0.95, 0.85, 0.95);
+    for pair in truth_trail.windows(2) {
+        let a = ground(pair[0][0], pair[0][1], 0.022);
+        let b = ground(pair[1][0], pair[1][1], 0.022);
+        line(a, b, trail_color);
+    }
+
+    // Draw actual robot CAD model at the TRUE simulated physics pose
+    if let Some([x, y, h]) = truth_pose {
+        let p = Pose { x, y, h };
+        chassis(p, cfg, robot_model);
+        let ring = if colliding { RED } else { trail_color };
+        outline(p, cfg, 0.012, ring);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_inner(
+    s: &Session,
+    cfg: &Config,
+    t: f64,
+    layers: &[bool; 5],
+    future: bool,
+    ranges: bool,
+    reference: bool,
+    assets: Option<&crate::models::Assets>,
+    robot_model: Option<&crate::models::RobotModel>,
+    layout: FieldLayout,
+    dynamic_pieces: Option<&[DynamicPiece]>,
+    draw_estimate_chassis: bool,
+) {
     let reg = s.latest("LOCALIZATION_REGISTER", t);
     if let Some(assets) = assets {
-        draw_field(cfg, assets, layout);
+        draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
     }
     // An unregistered pose is local odometry, not a position on the field.
     let Some(reg) = reg else {
@@ -516,8 +813,12 @@ pub fn draw(
         draw_sphere(ground(p.x, p.y, 0.03), 0.03, None, GREEN);
     }
     if let Some(p) = estimate_at(s, t) {
-        chassis(p, cfg, robot_model);
-        outline(p, cfg, 0.008, WHITE);
+        if draw_estimate_chassis {
+            chassis(p, cfg, robot_model);
+            outline(p, cfg, 0.008, WHITE);
+        } else {
+            outline(p, cfg, 0.018, YELLOW);
+        }
         if let Some(r) = field_latest(s, "VELOCITY_UNCERTAINTY", t, reg)
             .filter(|r| r.time.is_some_and(|v| t - v < 0.5))
         {
@@ -539,7 +840,13 @@ pub fn draw(
             }
         }
         if ranges {
-            for (k, m) in &cfg.sensors {
+            let mut indices: Vec<String> = (0..cfg.sensors.len()).map(|i| i.to_string()).collect();
+            for k in cfg.sensors.keys() {
+                if !indices.contains(k) {
+                    indices.push(k.clone());
+                }
+            }
+            for k in indices {
                 let owned;
                 let stream: &str = match k.as_str() {
                     "0" => "LOCALIZATION_RANGE [index=0]",
@@ -550,6 +857,9 @@ pub fn draw(
                         owned = format!("LOCALIZATION_RANGE [index={other}]");
                         &owned
                     }
+                };
+                let Some(m) = range_mount_for_index(s, cfg, k.as_str(), t, reg) else {
+                    continue;
                 };
                 let Some(r) = field_latest(s, stream, t, reg) else {
                     continue;
@@ -574,13 +884,18 @@ pub fn draw(
                         m.height_m,
                         cfg,
                     );
-                    let c = range_color(k);
+                    let c = range_color(&k);
                     let axis = (endpoint - origin).normalize_or_zero();
                     let side = axis.cross(Vec3::Y).normalize_or_zero() * 0.0015;
                     for offset in [Vec3::ZERO, side, -side, Vec3::Y * 0.0015, -Vec3::Y * 0.0015] {
                         line(origin + offset, endpoint + offset, c);
                     }
-                    draw_sphere(endpoint, 0.009, None, c);
+                    draw_sphere(
+                        endpoint,
+                        screen_radius(endpoint, 0.0038, 0.0012, 0.018),
+                        None,
+                        c,
+                    );
                 }
             }
         }
@@ -626,7 +941,12 @@ pub fn draw_setup(cfg: &Config, robot_model: Option<&crate::models::RobotModel>)
             m.height_m,
             cfg,
         );
-        draw_sphere(start, 0.012, None, range_color(index));
+        draw_sphere(
+            start,
+            screen_radius(start, 0.0045, 0.0015, 0.022),
+            None,
+            range_color(index),
+        );
         line(start, end, range_color(index));
     }
 }

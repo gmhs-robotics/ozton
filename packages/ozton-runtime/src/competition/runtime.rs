@@ -143,7 +143,7 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
     }
 
     pub async fn compete(mut self) -> ! {
-        #[cfg(all(feature = "logging", target_os = "vexos"))]
+        #[cfg(feature = "logging")]
         if let Some(ports) = self.ports {
             ozton_tracking::hardware::set_port_labels(
                 ports.iter().map(|entry| (entry.port, entry.label)),
