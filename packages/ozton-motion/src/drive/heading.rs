@@ -255,9 +255,9 @@ impl HeadingHold {
         let bias = raw_bias * ramp;
 
         let yaw = previous.map_or(0.0, |(last, _)| wrap(heading.value - last.value) / seconds);
-        let desired = self
-            .controller
-            .update_with_rate(error, -yaw, dt, config.derivative_filter, bias);
+        let desired =
+            self.controller
+                .update_with_rate(error, -yaw, dt, config.derivative_filter, bias);
         let turn = slew_toward(self.last_output, desired, config.maximum_turn_slew, seconds)
             .clamp(-limit, limit);
         self.last_output = turn;
@@ -290,8 +290,8 @@ impl HeadingHold {
                 } else {
                     w / norm
                 };
-                *coefficient = (*coefficient + step * gain)
-                    .clamp(-config.maximum_trim, config.maximum_trim);
+                *coefficient =
+                    (*coefficient + step * gain).clamp(-config.maximum_trim, config.maximum_trim);
             }
             self.learned_seconds[direction] += seconds;
         }
@@ -348,7 +348,10 @@ mod tests {
         );
 
         // Stop and start a second straight drive at a different speed: should engage smoothly and stay straight.
-        assert_eq!(hold.update_turn(0.0, 0.0, Some(qty!((heading) rad)), dt), 0.0);
+        assert_eq!(
+            hold.update_turn(0.0, 0.0, Some(qty!((heading) rad)), dt),
+            0.0
+        );
         let start_heading = heading;
         let mut second_max_err = 0.0_f64;
         let mut second_prev_turn = 0.0_f64;
