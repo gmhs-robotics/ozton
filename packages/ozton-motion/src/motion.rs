@@ -9,7 +9,8 @@ use std::{
 };
 
 pub use combinators::{
-    AtDistance, AtTime, CancelWhen, Chain, OnEnd, OnStart, StopAfter, When, WithPeriod, WithTimeout,
+    Action, AsyncAction, AtDistance, AtTime, CancelWhen, Chain, Deferred, OnEnd, OnStart,
+    StopAfter, Wait, When, WithPeriod, WithTimeout,
 };
 use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking};
 use ozton_field::FieldTransform;
@@ -49,12 +50,17 @@ pub trait MotionDrive {
     fn traveled_meters(&self) -> Option<f64>;
 }
 
-impl<M: Drive + HasBraking, T, L: LocalizationEstimate> MotionDrive for Drivetrain<M, T, L> {
+impl<M, T, L> MotionDrive for Drivetrain<M, T, L>
+where
+    M: Drive + HasBraking<BrakeError = M::Error>,
+    L: LocalizationEstimate,
+{
     type Fault = M::Error;
 
     fn brake_drive(&mut self, mode: BrakeMode) -> Result<(), Self::Fault> {
-        if self.model.apply_brake(mode).is_err() {
-            return self.model.stop_now();
+        if let Err(error) = self.model.apply_brake(mode) {
+            let _ = self.model.stop_now();
+            return Err(error);
         }
         Ok(())
     }
@@ -111,6 +117,7 @@ pub struct MotionContext<'a, D: MotionDrive> {
     pub end_brake_mode: BrakeMode,
     pub stage_timeout: Option<Duration>,
     pub stage_started: Instant,
+    pub(crate) last_wheels: Option<[f64; 2]>,
     last_tick: Instant,
     start_travel: Option<f64>,
     hooks: Vec<TickHook<'a, D>>,
@@ -127,6 +134,7 @@ impl<'a, D: MotionDrive> MotionContext<'a, D> {
             end_brake_mode: BrakeMode::Coast,
             stage_timeout: None,
             stage_started: now,
+            last_wheels: None,
             last_tick: now,
             start_travel,
             hooks: Vec::new(),
@@ -151,7 +159,7 @@ impl<'a, D: MotionDrive> MotionContext<'a, D> {
         }
     }
 
-    pub fn check_hooks<E>(&mut self) -> Result<(), MotionError<E>> {
+    pub fn check_hooks(&mut self) -> Result<(), MotionError<D::Fault>> {
         if !self.drive.motion_active() {
             return Err(MotionError::Cancelled);
         }
@@ -240,6 +248,28 @@ pub trait MotionOps: Sized {
         }
     }
 
+    /// Run a fallible, nonblocking subsystem command at a junction.
+    fn then_action<F>(self, action: F) -> Chain<Self, Action<F>> {
+        self.then(Action(action))
+    }
+
+    /// Wait for a fallible subsystem operation while the drivetrain is stopped.
+    fn then_async<F, Fut>(self, action: F) -> Chain<Self, AsyncAction<F, Fut>>
+    where
+        F: FnOnce() -> Fut,
+    {
+        self.then(AsyncAction(action, core::marker::PhantomData))
+    }
+
+    /// Resolve a motion at execution time. The callback receives the field transform
+    /// and must return a motion in the actual (already transformed) field frame.
+    fn then_deferred<F>(self, resolve: F) -> Chain<Self, Deferred<F>> {
+        self.then(Deferred {
+            resolve,
+            transform: FieldTransform::Identity,
+        })
+    }
+
     fn stop(self) -> StopAfter<Self> {
         StopAfter { inner: self }
     }
@@ -301,6 +331,18 @@ pub trait MotionOps: Sized {
 pub trait Motion<D: MotionDrive>: MotionOps {
     type Error;
 
+    fn entry_handoff(&self) -> Handoff {
+        Handoff::Continuous
+    }
+
+    /// Known longitudinal direction at the entry/exit of a motion, when available.
+    fn entry_direction(&self) -> Option<crate::TravelDirection> {
+        None
+    }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> {
+        self.entry_direction()
+    }
+
     fn handoff(&self) -> Handoff {
         Handoff::Continuous
     }
@@ -322,11 +364,17 @@ pub trait Motion<D: MotionDrive>: MotionOps {
     }
 
     /// Execute this motion (or chain) on `drive` to completion, braking safely on drop or error.
-    async fn run(self, drive: &mut D) -> Result<(), Self::Error> {
+    async fn run(self, drive: &mut D) -> Result<(), MotionError<D::Fault>>
+    where
+        Self: Motion<D, Error = MotionError<D::Fault>>,
+    {
         self.run_with(drive, Duration::from_millis(10)).await
     }
 
-    async fn run_with(self, drive: &mut D, period: Duration) -> Result<(), Self::Error> {
+    async fn run_with(self, drive: &mut D, period: Duration) -> Result<(), MotionError<D::Fault>>
+    where
+        Self: Motion<D, Error = MotionError<D::Fault>>,
+    {
         let mut guard = RunGuard {
             drive,
             finished: false,
@@ -340,10 +388,17 @@ pub trait Motion<D: MotionDrive>: MotionOps {
         } else {
             BrakeMode::Brake
         };
-        let _ = ctx.drive.brake_drive(brake_mode);
+        let stop = ctx.drive.brake_drive(brake_mode);
         drop(ctx);
-        guard.finished = true;
-        result
+        guard.finished = stop.is_ok();
+        match (result, stop) {
+            (result, Ok(())) => result,
+            (Ok(()), Err(stop)) => Err(MotionError::StopFailed(stop)),
+            (Err(cause), Err(stop)) => Err(MotionError::StopFailedAfter {
+                cause: Box::new(cause),
+                stop,
+            }),
+        }
     }
 }
 
@@ -371,5 +426,101 @@ impl<D: MotionDrive, S: MotionStep<D, Error = MotionError<D::Fault>>> Motion<D> 
 impl<S: Mirrorable> Mirrorable for StepMotion<S> {
     fn mirrored(self, transform: FieldTransform) -> Self {
         Self(self.0.mirrored(transform))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct TestDrive {
+        brakes: usize,
+        fail_stop: bool,
+        active: bool,
+    }
+
+    impl MotionDrive for TestDrive {
+        type Fault = &'static str;
+
+        fn brake_drive(&mut self, _: BrakeMode) -> Result<(), Self::Fault> {
+            self.brakes += 1;
+            if self.fail_stop { Err("brake") } else { Ok(()) }
+        }
+        fn motion_active(&self) -> bool {
+            self.active
+        }
+        fn traveled_meters(&self) -> Option<f64> {
+            Some(0.0)
+        }
+    }
+
+    fn run<F: Future>(future: F) -> F::Output {
+        let mut future = std::pin::pin!(future);
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        loop {
+            if let std::task::Poll::Ready(result) = future.as_mut().poll(&mut cx) {
+                return result;
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    struct Probe(Handoff);
+    impl MotionOps for Probe {}
+    impl Motion<TestDrive> for Probe {
+        type Error = MotionError<&'static str>;
+        async fn execute<'c, 'a>(
+            self,
+            ctx: &'a mut MotionContext<'c, TestDrive>,
+        ) -> Result<(), Self::Error>
+        where
+            Self: 'c,
+            'c: 'a,
+        {
+            assert_eq!(ctx.handoff, self.0);
+            ctx.check_hooks()
+        }
+    }
+
+    #[test]
+    fn compatible_chain_has_only_final_brake() {
+        let mut drive = TestDrive {
+            active: true,
+            ..Default::default()
+        };
+        run(Probe(Handoff::Continuous)
+            .then(Probe(Handoff::Stop))
+            .run(&mut drive))
+        .unwrap();
+        assert_eq!(drive.brakes, 1);
+    }
+
+    #[test]
+    fn final_brake_failure_is_reported() {
+        let mut drive = TestDrive {
+            active: true,
+            fail_stop: true,
+            ..Default::default()
+        };
+        assert!(matches!(
+            run(Probe(Handoff::Stop).run(&mut drive)),
+            Err(MotionError::StopFailed("brake"))
+        ));
+    }
+
+    #[test]
+    fn pending_action_respects_timeout() {
+        let mut drive = TestDrive {
+            active: true,
+            ..Default::default()
+        };
+        let action = Probe(Handoff::Stop)
+            .then_async(|| std::future::pending::<Result<(), std::io::Error>>())
+            .with_timeout(Duration::from_millis(20));
+        assert!(matches!(
+            run(action.run_with(&mut drive, Duration::from_millis(1))),
+            Err(MotionError::StageTimeout)
+        ));
     }
 }

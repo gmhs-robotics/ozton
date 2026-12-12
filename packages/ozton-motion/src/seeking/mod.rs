@@ -7,9 +7,7 @@ mod seek;
 use std::time::{Duration, Instant};
 
 pub use controllers::{Basic, Boomerang, LtvLqr, PurePursuit, Ramsete};
-use ozton_drivetrain::{
-    BrakeMode, Differential, Drive, Drivetrain, HasBraking, MotionGeometry, WheelActuation,
-};
+use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking, MotionGeometry, WheelActuation};
 use ozton_localization::LocalizationEstimate;
 use ozton_math::{
     path::{Path, PathSample},
@@ -32,13 +30,16 @@ pub(crate) struct Engine {
 }
 
 /// Model capabilities needed by differential closed-loop motion controllers.
-pub trait DifferentialModel: Drive + WheelActuation + HasBraking + MotionGeometry {
+pub trait DifferentialModel:
+    Drive + WheelActuation + HasBraking<BrakeError = Self::Error> + MotionGeometry
+{
     fn track_width(&self) -> Option<Length>;
 }
 
-impl<G: MotionGeometry> DifferentialModel for Differential<G> {
+#[cfg(target_os = "vexos")]
+impl<G: MotionGeometry> DifferentialModel for ozton_drivetrain::Differential<G> {
     fn track_width(&self) -> Option<Length> {
-        Differential::track_width(self)
+        ozton_drivetrain::Differential::track_width(self)
     }
 }
 

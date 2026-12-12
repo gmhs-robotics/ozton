@@ -100,6 +100,20 @@ impl Localization {
 }
 
 impl Localization<FieldBoundary> {
+    /// Select the field map and contact perimeter without replacing the shared handle.
+    pub fn set_field(&self, field: &impl ozton_field::Field) -> Result<(), LocalizationError> {
+        let map = field
+            .surface_map()
+            .ok_or(LocalizationError::InvalidFieldConfig)?;
+        let boundary = field
+            .contact_bounds()
+            .ok_or(LocalizationError::InvalidFieldConfig)?;
+        self.set_surface_map(map)?;
+        self.inner.borrow_mut().boundary = boundary;
+        self.pause();
+        Ok(())
+    }
+
     pub fn pose_from_corner(&self, footprint: Footprint, offset: DVec2, heading: Angle) -> Pose {
         let (min, _) = footprint.bounds(Pose::new(DVec2::ZERO, heading));
         Pose::new(-self.boundary().half_extents() + offset - min, heading)

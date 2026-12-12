@@ -105,6 +105,42 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
 {
     type Error = MotionError<M::Error>;
 
+    fn entry_handoff(&self) -> Handoff {
+        match self.command {
+            Command::StraightPoint(_)
+            | Command::StraightPose(_)
+            | Command::Heading(_)
+            | Command::TurnPoint(_)
+            | Command::Swing(_)
+            | Command::ForwardTo(_) => Handoff::Stop,
+            Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
+            _ => Handoff::Continuous,
+        }
+    }
+
+    fn handoff(&self) -> Handoff {
+        match self.command {
+            Command::Heading(_)
+            | Command::TurnPoint(_)
+            | Command::Swing(_)
+            | Command::StraightPose(_)
+            | Command::ForwardTo(_) => Handoff::Stop,
+            Command::Point(_) | Command::Pose(_) if self.engine.travel.is_none() => Handoff::Stop,
+            _ => Handoff::Continuous,
+        }
+    }
+
+    fn entry_direction(&self) -> Option<TravelDirection> {
+        match self.command {
+            Command::Distance(d) if d.value > 0.0 => Some(TravelDirection::Forward),
+            Command::Distance(d) if d.value < 0.0 => Some(TravelDirection::Backward),
+            Command::StraightPoint(_) | Command::Arc(_, _) => Some(TravelDirection::Forward),
+            Command::Path(_) => Some(self.engine.travel.unwrap_or(TravelDirection::Forward)),
+            Command::Point(_) | Command::Pose(_) => self.engine.travel,
+            _ => None,
+        }
+    }
+
     async fn execute<'c, 'a>(
         self,
         ctx: &'a mut MotionContext<'c, Drivetrain<M, T, L>>,
@@ -126,6 +162,9 @@ impl<'p, M: DifferentialModel, T, L: LocalizationEstimate> Motion<Drivetrain<M, 
         let timeout = ctx.stage_timeout.unwrap_or(config.timing.stage_timeout);
         let handoff = ctx.handoff;
 
+        if !ctx.drive.localization.pose_trusted() {
+            return Err(MotionError::Unlocalized);
+        }
         let start = ctx
             .drive
             .localization
@@ -367,6 +406,7 @@ async fn next_fresh_feedback<M: DifferentialModel, T, L: LocalizationEstimate>(
     timeout: Duration,
     max_gap: Duration,
 ) -> Result<(Feedback, Duration), MotionError<M::Error>> {
+    let waiting_since = std::time::Instant::now();
     loop {
         ctx.check_hooks()?;
         if ctx.stage_elapsed() >= timeout {
@@ -374,14 +414,20 @@ async fn next_fresh_feedback<M: DifferentialModel, T, L: LocalizationEstimate>(
         }
         let dt = ctx.wait_tick().await;
         ctx.check_hooks()?;
+        if !ctx.drive.localization.pose_trusted() {
+            return Err(MotionError::Unlocalized);
+        }
         let Some(fb) = ctx.drive.localization.feedback()? else {
-            return Err(MotionError::InvalidFeedback);
+            if waiting_since.elapsed() >= max_gap {
+                return Err(MotionError::ControlGap);
+            }
+            continue;
         };
         if !valid_feedback(fb) {
             return Err(MotionError::InvalidFeedback);
         }
         if last_time.is_some_and(|t| fb.time <= t) {
-            if dt > max_gap {
+            if waiting_since.elapsed() >= max_gap {
                 return Err(MotionError::ControlGap);
             }
             continue;
@@ -389,6 +435,9 @@ async fn next_fresh_feedback<M: DifferentialModel, T, L: LocalizationEstimate>(
         let sample_dt = last_time
             .map_or(dt, |t| fb.time.saturating_sub(t))
             .max(Duration::from_millis(1));
+        if sample_dt > max_gap {
+            return Err(MotionError::ControlGap);
+        }
         *last_time = Some(fb.time);
         return Ok((fb, sample_dt));
     }
@@ -409,11 +458,22 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
 
     let mut last_time = ctx.drive.localization.feedback()?.map(|f| f.time);
     let mut settled = Duration::ZERO;
-    let mut coasting = false;
+    let mut released_brake: Option<BrakeMode> = None;
+    let mut seed_slew = true;
 
     loop {
         let (feedback, dt) =
             next_fresh_feedback(ctx, &mut last_time, timeout, config.timing.maximum_gap).await?;
+        if seed_slew {
+            if let Some(wheels) = ctx.last_wheels {
+                controller.seed_wheels(wheels);
+            } else {
+                controller.seed_velocity(feedback, options);
+            }
+            seed_slew = false;
+        } else if released_brake.is_some() {
+            controller.seed_velocity(feedback, options);
+        }
         let (wheels, ready) = controller.step(target, feedback, dt, options);
 
         if handoff == Handoff::Continuous && controller.transit_reached(target, feedback, options) {
@@ -421,16 +481,17 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
         }
 
         if handoff == Handoff::Stop
-            && !coasting
+            && released_brake.is_none()
             && let Some(rem) = controller.remaining_stopping_distance(&target, feedback)
             && config
                 .settling
                 .should_release_coast(rem, feedback.forward_velocity.value)
         {
-            coasting = true;
             let mode = config
                 .settling
                 .release_brake_mode(rem, feedback.forward_velocity.value);
+            released_brake = Some(mode);
+            ctx.last_wheels = None;
             ctx.drive
                 .brake_drive(mode)
                 .map_err(MotionError::StopFailed)?;
@@ -451,14 +512,23 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
         let slow = feedback.forward_velocity.value.abs() <= options.speed_tolerance.value
             && feedback.angular_velocity.value.abs() <= options.angular_speed_tolerance.value;
 
-        if handoff == Handoff::Stop && ((ready && settled >= options.settle) || (coasting && slow))
-        {
+        if handoff == Handoff::Stop && ready && settled >= options.settle {
+            ctx.last_wheels = None;
+            ctx.end_brake_mode = released_brake.unwrap_or(config.settling.brake_mode);
+            ctx.drive
+                .brake_drive(ctx.end_brake_mode)
+                .map_err(MotionError::StopFailed)?;
             return Ok(());
         }
 
-        if coasting || (handoff == Handoff::Stop && ready) {
+        // A glide is not arrival. Resume feedback control if stopped outside tolerance.
+        if released_brake.is_some() && slow && !ready {
+            released_brake = None;
+        }
+        if released_brake.is_some() || (handoff == Handoff::Stop && ready) {
+            ctx.last_wheels = None;
             ctx.drive
-                .brake_drive(config.settling.brake_mode)
+                .brake_drive(released_brake.unwrap_or(config.settling.brake_mode))
                 .map_err(MotionError::StopFailed)?;
         } else if let Some(held_side) = held {
             let mut cmds =
@@ -467,12 +537,16 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
             ctx.drive
                 .model
                 .apply_command(ChassisCommand::Wheels(cmds))?;
+            let mut applied = wheels;
+            applied[held_side] = 0.0;
+            ctx.last_wheels = Some(applied);
         } else {
             ctx.drive.model.apply_command(ChassisCommand::Velocity {
                 lateral: qty!(0 m/s),
                 forward: qty!(((wheels[0] + wheels[1]) * 0.5) m/s),
                 yaw: qty!(((wheels[1] - wheels[0]) / options.track_width.value) rad/s),
             })?;
+            ctx.last_wheels = Some(wheels);
         }
     }
 }
@@ -498,7 +572,10 @@ async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
 
     let mut last_time = ctx.drive.localization.feedback()?.map(|f| f.time);
     let end = path.end();
-    let target_pose = transform.pose(end.pose);
+    let mut target_pose = transform.pose(end.pose);
+    if reverse {
+        target_pose.heading = wrap_heading(target_pose.heading + qty!(180 deg));
+    }
     let mut terminal = false;
 
     log_event!(Info, "motion", "Path follower started");
@@ -516,12 +593,20 @@ async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
         let remaining = (end.distance - obs.distance).max(0.0);
         let distance_to_end = feedback.pose.position.distance(target_pose.position);
 
-        if handoff == Handoff::Continuous && remaining <= options.position_tolerance.value {
+        let heading_error = wrap_heading(target_pose.heading - feedback.pose.heading)
+            .value
+            .abs();
+        if handoff == Handoff::Continuous
+            && remaining <= options.position_tolerance.value
+            && distance_to_end <= options.position_tolerance.value
+            && heading_error <= options.heading_tolerance.value
+        {
             return Ok(());
         }
 
-        if handoff == Handoff::Stop
-            && !terminal
+        // Progress alone is not an arrival certificate. Preserve a rolling
+        // handoff only after reaching the actual endpoint pose.
+        if !terminal
             && (remaining <= 1e-6
                 || (remaining <= config.path.lookahead.nominal().value
                     && distance_to_end <= config.path.lookahead.nominal().value))
@@ -555,6 +640,7 @@ async fn run_path<M: DifferentialModel, T, L: LocalizationEstimate>(
             forward: qty!(((wheels[0] + wheels[1]) * 0.5) m/s),
             yaw: qty!(((wheels[1] - wheels[0]) / options.track_width.value) rad/s),
         })?;
+        ctx.last_wheels = Some(wheels);
     }
 }
 
