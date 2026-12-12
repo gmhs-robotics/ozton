@@ -319,6 +319,10 @@ pub trait Motion<D: MotionDrive>: MotionOps {
 
     fn entry_handoff(&self) -> Handoff { Handoff::Continuous }
 
+    /// Known longitudinal direction at the entry/exit of a motion, when available.
+    fn entry_direction(&self) -> Option<crate::TravelDirection> { None }
+    fn exit_direction(&self) -> Option<crate::TravelDirection> { self.entry_direction() }
+
     fn handoff(&self) -> Handoff {
         Handoff::Continuous
     }
