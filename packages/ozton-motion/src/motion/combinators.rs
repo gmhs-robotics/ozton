@@ -575,10 +575,8 @@ where
         loop {
             ctx.check_hooks()?;
             // Poll once per control tick even if the action does not wake us.
-            let result = std::future::poll_fn(|cx| {
-                std::task::Poll::Ready(action.as_mut().poll(cx))
-            })
-            .await;
+            let result =
+                std::future::poll_fn(|cx| std::task::Poll::Ready(action.as_mut().poll(cx))).await;
             if let std::task::Poll::Ready(result) = result {
                 result.map_err(|e| MotionError::Action(Box::new(e)))?;
                 return ctx.check_hooks();
