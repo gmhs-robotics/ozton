@@ -9,7 +9,7 @@ use std::{
 };
 
 pub use combinators::{
-    AtDistance, AtTime, CancelWhen, Chain, OnEnd, OnStart, StopAfter, When, WithPeriod, WithTimeout,
+    Action, AsyncAction, Deferred, AtDistance, AtTime, CancelWhen, Chain, OnEnd, OnStart, StopAfter, When, WithPeriod, WithTimeout,
 };
 use ozton_drivetrain::{BrakeMode, Drive, Drivetrain, HasBraking};
 use ozton_field::FieldTransform;
@@ -240,6 +240,22 @@ pub trait MotionOps: Sized {
         }
     }
 
+    /// Run a fallible, nonblocking subsystem command at a junction.
+    fn then_action<F>(self, action: F) -> Chain<Self, Action<F>> {
+        self.then(Action(action))
+    }
+
+    /// Wait for a fallible subsystem operation while the drivetrain is stopped.
+    fn then_async<F>(self, action: F) -> Chain<Self, AsyncAction<F>> {
+        self.then(AsyncAction(action))
+    }
+
+    /// Resolve a motion at execution time. The callback receives the field transform
+    /// and must return a motion in the actual (already transformed) field frame.
+    fn then_deferred<F>(self, resolve: F) -> Chain<Self, Deferred<F>> {
+        self.then(Deferred { resolve, transform: FieldTransform::Identity })
+    }
+
     fn stop(self) -> StopAfter<Self> {
         StopAfter { inner: self }
     }
@@ -300,6 +316,8 @@ pub trait MotionOps: Sized {
 #[allow(async_fn_in_trait)]
 pub trait Motion<D: MotionDrive>: MotionOps {
     type Error;
+
+    fn entry_handoff(&self) -> Handoff { Handoff::Continuous }
 
     fn handoff(&self) -> Handoff {
         Handoff::Continuous
