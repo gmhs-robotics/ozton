@@ -1,6 +1,6 @@
 [book]
 title = "The Ozton Book"
-description = "A practical guide to building VEX V5 robots in Rust with Ozton."
+description = "Complete guide to the Ozton VEX V5 framework and host SDK."
 language = "en"
 src = "src"
 
@@ -15,7 +15,7 @@ edition = "2024"
 default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/gmhs-robotics/ozton"
-edit-url-template = "https://github.com/gmhs-robotics/ozton/edit/fix/motion-convergence/docs/{path}"
+edit-url-template = "https://github.com/gmhs-robotics/ozton/edit/main/docs/{path}"
 site-url = "/"
 additional-css = ["theme/ozton.css"]
 

@@ -26,12 +26,12 @@
           runtimeInputs = [ pkgs.nix pkgs.git ];
           text = ''
             root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-            if [ ! -f "$root/tools/log-replay/Cargo.toml" ]; then
+            if [ ! -f "$root/sdk/Cargo.toml" ]; then
               echo "Run nix run .#hub from the Ozton checkout." >&2
               exit 1
             fi
             cd "$root"
-            exec nix develop .#hub -c cargo run --release --manifest-path tools/log-replay/Cargo.toml --features gui --bin ozton-replay -- "$@"
+            exec nix develop .#hub -c cargo run --release --manifest-path sdk/Cargo.toml -p ozton-hub -- "$@"
           '' ;
         };
 

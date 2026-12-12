@@ -1,0 +1,29 @@
+[package]
+name = "ozton-hub"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "ozton-hub"
+path = "src/main.rs"
+
+[dependencies]
+macroquad = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
+egui-macroquad = { version = "0.17.3", default-features = false }
+egui_plot = "0.31"
+rfd = "0.15.4"
+arboard = { version = "3", features = ["wayland-data-control"] }
+tempfile = "3"
+vex-v5-serial = { version = "0.5.1", default-features = false, features = ["serial"] }
+tokio = { version = "1", features = ["rt", "time"] }
+
+ozton-analysis = { path = "../ozton-analysis" }
+ozton-cli = { path = "../ozton-cli" }
+ozton-robot = { path = "../ozton-robot" }
+ozton-diagnostics = { path = "../../packages/ozton-diagnostics" }
+ozton-v5 = { path = "../ozton-v5" }

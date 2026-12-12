@@ -3,8 +3,7 @@ on:
   push:
     branches: [main, 'integration/**', 'feat/**']
     paths:
-      - 'tools/log-replay/**'
-      - 'tools/robot-description/**'
+      - 'sdk/**'
       - '.github/workflows/robot-hub.yml'
       - 'packages/ozton-diagnostics/**'
       - 'packages/ozton-math/**'
@@ -16,7 +15,7 @@ on:
       - 'flake.nix'
   pull_request:
     paths:
-      - 'tools/**'
+      - 'sdk/**'
       - 'packages/**'
       - '.github/workflows/robot-hub.yml'
   workflow_dispatch:
@@ -31,7 +30,7 @@ jobs:
     timeout-minutes: 15
     defaults:
       run:
-        working-directory: tools/log-replay
+        working-directory: sdk
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
@@ -44,15 +43,15 @@ jobs:
           test -n "$pin"
           rustup toolchain install "$pin" --profile minimal --component rust-src
           echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
-      - run: cargo check --bin ozton-hub
-      - run: cargo check --features gui --bin ozton-replay
-      - run: cargo test --lib
-      - run: cargo test --features gui --bin ozton-replay
-      - run: cargo run --quiet --bin ozton-hub -- capabilities
+      - run: cargo check -p ozton-cli
+      - run: cargo check -p ozton-hub
+      - run: cargo test -p ozton-analysis --lib
+      - run: cargo test -p ozton-hub --bin ozton-hub
+      - run: cargo run --quiet -p ozton-cli -- capabilities
       - run: |
-          printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo run --quiet --bin ozton-hub -- serve
+          printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo run --quiet -p ozton-cli -- serve
       - run: |
-          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo run --quiet --bin ozton-hub -- mcp
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo run --quiet -p ozton-cli -- mcp
       - name: Verify generated path against Ozton math
         shell: bash
         run: |

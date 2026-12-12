@@ -1,34 +1,45 @@
 # API map
 
-Start with the ozton facade crate. It re-exports the workspace modules, macros and unit types, so you rarely need to depend on each internal crate directly.
+Start with the `ozton` facade crate. It re-exports the framework modules, macros, and unit types, so you rarely need to depend on internal crates directly.
 
-Use `use ozton::prelude::*;` to bring common drivetrain, tracking, localization, motion, and event APIs into scope alongside `use vexide::prelude::*;`.
+Use `use ozton::prelude::*;` alongside `use vexide::prelude::*;` to bring common drivetrain, tracking, localization, motion, field, and runtime APIs into scope.
 
-## Hardware and control
+## Framework crates (`packages/`)
 
-- [drivetrain](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-drivetrain/src/lib.rs): Drive, Drivetrain, differential and other drive models, wheel output and footprint.
-- [assist](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-assist/src/lib.rs): Optional drive transforms, heading hold, anti-tip, balancing, and curvature input control.
-- [tracking](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-tracking/src/lib.rs): Tracking, TrackingSource, encoders, IMU and distance devices.
-- [localization](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-localization/src/lib.rs): estimator types, feedback, field maps and LocalizationBuilder.
-- [control](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-math/src/control/mod.rs): PID, feedforward and mechanism control helpers.
+| Crate / module | Key types & purpose |
+| --- | --- |
+| `ozton::drivetrain` | `Drive`, `LateralDrive`, `Drivetrain`, `Differential`, `Mecanum`, `SharedMotors`, `Footprint`, `BrakeMode`, `WheelGearing` |
+| `ozton::tracking` | `Tracking`, `TrackingSource`, `DifferentialTracking`, `TrackingWheel`, `MountedWheel`, `InertialSensorTracking`, `DistanceTracker`, `MountFrame` |
+| `ozton::localization` | `Localization`, `LocalizationBuilder`, `LocalizationEstimate`, `VelocityConfig`, `LocalizationError` |
+| `ozton::field` | `Field`, `FieldBoundary`, `SurfaceMap`, `MotionMap`, `Surface`, `Wall`, `Alliance`, `Side`, `Setup`, `FieldTransform` |
+| `ozton::motion` | `Basic`, `Boomerang`, `PurePursuit`, `Ramsete`, `LtvLqr`, `Holonomic`, `Arcade`, `Tank`, `Curvature`, `HeadingHold`, `AntiTip`, `AssistedDriver`, `settle`, `try_distance_reset` |
+| `ozton::math` / `ozton::control` | `Pose`, `DVec2`, `Pid`, `Direction`, `deadzone`, `button_edge`, `qty!`, `position_xyzh!`, `PathBuilder`, `Waypoint` (host) |
+| `ozton::autonomous` | `ControlError`, `ControlResult` shared by robot callbacks |
+| `ozton::runtime` | `Runtime`, `Route`, `RunContext`, `InitResult`, `MotorHealth`, `MotorWarning`, `run`, `run_with_metadata` |
+| `ozton::ui` | `Ui` Brain touchscreen menu and route selector |
+| `ozton::diagnostics` | Canonical binary wire/SD/USB log formats and `PROFILE` stage timing |
+| `ozton::main` | `#[ozton::main]` entrypoint macro wrapping vexide startup and build metadata |
 
-`ozton::Direction` represents a forward, neutral, or back command. Use
-`Direction::from_buttons(forward, back)` to decode opposing buttons and
-`sign()` to scale a command by `1`, `0`, or `-1`.
+## Ozton SDK crates (`sdk/`)
 
-## Motion and event
+| Crate | Binary / API | Purpose |
+| --- | --- | --- |
+| `sdk/ozton-hub` | `ozton-hub` | Native 3D desktop IDE for robot setup, live USB telemetry, 3D field replay, diagnostics, tuning, and deploy |
+| `sdk/ozton-cli` | `ozton-cli` | Headless CLI, JSON-line `serve`, live IPC, and stdio MCP server (`ozton-cli mcp`) |
+| `sdk/ozton-analysis` | `ozton_analysis` | Log reader, analysis summaries, calibration/coast/drivetrain fitting, project and staged build management |
+| `sdk/ozton-robot` | `ozton_robot` | Lean `robot.yaml` parser, validator, and SI unit types (`Length`, `Angle`, `Device`, `Geometry`) |
+| `sdk/ozton-v5` | `ozton_v5` | VEX V5 serial/CDC2 connection, radio switching, build, differential patching, slot control, and upload |
 
-- [motion](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-motion/src/lib.rs): Capability traits, Basic, Boomerang and typed trajectory followers.
-- [autonomous](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton/src/autonomous/mod.rs): shared ControlError and ControlResult for robot callbacks.
-- [runtime](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-runtime/src/lib.rs): Runtime, OztonCompete, TaskSlot, localization schedules and diagnostics.
-- [ui](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-ui/src/lib.rs): menu and route selector.
+## Direction helper
 
-## Math and tools
+`ozton::Direction` represents a forward, neutral, or back command. Use `Direction::from_buttons(forward, back)` to decode opposing controller buttons and `.sign()` to scale a command by `1`, `0`, or `-1`.
 
-- [math](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-math/src/lib.rs): geometry, units, PID, path profiles, particle filters and observation types.
-- [diagnostics](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton-diagnostics/src/lib.rs): log and profiler types.
-- [examples](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton/examples): complete firmware programs.
+## Generating rustdoc
 
-Generate rustdoc against your own checked-out revision for exact method signatures. The source links above are useful for checking details but can change when the development branch advances.
+For exact method signatures against your checked-out revision, run:
 
-See [Surface maps](surface-maps.md) for the Override Match and Skills presets and [Logging and profiling](recording.md) for build metadata and telemetry decoding.
+```sh
+cargo doc -p ozton --no-deps --open
+```
+
+See [Surface maps](surface-maps.md) for field geometry presets and [Logging and profiling](recording.md) for telemetry decoding and build metadata.
