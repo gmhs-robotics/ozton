@@ -12,6 +12,7 @@ pub struct Contact {
     effort: f64,
     timeout: Duration,
     dwell: Duration,
+    maximum_contact_speed: f64,
 }
 impl Contact {
     pub const fn new() -> Self {
@@ -19,6 +20,7 @@ impl Contact {
             effort: 0.32,
             timeout: Duration::from_secs(2),
             dwell: Duration::from_millis(60),
+            maximum_contact_speed: 0.10,
         }
     }
     pub const fn with_effort(mut self, effort: f64) -> Self {
@@ -27,6 +29,12 @@ impl Contact {
     }
     pub const fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+    /// Maximum apparent forward speed (m/s) accepted after a sustained
+    /// reduction from free-running speed. Increase only for slipping drivetrains.
+    pub const fn with_maximum_contact_speed(mut self, speed_mps: f64) -> Self {
+        self.maximum_contact_speed = speed_mps;
         self
     }
     pub const fn with_dwell(mut self, dwell: Duration) -> Self {
@@ -67,6 +75,8 @@ where
             || self.effort > 1.0
             || self.timeout.is_zero()
             || self.dwell.is_zero()
+            || !self.maximum_contact_speed.is_finite()
+            || self.maximum_contact_speed < 0.05
         {
             return Err(MotionError::Configuration);
         }
@@ -103,7 +113,7 @@ where
                 peak = peak.max(velocity);
                 // Detect sustained resistance from the fall in forward speed,
                 // independently of the estimated field position.
-                let threshold = (peak * 0.5).clamp(0.05, 0.10);
+                let threshold = contact_threshold(peak, self.maximum_contact_speed);
                 if peak >= 0.05 && velocity.abs() <= threshold {
                     let since = stopped_since.get_or_insert(fb.time);
                     if fb.time.saturating_sub(*since) >= self.dwell {
@@ -124,5 +134,24 @@ where
                 .apply_command(ChassisCommand::effort(0.0, self.effort, 0.0))?;
             ctx.wait_tick().await;
         }
+    }
+}
+
+fn contact_threshold(peak: f64, maximum_contact_speed: f64) -> f64 {
+    (peak * 0.5).clamp(0.05, maximum_contact_speed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slipping_chassis_can_detect_sustained_contact_without_changing_default() {
+        let peak = 0.69;
+        let slipping = 0.23;
+        assert!(slipping > contact_threshold(peak, Contact::new().maximum_contact_speed));
+        let configured = Contact::new().with_maximum_contact_speed(0.28);
+        assert!(slipping < contact_threshold(peak, configured.maximum_contact_speed));
+        assert!(0.40 > contact_threshold(peak, configured.maximum_contact_speed));
     }
 }
