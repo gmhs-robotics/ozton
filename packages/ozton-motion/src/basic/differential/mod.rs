@@ -155,6 +155,10 @@ impl DifferentialFeedback {
         self
     }
 
+    pub(crate) fn seed_wheels(&mut self, wheels: [f64; 2]) {
+        self.last_wheels = wheels;
+    }
+
     /// Initialize physical slew state from measured chassis velocity at a junction.
     pub(crate) fn seed_velocity(&mut self, feedback: Feedback, options: DriveOptions) {
         self.last_wheels = [

@@ -112,6 +112,7 @@ pub struct MotionContext<'a, D: MotionDrive> {
     pub end_brake_mode: BrakeMode,
     pub stage_timeout: Option<Duration>,
     pub stage_started: Instant,
+    pub(crate) last_wheels: Option<[f64; 2]>,
     last_tick: Instant,
     start_travel: Option<f64>,
     hooks: Vec<TickHook<'a, D>>,
@@ -128,6 +129,7 @@ impl<'a, D: MotionDrive> MotionContext<'a, D> {
             end_brake_mode: BrakeMode::Coast,
             stage_timeout: None,
             stage_started: now,
+            last_wheels: None,
             last_tick: now,
             start_travel,
             hooks: Vec::new(),
@@ -152,7 +154,7 @@ impl<'a, D: MotionDrive> MotionContext<'a, D> {
         }
     }
 
-    pub fn check_hooks<E>(&mut self) -> Result<(), MotionError<E>> {
+    pub fn check_hooks(&mut self) -> Result<(), MotionError<D::Fault>> {
         if !self.drive.motion_active() {
             return Err(MotionError::Cancelled);
         }
@@ -357,11 +359,17 @@ pub trait Motion<D: MotionDrive>: MotionOps {
     }
 
     /// Execute this motion (or chain) on `drive` to completion, braking safely on drop or error.
-    async fn run(self, drive: &mut D) -> Result<(), Self::Error> {
+    async fn run(self, drive: &mut D) -> Result<(), MotionError<D::Fault>>
+    where
+        Self: Motion<D, Error = MotionError<D::Fault>>,
+    {
         self.run_with(drive, Duration::from_millis(10)).await
     }
 
-    async fn run_with(self, drive: &mut D, period: Duration) -> Result<(), Self::Error> {
+    async fn run_with(self, drive: &mut D, period: Duration) -> Result<(), MotionError<D::Fault>>
+    where
+        Self: Motion<D, Error = MotionError<D::Fault>>,
+    {
         let mut guard = RunGuard {
             drive,
             finished: false,
@@ -375,10 +383,17 @@ pub trait Motion<D: MotionDrive>: MotionOps {
         } else {
             BrakeMode::Brake
         };
-        let _ = ctx.drive.brake_drive(brake_mode);
+        let stop = ctx.drive.brake_drive(brake_mode);
         drop(ctx);
-        guard.finished = true;
-        result
+        guard.finished = stop.is_ok();
+        match (result, stop) {
+            (result, Ok(())) => result,
+            (Ok(()), Err(stop)) => Err(MotionError::StopFailed(stop)),
+            (Err(cause), Err(stop)) => Err(MotionError::StopFailedAfter {
+                cause: Box::new(cause),
+                stop,
+            }),
+        }
     }
 }
 

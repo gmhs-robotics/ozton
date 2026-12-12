@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 pub use controllers::{Basic, Boomerang, LtvLqr, PurePursuit, Ramsete};
 use ozton_drivetrain::{
-    BrakeMode, Differential, Drive, Drivetrain, HasBraking, MotionGeometry, WheelActuation,
+    BrakeMode, Drive, Drivetrain, HasBraking, MotionGeometry, WheelActuation,
 };
 use ozton_localization::LocalizationEstimate;
 use ozton_math::{
@@ -36,9 +36,10 @@ pub trait DifferentialModel: Drive + WheelActuation + HasBraking + MotionGeometr
     fn track_width(&self) -> Option<Length>;
 }
 
-impl<G: MotionGeometry> DifferentialModel for Differential<G> {
+#[cfg(target_os = "vexos")]
+impl<G: MotionGeometry> DifferentialModel for ozton_drivetrain::Differential<G> {
     fn track_width(&self) -> Option<Length> {
-        Differential::track_width(self)
+        ozton_drivetrain::Differential::track_width(self)
     }
 }
 
