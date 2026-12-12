@@ -206,6 +206,7 @@ impl<M: Drive + HasBraking, T, L: LocalizationEstimate> Motion<Drivetrain<M, T, 
             }
             Ok(fb.forward_travel.value)
         };
+        ctx.last_wheels = None;
         let baseline = read(ctx.drive)?;
         for (target, effort) in [
             (baseline + self.advance.value, self.forward_effort),
@@ -229,6 +230,9 @@ impl<M: Drive + HasBraking, T, L: LocalizationEstimate> Motion<Drivetrain<M, T, 
                     .apply_command(ChassisCommand::effort(0.0, effort, 0.0))?;
                 ctx.wait_tick().await;
             }
+            ctx.drive
+                .brake_drive(BrakeMode::Brake)
+                .map_err(MotionError::StopFailed)?;
         }
         ctx.drive
             .brake_drive(BrakeMode::Coast)
