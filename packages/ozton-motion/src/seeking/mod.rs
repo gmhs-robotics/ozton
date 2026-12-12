@@ -30,7 +30,9 @@ pub(crate) struct Engine {
 }
 
 /// Model capabilities needed by differential closed-loop motion controllers.
-pub trait DifferentialModel: Drive + WheelActuation + HasBraking + MotionGeometry {
+pub trait DifferentialModel:
+    Drive + WheelActuation + HasBraking<BrakeError = Self::Error> + MotionGeometry
+{
     fn track_width(&self) -> Option<Length>;
 }
 

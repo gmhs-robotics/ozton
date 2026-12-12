@@ -116,6 +116,7 @@ where
         Self: 'c,
         'c: 'a,
     {
+        ctx.last_wheels = None;
         ctx.run_step(self).await
     }
 }
@@ -165,7 +166,11 @@ impl Mirrorable for StrokePair {
         self
     }
 }
-impl<M: Drive + HasBraking, T, L: LocalizationEstimate> Motion<Drivetrain<M, T, L>> for StrokePair {
+impl<M, T, L> Motion<Drivetrain<M, T, L>> for StrokePair
+where
+    M: Drive + HasBraking<BrakeError = M::Error>,
+    L: LocalizationEstimate,
+{
     type Error = MotionError<M::Error>;
     fn handoff(&self) -> Handoff {
         Handoff::Stop

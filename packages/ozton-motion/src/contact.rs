@@ -52,7 +52,11 @@ impl Mirrorable for Contact {
         self
     }
 }
-impl<M: Drive + HasBraking, T, L: LocalizationEstimate> Motion<Drivetrain<M, T, L>> for Contact {
+impl<M, T, L> Motion<Drivetrain<M, T, L>> for Contact
+where
+    M: Drive + HasBraking<BrakeError = M::Error>,
+    L: LocalizationEstimate,
+{
     type Error = MotionError<M::Error>;
     fn entry_handoff(&self) -> Handoff {
         Handoff::Stop
