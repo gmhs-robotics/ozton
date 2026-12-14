@@ -15,10 +15,7 @@ pub extern "C" fn vexDeviceAbsEncPositionSet(device: V5_DeviceT, position: i32) 
         return;
     };
     if let Ok(mut w) = world().lock() {
-        let raw = w.raw_rotation_cdeg(port);
-        let rot = &mut w.rotations[port - 1];
-        let signed_raw = if rot.reverse { -raw } else { raw };
-        rot.offset_cdeg = f64::from(position) - signed_raw;
+        w.physics.set_rotation_position_cdeg(port as u8, position);
     }
 }
 
@@ -29,7 +26,14 @@ pub extern "C" fn vexDeviceAbsEncPositionGet(device: V5_DeviceT) -> i32 {
     };
     world()
         .lock()
-        .map(|w| w.rotation_position_cdeg(port))
+        .ok()
+        .and_then(|w| {
+            w.physics
+                .sensors
+                .rotations
+                .get(&(port as u8))
+                .map(|r| r.position_cdeg)
+        })
         .unwrap_or(0)
 }
 
@@ -40,7 +44,14 @@ pub extern "C" fn vexDeviceAbsEncVelocityGet(device: V5_DeviceT) -> i32 {
     };
     world()
         .lock()
-        .map(|w| w.rotation_velocity_cdeg_s(port))
+        .ok()
+        .and_then(|w| {
+            w.physics
+                .sensors
+                .rotations
+                .get(&(port as u8))
+                .map(|r| r.velocity_cdeg_s)
+        })
         .unwrap_or(0)
 }
 
@@ -55,7 +66,7 @@ pub extern "C" fn vexDeviceAbsEncReverseFlagSet(device: V5_DeviceT, value: bool)
         return;
     };
     if let Ok(mut w) = world().lock() {
-        w.rotations[port - 1].reverse = value;
+        w.physics.set_rotation_reverse(port as u8, value);
     }
 }
 
@@ -66,7 +77,14 @@ pub extern "C" fn vexDeviceAbsEncReverseFlagGet(device: V5_DeviceT) -> bool {
     };
     world()
         .lock()
-        .map(|w| w.rotations[port - 1].reverse)
+        .ok()
+        .and_then(|w| {
+            w.physics
+                .sensors
+                .rotations
+                .get(&(port as u8))
+                .map(|r| r.reverse)
+        })
         .unwrap_or(false)
 }
 

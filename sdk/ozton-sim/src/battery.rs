@@ -8,7 +8,7 @@ use crate::sim::world;
 pub extern "C" fn vexBatteryVoltageGet() -> i32 {
     world()
         .lock()
-        .map(|w| (w.battery_v * 1000.0).round() as i32)
+        .map(|w| (w.physics.battery_v * 1000.0).round() as i32)
         .unwrap_or(12800)
 }
 
@@ -16,7 +16,7 @@ pub extern "C" fn vexBatteryVoltageGet() -> i32 {
 pub extern "C" fn vexBatteryCurrentGet() -> i32 {
     world()
         .lock()
-        .map(|w| (w.battery_current_a * 1000.0).round() as i32)
+        .map(|w| (w.physics.battery_current_a * 1000.0).round() as i32)
         .unwrap_or(1000)
 }
 

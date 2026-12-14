@@ -1,389 +1,724 @@
-//! Physics regression tests for the 14 lb robot drivetrain and rigid-body pins/cups.
+//! Unit tests for general-purpose `SimWorld`, dynamic `SimRobotSpec` port discovery,
+//! virtual controller/ADI/pneumatic/motor/sensor FFI bindings, and IPC command decoding.
 
-use vex_sdk::{V5MotorBrakeMode, V5MotorControlMode, V5MotorGearset};
+use std::{ffi::CString, sync::Mutex};
 
-use super::{
-    chassis::ChassisState,
-    collision::{BodyMotion, resolve_all},
-    config::{FIELD_HALF_M, LEFT_DRIVE_PORTS, RIGHT_DRIVE_PORTS, ROBOT_MASS_KG},
-    motor::MotorState,
-    pieces::{CUP_HALF_HEIGHT_M, PIN_RADIUS_M, PieceKind, PieceWorld},
-    sensors::raycast_field,
+use ozton_sim_core::{
+    motor::{MotorControlMode, MotorGearset},
+    protocol::{
+        CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP,
+        CMD_SET_SPEED, CMD_TOUCH, ControllerInput, HubCommand, SimSpeed, btn, decode_command,
+    },
+    spec::{
+        PhysicsParams, RotationTarget, SensorKind, SensorSpec, SimRobotSpec,
+    },
+};
+use vex_sdk::{
+    V5_AdiPortConfiguration, V5_ControllerId, V5_ControllerIndex, V5_ControllerStatus,
+    V5_DeviceBumperState, V5_DeviceGpsAttitude, V5_DeviceGpsQuaternion, V5_DeviceGpsRaw,
+    V5_DeviceImuAttitude, V5_DeviceImuQuaternion, V5_DeviceImuRaw, V5_DeviceOpticalRgb,
+    V5_DeviceType, V5_MAX_DEVICE_PORTS, V5MotorBrakeMode, V5MotorControlMode, V5MotorEncoderUnits,
+    V5MotorGearset,
 };
 
-fn make_drive_motors() -> [MotorState; 21] {
-    let mut motors = core::array::from_fn(|i| MotorState::new(i + 1));
-    for (port, _) in LEFT_DRIVE_PORTS.into_iter().chain(RIGHT_DRIVE_PORTS) {
-        let m = &mut motors[port - 1];
-        if !m.is_exp {
-            m.gearset = V5MotorGearset::kMotorGearSet_06;
-        }
-        m.brake_mode = V5MotorBrakeMode::kV5MotorBrakeModeCoast;
-    }
-    motors
-}
+use super::{INTERNAL_ADI_PORT, handle_from_index, parse_pose_jitter, port_device_type_for_spec, world};
+use crate::{
+    abs_enc::{
+        vexDeviceAbsEncAngleGet, vexDeviceAbsEncPositionGet, vexDeviceAbsEncPositionSet,
+        vexDeviceAbsEncReset, vexDeviceAbsEncReverseFlagGet, vexDeviceAbsEncReverseFlagSet,
+    },
+    adi::{
+        vexDeviceAdiPortConfigGet, vexDeviceAdiPortConfigSet, vexDeviceAdiValueGet,
+        vexDeviceAdiValueSet, vexDeviceBumperGet,
+    },
+    controller::{vexControllerConnectionStatusGet, vexControllerGet, vexControllerTextSet},
+    device::{
+        vexDeviceGetByIndex, vexDeviceGetStatus, vexDeviceGetTimestamp, vexDevicesGetNumberByType,
+    },
+    gps::{
+        vexDeviceGpsAttitudeGet, vexDeviceGpsDegreesGet, vexDeviceGpsHeadingGet,
+        vexDeviceGpsQuaternionGet, vexDeviceGpsRawAccelGet, vexDeviceGpsRawGyroGet,
+        vexDeviceGpsStatusGet,
+    },
+    imu::{
+        vexDeviceImuAttitudeGet, vexDeviceImuDegreesGet, vexDeviceImuHeadingGet,
+        vexDeviceImuQuaternionGet, vexDeviceImuRawAccelGet, vexDeviceImuRawGyroGet,
+    },
+    motor::{
+        vexDeviceMotorAbsoluteTargetSet, vexDeviceMotorBrakeModeGet, vexDeviceMotorBrakeModeSet,
+        vexDeviceMotorCurrentLimitFlagGet, vexDeviceMotorEncoderUnitsGet,
+        vexDeviceMotorEncoderUnitsSet, vexDeviceMotorFaultsGet, vexDeviceMotorGearingGet,
+        vexDeviceMotorGearingSet, vexDeviceMotorModeGet, vexDeviceMotorOverTempFlagGet,
+        vexDeviceMotorPositionGet, vexDeviceMotorPositionRawGet, vexDeviceMotorPositionReset,
+        vexDeviceMotorPositionSet, vexDeviceMotorRelativeTargetSet, vexDeviceMotorServoTargetSet,
+        vexDeviceMotorTargetGet, vexDeviceMotorVelocityGet, vexDeviceMotorVelocitySet,
+        vexDeviceMotorVelocityUpdate, vexDeviceMotorVoltageSet,
+    },
+    optical::{
+        vexDeviceOpticalBrightnessGet, vexDeviceOpticalHueGet, vexDeviceOpticalLedPwmGet,
+        vexDeviceOpticalLedPwmSet, vexDeviceOpticalProximityGet, vexDeviceOpticalRgbGet,
+        vexDeviceOpticalSatGet,
+    },
+    pneumatic::{
+        vexDevicePneumaticActuationStatusGet, vexDevicePneumaticCylinderPwmSet,
+        vexDevicePneumaticCylinderSet, vexDevicePneumaticStatusGet,
+    },
+};
 
-fn step_world(
-    chassis: &mut ChassisState,
-    motors: &mut [MotorState; 21],
-    pieces: &mut PieceWorld,
-    dt: f64,
-) {
-    let prev = chassis.integrate_drive(motors, 12.6, dt);
-    pieces.integrate_free(dt);
-    let mut body = BodyMotion {
-        x: &mut chassis.x,
-        y: &mut chassis.y,
-        heading: &mut chassis.heading,
-        vx_world: &mut chassis.vx_world,
-        vy_world: &mut chassis.vy_world,
-        omega: &mut chassis.omega,
-    };
-    chassis.colliding = resolve_all(&mut body, pieces);
-    chassis.sync_post_collision(motors, prev, dt);
+/// Serialize tests that mutate the global `SimWorld` singleton via FFI calls.
+static FFI_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[test]
+fn dynamic_port_discovery_from_sim_robot_spec() {
+    let mut spec = SimRobotSpec::placeholder_tank();
+    assert_eq!(
+        port_device_type_for_spec(&spec, 1),
+        V5_DeviceType::kDeviceTypeRadioSensor
+    );
+    assert_eq!(
+        port_device_type_for_spec(&spec, 11),
+        V5_DeviceType::kDeviceTypeMotorSensor
+    );
+    assert_eq!(
+        port_device_type_for_spec(&spec, 15),
+        V5_DeviceType::kDeviceTypeImuSensor
+    );
+    assert_eq!(
+        port_device_type_for_spec(&spec, 17),
+        V5_DeviceType::kDeviceTypeAbsEncSensor
+    );
+    assert_eq!(
+        port_device_type_for_spec(&spec, 10),
+        V5_DeviceType::kDeviceTypeDistanceSensor
+    );
+    assert_eq!(
+        port_device_type_for_spec(&spec, 7),
+        V5_DeviceType::kDeviceTypeNoSensor
+    );
+    assert_eq!(
+        port_device_type_for_spec(&spec, INTERNAL_ADI_PORT),
+        V5_DeviceType::kDeviceTypeAdiSensor
+    );
+
+    // Add Optical, GPS, Vision, and an ADI expander on unused ports
+    spec.sensors.push(SensorSpec {
+        id: "opt".into(),
+        name: "Optical".into(),
+        port: 6,
+        adi_port: None,
+        body_id: "chassis".into(),
+        mount_m: [0.0; 3],
+        mount_rpy_rad: [0.0; 3],
+        reversed: false,
+        kind: SensorKind::Optical,
+    });
+    spec.sensors.push(SensorSpec {
+        id: "gps".into(),
+        name: "GPS".into(),
+        port: 7,
+        adi_port: None,
+        body_id: "chassis".into(),
+        mount_m: [0.0; 3],
+        mount_rpy_rad: [0.0; 3],
+        reversed: false,
+        kind: SensorKind::Gps,
+    });
+    spec.sensors.push(SensorSpec {
+        id: "vis".into(),
+        name: "Vision".into(),
+        port: 8,
+        adi_port: None,
+        body_id: "chassis".into(),
+        mount_m: [0.0; 3],
+        mount_rpy_rad: [0.0; 3],
+        reversed: false,
+        kind: SensorKind::Vision,
+    });
+    spec.sensors.push(SensorSpec {
+        id: "expander".into(),
+        name: "ADI Expander".into(),
+        port: 9,
+        adi_port: Some(1),
+        body_id: "chassis".into(),
+        mount_m: [0.0; 3],
+        mount_rpy_rad: [0.0; 3],
+        reversed: false,
+        kind: SensorKind::AdiDigitalOut,
+    });
+
+    assert_eq!(
+        port_device_type_for_spec(&spec, 6),
+        V5_DeviceType::kDeviceTypeOpticalSensor
+    );
+    assert_eq!(
+        port_device_type_for_spec(&spec, 7),
+        V5_DeviceType::kDeviceTypeGpsSensor
+    );
+    assert_eq!(
+        port_device_type_for_spec(&spec, 8),
+        V5_DeviceType::kDeviceTypeVisionSensor
+    );
+    assert_eq!(
+        port_device_type_for_spec(&spec, 9),
+        V5_DeviceType::kDeviceTypeAdiSensor
+    );
+
+    // Mecanum spec should discover 4 drive wheel ports cleanly
+    let mec = SimRobotSpec::placeholder_mecanum();
+    for p in [11, 12, 19, 20] {
+        assert_eq!(
+            port_device_type_for_spec(&mec, p),
+            V5_DeviceType::kDeviceTypeMotorSensor
+        );
+    }
+    assert_eq!(
+        port_device_type_for_spec(&mec, 13),
+        V5_DeviceType::kDeviceTypeNoSensor
+    );
+
+    // Verify FFI vexDeviceGetStatus matches world's spec + internal ADI port
+    let _guard = FFI_TEST_LOCK.lock().unwrap();
+    let mut statuses = [V5_DeviceType::kDeviceTypeNoSensor; V5_MAX_DEVICE_PORTS];
+    let n = unsafe { vexDeviceGetStatus(statuses.as_mut_ptr()) };
+    assert!(n >= 21);
+    assert_eq!(
+        statuses[INTERNAL_ADI_PORT - 1],
+        V5_DeviceType::kDeviceTypeAdiSensor
+    );
+    assert_eq!(
+        vexDevicesGetNumberByType(V5_DeviceType::kDeviceTypeImuSensor),
+        1
+    );
 }
 
 #[test]
-fn robot_mass_and_rotational_inertia_prevent_instant_turning() {
-    assert!((ROBOT_MASS_KG - 6.350_293_18).abs() < 0.01);
-    let mut motors = make_drive_motors();
-    // Open tile clear of all goals and pieces
-    let mut chassis = ChassisState::at_pose(-0.30, 0.30, 0.0);
-    let mut pieces = PieceWorld::new(false);
-
-    // Command full-voltage opposite-side point turn (+12V right, -12V left)
-    for (port, _) in LEFT_DRIVE_PORTS {
-        motors[port - 1].mode = V5MotorControlMode::kMotorControlModeUNDEFINED;
-        motors[port - 1].target_voltage_mv = -12000;
-    }
-    for (port, _) in RIGHT_DRIVE_PORTS {
-        motors[port - 1].mode = V5MotorControlMode::kMotorControlModeUNDEFINED;
-        motors[port - 1].target_voltage_mv = 12000;
-    }
-
-    // After 50 ms, inertia + electrical lag + foam scrub must keep yaw rate modest (no instant snap)
-    for _ in 0..50 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
-    }
-    let omega_50ms = chassis.omega;
-    assert!(
-        omega_50ms > 0.15 && omega_50ms < 1.8,
-        "Expected gradual spin-up at 50 ms, got omega={omega_50ms:.3} rad/s"
-    );
-
-    // After 400 ms, robot should have spun up smoothly to realistic turning speed (3..9.5 rad/s)
-    for _ in 0..350 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
-    }
-    let omega_400ms = chassis.omega;
-    assert!(
-        omega_400ms > 3.0 && omega_400ms < 9.5,
-        "Expected realistic turning rate at 400 ms, got omega={omega_400ms:.3} rad/s"
-    );
-
-    // Cut motors to coast: rotational momentum must keep robot spinning for >50 ms (no instant stop)
-    for (port, _) in LEFT_DRIVE_PORTS.into_iter().chain(RIGHT_DRIVE_PORTS) {
-        motors[port - 1].mode = V5MotorControlMode::kMotorControlModeOFF;
-        motors[port - 1].target_voltage_mv = 0;
-    }
-    for _ in 0..50 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
-    }
-    assert!(
-        chassis.omega > omega_400ms * 0.25,
-        "Expected rotational momentum carry during coast, got {:.3} from {:.3}",
-        chassis.omega,
-        omega_400ms
-    );
-}
-
-#[test]
-fn robot_straight_acceleration_and_coast_deceleration_are_realistic() {
-    let mut motors = make_drive_motors();
-    let mut chassis = ChassisState::at_pose(-0.30, -0.30, 0.0);
-    let mut pieces = PieceWorld::new(false);
-
-    for (port, _) in LEFT_DRIVE_PORTS.into_iter().chain(RIGHT_DRIVE_PORTS) {
-        motors[port - 1].mode = V5MotorControlMode::kMotorControlModeUNDEFINED;
-        motors[port - 1].target_voltage_mv = 12000;
-    }
-    for _ in 0..900 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
-    }
-    let v_cruise = chassis.v_fwd;
-    assert!(
-        v_cruise > 1.30 && v_cruise < 1.75,
-        "Expected 450 rpm 2.75 in drive top speed ~1.4-1.6 m/s, got {v_cruise:.3} m/s"
-    );
-
-    // Coast for 250 ms and check average deceleration (~1.2..1.9 m/s^2 matching Override logs)
-    for (port, _) in LEFT_DRIVE_PORTS.into_iter().chain(RIGHT_DRIVE_PORTS) {
-        motors[port - 1].mode = V5MotorControlMode::kMotorControlModeOFF;
-        motors[port - 1].target_voltage_mv = 0;
-    }
-    for _ in 0..250 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
-    }
-    let decel = (v_cruise - chassis.v_fwd) / 0.250;
-    assert!(
-        decel > 1.1 && decel < 2.2,
-        "Expected realistic foam-tile coast decel ~1.5 m/s^2, got {decel:.3} m/s^2"
-    );
-}
-
-#[test]
-fn initial_override_piece_layout_rests_cleanly_without_jitter() {
-    let mut motors = make_drive_motors();
-    let mut chassis = ChassisState::at_pose(1.5, 0.0, 0.0);
-    let mut pieces = PieceWorld::new(true);
-
-    for _ in 0..500 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
+fn virtual_controller_axes_buttons_and_display_lines() {
+    let _guard = FFI_TEST_LOCK.lock().unwrap();
+    {
+        let mut w = world().lock().unwrap();
+        w.controllers[0] = ControllerInput {
+            id: 0,
+            connected: true,
+            left_x: -42,
+            left_y: 127,
+            right_x: 64,
+            right_y: -100,
+            buttons: btn::L1 | btn::R2 | btn::UP | btn::A | btn::X,
+        };
+        w.controllers[1] = ControllerInput {
+            id: 1,
+            connected: false,
+            left_x: 50,
+            ..ControllerInput::default()
+        };
     }
 
     assert_eq!(
-        pieces.moved_count(),
+        vexControllerConnectionStatusGet(V5_ControllerId::kControllerMaster),
+        V5_ControllerStatus::kV5ControllerVexnet
+    );
+    assert_eq!(
+        vexControllerConnectionStatusGet(V5_ControllerId::kControllerPartner),
+        V5_ControllerStatus::kV5ControllerOffline
+    );
+
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::Axis1
+        ),
+        64
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::Axis2
+        ),
+        -100
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::Axis3
+        ),
+        127
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::Axis4
+        ),
+        -42
+    );
+
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonL1
+        ),
+        1
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonL2
+        ),
+        0
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonR1
+        ),
+        0
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonR2
+        ),
+        1
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonUp
+        ),
+        1
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonDown
+        ),
+        0
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonLeft
+        ),
+        0
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonRight
+        ),
+        0
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonX
+        ),
+        1
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonB
+        ),
+        0
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonY
+        ),
+        0
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::ButtonA
+        ),
+        1
+    );
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerMaster,
+            V5_ControllerIndex::BatteryCapacity
+        ),
+        100
+    );
+    // Offline partner controller reads 0
+    assert_eq!(
+        vexControllerGet(
+            V5_ControllerId::kControllerPartner,
+            V5_ControllerIndex::Axis4
+        ),
+        0
+    );
+
+    let msg = CString::new("READY").unwrap();
+    assert_eq!(vexControllerTextSet(0, 1, 0, msg.as_ptr().cast()), 1);
+    let w = world().lock().unwrap();
+    assert_eq!(w.controller_lines[0][0], "READY");
+}
+
+#[test]
+fn adi_and_pneumatic_actuation_and_pressure_drop() {
+    let _guard = FFI_TEST_LOCK.lock().unwrap();
+    let adi_dev = vexDeviceGetByIndex((INTERNAL_ADI_PORT - 1) as u32);
+    {
+        let mut w = world().lock().unwrap();
+        let start_pose = w.start_pose;
+        w.physics.reset_world(start_pose);
+    }
+
+    // Configure ADI port 0 (A) as DigitalOut and port 1 (B) as LegacyButton
+    vexDeviceAdiPortConfigSet(
+        adi_dev,
         0,
-        "No pieces should drift or explode at rest"
+        V5_AdiPortConfiguration::kAdiPortTypeDigitalOut,
     );
-    for (idx, b) in pieces.bodies.iter().enumerate() {
-        assert!(
-            b.x.is_finite() && b.y.is_finite() && b.z.is_finite(),
-            "Piece {idx} became non-finite"
-        );
-        assert!(
-            b.x.abs() <= FIELD_HALF_M && b.y.abs() <= FIELD_HALF_M,
-            "Piece {idx} escaped perimeter"
-        );
-    }
-}
-
-#[test]
-fn robot_pushes_and_tips_cup_and_dislodges_nested_pin() {
-    let mut motors = make_drive_motors();
-    let mut pieces = PieceWorld::new(true);
-    // Target the NorthEast inner diagonal cup at (0.5981, +0.5981) which has a nested yellow pin!
-    let cup_idx = pieces
-        .bodies
-        .iter()
-        .position(|b| {
-            b.kind == PieceKind::Cup
-                && (b.x - 0.5981).abs() < 0.01
-                && (b.y - 0.5981).abs() < 0.01
-        })
-        .expect("NE inner cup present");
-    let pin_idx = pieces
-        .bodies
-        .iter()
-        .position(|b| b.nested_in == Some(cup_idx))
-        .expect("NE inner cup has nested pin");
-
-    // Place robot 0.45 m south of cup facing North (+Y) and drive straight through at full power
-    let mut chassis = ChassisState::at_pose(0.5981, 0.14, 0.0);
-    for (port, _) in LEFT_DRIVE_PORTS.into_iter().chain(RIGHT_DRIVE_PORTS) {
-        motors[port - 1].mode = V5MotorControlMode::kMotorControlModeUNDEFINED;
-        motors[port - 1].target_voltage_mv = 12000;
-    }
-
-    for _ in 0..900 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
-    }
-
-    let cup = &pieces.bodies[cup_idx];
-    let pin = &pieces.bodies[pin_idx];
-    assert!(
-        cup.displacement_m() > 0.15,
-        "Cup should be pushed significantly by robot, disp={:.3} m",
-        cup.displacement_m()
+    vexDeviceAdiPortConfigSet(
+        adi_dev,
+        1,
+        V5_AdiPortConfiguration::kAdiPortTypeLegacyButton,
     );
-    assert!(
-        pin.nested_in.is_none(),
-        "Nested pin should dislodge when cup is struck at high speed"
+    assert_eq!(
+        vexDeviceAdiPortConfigGet(adi_dev, 0),
+        V5_AdiPortConfiguration::kAdiPortTypeDigitalOut
     );
-    assert!(
-        pin.displacement_m() > 0.10,
-        "Dislodged pin should move away from initial position, disp={:.3} m",
-        pin.displacement_m()
-    );
-}
+    assert_eq!(vexDeviceBumperGet(adi_dev), V5_DeviceBumperState::kBumperReleased);
 
-#[test]
-fn robot_glancing_hit_spins_and_rolls_lying_floor_pin() {
-    let mut motors = make_drive_motors();
-    let mut pieces = PieceWorld::new(true);
-    // Lying floor pin at Field (0.5981, -0.4803), oriented North (axis along Y, ends at y=-0.558..-0.403)
-    let pin_idx = pieces
-        .bodies
-        .iter()
-        .position(|b| {
-            b.kind == PieceKind::Pin
-                && !b.static_body
-                && b.nested_in.is_none()
-                && (b.x - 0.5981).abs() < 0.01
-                && (b.y + 0.4803).abs() < 0.01
-        })
-        .expect("Lying floor pin present");
+    vexDeviceAdiValueSet(adi_dev, 1, 1);
+    assert_eq!(vexDeviceBumperGet(adi_dev), V5_DeviceBumperState::kBumperPressed);
 
-    // Drive East (+X, heading = -PI/2) so the front-right cheek clips the North end of the pin
-    let mut chassis = ChassisState::at_pose(0.15, -0.32, -core::f64::consts::FRAC_PI_2);
-    for (port, _) in LEFT_DRIVE_PORTS.into_iter().chain(RIGHT_DRIVE_PORTS) {
-        motors[port - 1].mode = V5MotorControlMode::kMotorControlModeUNDEFINED;
-        motors[port - 1].target_voltage_mv = 10000;
-    }
+    // Port 0 (1-based ADI A) drives cylinder 0 in placeholder_tank
+    let initial_psi = {
+        let w = world().lock().unwrap();
+        w.physics.pneumatics.reservoir_pressure_psi
+    };
+    vexDeviceAdiValueSet(adi_dev, 0, 1);
+    assert_eq!(vexDeviceAdiValueGet(adi_dev, 0), 1);
 
-    let mut max_omega_z = 0.0f64;
-    let mut max_omega_roll = 0.0f64;
-    for _ in 0..800 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
-        max_omega_z = max_omega_z.max(pieces.bodies[pin_idx].omega_z.abs());
-        max_omega_roll = max_omega_roll.max(pieces.bodies[pin_idx].omega_roll.abs());
-    }
-
-    let pin = &pieces.bodies[pin_idx];
-    assert!(
-        pin.displacement_m() > 0.12,
-        "Lying pin should be pushed/rolled, disp={:.3} m",
-        pin.displacement_m()
-    );
-    assert!(
-        max_omega_z > 0.5,
-        "Off-center hit should impart yaw spin, max_omega_z={max_omega_z:.3}"
-    );
-    assert!(
-        max_omega_roll > 1.0,
-        "Transverse hit should roll lying pin, max_omega_roll={max_omega_roll:.3}"
-    );
-    assert!(
-        (pin.z - PIN_RADIUS_M).abs() < 0.01,
-        "Lying pin should remain on floor at radius height, z={:.4}",
-        pin.z
-    );
-}
-
-#[test]
-fn piece_to_piece_collision_transfers_momentum_between_adjacent_cups() {
-    let mut motors = make_drive_motors();
-    let mut pieces = PieceWorld::new(true);
-    // Wall cup triple along North wall: x = 0.5562, 0.6382, 0.7202 at y = +1.7431 (MQ z = -1.7431)
-    let left_cup = pieces
-        .bodies
-        .iter()
-        .position(|b| {
-            b.kind == PieceKind::Cup
-                && (b.x - 0.5562).abs() < 0.01
-                && (b.y - 1.7431).abs() < 0.01
-        })
-        .expect("wall cup 1");
-    let mid_cup = pieces
-        .bodies
-        .iter()
-        .position(|b| {
-            b.kind == PieceKind::Cup
-                && (b.x - 0.6382).abs() < 0.01
-                && (b.y - 1.7431).abs() < 0.01
-        })
-        .expect("wall cup 2");
-
-    let right_cup = pieces
-        .bodies
-        .iter()
-        .position(|b| {
-            b.kind == PieceKind::Cup
-                && (b.x - 0.7202).abs() < 0.01
-                && (b.y - 1.7431).abs() < 0.01
-        })
-        .expect("wall cup 3");
-
-    // Kick left cup directly East (+X) into the adjacent middle & right cups (Newton's cradle!)
-    pieces.bodies[left_cup].vx = 1.2;
-    let mut chassis = ChassisState::at_pose(-1.0, -1.0, 0.0);
-    for _ in 0..300 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
-    }
-
-    assert!(
-        pieces.bodies[mid_cup].displacement_m() > 0.01,
-        "Middle cup should shift on impact, disp={:.3} m",
-        pieces.bodies[mid_cup].displacement_m()
-    );
-    assert!(
-        pieces.bodies[right_cup].displacement_m() > 0.06,
-        "End cup should receive chained piece-piece impulse, disp={:.3} m",
-        pieces.bodies[right_cup].displacement_m()
-    );
-}
-
-#[test]
-fn raycast_tracks_moved_pieces_dynamically() {
-    let mut pieces = PieceWorld::new(true);
-    let cup_idx = pieces
-        .bodies
-        .iter()
-        .position(|b| {
-            b.kind == PieceKind::Cup
-                && (b.x - 0.5981).abs() < 0.01
-                && (b.y - 0.5981).abs() < 0.01
-        })
-        .expect("NE inner cup present");
-
-    // Raycast from (0.5981, 0.20) North (+Y) at cup center height hits the cup at ~0.358 m
-    let (d_before, _, is_piece) =
-        raycast_field(0.5981, 0.20, 0.0, 1.0, CUP_HALF_HEIGHT_M, &pieces).expect("ray hit");
-    assert!(is_piece, "Ray should hit dynamic cup");
-    assert!(
-        (d_before - (0.3981 - 0.0398)).abs() < 0.01,
-        "Unexpected distance before move: {d_before:.4}"
-    );
-
-    // Move the cup and its nested pin out of the beam path
-    pieces.bodies[cup_idx].x += 0.5;
-    for b in &mut pieces.bodies {
-        if b.nested_in == Some(cup_idx) {
-            b.x += 0.5;
+    // Step 50 ms so the 30 ms solenoid delay completes
+    {
+        let mut w = world().lock().unwrap();
+        for _ in 0..50 {
+            w.physics.step(0.001, false);
         }
+        assert!(w.physics.pneumatics.cylinders[0].valve_extended);
+        assert_eq!(w.physics.pneumatics.cylinders[0].actuation_count, 1);
+        assert!(w.physics.pneumatics.reservoir_pressure_psi < initial_psi);
     }
 
-    let (d_after, _, _) =
-        raycast_field(0.5981, 0.20, 0.0, 1.0, CUP_HALF_HEIGHT_M, &pieces).expect("ray hit");
-    assert!(
-        d_after > d_before + 0.3,
-        "After cup moves away, ray must pass through to farther object ({d_before:.3} -> {d_after:.3})"
+    // Verify pneumatic FFI reads status & actuation counts
+    let status = vexDevicePneumaticStatusGet(adi_dev);
+    assert_eq!(status & 0x01, 0x01);
+    let mut ac1 = 0u16;
+    let mut ac2 = 0u16;
+    let mut ac3 = 0u16;
+    let mut ac4 = 0u16;
+    let count = vexDevicePneumaticActuationStatusGet(
+        adi_dev,
+        &mut ac1,
+        &mut ac2,
+        &mut ac3,
+        &mut ac4,
     );
+    assert!(count >= 1);
+    assert_eq!(ac1, 1);
+
+    // Retract via CTE pneumatic FFI
+    vexDevicePneumaticCylinderSet(adi_dev, 0, false);
+    vexDevicePneumaticCylinderPwmSet(adi_dev, 0, false, 80);
+    {
+        let mut w = world().lock().unwrap();
+        for _ in 0..50 {
+            w.physics.step(0.001, false);
+        }
+        assert!(!w.physics.pneumatics.cylinders[0].valve_extended);
+        assert_eq!(w.physics.pneumatics.cylinders[0].actuation_count, 2);
+    }
 }
 
 #[test]
-fn flared_alignment_bracket_funnels_off_center_goal_approach_to_center() {
-    let mut motors = make_drive_motors();
-    let mut pieces = PieceWorld::new(false);
-    // Goal EastNorth is at (1.1961, 0.5981). Approach facing North (heading = 0)
-    // offset by 3.8 cm in X so the goal hits the flared bracket cheek rather than pocket center.
-    let gx = 1.1961;
-    let gy = 0.5981;
-    let initial_offset_x = 0.038;
-    let mut chassis = ChassisState::at_pose(gx - initial_offset_x, gy - 0.34, 0.0);
-
-    for (port, _) in LEFT_DRIVE_PORTS.into_iter().chain(RIGHT_DRIVE_PORTS) {
-        motors[port - 1].mode = V5MotorControlMode::kMotorControlModeUNDEFINED;
-        motors[port - 1].target_voltage_mv = 6000;
+fn motor_control_taring_and_fault_flags() {
+    let _guard = FFI_TEST_LOCK.lock().unwrap();
+    let motor_dev = handle_from_index(10); // Smart port 11 (Blue drive motor in placeholder_tank)
+    {
+        let mut w = world().lock().unwrap();
+        let m = &mut w.physics.motors[10];
+        *m = ozton_sim_core::motor::MotorState::new(MotorGearset::Blue);
     }
 
-    for _ in 0..800 {
-        step_world(&mut chassis, &mut motors, &mut pieces, 0.001);
+    // Gearset & encoder units
+    assert_eq!(
+        vexDeviceMotorGearingGet(motor_dev),
+        V5MotorGearset::kMotorGearSet_06
+    );
+    vexDeviceMotorEncoderUnitsSet(motor_dev, V5MotorEncoderUnits::kMotorEncoderDegrees);
+    assert_eq!(
+        vexDeviceMotorEncoderUnitsGet(motor_dev),
+        V5MotorEncoderUnits::kMotorEncoderDegrees
+    );
+
+    // Tare position in degrees & read back in degrees and raw ticks (Blue = 300 ticks/rev)
+    vexDeviceMotorPositionSet(motor_dev, 180.0);
+    assert!((vexDeviceMotorPositionGet(motor_dev) - 180.0).abs() < 1e-6);
+    let mut ts = 0u32;
+    let raw = unsafe { vexDeviceMotorPositionRawGet(motor_dev, &mut ts) };
+    assert_eq!(raw, 150);
+    assert!(ts >= 1);
+
+    vexDeviceMotorPositionReset(motor_dev);
+    assert!(vexDeviceMotorPositionGet(motor_dev).abs() < 1e-6);
+
+    // Voltage, velocity, servo, relative/absolute targets, brake modes
+    vexDeviceMotorBrakeModeSet(motor_dev, V5MotorBrakeMode::kV5MotorBrakeModeHold);
+    assert_eq!(
+        vexDeviceMotorBrakeModeGet(motor_dev),
+        V5MotorBrakeMode::kV5MotorBrakeModeHold
+    );
+
+    vexDeviceMotorVoltageSet(motor_dev, 8500);
+    assert_eq!(
+        vexDeviceMotorModeGet(motor_dev),
+        V5MotorControlMode::kMotorControlModeUNDEFINED
+    );
+
+    vexDeviceMotorVelocitySet(motor_dev, 450);
+    assert_eq!(
+        vexDeviceMotorModeGet(motor_dev),
+        V5MotorControlMode::kMotorControlModeVELOCITY
+    );
+    vexDeviceMotorVelocityUpdate(motor_dev, 10);
+    assert_eq!(vexDeviceMotorVelocityGet(motor_dev), 450);
+
+    vexDeviceMotorServoTargetSet(motor_dev, 90.0);
+    assert_eq!(
+        vexDeviceMotorModeGet(motor_dev),
+        V5MotorControlMode::kMotorControlModeSERVO
+    );
+    assert!((vexDeviceMotorTargetGet(motor_dev) - 90.0).abs() < 1e-6);
+
+    vexDeviceMotorPositionSet(motor_dev, 100.0);
+    vexDeviceMotorRelativeTargetSet(motor_dev, 45.0, 200);
+    assert_eq!(
+        vexDeviceMotorModeGet(motor_dev),
+        V5MotorControlMode::kMotorControlModePROFILE
+    );
+    vexDeviceMotorVelocityUpdate(motor_dev, 5);
+    assert_eq!(vexDeviceMotorModeGet(motor_dev), V5MotorControlMode::kMotorControlModePROFILE);
+    assert_eq!(vexDeviceMotorVelocityGet(motor_dev), 5);
+    assert!((vexDeviceMotorTargetGet(motor_dev) - 145.0).abs() < 1e-6);
+
+    vexDeviceMotorAbsoluteTargetSet(motor_dev, 360.0, 300);
+    assert!((vexDeviceMotorTargetGet(motor_dev) - 360.0).abs() < 1e-6);
+
+    // Verify EXP gearset cannot be overwritten to Red/Blue
+    let exp_dev = handle_from_index(12); // Port 13
+    {
+        let mut w = world().lock().unwrap();
+        w.physics.motors[12] = ozton_sim_core::motor::MotorState::new(MotorGearset::Exp);
+        w.physics.motors[12].temperature_c = 60.0;
+        w.physics.motors[12].current_a = 1.25;
+        w.physics.motors[12].current_limit_ma = 1200;
+    }
+    vexDeviceMotorGearingSet(exp_dev, V5MotorGearset::kMotorGearSet_36);
+    assert_eq!(
+        vexDeviceMotorGearingGet(exp_dev),
+        V5MotorGearset::kMotorGearSet_18
+    );
+    assert!(vexDeviceMotorOverTempFlagGet(exp_dev));
+    assert!(vexDeviceMotorCurrentLimitFlagGet(exp_dev));
+    assert_eq!(vexDeviceMotorFaultsGet(exp_dev), 0x05);
+
+    // Clean up mode
+    let mut w = world().lock().unwrap();
+    w.physics.motors[10].mode = MotorControlMode::Off;
+    w.physics.motors[12] = ozton_sim_core::motor::MotorState::new(MotorGearset::Green);
+}
+
+#[test]
+fn sensor_ffi_reads_from_physics_world_sensors() {
+    let _guard = FFI_TEST_LOCK.lock().unwrap();
+    {
+        let mut w = world().lock().unwrap();
+        if let Some(imu) = &mut w.physics.sensors.imu {
+            imu.heading_zero_rad = 0.0;
+            imu.sampled_heading_rad = core::f64::consts::FRAC_PI_2;
+            imu.pitch_rad = 0.1;
+            imu.roll_rad = -0.05;
+            imu.gyro_dps = [1.0, 2.0, 90.0];
+            imu.accel_g = [0.1, -0.2, 1.0];
+            imu.ready_timestamp_ms = 42;
+        }
+        w.physics.sensors.opticals.insert(
+            6,
+            ozton_sim_core::physics::OpticalSensorState {
+                port: 6,
+                hue_deg: 120.0,
+                saturation: 1.0,
+                brightness: 0.8,
+                proximity: 200,
+                led_pwm: 50,
+                timestamp_ms: 55,
+            },
+        );
+        w.physics.sensors.gps.insert(
+            7,
+            ozton_sim_core::physics::GpsSensorState {
+                port: 7,
+                x_m: 0.75,
+                y_m: -0.5,
+                heading_deg: 270.0,
+                status: 1,
+                timestamp_ms: 66,
+            },
+        );
+        w.physics.sensors.rotations.insert(
+            17,
+            ozton_sim_core::physics::RotationSensorState {
+                port: 17,
+                position_cdeg: 4500,
+                velocity_cdeg_s: 1800,
+                offset_cdeg: 0.0,
+                reverse: false,
+                timestamp_ms: 77,
+            },
+        );
     }
 
-    // Transform goal center into robot local (right, forward) frame
-    let (s, c) = chassis.heading.sin_cos();
-    let dx = gx - chassis.x;
-    let dy = gy - chassis.y;
-    let local_r = dx * c + dy * s;
-    let local_f = -dx * s + dy * c;
-    assert!(
-        local_r.abs() < 0.012,
-        "Flared alignment bracket should funnel goal near center (|r| < 12 mm), got local_r={:.4} m (initial {initial_offset_x:.4} m)",
-        local_r
-    );
-    assert!(
-        (local_f - 0.21336).abs() < 0.012,
-        "Goal should seat against bracket backstop (~0.213 m), got local_f={local_f:.4} m"
-    );
+    // IMU (+PI/2 CCW -> -90 deg CW / 270 deg wrapped)
+    let imu_dev = handle_from_index(14);
+    assert!((vexDeviceImuHeadingGet(imu_dev) + 90.0).abs() < 1e-6);
+    assert!((vexDeviceImuDegreesGet(imu_dev) - 270.0).abs() < 1e-6);
+    assert_eq!(vexDeviceGetTimestamp(imu_dev), 42);
+    let mut quat = V5_DeviceImuQuaternion::default();
+    unsafe { vexDeviceImuQuaternionGet(imu_dev, &mut quat) };
+    let norm = (quat.a * quat.a + quat.b * quat.b + quat.c * quat.c + quat.d * quat.d).sqrt();
+    assert!((norm - 1.0).abs() < 1e-9);
+    let mut att = V5_DeviceImuAttitude::default();
+    unsafe { vexDeviceImuAttitudeGet(imu_dev, &mut att) };
+    assert!((att.yaw - 270.0).abs() < 1e-6);
+    let mut gyro = V5_DeviceImuRaw::default();
+    let mut accel = V5_DeviceImuRaw::default();
+    unsafe {
+        vexDeviceImuRawGyroGet(imu_dev, &mut gyro);
+        vexDeviceImuRawAccelGet(imu_dev, &mut accel);
+    }
+    assert_eq!([gyro.x, gyro.y, gyro.z], [1.0, 2.0, 90.0]);
+    assert_eq!([accel.x, accel.y, accel.z], [0.1, -0.2, 1.0]);
+
+    // Optical
+    let opt_dev = handle_from_index(5);
+    assert_eq!(vexDeviceOpticalHueGet(opt_dev), 120.0);
+    assert_eq!(vexDeviceOpticalSatGet(opt_dev), 1.0);
+    assert_eq!(vexDeviceOpticalBrightnessGet(opt_dev), 0.8);
+    assert_eq!(vexDeviceOpticalProximityGet(opt_dev), 200);
+    assert_eq!(vexDeviceOpticalLedPwmGet(opt_dev), 50);
+    vexDeviceOpticalLedPwmSet(opt_dev, 85);
+    assert_eq!(vexDeviceOpticalLedPwmGet(opt_dev), 85);
+    let mut rgb = V5_DeviceOpticalRgb::default();
+    vexDeviceOpticalRgbGet(opt_dev, &mut rgb);
+    assert!(rgb.green > 0.79 && rgb.red < 1e-6 && rgb.blue < 1e-6);
+    assert_eq!(vexDeviceGetTimestamp(opt_dev), 55);
+
+    // GPS
+    let gps_dev = handle_from_index(6);
+    assert_eq!(vexDeviceGpsHeadingGet(gps_dev), 270.0);
+    assert_eq!(vexDeviceGpsDegreesGet(gps_dev), 270.0);
+    assert_eq!(vexDeviceGpsStatusGet(gps_dev), 1);
+    assert_eq!(vexDeviceGetTimestamp(gps_dev), 66);
+    let mut gps_att = V5_DeviceGpsAttitude::default();
+    vexDeviceGpsAttitudeGet(gps_dev, &mut gps_att, false);
+    assert_eq!({ gps_att.position_x }, 0.75);
+    assert_eq!({ gps_att.position_y }, -0.5);
+    let mut gps_quat = V5_DeviceGpsQuaternion::default();
+    vexDeviceGpsQuaternionGet(gps_dev, &mut gps_quat);
+    let qn = (gps_quat.x * gps_quat.x
+        + gps_quat.y * gps_quat.y
+        + gps_quat.z * gps_quat.z
+        + gps_quat.w * gps_quat.w)
+        .sqrt();
+    assert!((qn - 1.0).abs() < 1e-9);
+    let mut gps_gyro = V5_DeviceGpsRaw::default();
+    let mut gps_accel = V5_DeviceGpsRaw::default();
+    vexDeviceGpsRawGyroGet(gps_dev, &mut gps_gyro);
+    vexDeviceGpsRawAccelGet(gps_dev, &mut gps_accel);
+    assert_eq!({ gps_gyro.z }, 90.0);
+    assert_eq!({ gps_accel.z }, 1.0);
+
+    // Rotation sensor
+    let rot_dev = handle_from_index(16);
+    assert_eq!(vexDeviceAbsEncPositionGet(rot_dev), 4500);
+    assert_eq!(vexDeviceAbsEncAngleGet(rot_dev), 4500);
+    vexDeviceAbsEncReverseFlagSet(rot_dev, true);
+    assert!(vexDeviceAbsEncReverseFlagGet(rot_dev));
+    vexDeviceAbsEncPositionSet(rot_dev, 37000);
+    assert_eq!(vexDeviceAbsEncPositionGet(rot_dev), 37000);
+    assert_eq!(vexDeviceAbsEncAngleGet(rot_dev), 1000);
+    vexDeviceAbsEncReset(rot_dev);
+    assert_eq!(vexDeviceAbsEncPositionGet(rot_dev), 0);
+}
+
+#[test]
+fn ipc_command_decoding_roundtrips() {
+    assert!(matches!(
+        decode_command(CMD_SET_COMP, &[0x06]),
+        Some(HubCommand::SetCompetition(0x06))
+    ));
+    assert!(matches!(
+        decode_command(CMD_TOUCH, &[10, 0, 20, 0]),
+        Some(HubCommand::Touch(10, 20))
+    ));
+
+    let mut pose_body = Vec::new();
+    pose_body.extend_from_slice(&1.25f64.to_le_bytes());
+    pose_body.extend_from_slice(&(-0.5f64).to_le_bytes());
+    pose_body.extend_from_slice(&0.75f64.to_le_bytes());
+    match decode_command(CMD_RESET_POSE, &pose_body) {
+        Some(HubCommand::ResetPose(x, y, h)) => {
+            assert_eq!((x, y, h), (1.25, -0.5, 0.75));
+        }
+        other => panic!("unexpected decode: {other:?}"),
+    }
+
+    let speed = SimSpeed::Scaled(4.0);
+    match decode_command(CMD_SET_SPEED, &speed.encode()) {
+        Some(HubCommand::SetSpeed(SimSpeed::Scaled(s))) => assert!((s - 4.0).abs() < 1e-4),
+        other => panic!("unexpected speed: {other:?}"),
+    }
+
+    let ctrl = ControllerInput {
+        id: 1,
+        connected: true,
+        left_x: -100,
+        left_y: 80,
+        right_x: 12,
+        right_y: -34,
+        buttons: btn::L1 | btn::B,
+    };
+    match decode_command(CMD_CONTROLLER, &ctrl.encode()) {
+        Some(HubCommand::Controller(decoded)) => assert_eq!(decoded, ctrl),
+        other => panic!("unexpected controller: {other:?}"),
+    }
+
+    let params = PhysicsParams {
+        mass_kg: 7.25,
+        ..PhysicsParams::default()
+    };
+    let params_json = serde_json::to_vec(&params).unwrap();
+    match decode_command(CMD_LOAD_PARAMS, &params_json) {
+        Some(HubCommand::LoadParams(p)) => assert!((p.mass_kg - 7.25).abs() < 1e-9),
+        other => panic!("unexpected params: {other:?}"),
+    }
+
+    assert!(matches!(
+        decode_command(CMD_RESET_WORLD, &[]),
+        Some(HubCommand::ResetWorld)
+    ));
+    assert!(matches!(decode_command(CMD_QUIT, &[]), Some(HubCommand::Quit)));
+
+    let (dx, dy, dh) = parse_pose_jitter("0.05, -0.10, 0.25");
+    assert_eq!((dx, dy, dh), (0.05, -0.10, 0.25));
+    let _unused = RotationTarget::MotorPort {
+        motor_port: 1,
+        ratio: 1.0,
+    };
 }
