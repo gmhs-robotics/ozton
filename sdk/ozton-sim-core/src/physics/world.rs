@@ -6,10 +6,12 @@ use std::collections::BTreeMap;
 use rapier3d_f64::prelude::*;
 
 use super::{
+    contacts::AnisotropicCollider,
+    mechanics::MechanicalNetwork,
     ChassisTruth, DynamicPieceState, DynamicToggleState, FieldSpec, JointStateSnapshot,
     PhysicsWorld, SimRobotSpec,
 };
-use crate::{ColliderShape, GamePieceKind, GamePieceSpec, JointKind, ToggleState};
+use crate::{ColliderShape, ColliderSurface, GamePieceKind, GamePieceSpec, JointKind, ToggleState};
 
 pub(super) const G: f64 = 9.80665;
 pub(super) const SEAT: f64 = 25_f64.to_radians();
@@ -26,21 +28,21 @@ pub(super) struct Engine {
     pub chassis: RigidBodyHandle,
     pub links: BTreeMap<String, RigidBodyHandle>,
     pub joints: Vec<Option<ImpulseJointHandle>>,
+    pub joint_init_rel_rot: Vec<Rotation>,
     pub joint_positions: Vec<f64>,
     pub joint_velocities: Vec<f64>,
     pub pieces: Vec<RigidBodyHandle>,
     pub nests: Vec<Option<ImpulseJointHandle>>,
-    pub captured_by: Vec<Option<String>>,
     pub toggles: Vec<RigidBodyHandle>,
-    pub drive: super::drivetrain::Drive,
+    pub mechanics: MechanicalNetwork,
+    pub wheel_colliders: Vec<AnisotropicCollider>,
     pub sensors: super::sensors::Sampling,
-    pub rollers: Vec<super::drivetrain::Shaft>,
     pub prev_linvel: Vector,
     pub prev_angvel: Vector,
     pub accel_body: [f64; 3],
     pub alpha_body: [f64; 3],
-    pub load_accel_right: f64,
-    pub load_accel_fwd: f64,
+    pub slip_left_mps: f64,
+    pub slip_right_mps: f64,
 }
 
 pub(super) fn pose(p: [f64; 3], q: [f64; 4]) -> Pose {
@@ -136,6 +138,7 @@ impl Engine {
     pub fn new(robot: &SimRobotSpec, field: &FieldSpec, start: (f64, f64, f64)) -> Self {
         let mut e = Self::default();
         e.sim.gravity = -Vector::Z * G;
+        e.sim.integration_parameters.num_solver_iterations = 8;
         e.build_field(field);
 
         let origin = Pose::from_parts(
@@ -144,6 +147,17 @@ impl Engine {
         );
         // Group 1 = robot links; they collide with everything EXCEPT other Group 1 links.
         let groups = InteractionGroups::new(Group::GROUP_1, !Group::GROUP_1, InteractionTestMode::And);
+        let mut pending_wheels: Vec<(
+            ColliderHandle,
+            RigidBodyHandle,
+            String,
+            crate::WheelSurfaceKind,
+            [f64; 3],
+            f64,
+            Option<f64>,
+            Option<f64>,
+        )> = Vec::new();
+
         for link in &robot.bodies {
             let handle = e.sim.insert_body(
                 RigidBodyBuilder::dynamic()
@@ -160,16 +174,37 @@ impl Engine {
             }
             e.links.insert(link.id.clone(), handle);
             for c in &link.colliders {
-                e.sim.insert_collider(
-                    collider(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
-                        .friction(c.friction)
-                        .restitution(c.restitution)
-                        .density(0.0)
-                        .sensor(c.is_sensor)
-                        .collision_groups(groups)
-                        .user_data(ROBOT),
-                    Some(handle),
-                );
+                let is_aniso = matches!(c.surface, ColliderSurface::AnisotropicWheel { .. });
+                let mut cb = collider(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
+                    .friction(if is_aniso { 0.0 } else { c.friction })
+                    .restitution(c.restitution)
+                    .density(0.0)
+                    .sensor(c.is_sensor)
+                    .collision_groups(groups)
+                    .user_data(ROBOT);
+                if is_aniso {
+                    cb = cb.friction_combine_rule(CoefficientCombineRule::Min);
+                }
+                let col_h = e.sim.insert_collider(cb, Some(handle));
+                if let ColliderSurface::AnisotropicWheel {
+                    kind,
+                    spin_axis_local,
+                    radius_m,
+                    mu_long,
+                    mu_lat,
+                } = c.surface
+                {
+                    pending_wheels.push((
+                        col_h,
+                        handle,
+                        link.id.clone(),
+                        kind,
+                        spin_axis_local,
+                        radius_m,
+                        mu_long,
+                        mu_lat,
+                    ));
+                }
             }
         }
         if !e.sim.bodies.contains(e.chassis) {
@@ -178,43 +213,115 @@ impl Engine {
                 .insert_body(RigidBodyBuilder::dynamic().pose(origin).can_sleep(false));
             e.links.insert("chassis".into(), e.chassis);
         }
-        // Frictionless support contacts supply vertical normal support while the wheel tire
-        // solver supplies anisotropic tangential forces, avoiding double friction.
-        for w in &robot.wheels {
-            e.sim.insert_collider(
-                ColliderBuilder::ball(w.radius_m.max(0.01))
-                    .translation(w.position_m.into())
-                    .friction(0.0)
-                    .friction_combine_rule(CoefficientCombineRule::Min)
-                    .density(0.0)
-                    .collision_groups(groups)
-                    .user_data(ROBOT),
-                Some(e.chassis),
-            );
-        }
         e.update_mass(robot);
         e.build_joints(robot);
-        e.drive = super::drivetrain::Drive::new(robot);
-        e.rollers.resize(robot.transmissions.len(), Default::default());
-        e.captured_by.resize(field.pieces.len(), None);
+        e.mechanics = MechanicalNetwork::compile(robot);
+        // Physically reflect coupled motor rotor + shaft inertia onto each revolute child body
+        // so tiny CAD gears/wheels coupled to a V5 motor accelerate with true rotor+load inertia
+        // while still transmitting 100% of static/stall motor torque.
+        for (ji, &j_ref_i) in e.mechanics.joint_reflected_inertia.iter().enumerate() {
+            if j_ref_i <= 1e-7 {
+                continue;
+            }
+            let Some(j_spec) = robot.joints.get(ji) else {
+                continue;
+            };
+            if !matches!(j_spec.kind, JointKind::Revolute { .. }) {
+                continue;
+            }
+            if let Some(&ch) = e.links.get(&j_spec.child_body)
+                && let Some(body_spec) = robot.bodies.iter().find(|b| b.id == j_spec.child_body)
+                && !body_spec.is_chassis
+            {
+                let add_i = j_ref_i.clamp(0.0, 0.02);
+                let mut diag = body_spec.inertia_diag_kg_m2;
+                diag[0] += add_i;
+                diag[1] += add_i;
+                diag[2] += add_i;
+                e.sim.bodies[ch].set_additional_mass_properties(
+                    MassProperties::new(
+                        body_spec.com_local_m.into(),
+                        body_spec.mass_kg.max(0.01),
+                        diag.into(),
+                    ),
+                    true,
+                );
+            }
+        }
+
+        for (col_h, body_h, link_id, kind, spin_axis_local, _radius_m, mu_long, mu_lat) in
+            pending_wheels
+        {
+            let joint_match = robot
+                .joints
+                .iter()
+                .enumerate()
+                .find(|(_, j)| j.child_body == link_id);
+            let parent_body = joint_match
+                .and_then(|(_, j)| e.links.get(&j.parent_body).copied());
+            let joint_index = joint_match.map(|(i, _)| i);
+            e.wheel_colliders.push(AnisotropicCollider {
+                collider: col_h,
+                body: body_h,
+                parent_body,
+                joint_index,
+                kind,
+                spin_axis_local: Vector::from(spin_axis_local).normalize_or(Vector::X),
+                mu_long,
+                mu_lat,
+                last_slip_mps: 0.0,
+            });
+        }
         e
     }
 
     pub fn update_mass(&mut self, robot: &SimRobotSpec) {
         let p = robot.physics;
-        let other: f64 = robot
-            .bodies
-            .iter()
-            .filter(|b| !b.is_chassis)
-            .map(|b| b.mass_kg)
-            .sum();
+        let chassis_spec = robot.bodies.iter().find(|b| b.is_chassis);
+        let mut total_body_mass = 0.0;
+        let mut weighted_com = Vector::ZERO;
+        let mut other_mass = 0.0;
+        for b in &robot.bodies {
+            let m = b.mass_kg.max(0.01);
+            let b_pose = pose(b.initial_pos_local_m, b.initial_quat_xyzw);
+            let com_robot = b_pose.transform_point(b.com_local_m.into());
+            total_body_mass += m;
+            weighted_com += com_robot * m;
+            if !b.is_chassis {
+                other_mass += m;
+            }
+        }
+        let bodies_com = if total_body_mass > 1e-6 {
+            weighted_com / total_body_mass
+        } else {
+            Vector::ZERO
+        };
+        let target_chassis_mass = if let Some(cs) = chassis_spec {
+            if (p.mass_kg - total_body_mass).abs() < 0.02 {
+                cs.mass_kg.max(0.05)
+            } else {
+                (p.mass_kg - other_mass).max(0.05)
+            }
+        } else {
+            (p.mass_kg - other_mass).max(0.05)
+        };
+        let com_delta = Vector::from(p.com_offset_m) - bodies_com;
+        let chassis_com = chassis_spec
+            .map(|cs| Vector::from(cs.com_local_m))
+            .unwrap_or(Vector::ZERO)
+            + com_delta * (total_body_mass.max(target_chassis_mass) / target_chassis_mass);
+        let chassis_inertia = if let Some(cs) = chassis_spec
+            && robot.bodies.len() > 1
+        {
+            let scale = (target_chassis_mass / cs.mass_kg.max(0.05)).clamp(0.25, 4.0);
+            Vector::from(cs.inertia_diag_kg_m2) * scale
+        } else {
+            p.inertia_diag_kg_m2.into()
+        };
+
         let b = &mut self.sim.bodies[self.chassis];
         b.set_additional_mass_properties(
-            MassProperties::new(
-                p.com_offset_m.into(),
-                (p.mass_kg - other).max(0.05),
-                p.inertia_diag_kg_m2.into(),
-            ),
+            MassProperties::new(chassis_com, target_chassis_mass, chassis_inertia),
             true,
         );
         b.recompute_mass_properties_from_colliders(&self.sim.colliders);
@@ -227,50 +334,63 @@ impl Engine {
 
     fn build_joints(&mut self, robot: &SimRobotSpec) {
         self.joints.clear();
+        self.joint_init_rel_rot.clear();
         self.joint_positions.clear();
         self.joint_velocities.clear();
         for j in &robot.joints {
             let Some(&parent) = self.links.get(&j.parent_body) else {
                 self.joints.push(None);
+                self.joint_init_rel_rot.push(Rotation::IDENTITY);
                 self.joint_positions.push(j.home_position);
                 self.joint_velocities.push(0.0);
                 continue;
             };
             let Some(&child) = self.links.get(&j.child_body) else {
                 self.joints.push(None);
+                self.joint_init_rel_rot.push(Rotation::IDENTITY);
                 self.joint_positions.push(j.home_position);
                 self.joint_velocities.push(0.0);
                 continue;
             };
             let a1 = Vector::from(j.parent_anchor_m);
             let a2 = Vector::from(j.child_anchor_m);
+            let q_p = self.sim.bodies[parent].position().rotation;
+            let q_c = self.sim.bodies[child].position().rotation;
+            self.joint_init_rel_rot.push((q_p.inverse() * q_c).normalize());
+            let aligned_frames = |axis: [f64; 3], fallback: Vector| -> (Pose, Pose) {
+                let ax1 = Vector::from(axis).normalize_or(fallback);
+                let basis1 = Rotation::from_rotation_arc(Vector::X, ax1);
+                let basis2 = (q_c.inverse() * q_p * basis1).normalize();
+                (Pose::from_parts(a1, basis1), Pose::from_parts(a2, basis2))
+            };
             let handle = match j.kind {
                 JointKind::Fixed => {
+                    let relative = self.sim.bodies[parent].position().inverse()
+                        * *self.sim.bodies[child].position();
                     let data = FixedJointBuilder::new()
-                        .local_anchor1(a1)
-                        .local_anchor2(a2)
+                        .local_frame1(relative)
                         .contacts_enabled(false);
                     Some(self.sim.insert_impulse_joint(parent, child, data))
                 }
                 JointKind::Revolute { axis, limits_rad } => {
-                    let ax = Vector::from(axis).normalize_or(Vector::X);
-                    let mut b = RevoluteJointBuilder::new(ax)
-                        .local_anchor1(a1)
-                        .local_anchor2(a2)
+                    let (f1, f2) = aligned_frames(axis, Vector::X);
+                    let mut b = GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES)
+                        .local_frame1(f1)
+                        .local_frame2(f2)
                         .contacts_enabled(false);
                     if let Some([lo, hi]) = limits_rad {
-                        b = b.limits([lo, hi]);
+                        b = b.limits(JointAxis::AngX, [lo, hi]);
                     }
                     Some(self.sim.insert_impulse_joint(parent, child, b))
                 }
                 JointKind::Prismatic { axis, limits_m } => {
-                    let ax = Vector::from(axis).normalize_or(Vector::Z);
-                    let mut b = PrismaticJointBuilder::new(ax)
-                        .local_anchor1(a1)
-                        .local_anchor2(a2)
+                    let (f1, f2) = aligned_frames(axis, Vector::Z);
+                    let mut b = GenericJointBuilder::new(JointAxesMask::LOCKED_PRISMATIC_AXES)
+                        .local_frame1(f1)
+                        .local_frame2(f2)
                         .contacts_enabled(false);
                     if let Some([lo, hi]) = limits_m {
-                        b = b.limits([lo, hi]);
+                        b = b.limits(JointAxis::LinX, [lo, hi]);
                     }
                     Some(self.sim.insert_impulse_joint(parent, child, b))
                 }
@@ -279,17 +399,15 @@ impl Engine {
                     linear_limits_m,
                     angular_limits_rad,
                 } => {
-                    let ax = Vector::from(axis).normalize_or(Vector::Z);
+                    let (f1, f2) = aligned_frames(axis, Vector::Z);
                     let mut b = GenericJointBuilder::new(
                         JointAxesMask::LIN_Y
                             | JointAxesMask::LIN_Z
                             | JointAxesMask::ANG_Y
                             | JointAxesMask::ANG_Z,
                     )
-                    .local_axis1(ax)
-                    .local_axis2(ax)
-                    .local_anchor1(a1)
-                    .local_anchor2(a2)
+                    .local_frame1(f1)
+                    .local_frame2(f2)
                     .contacts_enabled(false);
                     if let Some([lo, hi]) = linear_limits_m {
                         b = b.limits(JointAxis::LinX, [lo, hi]);
@@ -512,35 +630,31 @@ impl PhysicsWorld {
             alpha_local.z.clamp(-80.0, 80.0),
         ];
 
-        let load_alpha = (dt / 0.025).min(1.0);
-        self.engine.load_accel_right +=
-            (self.engine.accel_body[0].clamp(-15.0, 15.0) - self.engine.load_accel_right) * load_alpha;
-        self.engine.load_accel_fwd +=
-            (self.engine.accel_body[1].clamp(-15.0, 15.0) - self.engine.load_accel_fwd) * load_alpha;
-
-        // Detect hard structural contacts (walls/goals) and perimeter contact.
+        // Detect hard structural contacts (walls/goals) and perimeter contact across all robot bodies.
         let mut colliding = false;
         let mut touching_perimeter = false;
-        for &c_handle in body.colliders() {
-            for pair in self.engine.sim.narrow_phase.contact_pairs_with(c_handle) {
-                if !pair.has_any_active_contact() {
-                    continue;
-                }
-                let other = if pair.collider1 == c_handle {
-                    pair.collider2
-                } else {
-                    pair.collider1
-                };
-                if let Some(col) = self.engine.sim.colliders.get(other) {
-                    match col.user_data {
-                        WALL => {
-                            colliding = true;
-                            touching_perimeter = true;
+        for &rb_h in self.engine.links.values() {
+            for &c_handle in self.engine.sim.bodies[rb_h].colliders() {
+                for pair in self.engine.sim.narrow_phase.contact_pairs_with(c_handle) {
+                    if !pair.has_any_active_contact() {
+                        continue;
+                    }
+                    let other = if pair.collider1 == c_handle {
+                        pair.collider2
+                    } else {
+                        pair.collider1
+                    };
+                    if let Some(col) = self.engine.sim.colliders.get(other) {
+                        match col.user_data {
+                            WALL => {
+                                colliding = true;
+                                touching_perimeter = true;
+                            }
+                            GOAL => {
+                                colliding = true;
+                            }
+                            _ => {}
                         }
-                        GOAL => {
-                            colliding = true;
-                        }
-                        _ => {}
                     }
                 }
             }
@@ -560,8 +674,8 @@ impl PhysicsWorld {
             v_right_mps: v_right,
             v_fwd_mps: v_fwd,
             omega_radps: angvel.z,
-            slip_left_mps: self.engine.drive.slip_left_mps,
-            slip_right_mps: self.engine.drive.slip_right_mps,
+            slip_left_mps: self.engine.slip_left_mps,
+            slip_right_mps: self.engine.slip_right_mps,
             colliding,
             touching_perimeter,
         };
@@ -583,7 +697,7 @@ impl PhysicsWorld {
             piece.angvel_radps = [av.x, av.y, av.z];
             let disp = (piece.pos_m[0] - piece.init_pos_m[0]).hypot(piece.pos_m[1] - piece.init_pos_m[1]);
             piece.moved = !piece.static_body && disp > 0.015;
-            piece.captured_by = self.engine.captured_by.get(i).cloned().flatten();
+            piece.captured_by = None;
             if self.engine.nests.get(i).is_none_or(|n| n.is_none()) {
                 piece.nested_in = None;
             }
@@ -664,8 +778,15 @@ impl PhysicsWorld {
                         }
                         JointKind::Revolute { axis, .. } => {
                             let ax = Vector::from(axis).normalize_or(Vector::X);
+                            let init_rel = self
+                                .engine
+                                .joint_init_rel_rot
+                                .get(i)
+                                .copied()
+                                .unwrap_or(Rotation::IDENTITY);
+                            let rel_delta = rel.rotation * init_rel.inverse();
                             let prev = self.engine.joint_positions.get(i).copied().unwrap_or(0.0);
-                            let ang = unwrap(hinge_angle(rel.rotation, ax), prev);
+                            let ang = unwrap(hinge_angle(rel_delta, ax), prev);
                             let w = rel_w.dot(ax);
                             (ang, w, false)
                         }
@@ -685,7 +806,7 @@ impl PhysicsWorld {
             joint.velocity = vel;
             joint.is_prismatic = is_prismatic;
         }
-        self.sync_joint_motors();
+        self.sync_mechanical_encoders();
     }
 }
 

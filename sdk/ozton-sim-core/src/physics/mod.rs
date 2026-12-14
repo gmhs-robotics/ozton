@@ -1,8 +1,8 @@
 //! Rapier 3D rigid-body physics world facade (`PhysicsWorld`) for VEX V5 robots & fields.
 
 mod world;
-mod drivetrain;
-mod mechanisms;
+mod mechanics;
+mod contacts;
 mod sensors;
 #[cfg(test)]
 mod tests;
@@ -197,16 +197,14 @@ impl PhysicsWorld {
 
     fn devices(robot:&SimRobotSpec,start_pose:(f64,f64,f64))->([MotorState;21],PneumaticSystemState,SensorSnapshot){
         let mut motors = core::array::from_fn(|_| MotorState::new(MotorGearset::Green));
-        for tx in &robot.transmissions {
-            for m in &tx.motors {
-                if (1..=21).contains(&m.port) {
-                    let mut st = MotorState::new(m.gearset);
-                    st.mounted_reversed = m.reversed;
-                    st.reverse = m.reversed;
-                    st.torque_scale = robot.physics.motor_torque_scale;
-                    st.speed_scale = robot.physics.motor_speed_scale;
-                    motors[(m.port - 1) as usize] = st;
-                }
+        for m in &robot.motors {
+            if (1..=21).contains(&m.port) {
+                let mut st = MotorState::new(m.gearset);
+                st.mounted_reversed = m.reversed;
+                st.reverse = m.reversed;
+                st.torque_scale = robot.physics.motor_torque_scale;
+                st.speed_scale = robot.physics.motor_speed_scale;
+                motors[(m.port - 1) as usize] = st;
             }
         }
         let pneumatics = PneumaticSystemState::new(robot.pneumatics.clone());
@@ -279,7 +277,7 @@ impl PhysicsWorld {
         (motors,pneumatics,sensors)
     }
 
-    /// Advance the 3D Rapier physics world, motors, transmissions, wheels, joints,
+    /// Advance the 3D Rapier physics world, mechanical network, contact surfaces,
     /// pneumatics, game pieces, and sensors by fixed step `dt_s` (typically 0.001 s).
     pub fn step(&mut self, dt_s: f64, disabled: bool) {
         if !dt_s.is_finite() || dt_s<=0. {return}
@@ -290,16 +288,17 @@ impl PhysicsWorld {
                 m.target_velocity_rpm = 0;
             }
         }
-        // Keep wheel contact and actuator integration stable for slower callers.
-        let steps=(dt_s/0.001).ceil() as usize;
+        // 0.5 ms internal substeps keep revolute wheel joints, gear couplings, and anisotropic
+        // contact manifolds unconditionally smooth and deterministic.
+        let steps=(dt_s/0.0005).ceil() as usize;
         let dt=dt_s/steps as f64;
         for _ in 0..steps {
             self.pneumatics.step(dt);
             self.prepare_step();
-            self.drive(dt);
-            self.actuate(dt);
+            self.step_mechanics(dt);
             self.engine.sim.integration_parameters.dt=dt;
             self.engine.sim.step();
+            self.step_contact_surfaces(dt);
             self.read_world(dt);
             self.read_joints();
             self.sample_sensors(dt);
