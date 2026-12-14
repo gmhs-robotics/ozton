@@ -1,0 +1,348 @@
+//! Robot simulation spec configuration, Onshape CAD/JSON import, placeholder templates,
+//! and live `PhysicsParams` editor (`sim_robot.json`).
+
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
+};
+
+use egui_macroquad::egui as eg;
+use ozton_sim_core::{PhysicsParams, SimRobotSpec};
+use ozton_sim_onshape::{
+    import_assembly_json_with_robot_yaml, import_from_onshape, placeholder_assembly, ImportReport,
+    ImportResult, OnshapeConfig, OnshapeRef,
+};
+
+use crate::{theme, theme::Palette};
+
+pub struct SimConfigPanel {
+    loaded_root: Option<PathBuf>,
+    spec: Option<SimRobotSpec>,
+    has_saved_file: bool,
+    onshape_url: String,
+    fetch_rx: Option<mpsc::Receiver<Result<ImportResult, String>>>,
+    last_report: Option<ImportReport>,
+    status_msg: Option<(bool, String)>,
+}
+
+impl Default for SimConfigPanel {
+    fn default() -> Self {
+        Self {
+            loaded_root: None,
+            spec: None,
+            has_saved_file: false,
+            onshape_url: String::new(),
+            fetch_rx: None,
+            last_report: None,
+            status_msg: None,
+        }
+    }
+}
+
+impl SimConfigPanel {
+    pub fn ensure_loaded(&mut self, root: &Path) {
+        if self.loaded_root.as_deref() == Some(root) && self.spec.is_some() {
+            return;
+        }
+        self.reload(root);
+    }
+
+    pub fn reload(&mut self, root: &Path) {
+        self.loaded_root = Some(root.to_path_buf());
+        self.has_saved_file = root.join("sim_robot.json").is_file();
+        match SimRobotSpec::discover(root) {
+            Ok(spec) => {
+                self.spec = Some(spec);
+            }
+            Err(e) => {
+                self.status_msg = Some((false, format!("Failed to load sim spec: {e}")));
+                self.spec = Some(SimRobotSpec::placeholder_tank());
+            }
+        }
+    }
+
+    pub fn poll(&mut self, root: Option<&Path>) -> Option<SimRobotSpec> {
+        let rx = self.fetch_rx.as_ref()?;
+        match rx.try_recv() {
+            Ok(Ok(res)) => {
+                self.fetch_rx = None;
+                let spec = res.spec.clone();
+                if let Some(r) = root {
+                    self.save_spec(r, res);
+                } else {
+                    self.last_report = Some(res.report);
+                    self.spec = Some(spec.clone());
+                }
+                return Some(spec);
+            }
+            Ok(Err(err)) => {
+                self.fetch_rx = None;
+                self.status_msg = Some((false, err));
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.fetch_rx = None;
+                self.status_msg = Some((false, "Onshape fetch thread stopped unexpectedly".into()));
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+        None
+    }
+
+    fn save_spec(&mut self, root: &Path, res: ImportResult) {
+        let out_path = root.join("sim_robot.json");
+        match res.spec.write_json(&out_path) {
+            Ok(()) => {
+                self.has_saved_file = true;
+                self.spec = Some(res.spec);
+                self.last_report = Some(res.report);
+                self.status_msg = Some((
+                    true,
+                    format!("Saved {}", out_path.display()),
+                ));
+            }
+            Err(e) => {
+                self.spec = Some(res.spec);
+                self.last_report = Some(res.report);
+                self.status_msg = Some((false, format!("Failed to write sim_robot.json: {e}")));
+            }
+        }
+    }
+
+    /// Render the "Simulation & Onshape CAD" section. Returns `Some((spec, hot_push))`
+    /// when `sim_robot.json` was updated or the user requested a hot-push to the running sim.
+    pub fn ui(
+        &mut self,
+        ui: &mut eg::Ui,
+        root: &Path,
+        sim_running: bool,
+    ) -> Option<(SimRobotSpec, bool)> {
+        self.ensure_loaded(root);
+        let mut updated: Option<(SimRobotSpec, bool)> = None;
+        if let Some(fetched_spec) = self.poll(Some(root)) {
+            updated = Some((fetched_spec, sim_running));
+        }
+
+        let p = Palette::from_ui(ui);
+        ui.separator();
+        theme::panel(ui).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.heading("Simulation & Onshape CAD");
+            ui.label(
+                eg::RichText::new(if self.has_saved_file {
+                    "Using project sim_robot.json for 3D physics & mechanisms."
+                } else {
+                    "No sim_robot.json yet (synthesizing from robot.yaml or placeholder)."
+                })
+                .small()
+                .color(p.dim),
+            );
+
+            if let Some((ok, msg)) = &self.status_msg {
+                ui.colored_label(if *ok { p.green } else { p.red }, msg);
+            }
+
+            ui.add_space(4.0);
+            theme::eyebrow(ui, "ONSHAPE IMPORT & TEMPLATES");
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("Import Onshape Assembly JSON…").clicked() {
+                    if let Some(json_path) = rfd::FileDialog::new()
+                        .add_filter("Onshape Assembly JSON", &["json"])
+                        .pick_file()
+                    {
+                        let ry_path = ozton_robot::source_path(root);
+                        let ry = ry_path.is_file().then_some(ry_path.as_path());
+                        match import_assembly_json_with_robot_yaml(&json_path, ry, None) {
+                            Ok(res) => {
+                                let spec_out = res.spec.clone();
+                                self.save_spec(root, res);
+                                updated = Some((spec_out, sim_running));
+                            }
+                            Err(e) => {
+                                self.status_msg =
+                                    Some((false, format!("Onshape JSON import failed: {e}")));
+                            }
+                        }
+                    }
+                }
+                if ui.button("Reload sim_robot.json").clicked() {
+                    self.reload(root);
+                    self.status_msg = Some((true, "Reloaded simulation spec".into()));
+                }
+            });
+
+            ui.horizontal(|ui| {
+                ui.label("Onshape URL");
+                ui.add(
+                    eg::TextEdit::singleline(&mut self.onshape_url)
+                        .hint_text("https://cad.onshape.com/documents/.../w/.../e/...")
+                        .desired_width((ui.available_width() - 165.0).max(120.0)),
+                );
+                let busy = self.fetch_rx.is_some();
+                if ui
+                    .add_enabled(
+                        !busy && !self.onshape_url.trim().is_empty(),
+                        eg::Button::new("Fetch from Onshape API"),
+                    )
+                    .clicked()
+                {
+                    match (
+                        OnshapeRef::parse_url(&self.onshape_url),
+                        OnshapeConfig::from_env(),
+                    ) {
+                        (Ok(r), Ok(cfg)) => {
+                            let ry_path = ozton_robot::source_path(root);
+                            let ry = ry_path.is_file().then_some(ry_path);
+                            let out_dir = root.join("cad");
+                            let (tx, rx) = mpsc::channel();
+                            self.fetch_rx = Some(rx);
+                            self.status_msg = Some((true, "Fetching Onshape assembly & GLB…".into()));
+                            thread::spawn(move || {
+                                let res = import_from_onshape(
+                                    &cfg,
+                                    &r,
+                                    ry.as_deref(),
+                                    Some(&out_dir),
+                                )
+                                .map_err(|e| format!("Onshape API import failed: {e}"));
+                                let _ = tx.send(res);
+                            });
+                        }
+                        (Err(e), _) => {
+                            self.status_msg = Some((false, format!("Invalid Onshape URL: {e}")));
+                        }
+                        (_, Err(e)) => {
+                            self.status_msg = Some((
+                                false,
+                                format!("Set ONSHAPE_ACCESS_KEY & ONSHAPE_SECRET_KEY: {e}"),
+                            ));
+                        }
+                    }
+                }
+                if busy {
+                    ui.spinner();
+                }
+            });
+
+            ui.horizontal_wrapped(|ui| {
+                for (label, template) in [
+                    ("Generate Tank Placeholder", "tank"),
+                    ("Generate Mecanum Placeholder", "mecanum"),
+                    ("Generate X-Drive Placeholder", "xdrive"),
+                ] {
+                    if ui.button(label).clicked() {
+                        let res = placeholder_assembly(template);
+                        let spec_out = res.spec.clone();
+                        self.save_spec(root, res);
+                        updated = Some((spec_out, sim_running));
+                    }
+                }
+            });
+
+            if let Some(rep) = &self.last_report {
+                ui.add_space(4.0);
+                theme::eyebrow(ui, "IMPORT REPORT");
+                eg::Grid::new("onshape_import_report")
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label("Robot");
+                        ui.strong(&rep.robot_name);
+                        ui.end_row();
+                        ui.label("Rigid Bodies / Joints");
+                        ui.monospace(format!("{} bodies · {} joints", rep.rigid_bodies, rep.joints));
+                        ui.end_row();
+                        ui.label("Recognized VEX Parts");
+                        ui.monospace(format!(
+                            "{} motors · {} wheels · {} sensors · {} pneumatics",
+                            rep.recognized_motors,
+                            rep.recognized_wheels,
+                            rep.recognized_sensors,
+                            rep.recognized_pneumatics
+                        ));
+                        ui.end_row();
+                        ui.label("Transmissions");
+                        ui.monospace(format!("{} inferred", rep.inferred_transmissions));
+                        ui.end_row();
+                    });
+                for w in &rep.warnings {
+                    ui.colored_label(p.yellow, format!("⚠ {w}"));
+                }
+            }
+
+            if let Some(spec) = &mut self.spec {
+                ui.separator();
+                theme::eyebrow(ui, "PHYSICS PARAMETERS (sim_robot.json)");
+                let mut edited = false;
+                eg::Grid::new("physics_params_grid")
+                    .spacing([12.0, 5.0])
+                    .show(ui, |ui| {
+                        edited |= param_row(ui, "Mass", &mut spec.physics.mass_kg, 0.05, 0.5..=30.0, " kg", 3);
+                        edited |= param_row(ui, "Longitudinal Grip (mu_long_peak)", &mut spec.physics.mu_long_peak, 0.01, 0.1..=2.0, "", 3);
+                        edited |= param_row(ui, "Omni Lateral Scrub (mu_lat_omni)", &mut spec.physics.mu_lat_omni, 0.01, 0.05..=1.5, "", 3);
+                        edited |= param_row(ui, "Rolling Drag", &mut spec.physics.rolling_drag_n, 0.2, 0.0..=50.0, " N", 2);
+                        edited |= param_row(ui, "Linear Viscous Drag", &mut spec.physics.viscous_lin_drag, 0.05, 0.0..=25.0, " N/(m/s)", 3);
+                        edited |= param_row(ui, "Drivetrain Efficiency", &mut spec.physics.drivetrain_efficiency, 0.01, 0.2..=1.0, "", 3);
+                        edited |= param_row(ui, "Motor Torque Scale", &mut spec.physics.motor_torque_scale, 0.01, 0.2..=2.0, "x", 3);
+                        edited |= param_row(ui, "IMU Gyro Noise", &mut spec.physics.imu_gyro_noise_dps, 0.01, 0.0..=5.0, " °/s", 3);
+                        edited |= param_row(ui, "Distance Sensor Noise", &mut spec.physics.distance_noise_m, 0.001, 0.0..=0.25, " m", 4);
+                        edited |= param_row(ui, "Pneumatic Tank Pressure", &mut spec.pneumatics.initial_pressure_psi, 1.0, 0.0..=120.0, " PSI", 1);
+                    });
+
+                let _ = edited;
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    if theme::primary(ui, "Save sim_robot.json").clicked() {
+                        let out_path = root.join("sim_robot.json");
+                        match spec.write_json(&out_path) {
+                            Ok(()) => {
+                                self.has_saved_file = true;
+                                self.status_msg =
+                                    Some((true, format!("Saved {}", out_path.display())));
+                                updated = Some((spec.clone(), sim_running));
+                            }
+                            Err(e) => {
+                                self.status_msg = Some((false, format!("Save failed: {e}")));
+                            }
+                        }
+                    }
+                    if ui
+                        .add_enabled(sim_running, eg::Button::new("Hot-Push Params to Sim"))
+                        .on_hover_text("Send PhysicsParams live to the running simulator via CMD_LOAD_PARAMS")
+                        .clicked()
+                    {
+                        updated = Some((spec.clone(), true));
+                        self.status_msg =
+                            Some((true, "Pushed PhysicsParams to running simulator".into()));
+                    }
+                    if ui.button("Reset Physics Defaults").clicked() {
+                        spec.physics = PhysicsParams::default();
+                        self.status_msg = Some((true, "Reset PhysicsParams to defaults (unsaved)".into()));
+                    }
+                });
+            }
+        });
+
+        updated
+    }
+}
+
+fn param_row(
+    ui: &mut eg::Ui,
+    label: &str,
+    val: &mut f64,
+    speed: f64,
+    range: std::ops::RangeInclusive<f64>,
+    suffix: &str,
+    decimals: usize,
+) -> bool {
+    ui.label(label);
+    let resp = ui.add(
+        eg::DragValue::new(val)
+            .speed(speed)
+            .range(range)
+            .suffix(suffix)
+            .fixed_decimals(decimals),
+    );
+    ui.end_row();
+    resp.changed()
+}

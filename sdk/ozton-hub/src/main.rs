@@ -17,6 +17,7 @@ mod desktop_replay;
 mod desktop_robot;
 mod desktop_shell;
 mod desktop_sim;
+mod desktop_sim_config;
 mod desktop_tasks;
 mod desktop_terminal;
 mod desktop_theme;
@@ -24,6 +25,7 @@ mod desktop_tuning;
 mod layout;
 mod models;
 mod scene;
+mod sim_events;
 
 use std::path::{Path, PathBuf};
 
@@ -78,6 +80,7 @@ struct App {
     replay: desktop_replay::Replay,
     live: desktop_live::Live,
     sim: desktop_sim::Sim,
+    sim_config: desktop_sim_config::SimConfigPanel,
     tuning: desktop_tuning::Tuning,
     assets: Option<models::Assets>,
     assets_key: String,
@@ -344,100 +347,97 @@ impl App {
         if let Some(rect) = self.viewport {
             self.refresh_geometry();
             if self.page == Page::Field {
-                match self.field_source {
-                    FieldSource::Live => {
-                        let view = self.live.view();
-                        if let Some(view) = view.as_ref().filter(|v| {
-                            self.live.pose().is_some()
-                                && scene::estimate_at(&v.session, v.session.duration).is_some()
-                        }) {
-                            self.replay.t = view.session.duration;
-                            self.replay.render(
-                                rect,
-                                &view.session,
-                                &self.effective,
-                                self.assets.as_ref(),
-                                self.robot_model.as_ref(),
-                                false,
-                                false,
-                            );
-                        } else {
-                            self.replay.render_live(
-                                rect,
-                                &self.effective,
-                                self.assets.as_ref(),
-                                self.robot_model.as_ref(),
-                                self.live.pose(),
-                            );
-                        }
-                    }
+                // ONE unified session-driven 3D renderer for USB, Replay, and Simulation.
+                let live_view = self.live.view();
+                #[cfg(unix)]
+                let sim_view = self.sim.view();
+                let active_session: Option<std::sync::Arc<log::Session>> = match self.field_source {
+                    FieldSource::Live => live_view
+                        .as_ref()
+                        .filter(|v| v.rows > 0)
+                        .map(|v| std::sync::Arc::clone(&v.session)),
+                    FieldSource::Recording => self
+                        .recordings
+                        .loaded
+                        .as_ref()
+                        .map(|r| std::sync::Arc::clone(&r.sessions[self.session])),
                     FieldSource::Sim => {
                         #[cfg(unix)]
                         {
-                            let sim_view = self.sim.view();
-                            let truth = self.sim.truth();
-                            let trail = self.sim.trail();
-                            let dynamic_pieces: Option<Vec<scene::DynamicPiece>> =
-                                self.sim.pieces().map(|list| {
-                                    list.into_iter()
-                                        .filter(|p| p.active)
-                                        .map(|p| scene::DynamicPiece {
-                                            is_cup: p.is_cup,
-                                            variant: p.variant,
-                                            x_m: p.x_m,
-                                            y_m: p.y_m,
-                                            z_m: p.z_m,
-                                            q: p.q,
-                                        })
-                                        .collect()
-                                });
-                            if let Some(v) = &sim_view {
-                                self.replay.t = v.session.duration;
-                            }
-                            self.replay.render_sim(
-                                rect,
-                                sim_view.as_ref().map(|v| v.session.as_ref()),
-                                &self.effective,
-                                self.assets.as_ref(),
-                                self.robot_model.as_ref(),
-                                dynamic_pieces.as_deref(),
-                                truth.map(|t| [t.x_m, t.y_m, t.heading_rad]),
-                                truth.is_some_and(|t| t.colliding),
-                                &trail,
-                            );
+                            sim_view
+                                .as_ref()
+                                .filter(|v| v.rows > 0)
+                                .map(|v| std::sync::Arc::clone(&v.session))
                         }
                         #[cfg(not(unix))]
                         {
-                            self.replay.render_live(
-                                rect,
-                                &self.effective,
-                                self.assets.as_ref(),
-                                self.robot_model.as_ref(),
-                                None,
-                            );
+                            None
                         }
                     }
-                    FieldSource::Recording => {
-                        if let Some(run) = self.recordings.loaded.as_ref() {
-                            self.replay.render(
-                                rect,
-                                &run.sessions[self.session],
-                                &self.effective,
-                                self.assets.as_ref(),
-                                self.robot_model.as_ref(),
-                                false,
-                                false,
-                            );
+                };
+
+                if let Some(session) = &active_session {
+                    if let Some(tr) = sim_events::sim_truth_at(session, self.replay.t) {
+                        let pieces = sim_events::sim_pieces_at(session, self.replay.t);
+                        let joints = sim_events::sim_joints_at(session, self.replay.t);
+                        let score = sim_events::sim_score_at(session, self.replay.t);
+                        let trail = sim_events::sim_trail(session, self.replay.t, false);
+                        let layout_override = if self.field_source == FieldSource::Sim {
+                            Some(self.sim.field_layout())
                         } else {
-                            self.replay.render_live(
-                                rect,
-                                &self.effective,
-                                self.assets.as_ref(),
-                                self.robot_model.as_ref(),
-                                None,
-                            );
-                        }
+                            None
+                        };
+                        self.replay.render_sim(
+                            rect,
+                            Some(session.as_ref()),
+                            &self.effective,
+                            self.assets.as_ref(),
+                            self.robot_model.as_ref(),
+                            layout_override,
+                            pieces.as_deref(),
+                            Some(tr.pose),
+                            joints.as_deref(),
+                            score.as_ref(),
+                            tr.colliding,
+                            &trail,
+                        );
+                    } else if scene::estimate_at(session, self.replay.t).is_some()
+                        || self.field_source == FieldSource::Recording
+                    {
+                        self.replay.render(
+                            rect,
+                            session.as_ref(),
+                            &self.effective,
+                            self.assets.as_ref(),
+                            self.robot_model.as_ref(),
+                            false,
+                            false,
+                        );
+                    } else {
+                        self.replay.render_live(
+                            rect,
+                            &self.effective,
+                            self.assets.as_ref(),
+                            self.robot_model.as_ref(),
+                            if self.field_source == FieldSource::Live {
+                                self.live.pose()
+                            } else {
+                                None
+                            },
+                        );
                     }
+                } else {
+                    self.replay.render_live(
+                        rect,
+                        &self.effective,
+                        self.assets.as_ref(),
+                        self.robot_model.as_ref(),
+                        if self.field_source == FieldSource::Live {
+                            self.live.pose()
+                        } else {
+                            None
+                        },
+                    );
                 }
             } else if self.page == Page::Robot {
                 self.replay.render(

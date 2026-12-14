@@ -26,6 +26,9 @@ ozton-analysis = { path = "../ozton-analysis" }
 ozton-cli = { path = "../ozton-cli" }
 ozton-robot = { path = "../ozton-robot" }
 ozton-diagnostics = { path = "../../packages/ozton-diagnostics" }
+ozton-sim-core = { path = "../ozton-sim-core" }
+ozton-sim-onshape = { path = "../ozton-sim-onshape" }
+ozton-sim-opt = { path = "../ozton-sim-opt" }
 ozton-v5 = { path = "../ozton-v5" }
 
 [lints]

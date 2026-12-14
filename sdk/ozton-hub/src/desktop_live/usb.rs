@@ -49,7 +49,7 @@ impl LinkRetry {
     }
 }
 const VIEW_INTERVAL: Duration = Duration::from_millis(350);
-const VIEW_ROWS: usize = 12_000;
+const VIEW_ROWS: usize = 120_000;
 
 #[derive(Default)]
 pub(crate) struct View {

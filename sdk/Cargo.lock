@@ -2180,6 +2180,9 @@ dependencies = [
  "ozton-analysis",
  "ozton-diagnostics",
  "ozton-robot",
+ "ozton-sim-core",
+ "ozton-sim-onshape",
+ "ozton-sim-opt",
  "serde",
  "serde_json",
 ]
@@ -2201,6 +2204,9 @@ dependencies = [
  "ozton-cli",
  "ozton-diagnostics",
  "ozton-robot",
+ "ozton-sim-core",
+ "ozton-sim-onshape",
+ "ozton-sim-opt",
  "ozton-v5",
  "rfd",
  "serde",
@@ -2251,6 +2257,7 @@ dependencies = [
 name = "ozton-sim-opt"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "ozton-analysis",
  "ozton-diagnostics",
  "ozton-robot",

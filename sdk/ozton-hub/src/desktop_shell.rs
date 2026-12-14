@@ -160,8 +160,19 @@ impl App {
                                 .as_ref()
                                 .and_then(|run| run.sessions.get(self.session))
                                 .map(std::sync::Arc::as_ref);
+                            let loaded_log = self
+                                .recordings
+                                .loaded
+                                .as_ref()
+                                .map(|run| run.path.as_path());
                             let root = self.manifest.as_deref().and_then(|path| path.parent());
-                            self.tuning.ui(ui, session, root);
+                            if let Some(params) = self.tuning.ui(ui, session, root, loaded_log) {
+                                if let Some(r) = root {
+                                    self.sim_config.reload(r);
+                                }
+                                #[cfg(unix)]
+                                self.sim.load_params(params);
+                            }
                         }
                         Page::Settings => self.settings_ui(ui, ctx),
                         Page::Field => unreachable!(),

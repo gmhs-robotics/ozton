@@ -9,7 +9,207 @@ use crate::{log::Session, scene, theme};
 impl Replay {
     pub fn inspector(&mut self, ui: &mut eg::Ui, s: &Session, report: &Value) {
         let p = theme::Palette::from_ui(ui);
-        ui.heading("Recording inspector");
+        ui.heading("Telemetry inspector");
+        if let Some(tr) = crate::sim_events::sim_truth_at(s, self.t) {
+            let est = scene::estimate_at(s, self.t).map(|pos| (pos.x, pos.y, pos.h));
+            ui.collapsing("Physics truth, joints & score", |ui| {
+                let status = if tr.colliding {
+                    ("Physical Contact (Wall / Goal)", p.yellow)
+                } else if (tr.comp_status & 0x01) != 0 {
+                    ("Disabled (Calibrating / Ready)", p.yellow)
+                } else if (tr.comp_status & 0x02) != 0 {
+                    ("Running Autonomous", p.green)
+                } else {
+                    ("Running Driver Control", p.blue)
+                };
+                ui.colored_label(status.1, status.0);
+
+                let err_pos_mm =
+                    est.map(|(ex, ey, _)| ((ex - tr.pose.x).hypot(ey - tr.pose.y) * 1000.0) as f64);
+                let err_h_deg = est.map(|(_, _, eh)| {
+                    ((eh - tr.pose.heading).to_degrees() + 180.0).rem_euclid(360.0) - 180.0
+                });
+
+                eg::Grid::new("unified_sim_truth_grid")
+                    .spacing([12.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label("True Pose");
+                        ui.monospace(format!(
+                            "({:.3}, {:.3}, {:.3}) m · {:.1}°",
+                            tr.pose.x,
+                            tr.pose.y,
+                            tr.pose.z,
+                            tr.pose.heading.to_degrees()
+                        ));
+                        ui.end_row();
+
+                        ui.label("3D Attitude");
+                        ui.monospace(format!(
+                            "P {:+.1}° · R {:+.1}°",
+                            tr.pose.pitch.to_degrees(),
+                            tr.pose.roll.to_degrees()
+                        ));
+                        ui.end_row();
+
+                        ui.label("Loc Error");
+                        ui.monospace(match (err_pos_mm, err_h_deg) {
+                            (Some(mm), Some(deg)) => format!("{mm:.1} mm · {deg:+.2}°"),
+                            _ => "—".into(),
+                        });
+                        ui.end_row();
+
+                        ui.label("Velocity");
+                        ui.monospace(format!(
+                            "fwd {:.2} · lat {:.2} m/s · {:.1}°/s",
+                            tr.v_fwd_mps,
+                            tr.v_right_mps,
+                            tr.omega_radps.to_degrees()
+                        ));
+                        ui.end_row();
+
+                        ui.label("Wheel Slip");
+                        let slipping =
+                            tr.slip_left_mps.abs() > 0.08 || tr.slip_right_mps.abs() > 0.08;
+                        let slip_text = format!(
+                            "L {:+.2} · R {:+.2} m/s",
+                            tr.slip_left_mps, tr.slip_right_mps
+                        );
+                        if slipping {
+                            ui.colored_label(p.yellow, eg::RichText::new(slip_text).monospace());
+                        } else {
+                            ui.monospace(slip_text);
+                        }
+                        ui.end_row();
+
+                        ui.label("Battery & Air");
+                        ui.monospace(format!(
+                            "{:.2} V · {:.1} A · {:.0} PSI",
+                            tr.battery_v, tr.battery_current_a, tr.pneumatic_psi
+                        ));
+                        ui.end_row();
+
+                        if let Some(pieces) = crate::sim_events::sim_pieces_at(s, self.t) {
+                            ui.label("Field Pieces");
+                            ui.monospace(format!("{} active", pieces.len()));
+                            ui.end_row();
+                        }
+                    });
+
+                if let Some(joints) = crate::sim_events::sim_joints_at(s, self.t) {
+                    if !joints.is_empty() {
+                        ui.separator();
+                        theme::eyebrow(ui, "ARTICULATED JOINTS");
+                        eg::Grid::new("unified_sim_joints_grid")
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                for j in &joints {
+                                    ui.label(&j.id);
+                                    if j.is_prismatic {
+                                        ui.monospace(format!(
+                                            "{:+.1} mm · {:+.0} mm/s",
+                                            j.position * 1000.0,
+                                            j.velocity * 1000.0
+                                        ));
+                                    } else {
+                                        ui.monospace(format!(
+                                            "{:+.1}° · {:+.0}°/s",
+                                            j.position.to_degrees(),
+                                            j.velocity.to_degrees()
+                                        ));
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    }
+                } else {
+                    ui.monospace(format!(
+                        "Mechanisms: Lift {:.0}° · Pivot {:.0}°",
+                        tr.lift_deg, tr.pivot_deg
+                    ));
+                }
+
+                if let Some(sc) = crate::sim_events::sim_score_at(s, self.t) {
+                    ui.separator();
+                    theme::eyebrow(ui, "SCOREBOARD");
+                    let is_skills = matches!(
+                        sc.mode,
+                        ozton_sim_core::MatchMode::CodingSkills
+                            | ozton_sim_core::MatchMode::DriverSkills
+                    );
+                    if is_skills {
+                        theme::compact_metric(ui, "Skills", &sc.skills_score.to_string(), p.accent);
+                    } else {
+                        ui.columns(2, |cols| {
+                            theme::compact_metric(
+                                &mut cols[0],
+                                "Red Score",
+                                &sc.red_score.to_string(),
+                                p.red,
+                            );
+                            theme::compact_metric(
+                                &mut cols[1],
+                                "Blue Score",
+                                &sc.blue_score.to_string(),
+                                p.blue,
+                            );
+                        });
+                    }
+                    if sc.red_auton_bonus > 0
+                        || sc.blue_auton_bonus > 0
+                        || sc.red_awp
+                        || sc.blue_awp
+                    {
+                        ui.horizontal_wrapped(|ui| {
+                            if sc.red_auton_bonus > 0 {
+                                ui.colored_label(p.red, format!("Red Auton +{}", sc.red_auton_bonus));
+                            }
+                            if sc.blue_auton_bonus > 0 {
+                                ui.colored_label(
+                                    p.blue,
+                                    format!("Blue Auton +{}", sc.blue_auton_bonus),
+                                );
+                            }
+                            if sc.red_awp {
+                                ui.colored_label(p.green, "Red AWP");
+                            }
+                            if sc.blue_awp {
+                                ui.colored_label(p.green, "Blue AWP");
+                            }
+                        });
+                    }
+                    ui.monospace(format!(
+                        "Placed {} pins · {} cups · Midfield R {} / B {}",
+                        sc.placed_pins,
+                        sc.placed_cups,
+                        sc.red_midfield_robots,
+                        sc.blue_midfield_robots
+                    ));
+                    if !sc.toggle_states.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Toggles:");
+                            for (q, state) in &sc.toggle_states {
+                                let (tag, col) = match state {
+                                    ozton_sim_core::ToggleState::Red => ("R", p.red),
+                                    ozton_sim_core::ToggleState::Blue => ("B", p.blue),
+                                    ozton_sim_core::ToggleState::Neutral => ("N", p.yellow),
+                                };
+                                let short = match q.as_str() {
+                                    "blue_north" => "N",
+                                    "blue_east" => "E",
+                                    "red_south" => "S",
+                                    "red_west" => "W",
+                                    other => other,
+                                };
+                                ui.colored_label(
+                                    col,
+                                    eg::RichText::new(format!("{short}:{tag}")).monospace(),
+                                );
+                            }
+                        });
+                    }
+                }
+            });
+        }
         theme::tabs(
             ui,
             &mut self.tab,
@@ -120,8 +320,7 @@ impl Replay {
                         .button(format!("{:.3}  {title}", r.time.unwrap_or(0.0)))
                         .clicked()
                     {
-                        self.t = r.time.unwrap_or(0.0);
-                        self.play = false;
+                        self.seek(r.time.unwrap_or(0.0));
                     }
                 }
             }

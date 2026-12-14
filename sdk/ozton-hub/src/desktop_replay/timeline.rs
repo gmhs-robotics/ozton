@@ -1,4 +1,5 @@
-//! Playback transport, recorded event markers and pinned plots.
+//! Unified playback transport, live tail follow (`◉ LIVE`), event markers, and pinned plots
+//! shared identically across USB, Replay, and Simulation modes.
 use egui_macroquad::egui as eg;
 use macroquad::time::get_frame_time;
 use ozton_analysis::analysis;
@@ -7,10 +8,18 @@ use super::Replay;
 use crate::{log::Session, theme};
 
 impl Replay {
-    pub fn timeline(&mut self, ui: &mut eg::Ui, s: &Session) {
+    pub fn timeline(&mut self, ui: &mut eg::Ui, s: &Session, is_streaming: bool) {
         self.initialize_channels(s);
+        if is_streaming && self.follow_live {
+            self.t = s.duration;
+            self.play = false;
+        } else if self.t > s.duration {
+            self.t = s.duration;
+        }
+
         if !ui.ctx().wants_keyboard_input() {
             if ui.input(|i| i.key_pressed(eg::Key::Space)) {
+                self.follow_live = false;
                 if self.play {
                     self.play = false;
                 } else {
@@ -32,21 +41,57 @@ impl Replay {
                 self.seek(0.0);
             }
             if ui.input(|i| i.key_pressed(eg::Key::End)) {
-                self.seek(s.duration);
+                if is_streaming {
+                    self.jump_live(s.duration);
+                } else {
+                    self.seek(s.duration);
+                }
             }
         }
         if self.play {
             self.t = (self.t + get_frame_time() as f64 * self.speed).min(s.duration);
             if self.t >= s.duration {
                 self.play = false;
+                if is_streaming {
+                    self.follow_live = true;
+                }
             }
         }
+
         let p = theme::Palette::from_ui(ui);
         ui.horizontal_wrapped(|ui| {
+            // Recording-style [ ◉ LIVE ] button: snaps to scrubber tail when new data is incoming.
+            if is_streaming {
+                let (label, fill, fg) = if self.follow_live {
+                    ("◉ LIVE", p.red, eg::Color32::WHITE)
+                } else {
+                    ("◯ LIVE", p.deep, p.red)
+                };
+                let live_btn = eg::Button::new(eg::RichText::new(label).strong().color(fg))
+                    .fill(fill)
+                    .stroke(eg::Stroke::new(1.2_f32, p.red));
+                if ui
+                    .add(live_btn)
+                    .on_hover_text(if self.follow_live {
+                        "Following live incoming stream (scrub or pause to inspect earlier timestamps)"
+                    } else {
+                        "Jump to the live tail of incoming data"
+                    })
+                    .clicked()
+                {
+                    if self.follow_live {
+                        self.follow_live = false;
+                    } else {
+                        self.jump_live(s.duration);
+                    }
+                }
+            }
+
             if theme::primary(ui, if self.play { "Pause" } else { "Play" })
-                .on_hover_text("Toggle recorded playback")
+                .on_hover_text("Toggle playback")
                 .clicked()
             {
+                self.follow_live = false;
                 if self.play {
                     self.play = false;
                 } else {
@@ -87,20 +132,25 @@ impl Replay {
             );
             ui.label(eg::RichText::new(format!("/ {:.3} s", s.duration)).color(p.dim));
         });
+
         ui.scope(|ui| {
             ui.spacing_mut().slider_width = (ui.available_width() - 8.0).max(1.0);
+            let slider_max = s.duration.max(0.001);
             if ui
                 .add(
-                    eg::Slider::new(&mut self.t, 0.0..=s.duration)
+                    eg::Slider::new(&mut self.t, 0.0..=slider_max)
                         .show_value(false)
                         .trailing_fill(true),
                 )
-                .on_hover_text("Scrub the recording")
+                .on_hover_text("Scrub timeline (detaches LIVE when moved away from tail)")
                 .changed()
             {
+                self.t = self.t.min(s.duration);
                 self.play = false;
+                self.follow_live = is_streaming && (s.duration - self.t).abs() < 0.02;
             }
         });
+
         let (rect, response) =
             ui.allocate_exact_size(eg::vec2(ui.available_width(), 18.0), eg::Sense::click());
         ui.painter().rect_filled(rect, 3.0, p.deep);
@@ -154,22 +204,12 @@ impl Replay {
             ],
             eg::Stroke::new(2.0_f32, p.text),
         );
-        if let Some(p) = response
+        if let Some(pos) = response
             .interact_pointer_pos()
             .filter(|_| response.clicked())
         {
-            self.t = ((p.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64 * s.duration;
-            self.play = false;
+            self.seek(((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64 * s.duration);
         }
-        self.plots(ui, s);
-    }
-
-    pub fn live_timeline(&mut self, ui: &mut eg::Ui, s: &Session) {
-        self.initialize_channels(s);
-        ui.horizontal(|ui| {
-            ui.strong("LIVE");
-            ui.label(format!("{:.3} s · rolling telemetry window", s.duration));
-        });
         self.plots(ui, s);
     }
 
@@ -182,6 +222,7 @@ impl Replay {
                 "LOCALIZATION.forward_mps",
                 "PATH_TICK.cross_m",
                 "PATH_TICK.forward_mps",
+                "SIM_TRUTH.vy_mps",
             ]
             .into_iter()
             .filter(|k| s.series.contains_key(*k))
@@ -205,7 +246,6 @@ impl Replay {
                 };
                 ui.label(eg::RichText::new(name).color(p.dim).size(12.0));
                 let reduced = self.plot_cache.entry(name.clone()).or_insert_with(|| {
-                    // Bounded preview; bucket min/max so brief extrema are not lost.
                     let chunk = (points.len() / 1500).max(1);
                     let mut out = Vec::with_capacity((points.len() / chunk + 1) * 2);
                     for group in points.chunks(chunk) {
