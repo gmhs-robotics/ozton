@@ -22,7 +22,7 @@ use crate::{theme, theme::Palette};
 #[cfg(unix)]
 pub use ipc::{SimStatus, SimView};
 
-const DEFAULT_ROUTES: [&str; 4] = ["blue_right", "red_left", "skills", "default"];
+const DEFAULT_ROUTES: [&str; 1] = ["default"];
 const CONTROLLER_SEND_INTERVAL: Duration = Duration::from_millis(33);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -127,10 +127,10 @@ pub struct Sim {
 impl Default for Sim {
     fn default() -> Self {
         Self {
-            field_id: "override_match".into(),
+            field_id: "empty".into(),
             use_custom_field: false,
             custom_field_path: String::new(),
-            route: "blue_right".into(),
+            route: "default".into(),
             available_routes: DEFAULT_ROUTES.iter().map(|s| (*s).to_owned()).collect(),
             routes_root: None,
             mode: SimMode::Autonomous,
@@ -207,7 +207,7 @@ impl Sim {
             discovered
         };
         if !self.available_routes.iter().any(|r| r == &self.route) {
-            if let Some(preferred) = ["blue_right", "default"]
+            if let Some(preferred) = ["default"]
                 .into_iter()
                 .find(|p| self.available_routes.iter().any(|r| r == p))
             {

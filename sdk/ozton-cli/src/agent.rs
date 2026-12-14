@@ -14,7 +14,7 @@ pub fn capabilities() -> Value {
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
         "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",
         "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION","fit-drive-load LOG SESSION PROJECT START_S END_S","fit-pulses LOG SESSION","fit-coast LOG SESSION",
-        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","run-sim DIRECTORY [ROUTE] [DURATION_S] [rebuild|norebuild]","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED] [rebuild|norebuild]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS]","sim-calibrate DIRECTORY LOG [MAX_ITERS] [OUT_PARAMS_JSON]","sim-import-onshape SOURCE_JSON_OR_URL [OUT_SPEC_JSON]","sim-placeholder [tank|mecanum] [OUT_SPEC_JSON]","sim-fields","init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
+        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","run-sim DIRECTORY [ROUTE] [DURATION_S] [rebuild|norebuild]","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED] [rebuild|norebuild]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS]","sim-calibrate DIRECTORY LOG [MAX_ITERS] [OUT_PARAMS_JSON]","sim-import-onshape SOURCE_JSON_OR_URL [OUT_SPEC_JSON]","sim-fields","init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
         "cad":"Project manifest supports a CAD path, units, alignment and joint metadata; articulated replay pending."})
@@ -384,11 +384,6 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             let out_spec = a.get(2).map(Path::new);
             crate::sim::import_onshape(source, out_spec)?
         }
-        "sim-placeholder" => {
-            let template = a.get(1).map(String::as_str).unwrap_or("tank");
-            let out_spec = a.get(2).map(Path::new);
-            crate::sim::placeholder(template, out_spec)?
-        }
         "sim-fields" => crate::sim::fields(),
         "init" => project::init(Path::new(arg(a, 1)?), arg(a, 2)?.to_owned())?,
         "validate" => {
@@ -432,7 +427,6 @@ mod tests {
             "sim-batch",
             "sim-calibrate",
             "sim-import-onshape",
-            "sim-placeholder",
             "sim-fields",
         ] {
             assert!(
@@ -455,14 +449,20 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_sim_placeholder_supports_tank_and_mecanum() {
-        let tank = dispatch(&["sim-placeholder".into(), "tank".into()])
-            .expect("sim-placeholder tank");
-        assert_eq!(tank["command"], "sim-placeholder");
-        assert_eq!(tank["result"]["spec"]["name"], "Placeholder Tank V5");
-
-        let mecanum = dispatch(&["sim-placeholder".into(), "mecanum".into()])
-            .expect("sim-placeholder mecanum");
-        assert_eq!(mecanum["result"]["spec"]["name"], "Placeholder Mecanum V5");
+    fn dispatch_sim_import_onshape_imports_clawbot_cad() {
+        let clawbot = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/clawbot-v5/clawbot_onshape.json");
+        let imported = dispatch(&[
+            "sim-import-onshape".into(),
+            clawbot.to_string_lossy().into_owned(),
+        ])
+        .expect("sim-import-onshape clawbot");
+        assert_eq!(imported["command"], "sim-import-onshape");
+        assert_eq!(
+            imported["result"]["spec"]["motors"]
+                .as_array()
+                .map(Vec::len),
+            Some(4)
+        );
     }
 }

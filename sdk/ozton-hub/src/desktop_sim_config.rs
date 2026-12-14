@@ -10,8 +10,8 @@ use std::{
 use egui_macroquad::egui as eg;
 use ozton_sim_core::{PhysicsParams, SimRobotSpec};
 use ozton_sim_onshape::{
-    import_assembly_json_with_robot_yaml, import_from_onshape, placeholder_assembly, ImportReport,
-    ImportResult, OnshapeConfig, OnshapeRef,
+    import_assembly_json_with_robot_yaml, import_from_onshape, ImportReport, ImportResult,
+    OnshapeConfig, OnshapeRef,
 };
 
 use crate::{theme, theme::Palette};
@@ -56,8 +56,11 @@ impl SimConfigPanel {
                 self.spec = Some(spec);
             }
             Err(e) => {
-                self.status_msg = Some((false, format!("Failed to load sim spec: {e}")));
-                self.spec = Some(SimRobotSpec::placeholder_tank());
+                self.status_msg = Some((
+                    false,
+                    format!("No CAD robot spec loaded ({e}); import an Onshape assembly below."),
+                ));
+                self.spec = None;
             }
         }
     }
@@ -224,20 +227,12 @@ impl SimConfigPanel {
                 }
             });
 
-            ui.horizontal_wrapped(|ui| {
-                for (label, template) in [
-                    ("Generate Tank Placeholder", "tank"),
-                    ("Generate Mecanum Placeholder", "mecanum"),
-                    ("Generate X-Drive Placeholder", "xdrive"),
-                ] {
-                    if ui.button(label).clicked() {
-                        let res = placeholder_assembly(template);
-                        let spec_out = res.spec.clone();
-                        self.save_spec(root, res);
-                        updated = Some((spec_out, sim_running));
-                    }
-                }
-            });
+            if self.spec.is_none() {
+                ui.colored_label(
+                    p.dim,
+                    "Simulator requires a CAD-imported robot (sim_robot.json). Import an Onshape assembly JSON or URL above.",
+                );
+            }
 
             if let Some(rep) = &self.last_report {
                 ui.add_space(4.0);
@@ -279,9 +274,10 @@ impl SimConfigPanel {
                         edited |= param_row(ui, "Mass", &mut spec.physics.mass_kg, 0.05, 0.5..=30.0, " kg", 3);
                         edited |= param_row(ui, "Longitudinal Grip (mu_long_peak)", &mut spec.physics.mu_long_peak, 0.01, 0.1..=2.0, "", 3);
                         edited |= param_row(ui, "Omni Lateral Scrub (mu_lat_omni)", &mut spec.physics.mu_lat_omni, 0.01, 0.05..=1.5, "", 3);
-                        edited |= param_row(ui, "Rolling Drag", &mut spec.physics.rolling_drag_n, 0.2, 0.0..=50.0, " N", 2);
+                        edited |= param_row(ui, "Rolling Resistance (c_rr)", &mut spec.physics.rolling_resistance_coeff, 0.005, 0.0..=0.40, "", 3);
                         edited |= param_row(ui, "Linear Viscous Drag", &mut spec.physics.viscous_lin_drag, 0.05, 0.0..=25.0, " N/(m/s)", 3);
-                        edited |= param_row(ui, "Drivetrain Efficiency", &mut spec.physics.drivetrain_efficiency, 0.01, 0.2..=1.0, "", 3);
+                        edited |= param_row(ui, "Transmission Efficiency", &mut spec.physics.transmission_efficiency, 0.01, 0.2..=1.0, "", 3);
+                        edited |= param_row(ui, "Bearing Stiction", &mut spec.physics.bearing_stiction_nm, 0.005, 0.0..=0.5, " N·m", 3);
                         edited |= param_row(ui, "Motor Torque Scale", &mut spec.physics.motor_torque_scale, 0.01, 0.2..=2.0, "x", 3);
                         edited |= param_row(ui, "IMU Gyro Noise", &mut spec.physics.imu_gyro_noise_dps, 0.01, 0.0..=5.0, " °/s", 3);
                         edited |= param_row(ui, "Distance Sensor Noise", &mut spec.physics.distance_noise_m, 0.001, 0.0..=0.25, " m", 4);

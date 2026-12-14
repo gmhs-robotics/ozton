@@ -6,14 +6,14 @@
 //! evaluator coupled with Nelder-Mead simplex + bounded coordinate refinement.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::PathBuf,
 };
 
 use ozton_analysis::log::{self, Row, Session};
 use ozton_sim_core::{
-    MotorBrakeMode, MotorControlMode, PhysicsParams, PhysicsWorld, SimRobotSpec,
-    TransmissionTarget,
+    ColliderSurface, MechanicalNode, MotorBrakeMode, MotorControlMode, PhysicsParams, PhysicsWorld,
+    SimRobotSpec,
 };
 
 use crate::{CalibrationConfig, CalibrationReport, OptError};
@@ -130,7 +130,7 @@ pub fn calibrate_from_sessions(
     let drive_motors = extract_drive_motors(spec);
     if drive_motors.is_empty() {
         return Err(OptError::Calibration(
-            "SimRobotSpec has no wheel-group drive transmissions".into(),
+            "CAD SimRobotSpec has no motors mechanically coupled to wheel bodies".into(),
         ));
     }
     let half_track_m = infer_half_track_m(spec);
@@ -198,11 +198,11 @@ pub fn calibrate_from_sessions(
             used_motor_rows, used_yaw_rows, used_pulse_rows
         ),
         format!(
-            "Fitted mass={:.3} kg, izz={:.4} kg*m^2, rolling_drag={:.2} N, eff={:.3}, mu_long={:.3}, mu_lat_omni={:.3}.",
+            "Fitted mass={:.3} kg, izz={:.4} kg*m^2, c_rr={:.3}, eff={:.3}, mu_long={:.3}, mu_lat_omni={:.3}.",
             fitted_params.mass_kg,
             fitted_params.inertia_diag_kg_m2[2],
-            fitted_params.rolling_drag_n,
-            fitted_params.drivetrain_efficiency,
+            fitted_params.rolling_resistance_coeff,
+            fitted_params.transmission_efficiency,
             fitted_params.mu_long_peak,
             fitted_params.mu_lat_omni,
         ),
@@ -227,28 +227,79 @@ pub fn calibrate_from_sessions(
     })
 }
 
+fn wheel_joint_positions(spec: &SimRobotSpec) -> BTreeMap<String, ([f64; 3], f64)> {
+    let mut wheel_bodies: BTreeMap<&str, ([f64; 3], f64)> = BTreeMap::new();
+    for b in &spec.bodies {
+        for c in &b.colliders {
+            if let ColliderSurface::AnisotropicWheel { radius_m, .. } = c.surface {
+                wheel_bodies.insert(b.id.as_str(), (b.initial_pos_local_m, radius_m));
+                break;
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    for j in &spec.joints {
+        if let Some(&info) = wheel_bodies.get(j.child_body.as_str()) {
+            out.insert(j.id.clone(), info);
+        }
+    }
+    out
+}
+
 fn extract_drive_motors(spec: &SimRobotSpec) -> Vec<DriveMotorInfo> {
+    let wheel_joints = wheel_joint_positions(spec);
+    let mut adj: BTreeMap<MechanicalNode, Vec<(MechanicalNode, f64)>> = BTreeMap::new();
+    for c in &spec.connections {
+        if let Some(r) = c.kind.rigid_ratio_b_per_a() {
+            adj.entry(c.node_a.clone()).or_default().push((c.node_b.clone(), r));
+            adj.entry(c.node_b.clone()).or_default().push((c.node_a.clone(), 1.0 / r));
+        }
+    }
+
     let mut out = Vec::new();
     let mut seen_ports = BTreeSet::new();
-    for tx in &spec.transmissions {
-        if let TransmissionTarget::WheelGroup { group } = &tx.target {
-            let lower = group.to_ascii_lowercase();
-            let side = if lower.contains("left") || matches!(lower.as_str(), "fl" | "ml" | "rl") {
+    for m in &spec.motors {
+        if !(1..=21).contains(&m.port) || !seen_ports.insert(m.port) {
+            continue;
+        }
+        // Traverse the mechanical connection graph from this motor to find any coupled wheel joints!
+        let mut visited = BTreeSet::new();
+        let mut queue = VecDeque::new();
+        visited.insert(m.node.clone());
+        queue.push_back((m.node.clone(), 1.0_f64));
+        let mut wheel_x_sum = 0.0;
+        let mut wheel_count = 0usize;
+        let mut ratio_sum = 0.0;
+        while let Some((cur, ratio)) = queue.pop_front() {
+            if let MechanicalNode::Joint { id } = &cur
+                && let Some(&(pos, _)) = wheel_joints.get(id)
+            {
+                wheel_x_sum += pos[0];
+                wheel_count += 1;
+                ratio_sum += ratio.abs();
+            }
+            if let Some(neighbors) = adj.get(&cur) {
+                for (nxt, edge_r) in neighbors {
+                    if visited.insert(nxt.clone()) {
+                        queue.push_back((nxt.clone(), ratio * edge_r));
+                    }
+                }
+            }
+        }
+        if wheel_count > 0 {
+            let mean_x = wheel_x_sum / wheel_count as f64;
+            let side = if mean_x < -0.02 {
                 DriveSide::Left
-            } else if lower.contains("right") || matches!(lower.as_str(), "fr" | "mr" | "rr") {
+            } else if mean_x > 0.02 {
                 DriveSide::Right
             } else {
                 DriveSide::Other
             };
-            for m in &tx.motors {
-                if (1..=21).contains(&m.port) && seen_ports.insert(m.port) {
-                    out.push(DriveMotorInfo {
-                        port: m.port,
-                        side,
-                        ratio_out_per_motor: m.ratio_out_per_motor.abs().max(1e-6),
-                    });
-                }
-            }
+            out.push(DriveMotorInfo {
+                port: m.port,
+                side,
+                ratio_out_per_motor: (ratio_sum / wheel_count as f64).max(1e-6),
+            });
         }
     }
     out
@@ -257,8 +308,8 @@ fn extract_drive_motors(spec: &SimRobotSpec) -> Vec<DriveMotorInfo> {
 fn infer_half_track_m(spec: &SimRobotSpec) -> f64 {
     let mut sum = 0.0;
     let mut count = 0usize;
-    for w in &spec.wheels {
-        let ax = w.position_m[0].abs();
+    for (_, (pos, _)) in wheel_joint_positions(spec) {
+        let ax = pos[0].abs();
         if ax > 0.01 {
             sum += ax;
             count += 1;
@@ -274,16 +325,16 @@ fn infer_half_track_m(spec: &SimRobotSpec) -> f64 {
 fn infer_wheel_radius_m(spec: &SimRobotSpec) -> f64 {
     let mut sum = 0.0;
     let mut count = 0usize;
-    for w in &spec.wheels {
-        if !matches!(w.kind, ozton_sim_core::WheelKind::Tracking) && w.radius_m > 0.005 {
-            sum += w.radius_m;
+    for (_, (_, radius_m)) in wheel_joint_positions(spec) {
+        if radius_m > 0.005 {
+            sum += radius_m;
             count += 1;
         }
     }
     if count > 0 {
         sum / count as f64
     } else {
-        0.034925
+        0.0508
     }
 }
 
@@ -947,16 +998,16 @@ fn apply_step_commands(
 /// Safe physical bounds for the 12 calibrated parameters.
 pub fn param_bounds() -> Vec<(f64, f64)> {
     vec![
-        (0.5, 40.0),   // 0: rolling_drag_n
+        (0.005, 0.35), // 0: rolling_resistance_coeff
         (0.0, 15.0),   // 1: viscous_lin_drag
         (0.01, 5.0),   // 2: viscous_yaw_drag
-        (0.0, 4.0),    // 3: yaw_scrub_torque_nm
-        (0.50, 0.98),  // 4: drivetrain_efficiency
-        (0.0, 0.35),   // 5: drivetrain_stiction_nm
+        (0.0, 0.05),   // 3: contact_scrub_radius_m
+        (0.50, 0.98),  // 4: transmission_efficiency
+        (0.0, 0.35),   // 5: bearing_stiction_nm
         (0.30, 1.50),  // 6: mu_long_peak
         (0.05, 1.00),  // 7: mu_lat_omni
-        (2.0, 15.0),   // 8: mass_kg
-        (0.05, 1.50),  // 9: inertia_diag_kg_m2[2] (izz)
+        (1.5, 15.0),   // 8: mass_kg
+        (0.03, 1.50),  // 9: inertia_diag_kg_m2[2] (izz)
         (0.65, 1.35),  // 10: motor_torque_scale
         (0.80, 1.20),  // 11: motor_speed_scale
     ]
@@ -964,12 +1015,12 @@ pub fn param_bounds() -> Vec<(f64, f64)> {
 
 pub fn params_to_vec(p: &PhysicsParams) -> Vec<f64> {
     vec![
-        p.rolling_drag_n,
+        p.rolling_resistance_coeff,
         p.viscous_lin_drag,
         p.viscous_yaw_drag,
-        p.yaw_scrub_torque_nm,
-        p.drivetrain_efficiency,
-        p.drivetrain_stiction_nm,
+        p.contact_scrub_radius_m,
+        p.transmission_efficiency,
+        p.bearing_stiction_nm,
         p.mu_long_peak,
         p.mu_lat_omni,
         p.mass_kg,
@@ -986,12 +1037,12 @@ pub fn vec_to_params(v: &[f64], base: &PhysicsParams) -> PhysicsParams {
         v.get(idx).copied().unwrap_or(lo).clamp(lo, hi)
     };
     let mut out = *base;
-    out.rolling_drag_n = c(0);
+    out.rolling_resistance_coeff = c(0);
     out.viscous_lin_drag = c(1);
     out.viscous_yaw_drag = c(2);
-    out.yaw_scrub_torque_nm = c(3);
-    out.drivetrain_efficiency = c(4);
-    out.drivetrain_stiction_nm = c(5);
+    out.contact_scrub_radius_m = c(3);
+    out.transmission_efficiency = c(4);
+    out.bearing_stiction_nm = c(5);
     out.mu_long_peak = c(6);
     out.mu_lat_omni = c(7);
     out.mass_kg = c(8);
@@ -1215,7 +1266,7 @@ mod tests {
                     / 60.0;
                 let stall_force_per_side =
                     3.0 * 0.35 * params.motor_torque_scale / (gear_ratio * wheel_r)
-                        * params.drivetrain_efficiency;
+                        * params.transmission_efficiency;
 
                 let f_l = if lv.abs() < 0.05 {
                     0.0
@@ -1229,18 +1280,20 @@ mod tests {
                 };
 
                 let f_net = f_l + f_r;
+                let f_rr = params.rolling_resistance_coeff * params.mass_kg * 9.80665;
                 let drag = if v.abs() > 1e-4 {
-                    v.signum() * params.rolling_drag_n + params.viscous_lin_drag * v
-                } else if f_net.abs() <= params.rolling_drag_n {
+                    v.signum() * f_rr + params.viscous_lin_drag * v
+                } else if f_net.abs() <= f_rr {
                     f_net
                 } else {
-                    f_net.signum() * params.rolling_drag_n
+                    f_net.signum() * f_rr
                 };
                 let a = (f_net - drag) / params.mass_kg;
 
                 let tau_net = (f_r - f_l) * half_track;
+                let tau_scrub = params.contact_scrub_radius_m * params.mass_kg * 9.80665;
                 let yaw_drag = if omega.abs() > 1e-4 {
-                    omega.signum() * params.yaw_scrub_torque_nm + params.viscous_yaw_drag * omega
+                    omega.signum() * tau_scrub + params.viscous_yaw_drag * omega
                 } else {
                     0.0
                 };
@@ -1261,9 +1314,9 @@ mod tests {
     fn nelder_mead_converges_on_synthetic_trajectory() {
         let mut truth = PhysicsParams {
             mass_kg: 8.4,
-            rolling_drag_n: 14.5,
+            rolling_resistance_coeff: 0.16,
             viscous_lin_drag: 2.8,
-            drivetrain_efficiency: 0.74,
+            transmission_efficiency: 0.74,
             viscous_yaw_drag: 0.65,
             ..PhysicsParams::default()
         };
@@ -1317,9 +1370,108 @@ mod tests {
         }
     }
 
+    fn test_component_robot_spec() -> SimRobotSpec {
+        use ozton_sim_core::{
+            add_wheel_assembly, BodySpec, ColliderShape, ColliderSpec, FootprintSpec, MotorGearset,
+            MotorSpec, PneumaticSystemSpec, SpecSource, WheelSurfaceKind, SIM_SPEC_SCHEMA_VERSION,
+        };
+        let mut bodies = vec![BodySpec {
+            id: "chassis".into(),
+            name: "Chassis".into(),
+            is_chassis: true,
+            mass_kg: 5.5,
+            com_local_m: [0.0, 0.0, 0.12],
+            inertia_diag_kg_m2: [0.20, 0.22, 0.32],
+            initial_pos_local_m: [0.0; 3],
+            initial_quat_xyzw: [0.0, 0.0, 0.0, 1.0],
+            colliders: vec![ColliderSpec {
+                local_pos_m: [0.0, 0.0, 0.16],
+                local_quat_xyzw: [0.0, 0.0, 0.0, 1.0],
+                shape: ColliderShape::Box { half_extents_m: [0.18, 0.18, 0.12] },
+                friction: 0.25,
+                restitution: 0.12,
+                is_sensor: false,
+                surface: ColliderSurface::Standard,
+            }],
+            mesh_node: None,
+        }];
+        let mut joints = Vec::new();
+        let mut motors = Vec::new();
+        let r = 0.0508;
+        for (id, port, pos, rev) in [
+            ("fl", 11, [-0.16, 0.12, r], true),
+            ("fr", 18, [0.16, 0.12, r], false),
+        ] {
+            let jid = add_wheel_assembly(
+                &mut bodies,
+                &mut joints,
+                id,
+                id,
+                "chassis",
+                pos,
+                [-1.0, 0.0, 0.0],
+                r,
+                0.025,
+                0.10,
+                ColliderSurface::AnisotropicWheel {
+                    kind: WheelSurfaceKind::Traction,
+                    spin_axis_local: [-1.0, 0.0, 0.0],
+                    radius_m: r,
+                    mu_long: None,
+                    mu_lat: None,
+                },
+            );
+            motors.push(MotorSpec {
+                id: format!("m_{port}"),
+                name: id.into(),
+                port,
+                gearset: MotorGearset::Green,
+                reversed: rev,
+                node: MechanicalNode::Joint { id: jid },
+            });
+        }
+        for (id, pos) in [("rl", [-0.16, -0.12, r]), ("rr", [0.16, -0.12, r])] {
+            add_wheel_assembly(
+                &mut bodies,
+                &mut joints,
+                id,
+                id,
+                "chassis",
+                pos,
+                [-1.0, 0.0, 0.0],
+                r,
+                0.025,
+                0.09,
+                ColliderSurface::AnisotropicWheel {
+                    kind: WheelSurfaceKind::Omni,
+                    spin_axis_local: [-1.0, 0.0, 0.0],
+                    radius_m: r,
+                    mu_long: None,
+                    mu_lat: None,
+                },
+            );
+        }
+        SimRobotSpec {
+            schema_version: SIM_SPEC_SCHEMA_VERSION,
+            name: "Calib Bot".into(),
+            source: SpecSource::Custom,
+            footprint: FootprintSpec::default(),
+            physics: PhysicsParams::default(),
+            bodies,
+            joints,
+            shafts: Vec::new(),
+            motors,
+            connections: Vec::new(),
+            pneumatics: PneumaticSystemSpec::default(),
+            sensors: Vec::new(),
+            cad: None,
+            start_poses: BTreeMap::new(),
+        }
+    }
+
     #[test]
     fn calibrate_from_sessions_handles_motor_drive_imu_and_drive_only() {
-        let spec = SimRobotSpec::placeholder_tank();
+        let spec = test_component_robot_spec();
 
         // Build synthetic binary log with MOTOR + DRIVE + IMU rows
         let mut bytes = wire::FILE_HEADER.to_vec();
