@@ -1,0 +1,22 @@
+[package]
+name = "ozton-sim-onshape"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Onshape assembly importer, mate/rigid-body graph solver, VEX component recognizer, and placeholder assembly generator for Ozton."
+publish = false
+
+[dependencies]
+ozton-sim-core = { path = "../ozton-sim-core" }
+ozton-robot = { path = "../ozton-robot" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+
+[lints.rust]
+warnings = "deny"

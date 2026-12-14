@@ -1,0 +1,29 @@
+//! General-purpose 3D physics core, robot/field specifications, scoring engine,
+//! and IPC protocol for the Ozton VEX V5 robotics simulator.
+
+pub mod field;
+pub mod fields;
+pub mod motor;
+pub mod physics;
+pub mod pneumatics;
+pub mod protocol;
+pub mod rng;
+pub mod spec;
+
+pub use field::{
+    Alliance, CompetitionField, DynamicPieceState, FieldRegistry, FieldSpec, GamePieceKind,
+    GamePieceSpec, GoalSpec, MatchMode, PinHalfColor, ScoreBreakdown, ToggleSpec, ToggleState,
+};
+pub use motor::{MotorBrakeMode, MotorControlMode, MotorGearset, MotorState};
+pub use physics::{ChassisTruth, JointStateSnapshot, PhysicsWorld, SensorSnapshot};
+pub use pneumatics::{CylinderState, PneumaticSystemState};
+pub use protocol::{
+    ControllerInput, HubCommand, SimSpeed, TruthSnapshot, WireJoint, WirePiece,
+};
+pub use rng::SimRng;
+pub use spec::{
+    BodySpec, CadModelSpec, ColliderShape, ColliderSpec, FootprintSpec, IntakeSpec, JointKind,
+    JointSpec, MotorInputSpec, PhysicsParams, PneumaticCylinderSpec, PneumaticSystemSpec,
+    RotationTarget, SensorKind, SensorSpec, SimRobotSpec, SpecError, SpecSource, StartPoseSpec,
+    TransmissionKind, TransmissionSpec, TransmissionTarget, WheelKind, WheelSpec,
+};

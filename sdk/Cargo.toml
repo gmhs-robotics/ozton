@@ -3,6 +3,9 @@ members = [
     "ozton-v5",
     "ozton-robot",
     "ozton-analysis",
+    "ozton-sim-core",
+    "ozton-sim-onshape",
+    "ozton-sim-opt",
     "ozton-cli",
     "ozton-hub",
 ]

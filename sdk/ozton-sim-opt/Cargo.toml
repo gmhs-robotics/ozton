@@ -1,0 +1,20 @@
+[package]
+name = "ozton-sim-opt"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Physical parameter calibration against real robot logs and headless parallel simulation optimizer for Ozton."
+publish = false
+
+[dependencies]
+ozton-sim-core = { path = "../ozton-sim-core" }
+ozton-analysis = { path = "../ozton-analysis" }
+ozton-robot = { path = "../ozton-robot" }
+ozton-diagnostics = { path = "../../packages/ozton-diagnostics" }
+rayon = "1.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[lints.rust]
+warnings = "deny"
