@@ -4,10 +4,7 @@ use core::ffi::c_int;
 
 pub use vex_sdk::{V5_DeviceT, V5_DeviceType};
 
-use crate::sim::{
-    config::{PORT_IMU, port_device_type},
-    handle_from_index, port_from_handle, world,
-};
+use crate::sim::{INTERNAL_ADI_PORT, handle_from_index, port_from_handle, world};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDevicesGetNumber() -> u32 {
@@ -16,8 +13,11 @@ pub extern "C" fn vexDevicesGetNumber() -> u32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDevicesGetNumberByType(device_type: V5_DeviceType) -> u32 {
+    let Ok(w) = world().lock() else {
+        return 0;
+    };
     (1..=21)
-        .filter(|&port| port_device_type(port) == device_type)
+        .filter(|&port| w.port_device_type(port) == device_type)
         .count() as u32
 }
 
@@ -41,13 +41,21 @@ pub unsafe extern "C" fn vexDeviceGetStatus(devices: *mut V5_DeviceType) -> i32 
     if devices.is_null() {
         return -1;
     }
+    let Ok(w) = world().lock() else {
+        return -1;
+    };
     for i in 0..21usize {
-        // SAFETY: caller provides a V5_MAX_DEVICE_PORTS (>= 21) buffer.
+        // SAFETY: caller provides a V5_MAX_DEVICE_PORTS (>= 22) buffer.
         unsafe {
-            *devices.add(i) = port_device_type(i + 1);
+            *devices.add(i) = w.port_device_type(i + 1);
         }
     }
-    21
+    // Index 21 corresponds to Brain built-in ADI ports (port 22).
+    // SAFETY: V5_MAX_DEVICE_PORTS is 32, so index 21 is within bounds.
+    unsafe {
+        *devices.add(INTERNAL_ADI_PORT - 1) = V5_DeviceType::kDeviceTypeAdiSensor;
+    }
+    22
 }
 
 #[unsafe(no_mangle)]
@@ -58,14 +66,23 @@ pub extern "C" fn vexDeviceGetTimestamp(device: V5_DeviceT) -> u32 {
     let Ok(w) = world().lock() else {
         return 0;
     };
-    if let Some(d) = w.sensors.distance_for_port(port) {
+    let port_u8 = port as u8;
+    if let Some(d) = w.physics.sensors.distances.get(&port_u8) {
         return d.timestamp_ms;
     }
-    if port == PORT_IMU {
-        return w.sensors.imu.ready_timestamp_ms;
+    if let Some(imu) = &w.physics.sensors.imu
+        && imu.port == port_u8
+    {
+        return imu.ready_timestamp_ms;
     }
-    if port_device_type(port) == V5_DeviceType::kDeviceTypeAbsEncSensor {
-        return w.rotations[port - 1].timestamp_ms;
+    if let Some(rot) = w.physics.sensors.rotations.get(&port_u8) {
+        return rot.timestamp_ms;
+    }
+    if let Some(opt) = w.physics.sensors.opticals.get(&port_u8) {
+        return opt.timestamp_ms;
+    }
+    if let Some(gps) = w.physics.sensors.gps.get(&port_u8) {
+        return gps.timestamp_ms;
     }
     w.elapsed_ms().max(1)
 }
@@ -77,7 +94,10 @@ pub extern "C" fn vexDeviceGenericValueGet(_device: V5_DeviceT) -> i32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceTypeGetByIndex(index: u32) -> V5_DeviceType {
-    port_device_type((index as usize) + 1)
+    let Ok(w) = world().lock() else {
+        return V5_DeviceType::kDeviceTypeNoSensor;
+    };
+    w.port_device_type((index as usize) + 1)
 }
 
 #[unsafe(no_mangle)]

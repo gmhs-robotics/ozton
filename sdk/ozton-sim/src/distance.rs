@@ -14,7 +14,13 @@ pub extern "C" fn vexDeviceDistanceDistanceGet(device: V5_DeviceT) -> u32 {
     world()
         .lock()
         .ok()
-        .and_then(|w| w.sensors.distance_for_port(port).map(|d| d.distance_mm))
+        .and_then(|w| {
+            w.physics
+                .sensors
+                .distances
+                .get(&(port as u8))
+                .map(|d| d.distance_mm)
+        })
         .unwrap_or(9999)
 }
 
@@ -26,7 +32,13 @@ pub extern "C" fn vexDeviceDistanceConfidenceGet(device: V5_DeviceT) -> u32 {
     world()
         .lock()
         .ok()
-        .and_then(|w| w.sensors.distance_for_port(port).map(|d| d.confidence))
+        .and_then(|w| {
+            w.physics
+                .sensors
+                .distances
+                .get(&(port as u8))
+                .map(|d| d.confidence)
+        })
         .unwrap_or(0)
 }
 
@@ -38,7 +50,13 @@ pub extern "C" fn vexDeviceDistanceStatusGet(device: V5_DeviceT) -> u32 {
     world()
         .lock()
         .ok()
-        .and_then(|w| w.sensors.distance_for_port(port).map(|d| d.status))
+        .and_then(|w| {
+            w.physics
+                .sensors
+                .distances
+                .get(&(port as u8))
+                .map(|d| d.status)
+        })
         .unwrap_or(0)
 }
 
@@ -50,7 +68,13 @@ pub extern "C" fn vexDeviceDistanceObjectSizeGet(device: V5_DeviceT) -> i32 {
     world()
         .lock()
         .ok()
-        .and_then(|w| w.sensors.distance_for_port(port).map(|d| d.object_size))
+        .and_then(|w| {
+            w.physics
+                .sensors
+                .distances
+                .get(&(port as u8))
+                .map(|d| d.object_size)
+        })
         .unwrap_or(-1)
 }
 

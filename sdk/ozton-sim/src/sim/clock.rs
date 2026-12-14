@@ -8,45 +8,38 @@
 
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicU8, Ordering};
 
+pub use ozton_sim_core::protocol::SimSpeed;
+
 const NS_PER_S: u64 = 1_000_000_000;
 const NS_PER_MS: u64 = 1_000_000;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SimSpeed {
-    Realtime,
-    Scaled(f64),
-    Sprint,
-}
-
-impl SimSpeed {
-    pub fn from_env() -> Self {
-        if std::env::var("OZTON_SIM_SPRINT").is_ok_and(|v| v != "0" && !v.eq_ignore_ascii_case("false")) {
-            return Self::Sprint;
-        }
-        let Ok(raw) = std::env::var("OZTON_SIM_SPEED") else {
-            return Self::Realtime;
-        };
-        let trimmed = raw.trim();
-        if trimmed.eq_ignore_ascii_case("sprint")
-            || trimmed.eq_ignore_ascii_case("max")
-            || trimmed == "0"
-        {
-            return Self::Sprint;
-        }
-        if trimmed.eq_ignore_ascii_case("realtime") || trimmed == "1" || trimmed.is_empty() {
-            return Self::Realtime;
-        }
-        if let Ok(scale) = trimmed.parse::<f64>()
-            && scale.is_finite()
-            && scale > 0.0
-        {
-            if (scale - 1.0).abs() < 1e-6 {
-                return Self::Realtime;
-            }
-            return Self::Scaled(scale.clamp(0.05, 100.0));
-        }
-        Self::Realtime
+pub fn speed_from_env() -> SimSpeed {
+    if std::env::var("OZTON_SIM_SPRINT").is_ok_and(|v| v != "0" && !v.eq_ignore_ascii_case("false")) {
+        return SimSpeed::Sprint;
     }
+    let Ok(raw) = std::env::var("OZTON_SIM_SPEED") else {
+        return SimSpeed::Realtime;
+    };
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("sprint")
+        || trimmed.eq_ignore_ascii_case("max")
+        || trimmed == "0"
+    {
+        return SimSpeed::Sprint;
+    }
+    if trimmed.eq_ignore_ascii_case("realtime") || trimmed == "1" || trimmed.is_empty() {
+        return SimSpeed::Realtime;
+    }
+    if let Ok(scale) = trimmed.parse::<f64>()
+        && scale.is_finite()
+        && scale > 0.0
+    {
+        if (scale - 1.0).abs() < 1e-6 {
+            return SimSpeed::Realtime;
+        }
+        return SimSpeed::Scaled(scale.clamp(0.05, 100.0));
+    }
+    SimSpeed::Realtime
 }
 
 #[cfg(target_os = "linux")]
@@ -127,7 +120,7 @@ mod imp {
             REAL_BASE_NS.store(base, Ordering::Release);
             VIRTUAL_BASE_NS.store(base, Ordering::Release);
             VIRTUAL_NOW_NS.store(base, Ordering::Release);
-            apply_speed_locked(SimSpeed::from_env());
+            apply_speed_locked(speed_from_env());
             INIT_STATE.store(2, Ordering::Release);
         } else {
             while INIT_STATE.load(Ordering::Acquire) != 2 {
