@@ -2,7 +2,6 @@
 //! 33 ms staggered Rapier 3D Distance raycasts, 100 Hz Rotation sensors, 20 ms Optical & GPS,
 //! and realistic battery voltage sag.
 
-use core::f64::consts::{PI, TAU};
 use std::collections::BTreeMap;
 
 use rapier3d_f64::prelude::*;
@@ -13,7 +12,7 @@ use super::{
 };
 use crate::{
     field::{GamePieceKind, PinHalfColor},
-    spec::{RotationTarget, SensorKind, SimRobotSpec},
+    spec::{MechanicalNode, RotationTarget, SensorKind, SimRobotSpec},
 };
 
 #[derive(Clone, Debug, Default)]
@@ -23,7 +22,6 @@ pub(super) struct Sampling {
     pub last_opt_ms: u32,
     pub last_gps_ms: u32,
     pub dist_next_ms: BTreeMap<u8, f64>,
-    pub tracking_travel_m: BTreeMap<u8, f64>,
 }
 
 impl Sampling {
@@ -31,17 +29,11 @@ impl Sampling {
         let mut s = Self::default();
         let mut dist_idx = 0usize;
         for sensor in &robot.sensors {
-            match sensor.kind {
-                SensorKind::Distance => {
-                    // Hardware VL53L1X staggered ~33 ms cadence
-                    s.dist_next_ms
-                        .insert(sensor.port, 10.0 + (dist_idx as f64) * 8.0);
-                    dist_idx += 1;
-                }
-                SensorKind::Rotation { .. } => {
-                    s.tracking_travel_m.insert(sensor.port, 0.0);
-                }
-                _ => {}
+            if matches!(sensor.kind, SensorKind::Distance) {
+                // Hardware VL53L1X staggered ~33 ms cadence
+                s.dist_next_ms
+                    .insert(sensor.port, 10.0 + (dist_idx as f64) * 8.0);
+                dist_idx += 1;
             }
         }
         s
@@ -49,7 +41,7 @@ impl Sampling {
 }
 
 impl PhysicsWorld {
-    pub(super) fn sample_sensors(&mut self, dt: f64) {
+    pub(super) fn sample_sensors(&mut self, _dt: f64) {
         let now_ms = self.sim_time_s * 1000.0;
         let now_u32 = (now_ms as u32).max(1);
 
@@ -59,26 +51,6 @@ impl PhysicsWorld {
         let nom = self.robot.physics.battery_nominal_v;
         let r_int = self.robot.physics.battery_internal_r_ohm;
         self.battery_v = (nom - total_a * r_int).clamp(10.5, 13.0);
-
-        // Continuously integrate tracking wheels at 1000 Hz so 100 Hz reads have zero drift.
-        for s in &self.robot.sensors {
-            if let SensorKind::Rotation {
-                target: RotationTarget::TrackingWheel { axis_xy, .. },
-            } = s.kind
-            {
-                let d_len = axis_xy[0].hypot(axis_xy[1]).max(1e-9);
-                let ux = axis_xy[0] / d_len;
-                let uy = axis_xy[1] / d_len;
-                // Velocity at tracking wheel mount in chassis frame:
-                // v_r = v_orig_r - omega * mount_f, v_f = v_orig_f + omega * mount_r
-                let vr = self.chassis.v_right_mps - self.chassis.omega_radps * s.mount_m[1];
-                let vf = self.chassis.v_fwd_mps + self.chassis.omega_radps * s.mount_m[0];
-                let v_along = vr * ux + vf * uy;
-                if let Some(travel) = self.engine.sensors.tracking_travel_m.get_mut(&s.port) {
-                    *travel += v_along * dt;
-                }
-            }
-        }
 
         // A built-in limit switch closes toward the nearer joint endpoint.
         // Unbounded joints use the increasing direction. Reversed inverts the signal.
@@ -149,50 +121,39 @@ impl PhysicsWorld {
                     continue;
                 };
                 let (raw_cdeg, raw_vel_cdeg_s) = match target {
-                    RotationTarget::TrackingWheel {
-                        axis_xy,
-                        wheel_diameter_m,
-                    } => {
-                        let circ = (PI * wheel_diameter_m).max(1e-6);
-                        let travel = self
-                            .engine
-                            .sensors
-                            .tracking_travel_m
-                            .get(&s.port)
-                            .copied()
-                            .unwrap_or(0.0);
-                        let d_len = axis_xy[0].hypot(axis_xy[1]).max(1e-9);
-                        let vr = self.chassis.v_right_mps - self.chassis.omega_radps * s.mount_m[1];
-                        let vf = self.chassis.v_fwd_mps + self.chassis.omega_radps * s.mount_m[0];
-                        let v_along = (vr * axis_xy[0] + vf * axis_xy[1]) / d_len;
-                        ((travel / circ) * 36000.0, (v_along / circ) * 36000.0)
-                    }
-                    RotationTarget::Joint {
-                        joint_id,
+                    RotationTarget::Node {
+                        node,
                         revs_per_unit,
-                    } => {
-                        if let Some(j) = self.joints.iter().find(|j| &j.id == joint_id) {
-                            (j.position * revs_per_unit * 36000.0, j.velocity * revs_per_unit * 36000.0)
-                        } else {
-                            (0.0, 0.0)
+                    } => match node {
+                        MechanicalNode::Joint { id } => {
+                            if let Some(j) = self.joints.iter().find(|j| &j.id == id) {
+                                (
+                                    j.position * revs_per_unit * 36000.0,
+                                    j.velocity * revs_per_unit * 36000.0,
+                                )
+                            } else {
+                                (0.0, 0.0)
+                            }
                         }
-                    }
+                        MechanicalNode::Shaft { id } => {
+                            if let Some(idx) = self.robot.shafts.iter().position(|sh| &sh.id == id)
+                                && let Some(sh) = self.engine.mechanics.shaft_state(idx)
+                            {
+                                (
+                                    sh.angle_rad * revs_per_unit * 36000.0,
+                                    sh.omega_radps * revs_per_unit * 36000.0,
+                                )
+                            } else {
+                                (0.0, 0.0)
+                            }
+                        }
+                    },
                     RotationTarget::MotorPort { motor_port, ratio } => {
                         if (1..=21).contains(motor_port) {
                             let m = &self.motors[(*motor_port - 1) as usize];
                             (
                                 m.shaft_position_rev() * ratio * 36000.0,
                                 (m.shaft_velocity_rpm() / 60.0) * ratio * 36000.0,
-                            )
-                        } else {
-                            (0.0, 0.0)
-                        }
-                    }
-                    RotationTarget::WheelGroup { group, ratio } => {
-                        if let Some(sh) = self.engine.drive.groups.get(group) {
-                            (
-                                (sh.angle_rad / TAU) * ratio * 36000.0,
-                                (sh.omega_radps / TAU) * ratio * 36000.0,
                             )
                         } else {
                             (0.0, 0.0)
