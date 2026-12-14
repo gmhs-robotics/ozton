@@ -200,13 +200,69 @@ const TOOLS: &[ToolDef] = &[
     ),
     (
         "run_sim",
-        "Compile (if needed) and execute an autonomous route headlessly in the 2D drivetrain physics simulator, saving a .log file and returning completion, events, pose error, DSR bounds, snaking, and collision metrics.",
+        "Compile (if needed) and execute an autonomous route headlessly in the 3D physics simulator, saving a .log file and returning completion, events, pose error, DSR bounds, snaking, score, and collision metrics.",
         &[
             ("directory", "string"),
             ("route", "optional_string"),
             ("duration_s", "optional_number"),
             ("rebuild", "optional_boolean"),
         ],
+    ),
+    (
+        "sim_run",
+        "Run a single headless 3D physics simulation for any robot project, route, competition field, and deterministic RNG seed.",
+        &[
+            ("directory", "string"),
+            ("route", "optional_string"),
+            ("field", "optional_string"),
+            ("duration_s", "optional_number"),
+            ("seed", "optional_integer"),
+            ("rebuild", "optional_boolean"),
+        ],
+    ),
+    (
+        "sim_batch",
+        "Run a parallel Rayon batch of headless 3D simulations across multiple seeds with optional deterministic pose jitter.",
+        &[
+            ("directory", "string"),
+            ("route", "optional_string"),
+            ("field", "optional_string"),
+            ("count", "optional_integer"),
+            ("duration_s", "optional_number"),
+            ("jitter_mm", "optional_number"),
+            ("workers", "optional_integer"),
+        ],
+    ),
+    (
+        "sim_calibrate",
+        "Calibrate physical robot parameters (mass, inertia, drag, friction, efficiency) against a real binary .log recording.",
+        &[
+            ("directory", "string"),
+            ("log", "string"),
+            ("max_iters", "optional_integer"),
+            ("out_params_json", "optional_string"),
+        ],
+    ),
+    (
+        "sim_import_onshape",
+        "Import an Onshape assembly JSON snapshot into a SimRobotSpec (optionally writing JSON to disk).",
+        &[
+            ("source", "string"),
+            ("out_spec_json", "optional_string"),
+        ],
+    ),
+    (
+        "sim_placeholder",
+        "Generate a built-in placeholder VEX V5 SimRobotSpec (tank or mecanum), optionally writing JSON to disk.",
+        &[
+            ("template", "optional_string"),
+            ("out_spec_json", "optional_string"),
+        ],
+    ),
+    (
+        "sim_fields",
+        "List available competition fields from FieldRegistry::list_ids() with dimensions, goals, toggles, and pieces.",
+        &[],
     ),
 ];
 
@@ -246,7 +302,17 @@ fn definitions() -> Vec<Value> {
                     "additionalProperties": false
                 },
                 "annotations": {
-                    "readOnlyHint": !matches!(*name, "init" | "import" | "run_sim"),
+                    "readOnlyHint": !matches!(
+                        *name,
+                        "init"
+                            | "import"
+                            | "run_sim"
+                            | "sim_run"
+                            | "sim_batch"
+                            | "sim_calibrate"
+                            | "sim_import_onshape"
+                            | "sim_placeholder"
+                    ),
                     "destructiveHint": false
                 }
             })
@@ -279,7 +345,7 @@ fn call(params: &Value) -> Result<Value, String> {
             .and_then(Value::as_str)
             .ok_or("Missing directory")?;
         let route = match input.get("route") {
-            None => "blue_right".to_owned(),
+            None => String::new(),
             Some(v) => format_arg("route", "optional_string", v)?,
         };
         let duration_s = match input.get("duration_s") {
@@ -297,6 +363,116 @@ fn call(params: &Value) -> Result<Value, String> {
             duration_s,
             rebuild,
         ]);
+    }
+    if name == "sim_run" {
+        let dir = input
+            .get("directory")
+            .and_then(Value::as_str)
+            .ok_or("Missing directory")?;
+        let route = match input.get("route") {
+            None => String::new(),
+            Some(v) => format_arg("route", "optional_string", v)?,
+        };
+        let field = match input.get("field") {
+            None => "auto".to_owned(),
+            Some(v) => format_arg("field", "optional_string", v)?,
+        };
+        let duration_s = match input.get("duration_s") {
+            None => "25".to_owned(),
+            Some(v) => format_arg("duration_s", "optional_number", v)?,
+        };
+        let seed = match input.get("seed") {
+            None => "0".to_owned(),
+            Some(v) => format_arg("seed", "optional_integer", v)?,
+        };
+        let rebuild = match input.get("rebuild") {
+            None => "true".to_owned(),
+            Some(v) => format_arg("rebuild", "optional_boolean", v)?,
+        };
+        return crate::agent::dispatch(&[
+            "sim-run".into(),
+            dir.to_owned(),
+            route,
+            field,
+            duration_s,
+            seed,
+            rebuild,
+        ]);
+    }
+    if name == "sim_batch" {
+        let dir = input
+            .get("directory")
+            .and_then(Value::as_str)
+            .ok_or("Missing directory")?;
+        let route = match input.get("route") {
+            None => String::new(),
+            Some(v) => format_arg("route", "optional_string", v)?,
+        };
+        let field = match input.get("field") {
+            None => "auto".to_owned(),
+            Some(v) => format_arg("field", "optional_string", v)?,
+        };
+        let count = match input.get("count") {
+            None => "8".to_owned(),
+            Some(v) => format_arg("count", "optional_integer", v)?,
+        };
+        let duration_s = match input.get("duration_s") {
+            None => "25".to_owned(),
+            Some(v) => format_arg("duration_s", "optional_number", v)?,
+        };
+        let jitter_mm = match input.get("jitter_mm") {
+            None => "0".to_owned(),
+            Some(v) => format_arg("jitter_mm", "optional_number", v)?,
+        };
+        let workers = match input.get("workers") {
+            None => "0".to_owned(),
+            Some(v) => format_arg("workers", "optional_integer", v)?,
+        };
+        return crate::agent::dispatch(&[
+            "sim-batch".into(),
+            dir.to_owned(),
+            route,
+            field,
+            count,
+            duration_s,
+            jitter_mm,
+            workers,
+        ]);
+    }
+    if name == "sim_calibrate" {
+        let dir = input
+            .get("directory")
+            .and_then(Value::as_str)
+            .ok_or("Missing directory")?;
+        let log_path = input
+            .get("log")
+            .and_then(Value::as_str)
+            .ok_or("Missing log")?;
+        let max_iters = match input.get("max_iters") {
+            None => "120".to_owned(),
+            Some(v) => format_arg("max_iters", "optional_integer", v)?,
+        };
+        let mut args = vec![
+            "sim-calibrate".into(),
+            dir.to_owned(),
+            log_path.to_owned(),
+            max_iters,
+        ];
+        if let Some(v) = input.get("out_params_json") {
+            args.push(format_arg("out_params_json", "optional_string", v)?);
+        }
+        return crate::agent::dispatch(&args);
+    }
+    if name == "sim_placeholder" {
+        let template = match input.get("template") {
+            None => "tank".to_owned(),
+            Some(v) => format_arg("template", "optional_string", v)?,
+        };
+        let mut args = vec!["sim-placeholder".into(), template];
+        if let Some(v) = input.get("out_spec_json") {
+            args.push(format_arg("out_spec_json", "optional_string", v)?);
+        }
+        return crate::agent::dispatch(&args);
     }
 
     let is_session_tool = SESSION_TOOLS.contains(&name);
@@ -469,6 +645,12 @@ mod tests {
         let tools = response["result"]["tools"].as_array().expect("tools array");
         assert!(tools.iter().any(|t| t["name"] == "workspace_state"));
         assert!(tools.iter().any(|t| t["name"] == "run_sim"));
+        assert!(tools.iter().any(|t| t["name"] == "sim_run"));
+        assert!(tools.iter().any(|t| t["name"] == "sim_batch"));
+        assert!(tools.iter().any(|t| t["name"] == "sim_calibrate"));
+        assert!(tools.iter().any(|t| t["name"] == "sim_import_onshape"));
+        assert!(tools.iter().any(|t| t["name"] == "sim_placeholder"));
+        assert!(tools.iter().any(|t| t["name"] == "sim_fields"));
         let inspect = tools
             .iter()
             .find(|t| t["name"] == "inspect")
@@ -477,5 +659,20 @@ mod tests {
             .as_array()
             .expect("required array")
             .is_empty());
+    }
+
+    #[test]
+    fn mcp_sim_fields_and_placeholder_work() {
+        let fields_resp = message(
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sim_fields"}}"#,
+        )
+        .expect("sim_fields response");
+        assert_eq!(fields_resp["result"]["isError"], false);
+
+        let placeholder_resp = message(
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"sim_placeholder","arguments":{"template":"mecanum"}}}"#,
+        )
+        .expect("sim_placeholder response");
+        assert_eq!(placeholder_resp["result"]["isError"], false);
     }
 }

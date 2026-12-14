@@ -7,6 +7,7 @@ description = "Physical parameter calibration against real robot logs and headle
 publish = false
 
 [dependencies]
+base64 = "0.22"
 ozton-sim-core = { path = "../ozton-sim-core" }
 ozton-analysis = { path = "../ozton-analysis" }
 ozton-robot = { path = "../ozton-robot" }
