@@ -1,0 +1,19 @@
+[package]
+name = "ozton-sim-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "General-purpose 3D Rapier physics engine, robot/field specifications, scoring, and IPC protocol for the Ozton VEX V5 simulator."
+publish = false
+
+[dependencies]
+rapier3d-f64 = { version = "0.36", features = ["enhanced-determinism", "serde-serialize"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml_ng = "0.10"
+thiserror = "2"
+ozton-robot = { path = "../ozton-robot" }
+
+[lints.rust]
+warnings = "deny"
+unsafe_op_in_unsafe_fn = "deny"
