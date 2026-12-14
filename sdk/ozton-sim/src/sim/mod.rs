@@ -130,10 +130,8 @@ pub fn port_device_type_for_spec(robot: &SimRobotSpec, port_1based: usize) -> V5
     if !(1..=21).contains(&port_u8) {
         return V5_DeviceType::kDeviceTypeNoSensor;
     }
-    for tx in &robot.transmissions {
-        if tx.motors.iter().any(|m| m.port == port_u8) {
-            return V5_DeviceType::kDeviceTypeMotorSensor;
-        }
+    if robot.motors.iter().any(|m| m.port == port_u8) {
+        return V5_DeviceType::kDeviceTypeMotorSensor;
     }
     for s in &robot.sensors {
         if s.port == port_u8 {
@@ -233,8 +231,7 @@ impl SimWorld {
 
         let cwd = std::env::current_dir().unwrap_or_default();
         let robot = SimRobotSpec::discover(&cwd).unwrap_or_else(|e| {
-            eprintln!("[ozton-sim] warning: SimRobotSpec::discover failed ({e}); using placeholder tank");
-            SimRobotSpec::placeholder_tank()
+            panic!("[ozton-sim] failed to load CAD robot spec: {e}");
         });
 
         let route = std::env::var("OZTON_SIM_ROUTE").unwrap_or_else(|_| "blue_right".to_string());

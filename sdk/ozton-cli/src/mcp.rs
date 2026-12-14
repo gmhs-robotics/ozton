@@ -245,17 +245,9 @@ const TOOLS: &[ToolDef] = &[
     ),
     (
         "sim_import_onshape",
-        "Import an Onshape assembly JSON snapshot into a SimRobotSpec (optionally writing JSON to disk).",
+        "Import an Onshape assembly JSON snapshot or Onshape URL into a SimRobotSpec (optionally writing JSON to disk).",
         &[
             ("source", "string"),
-            ("out_spec_json", "optional_string"),
-        ],
-    ),
-    (
-        "sim_placeholder",
-        "Generate a built-in placeholder VEX V5 SimRobotSpec (tank or mecanum), optionally writing JSON to disk.",
-        &[
-            ("template", "optional_string"),
             ("out_spec_json", "optional_string"),
         ],
     ),
@@ -311,7 +303,6 @@ fn definitions() -> Vec<Value> {
                             | "sim_batch"
                             | "sim_calibrate"
                             | "sim_import_onshape"
-                            | "sim_placeholder"
                     ),
                     "destructiveHint": false
                 }
@@ -460,17 +451,6 @@ fn call(params: &Value) -> Result<Value, String> {
         ];
         if let Some(v) = input.get("out_params_json") {
             args.push(format_arg("out_params_json", "optional_string", v)?);
-        }
-        return crate::agent::dispatch(&args);
-    }
-    if name == "sim_placeholder" {
-        let template = match input.get("template") {
-            None => "tank".to_owned(),
-            Some(v) => format_arg("template", "optional_string", v)?,
-        };
-        let mut args = vec!["sim-placeholder".into(), template];
-        if let Some(v) = input.get("out_spec_json") {
-            args.push(format_arg("out_spec_json", "optional_string", v)?);
         }
         return crate::agent::dispatch(&args);
     }
@@ -649,7 +629,6 @@ mod tests {
         assert!(tools.iter().any(|t| t["name"] == "sim_batch"));
         assert!(tools.iter().any(|t| t["name"] == "sim_calibrate"));
         assert!(tools.iter().any(|t| t["name"] == "sim_import_onshape"));
-        assert!(tools.iter().any(|t| t["name"] == "sim_placeholder"));
         assert!(tools.iter().any(|t| t["name"] == "sim_fields"));
         let inspect = tools
             .iter()
@@ -662,17 +641,25 @@ mod tests {
     }
 
     #[test]
-    fn mcp_sim_fields_and_placeholder_work() {
+    fn mcp_sim_fields_and_import_onshape_work() {
         let fields_resp = message(
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sim_fields"}}"#,
         )
         .expect("sim_fields response");
         assert_eq!(fields_resp["result"]["isError"], false);
 
-        let placeholder_resp = message(
-            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"sim_placeholder","arguments":{"template":"mecanum"}}}"#,
-        )
-        .expect("sim_placeholder response");
-        assert_eq!(placeholder_resp["result"]["isError"], false);
+        let clawbot = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/clawbot-v5/clawbot_onshape.json");
+        let req = json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "sim_import_onshape",
+                "arguments": { "source": clawbot.to_string_lossy() }
+            }
+        });
+        let import_resp = message(&req.to_string()).expect("sim_import_onshape response");
+        assert_eq!(import_resp["result"]["isError"], false);
     }
 }

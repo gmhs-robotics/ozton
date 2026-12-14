@@ -472,22 +472,29 @@ impl Tuning {
                 .clicked()
             {
                 if let Some(log_path) = effective_log {
-                    let spec = root
-                        .and_then(|r| SimRobotSpec::discover(r).ok())
-                        .unwrap_or_else(SimRobotSpec::placeholder_tank);
-                    let cfg = CalibrationConfig {
-                        max_iterations: self.cal_max_iters,
-                        holdout_fraction: self.cal_holdout,
-                        ..CalibrationConfig::default()
-                    };
-                    let (tx, rx) = mpsc::channel();
-                    self.cal_rx = Some(rx);
-                    self.cal_save_status = None;
-                    thread::spawn(move || {
-                        let res = calibrate_from_logs(&spec, &[log_path], &cfg)
-                            .map_err(|e| e.to_string());
-                        let _ = tx.send(res);
-                    });
+                    match root
+                        .ok_or_else(|| "Open a project with sim_robot.json first".to_owned())
+                        .and_then(|r| SimRobotSpec::discover(r).map_err(|e| e.to_string()))
+                    {
+                        Ok(spec) => {
+                            let cfg = CalibrationConfig {
+                                max_iterations: self.cal_max_iters,
+                                holdout_fraction: self.cal_holdout,
+                                ..CalibrationConfig::default()
+                            };
+                            let (tx, rx) = mpsc::channel();
+                            self.cal_rx = Some(rx);
+                            self.cal_save_status = None;
+                            thread::spawn(move || {
+                                let res = calibrate_from_logs(&spec, &[log_path], &cfg)
+                                    .map_err(|e| e.to_string());
+                                let _ = tx.send(res);
+                            });
+                        }
+                        Err(e) => {
+                            self.cal_save_status = Some((false, e));
+                        }
+                    }
                 }
             }
             if busy {
@@ -525,18 +532,18 @@ impl Tuning {
                             ui.end_row();
                             ui.label("Fitted Mass / Drag");
                             ui.monospace(format!(
-                                "{:.2} kg · roll {:.2} N · visc {:.3}",
+                                "{:.2} kg · c_rr {:.3} · visc {:.3}",
                                 rep.fitted_params.mass_kg,
-                                rep.fitted_params.rolling_drag_n,
+                                rep.fitted_params.rolling_resistance_coeff,
                                 rep.fitted_params.viscous_lin_drag
                             ));
                             ui.end_row();
-                            ui.label("Fitted Grip / Drive");
+                            ui.label("Fitted Grip / Mechanics");
                             ui.monospace(format!(
                                 "mu_long {:.3} · mu_lat_omni {:.3} · eff {:.3} · torque {:.3}x",
                                 rep.fitted_params.mu_long_peak,
                                 rep.fitted_params.mu_lat_omni,
-                                rep.fitted_params.drivetrain_efficiency,
+                                rep.fitted_params.transmission_efficiency,
                                 rep.fitted_params.motor_torque_scale
                             ));
                             ui.end_row();
@@ -546,21 +553,31 @@ impl Tuning {
                     }
                     if let Some(project_root) = root {
                         if theme::primary(ui, "Save to sim_robot.json").clicked() {
-                            let mut spec = SimRobotSpec::discover(project_root)
-                                .unwrap_or_else(|_| SimRobotSpec::placeholder_tank());
-                            spec.physics = rep.fitted_params;
-                            let out = project_root.join("sim_robot.json");
-                            match spec.write_json(&out) {
-                                Ok(()) => {
-                                    self.cal_save_status = Some((
-                                        true,
-                                        format!("Saved fitted PhysicsParams to {}", out.display()),
-                                    ));
-                                    saved_params = Some(rep.fitted_params);
+                            match SimRobotSpec::discover(project_root) {
+                                Ok(mut spec) => {
+                                    spec.physics = rep.fitted_params;
+                                    let out = project_root.join("sim_robot.json");
+                                    match spec.write_json(&out) {
+                                        Ok(()) => {
+                                            self.cal_save_status = Some((
+                                                true,
+                                                format!("Saved fitted PhysicsParams to {}", out.display()),
+                                            ));
+                                            saved_params = Some(rep.fitted_params);
+                                        }
+                                        Err(e) => {
+                                            self.cal_save_status = Some((
+                                                false,
+                                                format!("Failed to save sim_robot.json: {e}"),
+                                            ));
+                                        }
+                                    }
                                 }
                                 Err(e) => {
-                                    self.cal_save_status =
-                                        Some((false, format!("Failed to save sim_robot.json: {e}")));
+                                    self.cal_save_status = Some((
+                                        false,
+                                        format!("No CAD sim_robot.json found to update: {e}"),
+                                    ));
                                 }
                             }
                         }

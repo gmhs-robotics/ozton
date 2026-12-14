@@ -1,5 +1,5 @@
 //! General-purpose headless 3D physics simulator runner, batch sweep, log calibration,
-//! Onshape/placeholder robot spec generators, and competition field registry helpers.
+//! Onshape CAD robot spec import, and competition field registry helpers.
 
 use std::{
     collections::BTreeMap,
@@ -28,15 +28,12 @@ fn resolve_field_id(spec: &SimRobotSpec, route: &str, field_opt: Option<&str>) -
     if route.to_ascii_lowercase().contains("skills") {
         "override_skills".into()
     } else {
-        "override_match".into()
+        "empty".into()
     }
 }
 
 pub fn default_route_for_project(project_root: &Path) -> String {
     if let Ok(spec) = SimRobotSpec::discover(project_root) {
-        if spec.start_poses.contains_key("blue_right") {
-            return "blue_right".into();
-        }
         if spec.start_poses.contains_key("default") {
             return "default".into();
         }
@@ -44,7 +41,7 @@ pub fn default_route_for_project(project_root: &Path) -> String {
             return first.clone();
         }
     }
-    "blue_right".into()
+    "default".into()
 }
 
 /// Backwards-compatible `run-sim` entrypoint.
@@ -252,25 +249,6 @@ pub fn import_onshape(source: &str, out_spec_json: Option<&Path>) -> Result<Valu
     }
     Ok(json!({
         "source": source,
-        "written_spec_path": out_spec_json.map(PathBuf::from),
-        "report": res.report,
-        "spec": res.spec,
-    }))
-}
-
-/// Generate a built-in placeholder VEX V5 robot spec (`sim-placeholder`).
-pub fn placeholder(template: &str, out_spec_json: Option<&Path>) -> Result<Value, String> {
-    let res = ozton_sim_onshape::placeholder_assembly(template);
-    if let Some(out_path) = out_spec_json {
-        if let Some(parent) = out_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-        }
-        res.spec.write_json(out_path).map_err(|e| e.to_string())?;
-    }
-    Ok(json!({
-        "template": template,
         "written_spec_path": out_spec_json.map(PathBuf::from),
         "report": res.report,
         "spec": res.spec,

@@ -67,10 +67,169 @@ use crate::{
 
 /// Serialize tests that mutate the global `SimWorld` singleton via FFI calls.
 static FFI_TEST_LOCK: Mutex<()> = Mutex::new(());
+static TEST_SPEC_INIT: std::sync::Once = std::sync::Once::new();
+
+fn test_cad_robot_spec() -> SimRobotSpec {
+    use ozton_sim_core::{
+        add_wheel_assembly, BodySpec, ColliderShape, ColliderSpec, ColliderSurface, FootprintSpec,
+        JointKind, JointSpec, MechanicalNode, MotorSpec, PhysicsParams, PneumaticCylinderSpec,
+        PneumaticSystemSpec, RotationTarget, ShaftSpec, SpecSource, WheelSurfaceKind,
+        SIM_SPEC_SCHEMA_VERSION,
+    };
+    let mut bodies = vec![
+        BodySpec {
+            id: "chassis".into(),
+            name: "Chassis".into(),
+            is_chassis: true,
+            mass_kg: 5.5,
+            com_local_m: [0.0, 0.0, 0.12],
+            inertia_diag_kg_m2: [0.20, 0.22, 0.32],
+            initial_pos_local_m: [0.0; 3],
+            initial_quat_xyzw: [0.0, 0.0, 0.0, 1.0],
+            colliders: vec![ColliderSpec {
+                local_pos_m: [0.0, 0.0, 0.16],
+                local_quat_xyzw: [0.0, 0.0, 0.0, 1.0],
+                shape: ColliderShape::Box { half_extents_m: [0.19, 0.19, 0.13] },
+                friction: 0.25,
+                restitution: 0.12,
+                is_sensor: false,
+                surface: ColliderSurface::Standard,
+            }],
+            mesh_node: None,
+        },
+        BodySpec {
+            id: "clamp_jaw".into(),
+            name: "Clamp".into(),
+            is_chassis: false,
+            mass_kg: 0.2,
+            com_local_m: [0.0; 3],
+            inertia_diag_kg_m2: [0.002; 3],
+            initial_pos_local_m: [0.0, -0.17, 0.10],
+            initial_quat_xyzw: [0.0, 0.0, 0.0, 1.0],
+            colliders: vec![ColliderSpec {
+                local_pos_m: [0.0; 3],
+                local_quat_xyzw: [0.0, 0.0, 0.0, 1.0],
+                shape: ColliderShape::Box { half_extents_m: [0.04, 0.03, 0.03] },
+                friction: 0.5,
+                restitution: 0.05,
+                is_sensor: false,
+                surface: ColliderSurface::Standard,
+            }],
+            mesh_node: None,
+        },
+    ];
+    let mut joints = vec![JointSpec {
+        id: "clamp_joint".into(),
+        name: "Clamp Slide".into(),
+        parent_body: "chassis".into(),
+        child_body: "clamp_jaw".into(),
+        kind: JointKind::Prismatic { axis: [0.0, 0.0, -1.0], limits_m: Some([0.0, 0.05]) },
+        parent_anchor_m: [0.0, -0.17, 0.10],
+        child_anchor_m: [0.0; 3],
+        damping: 4.0,
+        stiffness: 0.0,
+        home_position: 0.0,
+    }];
+    let w_jid = add_wheel_assembly(
+        &mut bodies,
+        &mut joints,
+        "w_l",
+        "Left Wheel",
+        "chassis",
+        [-0.16, 0.0, 0.05],
+        [-1.0, 0.0, 0.0],
+        0.05,
+        0.025,
+        0.1,
+        ColliderSurface::AnisotropicWheel {
+            kind: WheelSurfaceKind::Omni,
+            spin_axis_local: [-1.0, 0.0, 0.0],
+            radius_m: 0.05,
+            mu_long: None,
+            mu_lat: None,
+        },
+    );
+    let r_jid = add_wheel_assembly(
+        &mut bodies,
+        &mut joints,
+        "w_r",
+        "Right Wheel",
+        "chassis",
+        [0.16, 0.0, 0.05],
+        [-1.0, 0.0, 0.0],
+        0.05,
+        0.025,
+        0.1,
+        ColliderSurface::AnisotropicWheel {
+            kind: WheelSurfaceKind::Omni,
+            spin_axis_local: [-1.0, 0.0, 0.0],
+            radius_m: 0.05,
+            mu_long: None,
+            mu_lat: None,
+        },
+    );
+    SimRobotSpec {
+        schema_version: SIM_SPEC_SCHEMA_VERSION,
+        name: "Test CAD Robot".into(),
+        source: SpecSource::Custom,
+        footprint: FootprintSpec::default(),
+        physics: PhysicsParams::default(),
+        bodies,
+        joints,
+        shafts: vec![ShaftSpec {
+            id: "aux_shaft".into(),
+            name: "Aux Shaft".into(),
+            inertia_kg_m2: 0.0005,
+            damping_nm_s_per_rad: 0.001,
+            stiction_nm: 0.005,
+        }],
+        motors: vec![
+            MotorSpec { id: "m11".into(), name: "M11".into(), port: 11, gearset: MotorGearset::Blue, reversed: false, node: MechanicalNode::Joint { id: w_jid.clone() } },
+            MotorSpec { id: "m19".into(), name: "M19".into(), port: 19, gearset: MotorGearset::Blue, reversed: false, node: MechanicalNode::Joint { id: r_jid } },
+            MotorSpec { id: "m12".into(), name: "M12".into(), port: 12, gearset: MotorGearset::Green, reversed: false, node: MechanicalNode::Shaft { id: "aux_shaft".into() } },
+        ],
+        connections: Vec::new(),
+        pneumatics: PneumaticSystemSpec {
+            tank_volume_l: 0.33,
+            initial_pressure_psi: 100.0,
+            regulated_pressure_psi: 60.0,
+            cylinders: vec![PneumaticCylinderSpec {
+                id: "cyl_a".into(),
+                name: "Clamp Cylinder".into(),
+                adi_port: 1,
+                double_acting: true,
+                bore_m: 0.010,
+                stroke_m: 0.050,
+                joint_id: Some("clamp_joint".into()),
+                actuation_delay_s: 0.030,
+                air_per_stroke_l: 0.018,
+            }],
+        },
+        sensors: vec![
+            SensorSpec { id: "radio".into(), name: "Radio".into(), port: 1, adi_port: None, body_id: "chassis".into(), mount_m: [0.0, 0.0, 0.2], mount_rpy_rad: [0.0; 3], reversed: false, kind: SensorKind::Radio },
+            SensorSpec { id: "imu".into(), name: "IMU".into(), port: 15, adi_port: None, body_id: "chassis".into(), mount_m: [0.0, 0.0, 0.08], mount_rpy_rad: [0.0; 3], reversed: false, kind: SensorKind::Imu },
+            SensorSpec { id: "rot".into(), name: "Wheel Rot".into(), port: 17, adi_port: None, body_id: "chassis".into(), mount_m: [0.0, 0.0, 0.05], mount_rpy_rad: [0.0; 3], reversed: false, kind: SensorKind::Rotation { target: RotationTarget::Node { node: MechanicalNode::Joint { id: w_jid }, revs_per_unit: 1.0 / core::f64::consts::TAU } } },
+            SensorSpec { id: "front".into(), name: "Front".into(), port: 10, adi_port: None, body_id: "chassis".into(), mount_m: [0.0, 0.19, 0.10], mount_rpy_rad: [0.0; 3], reversed: false, kind: SensorKind::Distance },
+        ],
+        cad: None,
+        start_poses: Default::default(),
+    }
+}
+
+fn ensure_test_spec_env() {
+    TEST_SPEC_INIT.call_once(|| {
+        let path = std::env::temp_dir().join(format!("ozton-sim-test-spec-{}.json", std::process::id()));
+        test_cad_robot_spec().write_json(&path).unwrap();
+        // Safety: initialized once under FFI_TEST_LOCK before SimWorld::new() reads env.
+        unsafe {
+            std::env::set_var("OZTON_SIM_ROBOT_SPEC", &path);
+        }
+    });
+}
 
 #[test]
 fn dynamic_port_discovery_from_sim_robot_spec() {
-    let mut spec = SimRobotSpec::placeholder_tank();
+    let mut spec = test_cad_robot_spec();
     assert_eq!(
         port_device_type_for_spec(&spec, 1),
         V5_DeviceType::kDeviceTypeRadioSensor
@@ -163,21 +322,9 @@ fn dynamic_port_discovery_from_sim_robot_spec() {
         V5_DeviceType::kDeviceTypeAdiSensor
     );
 
-    // Mecanum spec should discover 4 drive wheel ports cleanly
-    let mec = SimRobotSpec::placeholder_mecanum();
-    for p in [11, 12, 19, 20] {
-        assert_eq!(
-            port_device_type_for_spec(&mec, p),
-            V5_DeviceType::kDeviceTypeMotorSensor
-        );
-    }
-    assert_eq!(
-        port_device_type_for_spec(&mec, 13),
-        V5_DeviceType::kDeviceTypeNoSensor
-    );
-
     // Verify FFI vexDeviceGetStatus matches world's spec + internal ADI port
     let _guard = FFI_TEST_LOCK.lock().unwrap();
+    ensure_test_spec_env();
     let mut statuses = [V5_DeviceType::kDeviceTypeNoSensor; V5_MAX_DEVICE_PORTS];
     let n = unsafe { vexDeviceGetStatus(statuses.as_mut_ptr()) };
     assert!(n >= 21);
@@ -194,6 +341,7 @@ fn dynamic_port_discovery_from_sim_robot_spec() {
 #[test]
 fn virtual_controller_axes_buttons_and_display_lines() {
     let _guard = FFI_TEST_LOCK.lock().unwrap();
+    ensure_test_spec_env();
     {
         let mut w = world().lock().unwrap();
         w.controllers[0] = ControllerInput {
@@ -360,6 +508,7 @@ fn virtual_controller_axes_buttons_and_display_lines() {
 #[test]
 fn adi_and_pneumatic_actuation_and_pressure_drop() {
     let _guard = FFI_TEST_LOCK.lock().unwrap();
+    ensure_test_spec_env();
     let adi_dev = vexDeviceGetByIndex((INTERNAL_ADI_PORT - 1) as u32);
     {
         let mut w = world().lock().unwrap();
@@ -439,6 +588,7 @@ fn adi_and_pneumatic_actuation_and_pressure_drop() {
 #[test]
 fn motor_control_taring_and_fault_flags() {
     let _guard = FFI_TEST_LOCK.lock().unwrap();
+    ensure_test_spec_env();
     let motor_dev = handle_from_index(10); // Smart port 11 (Blue drive motor in placeholder_tank)
     {
         let mut w = world().lock().unwrap();
@@ -537,6 +687,7 @@ fn motor_control_taring_and_fault_flags() {
 #[test]
 fn sensor_ffi_reads_from_physics_world_sensors() {
     let _guard = FFI_TEST_LOCK.lock().unwrap();
+    ensure_test_spec_env();
     {
         let mut w = world().lock().unwrap();
         if let Some(imu) = &mut w.physics.sensors.imu {
