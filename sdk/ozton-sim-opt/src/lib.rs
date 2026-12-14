@@ -1,11 +1,22 @@
 //! Physical parameter calibration against real robot logs and headless parallel
 //! simulation runner for autonomous robustness and parameter optimization.
 
+pub mod batch;
+pub mod calibrate;
+pub mod recording;
+
 use std::path::{Path, PathBuf};
 
-use ozton_sim_core::{PhysicsParams, ScoreBreakdown, SimRobotSpec};
+use ozton_sim_core::{PhysicsParams, ScoreBreakdown};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use batch::{
+    build_host_sim_binary, expected_host_sim_binary, optimize_auton, pose_jitter_for_seed,
+    run_parallel_batch, run_single_rollout, AutonCandidateEval, AutonOptConfig, AutonOptReport,
+    ParamAxis, SingleRolloutRequest,
+};
+pub use calibrate::{calibrate_from_logs, calibrate_from_sessions};
 
 #[derive(Debug, Error)]
 pub enum OptError {
@@ -61,12 +72,43 @@ pub struct BatchRolloutConfig {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct RolloutEvent {
+    pub t_s: Option<f64>,
+    pub source: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RolloutOutcome {
     pub seed: u64,
     pub completed: bool,
     pub duration_s: f64,
     pub max_loc_error_mm: f64,
+    #[serde(default)]
+    pub mean_loc_error_mm: f64,
+    #[serde(default)]
+    pub max_heading_error_deg: f64,
+    #[serde(default)]
+    pub max_step_jump_mm: f64,
+    #[serde(default)]
+    pub max_slip_mps: f64,
+    #[serde(default)]
+    pub yaw_reversals: u32,
     pub collision_time_s: f64,
+    #[serde(default)]
+    pub dsr_samples: usize,
+    #[serde(default)]
+    pub dsr_accepted: usize,
+    #[serde(default)]
+    pub dsr_out_of_field: usize,
+    #[serde(default)]
+    pub dsr_max_residual_mm: f64,
+    #[serde(default)]
+    pub final_pose: Option<[f64; 3]>,
+    #[serde(default)]
+    pub completed_event: Option<String>,
+    #[serde(default)]
+    pub events: Vec<RolloutEvent>,
     pub score: Option<ScoreBreakdown>,
     pub log_path: Option<PathBuf>,
     pub stop_reason: Option<String>,
@@ -82,38 +124,12 @@ pub struct BatchReport {
     pub outcomes: Vec<RolloutOutcome>,
 }
 
-/// Calibrate `PhysicsParams` against one or more real robot binary `.log` recordings.
-pub fn calibrate_from_logs(
-    spec: &SimRobotSpec,
-    _log_paths: &[PathBuf],
-    _cfg: &CalibrationConfig,
-) -> Result<CalibrationReport, OptError> {
-    Ok(CalibrationReport {
-        initial_params: spec.physics,
-        fitted_params: spec.physics,
-        train_rmse_before: 0.0,
-        train_rmse_after: 0.0,
-        holdout_rmse_before: 0.0,
-        holdout_rmse_after: 0.0,
-        samples_used: 0,
-        iterations: 0,
-        notes: vec!["Calibration scaffold initialized".into()],
-    })
-}
-
-/// Run a single headless rollout or batch sweep across multiple seeds/configs in parallel.
-pub fn run_parallel_batch(_cfg: &BatchRolloutConfig) -> Result<BatchReport, OptError> {
-    Ok(BatchReport {
-        total_runs: 0,
-        completed_runs: 0,
-        completion_rate: 0.0,
-        mean_duration_s: 0.0,
-        mean_score: 0.0,
-        outcomes: Vec::new(),
-    })
-}
-
 pub fn save_calibrated_params(path: &Path, params: &PhysicsParams) -> Result<(), OptError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
     let json = serde_json::to_string_pretty(params)
         .map_err(|e| OptError::Calibration(e.to_string()))?;
     std::fs::write(path, json)?;
