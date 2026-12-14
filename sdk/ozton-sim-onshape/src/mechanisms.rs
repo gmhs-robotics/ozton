@@ -1,21 +1,24 @@
-//! Joint synthesis from Onshape mates, automatic mechanical connection inference
-//! (coaxial shafts, spur gear meshes, chain/sprocket loops, mate relations),
-//! drivetrain/mechanism/sensor binding, and optional `robot.yaml` port synchronization.
+//! Pure component-and-connection mechanical graph synthesis from Onshape CAD.
+//!
+//! Derives joints, coaxial shafts, spur gear meshes, chain/sprocket loops, rack-and-pinion
+//! couplings, Onshape mate relations (`GEAR`, `RACK_AND_PINION`, `SCREW`, `LINEAR`), motors,
+//! pneumatic cylinders, and sensors directly from geometry, mates, and component definitions —
+//! with zero subsystem-specific classification.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use ozton_robot::{DeviceKind, Robot};
 use ozton_sim_core::{
-    IntakeSpec, JointKind, JointSpec, MotorGearset, MotorInputSpec, PneumaticCylinderSpec,
-    PneumaticSystemSpec, RotationTarget, SensorKind, SensorSpec, SimRobotSpec, TransmissionKind,
-    TransmissionSpec, TransmissionTarget, WheelKind, WheelSpec,
+    ConnectionKind, JointKind, JointSpec, MechanicalConnectionSpec, MechanicalNode, MotorGearset,
+    MotorSpec, PneumaticCylinderSpec, PneumaticSystemSpec, RotationTarget, SensorKind, SensorSpec,
+    ShaftSpec, SimRobotSpec, StartPoseSpec,
 };
 
 use crate::{
     assembly::{MateEntity, OnshapeAssembly},
     math::*,
     traversal::{Feature, Part, Scene},
-    vex_catalog::{Component, Sensor as VexSensor, Wheel as VexWheel, PITCH_RADIUS_PER_TOOTH},
+    vex_catalog::{Component, Sensor as VexSensor, PITCH_RADIUS_PER_TOOTH},
     ImportReport,
 };
 
@@ -32,7 +35,6 @@ pub(crate) fn synthesize(
     let mut reserved_ports: BTreeSet<u8> = BTreeSet::new();
     let mut allocated_ports: BTreeSet<u8> = BTreeSet::new();
 
-    // Reserve ports from robot.yaml so auto-allocated ports never steal them.
     if let Some(ry) = robot_yaml {
         for dev in ry.devices.values() {
             reserved_ports.insert(dev.port);
@@ -52,7 +54,9 @@ pub(crate) fn synthesize(
             next_port += 1;
         }
         if next_port > 21 {
-            return Err(crate::ImportError::Invalid("no free V5 smart ports remaining".into()));
+            return Err(crate::ImportError::Invalid(
+                "no free V5 smart ports remaining".into(),
+            ));
         }
         let p = next_port;
         allocated_ports.insert(p);
@@ -61,11 +65,27 @@ pub(crate) fn synthesize(
     };
 
     // 1. Convert non-fastened Onshape mates between distinct rigid bodies into JointSpec.
+    let mut joined_body_pairs: BTreeSet<(usize, usize)> = BTreeSet::new();
+    for j in &spec.joints {
+        if let (Some(pb), Some(cb)) = (
+            spec.bodies.iter().position(|b| b.id == j.parent_body),
+            spec.bodies.iter().position(|b| b.id == j.child_body),
+        ) {
+            joined_body_pairs.insert((pb.min(cb), pb.max(cb)));
+        }
+    }
     for f in &scene.features {
         let kind = f.kind();
         if !matches!(
             kind.as_str(),
-            "REVOLUTE" | "SLIDER" | "CYLINDRICAL" | "BALL" | "PIN_SLOT" | "PINSLOT" | "PLANAR" | "PARALLEL"
+            "REVOLUTE"
+                | "SLIDER"
+                | "CYLINDRICAL"
+                | "BALL"
+                | "PIN_SLOT"
+                | "PINSLOT"
+                | "PLANAR"
+                | "PARALLEL"
         ) {
             continue;
         }
@@ -81,8 +101,12 @@ pub(crate) fn synthesize(
         if b1 == b2 {
             continue;
         }
-        // Prefer lower body index (0 = chassis) as parent.
-        let (parent_b, child_b, e_parent, e_child, p_part, c_part) = if b1 < b2 {
+        // Skip redundant parallel mates between the exact same pair of rigid bodies
+        // (avoids overconstraining the impulse solver when CAD fuses one side of a loop).
+        if !joined_body_pairs.insert((b1.min(b2), b1.max(b2))) {
+            continue;
+        }
+        let (parent_b, child_b, e_parent, _e_child, p_part, _c_part) = if b1 < b2 {
             (b1, b2, &entities[0], &entities[1], p_idx, c_idx)
         } else {
             (b2, b1, &entities[1], &entities[0], c_idx, p_idx)
@@ -91,8 +115,11 @@ pub(crate) fn synthesize(
         let child_pose = body_frames[child_b];
         let (parent_anchor, axis_parent) =
             mate_anchor_and_axis(e_parent, &scene.parts[p_part], parent_pose, rebase);
-        let (child_anchor, _) =
-            mate_anchor_and_axis(e_child, &scene.parts[c_part], child_pose, rebase);
+        // Project the exact same world pivot point into the child body frame so initial
+        // joint positional error at t=0 is strictly zero even when Onshape matedCS faces
+        // are offset along the pin axis.
+        let pivot_w = point(parent_pose, parent_anchor);
+        let child_anchor = point(inverse(child_pose), pivot_w);
 
         let data = &f.data.feature_data;
         let joint_kind = match kind.as_str() {
@@ -123,79 +150,472 @@ pub(crate) fn synthesize(
             _ => continue,
         };
 
-        let joint_id = if f.data.name.trim().is_empty() {
+        let base_name = if !data.name.trim().is_empty() {
+            data.name.as_str()
+        } else if !f.data.name.trim().is_empty() {
+            f.data.name.as_str()
+        } else {
+            ""
+        };
+        let mut joint_id = if base_name.is_empty() {
             format!("joint_{}", spec.joints.len())
         } else {
-            sanitize_ident(&f.data.name)
+            sanitize_ident(base_name)
         };
+        if spec.joints.iter().any(|j| j.id == joint_id) {
+            joint_id = format!("{joint_id}_{}", spec.joints.len());
+        }
+
         mate_to_joint.insert(f.id(), joint_id.clone());
         if !f.data.id.is_empty() {
             mate_to_joint.insert(f.data.id.clone(), joint_id.clone());
         }
         spec.joints.push(JointSpec {
             id: joint_id,
-            name: if f.data.name.is_empty() {
+            name: if base_name.is_empty() {
                 format!("{kind} joint")
             } else {
-                f.data.name.clone()
+                base_name.to_owned()
             },
             parent_body: spec.bodies[parent_b].id.clone(),
             child_body: spec.bodies[child_b].id.clone(),
             kind: joint_kind,
             parent_anchor_m: parent_anchor,
             child_anchor_m: child_anchor,
-            damping: if matches!(kind.as_str(), "SLIDER") { 5.0 } else { 0.5 },
+            damping: if matches!(kind.as_str(), "SLIDER") {
+                5.0
+            } else {
+                0.15
+            },
             stiffness: 0.0,
             home_position: 0.0,
         });
     }
 
-    // 2. Parse explicit Onshape mate relations (GEAR, RACK_AND_PINION, SCREW, LINEAR).
-    let mut relation_ratios: BTreeMap<String, (TransmissionKind, f64)> = BTreeMap::new();
+    // 2. Convert explicit Onshape mate relations (GEAR, RACK_AND_PINION, SCREW, LINEAR)
+    //    directly into MechanicalConnectionSpec between the referenced joints!
     for f in &scene.features {
         let kind = f.kind();
-        let rel = &f.data.feature_data.relation;
         if !matches!(
             kind.as_str(),
             "GEAR" | "RACK_AND_PINION" | "RACKANDPINION" | "SCREW" | "LINEAR"
         ) {
             continue;
         }
-        let ratio = rel.ratio.unwrap_or(1.0);
-        let sign = if rel.reverse_direction { -1.0 } else { 1.0 };
-        let tx_kind = match kind.as_str() {
-            "RACK_AND_PINION" | "RACKANDPINION" => TransmissionKind::RackAndPinion {
-                pitch_radius_m: rel.distance_per_revolution.unwrap_or(0.08) / core::f64::consts::TAU,
-            },
-            _ => TransmissionKind::GearTrain,
+        let rel = &f.data.feature_data.relation;
+        if rel.mates.len() < 2 {
+            continue;
+        }
+        let resolve_rel_joint = |mid: &str| -> Option<String> {
+            let scoped = if f.scope.is_empty() {
+                mid.to_owned()
+            } else {
+                format!("{}/{mid}", f.scope.join("/"))
+            };
+            mate_to_joint
+                .get(&scoped)
+                .or_else(|| mate_to_joint.get(mid))
+                .cloned()
         };
-        for m in &rel.mates {
-            if let Some(jid) = mate_to_joint.get(m.id()) {
-                relation_ratios.insert(jid.clone(), (tx_kind, ratio * sign));
+        let (Some(ja), Some(jb)) = (
+            resolve_rel_joint(rel.mates[0].id()),
+            resolve_rel_joint(rel.mates[1].id()),
+        ) else {
+            continue;
+        };
+        if ja == jb {
+            continue;
+        }
+        let sign = if rel.reverse_direction { -1.0 } else { 1.0 };
+        let conn_kind = match kind.as_str() {
+            "RACK_AND_PINION" | "RACKANDPINION" => ConnectionKind::RackAndPinion {
+                pitch_radius_m: rel.distance_per_revolution.unwrap_or(0.08)
+                    / core::f64::consts::TAU
+                    * sign,
+            },
+            _ => ConnectionKind::Ratio {
+                ratio_b_per_a: rel.ratio.unwrap_or(1.0) * sign,
+            },
+        };
+        let cid = format!("rel_{}", spec.connections.len());
+        let cname = if !f.data.feature_data.name.is_empty() {
+            f.data.feature_data.name.clone()
+        } else if !f.data.name.is_empty() {
+            f.data.name.clone()
+        } else {
+            format!("{kind} relation")
+        };
+        spec.connections.push(MechanicalConnectionSpec {
+            id: cid,
+            name: cname,
+            node_a: MechanicalNode::Joint { id: ja },
+            node_b: MechanicalNode::Joint { id: jb },
+            kind: conn_kind,
+            efficiency: 0.90,
+        });
+    }
+
+    // 3. Build coaxial shaft clusters from rotary components (shafts, gears, sprockets,
+    //    wheels, rollers, cartridges) strictly from 3D geometry & mate connectors!
+    let shaft_graph = build_coaxial_shafts(&scene.parts);
+    for (s_idx, members) in shaft_graph.shafts.iter().enumerate() {
+        let mut inertia = 0.0004;
+        for &pi in members {
+            inertia += match scene.parts[pi].component {
+                Component::Gear(t) | Component::Sprocket(t) => 0.00001 * f64::from(t),
+                Component::Wheel(_, r) => 0.0005 * (r / 0.05).powi(2),
+                _ => 0.0001,
+            };
+        }
+        spec.shafts.push(ShaftSpec {
+            id: format!("shaft_{s_idx}"),
+            name: format!("Shaft {s_idx}"),
+            inertia_kg_m2: inertia.clamp(0.0003, 0.004),
+            damping_nm_s_per_rad: 0.001,
+            stiction_nm: 0.008,
+        });
+    }
+
+    // 4. Couple every Revolute joint that is coaxial with a shaft cluster via `Coaxial`!
+    let body_index_by_id: BTreeMap<&str, usize> = spec
+        .bodies
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.id.as_str(), i))
+        .collect();
+    let mut joint_world_axes: Vec<Option<(V, V)>> = vec![None; spec.joints.len()];
+    let mut linked_shaft_joints: BTreeSet<(usize, usize)> = BTreeSet::new();
+
+    for (j_idx, j) in spec.joints.iter().enumerate() {
+        let JointKind::Revolute { axis, .. } = j.kind else {
+            continue;
+        };
+        let Some(&pb) = body_index_by_id.get(j.parent_body.as_str()) else {
+            continue;
+        };
+        let p_frame = body_frames[pb];
+        let anchor_w = point(p_frame, j.parent_anchor_m);
+        let axis_w = unit(rot(p_frame, axis));
+        joint_world_axes[j_idx] = Some((anchor_w, axis_w));
+
+        // First match by part belonging to child_body on a shaft cluster;
+        // fallback to geometric coaxial alignment with any shaft cluster.
+        let child_b = body_index_by_id.get(j.child_body.as_str()).copied();
+        let matched_shaft = child_b
+            .and_then(|cb| {
+                scene
+                    .parts
+                    .iter()
+                    .enumerate()
+                    .find_map(|(pi, p)| (p.body == cb).then(|| shaft_graph.part_to_shaft.get(&pi).copied()).flatten())
+            })
+            .or_else(|| find_coaxial_shaft(&shaft_graph, &scene.parts, anchor_w, axis_w, 0.006, 0.28));
+
+        if let Some(s_idx) = matched_shaft
+            && linked_shaft_joints.insert((s_idx, j_idx))
+        {
+            spec.connections.push(MechanicalConnectionSpec {
+                id: format!("coax_s{s_idx}_j{j_idx}"),
+                name: format!("Shaft {s_idx} <-> {}", j.name),
+                node_a: MechanicalNode::Shaft {
+                    id: format!("shaft_{s_idx}"),
+                },
+                node_b: MechanicalNode::Joint { id: j.id.clone() },
+                kind: ConnectionKind::Coaxial,
+                efficiency: 0.99,
+            });
+        }
+    }
+
+    // 5. Infer geometric spur gear meshes (`center_dist ≈ (t1 + t2) * PITCH_RADIUS_PER_TOOTH`)
+    //    and chain/sprocket loops between distinct coaxial shafts!
+    let mut seen_pairs: BTreeSet<(usize, usize)> = BTreeSet::new();
+    let cos_tol = 6.0_f64.to_radians().cos();
+    for i in 0..scene.parts.len() {
+        let Some(&si) = shaft_graph.part_to_shaft.get(&i) else {
+            continue;
+        };
+        let (pi, ai) = (scene.parts[i].position(), scene.parts[i].direction());
+        for j in (i + 1)..scene.parts.len() {
+            let Some(&sj) = shaft_graph.part_to_shaft.get(&j) else {
+                continue;
+            };
+            if si == sj || seen_pairs.contains(&(si.min(sj), si.max(sj))) {
+                continue;
+            }
+            let (pj, aj) = (scene.parts[j].position(), scene.parts[j].direction());
+            if dot(ai, aj).abs() < cos_tol {
+                continue;
+            }
+            let d = sub(pj, pi);
+            let axial_offset = dot(d, ai).abs();
+            let radial_dist = norm(sub(d, scale(ai, dot(d, ai))));
+
+            match (scene.parts[i].component, scene.parts[j].component) {
+                (Component::Gear(t1), Component::Gear(t2)) if axial_offset <= 0.018 => {
+                    let expected = (f64::from(t1) + f64::from(t2)) * PITCH_RADIUS_PER_TOOTH;
+                    if (radial_dist - expected).abs() <= 0.004
+                        && seen_pairs.insert((si.min(sj), si.max(sj)))
+                    {
+                        spec.connections.push(MechanicalConnectionSpec {
+                            id: format!("gear_s{si}_s{sj}"),
+                            name: format!("{t1}T <-> {t2}T Gear Mesh"),
+                            node_a: MechanicalNode::Shaft {
+                                id: format!("shaft_{si}"),
+                            },
+                            node_b: MechanicalNode::Shaft {
+                                id: format!("shaft_{sj}"),
+                            },
+                            kind: ConnectionKind::GearMesh {
+                                teeth_a: t1,
+                                teeth_b: t2,
+                            },
+                            efficiency: 0.90,
+                        });
+                    }
+                }
+                (Component::Sprocket(t1), Component::Sprocket(t2))
+                    if axial_offset <= 0.015
+                        && (0.02..=0.38).contains(&radial_dist)
+                        && seen_pairs.insert((si.min(sj), si.max(sj))) =>
+                {
+                    spec.connections.push(MechanicalConnectionSpec {
+                        id: format!("chain_s{si}_s{sj}"),
+                        name: format!("{t1}T <-> {t2}T Chain"),
+                        node_a: MechanicalNode::Shaft {
+                            id: format!("shaft_{si}"),
+                        },
+                        node_b: MechanicalNode::Shaft {
+                            id: format!("shaft_{sj}"),
+                        },
+                        kind: ConnectionKind::ChainSprocket {
+                            teeth_a: t1,
+                            teeth_b: t2,
+                        },
+                        efficiency: 0.92,
+                    });
+                }
+                _ => {}
             }
         }
     }
 
-    // 3. Automatic VEX mechanical connection inference:
-    //    - Coaxial shaft clustering (parallel axes within 5 deg + radial offset < 4 mm)
-    //    - Spur gear mesh detection (center distance ≈ pitch_r1 + pitch_r2 within 3 mm -> ratio N1/N2)
-    //    - Chain/sprocket loop detection (coplanar parallel sprockets -> ratio T1/T2)
-    let shaft_groups = build_coaxial_shafts(&scene.parts);
-    let gear_edges = infer_gear_and_chain_meshes(&scene.parts, &shaft_groups);
+    // 6. Infer rack-and-pinion connections (`Gear` near a `Rack` mounted on a `Prismatic` joint).
+    for (gi, gp) in scene.parts.iter().enumerate() {
+        let Component::Gear(teeth) = gp.component else {
+            continue;
+        };
+        let Some(&sg) = shaft_graph.part_to_shaft.get(&gi) else {
+            continue;
+        };
+        let pitch_r = f64::from(teeth) * PITCH_RADIUS_PER_TOOTH;
+        for rp in &scene.parts {
+            if !matches!(rp.component, Component::Rack) {
+                continue;
+            }
+            if norm(sub(rp.position(), gp.position())) > pitch_r + 0.04 {
+                continue;
+            }
+            let r_bid = &spec.bodies[rp.body].id;
+            if let Some(j) = spec
+                .joints
+                .iter()
+                .find(|j| &j.child_body == r_bid && matches!(j.kind, JointKind::Prismatic { .. }))
+            {
+                spec.connections.push(MechanicalConnectionSpec {
+                    id: format!("rack_s{sg}_{}", j.id),
+                    name: format!("{teeth}T Rack & Pinion"),
+                    node_a: MechanicalNode::Shaft {
+                        id: format!("shaft_{sg}"),
+                    },
+                    node_b: MechanicalNode::Joint { id: j.id.clone() },
+                    kind: ConnectionKind::RackAndPinion {
+                        pitch_radius_m: pitch_r,
+                    },
+                    efficiency: 0.86,
+                });
+            }
+        }
+    }
 
-    // Collect recognized components.
-    let mut wheel_indices = Vec::new();
+    // 6b. Ensure every rigid body in the assembly is kinematically connected to the chassis.
+    //     - If an unmated rigid body carries a gear/sprocket shaft that meshes with a connected
+    //       body's shaft, infer its revolute pivot joint on that shaft and link it coaxially.
+    //     - Otherwise anchor the root of each remaining unmated structural component to the
+    //       chassis with a fixed weld so no sub-cluster detaches into free-falling debris.
+    {
+        let mut adj: Vec<Vec<usize>> = vec![Vec::new(); spec.bodies.len()];
+        for j in &spec.joints {
+            if let (Some(&pb), Some(&cb)) = (
+                body_index_by_id.get(j.parent_body.as_str()),
+                body_index_by_id.get(j.child_body.as_str()),
+            ) {
+                adj[pb].push(cb);
+                adj[cb].push(pb);
+            }
+        }
+        let mut connected = vec![false; spec.bodies.len()];
+        let mark_component = |start: usize, adj: &[Vec<usize>], connected: &mut [bool]| {
+            let mut stack = vec![start];
+            while let Some(u) = stack.pop() {
+                if connected[u] {
+                    continue;
+                }
+                connected[u] = true;
+                for &v in &adj[u] {
+                    if !connected[v] {
+                        stack.push(v);
+                    }
+                }
+            }
+        };
+        if !connected.is_empty() {
+            mark_component(0, &adj, &mut connected);
+        }
+
+        // First pass: check unreached bodies that share a GearMesh/ChainSprocket with a connected body.
+        let mut shaft_mesh_peers: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for c in &spec.connections {
+            if !matches!(
+                c.kind,
+                ConnectionKind::GearMesh { .. } | ConnectionKind::ChainSprocket { .. }
+            ) {
+                continue;
+            }
+            if let (MechanicalNode::Shaft { id: a }, MechanicalNode::Shaft { id: b }) =
+                (&c.node_a, &c.node_b)
+                && let (Some(sa), Some(sb)) = (
+                    a.strip_prefix("shaft_").and_then(|s| s.parse::<usize>().ok()),
+                    b.strip_prefix("shaft_").and_then(|s| s.parse::<usize>().ok()),
+                )
+            {
+                shaft_mesh_peers.entry(sa).or_default().push(sb);
+                shaft_mesh_peers.entry(sb).or_default().push(sa);
+            }
+        }
+
+        let mut progress = true;
+        while progress {
+            progress = false;
+            for b_idx in 1..spec.bodies.len() {
+                if connected[b_idx] {
+                    continue;
+                }
+                // Find a shaft owned by a gear/sprocket on `b_idx` that meshes with a shaft on a connected body.
+                let pivot_candidate = scene.parts.iter().enumerate().find_map(|(pi, p)| {
+                    if p.body != b_idx {
+                        return None;
+                    }
+                    if !matches!(p.component, Component::Gear(_) | Component::Sprocket(_)) {
+                        return None;
+                    }
+                    let &s_idx = shaft_graph.part_to_shaft.get(&pi)?;
+                    let peers = shaft_mesh_peers.get(&s_idx)?;
+                    let parent_b = peers.iter().find_map(|&ps| {
+                        shaft_graph.shafts[ps]
+                            .iter()
+                            .map(|&ppi| scene.parts[ppi].body)
+                            .find(|&pb| pb != b_idx && connected[pb])
+                    })?;
+                    Some((s_idx, parent_b, p.position(), p.direction()))
+                });
+                if let Some((s_idx, parent_b, pivot_w, axis_w_raw)) = pivot_candidate {
+                    let mut axis_w = unit(axis_w_raw);
+                    if axis_w[0].abs() > 0.7 && axis_w[0] > 0.0 {
+                        axis_w = scale(axis_w, -1.0);
+                    }
+                    let p_frame = body_frames[parent_b];
+                    let c_frame = body_frames[b_idx];
+                    let jid = format!("pivot_s{s_idx}_{}", spec.bodies[b_idx].id);
+                    let j_idx = spec.joints.len();
+                    spec.joints.push(JointSpec {
+                        id: jid.clone(),
+                        name: format!("{} Gear Pivot", spec.bodies[b_idx].name),
+                        parent_body: spec.bodies[parent_b].id.clone(),
+                        child_body: spec.bodies[b_idx].id.clone(),
+                        kind: JointKind::Revolute {
+                            axis: unit(rot(inverse(p_frame), axis_w)),
+                            limits_rad: None,
+                        },
+                        parent_anchor_m: point(inverse(p_frame), pivot_w),
+                        child_anchor_m: point(inverse(c_frame), pivot_w),
+                        damping: 0.15,
+                        stiffness: 0.0,
+                        home_position: 0.0,
+                    });
+                    joint_world_axes.push(Some((pivot_w, axis_w)));
+                    if linked_shaft_joints.insert((s_idx, j_idx)) {
+                        spec.connections.push(MechanicalConnectionSpec {
+                            id: format!("coax_s{s_idx}_j{j_idx}"),
+                            name: format!("Shaft {s_idx} <-> {} Gear Pivot", spec.bodies[b_idx].name),
+                            node_a: MechanicalNode::Shaft {
+                                id: format!("shaft_{s_idx}"),
+                            },
+                            node_b: MechanicalNode::Joint { id: jid },
+                            kind: ConnectionKind::Coaxial,
+                            efficiency: 0.99,
+                        });
+                    }
+                    scene.warnings.push(format!(
+                        "Inferred revolute pivot joint on shaft_{s_idx} for unmated gear-driven body '{}'",
+                        spec.bodies[b_idx].name
+                    ));
+                    adj[parent_b].push(b_idx);
+                    adj[b_idx].push(parent_b);
+                    mark_component(b_idx, &adj, &mut connected);
+                    progress = true;
+                }
+            }
+        }
+
+        // Second pass: anchor any remaining unmated structural component root to chassis via Fixed joint.
+        let mut remaining: Vec<usize> = (1..spec.bodies.len()).filter(|&b| !connected[b]).collect();
+        remaining.sort_by(|&a, &b| {
+            spec.bodies[b]
+                .mass_kg
+                .partial_cmp(&spec.bodies[a].mass_kg)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        for b_idx in remaining {
+            if connected[b_idx] {
+                continue;
+            }
+            let c_pos = point(inverse(body_frames[0]), pos(body_frames[b_idx]));
+            let jid = format!("weld_{}", spec.bodies[b_idx].id);
+            spec.joints.push(JointSpec {
+                id: jid,
+                name: format!("{} Chassis Weld", spec.bodies[b_idx].name),
+                parent_body: spec.bodies[0].id.clone(),
+                child_body: spec.bodies[b_idx].id.clone(),
+                kind: JointKind::Fixed,
+                parent_anchor_m: c_pos,
+                child_anchor_m: [0.0; 3],
+                damping: 0.0,
+                stiffness: 0.0,
+                home_position: 0.0,
+            });
+            joint_world_axes.push(None);
+            scene.warnings.push(format!(
+                "Anchored unmated static CAD component '{}' rigidly to chassis",
+                spec.bodies[b_idx].name
+            ));
+            adj[0].push(b_idx);
+            adj[b_idx].push(0);
+            mark_component(b_idx, &adj, &mut connected);
+        }
+    }
+
+    // 7. Collect recognized motors, wheels, cylinders, and sensors.
     let mut motor_indices = Vec::new();
-    let mut intake_indices = Vec::new();
+    let mut wheel_count = 0usize;
     let mut sensor_indices = Vec::new();
     let mut cylinder_indices = Vec::new();
     let mut has_reservoir = false;
 
     for (i, p) in scene.parts.iter().enumerate() {
         match p.component {
-            Component::Wheel(..) => wheel_indices.push(i),
             Component::Motor(_) => motor_indices.push(i),
-            Component::Intake(_) => intake_indices.push(i),
+            Component::Wheel(..) | Component::Roller(_) => wheel_count += 1,
             Component::Sensor(_) => sensor_indices.push(i),
             Component::Cylinder(_) => cylinder_indices.push(i),
             Component::Reservoir => has_reservoir = true,
@@ -203,298 +623,104 @@ pub(crate) fn synthesize(
         }
     }
 
-    // Upgrade motor gearsets when a Cartridge part is coaxial with a Motor!
-    let mut motor_gearsets: BTreeMap<usize, MotorGearset> = BTreeMap::new();
+    // 8. Bind every V5 Smart Motor strictly by mechanical coaxial alignment (4 mm exact, then
+    //    16 mm V5 motor mounting-boss-to-shaft-socket envelope) to its shaft or revolute joint!
     for &mi in &motor_indices {
-        let mut gs = match scene.parts[mi].component {
+        let mp = &scene.parts[mi];
+        let mut gearset = match mp.component {
             Component::Motor(g) => g,
             _ => MotorGearset::Green,
         };
-        if let Some(&sg) = shaft_groups.part_to_shaft.get(&mi) {
-            for &peer in &shaft_groups.shafts[sg] {
+        let mpos = mp.position();
+        let maxis = mp.direction();
+
+        // Check coaxial shaft (strict 5 mm first, then 18 mm V5 mounting-hole-to-socket offset).
+        let matched_shaft = find_coaxial_shaft(&shaft_graph, &scene.parts, mpos, maxis, 0.005, 0.14)
+            .or_else(|| find_coaxial_shaft(&shaft_graph, &scene.parts, mpos, maxis, 0.018, 0.14));
+
+        if let Some(sg) = matched_shaft {
+            for &peer in &shaft_graph.shafts[sg] {
                 if let Component::Cartridge(cg) = scene.parts[peer].component {
-                    gs = cg;
+                    gearset = cg;
                 }
             }
         }
-        motor_gearsets.insert(mi, gs);
-    }
 
-    // 4. Classify drivetrain wheels & wheel groups (tank vs mecanum/holonomic).
-    let has_mecanum = wheel_indices
-        .iter()
-        .any(|&i| matches!(scene.parts[i].component, Component::Wheel(VexWheel::Mecanum, _)));
-    let mut wheel_group_by_part: BTreeMap<usize, String> = BTreeMap::new();
-
-    for (idx, &wi) in wheel_indices.iter().enumerate() {
-        let p = &scene.parts[wi];
-        let pos_w = p.position();
-        let Component::Wheel(wkind, radius) = p.component else {
-            continue;
-        };
-        let ax = p.direction();
-        // Rolling direction is perpendicular to wheel axle in XY plane (pointing forward +Y).
-        let mut drive_xy = [ax[1], -ax[0]];
-        let d_len = drive_xy[0].hypot(drive_xy[1]);
-        if d_len > 1e-4 {
-            drive_xy = [drive_xy[0] / d_len, drive_xy[1] / d_len];
-            if drive_xy[1] < -0.1 {
-                drive_xy = [-drive_xy[0], -drive_xy[1]];
+        let mut cad_reversed = false;
+        let node = if let Some(sg) = matched_shaft {
+            // Check physical CAD motor axis alignment against the canonical revolute joint axis
+            // coupled to this shaft (if any), so opposing left/right V5 motors match hardware polarity.
+            let ref_axis = spec
+                .connections
+                .iter()
+                .find_map(|c| {
+                    if !matches!(c.kind, ConnectionKind::Coaxial) {
+                        return None;
+                    }
+                    let sid = format!("shaft_{sg}");
+                    let jid = match (&c.node_a, &c.node_b) {
+                        (MechanicalNode::Shaft { id }, MechanicalNode::Joint { id: j })
+                            if id == &sid =>
+                        {
+                            j
+                        }
+                        (MechanicalNode::Joint { id: j }, MechanicalNode::Shaft { id })
+                            if id == &sid =>
+                        {
+                            j
+                        }
+                        _ => return None,
+                    };
+                    spec.joints
+                        .iter()
+                        .position(|j| &j.id == jid)
+                        .and_then(|ji| joint_world_axes.get(ji).copied().flatten())
+                        .map(|(_, ax)| ax)
+                });
+            if let Some(ax) = ref_axis {
+                cad_reversed = dot(maxis, ax) < 0.0;
             }
+            MechanicalNode::Shaft {
+                id: format!("shaft_{sg}"),
+            }
+        } else if let Some(jid) = find_coaxial_joint(&spec.joints, &joint_world_axes, mpos, maxis, 0.045) {
+            if let Some((_, ax)) = spec
+                .joints
+                .iter()
+                .position(|j| j.id == jid)
+                .and_then(|ji| joint_world_axes.get(ji).copied().flatten())
+            {
+                cad_reversed = dot(maxis, ax) < 0.0;
+            }
+            MechanicalNode::Joint { id: jid }
         } else {
-            drive_xy = [0.0, 1.0];
-        }
-
-        let (group, kind) = if wkind == VexWheel::Tracking {
-            ("tracking".to_owned(), WheelKind::Tracking)
-        } else if has_mecanum || wkind == VexWheel::Mecanum {
-            let side = if pos_w[0] < 0.0 { "l" } else { "r" };
-            let end = if pos_w[1] >= 0.0 { "f" } else { "r" };
-            let sign = if (pos_w[0] < 0.0) ^ (pos_w[1] >= 0.0) {
-                1.0
-            } else {
-                -1.0
-            };
-            (
-                format!("{end}{side}"),
-                WheelKind::Mecanum {
-                    roller_angle_rad: sign * core::f64::consts::FRAC_PI_4,
-                },
-            )
-        } else {
-            let group = if pos_w[0] < 0.0 { "left" } else { "right" }.to_owned();
-            let kind = match wkind {
-                VexWheel::Traction => WheelKind::Traction,
-                _ => WheelKind::Omni,
-            };
-            (group, kind)
+            // Unlinked motor gets its own free rotational shaft so firmware can still spin/read it.
+            let sid = format!("motor_shaft_{}", spec.shafts.len());
+            spec.shafts.push(ShaftSpec {
+                id: sid.clone(),
+                name: format!("{} Shaft", mp.name),
+                inertia_kg_m2: 0.0004,
+                damping_nm_s_per_rad: 0.001,
+                stiction_nm: 0.005,
+            });
+            MechanicalNode::Shaft { id: sid }
         };
 
-        wheel_group_by_part.insert(wi, group.clone());
-        spec.wheels.push(WheelSpec {
-            id: format!("wheel_{idx}"),
-            group,
-            kind,
-            position_m: pos_w,
-            drive_axis_xy: drive_xy,
-            radius_m: radius,
-            width_m: p.size.into_iter().fold(f64::INFINITY, f64::min).clamp(0.015, 0.05),
-            mu_long: None,
-            mu_lat: None,
-            load_share: 1.0,
-        });
-    }
-
-    // 5. Bind motors to wheel groups, joints, or intakes using shaft/gear-mesh graph + proximity.
-    let mut group_motors: BTreeMap<String, (TransmissionKind, Vec<MotorInputSpec>)> = BTreeMap::new();
-    let mut joint_motors: BTreeMap<String, (TransmissionKind, Vec<MotorInputSpec>)> = BTreeMap::new();
-    let mut intake_motor_ports: Vec<u8> = Vec::new();
-
-    for &mi in &motor_indices {
-        let mp = &scene.parts[mi];
-        let gearset = motor_gearsets[&mi];
         let (preferred_port, yaml_reversed) = match_robot_yaml_motor(robot_yaml, &mp.name);
         let port = alloc_port(preferred_port)?;
-        let reversed = yaml_reversed.unwrap_or(mp.position()[0] < 0.0);
+        let reversed = yaml_reversed.unwrap_or(cad_reversed);
 
-        // Traverse gear/chain graph from this motor's shaft to find driven wheel/joint/intake + exact ratio!
-        let reached = traverse_drivetrain_graph(&shaft_groups, &gear_edges, mi);
-
-        if let Some((wi, ratio, tx_kind)) = reached
-            .iter()
-            .filter_map(|&(pi, ratio, kind)| {
-                wheel_group_by_part
-                    .get(&pi)
-                    .filter(|g| g.as_str() != "tracking")
-                    .map(|_| (pi, ratio, kind))
-            })
-            .next()
-        {
-            let group = wheel_group_by_part[&wi].clone();
-            let entry = group_motors
-                .entry(group)
-                .or_insert_with(|| (tx_kind, Vec::new()));
-            entry.1.push(MotorInputSpec {
-                port,
-                gearset,
-                ratio_out_per_motor: ratio.abs().max(0.05),
-                reversed,
-            });
-            continue;
-        }
-
-        if reached
-            .iter()
-            .any(|&(pi, _, _)| matches!(scene.parts[pi].component, Component::Intake(_)))
-            || mp.name.to_ascii_lowercase().contains("intake")
-            || mp.name.to_ascii_lowercase().contains("roller")
-        {
-            intake_motor_ports.push(port);
-            spec.transmissions.push(TransmissionSpec {
-                id: format!("intake_motor_{port}"),
-                name: mp.name.clone(),
-                kind: TransmissionKind::Direct,
-                motors: vec![MotorInputSpec {
-                    port,
-                    gearset,
-                    ratio_out_per_motor: 1.0,
-                    reversed,
-                }],
-                target: TransmissionTarget::IntakeRoller {
-                    intake_id: "intake_0".into(),
-                },
-                efficiency: 0.90,
-                stiction_nm: 0.005,
-                reflected_inertia: 0.0002,
-            });
-            continue;
-        }
-
-        // Check if this motor drives a non-chassis joint body (by shaft reach or body/name match).
-        let target_joint = reached
-            .iter()
-            .find_map(|&(pi, ratio, kind)| {
-                let bid = &spec.bodies[scene.parts[pi].body].id;
-                spec.joints
-                    .iter()
-                    .find(|j| &j.child_body == bid)
-                    .map(|j| (j.id.clone(), ratio, kind))
-            })
-            .or_else(|| {
-                let lower = mp.name.to_ascii_lowercase();
-                spec.joints
-                    .iter()
-                    .find(|j| {
-                        let jl = j.name.to_ascii_lowercase();
-                        (lower.contains("lift") && jl.contains("lift"))
-                            || (lower.contains("arm") && jl.contains("arm"))
-                            || (lower.contains("pivot") && jl.contains("pivot"))
-                    })
-                    .map(|j| {
-                        let (k, r) = relation_ratios
-                            .get(&j.id)
-                            .copied()
-                            .unwrap_or((TransmissionKind::GearTrain, 1.0));
-                        (j.id.clone(), r, k)
-                    })
-            });
-
-        if let Some((jid, ratio, tx_kind)) = target_joint {
-            let entry = joint_motors
-                .entry(jid)
-                .or_insert_with(|| (tx_kind, Vec::new()));
-            entry.1.push(MotorInputSpec {
-                port,
-                gearset,
-                ratio_out_per_motor: ratio.abs().max(0.05),
-                reversed,
-            });
-        } else {
-            // Fallback: associate unlinked lower-chassis motor with nearest wheel group.
-            let mpos = mp.position();
-            if let Some(&nearest_w) = wheel_indices.iter()
-                .filter(|wi| wheel_group_by_part.get(wi).is_some_and(|g| g != "tracking"))
-                .min_by(|&&a, &&b| {
-                norm(sub(scene.parts[a].position(), mpos))
-                    .total_cmp(&norm(sub(scene.parts[b].position(), mpos)))
-            }) && let Some(group) = wheel_group_by_part.get(&nearest_w)
-                && group != "tracking"
-            {
-                let entry = group_motors
-                    .entry(group.clone())
-                    .or_insert_with(|| (TransmissionKind::GearTrain, Vec::new()));
-                entry.1.push(MotorInputSpec {
-                    port,
-                    gearset,
-                    ratio_out_per_motor: 1.0,
-                    reversed,
-                });
-             } else {
-                // Keep unlinked motors addressable even on a mechanism-only assembly.
-                spec.transmissions.push(TransmissionSpec {
-                    id: format!("aux_{port}"),
-                    name: mp.name.clone(),
-                    kind: TransmissionKind::Direct,
-                    motors: vec![MotorInputSpec { port, gearset, ratio_out_per_motor: 1.0, reversed }],
-                    target: TransmissionTarget::Auxiliary,
-                    efficiency: 0.90,
-                    stiction_nm: 0.005,
-                    reflected_inertia: 0.0002,
-                });
-            }
-        }
-    }
-
-    for (group, (kind, motors)) in group_motors {
-        spec.transmissions.push(TransmissionSpec {
-            id: format!("drive_{group}"),
-            name: format!("Drive {group}"),
-            kind,
-            motors,
-            target: TransmissionTarget::WheelGroup { group },
-            efficiency: 0.84,
-            stiction_nm: 0.025,
-            reflected_inertia: 0.0028,
+        spec.motors.push(MotorSpec {
+            id: sanitize_ident(&format!("motor_{port}_{}", mp.name)),
+            name: mp.name.clone(),
+            port,
+            gearset,
+            reversed,
+            node,
         });
     }
 
-    for (joint_id, (kind, motors)) in joint_motors {
-        let is_prismatic = spec
-            .joints
-            .iter()
-            .find(|j| j.id == joint_id)
-            .is_some_and(|j| matches!(j.kind, JointKind::Prismatic { .. }));
-        spec.transmissions.push(TransmissionSpec {
-            id: format!("tx_{joint_id}"),
-            name: format!("{joint_id} drive"),
-            kind,
-            motors,
-            target: TransmissionTarget::Joint {
-                joint_id,
-                units_per_out_rev: if is_prismatic {
-                    0.10
-                } else {
-                    core::f64::consts::TAU
-                },
-            },
-            efficiency: 0.85,
-            stiction_nm: 0.01,
-            reflected_inertia: 0.0005,
-        });
-    }
-
-    // 6. Synthesize intake roller zones from recognized flex/intake wheels.
-    if !intake_indices.is_empty() || !intake_motor_ports.is_empty() {
-        let center = if !intake_indices.is_empty() {
-            let sum = intake_indices
-                .iter()
-                .fold([0.0; 3], |acc, &i| add(acc, scene.parts[i].position()));
-            scale(sum, 1.0 / intake_indices.len() as f64)
-        } else {
-            [0.0, spec.footprint.front_m + 0.02, 0.08]
-        };
-        let radius = intake_indices
-            .first()
-            .and_then(|&i| match scene.parts[i].component {
-                Component::Intake(r) => Some(r),
-                _ => None,
-            })
-            .unwrap_or(0.025);
-        spec.intakes.push(IntakeSpec {
-            id: "intake_0".into(),
-            name: "Imported Intake".into(),
-            body_id: "chassis".into(),
-            local_center_m: center,
-            half_extents_m: [0.09, 0.06, 0.08],
-            intake_dir_local: [0.0, -1.0, 0.2],
-            roller_radius_m: radius,
-            tangential_force_n: 14.0,
-            capture_capacity: 2,
-            motor_ports: intake_motor_ports,
-        });
-    }
-
-    // 7. Synthesize pneumatics from recognized cylinders & air tanks.
+    // 9. Synthesize pneumatics from recognized cylinders & air tanks.
     if !cylinder_indices.is_empty() || has_reservoir {
         let mut cylinders = Vec::new();
         for (idx, &ci) in cylinder_indices.iter().enumerate() {
@@ -506,7 +732,10 @@ pub(crate) fn synthesize(
             let linked_joint = spec
                 .joints
                 .iter()
-                .find(|j| matches!(j.kind, JointKind::Prismatic { .. }) && j.child_body == spec.bodies[cp.body].id)
+                .find(|j| {
+                    matches!(j.kind, JointKind::Prismatic { .. })
+                        && j.child_body == spec.bodies[cp.body].id
+                })
                 .map(|j| j.id.clone());
             cylinders.push(PneumaticCylinderSpec {
                 id: format!("cylinder_{idx}"),
@@ -528,7 +757,7 @@ pub(crate) fn synthesize(
         };
     }
 
-    // 8. Synthesize sensors & extract mounts in chassis coordinates.
+    // 10. Synthesize sensors & bind Rotation sensors to their coaxial shaft or joint.
     for (idx, &si) in sensor_indices.iter().enumerate() {
         let sp = &scene.parts[si];
         let Component::Sensor(sk) = sp.component else {
@@ -541,17 +770,41 @@ pub(crate) fn synthesize(
             VexSensor::Imu => (alloc_port(preferred_port)?, None, SensorKind::Imu),
             VexSensor::Distance => (alloc_port(preferred_port)?, None, SensorKind::Distance),
             VexSensor::Rotation => {
-                let (s, c) = mount_rpy[2].sin_cos();
-                (
-                    alloc_port(preferred_port)?,
-                    None,
-                    SensorKind::Rotation {
-                        target: RotationTarget::TrackingWheel {
-                            axis_xy: [-s, c],
-                            wheel_diameter_m: 2.0 * ozton_sim_core::spec::INCH_M,
+                let target = if let Some(sg) =
+                    find_coaxial_shaft(&shaft_graph, &scene.parts, sp.position(), sp.direction(), 0.012, 0.20)
+                {
+                    RotationTarget::Node {
+                        node: MechanicalNode::Shaft {
+                            id: format!("shaft_{sg}"),
                         },
-                    },
-                )
+                        revs_per_unit: 1.0 / core::f64::consts::TAU,
+                    }
+                } else if let Some(jid) = find_coaxial_joint(
+                    &spec.joints,
+                    &joint_world_axes,
+                    sp.position(),
+                    sp.direction(),
+                    0.025,
+                ) {
+                    RotationTarget::Node {
+                        node: MechanicalNode::Joint { id: jid },
+                        revs_per_unit: 1.0 / core::f64::consts::TAU,
+                    }
+                } else {
+                    let sid = format!("sensor_shaft_{}", spec.shafts.len());
+                    spec.shafts.push(ShaftSpec {
+                        id: sid.clone(),
+                        name: format!("{} Shaft", sp.name),
+                        inertia_kg_m2: 0.0002,
+                        damping_nm_s_per_rad: 0.0005,
+                        stiction_nm: 0.002,
+                    });
+                    RotationTarget::Node {
+                        node: MechanicalNode::Shaft { id: sid },
+                        revs_per_unit: 1.0 / core::f64::consts::TAU,
+                    }
+                };
+                (alloc_port(preferred_port)?, None, SensorKind::Rotation { target })
             }
             VexSensor::Optical => (alloc_port(preferred_port)?, None, SensorKind::Optical),
             VexSensor::Gps => (alloc_port(preferred_port)?, None, SensorKind::Gps),
@@ -580,21 +833,25 @@ pub(crate) fn synthesize(
         });
     }
 
-    // Ensure any additional devices from robot.yaml not found in CAD are preserved cleanly.
-    if let Some(ry) = robot_yaml {
-        merge_missing_robot_yaml_sensors(ry, spec);
-    }
+    // Provide a default centered start pose so any imported CAD robot can launch immediately.
+    spec.start_poses.entry("default".into()).or_insert(StartPoseSpec {
+        x_m: 0.0,
+        y_m: 0.0,
+        heading_rad: 0.0,
+        field_id: Some("empty".into()),
+        startup_touches: Vec::new(),
+    });
 
     Ok(ImportReport {
         robot_name: spec.name.clone(),
         total_occurrences: scene.parts.len(),
         rigid_bodies: spec.bodies.len(),
         joints: spec.joints.len(),
-        recognized_motors: motor_indices.len(),
-        recognized_wheels: wheel_indices.len(),
+        recognized_motors: spec.motors.len(),
+        recognized_wheels: wheel_count,
         recognized_sensors: spec.sensors.len(),
         recognized_pneumatics: spec.pneumatics.cylinders.len(),
-        inferred_transmissions: spec.transmissions.len(),
+        inferred_transmissions: spec.connections.len(),
         warnings: scene.warnings.clone(),
     })
 }
@@ -604,7 +861,7 @@ struct ShaftGraph {
     part_to_shaft: BTreeMap<usize, usize>,
 }
 
-/// Group parts whose rotational axes are parallel (<= 5°) and radially coaxial (<= 4 mm).
+/// Group coaxial rotary components (shafts, gears, sprockets, wheels, rollers, cartridges).
 fn build_coaxial_shafts(parts: &[Part]) -> ShaftGraph {
     let rotary: Vec<usize> = parts
         .iter()
@@ -612,10 +869,9 @@ fn build_coaxial_shafts(parts: &[Part]) -> ShaftGraph {
         .filter(|(_, p)| {
             matches!(
                 p.component,
-                Component::Motor(_)
-                    | Component::Cartridge(_)
+                Component::Cartridge(_)
                     | Component::Wheel(..)
-                    | Component::Intake(_)
+                    | Component::Roller(_)
                     | Component::Gear(_)
                     | Component::Sprocket(_)
                     | Component::Shaft
@@ -624,8 +880,8 @@ fn build_coaxial_shafts(parts: &[Part]) -> ShaftGraph {
         .map(|(i, _)| i)
         .collect();
 
-    let cos_tol = 5.0_f64.to_radians().cos();
-    let rad_tol = 0.004;
+    let cos_tol = 6.0_f64.to_radians().cos();
+    let rad_tol = 0.005;
     let mut visited = BTreeSet::new();
     let mut shafts = Vec::new();
     let mut part_to_shaft = BTreeMap::new();
@@ -651,7 +907,19 @@ fn build_coaxial_shafts(parts: &[Part]) -> ShaftGraph {
                 let d = sub(p2, p1);
                 let along = dot(d, a1);
                 let perp = sub(d, scale(a1, along));
-                if norm(perp) <= rad_tol && along.abs() <= 0.28 {
+                // Never fuse two separate physical Shaft parts or two widely-spaced Wheels across a gap!
+                let both_shafts = matches!(parts[cur].component, Component::Shaft)
+                    && matches!(parts[other].component, Component::Shaft);
+                let both_wheels = parts[cur].component.is_rotary_wheel()
+                    && parts[other].component.is_rotary_wheel();
+                let max_along = if both_shafts {
+                    0.02
+                } else if both_wheels {
+                    0.06
+                } else {
+                    0.125
+                };
+                if norm(perp) <= rad_tol && along.abs() <= max_along {
                     visited.insert(other);
                     group.push(other);
                     stack.push(other);
@@ -671,83 +939,64 @@ fn build_coaxial_shafts(parts: &[Part]) -> ShaftGraph {
     }
 }
 
-/// Detect spur gear meshes (`center_dist ≈ r1 + r2 ± 3 mm`) and chain/sprocket loops between shafts.
-fn infer_gear_and_chain_meshes(
-    parts: &[Part],
+fn find_coaxial_shaft(
     graph: &ShaftGraph,
-) -> Vec<(usize, usize, f64, TransmissionKind)> {
-    let mut edges = Vec::new();
-    let cos_tol = 5.0_f64.to_radians().cos();
-
-    for i in 0..parts.len() {
-        let Some(&si) = graph.part_to_shaft.get(&i) else {
-            continue;
-        };
-        let (pi, ai) = (parts[i].position(), parts[i].direction());
-        for j in (i + 1)..parts.len() {
-            let Some(&sj) = graph.part_to_shaft.get(&j) else {
-                continue;
-            };
-            if si == sj {
-                continue;
-            }
-            let (pj, aj) = (parts[j].position(), parts[j].direction());
-            if dot(ai, aj).abs() < cos_tol {
+    parts: &[Part],
+    origin: V,
+    axis: V,
+    rad_tol: f64,
+    max_axial: f64,
+) -> Option<usize> {
+    let cos_tol = 8.0_f64.to_radians().cos();
+    let mut best: Option<(usize, f64)> = None;
+    for (s_idx, members) in graph.shafts.iter().enumerate() {
+        for &pi in members {
+            let p = &parts[pi];
+            let a = p.direction();
+            if dot(a, axis).abs() < cos_tol {
                 continue;
             }
-            let d = sub(pj, pi);
-            let axial_offset = dot(d, ai).abs();
-            let radial_dist = norm(sub(d, scale(ai, dot(d, ai))));
-
-            match (parts[i].component, parts[j].component) {
-                (Component::Gear(t1), Component::Gear(t2)) if axial_offset <= 0.015 => {
-                    let expected = (f64::from(t1) + f64::from(t2)) * PITCH_RADIUS_PER_TOOTH;
-                    if (radial_dist - expected).abs() <= 0.0035 {
-                        // Ratio out_per_in when driving i -> j is t1 / t2.
-                        edges.push((si, sj, f64::from(t1) / f64::from(t2), TransmissionKind::GearTrain));
-                        edges.push((sj, si, f64::from(t2) / f64::from(t1), TransmissionKind::GearTrain));
-                    }
+            let d = sub(origin, p.position());
+            let along = dot(d, a).abs();
+            let perp = norm(sub(d, scale(a, dot(d, a))));
+            if perp <= rad_tol && along <= max_axial {
+                let score = perp * 10.0 + along;
+                if best.is_none_or(|(_, b)| score < b) {
+                    best = Some((s_idx, score));
                 }
-                (Component::Sprocket(t1), Component::Sprocket(t2))
-                    if axial_offset <= 0.012 && (0.02..=0.35).contains(&radial_dist) =>
-                {
-                    edges.push((si, sj, f64::from(t1) / f64::from(t2), TransmissionKind::ChainSprocket));
-                    edges.push((sj, si, f64::from(t2) / f64::from(t1), TransmissionKind::ChainSprocket));
-                }
-                _ => {}
             }
         }
     }
-    edges
+    best.map(|(s, _)| s)
 }
 
-fn traverse_drivetrain_graph(
-    graph: &ShaftGraph,
-    edges: &[(usize, usize, f64, TransmissionKind)],
-    motor_part: usize,
-) -> Vec<(usize, f64, TransmissionKind)> {
-    let Some(&start_shaft) = graph.part_to_shaft.get(&motor_part) else {
-        return Vec::new();
-    };
-    let mut visited = BTreeSet::new();
-    let mut queue = std::collections::VecDeque::new();
-    visited.insert(start_shaft);
-    queue.push_back((start_shaft, 1.0, TransmissionKind::Direct));
-
-    let mut reached_parts = Vec::new();
-    while let Some((shaft, ratio, kind)) = queue.pop_front() {
-        for &pi in &graph.shafts[shaft] {
-            if pi != motor_part {
-                reached_parts.push((pi, ratio, kind));
-            }
+fn find_coaxial_joint(
+    joints: &[JointSpec],
+    world_axes: &[Option<(V, V)>],
+    origin: V,
+    axis: V,
+    rad_tol: f64,
+) -> Option<String> {
+    let cos_tol = 10.0_f64.to_radians().cos();
+    let mut best: Option<(usize, f64)> = None;
+    for (j_idx, j_ax) in world_axes.iter().enumerate() {
+        let Some((anchor, j_dir)) = j_ax else {
+            continue;
+        };
+        if dot(*j_dir, axis).abs() < cos_tol {
+            continue;
         }
-        for &(from, to, edge_ratio, edge_kind) in edges {
-            if from == shaft && visited.insert(to) {
-                queue.push_back((to, ratio * edge_ratio, edge_kind));
+        let d = sub(origin, *anchor);
+        let along = dot(d, *j_dir).abs();
+        let perp = norm(sub(d, scale(*j_dir, dot(d, *j_dir))));
+        if perp <= rad_tol && along <= 0.18 {
+            let score = perp * 10.0 + along;
+            if best.is_none_or(|(_, b)| score < b) {
+                best = Some((j_idx, score));
             }
         }
     }
-    reached_parts
+    best.map(|(i, _)| joints[i].id.clone())
 }
 
 fn resolve_mate_pair(
@@ -813,11 +1062,17 @@ fn match_robot_yaml_sensor(
         _ => return (None, None),
     };
     let lower = part_name.to_ascii_lowercase();
-    if let Some((_, dev)) = r
-        .devices
-        .iter()
-        .find(|(k, d)| d.kind == dk && lower.contains(&k.to_ascii_lowercase()))
-    {
+    if let Some((_, dev)) = r.devices.iter().find(|(k, d)| {
+        if d.kind != dk {
+            return false;
+        }
+        let kl = k.to_ascii_lowercase();
+        lower.contains(&kl)
+            || kl
+                .split('_')
+                .filter(|tok| tok.len() >= 3 && !matches!(*tok, "range" | "sensor" | "rot" | "enc"))
+                .any(|tok| lower.contains(tok))
+    }) {
         return (Some(dev.port), Some(dev.reversed));
     }
     if matches!(dk, DeviceKind::Inertial | DeviceKind::Radio)
@@ -826,12 +1081,6 @@ fn match_robot_yaml_sensor(
         return (Some(dev.port), Some(dev.reversed));
     }
     (None, None)
-}
-
-fn merge_missing_robot_yaml_sensors(ry: &Robot, spec: &mut SimRobotSpec) {
-    let existing_ports: BTreeSet<u8> = spec.sensors.iter().map(|s| s.port).collect();
-    let inferred = SimRobotSpec::from_robot_yaml(ry);
-    spec.sensors.extend(inferred.sensors.into_iter().filter(|s| !existing_ports.contains(&s.port)));
 }
 
 fn sanitize_ident(s: &str) -> String {

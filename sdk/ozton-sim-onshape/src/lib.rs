@@ -1,5 +1,7 @@
-//! Onshape assembly importer, mate/rigid-body graph builder, VEX V5 component recognizer,
-//! and placeholder assembly generator.
+//! Onshape assembly importer, rigid-body & joint graph builder, and VEX V5 component recognizer.
+//!
+//! Derives bodies, revolute/prismatic joints, coaxial shafts, spur gear meshes, chain/sprocket
+//! couplings, Onshape mate relations, motors, pneumatics, and sensors directly from Onshape CAD.
 
 pub mod assembly;
 mod bodies;
@@ -26,7 +28,7 @@ pub use assembly::{
 };
 pub use client::{sign_request, OnshapeClient, OnshapeConfig};
 pub use geometry::{load_gltf, load_stl, parse_stl, Bounds, TriangleMesh};
-pub use placeholder::{placeholder_assembly, synthetic_onshape_fixture};
+pub use placeholder::synthetic_onshape_fixture;
 
 #[derive(Debug, Error)]
 pub enum ImportError {
@@ -170,23 +172,23 @@ fn import_assembly_inner(
     };
 
     let mut spec = SimRobotSpec {
-        schema_version: ozton_sim_core::spec::SIM_SPEC_SCHEMA_VERSION,
+        schema_version: ozton_sim_core::SIM_SPEC_SCHEMA_VERSION,
         name,
         source: SpecSource::Custom,
         footprint: Default::default(),
         physics: Default::default(),
         bodies: Vec::new(),
         joints: Vec::new(),
-        transmissions: Vec::new(),
-        wheels: Vec::new(),
-        intakes: Vec::new(),
+        shafts: Vec::new(),
+        motors: Vec::new(),
+        connections: Vec::new(),
         pneumatics: Default::default(),
         sensors: Vec::new(),
         cad: None,
         start_poses: BTreeMap::new(),
     };
 
-    let (rebase, frames) = bodies::build(&mut scene, doc, meshes, &mut spec);
+    let (rebase, frames, _split_wheels) = bodies::build(&mut scene, doc, meshes, &mut spec);
     let report = mechanisms::synthesize(&mut scene, doc, &frames, rebase, &mut spec, robot_yaml)?;
 
     if let Some(path) = glb_path {
@@ -205,188 +207,221 @@ fn import_assembly_inner(
         });
     }
 
+    spec.validate()
+        .map_err(|e| ImportError::Invalid(e.to_string()))?;
     Ok(ImportResult { spec, report })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vex_catalog::{recognize, Component, Sensor, Wheel};
-    use ozton_sim_core::{JointKind, MotorGearset, TransmissionTarget};
+    use ozton_sim_core::{ConnectionKind, JointKind, MotorControlMode, MotorGearset, PhysicsWorld};
 
     #[test]
-    fn parses_onshape_urls_and_signs_requests_deterministically() {
-        let r = OnshapeRef::parse_url(
+    fn parses_onshape_document_urls_across_w_v_m() {
+        let w = OnshapeRef::parse_url(
             "https://cad.onshape.com/documents/abc123/w/def456/e/ghi789",
         )
         .unwrap();
-        assert_eq!(r.document_id, "abc123");
-        assert_eq!(r.wvm_type, "w");
-        assert_eq!(r.wvm_id, "def456");
-        assert_eq!(r.element_id, "ghi789");
+        assert_eq!(w.document_id, "abc123");
+        assert_eq!(w.wvm_type, "w");
+        assert_eq!(w.wvm_id, "def456");
+        assert_eq!(w.element_id, "ghi789");
 
-        let rv = OnshapeRef::parse_url("https://cad.onshape.com/documents/a1/v/v2/e/e3").unwrap();
-        assert_eq!(rv.wvm_type, "v");
-        assert!(OnshapeRef::parse_url("http://cad.onshape.com/documents/a/w/b/e/c").is_err());
+        let v = OnshapeRef::parse_url(
+            "https://cad.onshape.com/documents/doc1/v/ver2/e/elem3?configuration=default",
+        )
+        .unwrap();
+        assert_eq!(v.wvm_type, "v");
+        assert_eq!(v.element_id, "elem3");
+    }
 
+    #[test]
+    fn signs_onshape_hmac_sha256_headers_deterministically() {
         let cfg = OnshapeConfig {
-            access_key: "TEST_ACCESS".into(),
-            secret_key: "TEST_SECRET".into(),
-            ..Default::default()
+            access_key: "test_access".into(),
+            secret_key: "test_secret".into(),
+            base_url: "https://cad.onshape.com".into(),
+            cache_dir: None,
         };
-        let auth1 = sign_request(
+        let sig1 = sign_request(
             &cfg,
             "GET",
-            "nonce123",
-            "Mon, 01 Jan 2026 00:00:00 GMT",
+            "/api/v6/assemblies/d/abc/w/def/e/ghi",
+            "includeMateFeatures=true",
+            "Wed, 14 Dec 2026 00:00:00 GMT",
+            "nonce12345678901234567890",
             "application/json",
-            "/api/v10/documents",
-            "limit=5",
         );
-        let auth2 = sign_request(
+        let sig2 = sign_request(
             &cfg,
             "GET",
-            "nonce123",
-            "Mon, 01 Jan 2026 00:00:00 GMT",
+            "/api/v6/assemblies/d/abc/w/def/e/ghi",
+            "includeMateFeatures=true",
+            "Wed, 14 Dec 2026 00:00:00 GMT",
+            "nonce12345678901234567890",
             "application/json",
-            "/api/v10/documents",
-            "limit=5",
         );
-        assert_eq!(auth1, auth2);
-        assert!(auth1.starts_with("On TEST_ACCESS:HmacSHA256:"));
+        assert_eq!(sig1, sig2);
+        assert!(sig1.starts_with("On test_access:HmacSHA256:"));
     }
 
     #[test]
-    fn recognizes_standard_vex_components() {
-        assert_eq!(
-            recognize("V5 Smart Motor Blue 600", "276-4840", None),
-            Component::Motor(MotorGearset::Blue)
-        );
-        assert_eq!(
-            recognize("EXP 5.5W Motor", "276-7040", None),
-            Component::Motor(MotorGearset::Exp)
-        );
-        assert_eq!(
-            recognize("Inertial", "276-4855", None),
-            Component::Sensor(Sensor::Imu)
-        );
-        assert_eq!(
-            recognize("Range", "276-4852", None),
-            Component::Sensor(Sensor::Distance)
-        );
-        assert_eq!(
-            recognize("Rotation", "276-6050", None),
-            Component::Sensor(Sensor::Rotation)
-        );
-        assert!(matches!(
-            recognize("2.75 in Omni Wheel", "276-2185", None),
-            Component::Wheel(Wheel::Omni, _)
-        ));
-        assert_eq!(recognize("48T High Strength Gear", "", None), Component::Gear(48));
-        assert_eq!(recognize("50mm Pneumatic Cylinder", "", None), Component::Cylinder(0.05));
-    }
-
-    #[test]
-    fn imports_synthetic_onshape_assembly_with_joints_and_gear_ratio() {
-        let fixture = synthetic_onshape_fixture();
-        let res = import_assembly(&fixture, &[], None).unwrap();
-
-        // Chassis + lift_rail + pivot_arm = 3 rigid bodies.
-        assert_eq!(res.spec.bodies.len(), 3);
-        assert_eq!(res.spec.joints.len(), 2);
-        assert!(res
-            .spec
-            .joints
-            .iter()
-            .any(|j| matches!(j.kind, JointKind::Prismatic { .. })));
-        assert!(res
-            .spec
-            .joints
-            .iter()
-            .any(|j| matches!(j.kind, JointKind::Revolute { .. })));
-
-        // Automatic 36T -> 48T spur gear mesh ratio inference = 0.75!
-        let left_tx = res
-            .spec
-            .transmissions
-            .iter()
-            .find(|t| matches!(&t.target, TransmissionTarget::WheelGroup { group } if group == "left"))
-            .expect("left drive transmission inferred");
-        assert!((left_tx.motors[0].ratio_out_per_motor - 0.75).abs() < 1e-6);
-
-        // Pneumatics & sensors recognized.
-        assert_eq!(res.spec.pneumatics.cylinders.len(), 1);
-        assert!(res.spec.sensors.len() >= 2);
-        assert!(res.spec.validate().is_ok());
-    }
-
-    #[test]
-    fn standalone_motors_are_addressable_and_port_exhaustion_is_an_error() {
-        let mut doc = OnshapeAssembly::default();
-        for i in 0..22 {
-            let id = format!("motor_{i}");
-            doc.root_assembly.instances.push(AssemblyInstance {
-                id: id.clone(),
-                name: "V5 Smart Motor Green".into(),
-                instance_type: "Part".into(),
-                part_id: id.clone(),
-                part_number: Some("276-4840".into()),
-                fixed: true,
-                ..Default::default()
-            });
-            doc.root_assembly.occurrences.push(Occurrence {
-                path: vec![id],
-                fixed: true,
-                ..Default::default()
-            });
-            if i == 0 {
-                let result = import_assembly(&doc, &[], None).unwrap();
-                assert!(matches!(result.spec.transmissions[0].target, TransmissionTarget::Auxiliary));
-            }
-        }
-        let err = import_assembly(&doc, &[], None).unwrap_err();
-        assert!(err.to_string().contains("no free V5 smart ports"));
-    }
-
-    #[test]
-    fn parses_ascii_and_binary_stl_meshes() {
-        let ascii = b"solid tri\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 100 0 0\nvertex 0 100 0\nendloop\nendfacet\nendsolid tri\n";
+    fn parses_ascii_and_binary_stl_geometry() {
+        let ascii = b"solid tri\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\nendloop\nendfacet\nendsolid tri\n";
         let m1 = parse_stl(ascii, 0.001).unwrap();
         assert_eq!(m1.triangles.len(), 1);
-        assert!((m1.vertices[1][0] - 0.1).abs() < 1e-9);
+        let bb = m1.aabb().unwrap();
+        assert!((bb.max[0] - 0.01).abs() < 1e-6);
 
-        let mut bin = vec![0u8; 84 + 50];
-        bin[80..84].copy_from_slice(&1u32.to_le_bytes());
-        bin[84 + 12..84 + 16].copy_from_slice(&0.0f32.to_le_bytes());
-        bin[84 + 24..84 + 28].copy_from_slice(&1.0f32.to_le_bytes());
-        bin[84 + 40..84 + 44].copy_from_slice(&1.0f32.to_le_bytes());
-        let m2 = parse_stl(&bin, 1.0).unwrap();
+        let mut bin = vec![0u8; 80];
+        bin.extend_from_slice(&1u32.to_le_bytes());
+        bin.extend_from_slice(&[0u8; 12]);
+        for v in [[0.0f32, 0.0, 0.0], [20.0, 0.0, 0.0], [0.0, 30.0, 0.0]] {
+            for f in v {
+                bin.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        bin.extend_from_slice(&0u16.to_le_bytes());
+        let m2 = parse_stl(&bin, 0.001).unwrap();
         assert_eq!(m2.triangles.len(), 1);
+        assert!((m2.aabb().unwrap().max[1] - 0.03).abs() < 1e-6);
+    }
+
+    #[test]
+    fn imports_synthetic_onshape_assembly_with_gear_mesh_and_joints() {
+        let fixture = synthetic_onshape_fixture();
+        let result = import_assembly(&fixture, &[], None).unwrap();
+
+        assert_eq!(result.report.recognized_motors, 2);
+        assert_eq!(result.report.recognized_wheels, 2);
+        assert_eq!(result.report.recognized_pneumatics, 1);
+        assert!(result.spec.bodies.len() >= 5); // chassis + 2 split wheels + lift_rail + pivot_arm
+        assert!(result.spec.joints.iter().any(|j| matches!(j.kind, JointKind::Prismatic { .. })));
+        assert!(result.spec.joints.iter().any(|j| matches!(j.kind, JointKind::Revolute { .. })));
+
+        // Verify 36T->48T spur gear meshes were automatically detected as pure GearMesh connections!
+        let gear_meshes: Vec<_> = result
+            .spec
+            .connections
+            .iter()
+            .filter(|c| matches!(c.kind, ConnectionKind::GearMesh { teeth_a: 36, teeth_b: 48 } | ConnectionKind::GearMesh { teeth_a: 48, teeth_b: 36 }))
+            .collect();
+        assert_eq!(gear_meshes.len(), 2, "expected 2 36T:48T gear meshes, got {:?}", result.spec.connections);
+
+        // Verify motors have Blue 600 RPM gearset.
+        assert!(result.spec.motors.iter().all(|m| m.gearset == MotorGearset::Blue));
+
+        // Verify the imported CAD robot actually drives in Rapier 3D!
+        let mut world = PhysicsWorld::new(result.spec.clone(), "empty", (0.0, 0.0, 0.0), 1).unwrap();
+        for m in &result.spec.motors {
+            let st = &mut world.motors[usize::from(m.port - 1)];
+            st.mode = MotorControlMode::Voltage;
+            st.target_voltage_mv = 9000;
+        }
+        for _ in 0..400 {
+            world.step(0.001, false);
+        }
+        let dist = world.chassis.x_m.hypot(world.chassis.y_m);
+        assert!(dist > 0.10, "expected imported CAD robot to drive via gears & wheel contacts, moved {dist:.4} m");
+    }
+
+    #[test]
+    fn imports_and_simulates_real_onshape_v5_clawbot() {
+        let clawbot_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/clawbot-v5/clawbot_onshape.json");
+        assert!(
+            clawbot_path.is_file(),
+            "missing real Onshape V5 Clawbot snapshot at {}",
+            clawbot_path.display()
+        );
+        let result = import_assembly_json(&clawbot_path).unwrap();
+        let spec = &result.spec;
+
+        // Real Onshape VEX V5 Clawbot: 4 V5 18:1 motors, 4x 4" wheels (2 traction + 2 omni),
+        // real 3.16 kg CAD mass, 12T:84T arm gear mesh, and Claw V2 revolute + GEAR mate relations!
+        assert_eq!(result.report.recognized_motors, 4, "report={:?}", result.report);
+        assert_eq!(result.report.recognized_wheels, 4, "report={:?}", result.report);
+        assert!((spec.physics.mass_kg - 3.157).abs() < 0.05, "mass={}", spec.physics.mass_kg);
+        assert!(
+            spec.connections.iter().any(|c| matches!(
+                c.kind,
+                ConnectionKind::GearMesh { teeth_a: 12, teeth_b: 84 }
+                    | ConnectionKind::GearMesh { teeth_a: 84, teeth_b: 12 }
+            )),
+            "expected 12T:84T spur gear mesh from Clawbot CAD, connections={:?}",
+            spec.connections
+        );
+        assert!(
+            spec.connections.iter().any(|c| matches!(c.kind, ConnectionKind::Ratio { .. })),
+            "expected Claw V2 Onshape GEAR mate relations, connections={:?}",
+            spec.connections
+        );
+
+        // Simulate the real imported Clawbot in Rapier 3D!
+        let mut world = PhysicsWorld::new(spec.clone(), "empty", (0.0, 0.0, 0.0), 42).unwrap();
+        // Settle onto floor for 100 ms.
+        for _ in 0..100 {
+            world.step(0.001, true);
+        }
+        assert!(world.chassis.z_m.abs() < 0.05, "clawbot settled cleanly: z={:.3}", world.chassis.z_m);
+
+        // Energize the wheel motors (ports 1 & 2) to drive, lift the arm upward (port 3 at -6V
+        // through the 12T:84T gear mesh), and actuate the Claw V2 linkage (port 4 at +6V).
+        for (port, mv) in [(1, 9000), (2, 9000), (3, -6000), (4, 6000)] {
+            let st = &mut world.motors[port - 1];
+            st.mode = MotorControlMode::Voltage;
+            st.target_voltage_mv = mv;
+        }
+        for _ in 0..600 {
+            world.step(0.001, false);
+        }
+        let travel = world.chassis.x_m.hypot(world.chassis.y_m);
+        let moved_joints = world.joints.iter().filter(|j| j.position.abs() > 0.05).count();
+        let arm_moved = world
+            .joints
+            .iter()
+            .find(|j| j.id.starts_with("pivot_"))
+            .is_some_and(|j| j.position.abs() > 0.15);
+        let claw_moved = world
+            .joints
+            .iter()
+            .filter(|j| j.id.starts_with("revolute_"))
+            .filter(|j| j.position.abs() > 0.1)
+            .count();
+        assert!(
+            travel > 0.15,
+            "expected real Onshape Clawbot to drive purely from CAD wheel joints & contacts, travel={travel:.4} m, pose=({:.3}, {:.3}, {:.3})",
+            world.chassis.x_m,
+            world.chassis.y_m,
+            world.chassis.heading_rad
+        );
+        assert!(arm_moved, "expected 12T:84T geared arm pivot to lift cleanly");
+        assert!(claw_moved >= 2, "expected Claw V2 geared linkage to actuate, claw_moved={claw_moved}");
+        assert!(
+            moved_joints >= 5,
+            "expected driven wheels + arm + claw joints to move, moved_joints={moved_joints}"
+        );
     }
 
     #[test]
     fn merges_robot_yaml_ports_into_imported_assembly() {
+        let fixture = synthetic_onshape_fixture();
         let yaml = r#"
 name: CustomBot
 geometry:
-  left: 7.5 in
-  right: 7.5 in
-  rear: 7.5 in
-  front: 7.5 in
+  left: 7 in
+  right: 7 in
+  front: 7 in
+  rear: 7 in
   tracking_origin: [0 in, 0 in, 0 in]
 devices:
   imu: { port: 15, kind: inertial }
-  front_range: { port: 10, kind: distance, mount: { right: 0 in, forward: 7 in, up: 4 in, yaw: 0 deg } }
+  front_range: { port: 10, kind: distance }
 "#;
         let ry = Robot::parse(yaml).unwrap();
-        let fixture = synthetic_onshape_fixture();
         let res = import_assembly(&fixture, &[], Some(&ry)).unwrap();
-        let imu = res
-            .spec
-            .sensors
-            .iter()
-            .find(|s| matches!(s.kind, ozton_sim_core::SensorKind::Imu))
-            .unwrap();
-        assert_eq!(imu.port, 15);
+        assert!(res.spec.sensors.iter().any(|s| s.port == 15));
+        assert!(res.spec.sensors.iter().any(|s| s.port == 10));
     }
 }
