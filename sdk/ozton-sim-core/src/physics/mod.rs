@@ -1,5 +1,12 @@
 //! Rapier 3D rigid-body physics world facade (`PhysicsWorld`) for VEX V5 robots & fields.
 
+mod world;
+mod drivetrain;
+mod mechanisms;
+mod sensors;
+#[cfg(test)]
+mod tests;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -132,6 +139,8 @@ pub struct PhysicsWorld {
     pub battery_current_a: f64,
     pub rng: SimRng,
     pub alliance: Alliance,
+    engine: world::Engine,
+    seed: u64,
 }
 
 impl PhysicsWorld {
@@ -141,6 +150,7 @@ impl PhysicsWorld {
         start_pose: (f64, f64, f64),
         seed: u64,
     ) -> Result<Self, String> {
+        robot.validate().map_err(|e| e.to_string())?;
         let (field_impl, field_spec) = FieldRegistry::resolve(field_id_or_path)?;
         Ok(Self::from_parts(robot, field_impl, field_spec, start_pose, seed))
     }
@@ -152,11 +162,47 @@ impl PhysicsWorld {
         start_pose: (f64, f64, f64),
         seed: u64,
     ) -> Self {
+        let (motors,pneumatics,sensors)=Self::devices(&robot,start_pose);
+        let engine=world::Engine::new(&robot,&field_spec,start_pose);
+        let battery_v = robot.physics.battery_nominal_v;
+        let mut world=Self {
+            engine,seed,
+            robot,
+            field_spec,
+            field_impl,
+            sim_time_s: 0.0,
+            motors,
+            adi: [AdiPortState::default(); 8],
+            pneumatics,
+            sensors,
+            chassis: ChassisTruth {
+                x_m: start_pose.0,
+                y_m: start_pose.1,
+                z_m: 0.0,
+                heading_rad: start_pose.2,
+                quat_xyzw: [0.0, 0.0, (start_pose.2 * 0.5).sin(), (start_pose.2 * 0.5).cos()],
+                ..ChassisTruth::default()
+            },
+            joints: Vec::new(),
+            pieces: Vec::new(),
+            toggles: Vec::new(),
+            battery_v,
+            battery_current_a: 1.0,
+            rng: SimRng::new(seed),
+            alliance: Alliance::Blue,
+        };
+        world.initialize_state();
+        world
+    }
+
+    fn devices(robot:&SimRobotSpec,start_pose:(f64,f64,f64))->([MotorState;21],PneumaticSystemState,SensorSnapshot){
         let mut motors = core::array::from_fn(|_| MotorState::new(MotorGearset::Green));
         for tx in &robot.transmissions {
             for m in &tx.motors {
                 if (1..=21).contains(&m.port) {
                     let mut st = MotorState::new(m.gearset);
+                    st.mounted_reversed = m.reversed;
+                    st.reverse = m.reversed;
                     st.torque_scale = robot.physics.motor_torque_scale;
                     st.speed_scale = robot.physics.motor_speed_scale;
                     motors[(m.port - 1) as usize] = st;
@@ -230,37 +276,13 @@ impl PhysicsWorld {
                 _ => {}
             }
         }
-        let battery_v = robot.physics.battery_nominal_v;
-        Self {
-            robot,
-            field_spec,
-            field_impl,
-            sim_time_s: 0.0,
-            motors,
-            adi: [AdiPortState::default(); 8],
-            pneumatics,
-            sensors,
-            chassis: ChassisTruth {
-                x_m: start_pose.0,
-                y_m: start_pose.1,
-                z_m: 0.0,
-                heading_rad: start_pose.2,
-                quat_xyzw: [0.0, 0.0, (start_pose.2 * 0.5).sin(), (start_pose.2 * 0.5).cos()],
-                ..ChassisTruth::default()
-            },
-            joints: Vec::new(),
-            pieces: Vec::new(),
-            toggles: Vec::new(),
-            battery_v,
-            battery_current_a: 1.0,
-            rng: SimRng::new(seed),
-            alliance: Alliance::Blue,
-        }
+        (motors,pneumatics,sensors)
     }
 
     /// Advance the 3D Rapier physics world, motors, transmissions, wheels, joints,
     /// pneumatics, game pieces, and sensors by fixed step `dt_s` (typically 0.001 s).
     pub fn step(&mut self, dt_s: f64, disabled: bool) {
+        if !dt_s.is_finite() || dt_s<=0. {return}
         if disabled {
             for m in &mut self.motors {
                 m.mode = crate::motor::MotorControlMode::Off;
@@ -268,12 +290,26 @@ impl PhysicsWorld {
                 m.target_velocity_rpm = 0;
             }
         }
-        self.pneumatics.step(dt_s);
-        self.sim_time_s += dt_s;
+        // Keep wheel contact and actuator integration stable for slower callers.
+        let steps=(dt_s/0.001).ceil() as usize;
+        let dt=dt_s/steps as f64;
+        for _ in 0..steps {
+            self.pneumatics.step(dt);
+            self.prepare_step();
+            self.drive(dt);
+            self.actuate(dt);
+            self.engine.sim.integration_parameters.dt=dt;
+            self.engine.sim.step();
+            self.read_world(dt);
+            self.read_joints();
+            self.sample_sensors(dt);
+            self.sim_time_s+=dt;
+        }
     }
 
     pub fn set_physics_params(&mut self, params: PhysicsParams) {
         self.robot.physics = params;
+        self.engine.update_mass(&self.robot);
         for m in &mut self.motors {
             m.torque_scale = params.motor_torque_scale;
             m.speed_scale = params.motor_speed_scale;
@@ -281,20 +317,20 @@ impl PhysicsWorld {
     }
 
     pub fn reset_pose(&mut self, x_m: f64, y_m: f64, heading_rad: f64) {
-        self.chassis.x_m = x_m;
-        self.chassis.y_m = y_m;
-        self.chassis.heading_rad = heading_rad;
-        self.chassis.vx_world_mps = 0.0;
-        self.chassis.vy_world_mps = 0.0;
-        self.chassis.v_right_mps = 0.0;
-        self.chassis.v_fwd_mps = 0.0;
-        self.chassis.omega_radps = 0.0;
-        self.zero_imu_heading(heading_rad);
+        let pose=(x_m,y_m,heading_rad);
+        (self.motors,self.pneumatics,self.sensors)=Self::devices(&self.robot,pose);
+        self.adi=Default::default();
+        self.engine=world::Engine::new(&self.robot,&self.field_spec,pose);
+        self.chassis=ChassisTruth{heading_rad,..Default::default()};
+        self.battery_v=self.robot.physics.battery_nominal_v;
+        self.battery_current_a=1.;
+        self.initialize_state();
     }
 
     pub fn reset_world(&mut self, start_pose: (f64, f64, f64)) {
-        self.pneumatics.reset();
-        self.reset_pose(start_pose.0, start_pose.1, start_pose.2);
+        self.sim_time_s=0.;
+        self.rng=SimRng::new(self.seed);
+        self.reset_pose(start_pose.0,start_pose.1,start_pose.2);
     }
 
     pub fn start_imu_calibration(&mut self, now_ms: u32) {
@@ -322,7 +358,7 @@ impl PhysicsWorld {
 
     pub fn set_rotation_position_cdeg(&mut self, port_1based: u8, cdeg: i32) {
         if let Some(rot) = self.sensors.rotations.get_mut(&port_1based) {
-            let delta = f64::from(cdeg - rot.position_cdeg);
+            let delta = f64::from(cdeg) - f64::from(rot.position_cdeg);
             rot.offset_cdeg += delta;
             rot.position_cdeg = cdeg;
         }
@@ -335,10 +371,13 @@ impl PhysicsWorld {
     }
 
     pub fn evaluate_score(&self, auton_phase: bool) -> ScoreBreakdown {
+        let (left,right,rear,front)=self.robot.footprint.tracking_bounds_m();
+        let (s,c)=self.chassis.heading_rad.sin_cos();
+        let (x,y)=((left+right)*0.5,(rear+front)*0.5);
         let robot_pose = RobotScorePose {
             alliance: self.alliance,
-            x_m: self.chassis.x_m,
-            y_m: self.chassis.y_m,
+            x_m: self.chassis.x_m+c*x-s*y,
+            y_m: self.chassis.y_m+s*x+c*y,
             heading_rad: self.chassis.heading_rad,
             footprint_half_extents_m: [
                 self.robot.footprint.width_m() * 0.5,

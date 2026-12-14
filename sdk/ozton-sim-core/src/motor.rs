@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 const V5_PID_PERIOD_S: f64 = 0.010; // V5 Smart Motor internal 100 Hz control loop
+const STALL_CURRENT_RATIO: f64 = 1.40;
 const TAU_ELEC_S: f64 = 0.012; // Armature + H-bridge current/voltage lag (s)
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +106,7 @@ pub enum MotorControlMode {
 pub struct MotorState {
     pub gearset: MotorGearset,
     pub reverse: bool,
+    pub(crate) mounted_reversed: bool,
     pub brake_mode: MotorBrakeMode,
     pub mode: MotorControlMode,
     pub target_voltage_mv: i32,
@@ -135,6 +137,7 @@ impl MotorState {
         Self {
             gearset,
             reverse: false,
+            mounted_reversed: false,
             brake_mode: MotorBrakeMode::Coast,
             mode: MotorControlMode::Off,
             target_voltage_mv: 0,
@@ -188,18 +191,31 @@ impl MotorState {
         self.hold_position_rev = rev;
     }
 
+    // The configured mounting and the SDK reversal normally cancel. Changing
+    // direction at runtime reverses physical output and logical encoder travel.
+    fn direction(&self) -> f64 {
+        if self.reverse == self.mounted_reversed { 1.0 } else { -1.0 }
+    }
+
+    pub fn shaft_velocity_rpm(&self) -> f64 {
+        self.velocity_rpm * self.direction()
+    }
+
+    /// Independent sensors observe the shaft, even when firmware tares the motor.
+    pub fn shaft_position_rev(&self) -> f64 {
+        self.shaft_position_rev
+    }
+
     /// Synchronize physical shaft position & speed from physics while preserving software taring.
     pub fn sync_shaft(&mut self, shaft_rev: f64, velocity_rpm: f64) {
-        self.position_rev += shaft_rev - self.shaft_position_rev;
+        self.position_rev += (shaft_rev - self.shaft_position_rev) * self.direction();
         self.shaft_position_rev = shaft_rev;
-        self.velocity_rpm = velocity_rpm;
+        self.velocity_rpm = velocity_rpm * self.direction();
     }
 
     /// Advance physical shaft by delta revolutions (used for uncoupled or free-spinning shafts).
     pub fn advance_shaft_by(&mut self, delta_rev: f64, velocity_rpm: f64) {
-        self.shaft_position_rev += delta_rev;
-        self.position_rev += delta_rev;
-        self.velocity_rpm = velocity_rpm;
+        self.sync_shaft(self.shaft_position_rev + delta_rev, velocity_rpm);
     }
 
     pub fn reset_motion(&mut self) {
@@ -216,6 +232,16 @@ impl MotorState {
     /// Compute motor output shaft torque (N*m) given current motor shaft speed (`actual_rpm`)
     /// and battery bus voltage (`battery_v`).
     pub fn compute_torque(&mut self, actual_rpm: f64, battery_v: f64, dt: f64) -> f64 {
+        self.compute_loaded_torque(actual_rpm, battery_v, dt, TAU_ELEC_S)
+    }
+
+    pub(crate) fn back_emf_damping(&self) -> f64 {
+        STALL_CURRENT_RATIO * self.stall_torque_nm() * 60.0 / (core::f64::consts::TAU * self.max_rpm().max(1.0))
+    }
+
+    pub(crate) fn compute_loaded_torque(&mut self, actual_rpm: f64, battery_v: f64, dt: f64, load_time_s: f64) -> f64 {
+        let direction = self.direction();
+        let actual_rpm = actual_rpm * direction;
         self.velocity_rpm = actual_rpm;
         let v_max = self.max_voltage_v().min(battery_v);
         let max_rpm = self.max_rpm().max(1.0);
@@ -231,16 +257,15 @@ impl MotorState {
         } else {
             1.0
         };
-        let i_max = ((f64::from(self.current_limit_ma) * 0.001) * thermal_scale).max(0.25);
+        let i_max = (f64::from(self.current_limit_ma) * 0.001)
+            .clamp(0.0, self.gearset.rated_current_a()) * thermal_scale;
 
         // Zero voltage in coast mode is an open-circuit unpowered output, not a shorted motor.
-        let zero_voltage_coast = self.mode == MotorControlMode::Voltage
-            && self.target_voltage_mv == 0
-            && self.brake_mode == MotorBrakeMode::Coast;
+        let zero_voltage = self.mode == MotorControlMode::Voltage && self.target_voltage_mv == 0;
 
         if self.mode == MotorControlMode::Off
             || (self.mode == MotorControlMode::Velocity && self.target_velocity_rpm == 0)
-            || zero_voltage_coast
+            || zero_voltage
         {
             self.vel_integral = 0.0;
             self.latched_v_cmd = 0.0;
@@ -251,36 +276,47 @@ impl MotorState {
             } else {
                 self.filtered_current_a *= (1.0 - (dt / TAU_ELEC_S).min(1.0)).max(0.0);
             }
-            return brake_tau;
+            if self.current_a > i_max {
+                let scale = i_max / self.current_a;
+                self.torque_nm = brake_tau * scale;
+                self.applied_voltage_v *= scale;
+                self.current_a = i_max;
+            }
+            return self.torque_nm * direction;
         }
 
         // Update internal V5 Smart Motor 10 ms (100 Hz) control loop.
         self.pid_accum_s += dt;
         if self.pid_accum_s >= V5_PID_PERIOD_S {
-            let pid_dt = self.pid_accum_s;
-            self.pid_accum_s = 0.0;
+            self.pid_accum_s %= V5_PID_PERIOD_S;
             self.latched_v_cmd = match self.mode {
-                MotorControlMode::Velocity => {
-                    let target = f64::from(self.target_velocity_rpm).clamp(-max_rpm, max_rpm);
-                    let err = target - actual_rpm;
-                    if self.vel_integral * err < 0.0 {
-                        self.vel_integral *= 0.6;
+                MotorControlMode::Velocity | MotorControlMode::Position | MotorControlMode::Profile => {
+                    let target = if self.mode == MotorControlMode::Velocity {
+                        f64::from(self.target_velocity_rpm).clamp(-max_rpm, max_rpm)
+                    } else {
+                        let cap = if self.mode == MotorControlMode::Profile {
+                            f64::from(self.target_velocity_rpm).abs().min(max_rpm)
+                        } else {
+                            max_rpm
+                        };
+                        ((self.target_position_rev - self.position_rev) * 420.0).clamp(-cap, cap)
+                    };
+                    // Back-EMF feed-forward with a PI zero at the dominant pole.
+                    // Allow for current lag and half a sample of command delay.
+                    let response_s = if load_time_s > TAU_ELEC_S {
+                        2.0 * TAU_ELEC_S + V5_PID_PERIOD_S
+                    } else {
+                        10.0 * V5_PID_PERIOD_S
+                    };
+                    let volts_per_rpm = self.gearset.nominal_voltage_v() / max_rpm;
+                    let correction = (target - actual_rpm) * volts_per_rpm / response_s;
+                    let voltage = target * volts_per_rpm + correction * load_time_s + self.vel_integral;
+                    // Avoid winding up against a stop or a saturated supply.
+                    if voltage.abs() < v_max || voltage * correction < 0.0 {
+                        self.vel_integral = (self.vel_integral + correction * V5_PID_PERIOD_S)
+                            .clamp(-v_max, v_max);
                     }
-                    let ki = v_max / (max_rpm * 0.25);
-                    let i_lim = v_max * 0.35;
-                    self.vel_integral =
-                        (self.vel_integral + err * pid_dt * ki).clamp(-i_lim, i_lim);
-                    let ff = (target / max_rpm) * v_max;
-                    let kp = v_max / (max_rpm * 0.14);
-                    (ff + kp * err + self.vel_integral).clamp(-v_max, v_max)
-                }
-                MotorControlMode::Position | MotorControlMode::Profile => {
-                    let err_rev = self.target_position_rev - self.position_rev;
-                    let vel_cap = f64::from(self.target_velocity_rpm.abs()).clamp(10.0, max_rpm);
-                    let target = (err_rev * 420.0).clamp(-vel_cap, vel_cap);
-                    let err = target - actual_rpm;
-                    ((target / max_rpm) * v_max + (v_max / (max_rpm * 0.18)) * err)
-                        .clamp(-v_max, v_max)
+                    voltage.clamp(-v_max, v_max)
                 }
                 MotorControlMode::Voltage => {
                     self.vel_integral = 0.0;
@@ -294,7 +330,7 @@ impl MotorState {
         let v_nominal = self.gearset.nominal_voltage_v();
         let back_emf = (actual_rpm / max_rpm) * v_nominal;
         let i_rated_limit = self.gearset.rated_current_a();
-        let i_unconstrained_stall = i_rated_limit * 1.40;
+        let i_unconstrained_stall = i_rated_limit * STALL_CURRENT_RATIO;
         let r_arm = v_nominal / i_unconstrained_stall;
         let mut target_current = (v_cmd - back_emf) / r_arm;
         if target_current.abs() > i_max {
@@ -319,7 +355,7 @@ impl MotorState {
         self.temperature_c = (self.temperature_c
             + (current * current * 0.008 - (self.temperature_c - 26.0) * 0.004) * dt)
             .clamp(24.0, 75.0);
-        torque
+        torque * direction
     }
 
     fn braking_torque(&mut self, actual_rpm: f64, max_rpm: f64, tau_stall: f64, v_max: f64) -> f64 {
@@ -340,11 +376,10 @@ impl MotorState {
             }
             MotorBrakeMode::Hold => {
                 let err_rev = self.hold_position_rev - self.position_rev;
-                let t = (err_rev * 45.0 * tau_stall - (actual_rpm / max_rpm) * 3.0 * tau_stall)
-                    .clamp(-tau_stall, tau_stall);
-                self.applied_voltage_v = (t / tau_stall) * v_max * 0.5;
-                self.current_a =
-                    (t.abs() / tau_stall) * if self.gearset.is_exp() { 1.1 } else { 2.0 };
+                let demand = (err_rev * 45.0 - (actual_rpm / max_rpm) * 3.0).clamp(-1.0, 1.0);
+                let t = demand * tau_stall;
+                self.applied_voltage_v = demand * v_max * 0.5;
+                self.current_a = demand.abs() * if self.gearset.is_exp() { 1.1 } else { 2.0 };
                 self.torque_nm = t;
                 t
             }
@@ -356,6 +391,6 @@ impl MotorState {
     }
 
     pub fn current_limit_flag(&self) -> bool {
-        self.current_a >= (f64::from(self.current_limit_ma) * 0.001) * 0.98
+        self.current_a > 0.0 && self.current_a >= (f64::from(self.current_limit_ma) * 0.001) * 0.98
     }
 }
