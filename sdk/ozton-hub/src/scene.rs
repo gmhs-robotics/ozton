@@ -13,6 +13,34 @@ pub struct DynamicPiece {
     pub q: [f32; 4],
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TruthPose3D {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub heading: f32,
+    pub pitch: f32,
+    pub roll: f32,
+}
+
+impl TruthPose3D {
+    pub fn world_transform(self, cfg: &Config) -> Mat4 {
+        let yaw = if cfg.clockwise_heading {
+            -self.heading
+        } else {
+            self.heading
+        };
+        Mat4::from_translation(ground(self.x, self.y, self.z))
+            * Mat4::from_rotation_y(yaw)
+            * Mat4::from_rotation_x(self.pitch)
+            * Mat4::from_rotation_z(self.roll)
+    }
+
+    pub fn at_world(self, world: Mat4, right: f32, forward: f32, height: f32) -> Vec3 {
+        world.transform_point3(vec3(right, height, -forward))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldLayout {
     Match,
@@ -32,7 +60,7 @@ impl FieldLayout {
 pub struct Pose {
     pub x: f32,
     pub y: f32,
-    h: f32,
+    pub(crate) h: f32,
 }
 impl Pose {
     fn read(row: &Row) -> Option<Self> {
@@ -654,6 +682,288 @@ fn range_mount_for_index<'a>(
     cfg.sensors.get(k)
 }
 
+fn draw_rotated_box(
+    world: Mat4,
+    local_center: Vec3,
+    half_extents: Vec3,
+    faces_color: Color,
+    wire_color: Option<Color>,
+) {
+    let hx = half_extents.x;
+    let hy = half_extents.y;
+    let hz = half_extents.z;
+    let local_corners = [
+        vec3(-hx, -hy, -hz),
+        vec3(hx, -hy, -hz),
+        vec3(hx, -hy, hz),
+        vec3(-hx, -hy, hz),
+        vec3(-hx, hy, -hz),
+        vec3(hx, hy, -hz),
+        vec3(hx, hy, hz),
+        vec3(-hx, hy, hz),
+    ];
+    let world_pts: [Vec3; 8] =
+        std::array::from_fn(|i| world.transform_point3(local_center + local_corners[i]));
+
+    let shades = [
+        ([0, 3, 2, 1], 0.55),
+        ([4, 5, 6, 7], 1.00),
+        ([0, 1, 5, 4], 0.80),
+        ([1, 2, 6, 5], 0.72),
+        ([2, 3, 7, 6], 0.88),
+        ([3, 0, 4, 7], 0.66),
+    ];
+    let mut vertices = Vec::with_capacity(24);
+    let mut indices = Vec::with_capacity(36);
+    for (face, shade) in shades {
+        let base = vertices.len() as u16;
+        let col = Color::new(
+            (faces_color.r * shade).min(1.0),
+            (faces_color.g * shade).min(1.0),
+            (faces_color.b * shade).min(1.0),
+            faces_color.a,
+        );
+        for idx in face {
+            vertices.push(Vertex::new2(world_pts[idx], Vec2::ZERO, col));
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    draw_mesh(&Mesh {
+        vertices,
+        indices,
+        texture: None,
+    });
+    if let Some(wc) = wire_color {
+        for (a, b) in [
+            (0, 1),
+            (1, 2),
+            (2, 3),
+            (3, 0),
+            (4, 5),
+            (5, 6),
+            (6, 7),
+            (7, 4),
+            (0, 4),
+            (1, 5),
+            (2, 6),
+            (3, 7),
+        ] {
+            line(world_pts[a], world_pts[b], wc);
+        }
+    }
+}
+
+fn outline_world(p: TruthPose3D, world: Mat4, cfg: &Config, h: f32, c: Color) {
+    let a = cfg.robot_width_m / 2.0;
+    let b = cfg.robot_length_m / 2.0;
+    let corners = [(-a, -b), (a, -b), (a, b), (-a, b)];
+    for i in 0..4 {
+        let (x, y) = corners[i];
+        let (u, v) = corners[(i + 1) % 4];
+        line(
+            p.at_world(
+                world,
+                x + cfg.robot_center_right_m,
+                y + cfg.robot_center_forward_m,
+                h,
+            ),
+            p.at_world(
+                world,
+                u + cfg.robot_center_right_m,
+                v + cfg.robot_center_forward_m,
+                h,
+            ),
+            c,
+        );
+    }
+    line(
+        p.at_world(world, 0.0, 0.0, h),
+        p.at_world(
+            world,
+            cfg.robot_center_right_m,
+            b + cfg.robot_center_forward_m + 0.12,
+            h,
+        ),
+        c,
+    );
+    line(
+        p.at_world(world, 0.0, b + 0.12, h),
+        p.at_world(
+            world,
+            cfg.robot_center_right_m - 0.06,
+            b + cfg.robot_center_forward_m + 0.03,
+            h,
+        ),
+        c,
+    );
+    line(
+        p.at_world(world, 0.0, b + 0.12, h),
+        p.at_world(
+            world,
+            cfg.robot_center_right_m + 0.06,
+            b + cfg.robot_center_forward_m + 0.03,
+            h,
+        ),
+        c,
+    );
+}
+
+fn center_markers_world(p: TruthPose3D, world: Mat4, cfg: &Config) {
+    let center = p.at_world(
+        world,
+        cfg.robot_center_right_m,
+        cfg.robot_center_forward_m,
+        0.016,
+    );
+    let origin = p.at_world(world, 0.0, 0.0, 0.016);
+    draw_sphere(
+        center,
+        screen_radius(center, 0.0045, 0.0015, 0.022),
+        None,
+        WHITE,
+    );
+    if (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4) {
+        draw_sphere(
+            origin,
+            screen_radius(origin, 0.0045, 0.0015, 0.022),
+            None,
+            YELLOW,
+        );
+        line(origin, center, YELLOW);
+    }
+}
+
+fn chassis_3d(p: TruthPose3D, cfg: &Config, robot_model: Option<&crate::models::RobotModel>) -> Mat4 {
+    let world = p.world_transform(cfg);
+    if let Some(model) = robot_model {
+        model.draw(world);
+        outline_world(p, world, cfg, 0.008, WHITE);
+        center_markers_world(p, world, cfg);
+        return world;
+    }
+    let a = cfg.robot_width_m / 2.0;
+    let b = cfg.robot_length_m / 2.0;
+    let h = cfg.robot_height_m;
+    let local_center = vec3(
+        cfg.robot_center_right_m,
+        h * 0.5,
+        -cfg.robot_center_forward_m,
+    );
+    draw_rotated_box(
+        world,
+        local_center,
+        vec3(a, h * 0.5, b),
+        Color::new(0.28, 0.58, 0.78, 1.0),
+        Some(WHITE),
+    );
+    outline_world(p, world, cfg, h + 0.001, WHITE);
+    center_markers_world(p, world, cfg);
+    world
+}
+
+fn draw_articulated_joints(
+    robot_world: Mat4,
+    cfg: &Config,
+    joints: &[ozton_sim_core::WireJoint],
+) {
+    let lift_offset = joints
+        .iter()
+        .find(|j| {
+            j.is_prismatic
+                && (j.id.to_ascii_lowercase().contains("lift")
+                    || j.id.to_ascii_lowercase().contains("elev"))
+        })
+        .map_or(0.0, |j| j.position as f32);
+
+    let cx = cfg.robot_center_right_m;
+    let cy = cfg.robot_center_forward_m;
+
+    for joint in joints {
+        let lower = joint.id.to_ascii_lowercase();
+        let pos = joint.position as f32;
+        if joint.is_prismatic {
+            if lower.contains("clamp") || lower.contains("pneumatic") || lower.contains("jaw") {
+                // Pneumatic clamp jaw sliding rearward/downward in 3D
+                let jaw_center = vec3(cx, 0.11, -(cy - 0.17 - pos));
+                draw_rotated_box(
+                    robot_world,
+                    jaw_center,
+                    vec3(0.06, 0.025, 0.025),
+                    ORANGE,
+                    Some(WHITE),
+                );
+                let rod_a = robot_world.transform_point3(vec3(cx, 0.11, -(cy - 0.10)));
+                let rod_b = robot_world.transform_point3(jaw_center);
+                line(rod_a, rod_b, YELLOW);
+            } else {
+                // Prismatic elevator / lift carriage rising vertically in 3D
+                for sx in [-0.075_f32, 0.075] {
+                    let rail_bot = robot_world.transform_point3(vec3(cx + sx, 0.10, -(cy + 0.08)));
+                    let rail_top = robot_world.transform_point3(vec3(cx + sx, 0.58, -(cy + 0.08)));
+                    line(rail_bot, rail_top, Color::new(0.7, 0.75, 0.82, 0.9));
+                }
+                let carriage_center = vec3(cx, 0.14 + pos, -(cy + 0.08));
+                draw_rotated_box(
+                    robot_world,
+                    carriage_center,
+                    vec3(0.085, 0.024, 0.045),
+                    Color::new(0.18, 0.90, 0.82, 0.92),
+                    Some(WHITE),
+                );
+            }
+        } else {
+            // Revolute pivot arm rotating in 3D around local X (right) axis
+            let anchor = vec3(cx, 0.18 + lift_offset, -(cy + 0.10));
+            let arm_world = robot_world
+                * Mat4::from_translation(anchor)
+                * Mat4::from_rotation_x(pos);
+            draw_rotated_box(
+                arm_world,
+                vec3(0.0, 0.0, -0.10),
+                vec3(0.025, 0.022, 0.10),
+                Color::new(0.95, 0.76, 0.18, 0.95),
+                Some(WHITE),
+            );
+            let tip = arm_world.transform_point3(vec3(0.0, 0.0, -0.20));
+            draw_sphere(tip, 0.022, None, ORANGE);
+        }
+    }
+}
+
+fn draw_toggle_indicators(score: &ozton_sim_core::ScoreBreakdown) {
+    use ozton_sim_core::ToggleState;
+    let toggles = [
+        ("blue_north", vec3(0.0, 0.34, -1.815), true),
+        ("red_south", vec3(0.0, 0.34, 1.815), true),
+        ("blue_east", vec3(1.815, 0.34, 0.0), false),
+        ("red_west", vec3(-1.815, 0.34, 0.0), false),
+    ];
+    for (quadrant, pos, along_x) in toggles {
+        let Some(&state) = score.toggle_states.get(quadrant) else {
+            continue;
+        };
+        let (color, tilt) = match state {
+            ToggleState::Red => (Color::new(0.92, 0.22, 0.24, 0.95), -25.0_f32.to_radians()),
+            ToggleState::Blue => (Color::new(0.22, 0.48, 0.96, 0.95), 25.0_f32.to_radians()),
+            ToggleState::Neutral => (Color::new(0.96, 0.80, 0.16, 0.92), 0.0),
+        };
+        let world = if along_x {
+            Mat4::from_translation(pos) * Mat4::from_rotation_x(tilt)
+        } else {
+            Mat4::from_translation(pos)
+                * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
+                * Mat4::from_rotation_x(tilt)
+        };
+        draw_rotated_box(
+            world,
+            Vec3::ZERO,
+            vec3(0.32, 0.018, 0.035),
+            color,
+            Some(WHITE),
+        );
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn draw_sim(
     s: Option<&Session>,
@@ -666,7 +976,9 @@ pub fn draw_sim(
     robot_model: Option<&crate::models::RobotModel>,
     layout: FieldLayout,
     dynamic_pieces: Option<&[DynamicPiece]>,
-    truth_pose: Option<[f32; 3]>,
+    truth_3d: Option<TruthPose3D>,
+    joints: Option<&[ozton_sim_core::WireJoint]>,
+    score: Option<&ozton_sim_core::ScoreBreakdown>,
     colliding: bool,
     truth_trail: &[[f32; 3]],
 ) {
@@ -689,6 +1001,10 @@ pub fn draw_sim(
         draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
     }
 
+    if let Some(sc) = score {
+        draw_toggle_indicators(sc);
+    }
+
     // Draw true physics trail in bright cyan
     let trail_color = Color::new(0.15, 0.95, 0.85, 0.95);
     for pair in truth_trail.windows(2) {
@@ -697,12 +1013,16 @@ pub fn draw_sim(
         line(a, b, trail_color);
     }
 
-    // Draw actual robot CAD model at the TRUE simulated physics pose
-    if let Some([x, y, h]) = truth_pose {
-        let p = Pose { x, y, h };
-        chassis(p, cfg, robot_model);
+    // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
+    if let Some(pose_3d) = truth_3d {
+        let world = chassis_3d(pose_3d, cfg, robot_model);
         let ring = if colliding { RED } else { trail_color };
-        outline(p, cfg, 0.012, ring);
+        outline_world(pose_3d, world, cfg, 0.012, ring);
+        if let Some(joint_list) = joints {
+            if !joint_list.is_empty() {
+                draw_articulated_joints(world, cfg, joint_list);
+            }
+        }
     }
 }
 

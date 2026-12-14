@@ -83,5 +83,28 @@ impl App {
                 }
             }
         }
+        if let Some(root) = self.root().map(Path::to_path_buf) {
+            let sim_running = self.sim.running();
+            if let Some((spec, hot_push)) = self.sim_config.ui(ui, &root, sim_running) {
+                self.sim.force_refresh_routes(Some(&root));
+                if let (Some(cad), Some(project)) = (&spec.cad, &mut self.project) {
+                    if cad.glb_path.is_file() {
+                        project.cad = Some(ozton_analysis::project::Cad {
+                            path: cad.glb_path.clone(),
+                            metres_per_unit: cad.metres_per_unit,
+                            translation_right_forward_up_m: cad.translation_m,
+                            rotation_xyzw: cad.rotation_xyzw,
+                            joints: Default::default(),
+                        });
+                        self.robot_model_key.clear();
+                        self.dirty = true;
+                    }
+                }
+                if hot_push {
+                    #[cfg(unix)]
+                    self.sim.load_params(spec.physics);
+                }
+            }
+        }
     }
 }

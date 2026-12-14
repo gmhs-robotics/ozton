@@ -1,11 +1,22 @@
 //! Interactive tuning uses the shared numerical engine; it never deploys gains.
-use std::{fs::File, io::BufReader, path::PathBuf};
+use std::{
+    fs::File,
+    io::BufReader,
+    path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
+};
 
 use egui_macroquad::egui as eg;
 use ozton_analysis::{calibration, coast_fit, csv, description, drivetrain_fit, tuning};
+use ozton_sim_core::{FieldRegistry, PhysicsParams, SimRobotSpec};
+use ozton_sim_opt::{
+    calibrate_from_logs, run_parallel_batch, BatchReport, BatchRolloutConfig, CalibrationConfig,
+    CalibrationReport,
+};
 use serde_json::{json, Value};
 
-use crate::log::Session;
+use crate::{log::Session, theme, theme::Palette};
 
 pub struct Tuning {
     method: usize,
@@ -24,10 +35,30 @@ pub struct Tuning {
     experiment: String,
     result: Option<Result<Value, String>>,
     initialized: bool,
+    sim_tab: usize,
+    sim_log_path: Option<PathBuf>,
+    cal_max_iters: usize,
+    cal_holdout: f64,
+    cal_rx: Option<mpsc::Receiver<Result<CalibrationReport, String>>>,
+    cal_result: Option<Result<CalibrationReport, String>>,
+    cal_save_status: Option<(bool, String)>,
+    batch_runs: usize,
+    batch_route: String,
+    batch_field: String,
+    batch_jitter_mm: f64,
+    batch_heading_jitter_deg: f64,
+    batch_duration_s: f64,
+    batch_workers: usize,
+    batch_rebuild: bool,
+    batch_rx: Option<mpsc::Receiver<Result<BatchReport, String>>>,
+    batch_result: Option<Result<BatchReport, String>>,
 }
 
 impl Default for Tuning {
     fn default() -> Self {
+        let default_workers = thread::available_parallelism()
+            .map(|n| n.get().clamp(1, 8))
+            .unwrap_or(4);
         Self {
             method: 0,
             channels: Default::default(),
@@ -45,6 +76,23 @@ impl Default for Tuning {
             experiment: String::new(),
             result: None,
             initialized: false,
+            sim_tab: 0,
+            sim_log_path: None,
+            cal_max_iters: 120,
+            cal_holdout: 0.25,
+            cal_rx: None,
+            cal_result: None,
+            cal_save_status: None,
+            batch_runs: 8,
+            batch_route: "blue_right".into(),
+            batch_field: "override_match".into(),
+            batch_jitter_mm: 15.0,
+            batch_heading_jitter_deg: 2.0,
+            batch_duration_s: 15.0,
+            batch_workers: default_workers,
+            batch_rebuild: false,
+            batch_rx: None,
+            batch_result: None,
         }
     }
 }
@@ -66,8 +114,10 @@ impl Tuning {
         &mut self,
         ui: &mut eg::Ui,
         session: Option<&Session>,
-        root: Option<&std::path::Path>,
-    ) {
+        root: Option<&Path>,
+        loaded_log: Option<&Path>,
+    ) -> Option<PhysicsParams> {
+        self.poll_background();
         crate::theme::section(
             ui,
             "Calibration & tuning",
@@ -299,6 +349,406 @@ impl Tuning {
                 }
                 Err(e) => {
                     ui.colored_label(crate::theme::Palette::from_ui(ui).red, e);
+                }
+            }
+        }
+
+        ui.add_space(10.0);
+        self.sim_opt_ui(ui, root, loaded_log)
+    }
+
+    fn poll_background(&mut self) {
+        if let Some(rx) = &self.cal_rx {
+            match rx.try_recv() {
+                Ok(res) => {
+                    self.cal_rx = None;
+                    self.cal_result = Some(res);
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.cal_rx = None;
+                    self.cal_result = Some(Err("Calibration worker thread stopped".into()));
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if let Some(rx) = &self.batch_rx {
+            match rx.try_recv() {
+                Ok(res) => {
+                    self.batch_rx = None;
+                    self.batch_result = Some(res);
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.batch_rx = None;
+                    self.batch_result = Some(Err("Batch rollout worker thread stopped".into()));
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+    }
+
+    fn sim_opt_ui(
+        &mut self,
+        ui: &mut eg::Ui,
+        root: Option<&Path>,
+        loaded_log: Option<&Path>,
+    ) -> Option<PhysicsParams> {
+        let p = Palette::from_ui(ui);
+        let mut saved_params = None;
+        ui.separator();
+        theme::panel(ui).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.heading("Simulator Calibration & Parallel Batch");
+            theme::tabs(
+                ui,
+                &mut self.sim_tab,
+                &["Calibrate Physics from Recording", "Parallel Monte Carlo Batch"],
+            );
+            ui.separator();
+
+            if self.sim_tab == 0 {
+                saved_params = self.sim_calibrate_ui(ui, root, loaded_log, p);
+            } else {
+                self.sim_batch_ui(ui, root, p);
+            }
+        });
+        saved_params
+    }
+
+    fn sim_calibrate_ui(
+        &mut self,
+        ui: &mut eg::Ui,
+        root: Option<&Path>,
+        loaded_log: Option<&Path>,
+        p: Palette,
+    ) -> Option<PhysicsParams> {
+        let mut saved_params = None;
+        let effective_log = self.sim_log_path.as_deref().or(loaded_log).map(Path::to_path_buf);
+
+        ui.label("Fit PhysicsParams against real robot MOTOR / DRIVE / IMU / CALIBRATION_PULSE telemetry in a .log recording.");
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Pick .log recording…").clicked() {
+                let mut dialog = rfd::FileDialog::new().add_filter("Ozton logs", &["log"]);
+                if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+                    let runs = home.join("Documents").join("robot-runs");
+                    if runs.is_dir() {
+                        dialog = dialog.set_directory(runs);
+                    }
+                }
+                if let Some(path) = dialog.pick_file() {
+                    self.sim_log_path = Some(path);
+                    self.cal_save_status = None;
+                }
+            }
+            if self.sim_log_path.is_some() && loaded_log.is_some() && ui.button("Use currently loaded log").clicked() {
+                self.sim_log_path = None;
+                self.cal_save_status = None;
+            }
+            if let Some(path) = &effective_log {
+                ui.monospace(path.display().to_string());
+            } else {
+                ui.colored_label(p.dim, "No .log recording selected");
+            }
+        });
+
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Max iterations");
+            ui.add(eg::DragValue::new(&mut self.cal_max_iters).range(20..=500));
+            ui.label("Holdout fraction");
+            ui.add(
+                eg::DragValue::new(&mut self.cal_holdout)
+                    .speed(0.01)
+                    .range(0.05..=0.5)
+                    .fixed_decimals(2),
+            );
+        });
+
+        let busy = self.cal_rx.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    !busy && effective_log.is_some(),
+                    eg::Button::new("Calibrate Physics"),
+                )
+                .clicked()
+            {
+                if let Some(log_path) = effective_log {
+                    let spec = root
+                        .and_then(|r| SimRobotSpec::discover(r).ok())
+                        .unwrap_or_else(SimRobotSpec::placeholder_tank);
+                    let cfg = CalibrationConfig {
+                        max_iterations: self.cal_max_iters,
+                        holdout_fraction: self.cal_holdout,
+                        ..CalibrationConfig::default()
+                    };
+                    let (tx, rx) = mpsc::channel();
+                    self.cal_rx = Some(rx);
+                    self.cal_save_status = None;
+                    thread::spawn(move || {
+                        let res = calibrate_from_logs(&spec, &[log_path], &cfg)
+                            .map_err(|e| e.to_string());
+                        let _ = tx.send(res);
+                    });
+                }
+            }
+            if busy {
+                ui.spinner();
+                ui.colored_label(p.yellow, "Calibrating physics parameters…");
+            }
+        });
+
+        if let Some((ok, msg)) = &self.cal_save_status {
+            ui.colored_label(if *ok { p.green } else { p.red }, msg);
+        }
+
+        if let Some(res) = &self.cal_result {
+            ui.separator();
+            match res {
+                Ok(rep) => {
+                    theme::eyebrow(ui, "CALIBRATION REPORT");
+                    eg::Grid::new("sim_cal_report_grid")
+                        .spacing([14.0, 5.0])
+                        .show(ui, |ui| {
+                            ui.label("Train RMSE");
+                            ui.monospace(format!(
+                                "{:.4} -> {:.4}",
+                                rep.train_rmse_before, rep.train_rmse_after
+                            ));
+                            ui.end_row();
+                            ui.label("Holdout RMSE");
+                            ui.monospace(format!(
+                                "{:.4} -> {:.4}",
+                                rep.holdout_rmse_before, rep.holdout_rmse_after
+                            ));
+                            ui.end_row();
+                            ui.label("Samples / Iterations");
+                            ui.monospace(format!("{} samples · {} iters", rep.samples_used, rep.iterations));
+                            ui.end_row();
+                            ui.label("Fitted Mass / Drag");
+                            ui.monospace(format!(
+                                "{:.2} kg · roll {:.2} N · visc {:.3}",
+                                rep.fitted_params.mass_kg,
+                                rep.fitted_params.rolling_drag_n,
+                                rep.fitted_params.viscous_lin_drag
+                            ));
+                            ui.end_row();
+                            ui.label("Fitted Grip / Drive");
+                            ui.monospace(format!(
+                                "mu_long {:.3} · mu_lat_omni {:.3} · eff {:.3} · torque {:.3}x",
+                                rep.fitted_params.mu_long_peak,
+                                rep.fitted_params.mu_lat_omni,
+                                rep.fitted_params.drivetrain_efficiency,
+                                rep.fitted_params.motor_torque_scale
+                            ));
+                            ui.end_row();
+                        });
+                    for note in &rep.notes {
+                        ui.label(eg::RichText::new(note).small().color(p.dim));
+                    }
+                    if let Some(project_root) = root {
+                        if theme::primary(ui, "Save to sim_robot.json").clicked() {
+                            let mut spec = SimRobotSpec::discover(project_root)
+                                .unwrap_or_else(|_| SimRobotSpec::placeholder_tank());
+                            spec.physics = rep.fitted_params;
+                            let out = project_root.join("sim_robot.json");
+                            match spec.write_json(&out) {
+                                Ok(()) => {
+                                    self.cal_save_status = Some((
+                                        true,
+                                        format!("Saved fitted PhysicsParams to {}", out.display()),
+                                    ));
+                                    saved_params = Some(rep.fitted_params);
+                                }
+                                Err(e) => {
+                                    self.cal_save_status =
+                                        Some((false, format!("Failed to save sim_robot.json: {e}")));
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(err) => {
+                    ui.colored_label(p.red, err);
+                }
+            }
+        }
+        saved_params
+    }
+
+    fn sim_batch_ui(&mut self, ui: &mut eg::Ui, root: Option<&Path>, p: Palette) {
+        ui.label("Run headless Monte Carlo autonomous rollouts in parallel with deterministic per-seed pose jitter.");
+        let routes: Vec<String> = root
+            .and_then(|r| SimRobotSpec::discover(r).ok())
+            .map(|s| s.start_poses.keys().cloned().collect())
+            .filter(|v: &Vec<String>| !v.is_empty())
+            .unwrap_or_else(|| {
+                ["blue_right", "red_left", "skills", "default"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            });
+        if !routes.contains(&self.batch_route) {
+            if let Some(first) = routes.first() {
+                self.batch_route = first.clone();
+            }
+        }
+
+        eg::Grid::new("sim_batch_cfg_grid")
+            .spacing([12.0, 5.0])
+            .show(ui, |ui| {
+                ui.label("Run Count");
+                ui.add(eg::DragValue::new(&mut self.batch_runs).range(1..=64));
+                ui.end_row();
+
+                ui.label("Field");
+                eg::ComboBox::from_id_salt("batch_field")
+                    .selected_text(&self.batch_field)
+                    .show_ui(ui, |ui| {
+                        for &id in FieldRegistry::list_ids() {
+                            ui.selectable_value(&mut self.batch_field, id.to_owned(), id);
+                        }
+                    });
+                ui.end_row();
+
+                ui.label("Route");
+                eg::ComboBox::from_id_salt("batch_route")
+                    .selected_text(&self.batch_route)
+                    .show_ui(ui, |ui| {
+                        for r in &routes {
+                            ui.selectable_value(&mut self.batch_route, r.clone(), r);
+                        }
+                    });
+                ui.end_row();
+
+                ui.label("Pose Jitter");
+                ui.horizontal(|ui| {
+                    ui.add(
+                        eg::DragValue::new(&mut self.batch_jitter_mm)
+                            .speed(0.5)
+                            .range(0.0..=150.0)
+                            .suffix(" mm"),
+                    );
+                    ui.add(
+                        eg::DragValue::new(&mut self.batch_heading_jitter_deg)
+                            .speed(0.2)
+                            .range(0.0..=30.0)
+                            .suffix(" °"),
+                    );
+                });
+                ui.end_row();
+
+                ui.label("Duration / Workers");
+                ui.horizontal(|ui| {
+                    ui.add(
+                        eg::DragValue::new(&mut self.batch_duration_s)
+                            .speed(0.5)
+                            .range(1.0..=120.0)
+                            .suffix(" s"),
+                    );
+                    ui.label("Workers");
+                    ui.add(eg::DragValue::new(&mut self.batch_workers).range(1..=16));
+                });
+                ui.end_row();
+            });
+
+        ui.checkbox(&mut self.batch_rebuild, "Force rebuild host sim binary");
+
+        let busy = self.batch_rx.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    !busy && root.is_some(),
+                    eg::Button::new("Run Parallel Batch"),
+                )
+                .clicked()
+            {
+                if let Some(project_root) = root {
+                    let seeds: Vec<u64> = (0..self.batch_runs as u64)
+                        .map(|i| 0x2800_2A00_0000_0001u64.wrapping_add(i))
+                        .collect();
+                    let cfg = BatchRolloutConfig {
+                        project_root: project_root.to_path_buf(),
+                        field_id: self.batch_field.clone(),
+                        route: self.batch_route.clone(),
+                        duration_s: self.batch_duration_s,
+                        seeds,
+                        pose_jitter_m: self.batch_jitter_mm / 1000.0,
+                        heading_jitter_rad: self.batch_heading_jitter_deg.to_radians(),
+                        workers: self.batch_workers,
+                        rebuild: self.batch_rebuild,
+                    };
+                    let (tx, rx) = mpsc::channel();
+                    self.batch_rx = Some(rx);
+                    thread::spawn(move || {
+                        let res = run_parallel_batch(&cfg).map_err(|e| e.to_string());
+                        let _ = tx.send(res);
+                    });
+                }
+            }
+            if busy {
+                ui.spinner();
+                ui.colored_label(p.yellow, "Running parallel batch rollouts…");
+            }
+        });
+
+        if let Some(res) = &self.batch_result {
+            ui.separator();
+            match res {
+                Ok(rep) => {
+                    theme::eyebrow(ui, "BATCH SUMMARY");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.monospace(format!(
+                            "Completed: {}/{} ({:.1}%)",
+                            rep.completed_runs,
+                            rep.total_runs,
+                            rep.completion_rate * 100.0
+                        ));
+                        ui.separator();
+                        ui.monospace(format!("Mean Duration: {:.2}s", rep.mean_duration_s));
+                        ui.separator();
+                        ui.monospace(format!("Mean Score: {:.1}", rep.mean_score));
+                    });
+                    ui.add_space(4.0);
+                    eg::ScrollArea::horizontal().show(ui, |ui| {
+                        eg::Grid::new("batch_outcomes_table")
+                            .striped(true)
+                            .spacing([12.0, 4.0])
+                            .show(ui, |ui| {
+                                ui.strong("Seed");
+                                ui.strong("Done");
+                                ui.strong("Duration");
+                                ui.strong("Max Loc Err");
+                                ui.strong("Collision");
+                                ui.strong("Score");
+                                ui.strong("Note");
+                                ui.end_row();
+                                for o in &rep.outcomes {
+                                    ui.monospace(format!("{:#x}", o.seed & 0xFFFF));
+                                    ui.colored_label(
+                                        if o.completed { p.green } else { p.red },
+                                        if o.completed { "PASS" } else { "FAIL" },
+                                    );
+                                    ui.monospace(format!("{:.2}s", o.duration_s));
+                                    ui.monospace(format!("{:.1} mm", o.max_loc_error_mm));
+                                    ui.monospace(format!("{:.2}s", o.collision_time_s));
+                                    let score_str = o
+                                        .score
+                                        .as_ref()
+                                        .map(|s| format!("R{} / B{} / S{}", s.red_score, s.blue_score, s.skills_score))
+                                        .unwrap_or_else(|| "—".into());
+                                    ui.monospace(score_str);
+                                    ui.label(
+                                        o.completed_event
+                                            .as_deref()
+                                            .or(o.stop_reason.as_deref())
+                                            .unwrap_or(""),
+                                    );
+                                    ui.end_row();
+                                }
+                            });
+                    });
+                }
+                Err(err) => {
+                    ui.colored_label(p.red, err);
                 }
             }
         }

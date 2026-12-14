@@ -1,4 +1,6 @@
-//! Unix-socket IPC receiver for `ozton-sim` truth telemetry and binary diagnostics frames.
+//! Unix-socket IPC receiver for `ozton-sim` telemetry, converting all simulator
+//! events (`SIM_TRUTH`, `SIM_PIECES`, `SIM_JOINTS`, `SIM_SCORE`) and robot
+//! `MSG_SERIAL` diagnostics into ONE unified binary `.log` stream and `Session`.
 
 use std::{
     collections::VecDeque,
@@ -11,48 +13,38 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ozton_diagnostics::wire::{self, transport::Receiver, Packet};
-
-const MSG_SERIAL: u8 = 0x01;
-const MSG_TRUTH: u8 = 0x02;
-const MSG_PIECES: u8 = 0x03;
-
-pub const CMD_SET_COMP: u8 = 0x10;
-pub const CMD_QUIT: u8 = 0x13;
-pub const CMD_SET_SPEED: u8 = 0x14;
+use ozton_diagnostics::wire::{self, transport::Receiver, Decoder, Packet};
+use ozton_sim_core::{
+    protocol::{
+        decode_joints, decode_score, encode_frame, ControllerInput, SimSpeed, TruthSnapshot,
+        WirePiece, CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD,
+        CMD_SET_COMP, CMD_SET_SPEED, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL, MSG_TRUTH,
+    },
+    PhysicsParams,
+};
 
 const VIEW_INTERVAL: Duration = Duration::from_millis(25);
-const VIEW_ROWS: usize = 16_000;
-const MAX_TRAIL: usize = 4_000;
+const VIEW_ROWS: usize = 120_000;
 
+/// Lightweight live status snapshot for the Simulation toolbar & driver-input gate.
+/// All telemetry (pose, velocity, joints, pieces, score) lives in the unified `Session`.
 #[derive(Clone, Copy, Default)]
-pub struct SimTruth {
+pub struct SimStatus {
     pub time_s: f64,
-    pub x_m: f32,
-    pub y_m: f32,
-    pub heading_rad: f32,
-    pub v_right_mps: f32,
-    pub v_fwd_mps: f32,
-    pub omega_radps: f32,
-    pub slip_left_mps: f32,
-    pub slip_right_mps: f32,
     pub colliding: bool,
-    pub comp_status: u8,
-    pub lift_deg: f32,
-    pub pivot_deg: f32,
+    pub comp_status: u32,
     pub received: bool,
 }
 
-#[derive(Clone, Copy, Default)]
-pub struct SimPiece {
-    pub is_cup: bool,
-    pub variant: u8,
-    pub active: bool,
-    pub moved: bool,
-    pub x_m: f32,
-    pub y_m: f32,
-    pub z_m: f32,
-    pub q: [f32; 4],
+impl From<&TruthSnapshot> for SimStatus {
+    fn from(s: &TruthSnapshot) -> Self {
+        Self {
+            time_s: s.time_us as f64 * 1e-6,
+            colliding: s.colliding,
+            comp_status: s.comp_status,
+            received: true,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -64,16 +56,18 @@ pub struct SimView {
 }
 
 pub enum SimCommand {
-    SetCompetition(u8),
-    SetSpeed(super::SimSpeed),
+    SetCompetition(u32),
+    ResetPose(f64, f64, f64),
+    SetSpeed(SimSpeed),
+    Controller(ControllerInput),
+    LoadParams(Box<PhysicsParams>),
+    ResetWorld,
     Quit,
 }
 
 pub struct IpcBridge {
     pub capture_path: PathBuf,
-    pub truth: Arc<Mutex<SimTruth>>,
-    pub trail: Arc<Mutex<Vec<[f32; 3]>>>,
-    pub pieces: Arc<Mutex<Vec<SimPiece>>>,
+    pub status: Arc<Mutex<SimStatus>>,
     pub view: Arc<Mutex<Arc<SimView>>>,
     cmd_tx: mpsc::Sender<SimCommand>,
 }
@@ -85,29 +79,23 @@ impl IpcBridge {
             .map_err(|e| format!("Could not bind sim IPC socket: {e}"))?;
         let _ = listener.set_nonblocking(true);
 
-        let truth = Arc::new(Mutex::new(SimTruth::default()));
-        let trail = Arc::new(Mutex::new(Vec::with_capacity(512)));
-        let pieces = Arc::new(Mutex::new(Vec::new()));
+        let status = Arc::new(Mutex::new(SimStatus::default()));
         let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
         let (cmd_tx, cmd_rx) = mpsc::channel::<SimCommand>();
 
-        let t_truth = Arc::clone(&truth);
-        let t_trail = Arc::clone(&trail);
-        let t_pieces = Arc::clone(&pieces);
+        let t_status = Arc::clone(&status);
         let t_view = Arc::clone(&view);
         let cap_path = capture_path.clone();
         let sock_cleanup = socket_path.clone();
 
         thread::spawn(move || {
-            run_bridge(listener, cap_path, t_truth, t_trail, t_pieces, t_view, cmd_rx);
+            run_bridge(listener, cap_path, t_status, t_view, cmd_rx);
             let _ = std::fs::remove_file(&sock_cleanup);
         });
 
         Ok(Self {
             capture_path,
-            truth,
-            trail,
-            pieces,
+            status,
             view,
             cmd_tx,
         })
@@ -121,13 +109,10 @@ impl IpcBridge {
 fn run_bridge(
     listener: UnixListener,
     capture_path: PathBuf,
-    truth: Arc<Mutex<SimTruth>>,
-    trail: Arc<Mutex<Vec<[f32; 3]>>>,
-    pieces: Arc<Mutex<Vec<SimPiece>>>,
+    status: Arc<Mutex<SimStatus>>,
     view: Arc<Mutex<Arc<SimView>>>,
     cmd_rx: mpsc::Receiver<SimCommand>,
 ) {
-    // Wait up to 8s for child process to connect
     let wait_start = Instant::now();
     let mut stream = loop {
         match listener.accept() {
@@ -137,7 +122,10 @@ fn run_bridge(
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 if wait_start.elapsed() > Duration::from_secs(8)
-                    || matches!(cmd_rx.try_recv(), Ok(SimCommand::Quit) | Err(mpsc::TryRecvError::Disconnected))
+                    || matches!(
+                        cmd_rx.try_recv(),
+                        Ok(SimCommand::Quit) | Err(mpsc::TryRecvError::Disconnected)
+                    )
                 {
                     return;
                 }
@@ -151,18 +139,37 @@ fn run_bridge(
     let mut rx_buf = Vec::<u8>::with_capacity(16_384);
     let mut tmp = [0u8; 4096];
     let mut last_view = Instant::now();
-    let mut last_trail_pos: Option<[f32; 2]> = None;
+    let mut last_time_us: u64 = 0;
+    let mut last_pieces_log_us: u64 = 0;
+    let mut wire_buf = Vec::<u8>::with_capacity(4096);
 
     loop {
         // 1. Forward commands from UI to sim child
         loop {
             match cmd_rx.try_recv() {
                 Ok(SimCommand::SetCompetition(flags)) => {
-                    let _ = send_cmd(&mut stream, CMD_SET_COMP, &[flags]);
+                    let _ = send_cmd(&mut stream, CMD_SET_COMP, &[(flags & 0xFF) as u8]);
+                }
+                Ok(SimCommand::ResetPose(x, y, h)) => {
+                    let mut payload = [0u8; 24];
+                    payload[0..8].copy_from_slice(&x.to_le_bytes());
+                    payload[8..16].copy_from_slice(&y.to_le_bytes());
+                    payload[16..24].copy_from_slice(&h.to_le_bytes());
+                    let _ = send_cmd(&mut stream, CMD_RESET_POSE, &payload);
                 }
                 Ok(SimCommand::SetSpeed(speed)) => {
-                    let payload = speed.wire_payload();
-                    let _ = send_cmd(&mut stream, CMD_SET_SPEED, &payload);
+                    let _ = send_cmd(&mut stream, CMD_SET_SPEED, &speed.encode());
+                }
+                Ok(SimCommand::Controller(input)) => {
+                    let _ = send_cmd(&mut stream, CMD_CONTROLLER, &input.encode());
+                }
+                Ok(SimCommand::LoadParams(params)) => {
+                    if let Ok(json) = serde_json::to_vec(&params) {
+                        let _ = send_cmd(&mut stream, CMD_LOAD_PARAMS, &json);
+                    }
+                }
+                Ok(SimCommand::ResetWorld) => {
+                    let _ = send_cmd(&mut stream, CMD_RESET_WORLD, &[]);
                 }
                 Ok(SimCommand::Quit) | Err(mpsc::TryRecvError::Disconnected) => {
                     let _ = send_cmd(&mut stream, CMD_QUIT, &[]);
@@ -180,16 +187,12 @@ fn run_bridge(
 
         // 2. Read incoming framed messages
         let mut got_data = false;
+        let mut eof = false;
         loop {
             match stream.read(&mut tmp) {
                 Ok(0) => {
-                    if let Some(cap) = &mut capture {
-                        let _ = cap.finish();
-                        if let Ok(mut v) = view.lock() {
-                            *v = Arc::new(cap.snapshot());
-                        }
-                    }
-                    return;
+                    eof = true;
+                    break;
                 }
                 Ok(n) => {
                     rx_buf.extend_from_slice(&tmp[..n]);
@@ -200,7 +203,7 @@ fn run_bridge(
             }
         }
 
-        // 3. Parse complete frames
+        // 3. Parse complete IPC frames and write every event into the unified binary `.log` stream
         while rx_buf.len() >= 5 {
             let kind = rx_buf[0];
             let len = u32::from_le_bytes([rx_buf[1], rx_buf[2], rx_buf[3], rx_buf[4]]) as usize;
@@ -211,32 +214,73 @@ fn run_bridge(
             match kind {
                 MSG_SERIAL => {
                     if let Some(cap) = &mut capture {
-                        let _ = cap.push(body);
+                        let _ = cap.push_transport(body);
                     }
                 }
-                MSG_TRUTH if body.len() >= 90 => {
-                    let snap = decode_truth(body);
-                    if let Ok(mut t) = truth.lock() {
-                        *t = snap;
-                    }
-                    let pt = [snap.x_m, snap.y_m];
-                    let moved = last_trail_pos.map_or(true, |[px, py]| {
-                        (pt[0] - px).hypot(pt[1] - py) >= 0.012
-                    });
-                    if moved {
-                        last_trail_pos = Some(pt);
-                        if let Ok(mut tr) = trail.lock() {
-                            if tr.len() >= MAX_TRAIL {
-                                tr.remove(0);
+                MSG_TRUTH => {
+                    if let Some(snap) = TruthSnapshot::decode(body) {
+                        last_time_us = snap.time_us;
+                        if let Ok(mut st) = status.lock() {
+                            *st = SimStatus::from(&snap);
+                        }
+                        if let Some(cap) = &mut capture {
+                            if crate::sim_events::encode_truth_frame(&mut wire_buf, &snap).is_ok()
+                                && !wire_buf.is_empty()
+                            {
+                                let _ = cap.push_raw_frame(&wire_buf);
                             }
-                            tr.push([snap.x_m, snap.y_m, snap.heading_rad]);
                         }
                     }
                 }
-                MSG_PIECES if body.len() >= 2 => {
-                    let decoded = decode_pieces(body);
-                    if let Ok(mut ps) = pieces.lock() {
-                        *ps = decoded;
+                MSG_PIECES => {
+                    let wire_pieces = WirePiece::decode_batch(body);
+                    if let Some(cap) = &mut capture {
+                        if last_pieces_log_us == 0
+                            || last_time_us.saturating_sub(last_pieces_log_us) >= 65_000
+                        {
+                            last_pieces_log_us = last_time_us;
+                            if crate::sim_events::encode_pieces_frame(
+                                &mut wire_buf,
+                                last_time_us,
+                                &wire_pieces,
+                            )
+                            .is_ok()
+                                && !wire_buf.is_empty()
+                            {
+                                let _ = cap.push_raw_frame(&wire_buf);
+                            }
+                        }
+                    }
+                }
+                MSG_JOINTS => {
+                    let decoded = decode_joints(body);
+                    if let Some(cap) = &mut capture {
+                        if crate::sim_events::encode_joints_frame(
+                            &mut wire_buf,
+                            last_time_us,
+                            &decoded,
+                        )
+                        .is_ok()
+                            && !wire_buf.is_empty()
+                        {
+                            let _ = cap.push_raw_frame(&wire_buf);
+                        }
+                    }
+                }
+                MSG_SCORE => {
+                    if let Some(decoded) = decode_score(body) {
+                        if let Some(cap) = &mut capture {
+                            if crate::sim_events::encode_score_frame(
+                                &mut wire_buf,
+                                last_time_us,
+                                &decoded,
+                            )
+                            .is_ok()
+                                && !wire_buf.is_empty()
+                            {
+                                let _ = cap.push_raw_frame(&wire_buf);
+                            }
+                        }
                     }
                 }
                 _ => {}
@@ -244,7 +288,18 @@ fn run_bridge(
             rx_buf.drain(..5 + len);
         }
 
-        // 4. Periodically publish decoded telemetry view to UI
+        // A final read may return data and then EOF in the same drain.
+        if eof {
+            if let Some(cap) = &mut capture {
+                let _ = cap.finish();
+                if let Ok(mut v) = view.lock() {
+                    *v = Arc::new(cap.snapshot());
+                }
+            }
+            return;
+        }
+
+        // 4. Periodically publish decoded unified telemetry Session to UI
         if last_view.elapsed() >= VIEW_INTERVAL {
             if let Some(cap) = &mut capture {
                 let _ = cap.file.flush();
@@ -263,67 +318,8 @@ fn run_bridge(
 }
 
 fn send_cmd(stream: &mut UnixStream, kind: u8, body: &[u8]) -> std::io::Result<()> {
-    let mut hdr = [0u8; 5];
-    hdr[0] = kind;
-    hdr[1..5].copy_from_slice(&(body.len() as u32).to_le_bytes());
-    stream.write_all(&hdr)?;
-    stream.write_all(body)?;
-    Ok(())
-}
-
-fn decode_truth(b: &[u8]) -> SimTruth {
-    let f64_at = |i: usize| f64::from_le_bytes(b[i..i + 8].try_into().unwrap_or([0; 8]));
-    let time_us = u64::from_le_bytes(b[0..8].try_into().unwrap_or([0; 8]));
-    SimTruth {
-        time_s: time_us as f64 * 1e-6,
-        x_m: f64_at(8) as f32,
-        y_m: f64_at(16) as f32,
-        heading_rad: f64_at(24) as f32,
-        v_right_mps: f64_at(32) as f32,
-        v_fwd_mps: f64_at(40) as f32,
-        omega_radps: f64_at(48) as f32,
-        slip_left_mps: f64_at(56) as f32,
-        slip_right_mps: f64_at(64) as f32,
-        colliding: b[72] != 0,
-        comp_status: b[73],
-        lift_deg: f64_at(74) as f32,
-        pivot_deg: f64_at(82) as f32,
-        received: true,
-    }
-}
-
-fn decode_pieces(b: &[u8]) -> Vec<SimPiece> {
-    let count = u16::from_le_bytes([b[0], b[1]]) as usize;
-    let avail = (b.len().saturating_sub(2)) / 32;
-    let n = count.min(avail);
-    let mut out = Vec::with_capacity(n);
-    let f32_at = |slice: &[u8], i: usize| {
-        f32::from_le_bytes(slice[i..i + 4].try_into().unwrap_or([0; 4]))
-    };
-    for idx in 0..n {
-        let rec = &b[2 + idx * 32..2 + (idx + 1) * 32];
-        let kind_flags = rec[0];
-        let active = (kind_flags & 0x80) != 0;
-        let is_cup = (kind_flags & 0x7F) == 1;
-        let variant = rec[1];
-        let moved = u16::from_le_bytes([rec[2], rec[3]]) != 0;
-        out.push(SimPiece {
-            is_cup,
-            variant,
-            active,
-            moved,
-            x_m: f32_at(rec, 4),
-            y_m: f32_at(rec, 8),
-            z_m: f32_at(rec, 12),
-            q: [
-                f32_at(rec, 16),
-                f32_at(rec, 20),
-                f32_at(rec, 24),
-                f32_at(rec, 28),
-            ],
-        });
-    }
-    out
+    let frame = encode_frame(kind, body);
+    stream.write_all(&frame)
 }
 
 struct Capture {
@@ -358,7 +354,43 @@ impl Capture {
         })
     }
 
-    fn push(&mut self, data: &[u8]) -> std::io::Result<()> {
+    fn record_packet(
+        file: &mut BufWriter<File>,
+        rows: &mut VecDeque<crate::log::Row>,
+        reg: &mut Option<crate::log::Row>,
+        path_ref: &mut Vec<crate::log::Row>,
+        total: &mut usize,
+        bytes: &mut u64,
+        packet: Packet,
+    ) -> std::io::Result<()> {
+        file.write_all(packet.bytes())?;
+        *bytes += packet.bytes().len() as u64;
+        *total += 1;
+        let row = crate::log::Row::from_packet(&packet, *total);
+        if row.kind == "LOCALIZATION_REGISTER" {
+            *reg = Some(row.clone());
+            path_ref.retain(|r| r.kind == "DISTANCE_PACKET");
+        }
+        if row.kind == "PATH_PLAN" {
+            path_ref.retain(|r| r.kind == "DISTANCE_PACKET");
+        }
+        if row.kind == "DISTANCE_PACKET" {
+            let stream = row.identity();
+            if !path_ref.iter().any(|r| r.identity() == stream) && path_ref.len() < 280 {
+                path_ref.push(row.clone());
+            }
+        }
+        if matches!(row.kind.as_str(), "PATH_PLAN" | "PATH_SAMPLE") && path_ref.len() < 256 {
+            path_ref.push(row.clone());
+        }
+        if rows.len() == VIEW_ROWS {
+            rows.pop_front();
+        }
+        rows.push_back(row);
+        Ok(())
+    }
+
+    fn push_transport(&mut self, data: &[u8]) -> std::io::Result<()> {
         let mut err = Ok(());
         let file = &mut self.file;
         let rows = &mut self.rows;
@@ -368,37 +400,27 @@ impl Capture {
         let bytes = &mut self.bytes;
         self.receiver.push(data, |packet: Packet| {
             if err.is_ok() {
-                err = file.write_all(packet.bytes());
-                if err.is_ok() {
-                    *bytes += packet.bytes().len() as u64;
-                    *total += 1;
-                    let row = crate::log::Row::from_packet(&packet, *total);
-                    if row.kind == "LOCALIZATION_REGISTER" {
-                        *reg = Some(row.clone());
-                        path_ref.retain(|r| r.kind == "DISTANCE_PACKET");
-                    }
-                    if row.kind == "PATH_PLAN" {
-                        path_ref.retain(|r| r.kind == "DISTANCE_PACKET");
-                    }
-                    if row.kind == "DISTANCE_PACKET" {
-                        let stream = row.identity();
-                        if !path_ref.iter().any(|r| r.identity() == stream) && path_ref.len() < 280 {
-                            path_ref.push(row.clone());
-                        }
-                    }
-                    if matches!(row.kind.as_str(), "PATH_PLAN" | "PATH_SAMPLE")
-                        && path_ref.len() < 256
-                    {
-                        path_ref.push(row.clone());
-                    }
-                    if rows.len() == VIEW_ROWS {
-                        rows.pop_front();
-                    }
-                    rows.push_back(row);
-                }
+                err = Self::record_packet(file, rows, reg, path_ref, total, bytes, packet);
             }
         });
         err
+    }
+
+    fn push_raw_frame(&mut self, frame: &[u8]) -> std::io::Result<()> {
+        let mut decoder = Decoder::default();
+        decoder.push(frame);
+        while let Some(packet) = decoder.next() {
+            Self::record_packet(
+                &mut self.file,
+                &mut self.rows,
+                &mut self.registration,
+                &mut self.path_reference,
+                &mut self.total,
+                &mut self.bytes,
+                packet,
+            )?;
+        }
+        Ok(())
     }
 
     fn snapshot(&self) -> SimView {
@@ -432,5 +454,95 @@ impl Capture {
     fn finish(&mut self) -> std::io::Result<()> {
         self.file.flush()?;
         self.file.get_ref().sync_data()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ozton_sim_core::protocol::{encode_joints, encode_score, WireJoint};
+    use ozton_sim_core::{MatchMode, ScoreBreakdown};
+
+    #[test]
+    fn capture_drains_final_frame_before_eof() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("sim.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let mut client = UnixStream::connect(&socket).unwrap();
+        let snap = TruthSnapshot { time_us: 123_000, ..Default::default() };
+        client.write_all(&encode_frame(MSG_TRUTH, &snap.encode())).unwrap();
+        drop(client);
+        let (_tx, rx) = mpsc::channel();
+        let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
+        run_bridge(listener, dir.path().join("run.log"), Default::default(), view.clone(), rx);
+        assert_eq!(view.lock().unwrap().rows, 1);
+    }
+
+    #[test]
+    fn capture_records_sim_events_into_unified_session_and_log() {
+        let dir = std::env::temp_dir().join(format!(
+            "ozton-hub-ipc-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("sim_capture.log");
+
+        let snap = TruthSnapshot {
+            time_us: 2_500_000,
+            x_m: 1.2,
+            y_m: -0.4,
+            heading_rad: 0.75,
+            z_m: 0.03,
+            pitch_rad: 0.05,
+            roll_rad: -0.02,
+            battery_v: 12.6,
+            battery_current_a: 4.5,
+            pneumatic_psi: 88.0,
+            comp_status: 0x0e,
+            ..TruthSnapshot::default()
+        };
+        let status = SimStatus::from(&snap);
+        assert!(status.received);
+        assert!((status.time_s - 2.5).abs() < 1e-6);
+
+        let joints = decode_joints(&encode_joints(&[WireJoint {
+            id: "lift_joint".into(),
+            position: 0.25,
+            velocity: 0.1,
+            is_prismatic: true,
+        }]));
+        let mut score = ScoreBreakdown::default();
+        score.field_id = "override_match".into();
+        score.mode = MatchMode::HeadToHead;
+        score.red_score = 35;
+        let decoded_score = decode_score(&encode_score(&score)).unwrap();
+
+        let mut cap = Capture::open(&path).unwrap();
+        let mut buf = Vec::new();
+        crate::sim_events::encode_truth_frame(&mut buf, &snap).unwrap();
+        cap.push_raw_frame(&buf).unwrap();
+        crate::sim_events::encode_joints_frame(&mut buf, snap.time_us, &joints).unwrap();
+        cap.push_raw_frame(&buf).unwrap();
+        crate::sim_events::encode_score_frame(&mut buf, snap.time_us, &decoded_score).unwrap();
+        cap.push_raw_frame(&buf).unwrap();
+        cap.finish().unwrap();
+
+        let view = cap.snapshot();
+        assert_eq!(view.rows, 3);
+        let tr = crate::sim_events::sim_truth_at(&view.session, 0.0).unwrap();
+        assert!((tr.pose.x - 1.2).abs() < 1e-4);
+        assert_eq!(
+            crate::sim_events::sim_score_at(&view.session, 0.0)
+                .unwrap()
+                .red_score,
+            35
+        );
+
+        // Reloading the exact file via Replay's `log::read` must yield identical state
+        let replayed = crate::log::read(&path).unwrap();
+        assert_eq!(replayed.len(), 1);
+        let tr2 = crate::sim_events::sim_truth_at(&replayed[0], 0.0).unwrap();
+        assert!((tr2.pose.x - 1.2).abs() < 1e-4);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

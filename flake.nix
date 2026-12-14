@@ -21,6 +21,8 @@
         };
         rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
         devRust = rustToolchain;
+        isLinux = pkgs.stdenv.hostPlatform.isLinux;
+
         hubLauncher = pkgs.writeShellApplication {
           name = "ozton-hub";
           runtimeInputs = [ pkgs.nix pkgs.git ];
@@ -32,11 +34,25 @@
             fi
             cd "$root"
             exec nix develop .#hub -c cargo run --release --manifest-path sdk/Cargo.toml -p ozton-hub -- "$@"
-          '' ;
+          '';
+        };
+
+        simCliLauncher = pkgs.writeShellApplication {
+          name = "ozton-cli";
+          runtimeInputs = [ pkgs.nix pkgs.git ];
+          text = ''
+            root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+            if [ ! -f "$root/sdk/Cargo.toml" ]; then
+              echo "Run nix run .#sim-cli from the Ozton checkout." >&2
+              exit 1
+            fi
+            cd "$root"
+            exec nix develop .#sim -c cargo run --release --manifest-path sdk/Cargo.toml -p ozton-cli -- "$@"
+          '';
         };
 
         # Miniquad loads these at runtime via dlopen, not via Cargo's linker.
-        replayLibraries = pkgs.lib.optionals pkgs.stdenv.isLinux (with pkgs; [
+        replayLibraries = pkgs.lib.optionals isLinux (with pkgs; [
           (pkgs.libx11 or pkgs.xorg.libX11)
           (pkgs.libxi or pkgs.xorg.libXi)
           (pkgs.libxcursor or pkgs.xorg.libXcursor)
@@ -53,7 +69,7 @@
         ]);
         # rfd's XDG portal backend links to wayland-client at build time.
         # Keep development outputs on the host library side of the shell.
-        replayDevLibraries = pkgs.lib.optionals pkgs.stdenv.isLinux (map pkgs.lib.getDev [
+        replayDevLibraries = pkgs.lib.optionals isLinux (map pkgs.lib.getDev [
           pkgs.wayland
           pkgs.libxkbcommon
           pkgs.dbus
@@ -61,7 +77,7 @@
           pkgs.udev
         ]);
         replayPkgConfigPath = pkgs.lib.makeSearchPath "lib/pkgconfig" replayDevLibraries;
-        replayShellHook = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+        replayShellHook = pkgs.lib.optionalString isLinux ''
           # Explicitly expose .pc files, including when entering from a nested shell.
           export PKG_CONFIG_PATH="${replayPkgConfigPath}''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
           # Prefer the host GPU driver (including AMD/NVIDIA on NixOS).
@@ -76,23 +92,46 @@
           type = "app";
           program = "${hubLauncher}/bin/ozton-hub";
         };
+        apps.sim-cli = {
+          type = "app";
+          program = "${simCliLauncher}/bin/ozton-cli";
+        };
         apps.default = { type = "app"; program = "${hubLauncher}/bin/ozton-hub"; };
+
         devShells.default = pkgs.mkShell {
           nativeBuildInputs = [ pkgs.pkg-config ];
           buildInputs = [
             pkgs.ripgrep
             pkgs.cargo-release
+            pkgs.git
             devRust
           ] ++ replayLibraries ++ replayDevLibraries;
           shellHook = replayShellHook;
         };
 
-        # Desktop IDE also builds and deploys firmware.
+        # Headless simulator, Onshape importer, log calibration, and parallel optimization shell.
+        devShells.sim = pkgs.mkShell {
+          nativeBuildInputs = [ devRust pkgs.pkg-config ];
+          buildInputs = [ pkgs.git pkgs.ripgrep ]
+            ++ pkgs.lib.optionals isLinux [ pkgs.udev (pkgs.lib.getDev pkgs.udev) ];
+          shellHook = ''
+            ${pkgs.lib.optionalString isLinux ''
+              export PKG_CONFIG_PATH="${pkgs.lib.makeSearchPath "lib/pkgconfig" [ (pkgs.lib.getDev pkgs.udev) ]}''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+            ''}
+            export OZTON_SIM_SDK_PATH="$PWD/sdk/ozton-sim"
+          '';
+        };
+
+        # Desktop IDE also builds, simulates, and deploys firmware.
         devShells.hub = pkgs.mkShell {
           nativeBuildInputs = [ devRust pkgs.pkg-config ];
           buildInputs = [ pkgs.git ] ++ replayLibraries ++ replayDevLibraries;
-          shellHook = replayShellHook;
+          shellHook = ''
+            ${replayShellHook}
+            export OZTON_SIM_SDK_PATH="$PWD/sdk/ozton-sim"
+          '';
         };
+
         devShells.replay = pkgs.mkShell {
           nativeBuildInputs = [ devRust pkgs.pkg-config ];
           buildInputs = replayLibraries ++ replayDevLibraries;

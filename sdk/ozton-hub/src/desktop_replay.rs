@@ -8,6 +8,7 @@ use crate::{log::Session, models, scene};
 const DEFAULT_CAMERA_DISTANCE: f32 = 6.9;
 pub struct Replay {
     pub t: f64,
+    pub follow_live: bool,
     play: bool,
     speed: f64,
     top: bool,
@@ -35,6 +36,7 @@ impl Default for Replay {
     fn default() -> Self {
         Self {
             t: 0.0,
+            follow_live: true,
             play: false,
             speed: 1.0,
             top: false,
@@ -70,6 +72,12 @@ impl Replay {
     pub fn seek(&mut self, time: f64) {
         self.t = time;
         self.play = false;
+        self.follow_live = false;
+    }
+    pub fn jump_live(&mut self, duration: f64) {
+        self.t = duration;
+        self.play = false;
+        self.follow_live = true;
     }
     pub fn reset(&mut self) {
         *self = Self::default();
@@ -314,13 +322,16 @@ impl Replay {
         cfg: &scene::Config,
         assets: Option<&models::Assets>,
         robot_model: Option<&models::RobotModel>,
+        field_layout: Option<scene::FieldLayout>,
         dynamic_pieces: Option<&[scene::DynamicPiece]>,
-        truth_pose: Option<[f32; 3]>,
+        truth_3d: Option<scene::TruthPose3D>,
+        joints: Option<&[ozton_sim_core::WireJoint]>,
+        score: Option<&ozton_sim_core::ScoreBreakdown>,
         colliding: bool,
         truth_trail: &[[f32; 3]],
     ) {
         let target = if self.follow {
-            truth_pose.map_or(Vec3::ZERO, |[x, y, _]| scene::ground(x, y, 0.0))
+            truth_3d.map_or(Vec3::ZERO, |p| scene::ground(p.x, p.y, p.z))
         } else {
             Vec3::ZERO
         } + self.pan;
@@ -336,9 +347,11 @@ impl Replay {
             self.reference,
             assets,
             robot_model,
-            self.layout,
+            field_layout.unwrap_or(self.layout),
             dynamic_pieces,
-            truth_pose,
+            truth_3d,
+            joints,
+            score,
             colliding,
             truth_trail,
         );
@@ -441,16 +454,20 @@ impl crate::App {
 
         eg::TopBottomPanel::top("field_controls").show(ctx, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.field_source, FieldSource::Live, "Live USB")
-                    .on_hover_text("Stream live telemetry from a connected V5 Brain or controller");
+                let prev_source = self.field_source;
+                ui.selectable_value(&mut self.field_source, FieldSource::Live, "USB")
+                    .on_hover_text("Stream live binary events from a connected V5 Brain or controller");
                 ui.selectable_value(
                     &mut self.field_source,
                     FieldSource::Recording,
-                    "Recording",
+                    "Replay",
                 )
-                .on_hover_text("Replay a recorded .log file on the 3D field");
-                ui.selectable_value(&mut self.field_source, FieldSource::Sim, "Sim")
-                    .on_hover_text("Run Override's real autonomous route in the 2D drivetrain physics simulator");
+                .on_hover_text("Replay a recorded binary .log file from USB, SD card, or Simulation");
+                ui.selectable_value(&mut self.field_source, FieldSource::Sim, "Simulation")
+                    .on_hover_text("Run robot firmware in the 3D physics simulator and scrub live");
+                if self.field_source != prev_source {
+                    self.replay.follow_live = self.field_source != FieldSource::Recording;
+                }
                 ui.separator();
 
                 match self.field_source {
@@ -588,118 +605,95 @@ impl crate::App {
             self.replay.reset();
             self.tuning = Default::default();
         }
-        if self.field_source == FieldSource::Live {
-            if let Some(view) = &live_view {
-                self.replay.seek(view.session.duration);
-            }
-        }
         #[cfg(unix)]
         if self.field_source == FieldSource::Sim {
-            if let Some(view) = &sim_view {
-                self.replay.seek(view.session.duration);
-            }
+            self.sim.poll_driver_input(ctx, true);
         }
 
-        let recording_data = if self.field_source == FieldSource::Recording {
-            self.recordings.loaded.as_ref().map(|run| {
-                (
-                    std::sync::Arc::clone(&run.sessions[self.session]),
-                    run.reports[self.session].clone(),
-                )
-            })
-        } else {
-            None
+        // Resolve ONE unified (Session, report, is_streaming) across USB, Replay, and Simulation.
+        let (active_session, active_report, is_streaming): (
+            Option<std::sync::Arc<crate::log::Session>>,
+            Option<serde_json::Value>,
+            bool,
+        ) = match self.field_source {
+            FieldSource::Live => (
+                live_view.as_ref().map(|v| std::sync::Arc::clone(&v.session)),
+                live_view.as_ref().map(|v| v.report.clone()),
+                self.live.active(),
+            ),
+            FieldSource::Recording => (
+                self.recordings
+                    .loaded
+                    .as_ref()
+                    .map(|run| std::sync::Arc::clone(&run.sessions[self.session])),
+                self.recordings
+                    .loaded
+                    .as_ref()
+                    .map(|run| run.reports[self.session].clone()),
+                false,
+            ),
+            FieldSource::Sim => {
+                #[cfg(unix)]
+                {
+                    (
+                        sim_view
+                            .as_ref()
+                            .filter(|v| v.rows > 0)
+                            .map(|v| std::sync::Arc::clone(&v.session)),
+                        sim_view.as_ref().map(|v| v.report.clone()),
+                        self.sim.running(),
+                    )
+                }
+                #[cfg(not(unix))]
+                {
+                    (None, None, false)
+                }
+            }
         };
 
+        // ONE unified right inspector panel across USB, Replay, and Simulation.
         eg::SidePanel::right("field_inspector")
             .resizable(true)
             .width_range(223.0..=(ctx.screen_rect().width() * 0.48).max(223.0))
             .default_width(345.0)
-            .show(ctx, |ui| match self.field_source {
-                FieldSource::Sim => {
-                    #[cfg(unix)]
-                    let est = sim_view
-                        .as_ref()
-                        .and_then(|v| {
-                            scene::estimate_at(&v.session, v.session.duration).map(|p| {
-                                // Extract heading from latest pose row if available
-                                let h = v
-                                    .session
-                                    .latest("LOCALIZATION_POSE [source=estimate]", v.session.duration)
-                                    .and_then(|r| r.num("heading_rad"))
-                                    .unwrap_or(0.0) as f32;
-                                (p.x, p.y, h)
-                            })
-                        });
-                    #[cfg(not(unix))]
-                    let est = None;
-                    self.sim.inspector(ui, est);
-                    #[cfg(unix)]
-                    if let Some(view) = &sim_view {
-                        if view.rows > 0 {
+            .show(ctx, |ui| {
+                match self.field_source {
+                    FieldSource::Sim => {
+                        self.sim.controls_panel(ui, active_session.is_some());
+                        if self.sim.running() && active_session.is_some() {
                             ui.separator();
-                            self.replay.inspector(ui, &view.session, &view.report);
                         }
                     }
-                }
-                FieldSource::Live => {
-                    self.live.inspector(ui);
-                    if let Some(view) = &live_view {
-                        ui.separator();
-                        self.replay.inspector(ui, &view.session, &view.report);
+                    FieldSource::Live if active_session.is_none() => {
+                        self.live.inspector(ui);
                     }
+                    _ => {}
                 }
-                FieldSource::Recording => {
-                    if let Some((session, report)) = &recording_data {
-                        self.replay.inspector(ui, session, report);
-                    } else {
-                        let p = Palette::from_ui(ui);
-                        crate::theme::panel(ui).show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            ui.heading("No recording open");
-                            ui.label(
-                                eg::RichText::new(
-                                    "Open a .log file or pick one from the Recordings tab.",
-                                )
-                                .color(p.dim),
-                            );
-                        });
-                    }
+                if let (Some(session), Some(report)) = (&active_session, &active_report) {
+                    self.replay.inspector(ui, session, report);
+                } else if self.field_source == FieldSource::Recording {
+                    let p = Palette::from_ui(ui);
+                    crate::theme::panel(ui).show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.heading("No recording open");
+                        ui.label(
+                            eg::RichText::new(
+                                "Open a .log file from USB, SD card, or Simulation to inspect it.",
+                            )
+                            .color(p.dim),
+                        );
+                    });
                 }
             });
 
+        // ONE unified bottom timeline & scrubber panel across USB, Replay, and Simulation.
         let timeline_max = (ctx.screen_rect().height() * 0.42).max(115.0);
-        match self.field_source {
-            FieldSource::Sim => {
-                #[cfg(unix)]
-                if let Some(view) = &sim_view {
-                    if view.rows > 0 {
-                        eg::TopBottomPanel::bottom("field_timeline")
-                            .resizable(true)
-                            .height_range(115.0..=timeline_max)
-                            .default_height(190.0_f32.min(timeline_max))
-                            .show(ctx, |ui| self.replay.live_timeline(ui, &view.session));
-                    }
-                }
-            }
-            FieldSource::Live => {
-                if let Some(view) = &live_view {
-                    eg::TopBottomPanel::bottom("field_timeline")
-                        .resizable(true)
-                        .height_range(115.0..=timeline_max)
-                        .default_height(190.0_f32.min(timeline_max))
-                        .show(ctx, |ui| self.replay.live_timeline(ui, &view.session));
-                }
-            }
-            FieldSource::Recording => {
-                if let Some((session, _)) = &recording_data {
-                    eg::TopBottomPanel::bottom("field_timeline")
-                        .resizable(true)
-                        .height_range(115.0..=timeline_max)
-                        .default_height(190.0_f32.min(timeline_max))
-                        .show(ctx, |ui| self.replay.timeline(ui, session));
-                }
-            }
+        if let Some(session) = &active_session {
+            eg::TopBottomPanel::bottom("field_timeline")
+                .resizable(true)
+                .height_range(115.0..=timeline_max)
+                .default_height(190.0_f32.min(timeline_max))
+                .show(ctx, |ui| self.replay.timeline(ui, session, is_streaming));
         }
 
         eg::CentralPanel::default()
