@@ -104,6 +104,15 @@ impl IpcClient {
         self.send_frame(MSG_SCORE, &payload);
     }
 
+    pub fn send_bodies(&mut self, physics: &ozton_sim_core::PhysicsWorld) {
+        if self.stream_display
+            && self.stream.is_some()
+            && let Ok(payload) = serde_json::to_vec(&physics.body_poses())
+        {
+            self.send_frame(ozton_sim_core::protocol::MSG_BODIES, &payload);
+        }
+    }
+
     pub fn send_display(&mut self, pixels_rgb565: &[u16]) {
         if self.stream.is_none() {
             return;

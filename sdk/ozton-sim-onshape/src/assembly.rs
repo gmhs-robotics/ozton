@@ -26,7 +26,22 @@ pub struct RootAssembly {
     pub instances:Vec<AssemblyInstance>,
     pub occurrences:Vec<Occurrence>,
     pub features:Vec<AssemblyFeature>,
+    pub parametric_instances: Vec<ParametricInstance>,
 }
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ParametricInstance {
+    pub id: String,
+    pub suppressed: bool,
+    pub children: Vec<ParametricChildren>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ParametricChildren {
+    pub instance_ids: Vec<String>,
+}
+
 pub type SubAssembly=RootAssembly;
 
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]

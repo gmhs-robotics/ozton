@@ -192,24 +192,30 @@ fn import_assembly_inner(
     let (rebase, frames, _split_wheels) = bodies::build(&mut scene, doc, meshes, &mut spec);
     let report = mechanisms::synthesize(&mut scene, doc, &frames, rebase, &mut spec, robot_yaml)?;
 
-    if let Some(path) = glb_path.filter(|p| {
-        p.extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("glb"))
-    }) {
-        let mut body_nodes = BTreeMap::new();
-        for b in &spec.bodies {
-            if let Some(node) = &b.mesh_node {
-                body_nodes.insert(b.id.clone(), node.clone());
-            }
+    let mut body_occurrences = BTreeMap::<_, Vec<_>>::new();
+    for part in &scene.parts {
+        let occurrences = body_occurrences
+            .entry(spec.bodies[part.body].id.clone())
+            .or_default();
+        let glb_path = scene.glb_path(&part.path);
+        if glb_path != part.path {
+            occurrences.push(glb_path);
         }
-        spec.cad = Some(CadModelSpec {
-            glb_path: path.to_path_buf(),
-            metres_per_unit: 1.0,
-            translation_m: math::pos(rebase),
-            rotation_xyzw: math::quat(rebase),
-            body_nodes,
-        });
+        occurrences.push(part.path.clone());
     }
+    spec.cad = Some(CadModelSpec {
+        glb_path: glb_path
+            .filter(|p| {
+                p.extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("glb"))
+            })
+            .map(Path::to_path_buf)
+            .unwrap_or_default(),
+        metres_per_unit: 1.0,
+        translation_m: math::pos(rebase),
+        rotation_xyzw: math::quat(rebase),
+        body_occurrences,
+    });
 
     spec.validate()
         .map_err(|e| ImportError::Invalid(e.to_string()))?;
@@ -354,6 +360,14 @@ mod tests {
             "report={:?}",
             result.report
         );
+        let occurrences = &spec.cad.as_ref().unwrap().body_occurrences;
+        assert_eq!(occurrences.len(), spec.bodies.len());
+        let replica = [
+            "MQAIDB3ADnIeqwg78",
+            "M4pQER4s9Q1NsHdUd",
+            "Iu8sxA37b3XTKNhFZ",
+        ];
+        assert!(occurrences.values().flatten().any(|path| path == &replica));
         let screen = spec
             .brain_screen
             .as_ref()

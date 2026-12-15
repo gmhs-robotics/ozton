@@ -18,7 +18,7 @@ use crate::{
     },
     motor::{MotorGearset, MotorState},
     pneumatics::PneumaticSystemState,
-    protocol::{ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
+    protocol::{BodyPose, ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
     rng::SimRng,
     spec::{PhysicsParams, SensorKind, SimRobotSpec},
 };
@@ -391,6 +391,23 @@ impl PhysicsWorld {
             &[robot_pose],
             auton_phase,
         )
+    }
+
+    pub fn body_poses(&self) -> BTreeMap<&str, BodyPose> {
+        self.engine
+            .links
+            .iter()
+            .map(|(id, handle)| {
+                let pose = self.engine.sim.bodies[*handle].position();
+                (
+                    id.as_str(),
+                    BodyPose {
+                        position_m: pose.translation.to_array().map(|x| x as f32),
+                        rotation_xyzw: pose.rotation.to_array().map(|x| x as f32),
+                    },
+                )
+            })
+            .collect()
     }
 
     fn screen_plane(&self) -> Option<ScreenPlane> {

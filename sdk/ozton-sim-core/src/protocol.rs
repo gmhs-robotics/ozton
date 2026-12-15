@@ -13,6 +13,14 @@ pub const MSG_PIECES: u8 = 0x03;
 pub const MSG_JOINTS: u8 = 0x04;
 pub const MSG_SCORE: u8 = 0x05;
 pub const MSG_DISPLAY: u8 = 0x06;
+pub const MSG_BODIES: u8 = 0x07;
+
+/// Rigid body pose in the simulator's Z-up field frame.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct BodyPose {
+    pub position_m: [f32; 3],
+    pub rotation_xyzw: [f32; 4],
+}
 
 pub const DISPLAY_WIDTH: u16 = 480;
 pub const DISPLAY_HEIGHT: u16 = 240;

@@ -478,6 +478,7 @@ impl SimWorld {
             let time_us = self.elapsed_us();
             let snap = self.physics.truth_snapshot(time_us, self.comp_status);
             self.ipc.send_truth(snap);
+            self.ipc.send_bodies(&self.physics);
             let pieces = self.physics.wire_pieces();
             self.ipc.send_pieces(&pieces);
             let joints = self.physics.wire_joints();

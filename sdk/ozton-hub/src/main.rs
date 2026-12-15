@@ -240,30 +240,40 @@ impl App {
                         .session()
                         .is_some_and(|s| s.streams.contains_key(sim_events::KIND_SIM_TRUTH))));
         let base = self.root().unwrap_or(Path::new(".")).to_path_buf();
-        let imported_cad = if sim_scene {
-            self.sim_config.cad(&base)
+        let align_to_spec = sim_scene || self.page == Page::Robot;
+        let (spec, spec_revision) = if align_to_spec {
+            self.sim_config.robot_spec(&base)
         } else {
-            None
+            (None, 0)
         };
+        let spec_cad = spec.and_then(|spec| spec.cad.as_ref());
+        let cad = self.project.as_ref().and_then(|p| p.cad.as_ref());
+        let sim_path = spec_cad.and_then(|cad| {
+            if cad.glb_path.as_os_str().is_empty() {
+                return None;
+            }
+            let path = base.join(&cad.glb_path);
+            path.is_file().then_some(path)
+        });
         let loaded_path = if is_recording {
             self.recordings.loaded.as_ref().map(|r| r.path.as_path())
         } else {
             None
         };
         let geom_key = format!(
-            "{:?}|{}|{:?}|{}|{}|{}|{:?}",
+            "{:?}|{}|{:?}|{}|{}|{}|{align_to_spec}|{spec_revision}|{sim_path:?}|{cad:?}",
             self.manifest,
             self.dirty,
             loaded_path,
             self.session,
             session_rows,
             self.assets.is_some(),
-            imported_cad,
         );
         if self.geometry_key == geom_key {
             return;
         }
-        let imported_cad = imported_cad.cloned();
+        let spec = spec.cloned();
+        let cad = cad.cloned();
         self.geometry_key = geom_key;
         let mut cfg = self
             .project
@@ -295,17 +305,20 @@ impl App {
             self.assets_key = key;
             self.assets = self.load_field(&cfg, asset_dir.as_deref());
         }
-        let cad = self.project.as_ref().and_then(|p| p.cad.as_ref());
         let cad_key = format!(
-            "{base:?}|{imported_cad:?}|{cad:?}|{}|{}",
+            "{base:?}|{align_to_spec}|{spec_revision}|{sim_path:?}|{cad:?}|{}|{}",
             cfg.robot_center_right_m, cfg.robot_center_forward_m
         );
         if self.robot_model_key != cad_key {
             self.robot_model_key = cad_key;
-            let loaded = match (imported_cad.as_ref(), cad) {
-                (Some(cad), _) => Some(models::RobotModel::load_sim(cad, &base)),
-                (None, Some(cad)) => Some(models::RobotModel::load(cad, &cfg, &base)),
-                (None, None) => None,
+            let sim_path = cad.as_ref().map(|cad| base.join(&cad.path)).or(sim_path);
+            let loaded = match (spec.as_ref(), sim_path) {
+                (Some(spec), Some(path)) if spec.cad.is_some() => {
+                    Some(models::RobotModel::load_sim(spec, &path))
+                }
+                _ => cad
+                    .as_ref()
+                    .map(|cad| models::RobotModel::load(cad, &cfg, &base)),
             };
             self.robot_model = match loaded {
                 Some(Ok(model)) => Some(model),
@@ -387,7 +400,7 @@ impl App {
                 if let Some(session) = &active_session {
                     if let Some(tr) = sim_events::sim_truth_at(session, self.replay.t) {
                         let pieces = sim_events::sim_pieces_at(session, self.replay.t);
-                        let joints = sim_events::sim_joints_at(session, self.replay.t);
+                        let bodies = sim_events::sim_bodies_at(session, self.replay.t);
                         let score = sim_events::sim_score_at(session, self.replay.t);
                         let trail = sim_events::sim_trail(session, self.replay.t, false);
                         let layout_override = if self.field_source == FieldSource::Sim {
@@ -404,7 +417,7 @@ impl App {
                             layout_override,
                             pieces.as_deref(),
                             Some(tr.pose),
-                            joints.as_deref(),
+                            bodies.as_ref(),
                             score.as_ref(),
                             sim_events::screen_plane_at(session, self.replay.t),
                             tr.colliding,

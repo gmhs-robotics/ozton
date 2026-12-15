@@ -6,7 +6,7 @@
 //! scrubbing live simulations or replaying saved simulation `.log` files uses
 //! one identical decoding and 3D rendering pipeline.
 
-use ozton_sim_core::{protocol::ScreenPlane, ScoreBreakdown, WireJoint};
+use ozton_sim_core::{protocol::{BodyPose, ScreenPlane}, ScoreBreakdown, WireJoint};
 pub use ozton_sim_opt::recording::*;
 use crate::{
     log::{Row, Session},
@@ -102,11 +102,20 @@ pub fn screen_plane_at(s: &Session, t: f64) -> Option<ScreenPlane> {
 }
 
 pub fn display_chunks_at(s: &Session, t: f64) -> Option<Vec<&str>> {
-    let indices = s.streams.get(KIND_SIM_DISPLAY)?;
+    chunks_at(s, KIND_SIM_DISPLAY, t, MAX_DISPLAY_CHUNKS)
+}
+
+pub fn sim_bodies_at(s: &Session, t: f64) -> Option<std::collections::BTreeMap<String, BodyPose>> {
+    let chunks = chunks_at(s, KIND_SIM_BODIES, t, usize::MAX)?;
+    serde_json::from_slice(&decode_chunks(chunks)?).ok()
+}
+
+fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&'a str>> {
+    let indices = s.streams.get(kind)?;
     let end = indices.partition_point(|&i| s.rows[i].time.is_some_and(|time| time <= t));
     let last = &s.rows[*indices.get(end.checked_sub(1)?)?];
     let count = last.num("chunks")? as usize;
-    if !(1..=MAX_DISPLAY_CHUNKS).contains(&count) {
+    if !(1..=max).contains(&count) {
         return None;
     }
     indices
@@ -192,6 +201,44 @@ mod tests {
     };
     use ozton_sim_core::{TruthSnapshot, WirePiece};
     use super::*;
+
+    #[test]
+    fn body_poses_follow_the_cursor_in_recordings() {
+        let mut bytes = wire::FILE_HEADER.to_vec();
+        let mut frame = Vec::new();
+        for (time_us, angle) in [(100_000, 0.0_f32), (200_000, 1.0)] {
+            // Long IDs and multiple bodies exercise reassembly across packets.
+            let poses: std::collections::BTreeMap<_, _> = (0..80)
+                .map(|i| {
+                    (
+                        format!("body_{i:03}"),
+                        BodyPose {
+                            position_m: [0.0, 0.0, 0.1],
+                            rotation_xyzw: [0.0, angle.sin(), 0.0, angle.cos()],
+                        },
+                    )
+                })
+                .collect();
+            encode_chunked_frame(
+                &mut frame,
+                KIND_SIM_BODIES,
+                time_us,
+                &serde_json::to_vec(&poses).unwrap(),
+            )
+            .unwrap();
+            bytes.extend_from_slice(&frame);
+        }
+        let sessions = crate::log::parse(std::io::Cursor::new(bytes)).unwrap();
+        let session = &sessions[0];
+        assert_eq!(
+            sim_bodies_at(session, 0.04).unwrap()["body_079"].rotation_xyzw,
+            [0.0, 0.0, 0.0, 1.0]
+        );
+        assert_eq!(
+            sim_bodies_at(session, 0.15).unwrap()["body_079"].rotation_xyzw[1],
+            1.0_f32.sin()
+        );
+    }
 
     #[test]
     fn display_frames_scrub_from_chunked_recordings() {

@@ -18,8 +18,8 @@ use ozton_sim_core::{
     protocol::{
         decode_joints, decode_score, encode_frame, ControllerInput, SimSpeed, TruthSnapshot,
         WirePiece, CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD,
-        CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE,
-        MSG_SERIAL, MSG_TRUTH,
+        CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES,
+        MSG_SCORE, MSG_SERIAL, MSG_TRUTH,
     },
     PhysicsParams,
 };
@@ -269,6 +269,20 @@ fn run_bridge(
                         )
                         .is_ok()
                             && !wire_buf.is_empty()
+                        {
+                            let _ = cap.push_raw_frame(&wire_buf);
+                        }
+                    }
+                }
+                MSG_BODIES => {
+                    if let Some(cap) = &mut capture {
+                        if crate::sim_events::encode_chunked_frame(
+                            &mut wire_buf,
+                            crate::sim_events::KIND_SIM_BODIES,
+                            last_time_us,
+                            body,
+                        )
+                        .is_ok()
                         {
                             let _ = cap.push_raw_frame(&wire_buf);
                         }

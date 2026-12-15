@@ -64,6 +64,21 @@ pub(crate) struct Scene<'a> {
     pub warnings: Vec<String>,
     pub paths: HashMap<Vec<String>, std::ops::Range<usize>>,
     pub rigid: Vec<std::ops::Range<usize>>,
+    pub parametric_paths: HashMap<Vec<String>, String>,
+}
+
+impl Scene<'_> {
+    pub fn glb_path(&self, path: &[String]) -> Vec<String> {
+        let mut glb_path = Vec::with_capacity(path.len());
+        for (i, instance) in path.iter().enumerate() {
+            // Onshape GLB metadata inserts the parametric feature ID before replicas.
+            if let Some(feature) = self.parametric_paths.get(&path[..=i]) {
+                glb_path.push(feature.clone());
+            }
+            glb_path.push(instance.clone());
+        }
+        glb_path
+    }
 }
 
 struct Walker<'a> {
@@ -115,6 +130,17 @@ impl<'a> Walker<'a> {
                     | "PARALLEL"
             );
             self.scene.features.push(feature);
+        }
+        for feature in assembly
+            .parametric_instances
+            .iter()
+            .filter(|f| !f.suppressed && !f.id.is_empty())
+        {
+            for instance in feature.children.iter().flat_map(|c| &c.instance_ids) {
+                let mut path = prefix.to_vec();
+                path.push(instance.clone());
+                self.scene.parametric_paths.insert(path, feature.id.clone());
+            }
         }
         for i in assembly.instances.iter().filter(|i| !i.suppressed) {
             if i.id.is_empty() {
@@ -347,6 +373,7 @@ pub(crate) fn traverse<'a>(
             warnings: vec![],
             paths: HashMap::new(),
             rigid: vec![],
+            parametric_paths: HashMap::new(),
         },
     };
     walker.walk(&doc.root_assembly, &[], ID, false)?;
