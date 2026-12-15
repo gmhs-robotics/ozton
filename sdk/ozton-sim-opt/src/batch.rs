@@ -15,8 +15,8 @@ use ozton_analysis::log;
 use ozton_diagnostics::wire::{self, transport::Receiver, Packet};
 use ozton_sim_core::{
     protocol::{
-        CMD_QUIT, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL, MSG_TRUTH,
-        TruthSnapshot, WirePiece, decode_joints, decode_score, encode_frame,
+        CMD_QUIT, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL,
+        MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score, encode_frame,
     },
     FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
 };
@@ -589,7 +589,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         truth.push(snap);
                     }
                 }
-                MSG_PIECES | MSG_JOINTS | MSG_SCORE | MSG_DISPLAY => {
+                MSG_PIECES | MSG_JOINTS | MSG_SCORE | MSG_DISPLAY | MSG_BODIES => {
                     if kind == MSG_SCORE {
                         latest_score = decode_score(body);
                     }
@@ -597,6 +597,12 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         let time_us = truth.last().map_or(0, |t| t.time_us);
                         capture_result = capture_result.and_then(|()| {
                             match kind {
+                                MSG_BODIES => crate::recording::encode_chunked_frame(
+                                    &mut frame,
+                                    crate::recording::KIND_SIM_BODIES,
+                                    time_us,
+                                    body,
+                                )?,
                                 MSG_DISPLAY => crate::recording::encode_display_frames(
                                     &mut frame, time_us, body,
                                 )?,

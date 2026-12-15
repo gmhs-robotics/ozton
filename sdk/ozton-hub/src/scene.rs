@@ -833,11 +833,12 @@ fn chassis_3d(
     p: TruthPose3D,
     cfg: &Config,
     robot_model: Option<&crate::models::RobotModel>,
+    bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
     outline_only: bool,
 ) -> Mat4 {
     let world = p.world_transform();
     if let Some(model) = robot_model {
-        model.draw(world);
+        model.draw_sim(world, bodies);
         outline_world(p, world, cfg, 0.008, WHITE);
         center_markers_world(p, world, cfg);
         return world;
@@ -866,75 +867,6 @@ fn chassis_3d(
     outline_world(p, world, cfg, h + 0.001, WHITE);
     center_markers_world(p, world, cfg);
     world
-}
-
-fn draw_articulated_joints(
-    robot_world: Mat4,
-    cfg: &Config,
-    joints: &[ozton_sim_core::WireJoint],
-) {
-    let lift_offset = joints
-        .iter()
-        .find(|j| {
-            j.is_prismatic
-                && (j.id.to_ascii_lowercase().contains("lift")
-                    || j.id.to_ascii_lowercase().contains("elev"))
-        })
-        .map_or(0.0, |j| j.position as f32);
-
-    let cx = cfg.robot_center_right_m;
-    let cy = cfg.robot_center_forward_m;
-
-    for joint in joints {
-        let lower = joint.id.to_ascii_lowercase();
-        let pos = joint.position as f32;
-        if joint.is_prismatic {
-            if lower.contains("clamp") || lower.contains("pneumatic") || lower.contains("jaw") {
-                // Pneumatic clamp jaw sliding rearward/downward in 3D
-                let jaw_center = vec3(cx, 0.11, -(cy - 0.17 - pos));
-                draw_rotated_box(
-                    robot_world,
-                    jaw_center,
-                    vec3(0.06, 0.025, 0.025),
-                    ORANGE,
-                    Some(WHITE),
-                );
-                let rod_a = robot_world.transform_point3(vec3(cx, 0.11, -(cy - 0.10)));
-                let rod_b = robot_world.transform_point3(jaw_center);
-                line(rod_a, rod_b, YELLOW);
-            } else {
-                // Prismatic elevator / lift carriage rising vertically in 3D
-                for sx in [-0.075_f32, 0.075] {
-                    let rail_bot = robot_world.transform_point3(vec3(cx + sx, 0.10, -(cy + 0.08)));
-                    let rail_top = robot_world.transform_point3(vec3(cx + sx, 0.58, -(cy + 0.08)));
-                    line(rail_bot, rail_top, Color::new(0.7, 0.75, 0.82, 0.9));
-                }
-                let carriage_center = vec3(cx, 0.14 + pos, -(cy + 0.08));
-                draw_rotated_box(
-                    robot_world,
-                    carriage_center,
-                    vec3(0.085, 0.024, 0.045),
-                    Color::new(0.18, 0.90, 0.82, 0.92),
-                    Some(WHITE),
-                );
-            }
-        } else {
-            // Revolute pivot arm rotating in 3D around local X (right) axis
-            let anchor = vec3(cx, 0.18 + lift_offset, -(cy + 0.10));
-            let arm_world = robot_world
-                * Mat4::from_translation(anchor)
-                * Mat4::from_rotation_x(pos);
-            draw_rotated_box(
-                arm_world,
-                vec3(0.0, 0.0, -0.10),
-                vec3(0.025, 0.022, 0.10),
-                Color::new(0.95, 0.76, 0.18, 0.95),
-                Some(WHITE),
-            );
-            let tip = arm_world.transform_point3(vec3(0.0, 0.0, -0.20));
-            draw_sphere(tip, 0.022, None, ORANGE);
-        }
-    }
 }
 
 fn draw_toggle_indicators(score: &ozton_sim_core::ScoreBreakdown) {
@@ -984,7 +916,7 @@ pub fn draw_sim(
     layout: FieldLayout,
     dynamic_pieces: Option<&[DynamicPiece]>,
     truth_3d: Option<TruthPose3D>,
-    joints: Option<&[ozton_sim_core::WireJoint]>,
+    bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
     score: Option<&ozton_sim_core::ScoreBreakdown>,
     show_screen: bool,
     colliding: bool,
@@ -1023,14 +955,9 @@ pub fn draw_sim(
 
     // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
     if let Some(pose_3d) = truth_3d {
-        let world = chassis_3d(pose_3d, cfg, robot_model, show_screen);
+        let world = chassis_3d(pose_3d, cfg, robot_model, bodies, show_screen);
         let ring = if colliding { RED } else { trail_color };
         outline_world(pose_3d, world, cfg, 0.012, ring);
-        if let Some(joint_list) = joints {
-            if !joint_list.is_empty() {
-                draw_articulated_joints(world, cfg, joint_list);
-            }
-        }
     }
 }
 

@@ -13,24 +13,38 @@ pub const KIND_SIM_JOINTS: &str = "SIM_JOINTS";
 pub const KIND_SIM_PIECES: &str = "SIM_PIECES";
 pub const KIND_SIM_SCORE: &str = "SIM_SCORE";
 pub const KIND_SIM_DISPLAY: &str = "SIM_DISPLAY";
+pub const KIND_SIM_BODIES: &str = "SIM_BODIES";
 
 // Base64 leaves ample room for the event header and metadata in a 4096-byte packet.
-pub const DISPLAY_CHUNK_BYTES: usize = 2_880;
+pub const RECORDING_CHUNK_BYTES: usize = 2_880;
 pub const MAX_DISPLAY_CHUNKS: usize =
-    (5 + 3 * DISPLAY_WIDTH as usize * DISPLAY_HEIGHT as usize).div_ceil(DISPLAY_CHUNK_BYTES);
+    (5 + 3 * DISPLAY_WIDTH as usize * DISPLAY_HEIGHT as usize).div_ceil(RECORDING_CHUNK_BYTES);
 
 pub fn encode_display_frames(
     out: &mut Vec<u8>,
     time_us: u64,
     display: &[u8],
 ) -> std::io::Result<()> {
+    if display.len().div_ceil(RECORDING_CHUNK_BYTES) > MAX_DISPLAY_CHUNKS {
+        out.clear();
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid display size"));
+    }
+    encode_chunked_frame(out, KIND_SIM_DISPLAY, time_us, display)
+}
+
+pub fn encode_chunked_frame(
+    out: &mut Vec<u8>,
+    kind: &str,
+    time_us: u64,
+    payload: &[u8],
+) -> std::io::Result<()> {
     out.clear();
-    let chunks = display.chunks(DISPLAY_CHUNK_BYTES);
+    let chunks = payload.chunks(RECORDING_CHUNK_BYTES);
     let count = chunks.len();
-    if count == 0 || count > MAX_DISPLAY_CHUNKS {
+    if count == 0 {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "invalid display size",
+            "empty simulation frame",
         ));
     }
     // wire::encode rewrites its buffer, so append each packet to the capture separately.
@@ -39,7 +53,7 @@ pub fn encode_display_frames(
         let b64 = STANDARD.encode(chunk);
         wire::encode(
             &mut packet,
-            KIND_SIM_DISPLAY,
+            kind,
             Some(Duration::from_micros(time_us)),
             [
                 ("chunk", Value::Unsigned(i as u64)),
@@ -55,14 +69,18 @@ pub fn encode_display_frames(
 pub fn decode_display_chunks<'a>(
     chunks: impl IntoIterator<Item = &'a str>,
 ) -> Option<(u16, u16, Vec<u8>)> {
+    ozton_sim_core::protocol::decode_display_rgba(&decode_chunks(chunks)?)
+}
+
+pub fn decode_chunks<'a>(chunks: impl IntoIterator<Item = &'a str>) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     for chunk in chunks {
-        if chunk.len() > DISPLAY_CHUNK_BYTES * 4 / 3 {
+        if chunk.len() > RECORDING_CHUNK_BYTES * 4 / 3 {
             return None;
         }
         STANDARD.decode_vec(chunk, &mut bytes).ok()?;
     }
-    ozton_sim_core::protocol::decode_display_rgba(&bytes)
+    Some(bytes)
 }
 
 pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::Result<()> {

@@ -18,6 +18,7 @@ use crate::{theme, theme::Palette};
 
 pub struct SimConfigPanel {
     loaded_root: Option<PathBuf>,
+    revision: u64,
     spec: Option<SimRobotSpec>,
     has_saved_file: bool,
     onshape_url: String,
@@ -30,6 +31,7 @@ impl Default for SimConfigPanel {
     fn default() -> Self {
         Self {
             loaded_root: None,
+            revision: 0,
             spec: None,
             has_saved_file: false,
             onshape_url: String::new(),
@@ -48,14 +50,15 @@ impl SimConfigPanel {
         self.reload(root);
     }
 
-    pub fn cad(&mut self, root: &Path) -> Option<&ozton_sim_core::CadModelSpec> {
+    pub fn robot_spec(&mut self, root: &Path) -> (Option<&SimRobotSpec>, u64) {
         if self.loaded_root.as_deref() != Some(root) {
             self.reload(root);
         }
-        self.spec.as_ref()?.cad.as_ref()
+        (self.spec.as_ref(), self.revision)
     }
 
     pub fn reload(&mut self, root: &Path) {
+        self.revision += 1;
         self.loaded_root = Some(root.to_path_buf());
         self.has_saved_file = root.join("sim_robot.json").is_file();
         match SimRobotSpec::discover(root) {
@@ -83,6 +86,7 @@ impl SimConfigPanel {
                 } else {
                     self.last_report = Some(res.report);
                     self.spec = Some(spec.clone());
+                    self.revision += 1;
                 }
                 return Some(spec);
             }
@@ -100,6 +104,7 @@ impl SimConfigPanel {
     }
 
     fn save_spec(&mut self, root: &Path, res: ImportResult) {
+        self.revision += 1;
         let out_path = root.join("sim_robot.json");
         match res.spec.write_json(&out_path) {
             Ok(()) => {

@@ -88,7 +88,7 @@ impl App {
             if let Some((spec, hot_push)) = self.sim_config.ui(ui, &root, sim_running) {
                 self.sim.force_refresh_routes(Some(&root));
                 if let (Some(cad), Some(project)) = (&spec.cad, &mut self.project) {
-                    if cad.glb_path.is_file() {
+                    if !cad.glb_path.as_os_str().is_empty() && root.join(&cad.glb_path).is_file() {
                         project.cad = Some(ozton_analysis::project::Cad {
                             path: cad.glb_path.clone(),
                             metres_per_unit: cad.metres_per_unit,

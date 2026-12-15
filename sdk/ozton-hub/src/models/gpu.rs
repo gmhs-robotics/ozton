@@ -162,6 +162,36 @@ impl GpuMesh {
         Ok(Self { pipeline, batches })
     }
 
+    /// Uploads indexed geometry once so repeated CAD parts share GPU buffers.
+    pub fn from_indexed(vertices: &[GpuVertex], indices: &[u32]) -> Result<Self, String> {
+        let gl = unsafe { get_internal_gl() };
+        let ctx = &mut *gl.quad_context;
+        let pipeline = get_or_create_pipeline(ctx, false)?;
+        let vbuf = ctx.new_buffer(
+            BufferType::VertexBuffer,
+            BufferUsage::Immutable,
+            BufferSource::slice(vertices),
+        );
+        let ibuf = ctx.new_buffer(
+            BufferType::IndexBuffer,
+            BufferUsage::Immutable,
+            BufferSource::slice(indices),
+        );
+        Ok(Self {
+            pipeline,
+            batches: vec![GpuBatch {
+                vbuf,
+                ibuf,
+                bindings: Bindings {
+                    vertex_buffers: vec![vbuf],
+                    index_buffer: ibuf,
+                    images: vec![],
+                },
+                num_elements: indices.len() as i32,
+            }],
+        })
+    }
+
     /// Converts Macroquad immediate-mode meshes into persistent VRAM buffers.
     pub fn from_mq_meshes(meshes: &[Mesh]) -> Result<Self, String> {
         let total_indices: usize = meshes.iter().map(|m| m.indices.len()).sum();

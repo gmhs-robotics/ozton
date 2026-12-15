@@ -576,6 +576,7 @@ pub struct BrainScreenSpec {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CadModelSpec {
+    #[serde(default, skip_serializing_if = "is_empty_path")]
     pub glb_path: PathBuf,
     #[serde(default = "default_one")]
     pub metres_per_unit: f64,
@@ -583,9 +584,13 @@ pub struct CadModelSpec {
     pub translation_m: [f64; 3],
     #[serde(default = "identity_quat")]
     pub rotation_xyzw: [f64; 4],
-    /// Maps `BodySpec.id` -> GLB node name for articulated rendering.
-    #[serde(default)]
-    pub body_nodes: BTreeMap<String, String>,
+    /// Maps each Rapier body ID to the full Onshape occurrence paths welded to it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub body_occurrences: BTreeMap<String, Vec<Vec<String>>>,
+}
+
+fn is_empty_path(path: &Path) -> bool {
+    path.as_os_str().is_empty()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
