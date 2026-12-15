@@ -22,9 +22,9 @@ pub use protocol::{
 };
 pub use rng::SimRng;
 pub use spec::{
-    add_wheel_assembly, quat_from_z_to, BodySpec, CadModelSpec, ColliderShape, ColliderSpec,
-    ColliderSurface, ConnectionKind, FootprintSpec, JointKind, JointSpec, MechanicalConnectionSpec,
-    MechanicalNode, MotorSpec, PhysicsParams, PneumaticCylinderSpec, PneumaticSystemSpec,
-    RotationTarget, SensorKind, SensorSpec, ShaftSpec, SimRobotSpec, SpecError, SpecSource,
-    StartPoseSpec, WheelSurfaceKind, SIM_SPEC_SCHEMA_VERSION,
+    BodySpec, BrainScreenSpec, CadModelSpec, ColliderShape, ColliderSpec, ColliderSurface,
+    ConnectionKind, FootprintSpec, JointKind, JointSpec, MechanicalConnectionSpec, MechanicalNode,
+    MotorSpec, PhysicsParams, PneumaticCylinderSpec, PneumaticSystemSpec, RotationTarget,
+    SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorSpec, ShaftSpec, SimRobotSpec, SpecError,
+    SpecSource, StartPoseSpec, WheelSurfaceKind, add_wheel_assembly, quat_from_z_to,
 };

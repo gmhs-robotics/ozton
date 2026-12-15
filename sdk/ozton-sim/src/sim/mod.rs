@@ -93,6 +93,7 @@ pub struct SimWorld {
     verbose: bool,
     last_truth_ms: f64,
     last_score_ms: f64,
+    last_display_ms: f64,
     last_verbose_ms: f64,
     touch_queue: VecDeque<PendingTouch>,
     controller_script: VecDeque<ControllerKeyframe>,
@@ -332,6 +333,7 @@ impl SimWorld {
             verbose,
             last_truth_ms: -100.0,
             last_score_ms: -250.0,
+            last_display_ms: -100.0,
             last_verbose_ms: -1000.0,
             touch_queue,
             controller_script,
@@ -488,6 +490,15 @@ impl SimWorld {
             let auton_phase = (self.comp_status & COMP_AUTONOMOUS) != 0;
             let score = self.physics.evaluate_score(auton_phase);
             self.ipc.send_score(&score);
+        }
+
+        // Emit up to 30 Hz V5 Brain screen framebuffer updates when dirty (simulator-only IPC).
+        if self.ipc.streams_display()
+            && (finished || now_ms - self.last_display_ms >= 33.0)
+            && let Some(frame) = crate::display::take_dirty_frame()
+        {
+            self.last_display_ms = now_ms;
+            self.ipc.send_display(&frame);
         }
 
         if self.verbose && now_ms - self.last_verbose_ms >= 500.0 {

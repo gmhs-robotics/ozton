@@ -9,6 +9,7 @@ const DEFAULT_CAMERA_DISTANCE: f32 = 6.9;
 pub struct Replay {
     pub t: f64,
     pub follow_live: bool,
+    brain_screen: crate::brain_screen::BrainScreen,
     play: bool,
     speed: f64,
     top: bool,
@@ -37,6 +38,7 @@ impl Default for Replay {
         Self {
             t: 0.0,
             follow_live: true,
+            brain_screen: Default::default(),
             play: false,
             speed: 1.0,
             top: false,
@@ -327,6 +329,7 @@ impl Replay {
         truth_3d: Option<scene::TruthPose3D>,
         joints: Option<&[ozton_sim_core::WireJoint]>,
         score: Option<&ozton_sim_core::ScoreBreakdown>,
+        screen_plane: Option<ozton_sim_core::protocol::ScreenPlane>,
         colliding: bool,
         truth_trail: &[[f32; 3]],
     ) {
@@ -352,9 +355,13 @@ impl Replay {
             truth_3d,
             joints,
             score,
+            screen_plane.is_some(),
             colliding,
             truth_trail,
         );
+        if let Some(plane) = screen_plane {
+            self.brain_screen.draw(plane);
+        }
         set_default_camera();
     }
 
@@ -651,6 +658,16 @@ impl crate::App {
             }
         };
 
+        // ONE unified bottom timeline & scrubber panel across USB, Replay, and Simulation.
+        let timeline_max = (ctx.screen_rect().height() * 0.42).max(115.0);
+        if let Some(session) = &active_session {
+            eg::TopBottomPanel::bottom("field_timeline")
+                .resizable(true)
+                .height_range(115.0..=timeline_max)
+                .default_height(190.0_f32.min(timeline_max))
+                .show(ctx, |ui| self.replay.timeline(ui, session, is_streaming));
+        }
+
         // ONE unified right inspector panel across USB, Replay, and Simulation.
         eg::SidePanel::right("field_inspector")
             .resizable(true)
@@ -670,6 +687,13 @@ impl crate::App {
                     _ => {}
                 }
                 if let (Some(session), Some(report)) = (&active_session, &active_report) {
+                    self.replay.brain_screen.update(ctx, session, self.replay.t);
+                    let interactive = self.field_source == FieldSource::Sim
+                        && is_streaming
+                        && self.replay.follow_live;
+                    if let Some((x, y)) = self.replay.brain_screen.panel(ui, interactive) {
+                        self.sim.touch(x, y);
+                    }
                     self.replay.inspector(ui, session, report);
                 } else if self.field_source == FieldSource::Recording {
                     let p = Palette::from_ui(ui);
@@ -685,16 +709,6 @@ impl crate::App {
                     });
                 }
             });
-
-        // ONE unified bottom timeline & scrubber panel across USB, Replay, and Simulation.
-        let timeline_max = (ctx.screen_rect().height() * 0.42).max(115.0);
-        if let Some(session) = &active_session {
-            eg::TopBottomPanel::bottom("field_timeline")
-                .resizable(true)
-                .height_range(115.0..=timeline_max)
-                .default_height(190.0_f32.min(timeline_max))
-                .show(ctx, |ui| self.replay.timeline(ui, session, is_streaming));
-        }
 
         eg::CentralPanel::default()
             .frame(eg::Frame::NONE)

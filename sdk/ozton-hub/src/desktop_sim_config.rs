@@ -48,6 +48,13 @@ impl SimConfigPanel {
         self.reload(root);
     }
 
+    pub fn cad(&mut self, root: &Path) -> Option<&ozton_sim_core::CadModelSpec> {
+        if self.loaded_root.as_deref() != Some(root) {
+            self.reload(root);
+        }
+        self.spec.as_ref()?.cad.as_ref()
+    }
+
     pub fn reload(&mut self, root: &Path) {
         self.loaded_root = Some(root.to_path_buf());
         self.has_saved_file = root.join("sim_robot.json").is_file();

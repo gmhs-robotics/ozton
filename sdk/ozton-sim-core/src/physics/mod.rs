@@ -18,7 +18,7 @@ use crate::{
     },
     motor::{MotorGearset, MotorState},
     pneumatics::PneumaticSystemState,
-    protocol::{TruthSnapshot, WireJoint, WirePiece},
+    protocol::{ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
     rng::SimRng,
     spec::{PhysicsParams, SensorKind, SimRobotSpec},
 };
@@ -393,6 +393,26 @@ impl PhysicsWorld {
         )
     }
 
+    fn screen_plane(&self) -> Option<ScreenPlane> {
+        let screen = self.robot.brain_screen.as_ref()?;
+        let body = self
+            .engine
+            .sim
+            .bodies
+            .get(*self.engine.links.get(&screen.body_id)?)?;
+        let pose = body.position();
+        let center = pose.transform_point(screen.center_m.into());
+        let right =
+            pose.rotation * rapier3d_f64::math::Vector::from(screen.right_axis) * screen.width_m;
+        let down =
+            pose.rotation * rapier3d_f64::math::Vector::from(screen.down_axis) * screen.height_m;
+        Some(ScreenPlane {
+            center: [center.x as f32, center.y as f32, center.z as f32],
+            right: right.to_array().map(|v| v as f32),
+            down: down.to_array().map(|v| v as f32),
+        })
+    }
+
     pub fn truth_snapshot(&self, time_us: u64, comp_status: u32) -> TruthSnapshot {
         let lift_deg = self
             .joints
@@ -424,6 +444,7 @@ impl PhysicsWorld {
             battery_v: self.battery_v,
             battery_current_a: self.battery_current_a,
             pneumatic_psi: self.pneumatics.reservoir_pressure_psi,
+            screen_plane: self.screen_plane(),
         }
     }
 

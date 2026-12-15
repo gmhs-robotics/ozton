@@ -98,6 +98,7 @@ pub fn recognize(name: &str, part_number: &str, dimensions: Option<V>) -> Compon
         ("276-4850", Sensor(S::Vision)),
         ("276-4831", Sensor(S::Radio)),
         ("276-4810", Brain),
+        ("276-2194", Brain),
         ("276-4811", Battery),
         ("276-4841", Cartridge(MotorGearset::Red)),
         ("276-4842", Cartridge(MotorGearset::Green)),
@@ -143,7 +144,7 @@ pub fn recognize(name: &str, part_number: &str, dimensions: Option<V>) -> Compon
         }
     }
 
-    if has(&["brain"]) {
+    if has(&["brain", "cortex"]) && !has(&["mount", "bracket", "cover", "holder", "plate"]) {
         return Brain;
     }
     if has(&["battery"]) {

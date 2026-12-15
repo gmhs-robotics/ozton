@@ -166,6 +166,15 @@ impl Sim {
         self.child.is_some()
     }
 
+    pub fn touch(&self, x: i16, y: i16) {
+        #[cfg(unix)]
+        if let Some(bridge) = &self.bridge {
+            bridge.send(ipc::SimCommand::Touch(x, y));
+        }
+        #[cfg(not(unix))]
+        let _ = (x, y);
+    }
+
     pub fn effective_field_id(&self) -> &str {
         if self.use_custom_field && !self.custom_field_path.trim().is_empty() {
             self.custom_field_path.trim()

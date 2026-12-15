@@ -185,13 +185,17 @@ fn import_assembly_inner(
         pneumatics: Default::default(),
         sensors: Vec::new(),
         cad: None,
+        brain_screen: None,
         start_poses: BTreeMap::new(),
     };
 
     let (rebase, frames, _split_wheels) = bodies::build(&mut scene, doc, meshes, &mut spec);
     let report = mechanisms::synthesize(&mut scene, doc, &frames, rebase, &mut spec, robot_yaml)?;
 
-    if let Some(path) = glb_path {
+    if let Some(path) = glb_path.filter(|p| {
+        p.extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("glb"))
+    }) {
         let mut body_nodes = BTreeMap::new();
         for b in &spec.bodies {
             if let Some(node) = &b.mesh_node {
@@ -201,8 +205,8 @@ fn import_assembly_inner(
         spec.cad = Some(CadModelSpec {
             glb_path: path.to_path_buf(),
             metres_per_unit: 1.0,
-            translation_m: [0.0; 3],
-            rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+            translation_m: math::pos(rebase),
+            rotation_xyzw: math::quat(rebase),
             body_nodes,
         });
     }
@@ -340,9 +344,30 @@ mod tests {
 
         // Real Onshape VEX V5 Clawbot: 4 V5 18:1 motors, 4x 4" wheels (2 traction + 2 omni),
         // real 3.16 kg CAD mass, 12T:84T arm gear mesh, and Claw V2 revolute + GEAR mate relations!
-        assert_eq!(result.report.recognized_motors, 4, "report={:?}", result.report);
-        assert_eq!(result.report.recognized_wheels, 4, "report={:?}", result.report);
-        assert!((spec.physics.mass_kg - 3.157).abs() < 0.05, "mass={}", spec.physics.mass_kg);
+        assert_eq!(
+            result.report.recognized_motors, 4,
+            "report={:?}",
+            result.report
+        );
+        assert_eq!(
+            result.report.recognized_wheels, 4,
+            "report={:?}",
+            result.report
+        );
+        let screen = spec
+            .brain_screen
+            .as_ref()
+            .expect("Clawbot Brain screen mount");
+        assert_eq!(screen.body_id, "chassis");
+        assert_eq!(
+            vex_catalog::recognize("VEX Cortex Microcontroller", "", None),
+            vex_catalog::Component::Brain
+        );
+        assert!(
+            (spec.physics.mass_kg - 3.157).abs() < 0.05,
+            "mass={}",
+            spec.physics.mass_kg
+        );
         assert!(
             spec.connections.iter().any(|c| matches!(
                 c.kind,
@@ -360,6 +385,12 @@ mod tests {
 
         // Simulate the real imported Clawbot in Rapier 3D!
         let mut world = PhysicsWorld::new(spec.clone(), "empty", (0.0, 0.0, 0.0), 42).unwrap();
+        let initial = world.truth_snapshot(0, 0).screen_plane.unwrap();
+        world.reset_pose(0.0, 0.0, std::f64::consts::FRAC_PI_2);
+        let turned = world.truth_snapshot(1, 0).screen_plane.unwrap();
+        assert!((initial.right[0] - turned.right[1]).abs() < 1e-5);
+        assert!((initial.right[1] + turned.right[0]).abs() < 1e-5);
+        world.reset_pose(0.0, 0.0, 0.0);
         // Settle onto floor for 100 ms.
         for _ in 0..100 {
             world.step(0.001, true);

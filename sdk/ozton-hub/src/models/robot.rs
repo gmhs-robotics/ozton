@@ -19,6 +19,33 @@ struct RawTri {
 
 impl RobotModel {
     pub fn load(cad: &Cad, cfg: &Config, base_dir: &Path) -> Result<Self, String> {
+        Self::load_inner(cad, cfg, base_dir, false)
+    }
+
+    pub fn load_sim(cad: &ozton_sim_core::CadModelSpec, base_dir: &Path) -> Result<Self, String> {
+        let [x, y, z, w] = cad.rotation_xyzw;
+        let sim_rotation = Quat::from_xyzw(x as f32, y as f32, z as f32, w as f32);
+        let rotation = Quat::from_rotation_x(-FRAC_PI_2) * sim_rotation;
+        Self::load_inner(
+            &Cad {
+                path: cad.glb_path.clone(),
+                metres_per_unit: cad.metres_per_unit,
+                translation_right_forward_up_m: cad.translation_m,
+                rotation_xyzw: rotation.to_array().map(f64::from),
+                joints: Default::default(),
+            },
+            &Config::default(),
+            base_dir,
+            true,
+        )
+    }
+
+    fn load_inner(
+        cad: &Cad,
+        cfg: &Config,
+        base_dir: &Path,
+        assembly_frame: bool,
+    ) -> Result<Self, String> {
         let started = Instant::now();
         let path = if cad.path.is_relative() {
             base_dir.join(&cad.path)
@@ -68,7 +95,7 @@ impl RobotModel {
         } else {
             1.0
         };
-        let scale = if (user_scale - 1.0).abs() < 1e-4 && max_dim > 2.0 {
+        let scale = if !assembly_frame && (user_scale - 1.0).abs() < 1e-4 && max_dim > 2.0 {
             if max_dim > 100.0 {
                 notes.push("Auto-scaled mm→m (0.001×)".into());
                 0.001
@@ -104,7 +131,7 @@ impl RobotModel {
         let z_is_vertical = (raw_size.z < raw_size.x * 0.65 && raw_size.z < raw_size.y * 0.65)
             || (raw_size.z > raw_size.x * 1.05 && raw_size.z > raw_size.y * 1.05);
         let is_identity = user_rot.dot(Quat::IDENTITY).abs() > 0.9999;
-        let rot = if is_identity && (is_z_up_cad || z_is_vertical) {
+        let rot = if !assembly_frame && is_identity && (is_z_up_cad || z_is_vertical) {
             notes.push("Auto-rotated Z-up→Y-up".into());
             Quat::from_rotation_x(-FRAC_PI_2)
         } else {
@@ -133,11 +160,13 @@ impl RobotModel {
         let target_cx = cfg.robot_center_right_m;
         let target_cz = -cfg.robot_center_forward_m;
         let mut auto_offset = Vec3::ZERO;
-        if min.y.abs() > 0.002 {
+        if !assembly_frame && min.y.abs() > 0.002 {
             auto_offset.y = -min.y;
             notes.push(format!("Grounded to floor ({:+.1} mm)", auto_offset.y * 1000.0));
         }
-        if (center_xz.x - target_cx).abs() > 0.05 || (center_xz.z - target_cz).abs() > 0.05 {
+        if !assembly_frame
+            && ((center_xz.x - target_cx).abs() > 0.05 || (center_xz.z - target_cz).abs() > 0.05)
+        {
             auto_offset.x = target_cx - center_xz.x;
             auto_offset.z = target_cz - center_xz.z;
             notes.push("Auto-centered on footprint".into());

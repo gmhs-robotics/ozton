@@ -253,6 +253,7 @@ pub(super) fn six_wheel_component_robot() -> SimRobotSpec {
             SensorSpec { id: "front_range".into(), name: "Front".into(), port: 10, adi_port: None, body_id: "chassis".into(), mount_m: [0.0, 0.19, 0.10], mount_rpy_rad: [0.0; 3], reversed: false, kind: SensorKind::Distance },
         ],
         cad: None,
+        brain_screen: None,
         start_poses: BTreeMap::new(),
     }
 }
@@ -358,6 +359,7 @@ fn four_wheel_holonomic_robot(mecanum: bool) -> SimRobotSpec {
         pneumatics: PneumaticSystemSpec::default(),
         sensors: Vec::new(),
         cad: None,
+        brain_screen: None,
         start_poses: BTreeMap::new(),
     }
 }

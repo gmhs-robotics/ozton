@@ -557,6 +557,24 @@ fn default_chassis_id() -> String {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct BrainScreenSpec {
+    #[serde(default = "default_chassis_id")]
+    pub body_id: String,
+    /// Center of the active LCD glass surface in `body_id` local frame (m).
+    pub center_m: [f64; 3],
+    /// Unit vector along screen `+X` (left -> right across the 480 px width).
+    pub right_axis: [f64; 3],
+    /// Unit vector along screen `+Y` (top -> bottom across the 240 px height).
+    pub down_axis: [f64; 3],
+    /// Outward surface normal pointing out of the LCD glass.
+    pub normal_axis: [f64; 3],
+    /// Active LCD width along `right_axis` (m; V5 Brain ~0.095 m).
+    pub width_m: f64,
+    /// Active LCD height along `down_axis` (m; V5 Brain ~0.048 m).
+    pub height_m: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CadModelSpec {
     pub glb_path: PathBuf,
     #[serde(default = "default_one")]
@@ -609,6 +627,8 @@ pub struct SimRobotSpec {
     pub sensors: Vec<SensorSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cad: Option<CadModelSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brain_screen: Option<BrainScreenSpec>,
     #[serde(default)]
     pub start_poses: BTreeMap<String, StartPoseSpec>,
 }
@@ -756,6 +776,28 @@ impl SimRobotSpec {
             return Err(SpecError::Validation(
                 "physics.mass_kg must be positive".into(),
             ));
+        }
+
+        if let Some(screen) = &self.brain_screen {
+            let dot =
+                |a: [f64; 3], b: [f64; 3]| a.into_iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+            let [rx, ry, rz] = screen.right_axis;
+            let [dx, dy, dz] = screen.down_axis;
+            let opposite_normal = [ry * dz - rz * dy, rz * dx - rx * dz, rx * dy - ry * dx];
+            if !self.bodies.iter().any(|body| body.id == screen.body_id)
+                || !screen.center_m.into_iter().all(f64::is_finite)
+                || ![screen.width_m, screen.height_m]
+                    .into_iter()
+                    .all(|v| v.is_finite() && v > 0.0)
+                || ![screen.right_axis, screen.down_axis, screen.normal_axis]
+                    .into_iter()
+                    .all(|axis| (dot(axis, axis) - 1.0).abs() < 1e-3)
+                || (dot(opposite_normal, screen.normal_axis) + 1.0).abs() >= 1e-3
+            {
+                return Err(SpecError::Validation(
+                    "invalid Brain screen body, dimensions, or frame".into(),
+                ));
+            }
         }
 
         let shaft_ids: BTreeSet<&str> = self.shafts.iter().map(|s| s.id.as_str()).collect();
