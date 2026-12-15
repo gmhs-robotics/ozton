@@ -1,6 +1,7 @@
 //! Native Ozton engineering workspace.
 pub use ozton_analysis::log;
 
+mod brain_screen;
 mod clipboard;
 mod desktop_commands;
 mod desktop_deploy;
@@ -232,23 +233,37 @@ impl App {
         } else {
             0
         };
+        let sim_scene = self.page == Page::Field
+            && (self.field_source == FieldSource::Sim
+                || (is_recording
+                    && self
+                        .session()
+                        .is_some_and(|s| s.streams.contains_key(sim_events::KIND_SIM_TRUTH))));
+        let base = self.root().unwrap_or(Path::new(".")).to_path_buf();
+        let imported_cad = if sim_scene {
+            self.sim_config.cad(&base)
+        } else {
+            None
+        };
         let loaded_path = if is_recording {
             self.recordings.loaded.as_ref().map(|r| r.path.as_path())
         } else {
             None
         };
         let geom_key = format!(
-            "{:?}|{}|{:?}|{}|{}|{}",
+            "{:?}|{}|{:?}|{}|{}|{}|{:?}",
             self.manifest,
             self.dirty,
             loaded_path,
             self.session,
             session_rows,
-            self.assets.is_some()
+            self.assets.is_some(),
+            imported_cad,
         );
         if self.geometry_key == geom_key {
             return;
         }
+        let imported_cad = imported_cad.cloned();
         self.geometry_key = geom_key;
         let mut cfg = self
             .project
@@ -281,29 +296,22 @@ impl App {
             self.assets = self.load_field(&cfg, asset_dir.as_deref());
         }
         let cad = self.project.as_ref().and_then(|p| p.cad.as_ref());
-        let cad_key = cad.map_or_else(String::new, |c| {
-            format!(
-                "{}|{}|{:?}|{:?}|{}|{}",
-                c.path.display(),
-                c.metres_per_unit,
-                c.translation_right_forward_up_m,
-                c.rotation_xyzw,
-                cfg.robot_center_right_m,
-                cfg.robot_center_forward_m
-            )
-        });
+        let cad_key = format!(
+            "{base:?}|{imported_cad:?}|{cad:?}|{}|{}",
+            cfg.robot_center_right_m, cfg.robot_center_forward_m
+        );
         if self.robot_model_key != cad_key {
             self.robot_model_key = cad_key;
-            self.robot_model = match cad {
-                Some(c) => {
-                    let base = self.root().unwrap_or(Path::new(".")).to_path_buf();
-                    match models::RobotModel::load(c, &cfg, &base) {
-                        Ok(model) => Some(model),
-                        Err(err) => {
-                            self.fail(format!("Could not load robot GLB: {err}"));
-                            None
-                        }
-                    }
+            let loaded = match (imported_cad.as_ref(), cad) {
+                (Some(cad), _) => Some(models::RobotModel::load_sim(cad, &base)),
+                (None, Some(cad)) => Some(models::RobotModel::load(cad, &cfg, &base)),
+                (None, None) => None,
+            };
+            self.robot_model = match loaded {
+                Some(Ok(model)) => Some(model),
+                Some(Err(err)) => {
+                    self.fail(format!("Could not load robot GLB: {err}"));
+                    None
                 }
                 None => None,
             };
@@ -398,6 +406,7 @@ impl App {
                             Some(tr.pose),
                             joints.as_deref(),
                             score.as_ref(),
+                            sim_events::screen_plane_at(session, self.replay.t),
                             tr.colliding,
                             &trail,
                         );

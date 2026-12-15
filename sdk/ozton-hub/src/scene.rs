@@ -24,16 +24,12 @@ pub struct TruthPose3D {
 }
 
 impl TruthPose3D {
-    pub fn world_transform(self, cfg: &Config) -> Mat4 {
-        let yaw = if cfg.clockwise_heading {
-            -self.heading
-        } else {
-            self.heading
-        };
+    pub fn world_transform(self) -> Mat4 {
+        // Rapier is Z-up with +Y forward. The viewport is Y-up with -Z forward.
         Mat4::from_translation(ground(self.x, self.y, self.z))
-            * Mat4::from_rotation_y(yaw)
-            * Mat4::from_rotation_x(self.pitch)
-            * Mat4::from_rotation_z(self.roll)
+            * Mat4::from_rotation_y(self.heading)
+            * Mat4::from_rotation_z(-self.pitch)
+            * Mat4::from_rotation_x(self.roll)
     }
 
     pub fn at_world(self, world: Mat4, right: f32, forward: f32, height: f32) -> Vec3 {
@@ -833,10 +829,21 @@ fn center_markers_world(p: TruthPose3D, world: Mat4, cfg: &Config) {
     }
 }
 
-fn chassis_3d(p: TruthPose3D, cfg: &Config, robot_model: Option<&crate::models::RobotModel>) -> Mat4 {
-    let world = p.world_transform(cfg);
+fn chassis_3d(
+    p: TruthPose3D,
+    cfg: &Config,
+    robot_model: Option<&crate::models::RobotModel>,
+    outline_only: bool,
+) -> Mat4 {
+    let world = p.world_transform();
     if let Some(model) = robot_model {
         model.draw(world);
+        outline_world(p, world, cfg, 0.008, WHITE);
+        center_markers_world(p, world, cfg);
+        return world;
+    }
+    // The generic solid box can obscure components on snapshot imports without a GLB.
+    if outline_only {
         outline_world(p, world, cfg, 0.008, WHITE);
         center_markers_world(p, world, cfg);
         return world;
@@ -979,6 +986,7 @@ pub fn draw_sim(
     truth_3d: Option<TruthPose3D>,
     joints: Option<&[ozton_sim_core::WireJoint]>,
     score: Option<&ozton_sim_core::ScoreBreakdown>,
+    show_screen: bool,
     colliding: bool,
     truth_trail: &[[f32; 3]],
 ) {
@@ -1015,7 +1023,7 @@ pub fn draw_sim(
 
     // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
     if let Some(pose_3d) = truth_3d {
-        let world = chassis_3d(pose_3d, cfg, robot_model);
+        let world = chassis_3d(pose_3d, cfg, robot_model, show_screen);
         let ring = if colliding { RED } else { trail_color };
         outline_world(pose_3d, world, cfg, 0.012, ring);
         if let Some(joint_list) = joints {

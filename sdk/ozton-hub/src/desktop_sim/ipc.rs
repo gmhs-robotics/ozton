@@ -18,7 +18,8 @@ use ozton_sim_core::{
     protocol::{
         decode_joints, decode_score, encode_frame, ControllerInput, SimSpeed, TruthSnapshot,
         WirePiece, CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD,
-        CMD_SET_COMP, CMD_SET_SPEED, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL, MSG_TRUTH,
+        CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE,
+        MSG_SERIAL, MSG_TRUTH,
     },
     PhysicsParams,
 };
@@ -57,6 +58,7 @@ pub struct SimView {
 
 pub enum SimCommand {
     SetCompetition(u32),
+    Touch(i16, i16),
     ResetPose(f64, f64, f64),
     SetSpeed(SimSpeed),
     Controller(ControllerInput),
@@ -149,6 +151,11 @@ fn run_bridge(
             match cmd_rx.try_recv() {
                 Ok(SimCommand::SetCompetition(flags)) => {
                     let _ = send_cmd(&mut stream, CMD_SET_COMP, &[(flags & 0xFF) as u8]);
+                }
+                Ok(SimCommand::Touch(x, y)) => {
+                    let [xl, xh] = x.to_le_bytes();
+                    let [yl, yh] = y.to_le_bytes();
+                    let _ = send_cmd(&mut stream, CMD_TOUCH, &[xl, xh, yl, yh]);
                 }
                 Ok(SimCommand::ResetPose(x, y, h)) => {
                     let mut payload = [0u8; 24];
@@ -262,6 +269,19 @@ fn run_bridge(
                         )
                         .is_ok()
                             && !wire_buf.is_empty()
+                        {
+                            let _ = cap.push_raw_frame(&wire_buf);
+                        }
+                    }
+                }
+                MSG_DISPLAY => {
+                    if let Some(cap) = &mut capture {
+                        if crate::sim_events::encode_display_frames(
+                            &mut wire_buf,
+                            last_time_us,
+                            body,
+                        )
+                        .is_ok()
                         {
                             let _ = cap.push_raw_frame(&wire_buf);
                         }

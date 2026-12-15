@@ -6,7 +6,7 @@
 //! scrubbing live simulations or replaying saved simulation `.log` files uses
 //! one identical decoding and 3D rendering pipeline.
 
-use ozton_sim_core::{ScoreBreakdown, WireJoint};
+use ozton_sim_core::{protocol::ScreenPlane, ScoreBreakdown, WireJoint};
 pub use ozton_sim_opt::recording::*;
 use crate::{
     log::{Row, Session},
@@ -95,6 +95,34 @@ pub fn sim_truth_at(s: &Session, t: f64) -> Option<SessionTruth> {
     }
 }
 
+pub fn screen_plane_at(s: &Session, t: f64) -> Option<ScreenPlane> {
+    let plane: ScreenPlane =
+        serde_json::from_str(s.latest(KIND_SIM_TRUTH, t)?.text("screen_plane")).ok()?;
+    plane.is_valid().then_some(plane)
+}
+
+pub fn display_chunks_at(s: &Session, t: f64) -> Option<Vec<&str>> {
+    let indices = s.streams.get(KIND_SIM_DISPLAY)?;
+    let end = indices.partition_point(|&i| s.rows[i].time.is_some_and(|time| time <= t));
+    let last = &s.rows[*indices.get(end.checked_sub(1)?)?];
+    let count = last.num("chunks")? as usize;
+    if !(1..=MAX_DISPLAY_CHUNKS).contains(&count) {
+        return None;
+    }
+    indices
+        .get(end.checked_sub(count)?..end)?
+        .iter()
+        .enumerate()
+        .map(|(i, &row)| {
+            let row = &s.rows[row];
+            (row.timestamp_us == last.timestamp_us
+                && row.num("chunk") == Some(i as f64)
+                && row.num("chunks") == Some(count as f64))
+            .then(|| row.text("b64"))
+        })
+        .collect()
+}
+
 /// Truth trajectory polyline extracted directly from `SIM_TRUTH` rows up to `t` (or full if `future`).
 pub fn sim_trail(s: &Session, t: f64, future: bool) -> Vec<[f32; 3]> {
     let Some(indices) = s.streams.get(KIND_SIM_TRUTH) else {
@@ -158,10 +186,52 @@ pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use ozton_diagnostics::wire;
+    use ozton_diagnostics::wire::{
+        self,
+        transport::{wrap, Receiver},
+    };
     use ozton_sim_core::{TruthSnapshot, WirePiece};
-    use ozton_diagnostics::wire::transport::{wrap, Receiver};
+    use super::*;
+
+    #[test]
+    fn display_frames_scrub_from_chunked_recordings() {
+        use ozton_sim_core::protocol::encode_display_rgb565;
+        let pixels: Vec<_> = (0..4096)
+            .map(|i| if i % 2 == 0 { 0xF800 } else { 0x001F })
+            .collect();
+        let wire_pixels = encode_display_rgb565(64, 64, &pixels);
+        let mut log_bytes = wire::FILE_HEADER.to_vec();
+        let mut frames = Vec::new();
+        encode_truth_frame(
+            &mut frames,
+            &TruthSnapshot {
+                time_us: 100_000,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        log_bytes.extend_from_slice(&frames);
+        encode_display_frames(&mut frames, 200_000, &wire_pixels).unwrap();
+        log_bytes.extend_from_slice(&frames);
+        encode_display_frames(
+            &mut frames,
+            300_000,
+            &encode_display_rgb565(1, 1, &[0x07E0]),
+        )
+        .unwrap();
+        log_bytes.extend_from_slice(&frames);
+        let sessions = crate::log::parse(std::io::Cursor::new(log_bytes)).unwrap();
+        let session = &sessions[0];
+        assert!(display_chunks_at(session, 0.05).is_none());
+        let chunks = display_chunks_at(session, 0.15).unwrap();
+        assert!(chunks.len() > 1);
+        let (w, h, rgba) = decode_display_chunks(chunks).unwrap();
+        assert_eq!((w, h), (64, 64));
+        assert_eq!(&rgba[..8], &[255, 0, 0, 255, 0, 0, 255, 255]);
+        let (_, _, rgba) =
+            decode_display_chunks(display_chunks_at(session, 0.25).unwrap()).unwrap();
+        assert_eq!(rgba, [0, 255, 0, 255]);
+    }
 
     #[test]
     fn unified_sim_binary_frames_roundtrip_into_session() {

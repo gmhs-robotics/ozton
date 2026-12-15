@@ -15,8 +15,8 @@ use ozton_analysis::log;
 use ozton_diagnostics::wire::{self, transport::Receiver, Packet};
 use ozton_sim_core::{
     protocol::{
-        decode_joints, decode_score, encode_frame, TruthSnapshot, WirePiece, CMD_QUIT, MSG_JOINTS,
-        MSG_PIECES, MSG_SCORE, MSG_SERIAL, MSG_TRUTH,
+        CMD_QUIT, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL, MSG_TRUTH,
+        TruthSnapshot, WirePiece, decode_joints, decode_score, encode_frame,
     },
     FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
 };
@@ -415,6 +415,14 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         .env("OZTON_SIM_ROUTE", req.route)
         .env("OZTON_SIM_FIELD", req.field_id)
         .env("OZTON_SIM_SPEED", "sprint")
+        .env(
+            "OZTON_SIM_DISPLAY",
+            if req.save_log_path.is_some() {
+                "1"
+            } else {
+                "0"
+            },
+        )
         .env("OZTON_SIM_SEED", req.seed.to_string())
         .env("OZTON_SIM_DURATION_S", format!("{duration_s:.2}"))
         .stdin(Stdio::null())
@@ -581,7 +589,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         truth.push(snap);
                     }
                 }
-                MSG_PIECES | MSG_JOINTS | MSG_SCORE => {
+                MSG_PIECES | MSG_JOINTS | MSG_SCORE | MSG_DISPLAY => {
                     if kind == MSG_SCORE {
                         latest_score = decode_score(body);
                     }
@@ -589,6 +597,9 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         let time_us = truth.last().map_or(0, |t| t.time_us);
                         capture_result = capture_result.and_then(|()| {
                             match kind {
+                                MSG_DISPLAY => crate::recording::encode_display_frames(
+                                    &mut frame, time_us, body,
+                                )?,
                                 MSG_JOINTS => crate::recording::encode_joints_frame(
                                     &mut frame, time_us, &decode_joints(body),
                                 )?,

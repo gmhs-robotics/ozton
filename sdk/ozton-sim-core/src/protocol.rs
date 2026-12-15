@@ -1,5 +1,8 @@
 //! Shared binary IPC protocol between `ozton-sim` and `ozton-hub` / `ozton-cli` / `ozton-sim-opt`.
 
+mod display;
+
+pub use display::{decode_display_rgba, encode_display_rgb565, rgb565_to_rgba8, rgb888_to_rgb565};
 use serde::{Deserialize, Serialize};
 
 use crate::{field::ScoreBreakdown, spec::PhysicsParams};
@@ -9,6 +12,10 @@ pub const MSG_TRUTH: u8 = 0x02;
 pub const MSG_PIECES: u8 = 0x03;
 pub const MSG_JOINTS: u8 = 0x04;
 pub const MSG_SCORE: u8 = 0x05;
+pub const MSG_DISPLAY: u8 = 0x06;
+
+pub const DISPLAY_WIDTH: u16 = 480;
+pub const DISPLAY_HEIGHT: u16 = 240;
 
 pub const CMD_SET_COMP: u8 = 0x10;
 pub const CMD_TOUCH: u8 = 0x11;
@@ -141,7 +148,26 @@ pub enum HubCommand {
     Quit,
 }
 
-/// Truth chassis + diagnostics snapshot (90-byte backwards-compatible prefix + 3D extensions).
+/// World-space LCD plane in simulator right, forward, up coordinates.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct ScreenPlane {
+    pub center: [f32; 3],
+    pub right: [f32; 3],
+    pub down: [f32; 3],
+}
+
+impl ScreenPlane {
+    pub fn is_valid(self) -> bool {
+        [self.center, self.right, self.down]
+            .into_iter()
+            .flatten()
+            .all(f32::is_finite)
+            && self.right.iter().any(|&x| x != 0.0)
+            && self.down.iter().any(|&x| x != 0.0)
+    }
+}
+
+/// Truth chassis and diagnostics snapshot with optional CAD screen plane.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TruthSnapshot {
     pub time_us: u64,
@@ -164,13 +190,14 @@ pub struct TruthSnapshot {
     pub battery_v: f64,
     pub battery_current_a: f64,
     pub pneumatic_psi: f64,
+    pub screen_plane: Option<ScreenPlane>,
 }
 
 impl TruthSnapshot {
     pub const WIRE_LEN: usize = 138;
 
-    pub fn encode(&self) -> [u8; Self::WIRE_LEN] {
-        let mut p = [0u8; Self::WIRE_LEN];
+    pub fn encode(&self) -> Vec<u8> {
+        let mut p = vec![0u8; Self::WIRE_LEN];
         p[0..8].copy_from_slice(&self.time_us.to_le_bytes());
         p[8..16].copy_from_slice(&self.x_m.to_le_bytes());
         p[16..24].copy_from_slice(&self.y_m.to_le_bytes());
@@ -190,6 +217,14 @@ impl TruthSnapshot {
         p[114..122].copy_from_slice(&self.battery_v.to_le_bytes());
         p[122..130].copy_from_slice(&self.battery_current_a.to_le_bytes());
         p[130..138].copy_from_slice(&self.pneumatic_psi.to_le_bytes());
+        if let Some(screen) = self.screen_plane {
+            for v in [screen.center, screen.right, screen.down]
+                .into_iter()
+                .flatten()
+            {
+                p.extend_from_slice(&v.to_le_bytes());
+            }
+        }
         p
     }
 
@@ -221,6 +256,20 @@ impl TruthSnapshot {
             s.battery_v = f64_at(114);
             s.battery_current_a = f64_at(122);
             s.pneumatic_psi = f64_at(130);
+        }
+        if let Some(bytes) = b.get(Self::WIRE_LEN..Self::WIRE_LEN + 36) {
+            let axis = |i: usize| {
+                std::array::from_fn(|j| {
+                    let offset = i + 4 * j;
+                    f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+                })
+            };
+            let plane = ScreenPlane {
+                center: axis(0),
+                right: axis(12),
+                down: axis(24),
+            };
+            s.screen_plane = plane.is_valid().then_some(plane);
         }
         Some(s)
     }

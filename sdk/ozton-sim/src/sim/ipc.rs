@@ -7,14 +7,16 @@ use std::{
 
 pub use ozton_sim_core::protocol::{
     CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP,
-    CMD_SET_SPEED, CMD_TOUCH, HubCommand, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL, MSG_TRUTH,
-    TruthSnapshot, WireJoint, WirePiece, decode_command, encode_joints, encode_score,
+    CMD_SET_SPEED, CMD_TOUCH, DISPLAY_HEIGHT, DISPLAY_WIDTH, HubCommand, MSG_DISPLAY, MSG_JOINTS,
+    MSG_PIECES, MSG_SCORE, MSG_SERIAL, MSG_TRUTH, TruthSnapshot, WireJoint, WirePiece,
+    decode_command, encode_display_rgb565, encode_joints, encode_score,
 };
 use ozton_sim_core::field::ScoreBreakdown;
 
 pub struct IpcClient {
     stream: Option<UnixStream>,
     log_file: Option<std::fs::File>,
+    stream_display: bool,
     serial_buf: Vec<u8>,
     rx_buf: Vec<u8>,
 }
@@ -32,13 +34,14 @@ impl IpcClient {
         Self {
             stream,
             log_file,
+            stream_display: std::env::var("OZTON_SIM_DISPLAY").as_deref() != Ok("0"),
             serial_buf: Vec::with_capacity(4096),
             rx_buf: Vec::with_capacity(256),
         }
     }
 
-    pub fn is_connected(&self) -> bool {
-        self.stream.is_some()
+    pub fn streams_display(&self) -> bool {
+        self.stream_display && self.stream.is_some()
     }
 
     pub fn push_serial_byte(&mut self, b: u8) {
@@ -99,6 +102,14 @@ impl IpcClient {
         }
         let payload = encode_score(score);
         self.send_frame(MSG_SCORE, &payload);
+    }
+
+    pub fn send_display(&mut self, pixels_rgb565: &[u16]) {
+        if self.stream.is_none() {
+            return;
+        }
+        let payload = encode_display_rgb565(DISPLAY_WIDTH, DISPLAY_HEIGHT, pixels_rgb565);
+        self.send_frame(MSG_DISPLAY, &payload);
     }
 
     fn send_frame(&mut self, kind: u8, payload: &[u8]) {

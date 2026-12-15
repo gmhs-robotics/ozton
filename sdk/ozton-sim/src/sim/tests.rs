@@ -212,6 +212,7 @@ fn test_cad_robot_spec() -> SimRobotSpec {
             SensorSpec { id: "front".into(), name: "Front".into(), port: 10, adi_port: None, body_id: "chassis".into(), mount_m: [0.0, 0.19, 0.10], mount_rpy_rad: [0.0; 3], reversed: false, kind: SensorKind::Distance },
         ],
         cad: None,
+        brain_screen: None,
         start_poses: Default::default(),
     }
 }
@@ -872,4 +873,77 @@ fn ipc_command_decoding_roundtrips() {
         motor_port: 1,
         ratio: 1.0,
     };
+}
+
+#[test]
+fn brain_display_renders_shapes_and_text_into_framebuffer() {
+    use ozton_sim_core::protocol::{
+        DISPLAY_HEIGHT, DISPLAY_WIDTH, decode_display_rgba, encode_display_rgb565, rgb888_to_rgb565,
+    };
+
+    use crate::display::{
+        snapshot_front_buffer, vexDisplayBackgroundColor, vexDisplayCircleFill,
+        vexDisplayDoubleBufferDisable, vexDisplayErase, vexDisplayForegroundColor,
+        vexDisplayLineDraw, vexDisplayPrintf, vexDisplayRectFill, vexDisplayRender,
+        vexDisplayStringHeightGet, vexDisplayStringWidthGet, vexDisplayTextSize,
+    };
+
+    vexDisplayDoubleBufferDisable();
+    vexDisplayBackgroundColor(0x10_18_24);
+    vexDisplayErase();
+    vexDisplayForegroundColor(0xE0_30_30);
+    vexDisplayRectFill(10, 10, 110, 60);
+    vexDisplayForegroundColor(0x20_E0_60);
+    vexDisplayCircleFill(240, 120, 25);
+    vexDisplayForegroundColor(0xFF_FF_FF);
+    vexDisplayLineDraw(0, 200, 479, 200);
+    vexDisplayTextSize(1, 3);
+    let msg = c"Ozton Clawbot";
+    let w = unsafe { vexDisplayStringWidthGet(msg.as_ptr()) };
+    let h = unsafe { vexDisplayStringHeightGet(msg.as_ptr()) };
+    assert!(
+        w > 80 && h >= 14,
+        "expected realistic text metrics, got {w}x{h}"
+    );
+    unsafe {
+        vexDisplayPrintf(20, 24, 0, c"%s".as_ptr(), msg.as_ptr());
+    }
+    vexDisplayRender(false, false);
+
+    let buf = snapshot_front_buffer();
+    assert_eq!(
+        buf.len(),
+        usize::from(DISPLAY_WIDTH) * usize::from(DISPLAY_HEIGHT)
+    );
+    // Background pixel
+    assert_eq!(
+        buf[230 * usize::from(DISPLAY_WIDTH) + 470],
+        rgb888_to_rgb565(0x10_18_24)
+    );
+    // Inside red rectangle (away from text)
+    assert_eq!(
+        buf[12 * usize::from(DISPLAY_WIDTH) + 12],
+        rgb888_to_rgb565(0xE0_30_30)
+    );
+    // Center of green circle
+    assert_eq!(
+        buf[120 * usize::from(DISPLAY_WIDTH) + 240],
+        rgb888_to_rgb565(0x20_E0_60)
+    );
+    // White pixels from rendered text
+    let pixels = &buf;
+    let text_white = (24..42)
+        .flat_map(|y| (20..140).map(move |x| pixels[y * usize::from(DISPLAY_WIDTH) + x]))
+        .filter(|&px| px == rgb888_to_rgb565(0xFF_FF_FF))
+        .count();
+    assert!(
+        text_white > 40,
+        "expected rendered glyph pixels, got {text_white}"
+    );
+
+    // Roundtrip through IPC display codec
+    let wire = encode_display_rgb565(DISPLAY_WIDTH, DISPLAY_HEIGHT, &buf);
+    let (dw, dh, rgba) = decode_display_rgba(&wire).expect("decode display frame");
+    assert_eq!((dw, dh), (DISPLAY_WIDTH, DISPLAY_HEIGHT));
+    assert_eq!(rgba.len(), buf.len() * 4);
 }

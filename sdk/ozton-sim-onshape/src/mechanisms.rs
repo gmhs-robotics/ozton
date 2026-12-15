@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ozton_robot::{DeviceKind, Robot};
 use ozton_sim_core::{
-    ConnectionKind, JointKind, JointSpec, MechanicalConnectionSpec, MechanicalNode, MotorGearset,
-    MotorSpec, PneumaticCylinderSpec, PneumaticSystemSpec, RotationTarget, SensorKind, SensorSpec,
-    ShaftSpec, SimRobotSpec, StartPoseSpec,
+    BrainScreenSpec, ConnectionKind, JointKind, JointSpec, MechanicalConnectionSpec,
+    MechanicalNode, MotorGearset, MotorSpec, PneumaticCylinderSpec, PneumaticSystemSpec,
+    RotationTarget, SensorKind, SensorSpec, ShaftSpec, SimRobotSpec, StartPoseSpec,
 };
 
 use crate::{
@@ -830,6 +830,58 @@ pub(crate) fn synthesize(
             mount_rpy_rad: mount_rpy,
             reversed: yaml_rev.unwrap_or(false),
             kind,
+        });
+    }
+
+    // 11. Derive V5 Brain / Cortex LCD screen pose directly from the CAD Brain part.
+    if let Some(bp) = scene
+        .parts
+        .iter()
+        .find(|p| matches!(p.component, Component::Brain))
+    {
+        let b_inv = inverse(body_frames[bp.body]);
+        let local = mul(b_inv, bp.pose);
+        let mut axes = [
+            (bp.size[0].abs().max(0.01), unit(rot(local, X))),
+            (bp.size[1].abs().max(0.01), unit(rot(local, Y))),
+            (bp.size[2].abs().max(0.01), unit(rot(local, Z))),
+        ];
+        axes.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+
+        let mut right_axis = axes[0].1;
+        let mut normal_axis = axes[2].1;
+        // Prefer upward (+Z) or outward-from-chassis screen facing normal.
+        let center_body = point(local, bp.center);
+        let outward_dot = if normal_axis[2].abs() > 0.25 {
+            normal_axis[2]
+        } else {
+            dot(normal_axis, center_body)
+        };
+        if outward_dot < 0.0 {
+            normal_axis = scale(normal_axis, -1.0);
+        }
+        // Keep right_axis oriented consistently with robot +X when horizontal.
+        if right_axis[0].abs() > 0.25 && right_axis[0] < 0.0 {
+            right_axis = scale(right_axis, -1.0);
+        }
+        // Right-handed screen frame: right x down = -normal (screen +Y goes downward in 2D).
+        let down_axis = unit(cross(right_axis, normal_axis));
+        right_axis = unit(cross(normal_axis, down_axis));
+
+        // The assembly can supply the housing bounds but often lacks an LCD face.
+        // Fit the V5 panel to those bounds while retaining its pixel aspect ratio.
+        let width_m = 0.095_f64.min(axes[0].0).min(2.0 * axes[1].0);
+        let height_m = width_m / 2.0;
+        let center_m = add(center_body, scale(normal_axis, axes[2].0 * 0.5 + 0.0005));
+
+        spec.brain_screen = Some(BrainScreenSpec {
+            body_id: spec.bodies[bp.body].id.clone(),
+            center_m,
+            right_axis,
+            down_axis,
+            normal_axis,
+            width_m,
+            height_m,
         });
     }
 

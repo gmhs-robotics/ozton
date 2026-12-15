@@ -3,39 +3,105 @@ use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ozton_diagnostics::wire::{self, Value};
-use ozton_sim_core::{ScoreBreakdown, TruthSnapshot, WireJoint, WirePiece};
+use ozton_sim_core::{
+    ScoreBreakdown, TruthSnapshot, WireJoint, WirePiece,
+    protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH},
+};
 
 pub const KIND_SIM_TRUTH: &str = "SIM_TRUTH";
 pub const KIND_SIM_JOINTS: &str = "SIM_JOINTS";
 pub const KIND_SIM_PIECES: &str = "SIM_PIECES";
 pub const KIND_SIM_SCORE: &str = "SIM_SCORE";
+pub const KIND_SIM_DISPLAY: &str = "SIM_DISPLAY";
+
+// Base64 leaves ample room for the event header and metadata in a 4096-byte packet.
+pub const DISPLAY_CHUNK_BYTES: usize = 2_880;
+pub const MAX_DISPLAY_CHUNKS: usize =
+    (5 + 3 * DISPLAY_WIDTH as usize * DISPLAY_HEIGHT as usize).div_ceil(DISPLAY_CHUNK_BYTES);
+
+pub fn encode_display_frames(
+    out: &mut Vec<u8>,
+    time_us: u64,
+    display: &[u8],
+) -> std::io::Result<()> {
+    out.clear();
+    let chunks = display.chunks(DISPLAY_CHUNK_BYTES);
+    let count = chunks.len();
+    if count == 0 || count > MAX_DISPLAY_CHUNKS {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "invalid display size",
+        ));
+    }
+    // wire::encode rewrites its buffer, so append each packet to the capture separately.
+    let mut packet = Vec::new();
+    for (i, chunk) in chunks.enumerate() {
+        let b64 = STANDARD.encode(chunk);
+        wire::encode(
+            &mut packet,
+            KIND_SIM_DISPLAY,
+            Some(Duration::from_micros(time_us)),
+            [
+                ("chunk", Value::Unsigned(i as u64)),
+                ("chunks", Value::Unsigned(count as u64)),
+                ("b64", Value::Text(&b64)),
+            ],
+        )?;
+        out.extend_from_slice(&packet);
+    }
+    Ok(())
+}
+
+pub fn decode_display_chunks<'a>(
+    chunks: impl IntoIterator<Item = &'a str>,
+) -> Option<(u16, u16, Vec<u8>)> {
+    let mut bytes = Vec::new();
+    for chunk in chunks {
+        if chunk.len() > DISPLAY_CHUNK_BYTES * 4 / 3 {
+            return None;
+        }
+        STANDARD.decode_vec(chunk, &mut bytes).ok()?;
+    }
+    ozton_sim_core::protocol::decode_display_rgba(&bytes)
+}
 
 pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::Result<()> {
     out.clear();
+    let lcd = snap
+        .screen_plane
+        .and_then(|p| serde_json::to_string(&p).ok());
+    let mut fields = Vec::with_capacity(20);
+    fields.extend([
+        ("x_m", Value::measurement(snap.x_m)),
+        ("y_m", Value::measurement(snap.y_m)),
+        ("z_m", Value::measurement(snap.z_m)),
+        ("heading_rad", Value::measurement(snap.heading_rad)),
+        ("pitch_rad", Value::measurement(snap.pitch_rad)),
+        ("roll_rad", Value::measurement(snap.roll_rad)),
+        ("vx_mps", Value::measurement(snap.vx_mps)),
+        ("vy_mps", Value::measurement(snap.vy_mps)),
+        ("omega_radps", Value::measurement(snap.omega_radps)),
+        ("slip_left_mps", Value::measurement(snap.slip_left_mps)),
+        ("slip_right_mps", Value::measurement(snap.slip_right_mps)),
+        ("colliding", Value::Bool(snap.colliding)),
+        ("comp_status", Value::Unsigned(u64::from(snap.comp_status))),
+        ("lift_deg", Value::measurement(snap.lift_deg)),
+        ("pivot_deg", Value::measurement(snap.pivot_deg)),
+        ("battery_v", Value::measurement(snap.battery_v)),
+        (
+            "battery_current_a",
+            Value::measurement(snap.battery_current_a),
+        ),
+        ("pneumatic_psi", Value::measurement(snap.pneumatic_psi)),
+    ]);
+    if let Some(lcd) = &lcd {
+        fields.push(("screen_plane", Value::Text(lcd)));
+    }
     wire::encode(
         out,
         KIND_SIM_TRUTH,
         Some(Duration::from_micros(snap.time_us)),
-        [
-            ("x_m", Value::measurement(snap.x_m)),
-            ("y_m", Value::measurement(snap.y_m)),
-            ("z_m", Value::measurement(snap.z_m)),
-            ("heading_rad", Value::measurement(snap.heading_rad)),
-            ("pitch_rad", Value::measurement(snap.pitch_rad)),
-            ("roll_rad", Value::measurement(snap.roll_rad)),
-            ("vx_mps", Value::measurement(snap.vx_mps)),
-            ("vy_mps", Value::measurement(snap.vy_mps)),
-            ("omega_radps", Value::measurement(snap.omega_radps)),
-            ("slip_left_mps", Value::measurement(snap.slip_left_mps)),
-            ("slip_right_mps", Value::measurement(snap.slip_right_mps)),
-            ("colliding", Value::Bool(snap.colliding)),
-            ("comp_status", Value::Unsigned(u64::from(snap.comp_status))),
-            ("lift_deg", Value::measurement(snap.lift_deg)),
-            ("pivot_deg", Value::measurement(snap.pivot_deg)),
-            ("battery_v", Value::measurement(snap.battery_v)),
-            ("battery_current_a", Value::measurement(snap.battery_current_a)),
-            ("pneumatic_psi", Value::measurement(snap.pneumatic_psi)),
-        ],
+        fields,
     )
 }
 
