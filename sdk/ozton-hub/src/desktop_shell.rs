@@ -125,16 +125,9 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.label(RichText::new("OZTON HUB").font(theme::display_font(17.0)));
-                    ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                        let (label, page) = if self.page == Page::Field {
-                            ("Projects", Page::Robot)
-                        } else {
-                            ("Field sessions", Page::Field)
-                        };
-                        if ui.button(label).clicked() {
-                            self.page = page;
-                        }
-                    });
+                    if self.page == Page::Field && ui.button("Projects").clicked() {
+                        self.page = Page::Robot;
+                    }
                 });
             });
     }
