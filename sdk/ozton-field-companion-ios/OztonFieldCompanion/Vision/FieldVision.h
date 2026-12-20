@@ -1,0 +1,50 @@
+#ifndef FieldVision_h
+#define FieldVision_h
+#include <metal_stdlib>
+using namespace metal;
+
+struct FrameParameters {
+    float4 intrinsics; // fx, fy, cx, cy in upright pixel coordinates. Zero focal length means no calibration.
+    uint4 counts;      // clockwise quarter-turn, number of fixed tags, number of GPS strips, number of robot tag codes
+};
+
+struct StripLandmark {
+    float4 origin;     // top of column zero
+    float4 column;     // vector for one column
+    float4 downward;   // vector for one row
+    uint4 identity;    // id, code phase, columns, reserved
+};
+
+struct TagLandmark {
+    float4 world[4];
+    uint4 identity;    // id, low 32 code bits, high 4 code bits, reserved
+};
+
+struct LandmarkObservation {
+    float2 image[4];   // corresponding to the same order as world
+    float4 world[4];
+    uint4 identity;    // kind (1 strip, 2 wall tag, 4 robot tag), map index, id, quality
+};
+
+struct PoseResult {
+    float4 centerHeading;
+    float4 forwardRMSE;
+    float4 upInlierRatio;
+    uint4 details; // status, points, contributing landmark mask low, contributing landmark mask high
+};
+
+constexpr sampler linearPixels(coord::pixel, address::clamp_to_edge, filter::linear);
+
+inline float lumaAt(texture2d<half, access::sample> luma, float2 p) {
+    return float(luma.sample(linearPixels, p + 0.5f).r);
+}
+
+inline bool inImage(texture2d<half, access::sample> luma, float2 p, float margin = 0.0f) {
+    return all(p >= margin) && all(p <= float2(luma.get_width() - 1, luma.get_height() - 1) - margin);
+}
+
+inline float cross2(float2 a, float2 b) {
+    return a.x * b.y - a.y * b.x;
+}
+
+#endif

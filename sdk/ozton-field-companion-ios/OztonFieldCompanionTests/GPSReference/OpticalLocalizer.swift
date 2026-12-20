@@ -1,3 +1,4 @@
+@testable import OztonFieldCompanion
 import CoreVideo
 import Foundation
 import ImageIO

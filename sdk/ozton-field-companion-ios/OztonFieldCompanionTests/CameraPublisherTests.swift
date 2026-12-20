@@ -106,6 +106,40 @@ final class CameraPublisherTests: XCTestCase {
         XCTAssertNotNil(publisher.lastErrorMessage)
     }
 
+    func testUploadsMappedPoseOnlyAfterMatchingJPEG() async throws {
+        let config = try makeConfig()
+        let frame = try makeFrame()
+        let transport = FakeCompanionTransport()
+        let now = Date(timeIntervalSince1970: 1_000)
+        let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0, now: { now })
+        let map = FieldMapIdentity(id: "ozton-vex-practice", revision: 2)
+        let intrinsics = CameraIntrinsics(fx: 130, fy: 130, cx: 80, cy: 60,
+                                          width: 160, height: 120, source: .captureDevice)
+        let pose = GpsPoseEstimate(xM: 0.25, yM: 0, zM: 0.95, headingRad: 0,
+                                   reprojectionRMSEPx: 0.3, inlierRatio: 1,
+                                   pointCount: 16, stripIDs: [1, 2], intrinsicsSource: .captureDevice,
+                                   intrinsics: intrinsics, fieldMap: map)
+        _ = publisher.start(configuration: config)
+        publisher.isPosePublishingEnabled = true
+
+        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose)
+        _ = await transport.waitForUploadStart(count: 1)
+        let awaitingJPEG = await transport.uploadedPoses
+        XCTAssertTrue(awaitingJPEG.isEmpty)
+        await transport.finishNextUpload(with: .failure(CompanionError.capacityExceeded))
+        try await waitUntil { publisher.stats.failedFrames == 1 }
+        let failedJPEG = await transport.uploadedPoses
+        XCTAssertTrue(failedJPEG.isEmpty)
+
+        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose)
+        _ = await transport.waitForUploadStart(count: 2)
+        await transport.finishNextUpload(with: .success(()))
+        try await waitUntil { publisher.stats.uploadedPoses == 1 }
+        let posts = await transport.uploadedPoses
+        XCTAssertEqual(posts.first?.projection?.frameSequence, 2)
+        XCTAssertEqual(posts.first?.projection?.fieldMap, map)
+    }
+
     private func waitUntil(
         timeout: TimeInterval = 2.0,
         condition: @escaping @MainActor () -> Bool
@@ -129,7 +163,8 @@ private actor FakeCompanionTransport: CompanionTransport {
     }
 
     private(set) var uploadedFrames: [UploadedFrame] = []
-    private(set) var poseUploadCount = 0
+    private(set) var uploadedPoses: [PoseObservation] = []
+    var poseUploadCount: Int { uploadedPoses.count }
     private var pendingContinuation: CheckedContinuation<Void, Error>?
     private var waitContinuations: [(count: Int, continuation: CheckedContinuation<Bool, Never>)] = []
 
@@ -160,7 +195,7 @@ private actor FakeCompanionTransport: CompanionTransport {
         cameraID: String,
         pose: PoseObservation
     ) async throws {
-        poseUploadCount += 1
+        uploadedPoses.append(pose)
     }
 
     func waitForUploadStart(count: Int) async -> Bool {

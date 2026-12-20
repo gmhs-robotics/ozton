@@ -127,15 +127,9 @@ final class CameraPublisher {
     private(set) var lastErrorMessage: String?
     private(set) var lastPoseErrorMessage: String?
 
-    /// Opt-in flag controlling whether optical GPS runs and calibrated poses are uploaded.
-    var isPosePublishingEnabled = false {
-        didSet {
-            let enabled = isPosePublishingEnabled
-            poseEnabledLock.withLock { $0 = enabled }
-        }
-    }
+    /// Opt in to uploading valid, paired optical poses.
+    var isPosePublishingEnabled = false
 
-    let poseEnabledLock = OSAllocatedUnfairLock<Bool>(initialState: false)
     let gate: FrameUploadGate
 
     private let transport: any CompanionTransport
@@ -405,7 +399,8 @@ final class CameraPublisher {
                         jpegWidth: frame.width,
                         jpegHeight: frame.height
                     )
-                    if let poseTask = self.startPoseUploadTask(
+                    if (poseEstimate.fieldMap == nil || projection != nil),
+                       let poseTask = self.startPoseUploadTask(
                         poseEstimate,
                         capturedAt: capturedAt,
                         projection: projection,

@@ -97,11 +97,18 @@ struct HubSession: Identifiable, Hashable, Codable, Sendable {
 struct HubStatus: Hashable, Codable, Sendable {
     let schemaVersion: Int
     let sessions: [HubSession]
+    var fieldMap: FieldMapIdentity? = nil
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case sessions
+        case fieldMap = "field_map"
     }
+}
+
+struct FieldMapIdentity: Hashable, Codable, Sendable {
+    let id: String
+    let revision: Int
 }
 
 /// Camera basis and normalized upright-JPEG intrinsics for Hub 3D view alignment.
@@ -118,8 +125,10 @@ struct PoseProjection: Hashable, Codable, Sendable {
     let fy: Double
     let cx: Double
     let cy: Double
+    var fieldMap: FieldMapIdentity? = nil
 
     enum CodingKeys: String, CodingKey {
+        case fieldMap = "field_map"
         case frameSequence = "frame_sequence"
         case heightM = "height_m"
         case forward

@@ -27,9 +27,9 @@ enum CameraAvailability: Equatable, Sendable {
     var detailMessage: String {
         switch self {
         case .availableAuthorized:
-            "Camera access is granted. Publishing remains off until you tap Start."
+            "Camera access is granted. Preview and publishing start only when you choose."
         case .availableNotDetermined:
-            "Camera permission will be requested when you tap Start Publishing."
+            "Starting the camera will request permission."
         case .denied:
             "Camera access was denied. Enable it in iOS Settings to publish frames."
         case .restricted:

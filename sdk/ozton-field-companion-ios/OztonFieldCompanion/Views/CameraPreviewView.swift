@@ -1,38 +1,45 @@
-import AVFoundation
 import SwiftUI
 import UIKit
 
-/// Wraps `AVCaptureVideoPreviewLayer` for upright opt-in camera preview.
-struct CameraPreviewView: UIViewRepresentable {
-    let session: AVCaptureSession
+struct CameraPreviewView: View {
+    let frame: AnalyzedFieldImage
 
-    func makeUIView(context: Context) -> PreviewContainerView {
-        let view = PreviewContainerView()
-        view.previewLayer.videoGravity = .resizeAspectFill
-        view.previewLayer.session = session
-        if let connection = view.previewLayer.connection,
-           connection.isVideoRotationAngleSupported(90)
-        {
-            connection.videoRotationAngle = 90
-        }
-        return view
-    }
-
-    func updateUIView(_ uiView: PreviewContainerView, context: Context) {
-        if uiView.previewLayer.session !== session {
-            uiView.previewLayer.session = session
-        }
-    }
-
-    final class PreviewContainerView: UIView {
-        override class var layerClass: AnyClass {
-            AVCaptureVideoPreviewLayer.self
-        }
-
-        var previewLayer: AVCaptureVideoPreviewLayer {
-            // Safe because `layerClass` is guaranteed to be `AVCaptureVideoPreviewLayer`.
-            // swiftlint:disable:next force_cast
-            layer as! AVCaptureVideoPreviewLayer
+    var body: some View {
+        if let image = UIImage(data: frame.jpeg.data) {
+            Color.black.overlay {
+                GeometryReader { geometry in
+                    let scale = min(geometry.size.width / CGFloat(frame.jpeg.width),
+                                    geometry.size.height / CGFloat(frame.jpeg.height))
+                    let imageSize = CGSize(width: CGFloat(frame.jpeg.width) * scale,
+                                           height: CGFloat(frame.jpeg.height) * scale)
+                    Image(uiImage: image)
+                        .resizable()
+                        .frame(width: imageSize.width, height: imageSize.height)
+                        .overlay {
+                            Canvas { context, size in
+                                for outline in frame.analysis.outlines {
+                                    let points = outline.corners.map {
+                                        CGPoint(x: $0.x * size.width, y: $0.y * size.height)
+                                    }
+                                    guard let first = points.first else { continue }
+                                    var path = Path()
+                                    path.addLines(points)
+                                    path.closeSubpath()
+                                    let color: Color = switch outline.kind {
+                                        case .gps: .yellow
+                                        case .aprilTag: .cyan
+                                        case .robotTag: .mint
+                                    }
+                                    context.stroke(path, with: .color(color), lineWidth: 2)
+                                    context.draw(Text("\(outline.id)").font(.caption.bold()).foregroundStyle(color),
+                                                 at: CGPoint(x: first.x, y: max(8, first.y - 9)), anchor: .leading)
+                                }
+                            }
+                        }
+                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                }
+            }
+            .accessibilityLabel("Analyzed camera frame")
         }
     }
 }
