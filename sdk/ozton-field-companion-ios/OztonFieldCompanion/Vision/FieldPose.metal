@@ -48,9 +48,19 @@ kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
     float3x3 inv = transpose(pose.rotation);
     float3 center = inv * -pose.translation;
     float3 forward = inv[2];
-    float3 up = -inv[1];
+    float forwardLengthSquared = length_squared(forward);
     if (!all(isfinite(center)) || center.z <= 0.03f || center.z > 5.0f ||
+        !isfinite(forwardLengthSquared) || forwardLengthSquared < 1e-8f) return;
+    forward *= rsqrt(forwardLengthSquared);
+
+    // Remove rotation drift from the basis that will be sent to the Hub.
+    float3 up = -inv[1];
+    up -= dot(up, forward) * forward;
+    float upLengthSquared = length_squared(up);
+    if (!isfinite(upLengthSquared) || upLengthSquared < 1e-8f ||
         length_squared(forward.xy) < 1e-4f) return;
+    up *= rsqrt(upLengthSquared);
+
     PoseResult result;
     result.centerHeading = float4(center, atan2(-forward.x, forward.y));
     result.forwardRMSE = float4(forward, rms);
