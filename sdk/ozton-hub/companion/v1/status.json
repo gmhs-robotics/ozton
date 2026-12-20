@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "sessions": [
+    {"id": 1, "title": "USB · /dev/ttyACM1", "kind": "usb"},
+    {"id": 2, "title": "Camera · practice-camera", "kind": "camera"}
+  ]
+}

@@ -1,0 +1,19 @@
+# Ozton Field Companion protocol v1
+
+The Hub is the HTTP server. Paste the Hub URL and pairing token into the companion. Use loopback for local testing or a private Tailscale link for devices. There is no discovery. The listener is opt-in and each start generates a fresh token. HTTP is carried inside the mesh tunnel. This protocol is for direct private use.
+
+Every request uses `Authorization: Bearer <token>`. All routes are under `/v1`. Clients should accept additive JSON fields, surface non-2xx responses, and avoid retrying old camera data. No robot controls are exposed.
+
+| Method and route | Format | Successful response |
+| --- | --- | --- |
+| `GET /v1/status` | No body | 200 JSON, see status.json |
+| `POST /v1/cameras/{id}/frame` | `Content-Type: image/jpeg`, JPEG body, `X-Ozton-Sequence` unsigned decimal starting at 1 | 204 |
+| `POST /v1/cameras/{id}/pose` | `Content-Type: application/json`, see pose.json | 204 |
+
+Keep a stable UUID string per publisher, lowercased before use. IDs may contain 1–64 ASCII letters, digits, underscores or hyphens (case-sensitive). Send sequentially for each camera and discard frames while an upload is in flight. A sequence may skip values and must increase separately for frames and poses for the lifetime of that ID on a listener. On publisher restart, use a new UUID. A stale sequence returns 409. The Hub keeps the newest frame and newest pose, expires inactive publishers after 30 seconds and supports up to 8 concurrent publishers. Capacity returns 429.
+
+Send upright, orientation-corrected JPEGs no larger than 1 MiB and at most 1280 pixels per side. Aim for 5 frames per second with a short request timeout. Hub rejects malformed JPEGs. The camera view marks old data stale after 2 seconds.
+
+Pose upload is optional. Only send pose observations when field alignment is available. Use meters and radians, origin at field center, +x right, +y forward, heading zero forward and positive turning left. Pose sequence reflects observation order. The Hub uses arrival time for freshness. Pose is external comparison data shown in a camera view, separate from robot localization. There is no pose fusion, clock synchronization, or field calibration in this protocol.
+
+Status lists current Hub session IDs, display titles, and source kinds (`usb`, `replay`, `simulation`, `camera`). The list may be empty. It is read-only and suitable for connection verification and a field-side session list. Poll no more than once per second.
