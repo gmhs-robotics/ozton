@@ -249,6 +249,23 @@ final class CameraPublisher {
         projection: PoseProjection? = nil,
         generation: UInt64? = nil
     ) {
+        guard let task = startPoseUploadTask(
+            estimate,
+            capturedAt: capturedAt,
+            projection: projection,
+            generation: generation
+        ) else {
+            return
+        }
+        poseUploadTask = task
+    }
+
+    private func startPoseUploadTask(
+        _ estimate: GpsPoseEstimate,
+        capturedAt: Date,
+        projection: PoseProjection?,
+        generation: UInt64?
+    ) -> Task<Void, Never>? {
         guard isPosePublishingEnabled,
               isPublishing,
               let activeGeneration,
@@ -256,23 +273,23 @@ final class CameraPublisher {
               let configuration,
               let cameraID
         else {
-            return
+            return nil
         }
 
         // Only transmit poses computed from real calibrated camera intrinsics.
         guard estimate.intrinsicsSource == .captureDevice || estimate.intrinsicsSource == .manual else {
-            return
+            return nil
         }
         guard estimate.xM.isFinite, estimate.yM.isFinite, estimate.headingRad.isFinite else {
-            return
+            return nil
         }
         guard now().timeIntervalSince(capturedAt) <= CompanionProtocol.maxPoseStaleness else {
             stats.droppedPoses &+= 1
-            return
+            return nil
         }
         guard !isPoseUploading else {
             stats.droppedPoses &+= 1
-            return
+            return nil
         }
 
         let validatedProjection = (projection?.isValid == true) ? projection : nil
@@ -289,7 +306,7 @@ final class CameraPublisher {
         let now = self.now
         let sessionGen = activeGeneration
 
-        poseUploadTask = Task { [weak self] in
+        let task = Task { [weak self] in
             defer {
                 if let self, self.activeGeneration == sessionGen {
                     self.isPoseUploading = false
@@ -328,6 +345,7 @@ final class CameraPublisher {
                 self.lastPoseErrorMessage = "Pose upload failed."
             }
         }
+        return task
     }
 
     /// Reports a local encoding failure after a slot was already acquired.
@@ -378,21 +396,27 @@ final class CameraPublisher {
                 self.stats.lastPublishedAt = now()
                 self.stats.consecutiveFailures = 0
                 self.lastErrorMessage = nil
-                self.uploadTask = nil
 
-                // Only attach and transmit projection after the exact same-capture JPEG succeeded.
+                // Keep the FrameUploadGate slot held until the paired pose POST finishes
+                // so a subsequent JPEG can never overtake this capture's pose on the Hub.
                 if let poseEstimate, let capturedAt {
                     let projection = poseEstimate.makeProjection(
                         frameSequence: sequence,
                         jpegWidth: frame.width,
                         jpegHeight: frame.height
                     )
-                    self.submitPoseObservation(
+                    if let poseTask = self.startPoseUploadTask(
                         poseEstimate,
                         capturedAt: capturedAt,
                         projection: projection,
                         generation: generation
-                    )
+                    ) {
+                        self.poseUploadTask = poseTask
+                        await poseTask.value
+                    }
+                }
+                if self.activeGeneration == generation {
+                    self.uploadTask = nil
                 }
             } catch is CancellationError {
                 guard let self, self.activeGeneration == generation else { return }

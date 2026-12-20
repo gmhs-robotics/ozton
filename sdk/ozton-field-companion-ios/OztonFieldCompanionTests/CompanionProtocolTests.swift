@@ -178,5 +178,19 @@ final class CompanionProtocolTests: XCTestCase {
             fx: 0.8, fy: 1.0, cx: 1.2, cy: 0.5
         )
         XCTAssertFalse(badPrincipal.isValid)
+
+        let zeroHeight = PoseProjection(
+            frameSequence: 1, heightM: 0.0,
+            forward: [0, 1, 0], up: [0, 0, 1],
+            fx: 0.8, fy: 1.0, cx: 0.5, cy: 0.5
+        )
+        XCTAssertFalse(zeroHeight.isValid)
+
+        let negativeHeight = PoseProjection(
+            frameSequence: 1, heightM: -0.02,
+            forward: [0, 1, 0], up: [0, 0, 1],
+            fx: 0.8, fy: 1.0, cx: 0.5, cy: 0.5
+        )
+        XCTAssertFalse(negativeHeight.isValid)
     }
 }
