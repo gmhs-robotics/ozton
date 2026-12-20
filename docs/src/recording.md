@@ -55,8 +55,8 @@ A failed card probe disables the SD sink; operational USB messages remain.
 ## Live over Controller USB
 
 Pair the V5 Controller with the Brain and connect the Controller's USB cable to
-your computer. Start firmware built with `logging` and open **Field → + USB** in
-the Hub. Select the Controller and click **Connect**. The inspector shows the
+your computer. Start firmware built with `logging`, open **Field**, and choose
+**Add → USB robot** in the Sessions list. Select the Controller and click **Connect**. The inspector shows the
 localization status, and the field displays the latest fresh, trusted pose.
 An SD card is optional. The Hub automatically writes every validated USB frame
 into a binary `.log` file. With a project open, the destination is

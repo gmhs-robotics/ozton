@@ -36,7 +36,7 @@ Use the CLI or `ozton-cli serve` for versioned newline-delimited JSON. Use `ozto
 nix run .#hub
 ```
 
-The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and future CAD references. Setup mode previews the configured chassis and sensor directions without fabricating a log. The Run tab uses the same match summary as the CLI. Field score and opponent motion cannot be reconstructed unless recorded.
+The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and CAD references. The Robot workspace opens on the configured chassis and sensor directions. Use **Field** to show the event field around the robot. The Field workspace uses the same match summary as the CLI.
 
 ## Calibration and tuning
 
@@ -136,10 +136,7 @@ nix develop .#hub -c cargo run --release --locked --manifest-path sdk/Cargo.toml
 
 ## Desktop visual design
 
-The desktop shell keeps the original Vsim 2-inspired palette, Override Pixel typography, square panels, accent rails, and underlined tabs. The default accent is Override gold (`#f5c518`). Cyan, Push Back orange, High Stakes lime, and the light theme are available in Settings. The shared egui theme styles the workspace tabs, tooltips, task progress, and notifications. Macroquad draws the interactive 3D field.
-
-
-The native desktop shell embeds the existing project-provided `assets/OverridePixel.ttf` at build time. Both proportional and monospace font families use it first, with egui's default fonts as glyph fallback. No new font binary or website source is distributed by this styling change. The project must retain permission to use its existing assets.
+The Field workspace centers the viewport with sessions and properties in the sidebar and the timeline below. The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop embeds `assets/OverridePixel.ttf` and uses egui's default fonts for fallback glyphs. Macroquad draws the 3D views.
 
 ## Rust project IDE and deployment
 
@@ -162,7 +159,7 @@ The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code 
 
 ## USB captures
 
-In **Field**, open **+ USB** and select a Brain or paired controller port. Firmware must expose telemetry via the `logging` feature. Each project capture writes a unique `usb-*.log` in `runs/`. Without a project, choose the capture path in the save dialog. **Review capture** opens the complete records available so far. **Stop & review** finalizes the capture before opening it. **Save copy…** is available after capture ends.
+In the **Field** workspace's Sessions list, choose **Add → USB robot**, then select a Brain or paired controller port. Firmware must expose telemetry via the `logging` feature. Each project capture writes a unique `usb-*.log` in `runs/`. Without a project, choose the capture path in the save dialog. **Review capture** opens the complete records available so far. **Stop & review** finalizes the capture before opening it. **Save copy…** is available after capture ends.
 
 ## Workspace terminal and diagnostics
 

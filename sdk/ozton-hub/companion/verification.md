@@ -36,7 +36,13 @@ The original private `IMG_3898.jpg` and `IMG_3899.jpg` show two adjacent Overrid
 | #2, right wall near the far corner | 10 | 40 |
 | #2, right wall toward the near corner | 78 | 38 |
 
-The photographs provide strip recognition evidence. Metric pose accuracy requires known camera intrinsics and a surveyed reference pose. Neither photograph includes those measurements. The originals are outside the repository. No physical V5 or iPhone was used.
+The native companion independently identified strips #1 and #2 in both photographs. For strip #2 it matched all 122 decoded columns in each image. The guided recognizer also passed the three checks on each photograph. Both photos produced the companion's **Uncalibrated** result, with pose publishing withheld. The originals are outside the repository.
+
+## iOS Simulator
+
+The optical GPS implementation passed 32 tests with Xcode 27.2 (27B52) on an iPhone 17 simulator running iOS 27.2. The tests covered the shared v1 fixtures, private connection and redirect handling, optical strip recognition in the two sample photos, and a synthetic calibrated strip-to-pose case. Its generic iOS Simulator Release build also passed. The [companion README](../../ozton-field-companion-ios/README.md) lists build and test commands.
+
+Known camera intrinsics and a surveyed reference are needed to measure field pose accuracy. Physical iPhone camera intrinsics, orientation, live localization latency, and comparison against an actual robot remain unverified.
 
 ## Reproduce a local camera request
 
