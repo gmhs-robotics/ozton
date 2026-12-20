@@ -23,7 +23,7 @@ uint extractRuns(texture2d<half, access::sample> luma, float2 start, float2 dire
     float lastCrossing = 0, peak = 0;
     uint count = 0;
     bool crossed = false;
-    for (uint step = 1; step <= 240 && count < maxRuns; ++step) {
+    for (uint step = 1; step <= 640 && count < maxRuns; ++step) {
         float2 p = start + float(step) * direction;
         if (!inImage(luma, p, 3)) break;
         float contrast = differential(luma, p, offset);
@@ -31,7 +31,7 @@ uint extractRuns(texture2d<half, access::sample> luma, float2 start, float2 dire
             float crossing = float(step - 1) - last / (contrast - last);
             float width = crossing - lastCrossing;
             if (crossed) {
-                if (width >= 1.4f && width <= 32 && peak >= 0.18f) {
+                if (width >= 1.4f && width <= 80 && peak >= 0.18f) {
                     runs[count++] = {lastCrossing, crossing, last > 0};
                 } else if (count >= 16) {
                     break;
