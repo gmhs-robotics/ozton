@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import os
 
-/// Snapshot of camera publishing state and counters for the UI.
+/// Snapshot of camera and optional optical-pose publishing counters for the UI.
 struct PublisherStats: Equatable, Sendable {
     var uploadedFrames: UInt64 = 0
     var droppedFrames: UInt64 = 0
@@ -12,6 +12,12 @@ struct PublisherStats: Equatable, Sendable {
     var lastFrameDimensions: String?
     var lastPublishedAt: Date?
     var consecutiveFailures: Int = 0
+
+    var uploadedPoses: UInt64 = 0
+    var droppedPoses: UInt64 = 0
+    var failedPoses: UInt64 = 0
+    var lastPoseSequence: UInt64 = 0
+    var lastPosePublishedAt: Date?
 }
 
 /// Thread-safe admission gate ensuring sequential uploads and 5 fps pacing.
@@ -106,11 +112,12 @@ final class FrameUploadGate: Sendable {
     }
 }
 
-/// Manages sequential bounded JPEG publishing for a single opt-in camera session.
+/// Manages sequential bounded JPEG publishing and optional validated optical GPS pose
+/// publishing for a single opt-in camera session.
 ///
-/// Generates a fresh lowercased UUID on every `start` call, discards frames while an
-/// upload is in flight, enforces the 5 fps target interval, and never retries old frames.
-/// Pose observations are intentionally omitted because field alignment is unvalidated.
+/// Generates a fresh lowercased UUID on every `start` call, resets both frame and pose
+/// sequences to 1, discards frames/poses while an upload is in flight, enforces the 5 fps
+/// target interval, and never retries old observations.
 @MainActor
 @Observable
 final class CameraPublisher {
@@ -118,6 +125,10 @@ final class CameraPublisher {
     private(set) var cameraID: String?
     private(set) var stats = PublisherStats()
     private(set) var lastErrorMessage: String?
+    private(set) var lastPoseErrorMessage: String?
+
+    /// Opt-in flag controlling whether calibrated, validated live GPS poses are uploaded.
+    var isPosePublishingEnabled = false
 
     let gate: FrameUploadGate
 
@@ -125,7 +136,10 @@ final class CameraPublisher {
     private let now: @Sendable () -> Date
     private var configuration: CompanionConfiguration?
     private var activeGeneration: UInt64?
+    private var nextPoseSequence: UInt64 = 1
+    private var isPoseUploading = false
     private var uploadTask: Task<Void, Never>?
+    private var poseUploadTask: Task<Void, Never>?
     private var onAuthorizationFailure: ((CompanionError) -> Void)?
 
     init(
@@ -148,9 +162,12 @@ final class CameraPublisher {
         self.configuration = configuration
         self.cameraID = newID
         self.activeGeneration = generation
+        self.nextPoseSequence = 1
+        self.isPoseUploading = false
         self.onAuthorizationFailure = onAuthorizationFailure
         self.stats = PublisherStats()
         self.lastErrorMessage = nil
+        self.lastPoseErrorMessage = nil
         self.isPublishing = true
         return newID
     }
@@ -159,6 +176,9 @@ final class CameraPublisher {
         gate.stopSession()
         uploadTask?.cancel()
         uploadTask = nil
+        poseUploadTask?.cancel()
+        poseUploadTask = nil
+        isPoseUploading = false
         activeGeneration = nil
         configuration = nil
         isPublishing = false
@@ -185,6 +205,92 @@ final class CameraPublisher {
     func submitAcceptedFrame(_ frame: EncodedFrame, generation: UInt64, sequence: UInt64, droppedCount: UInt64) {
         stats.droppedFrames &+= droppedCount
         enqueueUpload(frame: frame, generation: generation, sequence: sequence)
+    }
+
+    /// Publishes a freshly solved, calibrated optical GPS pose observation if enabled.
+    ///
+    /// Rejects non-calibrated, stale, or non-finite estimates. Discards observations while
+    /// a previous pose upload is in flight so only fresh observations are transmitted.
+    func submitPoseObservation(
+        _ estimate: GpsPoseEstimate,
+        capturedAt: Date,
+        generation: UInt64? = nil
+    ) {
+        guard isPosePublishingEnabled,
+              isPublishing,
+              let activeGeneration,
+              generation == nil || generation == activeGeneration,
+              let configuration,
+              let cameraID
+        else {
+            return
+        }
+
+        // Only transmit poses computed from real calibrated camera intrinsics.
+        guard estimate.intrinsicsSource == .captureDevice || estimate.intrinsicsSource == .manual else {
+            return
+        }
+        guard estimate.xM.isFinite, estimate.yM.isFinite, estimate.headingRad.isFinite else {
+            return
+        }
+        guard now().timeIntervalSince(capturedAt) <= CompanionProtocol.maxPoseStaleness else {
+            stats.droppedPoses &+= 1
+            return
+        }
+        guard !isPoseUploading else {
+            stats.droppedPoses &+= 1
+            return
+        }
+
+        let sequence = nextPoseSequence
+        nextPoseSequence &+= 1
+        let observation = estimate.asPoseObservation(sequence: sequence)
+        isPoseUploading = true
+        stats.lastPoseSequence = sequence
+
+        let transport = self.transport
+        let now = self.now
+        let sessionGen = activeGeneration
+
+        poseUploadTask = Task { [weak self] in
+            defer {
+                if let self, self.activeGeneration == sessionGen {
+                    self.isPoseUploading = false
+                }
+            }
+            do {
+                try await transport.uploadPose(
+                    configuration: configuration,
+                    cameraID: cameraID,
+                    pose: observation
+                )
+                guard !Task.isCancelled, let self, self.activeGeneration == sessionGen else { return }
+                self.stats.uploadedPoses &+= 1
+                self.stats.lastPosePublishedAt = now()
+                self.lastPoseErrorMessage = nil
+                self.poseUploadTask = nil
+            } catch is CancellationError {
+                guard let self, self.activeGeneration == sessionGen else { return }
+                self.poseUploadTask = nil
+            } catch let error as CompanionError {
+                guard let self, self.activeGeneration == sessionGen else { return }
+                self.poseUploadTask = nil
+                self.stats.failedPoses &+= 1
+                self.lastPoseErrorMessage = error.errorDescription
+                if error.stopsPublishing {
+                    let callback = self.onAuthorizationFailure
+                    self.stop(reason: error.errorDescription)
+                    if error.isAuthorizationFailure {
+                        callback?(error)
+                    }
+                }
+            } catch {
+                guard let self, self.activeGeneration == sessionGen else { return }
+                self.poseUploadTask = nil
+                self.stats.failedPoses &+= 1
+                self.lastPoseErrorMessage = "Pose upload failed."
+            }
+        }
     }
 
     /// Reports a local encoding failure after a slot was already acquired.

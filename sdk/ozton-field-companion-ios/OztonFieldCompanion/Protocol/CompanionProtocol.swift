@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Constants and validation helpers for Ozton Field Companion protocol v1.
@@ -19,6 +20,7 @@ enum CompanionProtocol {
     static let statusRequestTimeout: TimeInterval = 3.0
     static let frameRequestTimeout: TimeInterval = 2.0
     static let poseRequestTimeout: TimeInterval = 2.0
+    static let maxPoseStaleness: TimeInterval = 2.0
 
     static let maxCameraIDLength = 64
 
@@ -48,8 +50,9 @@ enum CompanionProtocol {
 
     /// Parses and normalizes a user-supplied private Hub base URL.
     ///
-    /// Accepts `http` or `https` URLs with a non-empty host and no embedded credentials,
-    /// query parameters, or fragments. Trailing slashes are removed.
+    /// Plaintext `http://` is restricted strictly to loopback (`localhost`, `127.0.0.0/8`,
+    /// `::1`) or numeric Tailscale addresses (`100.64.0.0/10` or `fd7a:115c:a1e0::/48`).
+    /// `https://` URLs remain permitted under standard TLS validation.
     static func normalizeBaseURL(_ rawValue: String) throws(CompanionError) -> URL {
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
@@ -67,6 +70,12 @@ enum CompanionProtocol {
         }
         guard components.query == nil, components.fragment == nil else {
             throw .invalidBaseURL("Hub URL must not contain query parameters or fragments.")
+        }
+
+        if scheme == "http" && !isAllowedPlaintextHost(host) {
+            throw .invalidBaseURL(
+                "Plaintext http:// is allowed only for loopback (127.0.0.1, ::1, localhost) or numeric Tailscale IPs (100.64.0.0/10, fd7a:115c:a1e0::/48). Use https:// otherwise."
+            )
         }
 
         components.scheme = scheme
@@ -94,9 +103,64 @@ enum CompanionProtocol {
         return baseURL.appending(path: "v1/cameras/\(validID)/pose")
     }
 
-    /// Returns true if the URL appears to target loopback rather than a mesh address.
+    /// Returns true if the URL host is loopback (`localhost`, `127.0.0.0/8`, `::1`).
     static func isLoopback(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased() else { return false }
-        return host == "localhost" || host == "127.0.0.1" || host == "::1"
+        guard let host = url.host else { return false }
+        return isLoopbackHost(host)
+    }
+
+    /// Returns true if `host` is permitted for plaintext `http://` transport.
+    static func isAllowedPlaintextHost(_ rawHost: String) -> Bool {
+        isLoopbackHost(rawHost) || isNumericTailscaleHost(rawHost)
+    }
+
+    private static func unbracketedHost(_ rawHost: String) -> String {
+        let lower = rawHost.lowercased()
+        if lower.hasPrefix("[") && lower.hasSuffix("]") {
+            return String(lower.dropFirst().dropLast())
+        }
+        return lower
+    }
+
+    private static func isLoopbackHost(_ rawHost: String) -> Bool {
+        let host = unbracketedHost(rawHost)
+        if host == "localhost" { return true }
+        if let ipv4 = parseIPv4(host) {
+            return ipv4[0] == 127
+        }
+        if let ipv6 = parseIPv6(host) {
+            return ipv6.dropLast().allSatisfy { $0 == 0 } && ipv6.last == 1
+        }
+        return false
+    }
+
+    private static func isNumericTailscaleHost(_ rawHost: String) -> Bool {
+        let host = unbracketedHost(rawHost)
+        if let ipv4 = parseIPv4(host) {
+            // Tailscale CGNAT range: 100.64.0.0/10 (100.64.0.0 – 100.127.255.255).
+            return ipv4[0] == 100 && (64...127).contains(ipv4[1])
+        }
+        if let ipv6 = parseIPv6(host) {
+            // Tailscale ULA prefix: fd7a:115c:a1e0::/48.
+            return ipv6[0] == 0xFD
+                && ipv6[1] == 0x7A
+                && ipv6[2] == 0x11
+                && ipv6[3] == 0x5C
+                && ipv6[4] == 0xA1
+                && ipv6[5] == 0xE0
+        }
+        return false
+    }
+
+    private static func parseIPv4(_ host: String) -> [UInt8]? {
+        var addr = in_addr()
+        guard inet_pton(AF_INET, host, &addr) == 1 else { return nil }
+        return withUnsafeBytes(of: &addr) { Array($0) }
+    }
+
+    private static func parseIPv6(_ host: String) -> [UInt8]? {
+        var addr = in6_addr()
+        guard inet_pton(AF_INET6, host, &addr) == 1 else { return nil }
+        return withUnsafeBytes(of: &addr) { Array($0) }
     }
 }

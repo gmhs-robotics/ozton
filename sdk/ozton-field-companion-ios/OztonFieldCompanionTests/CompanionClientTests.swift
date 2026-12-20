@@ -1,10 +1,24 @@
 import Foundation
+import os
 import XCTest
 @testable import OztonFieldCompanion
 
 final class CompanionClientTests: XCTestCase {
+    private static let hostCounter = OSAllocatedUnfairLock<UInt32>(initialState: 1)
+
+    private func makeUniqueTailscaleHost() -> String {
+        let value = Self.hostCounter.withLock { current -> UInt32 in
+            let next = current
+            current += 1
+            return next
+        }
+        let octet3 = (value >> 8) & 0xFF
+        let octet4 = (value & 0xFE) + 1
+        return "100.64.\(octet3).\(octet4)"
+    }
+
     private func makeFixtureClient() -> (host: String, config: CompanionConfiguration, client: CompanionClient) {
-        let host = "hub-\(UUID().uuidString.lowercased()).test"
+        let host = makeUniqueTailscaleHost()
         let baseURL = URL(string: "http://\(host):8080")!
         let config = try! CompanionConfiguration(baseURL: baseURL, token: "secret-token-xyz")
         let client = CompanionClient(session: MockURLProtocol.makeSession())
@@ -36,7 +50,7 @@ final class CompanionClientTests: XCTestCase {
 
     func testFetchStatusEnforcesOneSecondMinimumInterval() async throws {
         let fixtureData = try FixtureLoader.loadData(named: "status.json")
-        let host = "hub-\(UUID().uuidString.lowercased()).test"
+        let host = makeUniqueTailscaleHost()
         let config = try CompanionConfiguration(rawBaseURL: "http://\(host):8080", rawToken: "tok")
         let clock = LockedClock(initial: Date(timeIntervalSince1970: 1_000))
         let client = CompanionClient(session: MockURLProtocol.makeSession(), now: { clock.now() })
@@ -104,6 +118,49 @@ final class CompanionClientTests: XCTestCase {
         }
 
         try await client.uploadPose(configuration: config, cameraID: cameraID, pose: pose)
+    }
+
+    func testBlocksRedirectsWithoutForwardingCredentialsOrJPEG() async throws {
+        let (host, config, client) = makeFixtureClient()
+        let targetHost = makeUniqueTailscaleHost()
+        let frameData = try FixtureLoader.loadData(named: "frame.jpg")
+        let cameraID = CompanionProtocol.newCameraID()
+        let targetHit = OSAllocatedUnfairLock<Bool>(initialState: false)
+        defer {
+            MockURLProtocol.unregister(host: host)
+            MockURLProtocol.unregister(host: targetHost)
+        }
+
+        MockURLProtocol.register(host: targetHost) { request in
+            targetHit.withLock { $0 = true }
+            let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+            return (response, Data())
+        }
+
+        MockURLProtocol.register(host: host) { request in
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 307,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Location": "http://\(targetHost):8080/stolen"]
+            )!
+            return (response, Data())
+        }
+
+        do {
+            try await client.uploadFrame(
+                configuration: config,
+                cameraID: cameraID,
+                sequence: 1,
+                jpegData: frameData
+            )
+            XCTFail("Expected redirectBlocked error")
+        } catch let error as CompanionError {
+            XCTAssertEqual(error, .redirectBlocked(statusCode: 307))
+            XCTAssertTrue(error.stopsPublishing)
+            XCTAssertFalse(error.localizedDescription.contains(config.token))
+        }
+        XCTAssertFalse(targetHit.withLock { $0 }, "Redirect target must never receive token or JPEG body.")
     }
 
     func testErrorMappingDoesNotLeakToken() async throws {

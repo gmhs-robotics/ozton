@@ -1,7 +1,9 @@
 import AVFoundation
+import CoreMedia
 import CoreVideo
 import Foundation
 import ImageIO
+import simd
 
 /// Lifecycle and error events reported by `CameraCaptureService`.
 enum CameraCaptureEvent: Sendable {
@@ -10,10 +12,10 @@ enum CameraCaptureEvent: Sendable {
     case runtimeError(String)
 }
 
-/// Owns the `AVCaptureSession` for opt-in preview and frame delivery.
+/// Owns the `AVCaptureSession` for opt-in preview, frame delivery, and live camera intrinsics.
 ///
 /// All session mutation runs on `sessionQueue`. Sample buffers are delivered
-/// on `outputQueue` so JPEG encoding never blocks the main actor.
+/// on `outputQueue` so JPEG encoding and optical GPS never block the main actor.
 final class CameraCaptureService: NSObject, @unchecked Sendable {
     let session = AVCaptureSession()
 
@@ -25,8 +27,9 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
     private let videoOutput = AVCaptureVideoDataOutput()
 
     private var isConfigured = false
+    private var appliedRotationAngle: CGFloat = 0
     private var notificationTokens: [NSObjectProtocol] = []
-    private var frameHandler: (@Sendable (CVPixelBuffer, CGImagePropertyOrientation) -> Void)?
+    private var frameHandler: (@Sendable (CVPixelBuffer, CGImagePropertyOrientation, CameraIntrinsics?) -> Void)?
     private var eventHandler: (@Sendable (CameraCaptureEvent) -> Void)?
 
     deinit {
@@ -34,7 +37,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
     }
 
     func start(
-        onFrame: @escaping @Sendable (CVPixelBuffer, CGImagePropertyOrientation) -> Void,
+        onFrame: @escaping @Sendable (CVPixelBuffer, CGImagePropertyOrientation, CameraIntrinsics?) -> Void,
         onEvent: @escaping @Sendable (CameraCaptureEvent) -> Void
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
@@ -109,10 +112,14 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         }
         session.addOutput(videoOutput)
 
-        if let connection = videoOutput.connection(with: .video),
-           connection.isVideoRotationAngleSupported(90)
-        {
-            connection.videoRotationAngle = 90
+        if let connection = videoOutput.connection(with: .video) {
+            if connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
+                appliedRotationAngle = 90
+            }
+            if connection.isCameraIntrinsicMatrixDeliverySupported {
+                connection.isCameraIntrinsicMatrixDeliveryEnabled = true
+            }
         }
 
         isConfigured = true
@@ -156,6 +163,41 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
             center.removeObserver(token)
         }
         notificationTokens.removeAll()
+    }
+
+    private static func extractIntrinsics(
+        from sampleBuffer: CMSampleBuffer,
+        pixelBuffer: CVPixelBuffer,
+        appliedRotationAngle: CGFloat
+    ) -> CameraIntrinsics? {
+        guard let attachment = CMGetAttachment(
+            sampleBuffer,
+            key: kCMSampleBufferAttachmentKey_CameraIntrinsicMatrix,
+            attachmentModeOut: nil
+        ) as? Data,
+            attachment.count == MemoryLayout<matrix_float3x3>.size
+        else {
+            return nil
+        }
+
+        let matrix = attachment.withUnsafeBytes { rawBuffer in
+            rawBuffer.loadUnaligned(as: matrix_float3x3.self)
+        }
+
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        // If AVFoundation already rotated the buffer to portrait (90° CW), the intrinsic matrix
+        // attachment describes the unrotated sensor dimensions unless already transposed.
+        if appliedRotationAngle == 90 && width < height {
+            if let sensorIntrinsics = CameraIntrinsics.fromSampleBufferMatrix(
+                matrix,
+                width: height,
+                height: width
+            ) {
+                return sensorIntrinsics.rotatedClockwise90()
+            }
+        }
+        return CameraIntrinsics.fromSampleBufferMatrix(matrix, width: width, height: height)
     }
 
     private static func interruptionReason(from notification: Notification) -> String {
@@ -204,6 +246,11 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
         else {
             return
         }
-        handler(pixelBuffer, .up)
+        let intrinsics = Self.extractIntrinsics(
+            from: sampleBuffer,
+            pixelBuffer: pixelBuffer,
+            appliedRotationAngle: appliedRotationAngle
+        )
+        handler(pixelBuffer, .up, intrinsics)
     }
 }

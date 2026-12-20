@@ -1,0 +1,178 @@
+import Foundation
+import simd
+import XCTest
+@testable import OztonFieldCompanion
+
+final class GpsFieldGeometryTests: XCTestCase {
+    func testCodeMatchesToggleSpecificationsDrawingFromMarkersRs() {
+        let code = GpsFieldGeometry.code
+        XCTAssertEqual(code.count, 510)
+        // Bottom row of the Toggle Specifications elevation, left to right (from markers.rs).
+        let drawing = Array("10010110011010100101010101100110")
+        let expected = drawing.map { $0 == "1" }
+
+        let found = (0..<code.count).contains { start in
+            expected.enumerated().allSatisfy { offset, darkBottom in
+                !code[(start + offset) % code.count] == darkBottom
+            }
+        }
+        XCTAssertTrue(found, "Generated Manchester LFSR code must match markers.rs reference sequence.")
+    }
+
+    func testStripCoordinatesMatchOztonFieldAxes() {
+        let w = GpsFieldGeometry.innerWallM
+        let p = GpsFieldGeometry.wallPlaneM
+
+        let s1 = GpsFieldGeometry.strip(id: 1)!
+        XCTAssertEqual(s1.phase, 80)
+        XCTAssertEqual(s1.startTopCorner.x, p, accuracy: 1e-9)
+        XCTAssertEqual(s1.startTopCorner.y, w, accuracy: 1e-9)
+        XCTAssertEqual(s1.columnTangent, SIMD3(0, -1, 0))
+        XCTAssertEqual(s1.inwardNormal, SIMD3(-1, 0, 0))
+
+        let s2 = GpsFieldGeometry.strip(id: 2)!
+        XCTAssertEqual(s2.phase, 207)
+        XCTAssertEqual(s2.startTopCorner.x, w, accuracy: 1e-9)
+        XCTAssertEqual(s2.startTopCorner.y, -p, accuracy: 1e-9)
+        XCTAssertEqual(s2.columnTangent, SIMD3(-1, 0, 0))
+        XCTAssertEqual(s2.inwardNormal, SIMD3(0, 1, 0))
+
+        let s3 = GpsFieldGeometry.strip(id: 3)!
+        XCTAssertEqual(s3.phase, 334)
+        XCTAssertEqual(s3.startTopCorner.x, -p, accuracy: 1e-9)
+        XCTAssertEqual(s3.startTopCorner.y, -w, accuracy: 1e-9)
+        XCTAssertEqual(s3.columnTangent, SIMD3(0, 1, 0))
+
+        let s4 = GpsFieldGeometry.strip(id: 4)!
+        XCTAssertEqual(s4.phase, 461)
+        XCTAssertEqual(s4.startTopCorner.x, -w, accuracy: 1e-9)
+        XCTAssertEqual(s4.startTopCorner.y, p, accuracy: 1e-9)
+        XCTAssertEqual(s4.columnTangent, SIMD3(1, 0, 0))
+    }
+
+    func testHeadingConventions() {
+        XCTAssertEqual(GpsFieldGeometry.headingRad(fromForwardVector: SIMD3(0, 1, 0))!, 0, accuracy: 1e-9)
+        XCTAssertEqual(GpsFieldGeometry.headingRad(fromForwardVector: SIMD3(-1, 0, 0))!, .pi / 2, accuracy: 1e-9)
+        XCTAssertEqual(GpsFieldGeometry.headingRad(fromForwardVector: SIMD3(1, 0, 0))!, -.pi / 2, accuracy: 1e-9)
+        XCTAssertNil(GpsFieldGeometry.headingRad(fromForwardVector: SIMD3(0, 0, -1)))
+    }
+
+    func testMatchBitsAcceptsUniqueAndRejectsShortOrCorrupted() {
+        let strip2 = GpsFieldGeometry.strip(id: 2)!
+        let slice = Array(strip2.bits[10..<42])
+        if case .matched(let match) = GpsFieldGeometry.matchBits(slice) {
+            XCTAssertEqual(match.stripID, 2)
+            XCTAssertEqual(match.startColumn, 10)
+            XCTAssertEqual(match.startPhase, 217)
+            XCTAssertEqual(match.matchedBits, 32)
+            XCTAssertGreaterThanOrEqual(match.marginBits, 3)
+        } else {
+            XCTFail("Expected exact match for strip #2 cols 10..41")
+        }
+
+        // Short run rejected.
+        let shortRun = Array(strip2.bits[10..<20])
+        if case .rejected = GpsFieldGeometry.matchBits(shortRun) {
+            // Expected
+        } else {
+            XCTFail("Expected short run rejection")
+        }
+
+        // Corrupted run rejected.
+        var noisy = Array(strip2.bits[10..<42])
+        for i in stride(from: 0, to: noisy.count, by: 2) {
+            noisy[i].toggle()
+        }
+        if case .rejected = GpsFieldGeometry.matchBits(noisy) {
+            // Expected
+        } else {
+            XCTFail("Expected low-agreement run rejection")
+        }
+    }
+
+    @MainActor
+    func testPublisherPoseSequenceSeparateMonotonicAndRejectsUncalibrated() async throws {
+        let config = try CompanionConfiguration(rawBaseURL: "http://127.0.0.1:8080", rawToken: "tok")
+        let transport = PoseRecordingTransport()
+        let publisher = CameraPublisher(transport: transport)
+        publisher.isPosePublishingEnabled = true
+
+        let id1 = publisher.start(configuration: config)
+        let now = Date()
+
+        let syntheticPose = GpsPoseEstimate(
+            xM: -1.0,
+            yM: 1.0,
+            zM: 0.9,
+            headingRad: -2.2,
+            reprojectionRMSEPx: 0.4,
+            inlierRatio: 1.0,
+            pointCount: 40,
+            stripIDs: [1, 2],
+            intrinsicsSource: .synthetic
+        )
+        // Must NOT transmit non-device/non-manual intrinsics guesses.
+        publisher.submitPoseObservation(syntheticPose, capturedAt: now)
+        XCTAssertEqual(publisher.stats.lastPoseSequence, 0)
+
+        let livePose = GpsPoseEstimate(
+            xM: -1.0,
+            yM: 1.0,
+            zM: 0.9,
+            headingRad: -2.2,
+            reprojectionRMSEPx: 0.4,
+            inlierRatio: 1.0,
+            pointCount: 40,
+            stripIDs: [1, 2],
+            intrinsicsSource: .captureDevice
+        )
+        // Stale pose must be discarded without incrementing sequence.
+        publisher.submitPoseObservation(livePose, capturedAt: now.addingTimeInterval(-5.0))
+        XCTAssertEqual(publisher.stats.lastPoseSequence, 0)
+        XCTAssertEqual(publisher.stats.droppedPoses, 1)
+
+        publisher.submitPoseObservation(livePose, capturedAt: now)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        publisher.submitPoseObservation(livePose, capturedAt: now)
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let recorded1 = await transport.poses
+        XCTAssertEqual(recorded1.count, 2)
+        XCTAssertEqual(recorded1.map(\.0), [id1, id1])
+        XCTAssertEqual(recorded1.map(\.1.sequence), [1, 2])
+        XCTAssertEqual(publisher.stats.uploadedPoses, 2)
+
+        // Restart resets pose sequence to 1 under a new UUID.
+        let id2 = publisher.start(configuration: config)
+        XCTAssertNotEqual(id1, id2)
+        publisher.submitPoseObservation(livePose, capturedAt: Date())
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let recorded2 = await transport.poses
+        XCTAssertEqual(recorded2.last?.0, id2)
+        XCTAssertEqual(recorded2.last?.1.sequence, 1)
+    }
+}
+
+private actor PoseRecordingTransport: CompanionTransport {
+    private(set) var poses: [(String, PoseObservation)] = []
+
+    func fetchStatus(configuration: CompanionConfiguration) async throws -> HubStatus {
+        HubStatus(schemaVersion: 1, sessions: [])
+    }
+
+    func uploadFrame(
+        configuration: CompanionConfiguration,
+        cameraID: String,
+        sequence: UInt64,
+        jpegData: Data
+    ) async throws {}
+
+    func uploadPose(
+        configuration: CompanionConfiguration,
+        cameraID: String,
+        pose: PoseObservation
+    ) async throws {
+        poses.append((cameraID, pose))
+    }
+}

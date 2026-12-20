@@ -23,12 +23,22 @@
 		B10000000000000000000014 /* CameraPublisherSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000014 /* CameraPublisherSectionView.swift */; };
 		B10000000000000000000015 /* CameraPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000015 /* CameraPreviewView.swift */; };
 		B10000000000000000000016 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016 /* Assets.xcassets */; };
+		B10000000000000000000017 /* GpsFieldGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018 /* GpsFieldGeometry.swift */; };
+		B10000000000000000000018 /* GrayscaleImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000019 /* GrayscaleImage.swift */; };
+		B10000000000000000000019 /* GpsStripDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000020 /* GpsStripDecoder.swift */; };
+		B10000000000000000000020 /* GpsStripDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000021 /* GpsStripDetector.swift */; };
+		B10000000000000000000021 /* GpsPoseSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000022 /* GpsPoseSolver.swift */; };
+		B10000000000000000000022 /* OpticalLocalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000023 /* OpticalLocalizer.swift */; };
+		B10000000000000000000023 /* GpsInspectorSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000024 /* GpsInspectorSectionView.swift */; };
 		B20000000000000000000001 /* FixtureLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000001 /* FixtureLoader.swift */; };
 		B20000000000000000000002 /* MockURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000002 /* MockURLProtocol.swift */; };
 		B20000000000000000000003 /* CompanionProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000003 /* CompanionProtocolTests.swift */; };
 		B20000000000000000000004 /* CompanionClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000004 /* CompanionClientTests.swift */; };
 		B20000000000000000000005 /* FrameEncoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000005 /* FrameEncoderTests.swift */; };
 		B20000000000000000000006 /* CameraPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000006 /* CameraPublisherTests.swift */; };
+		B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000007 /* GpsFieldGeometryTests.swift */; };
+		B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000008 /* GpsPoseSolverTests.swift */; };
+		B20000000000000000000009 /* GpsSamplePhotosTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000009 /* GpsSamplePhotosTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -61,12 +71,22 @@
 		F10000000000000000000015 /* CameraPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewView.swift; sourceTree = "<group>"; };
 		F10000000000000000000016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F10000000000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F10000000000000000000018 /* GpsFieldGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometry.swift; sourceTree = "<group>"; };
+		F10000000000000000000019 /* GrayscaleImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrayscaleImage.swift; sourceTree = "<group>"; };
+		F10000000000000000000020 /* GpsStripDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsStripDecoder.swift; sourceTree = "<group>"; };
+		F10000000000000000000021 /* GpsStripDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsStripDetector.swift; sourceTree = "<group>"; };
+		F10000000000000000000022 /* GpsPoseSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolver.swift; sourceTree = "<group>"; };
+		F10000000000000000000023 /* OpticalLocalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpticalLocalizer.swift; sourceTree = "<group>"; };
+		F10000000000000000000024 /* GpsInspectorSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsInspectorSectionView.swift; sourceTree = "<group>"; };
 		F20000000000000000000001 /* FixtureLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureLoader.swift; sourceTree = "<group>"; };
 		F20000000000000000000002 /* MockURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockURLProtocol.swift; sourceTree = "<group>"; };
 		F20000000000000000000003 /* CompanionProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionProtocolTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000004 /* CompanionClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClientTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000005 /* FrameEncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameEncoderTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000006 /* CameraPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisherTests.swift; sourceTree = "<group>"; };
+		F20000000000000000000007 /* GpsFieldGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometryTests.swift; sourceTree = "<group>"; };
+		F20000000000000000000008 /* GpsPoseSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolverTests.swift; sourceTree = "<group>"; };
+		F20000000000000000000009 /* GpsSamplePhotosTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsSamplePhotosTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -103,6 +123,7 @@
 				E10000000000000000000004 /* Protocol */,
 				E10000000000000000000005 /* Networking */,
 				E10000000000000000000006 /* Camera */,
+				E10000000000000000000010 /* GPS */,
 				E10000000000000000000007 /* Views */,
 				F10000000000000000000016 /* Assets.xcassets */,
 				F10000000000000000000017 /* Info.plist */,
@@ -156,8 +177,22 @@
 				F10000000000000000000013 /* SessionListSectionView.swift */,
 				F10000000000000000000014 /* CameraPublisherSectionView.swift */,
 				F10000000000000000000015 /* CameraPreviewView.swift */,
+				F10000000000000000000024 /* GpsInspectorSectionView.swift */,
 			);
 			path = Views;
+			sourceTree = "<group>";
+		};
+		E10000000000000000000010 /* GPS */ = {
+			isa = PBXGroup;
+			children = (
+				F10000000000000000000018 /* GpsFieldGeometry.swift */,
+				F10000000000000000000019 /* GrayscaleImage.swift */,
+				F10000000000000000000020 /* GpsStripDecoder.swift */,
+				F10000000000000000000021 /* GpsStripDetector.swift */,
+				F10000000000000000000022 /* GpsPoseSolver.swift */,
+				F10000000000000000000023 /* OpticalLocalizer.swift */,
+			);
+			path = GPS;
 			sourceTree = "<group>";
 		};
 		E10000000000000000000008 /* OztonFieldCompanionTests */ = {
@@ -169,6 +204,9 @@
 				F20000000000000000000004 /* CompanionClientTests.swift */,
 				F20000000000000000000005 /* FrameEncoderTests.swift */,
 				F20000000000000000000006 /* CameraPublisherTests.swift */,
+				F20000000000000000000007 /* GpsFieldGeometryTests.swift */,
+				F20000000000000000000008 /* GpsPoseSolverTests.swift */,
+				F20000000000000000000009 /* GpsSamplePhotosTests.swift */,
 			);
 			path = OztonFieldCompanionTests;
 			sourceTree = "<group>";
@@ -296,6 +334,13 @@
 				B10000000000000000000013 /* SessionListSectionView.swift in Sources */,
 				B10000000000000000000014 /* CameraPublisherSectionView.swift in Sources */,
 				B10000000000000000000015 /* CameraPreviewView.swift in Sources */,
+				B10000000000000000000017 /* GpsFieldGeometry.swift in Sources */,
+				B10000000000000000000018 /* GrayscaleImage.swift in Sources */,
+				B10000000000000000000019 /* GpsStripDecoder.swift in Sources */,
+				B10000000000000000000020 /* GpsStripDetector.swift in Sources */,
+				B10000000000000000000021 /* GpsPoseSolver.swift in Sources */,
+				B10000000000000000000022 /* OpticalLocalizer.swift in Sources */,
+				B10000000000000000000023 /* GpsInspectorSectionView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -309,6 +354,9 @@
 				B20000000000000000000004 /* CompanionClientTests.swift in Sources */,
 				B20000000000000000000005 /* FrameEncoderTests.swift in Sources */,
 				B20000000000000000000006 /* CameraPublisherTests.swift in Sources */,
+				B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */,
+				B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */,
+				B20000000000000000000009 /* GpsSamplePhotosTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
