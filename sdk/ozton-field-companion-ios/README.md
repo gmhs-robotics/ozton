@@ -23,7 +23,7 @@ Native SwiftUI companion app for **Ozton Field Companion protocol v1** (`sdk/ozt
 
 ## Open the integrated revision in Xcode
 
-Use a checkout of the integrated `feat/ozton-field-companion` branch. It contains both this Xcode project and the shared fixtures under `sdk/ozton-hub/companion/v1`. The original iOS handoff describes an earlier detached checkout.
+Use a checkout of the integrated `feat/ozton-field-companion` branch. It contains this Xcode project, the shared protocol fixtures under `sdk/ozton-hub/companion/v1`, and the calibrated optical fixture under `sdk/ozton-hub/companion/fixtures`. The original iOS handoff describes an earlier detached checkout.
 
 If the branch only exists on NixOS, run these commands from the `feat/ozton-field-companion` checkout and transfer the bundle over the private mesh. Include `HEAD` so a default T3 clone checks out the integration revision.
 
@@ -50,7 +50,7 @@ In Xcode, select the **OztonFieldCompanion** scheme, choose an installed **iPhon
 
 ## Simulator checks
 
-Run these commands from the integrated checkout. On the homelab Mac, use `"$HOME/.codex/bin/codex-xcodebuild"` in place of `xcodebuild`.
+Run these commands from the integrated checkout with Xcode and its Metal Toolchain component available. On the homelab Mac, use `"$HOME/.codex/bin/codex-xcodebuild"` in place of `xcodebuild`.
 
 Build for generic iOS Simulator (Debug / Release):
 
@@ -85,6 +85,6 @@ To include `IMG_3898.jpg` and `IMG_3899.jpg` in the test run, prefix the test co
 ## Notes & Limitations
 
 - `Info.plist` sets `NSAllowsArbitraryLoads = true` because ATS has no CIDR exception for Tailscale `100.64.0.0/10` plaintext HTTP links; `CompanionProtocol.normalizeBaseURL` enforces the exact loopback/numeric-Tailscale plaintext restriction before any request is issued.
-- Sample field photos are kept strictly outside Git and skipped cleanly when `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` is unset. They carry no focal-length EXIF and no surveyed pose, so they verify strip recognition only (`Uncalibrated`, no pose claimed or transmitted).
+- Sample field photos are kept outside Git and skipped when `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` is unset. They carry no calibrated intrinsics or surveyed pose. They verify strip recognition and the **No fix** state.
 - Robot outlines identify markers in the image. CAD tag mounts and robot pose alignment remain pending. Robot pose in the Hub still comes from robot telemetry.
-- Physical iPhone capture, live intrinsics, lens distortion, phone-to-Hub connectivity, and accuracy against a surveyed field reference remain unverified. Live capture uses a fixed portrait transform.
+- Hold the iPhone upright in portrait for live capture. Physical iPhone capture, live intrinsics, lens distortion, phone-to-Hub connectivity, and accuracy against a surveyed field reference remain unverified.
