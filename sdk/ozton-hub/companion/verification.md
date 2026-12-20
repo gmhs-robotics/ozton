@@ -91,3 +91,9 @@ The [revision 2 practice kit](../../../docs/src/assets/ozton-vex-practice-v2.pdf
 A fresh Sol reviewer independently checked all eight printed patterns against AprilRobotics source and raster references, verified the print dimensions, and reran all 21 Hub tests. The reviewer confirmed two targets per wall, with each target's white margin clearing the nominal floor and GPS strip by 20.75 mm. The reviewer found no substantive defect in the scoped wall-tag changes.
 
 The linked Xcode worker confirmed the integrated project and fixture files at earlier revisions. Its shell was denied the Xcode wrapper and private photo directory, and the Xcode MCP open operation required folder approval. The current map revision has no same-commit Xcode build or simulator test result. Robot tag detection and CAD mount authoring are pending, with mount IDs reserved separately from the wall markers.
+
+## Calibrated mixed optical fixture
+
+The [mixed optical fixture](fixtures/README.md) adds a 1280 × 720 JPEG and independently projected reference coordinates for two GPS strips and two complete `tag36h11` wall targets. The Hub regression reprojects the map geometry using the fixture's camera model, checks the landmark corners within 0.01 pixel, and samples cell centers from the decoded JPEG. Two more targets are partially outside the frame. The selected NixOS SDK suite passed 35 tests, including 22 Hub tests, at `fd205f03e2ea6659b1522109d658aa9f8f39ad7f`.
+
+The release Hub launched under Xvfb from a fresh profile and accepted the JPEG followed by its reference pose on loopback. Both requests returned 204. The camera tab entered **Following camera**, the same strips and tags lined up in the CAD view, and the inspector showed revision 2 and the reference position. The fixture's pose was supplied as test data. Phone-side detector and pose accuracy require a separate test run.
