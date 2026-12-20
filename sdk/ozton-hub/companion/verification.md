@@ -38,9 +38,9 @@ The original private `IMG_3898.jpg` and `IMG_3899.jpg` show two adjacent Overrid
 | #2, right wall near the far corner | 10 | 40 |
 | #2, right wall toward the near corner | 78 | 38 |
 
-The native companion independently identified strips #1 and #2 in both photographs. For strip #2 it matched all 122 decoded columns in each image. The guided recognizer also passed the three checks on each photograph. Both photos produced the companion's **Uncalibrated** result, with pose publishing withheld. The originals are outside the repository.
+The earlier CPU reference independently identified strips #1 and #2 in both photographs. For strip #2 it matched all 122 decoded columns in each image. The guided reference also passed the three checks on each photograph. The Metal inspector identifies strips #1 and #2 and reports **No fix** for both photos because the fixture supplies no intrinsics. The originals are outside the repository.
 
-## iOS Simulator
+## Earlier iOS Simulator baseline
 
 The companion passed 38 tests with Xcode 27.2 (27B52) on an iPhone 17 simulator running iOS 27.2. The tests covered the shared v1 fixtures, private connection and redirect handling, optical strip recognition in the two sample photos, a synthetic calibrated strip-to-pose case, off-center camera intrinsics after rotation, and the upload order when a paired pose request is delayed. The generic iOS Simulator Release build also passed. The first-run review repeated both checks in a clean Mac checkout of integrated revision `65996706018be9885eddfbb2a04637c53e2df172`. The test command used the repository fixtures with the fixture override unset. The [companion README](../../ozton-field-companion-ios/README.md) lists the bundle transfer, Xcode launch, and test commands.
 
@@ -78,7 +78,7 @@ A fresh Sol reviewer reran the 20 Hub tests, including the frame, publisher, and
 
 The reviewer regenerated the revision 1 practice kit and verified a byte-for-byte match. It had ten US Letter pages. The eight tag images matched the AprilRobotics references cell for cell, and each black border rasterized to 432 × 432 pixels at 72 dpi, or 152.4 × 152.4 mm. The placement page's 100 mm line measured 283.46457 PDF points.
 
-The iOS results above are for the earlier CPU GPS implementation. The linked Mac Sol worker encountered `gRPC code-mode host timed out waiting for session opening response` on both attempts and produced no iOS changes. The current app can publish video and eligible read-only GPS pose. Its projection omits the field map revision, so the current 3D follow evidence uses the synthetic Hub fixture. AprilTag detection, live matching-frame outlines, fused pose on Metal, iPhone signing and live intrinsics, and surveyed field validation remain open.
+The iOS baseline used the earlier CPU GPS implementation. At that revision its projection omitted the field map revision, so the 3D follow test used the Hub fixture. The linked Mac Sol worker initially reported `gRPC code-mode host timed out waiting for session opening response`. The Mac tool host resumed after the signed Homebrew helper's standard first-launch approval.
 
 ## Portable wall tags and field map revision 2
 
@@ -90,10 +90,18 @@ The [revision 2 practice kit](../../../docs/src/assets/ozton-vex-practice-v2.pdf
 
 A fresh Sol reviewer independently checked all eight printed patterns against AprilRobotics source and raster references, verified the print dimensions, and reran all 21 Hub tests. The reviewer confirmed two targets per wall, with each target's white margin clearing the nominal floor and GPS strip by 20.75 mm. The reviewer found no substantive defect in the scoped wall-tag changes.
 
-The linked Xcode worker confirmed the integrated project and fixture files at earlier revisions. Its shell was denied the Xcode wrapper and private photo directory, and the Xcode MCP open operation required folder approval. The current map revision has no same-commit Xcode build or simulator test result. Robot tag detection and CAD mount authoring are pending, with mount IDs reserved separately from the wall markers.
+The native Mac worker used the approved Xcode wrapper with its Apple Metal Toolchain for the implementation below. The earlier sandboxed invocation could not resolve that toolchain. The native worker confirmed the installed toolchain through the approved scope.
 
 ## Calibrated mixed optical fixture
 
 The [mixed optical fixture](fixtures/README.md) adds a 1280 × 720 JPEG and independently projected reference coordinates for two GPS strips and two complete `tag36h11` wall targets. The Hub regression reprojects the map geometry using the fixture's camera model, checks the landmark corners within 0.01 pixel, and samples cell centers from the decoded JPEG. Two more targets are partially outside the frame. The selected NixOS SDK suite passed 35 tests, including 22 Hub tests, at `fd205f03e2ea6659b1522109d658aa9f8f39ad7f`.
 
-The release Hub launched under Xvfb from a fresh profile and accepted the JPEG followed by its reference pose on loopback. Both requests returned 204. The camera tab entered **Following camera**, the same strips and tags lined up in the CAD view, and the inspector showed revision 2 and the reference position. The fixture's pose was supplied as test data. Phone-side detector and pose accuracy require a separate test run.
+The release Hub launched under Xvfb from a fresh profile and accepted the JPEG followed by its reference pose on loopback. Both requests returned 204. The camera tab entered **Following camera**, the same strips and tags lined up in the CAD view, and the inspector showed revision 2 and the reference position. This Hub run used the fixture's independently projected reference pose.
+
+## Native Metal camera path
+
+The native implementation at `8ccb9edfdb85ec6d8426dc4a1dd313e81cab7618` passed 44 tests in Debug and Release with Xcode 27.2 (27B52) on the iPhone 17 simulator running iOS 27.2. The Metal test dispatched luminance, GPS and AprilTag detection, landmark selection, and pose fitting on the Apple iOS simulator GPU. It found GPS strips 1 and 2 and wall tags 101 and 102. The fit used 16 corners and recovered a position of `(-1.350152, 1.250343, 0.949203)` m against the reference `(-1.35, 1.25, 0.95)` m, with 0.214 px RMS reprojection error. One Release run measured 3.46 ms of GPU command time on that Mac simulator. The test also recognized the two GPS strips in each supplied photo and correctly withheld pose without intrinsics.
+
+The tests cover capture-specific JPEG and outline association, JPEG-before-pose upload order, withholding fixes for invalid inputs, and separate robot tag detection. Robot tags can be outlined without contributing to the camera solve. CAD mount authoring and robot pose alignment from tags remain pending.
+
+Physical iPhone signing and deployment, AVFoundation intrinsics from a real camera, handheld capture and GPU timing, and accuracy against a surveyed field remain unverified. Check the ruler and map measurements on the actual field before field testing.
