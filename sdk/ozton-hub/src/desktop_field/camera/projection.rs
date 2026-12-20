@@ -28,7 +28,7 @@ impl OpticalCamera {
 }
 
 fn view_projection(frame: &AlignedFrame) -> Mat4 {
-    let p = frame.projection;
+    let p = &frame.projection;
     let [x, y, z] = p.up;
     let view = Mat4::look_to_rh(
         OpticalCamera::eye(frame),
@@ -69,15 +69,15 @@ impl Camera for OpticalCamera {
     }
 }
 
-#[test]
-fn optics_respect_field_axes_roll_and_off_center_intrinsics() {
+#[cfg(test)]
+fn aligned_fixture() -> AlignedFrame {
     use std::{sync::Arc, time::Instant};
 
     use crate::companion::{Frame, Pose, Sample};
 
     let pose: Pose =
         serde_json::from_str(include_str!("../../../companion/v1/projection.json")).unwrap();
-    let mut frame = AlignedFrame {
+    AlignedFrame {
         frame: Sample {
             received: Instant::now(),
             value: Arc::new(Frame {
@@ -87,9 +87,14 @@ fn optics_respect_field_axes_roll_and_off_center_intrinsics() {
                 rgba: Vec::new(),
             }),
         },
-        pose,
+        pose: pose.clone(),
         projection: pose.projection.unwrap(),
-    };
+    }
+}
+
+#[test]
+fn optics_respect_field_axes_roll_and_off_center_intrinsics() {
+    let mut frame = aligned_fixture();
     frame.projection.forward = [-1.0, 0.0, 0.0];
     frame.projection.up = [0.0, 1.0, 0.0];
     let matrix = view_projection(&frame);
@@ -97,11 +102,38 @@ fn optics_respect_field_axes_roll_and_off_center_intrinsics() {
         let ndc = matrix.project_point3(point);
         vec2((ndc.x + 1.0) * 0.5, (1.0 - ndc.y) * 0.5)
     };
-    let subject = scene::ground(pose.x_m - 2.0, pose.y_m, frame.projection.height_m);
-    let p = frame.projection;
+    let subject = scene::ground(
+        frame.pose.x_m - 2.0,
+        frame.pose.y_m,
+        frame.projection.height_m,
+    );
+    let p = &frame.projection;
     assert!(pixel(subject).abs_diff_eq(vec2(p.cx, p.cy), 1e-6));
     let above = subject + scene::ground(0.0, 0.2, 0.0);
     assert!(pixel(above).abs_diff_eq(vec2(p.cx, p.cy - p.fy * 0.1), 1e-6));
     let right = subject + scene::ground(0.0, 0.0, -0.2);
     assert!(pixel(right).abs_diff_eq(vec2(p.cx + p.fx * 0.1, p.cy), 1e-6));
+}
+
+#[test]
+fn projected_practice_landmarks_follow_the_wire_camera_model() {
+    let frame = aligned_fixture();
+    let map = crate::field_map::practice_map();
+    assert_eq!(frame.projection.field_map.as_ref(), Some(&map.identity));
+    let matrix = view_projection(&frame);
+    let pixel = |[x, y, z]: [f32; 3]| {
+        let ndc = matrix.project_point3(scene::ground(x, y, z));
+        vec2((ndc.x + 1.0) * 0.5, (1.0 - ndc.y) * 0.5)
+    };
+    // Independent pinhole projections for the pose in the wire fixture.
+    let tag = map.apriltag.tags.iter().find(|tag| tag.id == 6).unwrap();
+    assert!(pixel(tag.corners_m[0]).abs_diff_eq(vec2(0.3407834, 0.16546175), 1e-6));
+    assert!(pixel(tag.corners_m[1]).abs_diff_eq(vec2(0.3640784, 0.16546175), 1e-6));
+    assert!(pixel(tag.corners_m[2]).abs_diff_eq(vec2(0.3664763, 0.19639760), 1e-6));
+    let strip = &map.gps.strips[3];
+    let meters = 63.0 * 2.0 * map.gps.inner_wall_m / map.gps.columns_per_strip as f32;
+    let midpoint = std::array::from_fn(|axis| {
+        strip.start_top_corner_m[axis] + meters * strip.column_tangent[axis]
+    });
+    assert!(pixel(midpoint).abs_diff_eq(vec2(0.4879168, 0.2129114), 1e-6));
 }

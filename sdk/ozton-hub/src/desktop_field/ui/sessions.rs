@@ -29,7 +29,9 @@ impl App {
                         ui.close_menu();
                     }
                 });
-                ui.menu_button("Companion", |ui| self.field.companion_menu(ui));
+                ui.menu_button("Companion", |ui| {
+                    self.field.companion_menu(ui, &mut self.feedback)
+                });
             });
         });
         ui.separator();

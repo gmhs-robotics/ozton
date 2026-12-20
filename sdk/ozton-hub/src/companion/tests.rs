@@ -43,14 +43,16 @@ fn companion_contract_accepts_independent_camera_feeds() {
     assert!(
         request(&listener, "POST", front, &frame(3), b"invalid JPEG").starts_with("HTTP/1.1 422")
     );
-    assert!(request(
-        &listener,
-        "POST",
-        front,
-        &frame(3),
-        &vec![0; super::http::MAX_JPEG + 1]
-    )
-    .starts_with("HTTP/1.1 413"));
+    assert!(
+        request(
+            &listener,
+            "POST",
+            front,
+            &frame(3),
+            &vec![0; super::http::MAX_JPEG + 1]
+        )
+        .starts_with("HTTP/1.1 413")
+    );
 
     let status: serde_json::Value =
         serde_json::from_str(include_str!("../../companion/v1/status.json")).unwrap();
@@ -140,6 +142,10 @@ fn projection_pairs_only_with_its_own_uploaded_frame() {
     assert!(publish_pose(&pose).starts_with("HTTP/1.1 400"));
     assert_eq!(paired().value.frame.value.sequence, 1);
     pose["projection"]["up"] = valid_up;
+    pose["projection"]["field_map"]["revision"] = 2.into();
+    assert!(publish_pose(&pose).starts_with("HTTP/1.1 400"));
+    assert_eq!(paired().value.frame.value.sequence, 1);
+    pose["projection"]["field_map"]["revision"] = 1.into();
     assert!(publish_pose(&pose).starts_with("HTTP/1.1 204"));
     assert_eq!(paired().value.frame.value.sequence, 2);
     assert_eq!(paired().value.pose.sequence, 3);
@@ -148,9 +154,18 @@ fn projection_pairs_only_with_its_own_uploaded_frame() {
         received: Instant::now() - super::STALE_AFTER,
         value: super::AlignedFrame {
             frame: fresh.value.frame.clone(),
-            pose: fresh.value.pose,
-            projection: fresh.value.projection,
+            pose: fresh.value.pose.clone(),
+            projection: fresh.value.projection.clone(),
         },
     };
     assert!(stale.is_stale());
+    assert!(publish_frame(3).starts_with("HTTP/1.1 204"));
+    pose["sequence"] = 4.into();
+    pose["projection"]["frame_sequence"] = 3.into();
+    pose["projection"]
+        .as_object_mut()
+        .unwrap()
+        .remove("field_map");
+    assert!(publish_pose(&pose).starts_with("HTTP/1.1 204"));
+    assert_eq!(paired().value.frame.value.sequence, 2);
 }

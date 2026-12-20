@@ -26,6 +26,7 @@ mod desktop_tasks;
 mod desktop_terminal;
 mod desktop_theme;
 mod desktop_tuning;
+mod field_map;
 mod layout;
 mod models;
 mod scene;
@@ -34,7 +35,7 @@ mod sim_events;
 use std::path::PathBuf;
 
 use desktop_feedback::Feedback;
-use desktop_project::{prefs_path, write_json, Preferences};
+use desktop_project::{Preferences, prefs_path, write_json};
 use desktop_shell::Page;
 use desktop_tasks::Runs;
 use desktop_theme as theme;
@@ -141,8 +142,24 @@ fn conf() -> Conf {
         ..Default::default()
     }
 }
-#[macroquad::main(conf)]
-async fn main() {
+fn main() -> std::process::ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("--export-practice-kit")) {
+        let Some(path) = args.next().filter(|_| args.next().is_none()) else {
+            eprintln!("Usage: ozton-hub --export-practice-kit OUTPUT.pdf");
+            return std::process::ExitCode::FAILURE;
+        };
+        if let Err(error) = std::fs::write(&path, field_map::print::practice_kit()) {
+            eprintln!("Could not save {}: {error}", PathBuf::from(path).display());
+            return std::process::ExitCode::FAILURE;
+        }
+        return std::process::ExitCode::SUCCESS;
+    }
+    macroquad::Window::from_config(conf(), run());
+    std::process::ExitCode::SUCCESS
+}
+
+async fn run() {
     desktop_journal::initialize();
     let mut app = App::new();
     app.field

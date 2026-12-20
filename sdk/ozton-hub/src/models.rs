@@ -194,6 +194,7 @@ fn rgb(hex: u32) -> Color {
 
 pub struct Assets {
     pub field: GpuMesh,
+    pub practice_tags: GpuMesh,
     pub pieces: GpuMesh,
     pub goal_pins: GpuMesh,
     pub pin_variants: [GpuMesh; 5],
@@ -243,7 +244,10 @@ impl Assets {
             return Err("Missing perimeter or tile component".into());
         }
         meshes.extend(field.instance(Some("perimeter"), scale, Some(rgb(0xAEB3BC))));
-        meshes.extend(markers::gps_strips(scale));
+        let practice_span = 2.0 * crate::field_map::practice_map().gps.inner_wall_m;
+        let strip_scale =
+            Mat4::from_scale(vec3(width / practice_span, 1.0, length / practice_span));
+        meshes.extend(markers::gps_strips(strip_scale));
         for column in 0..6 {
             for row in 0..6 {
                 let center = tr(
@@ -374,6 +378,7 @@ impl Assets {
         let cup_variants = [cup_mesh_pair(false)?, cup_mesh_pair(true)?];
         Ok(Self {
             field: GpuMesh::from_mq_meshes(&meshes)?,
+            practice_tags: GpuMesh::from_mq_meshes(&[markers::practice_tags()])?,
             pieces: GpuMesh::from_mq_meshes(&pieces)?,
             goal_pins: GpuMesh::from_mq_meshes(&goal_pins)?,
             pin_variants,
