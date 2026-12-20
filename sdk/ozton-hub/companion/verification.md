@@ -40,7 +40,7 @@ The native companion independently identified strips #1 and #2 in both photograp
 
 ## iOS Simulator
 
-The optical GPS implementation passed 32 tests with Xcode 27.2 (27B52) on an iPhone 17 simulator running iOS 27.2. The tests covered the shared v1 fixtures, private connection and redirect handling, optical strip recognition in the two sample photos, and a synthetic calibrated strip-to-pose case. Its generic iOS Simulator Release build also passed. The [companion README](../../ozton-field-companion-ios/README.md) lists build and test commands.
+The final companion passed 38 tests with Xcode 27.2 (27B52) on an iPhone 17 simulator running iOS 27.2. The tests covered the shared v1 fixtures, private connection and redirect handling, optical strip recognition in the two sample photos, a synthetic calibrated strip-to-pose case, off-center camera intrinsics after rotation, and the upload order when a paired pose request is delayed. The generic iOS Simulator Release build also passed. The tested Mac revision `681f5be712bc9d14ebf8b386a034a64a03c6e7b3` matches the companion source on the local integration branch. The [companion README](../../ozton-field-companion-ios/README.md) lists build and test commands.
 
 Known camera intrinsics and a surveyed reference are needed to measure field pose accuracy. Physical iPhone camera intrinsics, orientation, live localization latency, and comparison against an actual robot remain unverified.
 
