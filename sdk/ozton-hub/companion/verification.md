@@ -1,0 +1,42 @@
+# Field sessions verification
+
+## NixOS build
+
+From the repository root:
+
+```sh
+nix develop .#sim -c cargo check --workspace --all-targets --locked
+nix develop .#sim -c cargo check --workspace --all-targets --locked --features ozton/logging
+nix develop .#hub -c cargo test --manifest-path sdk/Cargo.toml --locked -p ozton-hub -p ozton-analysis -p ozton-robot -p ozton-v5
+nix develop .#hub -c cargo build --release --manifest-path sdk/Cargo.toml --locked -p ozton-hub
+nix develop .#hub -c cargo clippy --manifest-path sdk/Cargo.toml --locked -p ozton-hub --all-targets --no-deps
+```
+
+Both workspace checks and the Hub release build passed. The SDK run passed 30 tests, including synthetic USB frames compared byte-for-byte with an SD recording, independent replay cursors, simulator capture through the last frame, and HTTP requests with two camera publishers. Hub-only Clippy passed with existing warnings. Dependency-wide Clippy stops on the existing `collapsible_if` denial in `sdk/ozton-v5/src/radio.rs`. The local CLI also passed `capabilities`, JSON-line `serve`, MCP initialization and tool listing over stdio, and `description-read` against the checked-in robot fixture. Hosted CI has yet to run for this local branch.
+
+## Desktop and private transport
+
+On NixOS under Xvfb, the release Hub tiled two synthetic replay logs with two JPEG camera tabs. Each log contained a registration and a distinct five-second pose track encoded with the current diagnostics wire writer. The camera inspector showed the fixture pose and marked it stale when updates stopped. Two Clawbot simulations ran concurrently in another smoke test. Their separate capture files decoded to 5,297 and 5,379 rows with zero decoder errors. The Hub displayed each simulation’s own clock and virtual Brain screen.
+
+The loopback listener accepted both JPEG publishers and rejected an unauthenticated status request. The release build then bound to the NixOS host’s Tailscale IPv4. An authenticated request from the Mac returned the open Hub sessions, an unauthenticated request returned 401, and stopping the listener closed the port.
+
+No physical V5, iPhone, field alignment, or real camera pose accuracy was tested.
+
+## Reproduce a local camera request
+
+Open **Field → Companion**, start the listener on `127.0.0.1:8710`, and copy the pairing token. From the repository root in Bash:
+
+```sh
+read -rs -p 'Pairing token: ' ozton_pairing_token
+printf '\n'
+printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
+  curl --fail --silent --show-error --config - \
+    -H 'Content-Type: image/jpeg' -H 'X-Ozton-Sequence: 1' \
+    --data-binary @sdk/ozton-hub/companion/v1/frame.jpg \
+    http://127.0.0.1:8710/v1/cameras/smoke/frame
+printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
+  curl --fail --silent --show-error --config - http://127.0.0.1:8710/v1/status
+unset ozton_pairing_token
+```
+
+Open **smoke** in the Companion menu within 30 seconds. To repeat the request, increase the sequence number or choose a new camera ID. Stop the listener when finished. See the [v1 contract](v1/README.md) for the optional pose request and expected responses.
