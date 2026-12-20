@@ -8,9 +8,24 @@ final class CompanionProtocolTests: XCTestCase {
         XCTAssertEqual(loopback.absoluteString, "http://127.0.0.1:8080")
         XCTAssertTrue(CompanionProtocol.isLoopback(loopback))
 
-        let tailscale = try CompanionProtocol.normalizeBaseURL("http://100.80.1.2:9000/")
-        XCTAssertEqual(tailscale.absoluteString, "http://100.80.1.2:9000")
-        XCTAssertFalse(CompanionProtocol.isLoopback(tailscale))
+        let localhost = try CompanionProtocol.normalizeBaseURL("http://localhost:8080")
+        XCTAssertTrue(CompanionProtocol.isLoopback(localhost))
+
+        let ipv6Loopback = try CompanionProtocol.normalizeBaseURL("http://[::1]:8080")
+        XCTAssertTrue(CompanionProtocol.isLoopback(ipv6Loopback))
+
+        let tailscaleLow = try CompanionProtocol.normalizeBaseURL("http://100.64.0.0:9000/")
+        XCTAssertEqual(tailscaleLow.absoluteString, "http://100.64.0.0:9000")
+        XCTAssertFalse(CompanionProtocol.isLoopback(tailscaleLow))
+
+        let tailscaleHigh = try CompanionProtocol.normalizeBaseURL("http://100.127.255.255:9000")
+        XCTAssertFalse(CompanionProtocol.isLoopback(tailscaleHigh))
+
+        let tailscaleV6 = try CompanionProtocol.normalizeBaseURL("http://[fd7a:115c:a1e0::1]:9000")
+        XCTAssertFalse(CompanionProtocol.isLoopback(tailscaleV6))
+
+        let httpsHost = try CompanionProtocol.normalizeBaseURL("https://hub.example.ts.net/")
+        XCTAssertEqual(httpsHost.absoluteString, "https://hub.example.ts.net")
 
         XCTAssertEqual(
             CompanionProtocol.statusURL(baseURL: loopback).absoluteString,
@@ -32,6 +47,13 @@ final class CompanionProtocolTests: XCTestCase {
         XCTAssertThrowsError(try CompanionProtocol.normalizeBaseURL("http://user:pass@127.0.0.1:8080"))
         XCTAssertThrowsError(try CompanionProtocol.normalizeBaseURL("http://127.0.0.1:8080?token=abc"))
         XCTAssertThrowsError(try CompanionProtocol.normalizeBaseURL("http://127.0.0.1:8080#frag"))
+        // Plaintext HTTP outside loopback or numeric Tailscale ranges must be rejected.
+        XCTAssertThrowsError(try CompanionProtocol.normalizeBaseURL("http://100.63.255.255:8080"))
+        XCTAssertThrowsError(try CompanionProtocol.normalizeBaseURL("http://100.128.0.0:8080"))
+        XCTAssertThrowsError(try CompanionProtocol.normalizeBaseURL("http://192.168.1.10:8080"))
+        XCTAssertThrowsError(try CompanionProtocol.normalizeBaseURL("http://10.0.0.5:8080"))
+        XCTAssertThrowsError(try CompanionProtocol.normalizeBaseURL("http://hub.example.ts.net:8080"))
+        XCTAssertThrowsError(try CompanionProtocol.normalizeBaseURL("http://example.com"))
     }
 
     func testCameraIDValidationAndLowercasedUUID() throws {

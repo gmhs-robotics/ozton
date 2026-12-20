@@ -68,6 +68,16 @@ final class MockURLProtocol: URLProtocol, @unchecked Sendable {
         }
         do {
             let (response, data) = try handler(request)
+            if (300...399).contains(response.statusCode),
+               let location = response.value(forHTTPHeaderField: "Location"),
+               let redirectURL = URL(string: location, relativeTo: request.url)?.absoluteURL
+            {
+                let redirectRequest = URLRequest(url: redirectURL)
+                client?.urlProtocol(self, wasRedirectedTo: redirectRequest, redirectResponse: response)
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocolDidFinishLoading(self)
+                return
+            }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             if !data.isEmpty {
                 client?.urlProtocol(self, didLoad: data)

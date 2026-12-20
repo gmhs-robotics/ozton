@@ -16,12 +16,27 @@ protocol CompanionTransport: Sendable {
     ) async throws
 }
 
+/// Rejects all HTTP redirects so bearer tokens and frame payloads are never forwarded.
+final class RedirectBlockingDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
 /// Ephemeral HTTP client implementing Ozton Field Companion protocol v1.
 ///
-/// Uses `URLSessionConfiguration.ephemeral` with caching disabled so bearer tokens
-/// and frames are never persisted to disk. Errors never include the pairing token.
+/// Uses `URLSessionConfiguration.ephemeral` with caching disabled and HTTP redirects
+/// blocked so bearer tokens and frames are never persisted or forwarded. Errors never
+/// include the pairing token.
 actor CompanionClient: CompanionTransport {
     private let session: URLSession
+    private let redirectDelegate: RedirectBlockingDelegate
     private let now: @Sendable () -> Date
     private var lastStatusRequestDate: Date?
 
@@ -29,6 +44,8 @@ actor CompanionClient: CompanionTransport {
         session: URLSession? = nil,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
+        let delegate = RedirectBlockingDelegate()
+        self.redirectDelegate = delegate
         if let session {
             self.session = session
         } else {
@@ -40,7 +57,7 @@ actor CompanionClient: CompanionTransport {
             configuration.waitsForConnectivity = false
             configuration.timeoutIntervalForRequest = CompanionProtocol.statusRequestTimeout
             configuration.timeoutIntervalForResource = CompanionProtocol.statusRequestTimeout
-            self.session = URLSession(configuration: configuration)
+            self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         }
         self.now = now
     }
@@ -139,7 +156,7 @@ actor CompanionClient: CompanionTransport {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await session.data(for: request, delegate: redirectDelegate)
         } catch let error as URLError {
             if error.code == .cancelled {
                 throw CancellationError()
@@ -162,6 +179,8 @@ actor CompanionClient: CompanionTransport {
             return
         }
         switch response.statusCode {
+        case 300...399:
+            throw CompanionError.redirectBlocked(statusCode: response.statusCode)
         case 401, 403:
             throw CompanionError.unauthorized(statusCode: response.statusCode)
         case 409:

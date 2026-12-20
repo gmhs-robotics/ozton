@@ -136,6 +136,7 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
     case unauthorized(statusCode: Int)
     case staleSequence
     case capacityExceeded
+    case redirectBlocked(statusCode: Int)
     case serverError(statusCode: Int)
     case networkFailure(String)
     case decodingFailure(String)
@@ -164,6 +165,8 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
             "Hub rejected a stale sequence number (HTTP 409). Restart publisher with a new UUID."
         case .capacityExceeded:
             "Hub camera publisher limit reached (HTTP 429). Up to 8 concurrent publishers are supported."
+        case .redirectBlocked(let statusCode):
+            "Blocked HTTP redirect (\(statusCode)) to protect pairing token and frame data."
         case .serverError(let statusCode):
             "Hub returned HTTP \(statusCode)."
         case .networkFailure(let message):
@@ -176,7 +179,7 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
     /// True when the current pairing token or publisher UUID cannot recover without user action.
     var stopsPublishing: Bool {
         switch self {
-        case .unauthorized, .staleSequence:
+        case .unauthorized, .staleSequence, .redirectBlocked:
             true
         default:
             false

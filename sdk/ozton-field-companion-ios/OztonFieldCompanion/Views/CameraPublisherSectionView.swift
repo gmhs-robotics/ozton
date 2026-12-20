@@ -3,7 +3,7 @@ import UIKit
 
 struct CameraPublisherSectionView: View {
     @Environment(\.openURL) private var openURL
-    let store: CompanionStore
+    @Bindable var store: CompanionStore
 
     var body: some View {
         Section {
@@ -51,6 +51,13 @@ struct CameraPublisherSectionView: View {
                 .disabled(!store.canStartCamera)
             }
 
+            Toggle(
+                "Publish Optical GPS Pose",
+                isOn: Bindable(store.publisher).isPosePublishingEnabled
+            )
+
+            liveGpsSummary
+
             if let cameraID = store.publisher.cameraID {
                 LabeledContent("Publisher ID") {
                     Text(cameraID)
@@ -61,10 +68,10 @@ struct CameraPublisherSectionView: View {
             }
 
             if store.publisher.isPublishing || store.publisher.stats.lastSequence > 0 {
-                LabeledContent("Sequence", value: "\(store.publisher.stats.lastSequence)")
-                LabeledContent("Uploaded", value: "\(store.publisher.stats.uploadedFrames)")
-                LabeledContent("Dropped", value: "\(store.publisher.stats.droppedFrames)")
-                LabeledContent("Failed", value: "\(store.publisher.stats.failedFrames)")
+                LabeledContent("Frame Sequence", value: "\(store.publisher.stats.lastSequence)")
+                LabeledContent("Frames Uploaded", value: "\(store.publisher.stats.uploadedFrames)")
+                LabeledContent("Frames Dropped", value: "\(store.publisher.stats.droppedFrames)")
+                LabeledContent("Frames Failed", value: "\(store.publisher.stats.failedFrames)")
 
                 if let dims = store.publisher.stats.lastFrameDimensions,
                    let bytes = store.publisher.stats.lastFrameBytes
@@ -72,6 +79,13 @@ struct CameraPublisherSectionView: View {
                     let kb = Double(bytes) / 1024.0
                     LabeledContent("Last Frame", value: String(format: "%@ · %.0f KiB", dims, kb))
                 }
+            }
+
+            if store.publisher.isPosePublishingEnabled || store.publisher.stats.lastPoseSequence > 0 {
+                LabeledContent("Pose Sequence", value: "\(store.publisher.stats.lastPoseSequence)")
+                LabeledContent("Poses Uploaded", value: "\(store.publisher.stats.uploadedPoses)")
+                LabeledContent("Poses Dropped", value: "\(store.publisher.stats.droppedPoses)")
+                LabeledContent("Poses Failed", value: "\(store.publisher.stats.failedPoses)")
             }
 
             if let error = store.publisher.lastErrorMessage {
@@ -84,17 +98,65 @@ struct CameraPublisherSectionView: View {
                     .foregroundStyle(.secondary)
             }
 
-            LabeledContent("Pose Upload") {
-                Text("Disabled")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+            if let poseError = store.publisher.lastPoseErrorMessage {
+                Label(poseError, systemImage: "location.slash.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
             }
         } header: {
             Text("Camera Publisher (Opt-In)")
         } footer: {
             Text(
-                "Sends upright JPEGs (<= 1280 px, <= 1 MiB) sequentially at up to 5 fps with a fresh lowercased UUID on each start. Frames arriving while an upload is in flight are discarded. Pose upload is omitted in this build because validated field alignment is unavailable."
+                "Sends upright JPEGs (<= 1280 px, <= 1 MiB) sequentially at up to 5 fps with a fresh lowercased UUID per session. When enabled, calibrated optical GPS poses are sent separately as read-only comparison data; uncalibrated, ambiguous, invalid, or stale observations are never transmitted."
             )
+        }
+    }
+
+    @ViewBuilder
+    private var liveGpsSummary: some View {
+        let stale = store.isLivePoseStale
+        if let outcome = store.liveLocalizationOutcome {
+            LabeledContent("Optical GPS") {
+                Text(stale && outcome.poseEstimate != nil ? "Stale" : outcome.statusLabel)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(gpsTint(for: outcome, stale: stale))
+            }
+
+            if let pose = outcome.poseEstimate {
+                LabeledContent("Position (m)") {
+                    Text(String(format: "x %.2f, y %.2f, z %.2f", pose.xM, pose.yM, pose.zM))
+                        .font(.caption.monospaced())
+                }
+                LabeledContent("Heading") {
+                    Text(String(format: "%.1f° (%.2f rad)", pose.headingDeg, pose.headingRad))
+                        .font(.caption.monospaced())
+                }
+                LabeledContent("Reprojection RMSE") {
+                    Text(String(format: "%.2f px · %d pts", pose.reprojectionRMSEPx, pose.pointCount))
+                        .font(.caption.monospaced())
+                }
+            }
+            if !outcome.detectedStrips.isEmpty {
+                LabeledContent("Strips") {
+                    Text(
+                        outcome.detectedStrips
+                            .map { "#\($0.match.stripID) c\($0.match.startColumn)–\($0.endColumnExclusive - 1)" }
+                            .joined(separator: ", ")
+                    )
+                    .font(.caption.monospaced())
+                }
+            }
+            LabeledContent("Camera Intrinsics", value: store.liveIntrinsicsAvailable ? "Available" : "Unavailable")
+        }
+    }
+
+    private func gpsTint(for outcome: OpticalLocalizationOutcome, stale: Bool) -> Color {
+        if stale && outcome.poseEstimate != nil { return .orange }
+        switch outcome {
+        case .localized: return .green
+        case .recognizedUncalibrated, .ambiguous: return .orange
+        case .invalid: return .red
+        case .noStripDetected: return .secondary
         }
     }
 

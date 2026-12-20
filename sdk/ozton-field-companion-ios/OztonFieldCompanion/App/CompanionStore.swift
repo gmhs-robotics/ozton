@@ -1,6 +1,8 @@
 import AVFoundation
+import CoreGraphics
 import Foundation
 import Observation
+import UIKit
 
 enum ConnectionState: Equatable, Sendable {
     case disconnected
@@ -26,7 +28,7 @@ enum ConnectionState: Equatable, Sendable {
 }
 
 /// Top-level app state coordinating Hub connection, read-only status polling,
-/// and opt-in camera publishing.
+/// opt-in camera publishing, live optical GPS, and still-image strip inspection.
 ///
 /// Only the non-secret Hub URL is persisted in `UserDefaults`; the pairing token
 /// stays strictly in memory for the current session.
@@ -51,6 +53,18 @@ final class CompanionStore {
     private(set) var cameraAvailability: CameraAvailability = .availableNotDetermined
     private(set) var isCameraStarting = false
     private(set) var cameraStatusNote: String?
+
+    // Live optical GPS state (read-only external comparison reference).
+    private(set) var liveLocalizationOutcome: OpticalLocalizationOutcome?
+    private(set) var liveLocalizationUpdatedAt: Date?
+    private(set) var liveIntrinsicsAvailable = false
+
+    // Still-image inspection state (never transmitted to Hub).
+    private(set) var inspectedImage: UIImage?
+    private(set) var inspectedGrayscale: GrayscaleImage?
+    private(set) var inspectedOutcome: OpticalLocalizationOutcome?
+    private(set) var isInspectingImage = false
+    var guidedROIs: [StripSegmentROI] = []
 
     let publisher: CameraPublisher
     let captureService: CameraCaptureService
@@ -77,9 +91,7 @@ final class CompanionStore {
         self.cameraAvailability = cameraAccess.currentAvailability()
     }
 
-    var isConnected: Bool {
-        connectionState.isConnected
-    }
+    var isConnected: Bool { connectionState.isConnected }
 
     var canConnect: Bool {
         !hubURLInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -91,9 +103,14 @@ final class CompanionStore {
         isConnected && isSceneActive && !isCameraStarting && cameraAvailability.canStart
     }
 
-    var captureSession: AVCaptureSession {
-        captureService.session
+    var captureSession: AVCaptureSession { captureService.session }
+
+    var isLivePoseStale: Bool {
+        guard let updatedAt = liveLocalizationUpdatedAt else { return true }
+        return Date().timeIntervalSince(updatedAt) > CompanionProtocol.maxPoseStaleness
     }
+
+    // MARK: - Hub Connection
 
     func connect() async {
         stopCameraPublishing()
@@ -146,6 +163,8 @@ final class CompanionStore {
         cameraAvailability = cameraAccess.currentAvailability()
     }
 
+    // MARK: - Live Camera & Optical GPS
+
     func startCameraPublishing() async {
         guard let configuration = activeConfiguration, isConnected else {
             cameraStatusNote = "Connect to the Hub before starting camera publishing."
@@ -158,6 +177,9 @@ final class CompanionStore {
 
         isCameraStarting = true
         cameraStatusNote = nil
+        liveLocalizationOutcome = nil
+        liveLocalizationUpdatedAt = nil
+        liveIntrinsicsAvailable = false
         defer { isCameraStarting = false }
 
         let generation = connectionGeneration
@@ -186,11 +208,18 @@ final class CompanionStore {
 
         do {
             try await captureService.start(
-                onFrame: { pixelBuffer, orientation in
-                    let result = gate.tryAcquireSlot(at: Date())
-                    guard case .accepted(let generation, let sequence, let droppedCount) = result else {
+                onFrame: { [weak self] pixelBuffer, orientation, intrinsics in
+                    let captureTime = Date()
+                    let result = gate.tryAcquireSlot(at: captureTime)
+                    guard case .accepted(let frameGen, let sequence, let droppedCount) = result else {
                         return
                     }
+                    let gpsOutcome = OpticalLocalizer.localize(
+                        pixelBuffer: pixelBuffer,
+                        orientation: orientation,
+                        intrinsics: intrinsics
+                    )
+                    let hasIntrinsics = intrinsics?.isValid == true
                     do {
                         let encoded = try FrameEncoder.encode(
                             pixelBuffer: pixelBuffer,
@@ -199,15 +228,21 @@ final class CompanionStore {
                         Task { @MainActor in
                             publisherRef.submitAcceptedFrame(
                                 encoded,
-                                generation: generation,
+                                generation: frameGen,
                                 sequence: sequence,
                                 droppedCount: droppedCount
+                            )
+                            self?.recordLiveLocalization(
+                                outcome: gpsOutcome,
+                                capturedAt: captureTime,
+                                hasIntrinsics: hasIntrinsics,
+                                sessionGeneration: frameGen
                             )
                         }
                     } catch {
                         Task { @MainActor in
                             publisherRef.recordEncodingFailure(
-                                generation: generation,
+                                generation: frameGen,
                                 droppedCount: droppedCount
                             )
                         }
@@ -253,6 +288,70 @@ final class CompanionStore {
             if publisher.isPublishing {
                 stopCameraPublishing(reason: "Stopped camera publishing when app left the foreground.")
             }
+        }
+    }
+
+    // MARK: - Still Image GPS Inspection (Local Only)
+
+    func inspectImageData(_ data: Data) async {
+        isInspectingImage = true
+        guidedROIs = []
+        inspectedOutcome = nil
+        defer { isInspectingImage = false }
+
+        let parsed = await Task.detached(priority: .userInitiated) {
+            () -> (UIImage?, GrayscaleImage?, OpticalLocalizationOutcome) in
+            guard let uiImage = UIImage(data: data),
+                  let gray = try? GrayscaleImage.fromImageData(data)
+            else {
+                return (nil, nil, .invalid(reason: "Unable to decode selected image."))
+            }
+            // Still photos rarely carry calibrated intrinsics; withhold pose unless explicitly provided.
+            let outcome = OpticalLocalizer.localize(image: gray, intrinsics: nil)
+            return (uiImage, gray, outcome)
+        }.value
+
+        inspectedImage = parsed.0
+        inspectedGrayscale = parsed.1
+        inspectedOutcome = parsed.2
+    }
+
+    func addGuidedROI(start: CGPoint, end: CGPoint) {
+        let roi = StripSegmentROI(start: start, end: end)
+        guard roi.lengthPx >= 24 else { return }
+        guidedROIs.append(roi)
+        rerunGuidedInspection()
+    }
+
+    func clearGuidedROIs() {
+        guidedROIs = []
+        if let gray = inspectedGrayscale {
+            inspectedOutcome = OpticalLocalizer.localize(image: gray, intrinsics: nil)
+        }
+    }
+
+    func rerunGuidedInspection() {
+        guard let gray = inspectedGrayscale else { return }
+        inspectedOutcome = OpticalLocalizer.localizeGuided(
+            image: gray,
+            rois: guidedROIs,
+            intrinsics: nil
+        )
+    }
+
+    // MARK: - Private Helpers
+
+    private func recordLiveLocalization(
+        outcome: OpticalLocalizationOutcome,
+        capturedAt: Date,
+        hasIntrinsics: Bool,
+        sessionGeneration: UInt64
+    ) {
+        liveIntrinsicsAvailable = hasIntrinsics
+        liveLocalizationOutcome = outcome
+        liveLocalizationUpdatedAt = capturedAt
+        if let pose = outcome.poseEstimate {
+            publisher.submitPoseObservation(pose, capturedAt: capturedAt, generation: sessionGeneration)
         }
     }
 

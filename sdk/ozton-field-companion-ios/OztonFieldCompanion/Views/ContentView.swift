@@ -9,6 +9,7 @@ struct ContentView: View {
                 ConnectionSectionView(store: store)
                 SessionListSectionView(store: store)
                 CameraPublisherSectionView(store: store)
+                GpsInspectorSectionView(store: store)
             }
             .navigationTitle("Ozton Companion")
             .onAppear {
