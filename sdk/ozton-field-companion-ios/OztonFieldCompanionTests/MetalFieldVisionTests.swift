@@ -59,8 +59,18 @@ final class MetalFieldVisionTests: XCTestCase {
         }
         let projection = try XCTUnwrap(pose.makeProjection(frameSequence: fixture.frameSequence,
                                                           jpegWidth: k.width, jpegHeight: k.height))
+        XCTAssertTrue(projection.isValid)
+        XCTAssertEqual(projection.forward, [pose.forwardVector.x, pose.forwardVector.y, pose.forwardVector.z])
+        XCTAssertEqual(projection.up, [pose.upVector.x, pose.upVector.y, pose.upVector.z])
         XCTAssertEqual(projection.fieldMap, FieldMapIdentity(id: "ozton-vex-practice", revision: 2))
         XCTAssertEqual(projection.frameSequence, 42)
+
+        let observation = pose.asPoseObservation(sequence: 1, projection: projection)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let payload = try encoder.encode(observation)
+        XCTAssertEqual(try JSONDecoder().decode(PoseObservation.self, from: payload), observation)
+        print("Synthetic Metal pose POST body: \(String(decoding: payload, as: UTF8.self))")
     }
 
     func testRotatedCaptureUsesTheSameUprightCoordinates() throws {

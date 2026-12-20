@@ -1,5 +1,4 @@
 import Foundation
-import simd
 
 /// Solved camera pose and validation diagnostics in Ozton field coordinates.
 struct GpsPoseEstimate: Equatable, Sendable {
@@ -65,9 +64,8 @@ struct GpsPoseEstimate: Equatable, Sendable {
         stripIDs.count >= 2
     }
 
-    /// Builds a normalized `PoseProjection` for an already-uploaded upright JPEG derived
-    /// from the exact same capture as this pose. Returns `nil` if intrinsics are missing
-    /// or cannot be mapped cleanly to the transmitted JPEG aspect ratio.
+    /// Serializes the solved basis and expresses the upright intrinsics as frame fractions
+    /// for an already-uploaded JPEG from the same capture. An invalid projection is withheld.
     func makeProjection(
         frameSequence: UInt64,
         jpegWidth: Int,
@@ -90,27 +88,17 @@ struct GpsPoseEstimate: Equatable, Sendable {
             return nil
         }
 
-        let mapped = intrinsics.scaled(toWidth: jpegWidth, height: jpegHeight)
-        let fwdNorm = simd_length(forwardVector)
-        let upRawNorm = simd_length(upVector)
-        guard fwdNorm > 1e-6, upRawNorm > 1e-6 else { return nil }
-
-        let fwdUnit = forwardVector / fwdNorm
-        // Re-orthogonalize image-up against forward for exact numerical perpendicularity.
-        let upOrth = upVector - fwdUnit * simd_dot(upVector, fwdUnit)
-        let upNorm = simd_length(upOrth)
-        guard upNorm > 1e-6 else { return nil }
-        let upUnit = upOrth / upNorm
-
+        // Resizing the whole image scales each intrinsic and its corresponding image
+        // dimension equally, so the upright frame fractions stay the same.
         let projection = PoseProjection(
             frameSequence: frameSequence,
             heightM: zM,
-            forward: [fwdUnit.x, fwdUnit.y, fwdUnit.z],
-            up: [upUnit.x, upUnit.y, upUnit.z],
-            fx: mapped.fx / Double(jpegWidth),
-            fy: mapped.fy / Double(jpegHeight),
-            cx: mapped.cx / Double(jpegWidth),
-            cy: mapped.cy / Double(jpegHeight),
+            forward: [forwardVector.x, forwardVector.y, forwardVector.z],
+            up: [upVector.x, upVector.y, upVector.z],
+            fx: intrinsics.fx / Double(intrinsics.width),
+            fy: intrinsics.fy / Double(intrinsics.height),
+            cx: intrinsics.cx / Double(intrinsics.width),
+            cy: intrinsics.cy / Double(intrinsics.height),
             fieldMap: fieldMap
         )
         return projection.isValid ? projection : nil

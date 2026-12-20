@@ -86,4 +86,4 @@ To include `IMG_3898.jpg` and `IMG_3899.jpg` in the test run, prefix the test co
 - `Info.plist` sets `NSAllowsArbitraryLoads = true` because ATS has no CIDR exception for Tailscale `100.64.0.0/10` plaintext HTTP links; `CompanionProtocol.normalizeBaseURL` enforces the exact loopback/numeric-Tailscale plaintext restriction before any request is issued.
 - Sample field photos are kept outside Git and skipped when `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` is unset. They carry no calibrated intrinsics or surveyed pose. They verify strip recognition and the **No fix** state.
 - Robot outlines identify markers in the image. CAD tag mounts and robot pose alignment remain pending. Robot pose in the Hub still comes from robot telemetry.
-- Hold the iPhone upright in portrait for live capture. Physical iPhone capture, live intrinsics, lens distortion, phone-to-Hub connectivity, and accuracy against a surveyed field reference remain unverified.
+- Hold the iPhone upright in portrait for live capture. Physical capture, handset roll, live intrinsics, lens distortion, phone-to-Hub connectivity, and accuracy against a surveyed field reference remain unverified.
