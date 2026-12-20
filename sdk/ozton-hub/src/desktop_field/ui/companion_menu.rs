@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use egui_macroquad::egui as eg;
 
-use super::super::{camera::CameraView, Source, Workspace};
+use super::super::{Source, Workspace, camera::CameraView};
 use crate::{clipboard, companion, theme};
 
 impl Workspace {
@@ -51,6 +51,7 @@ impl Workspace {
         for publisher in self.publishers.keys() {
             if ui.button(format!("Open {publisher}")).clicked() {
                 open = Some(publisher.clone());
+                ui.close_menu();
             }
         }
         if let Some(publisher) = open {

@@ -27,11 +27,9 @@ impl Replay {
         }
     }
 
-    pub fn timeline(&mut self, ui: &mut eg::Ui, s: &Session, is_streaming: bool) {
-        self.initialize_channels(s);
-
-        if !ui.ctx().wants_keyboard_input() {
-            if ui.input(|i| i.key_pressed(eg::Key::Space)) {
+    pub fn timeline_shortcuts(&mut self, ctx: &eg::Context, s: &Session, is_streaming: bool) {
+        if !ctx.wants_keyboard_input() {
+            if ctx.input(|i| i.key_pressed(eg::Key::Space)) {
                 self.follow_live = false;
                 if self.play {
                     self.play = false;
@@ -39,21 +37,21 @@ impl Replay {
                     self.play(s.duration);
                 }
             }
-            let step = if ui.input(|i| i.modifiers.shift) {
+            let step = if ctx.input(|i| i.modifiers.shift) {
                 0.25
             } else {
                 0.05
             };
-            if ui.input(|i| i.key_pressed(eg::Key::ArrowLeft)) {
+            if ctx.input(|i| i.key_pressed(eg::Key::ArrowLeft)) {
                 self.seek((self.t - step).max(0.0));
             }
-            if ui.input(|i| i.key_pressed(eg::Key::ArrowRight)) {
+            if ctx.input(|i| i.key_pressed(eg::Key::ArrowRight)) {
                 self.seek((self.t + step).min(s.duration));
             }
-            if ui.input(|i| i.key_pressed(eg::Key::Home)) {
+            if ctx.input(|i| i.key_pressed(eg::Key::Home)) {
                 self.seek(0.0);
             }
-            if ui.input(|i| i.key_pressed(eg::Key::End)) {
+            if ctx.input(|i| i.key_pressed(eg::Key::End)) {
                 if is_streaming {
                     self.jump_live(s.duration);
                 } else {
@@ -61,6 +59,16 @@ impl Replay {
                 }
             }
         }
+    }
+
+    pub fn timeline(&mut self, ui: &mut eg::Ui, s: &Session, is_streaming: bool) {
+        self.initialize_channels(s);
+        ui.horizontal(|ui| {
+            ui.strong("Timeline");
+            ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
+                ui.toggle_value(&mut self.show_plots, "Graphs");
+            });
+        });
         let p = theme::Palette::from_ui(ui);
         ui.horizontal_wrapped(|ui| {
             // Recording-style [ ◉ LIVE ] button: snaps to scrubber tail when new data is incoming.
@@ -90,7 +98,7 @@ impl Replay {
                 }
             }
 
-            if theme::primary(ui, if self.play { "Pause" } else { "Play" })
+            if ui.button(if self.play { "Pause" } else { "Play" })
                 .on_hover_text("Toggle playback")
                 .clicked()
             {
@@ -129,7 +137,7 @@ impl Replay {
                 });
             ui.label(
                 eg::RichText::new(format!("{:.3}", self.t))
-                    .size(23.0)
+                    .size(16.0)
                     .monospace()
                     .color(p.accent),
             );
@@ -213,7 +221,9 @@ impl Replay {
         {
             self.seek(((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0) as f64 * s.duration);
         }
-        self.plots(ui, s);
+        if self.show_plots {
+            self.plots(ui, s);
+        }
     }
 
     fn initialize_channels(&mut self, s: &Session) {

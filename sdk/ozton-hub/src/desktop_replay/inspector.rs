@@ -9,7 +9,6 @@ use crate::{log::Session, scene, theme};
 impl Replay {
     pub fn inspector(&mut self, ui: &mut eg::Ui, s: &Session, report: &Value) {
         let p = theme::Palette::from_ui(ui);
-        ui.heading("Telemetry inspector");
         if let Some(tr) = crate::sim_events::sim_truth_at(s, self.t) {
             let est = scene::estimate_at(s, self.t).map(|pos| (pos.x, pos.y, pos.h));
             ui.collapsing("Physics truth, joints & score", |ui| {
@@ -161,7 +160,10 @@ impl Replay {
                     {
                         ui.horizontal_wrapped(|ui| {
                             if sc.red_auton_bonus > 0 {
-                                ui.colored_label(p.red, format!("Red Auton +{}", sc.red_auton_bonus));
+                                ui.colored_label(
+                                    p.red,
+                                    format!("Red Auton +{}", sc.red_auton_bonus),
+                                );
                             }
                             if sc.blue_auton_bonus > 0 {
                                 ui.colored_label(
@@ -210,15 +212,20 @@ impl Replay {
                 }
             });
         }
-        theme::tabs(
-            ui,
-            &mut self.tab,
-            &["Motion", "Brain", "Graphs", "Events", "Records", "Run"],
-        );
-        ui.add(
-            eg::TextEdit::singleline(&mut self.filter)
-                .hint_text("Filter series, events, or records…"),
-        );
+        let sections = ["Motion", "Brain", "Graphs", "Events", "Records", "Run"];
+        eg::ComboBox::from_id_salt("telemetry_section")
+            .selected_text(sections[self.tab])
+            .show_ui(ui, |ui| {
+                for (index, section) in sections.into_iter().enumerate() {
+                    ui.selectable_value(&mut self.tab, index, section);
+                }
+            });
+        if matches!(self.tab, 2..=4) {
+            ui.add(
+                eg::TextEdit::singleline(&mut self.filter)
+                    .hint_text("Filter series, events, or records…"),
+            );
+        }
         let filter = self.filter.to_lowercase();
         eg::ScrollArea::vertical().show(ui, |ui| match self.tab {
             0 => self.motion_inspector(ui, s),
@@ -234,36 +241,46 @@ impl Replay {
                     },
                 );
                 ui.heading("Smart ports");
-                eg::Grid::new("port_grid").num_columns(7).show(ui, |ui| {
-                    for port in 1u8..=21 {
-                        let row = s
-                            .port_streams
-                            .get(&port)
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|k| s.latest(k, self.t))
-                            .max_by(|a, b| a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0)));
-                        let color = match row {
-                            Some(r) if self.t - r.time.unwrap_or(self.t) > 1.0 => p.dim,
-                            Some(r) if r.text("read_ok") == "false" => p.red,
-                            Some(r) if r.kind == "MOTOR" => p.blue,
-                            Some(_) => p.green,
-                            None => p.dimmer,
-                        };
-                        ui.add(
-                            eg::Button::new(eg::RichText::new(format!("{port:02}")).color(color))
+                let columns = ((ui.available_width() + ui.spacing().item_spacing.x)
+                    / (32.0 + ui.spacing().item_spacing.x))
+                    .floor()
+                    .clamp(1.0, 7.0) as u8;
+                eg::Grid::new("port_grid")
+                    .num_columns(usize::from(columns))
+                    .show(ui, |ui| {
+                        for port in 1u8..=21 {
+                            let row = s
+                                .port_streams
+                                .get(&port)
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|k| s.latest(k, self.t))
+                                .max_by(|a, b| {
+                                    a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0))
+                                });
+                            let color = match row {
+                                Some(r) if self.t - r.time.unwrap_or(self.t) > 1.0 => p.dim,
+                                Some(r) if r.text("read_ok") == "false" => p.red,
+                                Some(r) if r.kind == "MOTOR" => p.blue,
+                                Some(_) => p.green,
+                                None => p.dimmer,
+                            };
+                            ui.add(
+                                eg::Button::new(
+                                    eg::RichText::new(format!("{port:02}")).color(color),
+                                )
                                 .fill(p.deep)
                                 .stroke(eg::Stroke::new(1.0_f32, color))
                                 .min_size(eg::vec2(32.0, 30.0)),
-                        )
-                        .on_hover_text(
-                            row.map(|r| r.kind.clone()).unwrap_or("No telemetry".into()),
-                        );
-                        if port % 7 == 0 {
-                            ui.end_row();
+                            )
+                            .on_hover_text(
+                                row.map(|r| r.kind.clone()).unwrap_or("No telemetry".into()),
+                            );
+                            if port % columns == 0 {
+                                ui.end_row();
+                            }
                         }
-                    }
-                });
+                    });
                 for kind in ["BATTERY", "LOCALIZATION", "TRACKING_UPDATE", "MCL"] {
                     ui.collapsing(kind, |ui| {
                         if let Some(r) = s.latest(kind, self.t) {

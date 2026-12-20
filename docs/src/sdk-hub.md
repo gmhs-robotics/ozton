@@ -23,7 +23,7 @@ Once you open a robot project folder, Ozton Hub gives you seven focused tabs plu
 | Tab | What it does |
 | --- | --- |
 | **Robot** | Interactive 3D chassis preview paired with the `robot.yaml` editor. Add and configure Ozton devices (`Motor`, `Rotation`, `Inertial`, `Distance`, `Radio`) through a 3-step flow: pick device type → pick smart port (1–21) → set name, direction, gear cartridge, and optional surveyed mount. |
-| **Field** | Open USB, replay, simulation, and companion camera sessions as separate tabs. Tile any combination and use the focused tab’s timeline and inspector. USB, simulation, and recordings use one field renderer. |
+| **Field** | Open USB, replay, simulation, and companion camera sessions from the Sessions list. Tile any combination and use the focused session’s timeline and properties. USB, simulation, and recordings use one field renderer. |
 | **Recordings** | Project run library for browsing, filtering, importing, opening, and deleting individual logs. Active captures are protected. |
 | **Diagnostics** | Event timeline, range/localization status counters, per-stage `PROFILE` timing summaries, and multi-run comparisons. Click any event timestamp to jump directly to that instant in the **Field** view. |
 | **Tuning** | Fit drivetrain geometry, response models, and coast-stopping parameters from logged trials. |
@@ -32,13 +32,15 @@ Once you open a robot project folder, Ozton Hub gives you seven focused tabs plu
 
 ## Field sessions
 
-Open **Field sessions** from the launcher to use USB, replay, or camera sources without a project. Open a project with a simulator configuration to enable **+ Simulation**. Use **+ Replay** to select one or more binary `.log` files. From a terminal, pass the recording paths to `nix run .#hub -- /path/to/first.log /path/to/second.log`.
+Open **Field sessions** from the launcher to use USB, replay, or camera sources without a project. In the **Sessions** list, use **Add → Replay** to select one or more binary `.log` files. Open a project with a simulator configuration to use **Add → Simulation**. From a terminal, pass the recording paths to `nix run .#hub -- /path/to/first.log /path/to/second.log`.
 
-Each tab has its own camera, playback cursor, and source connection. Turn on **Tile** to see the selected tab and all pinned tabs. Click a tile or its tab to select it. The timeline, inspector, and simulator keyboard/controller input follow the selection. Inactive tabs continue to capture or play. USB captures use one port per tab. Project settings are shared, and applying physics parameters from the robot editor affects all running simulations for the project. Switching projects closes the previous project's telemetry tabs and keeps companion camera tabs.
+Each session has its own camera, playback cursor, and source connection. Turn on **Tile** to see the selected session and all sessions pinned from their row menus. Click a tile or a row to select it. The **Properties** and **Timeline** areas and simulator keyboard/controller input follow the selection. Use **View** and **Overlays** to change the focused field view, and **Panels** to hide the sidebar or timeline. **Graphs** expands the timeline to show the selected session’s pinned series.
+
+Inactive sessions continue to capture or play. USB captures use one port per session. Project settings are shared, and applying physics parameters from the robot editor affects all running simulations for the project. Switching projects closes the previous project's telemetry sessions and keeps companion cameras.
 
 ## Private field companion
 
-1. Open **Field → Companion**. Use `127.0.0.1:8710` for a local smoke test. For an iPhone, put both devices on the same private Tailscale network and use the Hub computer's IPv4 address from `tailscale ip -4` with a port such as `8710`.
+1. In the **Field** workspace, open **Companion** in the **Sessions** list. Use `127.0.0.1:8710` for a local smoke test. For an iPhone, put both devices on the same private Tailscale network and use the Hub computer's IPv4 address from `tailscale ip -4` with a port such as `8710`.
 2. Choose **Start private listener**. Copy the Hub URL and pairing token into the companion. The token changes every time the listener starts. Keep it private.
 3. Verify the connection in the companion, grant camera access, and start publishing. Open the publisher from the Hub's **Companion** menu to show its camera tab. Tile it beside a robot session for comparison.
 4. Stop the listener from the same menu when finished.
