@@ -1,6 +1,6 @@
 # Ozton VEX practice field map
 
-[`v1.json`](v1.json) is the checked-in field geometry used for phone localization, the Hub comparison view, and the practice print kit. `schema_version` defines the JSON format. The pair `id` and `revision` identifies the exact physical installation. Increment `revision` when moving a landmark, changing its orientation or dimensions, or adding or removing one. Hub and phone must agree before using a projected view.
+[`v1.json`](v1.json) supplies the Hub comparison view and practice print kit. It defines the geometry the phone will need for fused GPS and AprilTag pose. The current phone build uses its existing GPS geometry. `schema_version` defines the JSON format. The pair `id` and `revision` identifies the exact physical installation. Increment `revision` when moving a landmark, changing its orientation or dimensions, or adding or removing one. Hub and phone must agree before using a projected view.
 
 The origin is at the center of the floor. All points are in meters in the order `(right, forward, up)`. A horizontal field heading of zero faces forward. The GPS strip `start_top_corner_m` points to the top left edge of column 0 when viewed from the field. `column_tangent` runs to the right along the strip. The top and bottom rows have complementary polarity. To generate the top row, use 255 LFSR steps. For each step append the low bit then its complement, then shift right and insert the parity of `state & lfsr_tap_mask` at bit 7. Each strip begins at `phase` in that repeating sequence.
 
