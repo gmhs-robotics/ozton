@@ -18,6 +18,8 @@ The documentation built with mdBook 0.5.3.
 
 ## Desktop and private transport
 
+The first-run review launched `nix run .#hub` on a 1440×900 Xvfb display with an empty profile. The previous 1600×1000 window clipped the session controls. The 1280×720 default showed the launcher and Field controls at once without resizing. **Field sessions** opened the project-free workspace and **Projects** returned to the launcher. A second launch opened the two synthetic replays from command-line paths. With **Tile** enabled, playing `replay-b.log` advanced its own cursor while `replay-a.log` stayed at 0.00 seconds.
+
 On NixOS under Xvfb, the release Hub tiled two synthetic replay logs with two JPEG camera tabs. Each log contained a registration and a distinct five-second pose track encoded with the current diagnostics wire writer. Playing one replay left the other at 0.00 seconds. The camera inspector showed the fixture pose and marked it stale when updates stopped. Two Clawbot simulations ran concurrently in another smoke test. Their separate capture files decoded to 5,297 and 5,379 rows with zero decoder errors. The Hub displayed each simulation’s own clock and virtual Brain screen.
 
 The revised Field workspace displayed both supplied photographs as separate camera sources beside the two replay logs. Both JPEG requests returned 204. Hiding the sidebar and timeline expanded both replay viewports in tiled mode.
@@ -40,7 +42,7 @@ The native companion independently identified strips #1 and #2 in both photograp
 
 ## iOS Simulator
 
-The final companion passed 38 tests with Xcode 27.2 (27B52) on an iPhone 17 simulator running iOS 27.2. The tests covered the shared v1 fixtures, private connection and redirect handling, optical strip recognition in the two sample photos, a synthetic calibrated strip-to-pose case, off-center camera intrinsics after rotation, and the upload order when a paired pose request is delayed. The generic iOS Simulator Release build also passed. The tested Mac revision `681f5be712bc9d14ebf8b386a034a64a03c6e7b3` matches the companion source on the local integration branch. The [companion README](../../ozton-field-companion-ios/README.md) lists build and test commands.
+The companion passed 38 tests with Xcode 27.2 (27B52) on an iPhone 17 simulator running iOS 27.2. The tests covered the shared v1 fixtures, private connection and redirect handling, optical strip recognition in the two sample photos, a synthetic calibrated strip-to-pose case, off-center camera intrinsics after rotation, and the upload order when a paired pose request is delayed. The generic iOS Simulator Release build also passed. The first-run review repeated both checks in a clean Mac checkout of integrated revision `65996706018be9885eddfbb2a04637c53e2df172`. The test command used the repository fixtures with the fixture override unset. The [companion README](../../ozton-field-companion-ios/README.md) lists the bundle transfer, Xcode launch, and test commands.
 
 Known camera intrinsics and a surveyed reference are needed to measure field pose accuracy. Physical iPhone camera intrinsics, orientation, live localization latency, and comparison against an actual robot remain unverified.
 

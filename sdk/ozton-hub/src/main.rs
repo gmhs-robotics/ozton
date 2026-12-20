@@ -134,8 +134,8 @@ pub fn value_ui(ui: &mut eg::Ui, value: &Value) {
 fn conf() -> Conf {
     Conf {
         window_title: "Ozton Robot Hub".into(),
-        window_width: 1600,
-        window_height: 1000,
+        window_width: 1280,
+        window_height: 720,
         high_dpi: true,
         sample_count: 4,
         ..Default::default()
