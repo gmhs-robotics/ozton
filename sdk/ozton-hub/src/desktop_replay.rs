@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use egui_macroquad::egui as eg;
 use macroquad::prelude::*;
 
-use crate::{log::Session, models, scene};
+use crate::{models, scene};
 const DEFAULT_CAMERA_DISTANCE: f32 = 6.9;
 pub struct Replay {
     pub t: f64,
@@ -132,7 +132,8 @@ impl Replay {
             ui.checkbox(&mut self.show_statistics, "Render statistics");
         });
     }
-    pub fn camera_input(&mut self, ui: &eg::Ui, response: &eg::Response, rect: eg::Rect) {
+    pub fn camera_input(&mut self, ui: &eg::Ui, response: &eg::Response, rect: eg::Rect) -> bool {
+        let before = self.orbit();
         let (right, up) = self.axes();
         let zoom_factor = if self.top {
             1.0
@@ -158,7 +159,7 @@ impl Replay {
                 }
             }
             self.mouse = None;
-            return;
+            return self.orbit() != before;
         } else if touch.active_count == 1 && touch.one_delta != eg::Vec2::ZERO {
             if self.top {
                 self.pan += (-right * touch.one_delta.x + up * touch.one_delta.y) * scale;
@@ -167,7 +168,7 @@ impl Replay {
                 self.pitch = (self.pitch + touch.one_delta.y * 0.008).clamp(0.12, 1.54);
             }
             self.mouse = None;
-            return;
+            return self.orbit() != before;
         }
 
         // 2. egui multi-touch / touchpad pinch-to-zoom + smooth scroll + mouse drag.
@@ -225,7 +226,7 @@ impl Replay {
         }
 
         if let (Some((x, y)), Some((px, py))) = (current, self.mouse) {
-            if response.hovered() || response.dragged() {
+            if response.dragged() {
                 let dx = x - px;
                 let dy = y - py;
                 if mid || ((right_button || primary) && shift) || (self.top && primary) {
@@ -237,6 +238,26 @@ impl Replay {
             }
         }
         self.mouse = current;
+        self.orbit() != before
+    }
+
+    fn orbit(&self) -> (f32, f32, f32, Vec3) {
+        (self.az, self.pitch, self.distance, self.pan)
+    }
+
+    pub fn orbit_from_camera(&mut self, eye: Vec3, forward: Vec3) {
+        let distance_to_floor = -eye.y / forward.y;
+        // A ray grazing the floor can hit far beyond the field. Pivot in front of
+        // the camera in that case, preserving its position and viewing direction.
+        let distance = if (0.5..=30.0).contains(&distance_to_floor) {
+            distance_to_floor
+        } else {
+            eye.length().clamp(0.5, 30.0)
+        };
+        self.pan = eye + forward * distance;
+        self.az = (-forward.x).atan2(-forward.z);
+        self.pitch = (-forward.y).atan2(forward.x.hypot(forward.z));
+        self.distance = distance;
     }
     fn axes(&self) -> (Vec3, Vec3) {
         if self.top {
@@ -252,165 +273,11 @@ impl Replay {
             )
         }
     }
-    pub fn render(
-        &self,
-        rect: eg::Rect,
-        s: &Session,
-        cfg: &scene::Config,
-        assets: Option<&models::Assets>,
-        robot_model: Option<&models::RobotModel>,
-        setup: bool,
-        field_preview: bool,
-    ) {
-        if rect.width() < 2.0 || rect.height() < 2.0 {
-            return;
-        }
-        // egui points and Macroquad screen coordinates may differ on HiDPI screens.
-        let target = if self.follow {
-            scene::estimate_at(s, self.t).map_or(Vec3::ZERO, |p| scene::ground(p.x, p.y, 0.0))
-        } else {
-            Vec3::ZERO
-        } + self.pan;
-        if !self.activate_camera(rect, target) {
-            return;
-        }
-        scene::draw(
-            s,
-            cfg,
-            self.t,
-            &self.layers,
-            self.future,
-            self.ranges,
-            self.reference,
-            assets,
-            robot_model,
-            if setup {
-                scene::FieldLayout::Empty
-            } else if field_preview {
-                scene::FieldLayout::Match
-            } else {
-                self.layout
-            },
-        );
-        if setup {
-            scene::draw_setup(cfg, robot_model);
-        }
-        set_default_camera();
-    }
-
-    pub fn render_live(
-        &self,
-        rect: eg::Rect,
-        cfg: &scene::Config,
-        assets: Option<&models::Assets>,
-        robot_model: Option<&models::RobotModel>,
-        pose: Option<[f32; 3]>,
-    ) {
-        if self.activate_camera(rect, self.pan) {
-            if let Some(assets) = assets {
-                scene::draw_field(cfg, assets, scene::FieldLayout::Match);
-            }
-            if let Some(position) = pose {
-                scene::draw_live_robot(position, cfg, robot_model);
-            }
-            set_default_camera();
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn render_sim(
-        &self,
-        rect: eg::Rect,
-        session: Option<&Session>,
-        cfg: &scene::Config,
-        assets: Option<&models::Assets>,
-        robot_model: Option<&models::RobotModel>,
-        field_layout: Option<scene::FieldLayout>,
-        dynamic_pieces: Option<&[scene::DynamicPiece]>,
-        truth_3d: Option<scene::TruthPose3D>,
-        bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
-        score: Option<&ozton_sim_core::ScoreBreakdown>,
-        screen_plane: Option<ozton_sim_core::protocol::ScreenPlane>,
-        colliding: bool,
-        truth_trail: &[[f32; 3]],
-    ) {
-        let target = if self.follow {
-            truth_3d.map_or(Vec3::ZERO, |p| scene::ground(p.x, p.y, p.z))
-        } else {
-            Vec3::ZERO
-        } + self.pan;
-        if !self.activate_camera(rect, target) {
-            return;
-        }
-        scene::draw_sim(
-            session,
-            cfg,
-            self.t,
-            &self.layers,
-            self.ranges,
-            self.reference,
-            assets,
-            robot_model,
-            field_layout.unwrap_or(self.layout),
-            dynamic_pieces,
-            truth_3d,
-            bodies,
-            score,
-            screen_plane.is_some(),
-            colliding,
-            truth_trail,
-        );
-        if let Some(plane) = screen_plane {
-            self.brain_screen.draw(plane);
-        }
-        set_default_camera();
-    }
-
-    fn activate_camera(&self, rect: eg::Rect, target: Vec3) -> bool {
-        if rect.width() < 2.0 || rect.height() < 2.0 {
-            return false;
-        }
-        let position = if self.top {
-            target + vec3(0.0, self.distance, 0.0)
-        } else {
-            target
-                + vec3(
-                    self.distance * self.pitch.cos() * self.az.sin(),
-                    self.distance * self.pitch.sin(),
-                    self.distance * self.pitch.cos() * self.az.cos(),
-                )
-        };
-        scene::set_camera_scale(position, self.top.then_some(self.distance));
-        set_camera(&Camera3D {
-            position,
-            target,
-            up: if self.top {
-                vec3(0.0, 0.0, -1.0)
-            } else {
-                Vec3::Y
-            },
-            projection: if self.top {
-                Projection::Orthographics
-            } else {
-                Projection::Perspective
-            },
-            fovy: if self.top {
-                self.distance
-            } else {
-                45.0_f32.to_radians()
-            },
-            z_near: 0.08,
-            z_far: 35.0,
-            aspect: Some(rect.width() / rect.height()),
-            viewport: Some(scene::viewport(rect)),
-            ..Default::default()
-        });
-        true
-    }
 }
 
 mod inspector;
 mod timeline;
+mod viewport;
 
 pub(crate) fn draw_fps_overlay(
     ui: &eg::Ui,

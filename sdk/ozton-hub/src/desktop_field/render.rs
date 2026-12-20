@@ -4,7 +4,7 @@ use std::path::Path;
 use egui_macroquad::egui as eg;
 
 use super::{tab::Telemetry, Data, Source};
-use crate::{desktop_replay::Replay, desktop_shell::Page, log, scene, sim_events, App};
+use crate::{desktop_replay::Replay, desktop_shell::Page, scene, sim_events, App};
 
 impl Replay {
     fn render_data(
@@ -36,7 +36,7 @@ impl Replay {
                 return;
             }
             if scene::estimate_at(session, self.t).is_some() || !data.streaming {
-                self.render(rect, session, cfg, assets, robot, false, false);
+                self.render(rect, session, cfg, assets, robot);
                 return;
             }
         }
@@ -64,26 +64,32 @@ impl App {
                     None,
                     &mut self.feedback,
                 );
-                self.preview.render(
+                self.preview.render_setup(
                     rect,
-                    &log::Session::default(),
                     &self.preview_geometry.cfg,
                     self.preview_geometry.assets.as_deref(),
                     self.preview_geometry.robot.as_deref(),
-                    true,
-                    false,
+                    self.preview_field,
                 );
             }
         }
         if self.page == Page::Field {
-            let (spec, revision) =
-                if project.is_some() && self.field.tabs.iter().any(|tab| tab.viewport.is_some()) {
-                    self.sim_config.robot_spec(root)
-                } else {
-                    (None, 0)
-                };
+            let (spec, revision) = if project.is_some()
+                && self.field.tabs.iter().any(|tab| {
+                    tab.viewport.is_some() && matches!(tab.data, Some(Data::Telemetry(_)))
+                }) {
+                self.sim_config.robot_spec(root)
+            } else {
+                (None, 0)
+            };
             for tab in &mut self.field.tabs {
                 let Some(rect) = tab.viewport else { continue };
+                if let (Source::Camera(view), Some(Data::Camera(data))) = (&tab.source, &tab.data) {
+                    self.geometry_cache
+                        .prepare_camera_field(&mut tab.geometry, &mut self.feedback);
+                    view.render(rect, data, &tab.replay, &tab.geometry);
+                    continue;
+                }
                 let Some(Data::Telemetry(data)) = &tab.data else {
                     continue;
                 };

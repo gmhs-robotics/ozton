@@ -12,7 +12,7 @@ nix develop .#hub -c cargo build --release --manifest-path sdk/Cargo.toml --lock
 nix develop .#hub -c cargo clippy --manifest-path sdk/Cargo.toml --locked -p ozton-hub --all-targets --no-deps
 ```
 
-Both workspace checks and the Hub release build passed. The SDK run passed 30 tests, including synthetic USB frames compared byte-for-byte with an SD recording, independent replay cursors, simulator capture through the last frame, and HTTP requests with two camera publishers. Hub-only Clippy passed with existing warnings. Dependency-wide Clippy stops on the existing `collapsible_if` denial in `sdk/ozton-v5/src/radio.rs`. The local CLI also passed `capabilities`, JSON-line `serve`, MCP initialization and tool listing over stdio, and `description-read` against the checked-in robot fixture. Hosted CI has yet to run for this local branch.
+Both workspace checks and the Hub release build passed. The SDK run passed 32 tests, including synthetic USB frames compared byte-for-byte with an SD recording, independent replay cursors, simulator capture through the last frame, two independent camera publishers, exact JPEG-to-pose pairing, and projection of off-center intrinsics and camera roll. Hub-only Clippy passed with existing warnings. Dependency-wide Clippy stops on the existing `collapsible_if` denial in `sdk/ozton-v5/src/radio.rs`. Workspace-wide rustfmt reports existing formatting differences. The local CLI also passed `capabilities`, JSON-line `serve`, MCP initialization and tool listing over stdio, and `description-read` against the checked-in robot fixture. Hosted CI has yet to run for this local branch.
 
 The documentation built with mdBook 0.5.3.
 
@@ -21,6 +21,8 @@ The documentation built with mdBook 0.5.3.
 On NixOS under Xvfb, the release Hub tiled two synthetic replay logs with two JPEG camera tabs. Each log contained a registration and a distinct five-second pose track encoded with the current diagnostics wire writer. Playing one replay left the other at 0.00 seconds. The camera inspector showed the fixture pose and marked it stale when updates stopped. Two Clawbot simulations ran concurrently in another smoke test. Their separate capture files decoded to 5,297 and 5,379 rows with zero decoder errors. The Hub displayed each simulation’s own clock and virtual Brain screen.
 
 The revised Field workspace displayed both supplied photographs as separate camera sources beside the two replay logs. Both JPEG requests returned 204. Hiding the sidebar and timeline expanded both replay viewports in tiled mode.
+
+The release Hub opened the bundled Clawbot CAD with setup markers in the Robot workspace. The Field toggle added the field for context. The synthetic calibrated camera fixture opened a side-by-side view with synchronized JPEG and field CAD. Orbiting switched to manual control and held the manual angle across the next valid frame. Reset view restored the calibrated projection. When the publisher stopped, both panes held the last matched pair and showed it as stale.
 
 The loopback listener accepted both JPEG publishers and rejected an unauthenticated status request. The release build then bound to the NixOS host’s Tailscale IPv4. An authenticated request from the Mac returned the open Hub sessions, an unauthenticated request returned 401, and stopping the listener closed the port.
 
@@ -49,8 +51,13 @@ printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
     --data-binary @sdk/ozton-hub/companion/v1/frame.jpg \
     http://127.0.0.1:8710/v1/cameras/smoke/frame
 printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
+  curl --fail --silent --show-error --config - \
+    -H 'Content-Type: application/json' \
+    --data-binary @sdk/ozton-hub/companion/v1/projection.json \
+    http://127.0.0.1:8710/v1/cameras/smoke/pose
+printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
   curl --fail --silent --show-error --config - http://127.0.0.1:8710/v1/status
 unset ozton_pairing_token
 ```
 
-Open **smoke** in the Companion menu within 30 seconds. To repeat the request, increase the sequence number or choose a new camera ID. Stop the listener when finished. See the [v1 contract](v1/README.md) for the optional pose request and expected responses.
+Open **smoke** in the Companion menu within 30 seconds. The fixture uses a synthetic camera pose for the comparison. To repeat the request, increase the JPEG sequence, pose sequence, and pose's `frame_sequence`, or choose a new camera ID. Stop the listener when finished. See the [v1 contract](v1/README.md) for the pose format and expected responses.

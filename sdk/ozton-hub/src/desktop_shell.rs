@@ -3,8 +3,9 @@ use eg::{Frame, Key, Modifiers, RichText};
 use egui_macroquad::egui as eg;
 
 use crate::{
-    App, desktop_feedback,
+    desktop_feedback,
     theme::{self, Palette},
+    App,
 };
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -95,7 +96,7 @@ impl App {
                 eg::CentralPanel::default()
                     .frame(Frame::NONE.inner_margin(eg::Margin::same(16)))
                     .show(ctx, |ui| {
-                        self.field_view(
+                        self.robot_view(
                             ui,
                             "Robot preview",
                             "Orbit with right drag · Pan with middle drag · Scroll to zoom",

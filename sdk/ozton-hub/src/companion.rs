@@ -32,6 +32,39 @@ pub(crate) struct Pose {
     pub x_m: f32,
     pub y_m: f32,
     pub heading_rad: f32,
+    pub projection: Option<Projection>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+pub(crate) struct Projection {
+    pub frame_sequence: u64,
+    pub height_m: f32,
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    pub fx: f32,
+    pub fy: f32,
+    pub cx: f32,
+    pub cy: f32,
+}
+
+impl Projection {
+    fn valid(&self) -> bool {
+        const BASIS_TOLERANCE: f32 = 0.01;
+        let forward = macroquad::prelude::Vec3::from_array(self.forward);
+        let up = macroquad::prelude::Vec3::from_array(self.up);
+        self.frame_sequence != 0
+            && self.height_m.is_finite()
+            && self.height_m > 0.0
+            && [self.fx, self.fy]
+                .into_iter()
+                .all(|f| f > 0.0 && (2.0 * f).is_finite())
+            && [self.cx, self.cy]
+                .into_iter()
+                .all(|c| (0.0..=1.0).contains(&c))
+            && (forward.length_squared() - 1.0).abs() < BASIS_TOLERANCE
+            && (up.length_squared() - 1.0).abs() < BASIS_TOLERANCE
+            && forward.dot(up).abs() < BASIS_TOLERANCE
+    }
 }
 
 #[derive(Clone)]
@@ -40,10 +73,23 @@ pub(crate) struct Sample<T> {
     pub value: T,
 }
 
+pub(crate) struct AlignedFrame {
+    pub frame: Sample<Arc<Frame>>,
+    pub pose: Pose,
+    pub projection: Projection,
+}
+
+impl Sample<AlignedFrame> {
+    pub fn is_stale(&self) -> bool {
+        self.received.elapsed() >= STALE_AFTER || self.value.frame.received.elapsed() >= STALE_AFTER
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct Camera {
     pub frame: Option<Sample<Arc<Frame>>>,
     pub pose: Option<Sample<Pose>>,
+    pub alignment: Option<Arc<Sample<AlignedFrame>>>,
 }
 
 impl Camera {

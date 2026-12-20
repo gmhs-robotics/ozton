@@ -122,11 +122,31 @@ async fn pose(
         || ![pose.x_m, pose.y_m, pose.heading_rad]
             .iter()
             .all(|v| v.is_finite())
+        || pose
+            .projection
+            .is_some_and(|projection| !projection.valid())
     {
         return Err(StatusCode::BAD_REQUEST);
     }
     store(&state, id, |camera| {
-        replace(&mut camera.pose, pose, pose.sequence, |pose| pose.sequence)
+        let status = replace(&mut camera.pose, pose, pose.sequence, |pose| pose.sequence)?;
+        if let Some(projection) = pose.projection {
+            if let Some(frame) = camera
+                .frame
+                .as_ref()
+                .filter(|frame| frame.value.sequence == projection.frame_sequence)
+            {
+                camera.alignment = Some(Arc::new(Sample {
+                    received: Instant::now(),
+                    value: super::AlignedFrame {
+                        frame: frame.clone(),
+                        pose,
+                        projection,
+                    },
+                }));
+            }
+        }
+        Ok(status)
     })
 }
 

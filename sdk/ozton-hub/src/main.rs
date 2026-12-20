@@ -72,6 +72,7 @@ struct App {
     description: desktop_description::DescriptionEditor,
     editor: desktop_editor::Editor,
     preview: desktop_replay::Replay,
+    preview_field: bool,
     sim_config: desktop_sim_config::SimConfigPanel,
     tuning: desktop_tuning::Tuning,
     geometry_cache: desktop_geometry::Cache,

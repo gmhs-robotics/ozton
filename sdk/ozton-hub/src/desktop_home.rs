@@ -90,7 +90,7 @@ impl App {
             });
     }
 
-    pub(crate) fn field_view(&mut self, ui: &mut eg::Ui, title: &str, hint: &str, height: f32) {
+    pub(crate) fn robot_view(&mut self, ui: &mut eg::Ui, title: &str, hint: &str, height: f32) {
         let p = Palette::from_ui(ui);
         eg::Frame::new()
             .stroke(eg::Stroke::new(1.0_f32, p.border))
@@ -104,17 +104,11 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(title).strong());
                             ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                                if ui
-                                    .small_button("Reset camera")
-                                    .on_hover_text(hint)
-                                    .clicked()
-                                {
+                                if ui.small_button("Reset view").on_hover_text(hint).clicked() {
                                     self.preview.reset_camera();
                                 }
-                                ui.add(
-                                    eg::Label::new(RichText::new(hint).small().color(p.dim))
-                                        .truncate(),
-                                );
+                                ui.toggle_value(&mut self.preview_field, "Field")
+                                    .on_hover_text("Show the competition field around the robot");
                             });
                         });
                     });
@@ -123,11 +117,6 @@ impl App {
                 let visible_rect = rect.intersect(ui.clip_rect());
                 if visible_rect.is_positive() {
                     self.viewport = Some(visible_rect);
-                    crate::desktop_replay::draw_fps_overlay(
-                        ui,
-                        visible_rect,
-                        self.preview_geometry.robot.as_deref(),
-                    );
                     self.preview.camera_input(ui, &response, visible_rect);
                 }
             });

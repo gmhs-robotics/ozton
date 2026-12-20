@@ -76,6 +76,7 @@ fn companion_contract_accepts_independent_camera_feeds() {
     assert_eq!((image.width, image.height, image.sequence), (160, 120, 1));
     assert_eq!(image.rgba.len(), 160 * 120 * 4);
     assert_eq!(first.pose.as_ref().unwrap().value.x_m, 0.25);
+    assert!(first.alignment.is_none());
     assert_eq!(cameras["back"].frame.as_ref().unwrap().value.sequence, 2);
     assert!(cameras["back"].pose.is_none());
 
@@ -96,4 +97,60 @@ fn companion_contract_accepts_independent_camera_feeds() {
     let address = listener.address;
     drop(listener);
     assert!(TcpStream::connect(address).is_err());
+}
+
+#[test]
+fn projection_pairs_only_with_its_own_uploaded_frame() {
+    let listener = Listener::start("127.0.0.1:0".parse().unwrap()).unwrap();
+    let auth = format!("Authorization: Bearer {}\r\n", listener.token);
+    let publish_frame = |sequence| {
+        request(
+            &listener,
+            "POST",
+            "/v1/cameras/front/frame",
+            &format!("{auth}Content-Type: image/jpeg\r\nX-Ozton-Sequence: {sequence}\r\n"),
+            JPEG,
+        )
+    };
+    let publish_pose = |payload: &serde_json::Value| {
+        request(
+            &listener,
+            "POST",
+            "/v1/cameras/front/pose",
+            &format!("{auth}Content-Type: application/json\r\n"),
+            &serde_json::to_vec(payload).unwrap(),
+        )
+    };
+    let mut pose: serde_json::Value =
+        serde_json::from_str(include_str!("../../companion/v1/projection.json")).unwrap();
+    assert!(publish_frame(1).starts_with("HTTP/1.1 204"));
+    assert!(publish_pose(&pose).starts_with("HTTP/1.1 204"));
+    let paired = || listener.cameras()["front"].alignment.clone().unwrap();
+    assert!(!paired().is_stale());
+    assert_eq!(paired().value.frame.value.sequence, 1);
+
+    assert!(publish_frame(2).starts_with("HTTP/1.1 204"));
+    pose["sequence"] = 2.into();
+    assert!(publish_pose(&pose).starts_with("HTTP/1.1 204"));
+    assert_eq!(paired().value.pose.sequence, 1);
+    pose["sequence"] = 3.into();
+    pose["projection"]["frame_sequence"] = 2.into();
+    let valid_up = pose["projection"]["up"].clone();
+    pose["projection"]["up"] = pose["projection"]["forward"].clone();
+    assert!(publish_pose(&pose).starts_with("HTTP/1.1 400"));
+    assert_eq!(paired().value.frame.value.sequence, 1);
+    pose["projection"]["up"] = valid_up;
+    assert!(publish_pose(&pose).starts_with("HTTP/1.1 204"));
+    assert_eq!(paired().value.frame.value.sequence, 2);
+    assert_eq!(paired().value.pose.sequence, 3);
+    let fresh = paired();
+    let stale = super::Sample {
+        received: Instant::now() - super::STALE_AFTER,
+        value: super::AlignedFrame {
+            frame: fresh.value.frame.clone(),
+            pose: fresh.value.pose,
+            projection: fresh.value.projection,
+        },
+    };
+    assert!(stale.is_stale());
 }

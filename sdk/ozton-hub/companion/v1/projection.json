@@ -1,0 +1,16 @@
+{
+  "sequence": 1,
+  "x_m": 0.0,
+  "y_m": -3.0,
+  "heading_rad": 0.0,
+  "projection": {
+    "frame_sequence": 1,
+    "height_m": 2.0,
+    "forward": [0.0, 0.8, -0.6],
+    "up": [0.0, 0.6, 0.8],
+    "fx": 0.72,
+    "fy": 0.96,
+    "cx": 0.49,
+    "cy": 0.51
+  }
+}
