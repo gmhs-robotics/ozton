@@ -8,14 +8,27 @@ use super::Replay;
 use crate::{log::Session, theme};
 
 impl Replay {
+    pub fn advance(&mut self, duration: f64, is_streaming: bool) {
+        if is_streaming && self.follow_live {
+            self.t = duration;
+            self.play = false;
+        } else if self.t > duration {
+            self.t = duration;
+        }
+
+        if self.play {
+            self.t = (self.t + get_frame_time() as f64 * self.speed).min(duration);
+            if self.t >= duration {
+                self.play = false;
+                if is_streaming {
+                    self.follow_live = true;
+                }
+            }
+        }
+    }
+
     pub fn timeline(&mut self, ui: &mut eg::Ui, s: &Session, is_streaming: bool) {
         self.initialize_channels(s);
-        if is_streaming && self.follow_live {
-            self.t = s.duration;
-            self.play = false;
-        } else if self.t > s.duration {
-            self.t = s.duration;
-        }
 
         if !ui.ctx().wants_keyboard_input() {
             if ui.input(|i| i.key_pressed(eg::Key::Space)) {
@@ -48,16 +61,6 @@ impl Replay {
                 }
             }
         }
-        if self.play {
-            self.t = (self.t + get_frame_time() as f64 * self.speed).min(s.duration);
-            if self.t >= s.duration {
-                self.play = false;
-                if is_streaming {
-                    self.follow_live = true;
-                }
-            }
-        }
-
         let p = theme::Palette::from_ui(ui);
         ui.horizontal_wrapped(|ui| {
             // Recording-style [ ◉ LIVE ] button: snaps to scrubber tail when new data is incoming.

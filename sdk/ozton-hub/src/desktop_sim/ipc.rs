@@ -53,7 +53,7 @@ pub struct SimView {
     pub rows: u64,
     pub bytes: u64,
     pub session: Arc<crate::log::Session>,
-    pub report: serde_json::Value,
+    pub report: Arc<serde_json::Value>,
 }
 
 pub enum SimCommand {
@@ -476,7 +476,7 @@ impl Capture {
             rows,
             self.receiver.rejected as usize,
         ));
-        let report = ozton_analysis::analysis::summary(&session);
+        let report = Arc::new(ozton_analysis::analysis::summary(&session));
         SimView {
             rows: self.total as u64,
             bytes: self.bytes,
@@ -493,9 +493,12 @@ impl Capture {
 
 #[cfg(test)]
 mod tests {
+    use ozton_sim_core::{
+        protocol::{encode_joints, encode_score, WireJoint},
+        MatchMode, ScoreBreakdown,
+    };
+
     use super::*;
-    use ozton_sim_core::protocol::{encode_joints, encode_score, WireJoint};
-    use ozton_sim_core::{MatchMode, ScoreBreakdown};
 
     #[test]
     fn capture_drains_final_frame_before_eof() {
@@ -503,21 +506,29 @@ mod tests {
         let socket = dir.path().join("sim.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let mut client = UnixStream::connect(&socket).unwrap();
-        let snap = TruthSnapshot { time_us: 123_000, ..Default::default() };
-        client.write_all(&encode_frame(MSG_TRUTH, &snap.encode())).unwrap();
+        let snap = TruthSnapshot {
+            time_us: 123_000,
+            ..Default::default()
+        };
+        client
+            .write_all(&encode_frame(MSG_TRUTH, &snap.encode()))
+            .unwrap();
         drop(client);
         let (_tx, rx) = mpsc::channel();
         let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
-        run_bridge(listener, dir.path().join("run.log"), Default::default(), view.clone(), rx);
+        run_bridge(
+            listener,
+            dir.path().join("run.log"),
+            Default::default(),
+            view.clone(),
+            rx,
+        );
         assert_eq!(view.lock().unwrap().rows, 1);
     }
 
     #[test]
     fn capture_records_sim_events_into_unified_session_and_log() {
-        let dir = std::env::temp_dir().join(format!(
-            "ozton-hub-ipc-test-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("ozton-hub-ipc-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("sim_capture.log");
 

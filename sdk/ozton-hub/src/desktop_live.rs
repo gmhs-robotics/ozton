@@ -4,7 +4,7 @@ mod usb;
 use std::{
     path::{Path, PathBuf},
     sync::{mpsc, Arc},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 use egui_macroquad::egui as eg;
@@ -26,6 +26,7 @@ pub struct Live {
     retrying: bool,
     scanned: bool,
     last_capture: Option<PathBuf>,
+    last_view: Option<Arc<usb::View>>,
     review_on_close: bool,
     review_ready: Option<PathBuf>,
     pending_autoconnect: bool,
@@ -33,7 +34,10 @@ pub struct Live {
 
 impl Live {
     pub(super) fn view(&self) -> Option<Arc<usb::View>> {
-        Some(self.stream.as_ref()?.view.lock().ok()?.clone())
+        self.stream
+            .as_ref()
+            .and_then(|stream| stream.view.lock().ok().map(|v| Arc::clone(&v)))
+            .or_else(|| self.last_view.clone())
     }
 
     pub fn capture_path(&self) -> Option<&Path> {
@@ -41,6 +45,25 @@ impl Live {
             .as_ref()
             .map(|stream| stream.capture.as_path())
             .or(self.last_capture.as_deref())
+    }
+
+    pub fn port(&self) -> Option<&str> {
+        self.stream
+            .as_ref()
+            .map(|stream| stream.port.as_str())
+            .or(self.selected.as_deref())
+    }
+
+    pub fn active_port(&self) -> Option<&str> {
+        self.stream.as_ref().map(|stream| stream.port.as_str())
+    }
+
+    pub fn stop(&mut self) {
+        self.pending_autoconnect = false;
+        if let Some(stream) = &mut self.stream {
+            self.connected = false;
+            stream.disconnect();
+        }
     }
 
     pub fn stop_and_review(&mut self) {
@@ -83,7 +106,11 @@ impl Live {
         }
     }
 
-    pub fn poll(&mut self, root: Option<&Path>) -> Option<Result<&'static str, String>> {
+    pub fn poll(
+        &mut self,
+        root: Option<&Path>,
+        occupied: &[String],
+    ) -> Option<Result<&'static str, String>> {
         if let Some(scan) = &self.scan {
             match scan.try_recv() {
                 Ok(result) => {
@@ -117,29 +144,30 @@ impl Live {
         }
         if self.pending_autoconnect && self.scan.is_none() && !self.active() {
             self.pending_autoconnect = false;
-            if let Some(port) = self
+            let port = self
                 .selected
-                .clone()
-                .or_else(|| self.ports.first().map(|d| d.system_port.clone()))
-            {
-                let stamp = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis();
-                let name = format!("usb-{stamp}.log");
-                let capture = if let Some(root) = root {
+                .as_ref()
+                .filter(|port| !occupied.contains(port))
+                .cloned()
+                .or_else(|| {
+                    self.ports
+                        .iter()
+                        .map(|device| &device.system_port)
+                        .find(|port| !occupied.contains(port))
+                        .cloned()
+                });
+            if let Some(port) = port {
+                let name = crate::desktop_field::capture_name("usb");
+                let path = if let Some(root) = root {
                     let runs = root.join("runs");
-                    std::fs::create_dir_all(&runs)
-                        .ok()
-                        .map(|()| runs.join(&name))
+                    if let Err(error) = std::fs::create_dir_all(&runs) {
+                        return Some(Err(format!("Could not create runs folder: {error}")));
+                    }
+                    runs.join(name)
                 } else {
-                    Some(std::env::temp_dir().join(&name))
+                    std::env::temp_dir().join(name)
                 };
-                if let Some(path) = capture {
-                    self.last_capture = None;
-                    self.review_on_close = false;
-                    self.stream = Some(usb::Stream::open(port, path));
-                }
+                self.connect(port, path);
             }
         }
         let stream = self.stream.as_ref()?;
@@ -168,12 +196,21 @@ impl Live {
         self.connected = false;
         self.retrying = false;
         self.last_capture = Some(stream.capture.clone());
+        self.last_view = stream.view.lock().ok().map(|view| Arc::clone(&view));
         if self.review_on_close {
             self.review_ready = self.last_capture.clone();
         }
         self.review_on_close = false;
         self.stream = None;
         Some(result)
+    }
+
+    fn connect(&mut self, port: String, path: PathBuf) {
+        self.selected = Some(port.clone());
+        self.last_capture = None;
+        self.last_view = None;
+        self.review_on_close = false;
+        self.stream = Some(usb::Stream::open(port, path));
     }
 
     fn latest(&self) -> Option<usb::Sample> {
@@ -194,7 +231,13 @@ impl Live {
             .then_some(sample.position)
     }
 
-    pub(crate) fn toolbar(&mut self, ui: &mut eg::Ui, uploading: bool, root: Option<&Path>) {
+    pub(crate) fn toolbar(
+        &mut self,
+        ui: &mut eg::Ui,
+        uploading: bool,
+        root: Option<&Path>,
+        occupied: &[String],
+    ) {
         let p = Palette::from_ui(ui);
         if let Some(stream) = self.stream.as_mut() {
             ui.monospace(&stream.port);
@@ -233,33 +276,36 @@ impl Live {
                     .selected_text(selected_label.as_deref().unwrap_or("Choose V5 device"))
                     .show_ui(ui, |ui| {
                         for device in &self.ports {
-                            ui.selectable_value(
-                                &mut self.selected,
-                                Some(device.system_port.clone()),
-                                device.label(),
-                            );
+                            ui.add_enabled_ui(!occupied.contains(&device.system_port), |ui| {
+                                ui.selectable_value(
+                                    &mut self.selected,
+                                    Some(device.system_port.clone()),
+                                    device.label(),
+                                )
+                            });
                         }
                     });
                 if ui
                     .add_enabled_ui(
-                        !uploading && self.selected.is_some() && self.scan.is_none(),
+                        !uploading
+                            && self
+                                .selected
+                                .as_ref()
+                                .is_some_and(|port| !occupied.contains(port))
+                            && self.scan.is_none(),
                         |ui| theme::primary(ui, "Connect"),
                     )
                     .inner
                     .on_disabled_hover_text(if uploading {
                         "Wait for the firmware upload"
                     } else {
-                        "Choose a controller"
+                        "Choose a V5 device not in use by another tab"
                     })
                     .on_hover_text("Capture binary telemetry from the selected device")
                     .clicked()
                 {
                     if let Some(port) = self.selected.clone() {
-                        let stamp = SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_millis();
-                        let name = format!("usb-{stamp}.log");
+                        let name = crate::desktop_field::capture_name("usb");
                         let capture = if let Some(root) = root {
                             let runs = root.join("runs");
                             match std::fs::create_dir_all(&runs) {
@@ -276,9 +322,7 @@ impl Live {
                                 .save_file()
                         };
                         if let Some(path) = capture {
-                            self.last_capture = None;
-                            self.review_on_close = false;
-                            self.stream = Some(usb::Stream::open(port, path));
+                            self.connect(port, path);
                         }
                     }
                 }
@@ -358,8 +402,8 @@ impl Live {
 
 impl App {
     pub(crate) fn save_recording_copy(&mut self, source: PathBuf) {
-        if self.live.active() {
-            self.fail("Stop the USB capture before saving a separate copy");
+        if self.field.capture_active(&source) {
+            self.fail("Stop the capture before saving a separate copy");
             return;
         }
         if !source.is_file() {

@@ -20,7 +20,11 @@ rfd = "0.15.4"
 arboard = { version = "3", features = ["wayland-data-control"] }
 tempfile = "3"
 vex-v5-serial = { version = "0.5.1", default-features = false, features = ["serial"] }
-tokio = { version = "1", features = ["rt", "time"] }
+tokio = { version = "1", features = ["rt", "time", "net", "sync"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+getrandom = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+subtle = "2"
 
 ozton-analysis = { path = "../ozton-analysis" }
 ozton-cli = { path = "../ozton-cli" }

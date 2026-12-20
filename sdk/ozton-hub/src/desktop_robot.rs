@@ -48,7 +48,7 @@ impl App {
                     if let Err(e) = project::apply_description(project, &robot) {
                         self.fail(e);
                     } else {
-                        self.assets_key.clear();
+                        self.preview_geometry = Default::default();
                         self.succeed("Robot description saved");
                     }
                 }
@@ -84,9 +84,11 @@ impl App {
             }
         }
         if let Some(root) = self.root().map(Path::to_path_buf) {
-            let sim_running = self.sim.running();
+            let sim_running = self.field.sims().any(|sim| sim.running());
             if let Some((spec, hot_push)) = self.sim_config.ui(ui, &root, sim_running) {
-                self.sim.force_refresh_routes(Some(&root));
+                for sim in self.field.sims() {
+                    sim.force_refresh_routes(Some(&root));
+                }
                 if let (Some(cad), Some(project)) = (&spec.cad, &mut self.project) {
                     if !cad.glb_path.as_os_str().is_empty() && root.join(&cad.glb_path).is_file() {
                         project.cad = Some(ozton_analysis::project::Cad {
@@ -96,13 +98,15 @@ impl App {
                             rotation_xyzw: cad.rotation_xyzw,
                             joints: Default::default(),
                         });
-                        self.robot_model_key.clear();
+                        self.preview_geometry = Default::default();
                         self.dirty = true;
                     }
                 }
                 if hot_push {
                     #[cfg(unix)]
-                    self.sim.load_params(spec.physics);
+                    for sim in self.field.sims() {
+                        sim.load_params(spec.physics);
+                    }
                 }
             }
         }

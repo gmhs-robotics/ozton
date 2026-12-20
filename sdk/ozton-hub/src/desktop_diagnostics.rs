@@ -16,7 +16,7 @@ impl App {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
-                    self.recordings.loaded.is_some(),
+                    self.field.recording().is_some(),
                     eg::Button::new("Export JSON…"),
                 )
                 .on_hover_text("Export the summary for every session in the active recording")
@@ -117,12 +117,7 @@ impl App {
             }
             return;
         }
-        let Some(session_count) = self
-            .recordings
-            .loaded
-            .as_ref()
-            .map(|run| run.sessions.len())
-        else {
+        let Some((run, index)) = self.field.recording() else {
             theme::panel(ui).show(ui, |ui| {
                 ui.heading("No active recording");
                 ui.label("Open an Ozton log to inspect its sessions.");
@@ -132,7 +127,9 @@ impl App {
             });
             return;
         };
-        let mut selected = self.session;
+        let mut selected = index;
+        let session_count = run.sessions.len();
+        let run = std::sync::Arc::clone(run);
         eg::ComboBox::from_id_salt("diagnostic_session")
             .selected_text(format!("Session {}", selected + 1))
             .show_ui(ui, |ui| {
@@ -140,15 +137,12 @@ impl App {
                     ui.selectable_value(&mut selected, i, format!("Session {}", i + 1));
                 }
             });
-        if selected != self.session {
-            self.select_session(selected);
+        if selected != index {
+            if let Some(tab) = self.field.last_replay.and_then(|id| self.field.tab_mut(id)) {
+                tab.select_recording_session(selected);
+            }
         }
-        let run = self
-            .recordings
-            .loaded
-            .as_ref()
-            .expect("recording selected above");
-        let report = &run.reports[self.session];
+        let report = &run.reports[selected];
         match self.analysis_tab {
             0 => {
                 let p = theme::Palette::from_ui(ui);
@@ -174,7 +168,7 @@ impl App {
                     eg::TextEdit::singleline(&mut self.diagnostic_filter)
                         .hint_text("Filter events…"),
                 );
-                let s = &run.sessions[self.session];
+                let s = &run.sessions[selected];
                 let filter = self.diagnostic_filter.to_lowercase();
                 for row in s.rows.iter().filter(|r| analysis::event(r)) {
                     let title = analysis::event_title(row);
@@ -185,9 +179,13 @@ impl App {
                                 .on_hover_text("Jump to this event in 3D Replay")
                                 .clicked()
                             {
-                                self.replay.seek(row.time.unwrap_or(0.0));
-                                self.field_source = crate::FieldSource::Recording;
-                                self.page = Page::Field;
+                                if let Some(id) = self.field.last_replay {
+                                    self.field.focus(id);
+                                    if let Some(tab) = self.field.tab_mut(id) {
+                                        tab.replay.seek(row.time.unwrap_or(0.0));
+                                    }
+                                    self.page = Page::Field;
+                                }
                             }
                             ui.label(title);
                         });

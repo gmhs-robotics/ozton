@@ -87,7 +87,7 @@ impl App {
             self.fail("Save or reload the robot description before switching projects");
             return;
         }
-        if self.busy() || self.live.active() {
+        if self.busy() || self.field.usb_active() {
             self.fail("Wait for active tasks to finish before switching projects");
             return;
         }
@@ -106,12 +106,12 @@ impl App {
                 self.deployment.set_root(path.parent());
                 self.dirty = false;
                 self.recordings = Runs::default();
-                self.live = Default::default();
-                self.select_session(0);
+                self.field.reset_project();
+                self.tuning = Default::default();
                 self.editor = Default::default();
                 self.description
                     .open(path.parent().unwrap_or(Path::new(".")));
-                self.assets_key.clear();
+                self.preview_geometry = Default::default();
                 self.prefs.recent.retain(|recent| recent != &path);
                 self.prefs.recent.insert(0, path.clone());
                 self.prefs.recent.truncate(12);
@@ -131,7 +131,7 @@ impl App {
             self.fail("Save or discard edits before closing the project");
             return;
         }
-        if self.busy() || self.live.active() {
+        if self.busy() || self.field.usb_active() {
             self.fail("Wait for active tasks to finish before closing the project");
             return;
         }
@@ -141,11 +141,11 @@ impl App {
         self.deployment.set_root(None);
         self.recordings = Runs::default();
         self.runs.clear();
-        self.live = Default::default();
-        self.select_session(0);
+        self.field.reset_project();
+        self.tuning = Default::default();
         self.editor = Default::default();
         self.description = Default::default();
-        self.assets_key.clear();
+        self.preview_geometry = Default::default();
         self.prefs.last_project = None;
         self.persist_preferences();
         self.page = Page::Robot;

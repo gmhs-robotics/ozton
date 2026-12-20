@@ -1,4 +1,4 @@
-//! Native host autonomous & driver physics simulator runner (`FieldSource::Sim`).
+//! Native host autonomous and driver physics simulator runner.
 
 #[cfg(unix)]
 mod ipc;
@@ -8,19 +8,18 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{mpsc, Arc},
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use egui_macroquad::egui as eg;
+#[cfg(unix)]
+pub use ipc::{SimStatus, SimView};
 use ozton_sim_core::{
     protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
     FieldRegistry, PhysicsParams, SimRobotSpec,
 };
 
 use crate::{theme, theme::Palette};
-
-#[cfg(unix)]
-pub use ipc::{SimStatus, SimView};
 
 const DEFAULT_ROUTES: [&str; 1] = ["default"];
 const CONTROLLER_SEND_INTERVAL: Duration = Duration::from_millis(33);
@@ -116,9 +115,12 @@ pub struct Sim {
     child: Option<Child>,
     #[cfg(unix)]
     bridge: Option<ipc::IpcBridge>,
+    #[cfg(unix)]
+    socket_dir: Option<tempfile::TempDir>,
     last_capture: Option<PathBuf>,
     last_error: Option<String>,
-    run_counter: u64,
+    #[cfg(unix)]
+    last_view: Option<Arc<SimView>>,
     ui_controller: ControllerInput,
     last_sent_controller: ControllerInput,
     last_controller_send: Instant,
@@ -141,9 +143,12 @@ impl Default for Sim {
             child: None,
             #[cfg(unix)]
             bridge: None,
+            #[cfg(unix)]
+            socket_dir: None,
             last_capture: None,
             last_error: None,
-            run_counter: 0,
+            #[cfg(unix)]
+            last_view: None,
             ui_controller: ControllerInput::default(),
             last_sent_controller: ControllerInput::default(),
             last_controller_send: Instant::now(),
@@ -237,7 +242,10 @@ impl Sim {
 
     #[cfg(unix)]
     pub fn view(&self) -> Option<Arc<SimView>> {
-        Some(self.bridge.as_ref()?.view.lock().ok()?.clone())
+        self.bridge
+            .as_ref()
+            .and_then(|bridge| bridge.view.lock().ok().map(|view| Arc::clone(&view)))
+            .or_else(|| self.last_view.clone())
     }
 
     #[cfg(unix)]
@@ -272,7 +280,12 @@ impl Sim {
         #[cfg(unix)]
         if let Some(bridge) = self.bridge.take() {
             self.last_capture = Some(bridge.capture_path.clone());
+            self.last_view = bridge.view.lock().ok().map(|view| Arc::clone(&view));
             bridge.send(ipc::SimCommand::Quit);
+        }
+        #[cfg(unix)]
+        {
+            self.socket_dir = None;
         }
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
@@ -359,7 +372,12 @@ impl Sim {
         } else {
             ControllerInput::default()
         };
-        let combined = combine_controller(kb, self.ui_controller);
+        let combined = if active_sim_source {
+            combine_controller(kb, self.ui_controller)
+        } else {
+            self.ui_controller = ControllerInput::default();
+            ControllerInput::default()
+        };
         if combined != self.last_sent_controller
             || self.last_controller_send.elapsed() >= CONTROLLER_SEND_INTERVAL
         {
@@ -380,14 +398,10 @@ impl Sim {
         }
         #[cfg(unix)]
         {
-            self.run_counter += 1;
-            let stamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
             let runs_dir = root.join("runs");
-            let _ = std::fs::create_dir_all(&runs_dir);
-            let capture_path = runs_dir.join(format!("sim-{stamp}.log"));
+            std::fs::create_dir_all(&runs_dir)
+                .map_err(|error| format!("Could not create runs folder: {error}"))?;
+            let capture_path = runs_dir.join(crate::desktop_field::capture_name("sim"));
             let sock_dir = {
                 let tmp = std::env::temp_dir();
                 if tmp.as_os_str().len() <= 60 {
@@ -396,11 +410,11 @@ impl Sim {
                     PathBuf::from("/tmp")
                 }
             };
-            let socket_path = sock_dir.join(format!(
-                "ozton-sim-{}-{}.sock",
-                std::process::id(),
-                self.run_counter
-            ));
+            let socket_dir = tempfile::Builder::new()
+                .prefix("ozton-sim-")
+                .tempdir_in(sock_dir)
+                .map_err(|error| format!("Could not create simulator socket directory: {error}"))?;
+            let socket_path = socket_dir.path().join("ipc.sock");
 
             let bridge = ipc::IpcBridge::bind(socket_path.clone(), capture_path)?;
             let child = Command::new(binary)
@@ -417,6 +431,8 @@ impl Sim {
                 .spawn()
                 .map_err(|e| format!("Could not start simulated robot binary: {e}"))?;
 
+            self.last_view = None;
+            self.socket_dir = Some(socket_dir);
             self.bridge = Some(bridge);
             self.child = Some(child);
             Ok(())

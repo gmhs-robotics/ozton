@@ -12,7 +12,7 @@ Every request uses `Authorization: Bearer <token>`. All routes are under `/v1`. 
 
 Keep a stable UUID string per publisher, lowercased before use. IDs may contain 1–64 ASCII letters, digits, underscores or hyphens (case-sensitive). Send sequentially for each camera and discard frames while an upload is in flight. A sequence may skip values and must increase separately for frames and poses for the lifetime of that ID on a listener. On publisher restart, use a new UUID. A stale sequence returns 409. The Hub keeps the newest frame and newest pose, expires inactive publishers after 30 seconds and supports up to 8 concurrent publishers. Capacity returns 429.
 
-Send upright, orientation-corrected JPEGs no larger than 1 MiB and at most 1280 pixels per side. Aim for 5 frames per second with a short request timeout. Hub rejects malformed JPEGs. The camera view marks old data stale after 2 seconds.
+Send upright, orientation-corrected JPEGs no larger than 1 MiB and at most 1280 pixels per side. Aim for 5 frames per second with a short request timeout. Hub rejects malformed JPEGs. The camera view marks old data stale after 2 seconds. The synthetic [frame.jpg](frame.jpg) fixture can be sent as a request body.
 
 Pose upload is optional. Only send pose observations when field alignment is available. Use meters and radians, origin at field center, +x right, +y forward, heading zero forward and positive turning left. Pose sequence reflects observation order. The Hub uses arrival time for freshness. Pose is external comparison data shown in a camera view, separate from robot localization. There is no pose fusion, clock synchronization, or field calibration in this protocol.
 
