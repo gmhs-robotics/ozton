@@ -14,17 +14,31 @@ nix develop .#hub -c cargo clippy --manifest-path sdk/Cargo.toml --locked -p ozt
 
 Both workspace checks and the Hub release build passed. The SDK run passed 30 tests, including synthetic USB frames compared byte-for-byte with an SD recording, independent replay cursors, simulator capture through the last frame, and HTTP requests with two camera publishers. Hub-only Clippy passed with existing warnings. Dependency-wide Clippy stops on the existing `collapsible_if` denial in `sdk/ozton-v5/src/radio.rs`. The local CLI also passed `capabilities`, JSON-line `serve`, MCP initialization and tool listing over stdio, and `description-read` against the checked-in robot fixture. Hosted CI has yet to run for this local branch.
 
+The documentation built with mdBook 0.5.3.
+
 ## Desktop and private transport
 
-On NixOS under Xvfb, the release Hub tiled two synthetic replay logs with two JPEG camera tabs. Each log contained a registration and a distinct five-second pose track encoded with the current diagnostics wire writer. The camera inspector showed the fixture pose and marked it stale when updates stopped. Two Clawbot simulations ran concurrently in another smoke test. Their separate capture files decoded to 5,297 and 5,379 rows with zero decoder errors. The Hub displayed each simulation’s own clock and virtual Brain screen.
+On NixOS under Xvfb, the release Hub tiled two synthetic replay logs with two JPEG camera tabs. Each log contained a registration and a distinct five-second pose track encoded with the current diagnostics wire writer. Playing one replay left the other at 0.00 seconds. The camera inspector showed the fixture pose and marked it stale when updates stopped. Two Clawbot simulations ran concurrently in another smoke test. Their separate capture files decoded to 5,297 and 5,379 rows with zero decoder errors. The Hub displayed each simulation’s own clock and virtual Brain screen.
+
+The revised Field workspace displayed both supplied photographs as separate camera sources beside the two replay logs. Both JPEG requests returned 204. Hiding the sidebar and timeline expanded both replay viewports in tiled mode.
 
 The loopback listener accepted both JPEG publishers and rejected an unauthenticated status request. The release build then bound to the NixOS host’s Tailscale IPv4. An authenticated request from the Mac returned the open Hub sessions, an unauthenticated request returned 401, and stopping the listener closed the port.
 
-No physical V5, iPhone, field alignment, or real camera pose accuracy was tested.
+## Optical GPS photo references
+
+The original private `IMG_3898.jpg` and `IMG_3899.jpg` show two adjacent Override field walls. Independent luminance sampling of the complementary rows matched three code windows in both images against the Hub CAD strip generator. Columns are zero-based from the start of each strip.
+
+| Visible strip | First matching column | Consecutive columns matched |
+| --- | ---: | ---: |
+| #1, left wall | 15 | 30 |
+| #2, right wall near the far corner | 10 | 40 |
+| #2, right wall toward the near corner | 78 | 38 |
+
+The photographs provide strip recognition evidence. Metric pose accuracy requires known camera intrinsics and a surveyed reference pose. Neither photograph includes those measurements. The originals are outside the repository. No physical V5 or iPhone was used.
 
 ## Reproduce a local camera request
 
-Open **Field → Companion**, start the listener on `127.0.0.1:8710`, and copy the pairing token. From the repository root in Bash:
+Open **Companion** in the Field workspace's **Sessions** list, start the listener on `127.0.0.1:8710`, and copy the pairing token. From the repository root in Bash:
 
 ```sh
 read -rs -p 'Pairing token: ' ozton_pairing_token
