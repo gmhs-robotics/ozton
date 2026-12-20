@@ -27,7 +27,7 @@
 		B10000000000000000000018 /* GrayscaleImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000019 /* GrayscaleImage.swift */; };
 		B10000000000000000000019 /* GpsStripDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000020 /* GpsStripDecoder.swift */; };
 		B10000000000000000000020 /* GpsStripDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000021 /* GpsStripDetector.swift */; };
-		B10000000000000000000021 /* GpsPoseSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000022 /* GpsPoseSolver.swift */; };
+		B10000000000000000000021 /* CameraPose.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000022 /* CameraPose.swift */; };
 		B10000000000000000000022 /* OpticalLocalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000023 /* OpticalLocalizer.swift */; };
 		B10000000000000000000023 /* GpsInspectorSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000024 /* GpsInspectorSectionView.swift */; };
 		B20000000000000000000001 /* FixtureLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000001 /* FixtureLoader.swift */; };
@@ -39,6 +39,23 @@
 		B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000007 /* GpsFieldGeometryTests.swift */; };
 		B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000008 /* GpsPoseSolverTests.swift */; };
 		B20000000000000000000009 /* GpsSamplePhotosTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000009 /* GpsSamplePhotosTests.swift */; };
+		B30000000000000000000001 /* FieldLandmarkMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000001 /* FieldLandmarkMap.swift */; };
+		B30000000000000000000002 /* MetalFieldVision.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000002 /* MetalFieldVision.swift */; };
+		B30000000000000000000003 /* MetalFieldEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000003 /* MetalFieldEngine.swift */; };
+		B30000000000000000000004 /* FieldLuma.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000004 /* FieldLuma.metal */; };
+		B30000000000000000000005 /* FieldTag.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000005 /* FieldTag.metal */; };
+		B30000000000000000000006 /* FieldGPS.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000006 /* FieldGPS.metal */; };
+		B30000000000000000000007 /* FieldSelect.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000007 /* FieldSelect.metal */; };
+		B30000000000000000000008 /* FieldPose.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000008 /* FieldPose.metal */; };
+		B3000000000000000000000B /* v1.json in Resources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000B /* v1.json */; };
+		B3000000000000000000000C /* CameraFrameProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000C /* CameraFrameProcessor.swift */; };
+		B3000000000000000000000D /* MetalFieldVisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000D /* MetalFieldVisionTests.swift */; };
+		B3000000000000000000000E /* RobotTagCodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000E /* RobotTagCodes.swift */; };
+		B3000000000000000000000F /* apriltag-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000F /* apriltag-LICENSE.txt */; };
+		B30000000000000000000010 /* FieldPhotoAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000010 /* FieldPhotoAnalysis.swift */; };
+		B30000000000000000000011 /* GpsPoseSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000011 /* GpsPoseSolver.swift */; };
+		B30000000000000000000012 /* MetalFieldVisionFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000012 /* MetalFieldVisionFixtures.swift */; };
+		B30000000000000000000015 /* CameraIntrinsics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000015 /* CameraIntrinsics.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,12 +88,12 @@
 		F10000000000000000000015 /* CameraPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewView.swift; sourceTree = "<group>"; };
 		F10000000000000000000016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F10000000000000000000017 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		F10000000000000000000018 /* GpsFieldGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometry.swift; sourceTree = "<group>"; };
-		F10000000000000000000019 /* GrayscaleImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrayscaleImage.swift; sourceTree = "<group>"; };
-		F10000000000000000000020 /* GpsStripDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsStripDecoder.swift; sourceTree = "<group>"; };
-		F10000000000000000000021 /* GpsStripDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsStripDetector.swift; sourceTree = "<group>"; };
-		F10000000000000000000022 /* GpsPoseSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolver.swift; sourceTree = "<group>"; };
-		F10000000000000000000023 /* OpticalLocalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpticalLocalizer.swift; sourceTree = "<group>"; };
+		F10000000000000000000018 /* GpsFieldGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsFieldGeometry.swift; path = "GPSReference/GpsFieldGeometry.swift"; sourceTree = "<group>"; };
+		F10000000000000000000019 /* GrayscaleImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GrayscaleImage.swift; path = "GPSReference/GrayscaleImage.swift"; sourceTree = "<group>"; };
+		F10000000000000000000020 /* GpsStripDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsStripDecoder.swift; path = "GPSReference/GpsStripDecoder.swift"; sourceTree = "<group>"; };
+		F10000000000000000000021 /* GpsStripDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsStripDetector.swift; path = "GPSReference/GpsStripDetector.swift"; sourceTree = "<group>"; };
+		F10000000000000000000022 /* CameraPose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPose.swift; sourceTree = "<group>"; };
+		F10000000000000000000023 /* OpticalLocalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OpticalLocalizer.swift; path = "GPSReference/OpticalLocalizer.swift"; sourceTree = "<group>"; };
 		F10000000000000000000024 /* GpsInspectorSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsInspectorSectionView.swift; sourceTree = "<group>"; };
 		F20000000000000000000001 /* FixtureLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureLoader.swift; sourceTree = "<group>"; };
 		F20000000000000000000002 /* MockURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockURLProtocol.swift; sourceTree = "<group>"; };
@@ -87,6 +104,27 @@
 		F20000000000000000000007 /* GpsFieldGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometryTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000008 /* GpsPoseSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolverTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000009 /* GpsSamplePhotosTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsSamplePhotosTests.swift; sourceTree = "<group>"; };
+		F30000000000000000000001 /* FieldLandmarkMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FieldLandmarkMap.swift; path = "OztonFieldCompanion/Vision/FieldLandmarkMap.swift"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000002 /* MetalFieldVision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldVision.swift; path = "OztonFieldCompanion/Vision/MetalFieldVision.swift"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000003 /* MetalFieldEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldEngine.swift; path = "OztonFieldCompanion/Vision/MetalFieldEngine.swift"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000004 /* FieldLuma.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldLuma.metal; path = "OztonFieldCompanion/Vision/FieldLuma.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000005 /* FieldTag.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldTag.metal; path = "OztonFieldCompanion/Vision/FieldTag.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000006 /* FieldGPS.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldGPS.metal; path = "OztonFieldCompanion/Vision/FieldGPS.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000007 /* FieldSelect.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldSelect.metal; path = "OztonFieldCompanion/Vision/FieldSelect.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000008 /* FieldPose.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldPose.metal; path = "OztonFieldCompanion/Vision/FieldPose.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000009 /* FieldVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldVision.h; path = "OztonFieldCompanion/Vision/FieldVision.h"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000A /* FieldPoseMath.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldPoseMath.h; path = "OztonFieldCompanion/Vision/FieldPoseMath.h"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000B /* v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = v1.json; path = "../ozton-hub/companion/field-map/v1.json"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000C /* CameraFrameProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraFrameProcessor.swift; path = "OztonFieldCompanion/Camera/CameraFrameProcessor.swift"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000D /* MetalFieldVisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldVisionTests.swift; path = "OztonFieldCompanionTests/MetalFieldVisionTests.swift"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000E /* RobotTagCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagCodes.swift; path = "OztonFieldCompanion/Vision/RobotTagCodes.swift"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000F /* apriltag-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = apriltag-LICENSE.txt; path = "../ozton-hub/companion/field-map/apriltag-LICENSE.txt"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000010 /* FieldPhotoAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FieldPhotoAnalysis.swift; path = "OztonFieldCompanion/Vision/FieldPhotoAnalysis.swift"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000011 /* GpsPoseSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsPoseSolver.swift; path = "OztonFieldCompanionTests/GPSReference/GpsPoseSolver.swift"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000012 /* MetalFieldVisionFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalFieldVisionFixtures.swift; sourceTree = "<group>"; };
+		F30000000000000000000013 /* FieldTagContour.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldTagContour.h; path = "OztonFieldCompanion/Vision/FieldTagContour.h"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000014 /* FieldGPSDecode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldGPSDecode.h; path = "OztonFieldCompanion/Vision/FieldGPSDecode.h"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000015 /* CameraIntrinsics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraIntrinsics.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -123,6 +161,22 @@
 				E10000000000000000000004 /* Protocol */,
 				E10000000000000000000005 /* Networking */,
 				E10000000000000000000006 /* Camera */,
+				F30000000000000000000001 /* FieldLandmarkMap.swift */,
+				F30000000000000000000002 /* MetalFieldVision.swift */,
+				F30000000000000000000003 /* MetalFieldEngine.swift */,
+				F30000000000000000000004 /* FieldLuma.metal */,
+				F30000000000000000000005 /* FieldTag.metal */,
+				F30000000000000000000006 /* FieldGPS.metal */,
+				F30000000000000000000007 /* FieldSelect.metal */,
+				F30000000000000000000008 /* FieldPose.metal */,
+				F30000000000000000000009 /* FieldVision.h */,
+				F3000000000000000000000A /* FieldPoseMath.h */,
+				F3000000000000000000000B /* v1.json */,
+				F3000000000000000000000E /* RobotTagCodes.swift */,
+				F3000000000000000000000F /* apriltag-LICENSE.txt */,
+				F30000000000000000000010 /* FieldPhotoAnalysis.swift */,
+				F30000000000000000000013 /* FieldTagContour.h */,
+				F30000000000000000000014 /* FieldGPSDecode.h */,
 				E10000000000000000000010 /* GPS */,
 				E10000000000000000000007 /* Views */,
 				F10000000000000000000016 /* Assets.xcassets */,
@@ -164,6 +218,7 @@
 				F10000000000000000000007 /* FrameEncoder.swift */,
 				F10000000000000000000008 /* CameraAuthorization.swift */,
 				F10000000000000000000009 /* CameraCaptureService.swift */,
+				F3000000000000000000000C /* CameraFrameProcessor.swift */,
 				F10000000000000000000010 /* CameraPublisher.swift */,
 			);
 			path = Camera;
@@ -185,12 +240,8 @@
 		E10000000000000000000010 /* GPS */ = {
 			isa = PBXGroup;
 			children = (
-				F10000000000000000000018 /* GpsFieldGeometry.swift */,
-				F10000000000000000000019 /* GrayscaleImage.swift */,
-				F10000000000000000000020 /* GpsStripDecoder.swift */,
-				F10000000000000000000021 /* GpsStripDetector.swift */,
-				F10000000000000000000022 /* GpsPoseSolver.swift */,
-				F10000000000000000000023 /* OpticalLocalizer.swift */,
+				F10000000000000000000022 /* CameraPose.swift */,
+				F30000000000000000000015 /* CameraIntrinsics.swift */,
 			);
 			path = GPS;
 			sourceTree = "<group>";
@@ -206,7 +257,15 @@
 				F20000000000000000000006 /* CameraPublisherTests.swift */,
 				F20000000000000000000007 /* GpsFieldGeometryTests.swift */,
 				F20000000000000000000008 /* GpsPoseSolverTests.swift */,
+				F10000000000000000000018 /* GpsFieldGeometry.swift */,
+				F10000000000000000000019 /* GrayscaleImage.swift */,
+				F10000000000000000000020 /* GpsStripDecoder.swift */,
+				F10000000000000000000021 /* GpsStripDetector.swift */,
+				F10000000000000000000023 /* OpticalLocalizer.swift */,
+				F30000000000000000000011 /* GpsPoseSolver.swift */,
 				F20000000000000000000009 /* GpsSamplePhotosTests.swift */,
+				F3000000000000000000000D /* MetalFieldVisionTests.swift */,
+				F30000000000000000000012 /* MetalFieldVisionFixtures.swift */,
 			);
 			path = OztonFieldCompanionTests;
 			sourceTree = "<group>";
@@ -301,7 +360,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B3000000000000000000000B /* v1.json in Resources */,
 				B10000000000000000000016 /* Assets.xcassets in Resources */,
+				B3000000000000000000000F /* apriltag-LICENSE.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -319,7 +380,17 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B30000000000000000000001 /* FieldLandmarkMap.swift in Sources */,
+				B30000000000000000000002 /* MetalFieldVision.swift in Sources */,
+				B30000000000000000000003 /* MetalFieldEngine.swift in Sources */,
+				B30000000000000000000004 /* FieldLuma.metal in Sources */,
+				B30000000000000000000005 /* FieldTag.metal in Sources */,
+				B30000000000000000000006 /* FieldGPS.metal in Sources */,
+				B30000000000000000000007 /* FieldSelect.metal in Sources */,
+				B30000000000000000000008 /* FieldPose.metal in Sources */,
 				B10000000000000000000001 /* OztonFieldCompanionApp.swift in Sources */,
+				B30000000000000000000010 /* FieldPhotoAnalysis.swift in Sources */,
+				B3000000000000000000000E /* RobotTagCodes.swift in Sources */,
 				B10000000000000000000002 /* CompanionStore.swift in Sources */,
 				B10000000000000000000003 /* CompanionProtocol.swift in Sources */,
 				B10000000000000000000004 /* CompanionModels.swift in Sources */,
@@ -328,18 +399,15 @@
 				B10000000000000000000007 /* FrameEncoder.swift in Sources */,
 				B10000000000000000000008 /* CameraAuthorization.swift in Sources */,
 				B10000000000000000000009 /* CameraCaptureService.swift in Sources */,
+				B3000000000000000000000C /* CameraFrameProcessor.swift in Sources */,
 				B10000000000000000000010 /* CameraPublisher.swift in Sources */,
 				B10000000000000000000011 /* ContentView.swift in Sources */,
 				B10000000000000000000012 /* ConnectionSectionView.swift in Sources */,
 				B10000000000000000000013 /* SessionListSectionView.swift in Sources */,
 				B10000000000000000000014 /* CameraPublisherSectionView.swift in Sources */,
 				B10000000000000000000015 /* CameraPreviewView.swift in Sources */,
-				B10000000000000000000017 /* GpsFieldGeometry.swift in Sources */,
-				B10000000000000000000018 /* GrayscaleImage.swift in Sources */,
-				B10000000000000000000019 /* GpsStripDecoder.swift in Sources */,
-				B10000000000000000000020 /* GpsStripDetector.swift in Sources */,
-				B10000000000000000000021 /* GpsPoseSolver.swift in Sources */,
-				B10000000000000000000022 /* OpticalLocalizer.swift in Sources */,
+				B10000000000000000000021 /* CameraPose.swift in Sources */,
+				B30000000000000000000015 /* CameraIntrinsics.swift in Sources */,
 				B10000000000000000000023 /* GpsInspectorSectionView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -356,7 +424,15 @@
 				B20000000000000000000006 /* CameraPublisherTests.swift in Sources */,
 				B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */,
 				B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */,
+				B10000000000000000000017 /* GpsFieldGeometry.swift in Sources */,
+				B10000000000000000000018 /* GrayscaleImage.swift in Sources */,
+				B10000000000000000000019 /* GpsStripDecoder.swift in Sources */,
+				B10000000000000000000020 /* GpsStripDetector.swift in Sources */,
+				B10000000000000000000022 /* OpticalLocalizer.swift in Sources */,
 				B20000000000000000000009 /* GpsSamplePhotosTests.swift in Sources */,
+				B30000000000000000000011 /* GpsPoseSolver.swift in Sources */,
+				B3000000000000000000000D /* MetalFieldVisionTests.swift in Sources */,
+				B30000000000000000000012 /* MetalFieldVisionFixtures.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -391,6 +467,7 @@
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_STRICT_CONCURRENCY = complete;
+				MTL_FAST_MATH = NO;
 				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
@@ -411,6 +488,7 @@
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_STRICT_CONCURRENCY = complete;
+				MTL_FAST_MATH = NO;
 				SWIFT_VERSION = 6.0;
 				VALIDATE_PRODUCT = YES;
 			};

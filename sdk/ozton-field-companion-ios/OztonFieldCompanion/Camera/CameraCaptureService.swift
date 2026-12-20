@@ -4,6 +4,7 @@ import CoreVideo
 import Foundation
 import ImageIO
 import simd
+import os
 
 /// Lifecycle and error events reported by `CameraCaptureService`.
 enum CameraCaptureEvent: Sendable {
@@ -12,12 +13,19 @@ enum CameraCaptureEvent: Sendable {
     case runtimeError(String)
 }
 
+/// A single admitted capture owns both the upright JPEG and all of its analysis.
+struct LiveCameraFrame: Sendable {
+    let id: UInt64
+    let capturedAt: Date
+    let image: AnalyzedFieldImage
+}
+
 /// Owns the `AVCaptureSession` for opt-in preview, frame delivery, and live camera intrinsics.
 ///
 /// All session mutation runs on `sessionQueue`. Sample buffers are delivered
-/// on `outputQueue` so JPEG encoding and optical GPS never block the main actor.
+/// on `outputQueue`. Only that queue accesses the processor and its Metal workspace.
 final class CameraCaptureService: NSObject, @unchecked Sendable {
-    let session = AVCaptureSession()
+    private let session = AVCaptureSession()
 
     private let sessionQueue = DispatchQueue(label: "dev.ozton.fieldcompanion.camera.session")
     private let outputQueue = DispatchQueue(
@@ -27,17 +35,20 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
     private let videoOutput = AVCaptureVideoDataOutput()
 
     private var isConfigured = false
-    private var appliedRotationAngle: CGFloat = 0
     private var notificationTokens: [NSObjectProtocol] = []
-    private var frameHandler: (@Sendable (CVPixelBuffer, CGImagePropertyOrientation, CameraIntrinsics?) -> Void)?
-    private var eventHandler: (@Sendable (CameraCaptureEvent) -> Void)?
+    private struct Handlers: Sendable {
+        var frame: @Sendable (LiveCameraFrame) -> Void
+        var event: @Sendable (CameraCaptureEvent) -> Void
+    }
+    private let handlers = OSAllocatedUnfairLock<Handlers?>(initialState: nil)
+    private let processor = CameraFrameProcessor()
 
     deinit {
         removeObservers()
     }
 
     func start(
-        onFrame: @escaping @Sendable (CVPixelBuffer, CGImagePropertyOrientation, CameraIntrinsics?) -> Void,
+        onFrame: @escaping @Sendable (LiveCameraFrame) -> Void,
         onEvent: @escaping @Sendable (CameraCaptureEvent) -> Void
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
@@ -49,9 +60,8 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
                     return
                 }
                 do {
-                    self.frameHandler = onFrame
-                    self.eventHandler = onEvent
                     try self.configureIfNeeded()
+                    self.handlers.withLock { $0 = Handlers(frame: onFrame, event: onEvent) }
                     self.registerObserversIfNeeded()
                     if !self.session.isRunning {
                         self.session.startRunning()
@@ -67,8 +77,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
     func stop() {
         sessionQueue.async { [weak self] in
             guard let self else { return }
-            self.frameHandler = nil
-            self.eventHandler = nil
+            self.handlers.withLock { $0 = nil }
             self.removeObservers()
             if self.session.isRunning {
                 self.session.stopRunning()
@@ -108,6 +117,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         videoOutput.setSampleBufferDelegate(self, queue: outputQueue)
 
         guard session.canAddOutput(videoOutput) else {
+            session.removeInput(input)
             throw CaptureError.configurationFailed("Unable to attach video frame output.")
         }
         session.addOutput(videoOutput)
@@ -118,10 +128,8 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
             // applied consistently to grayscale analysis, K, and the upright JPEG.
             if connection.isVideoRotationAngleSupported(0) {
                 connection.videoRotationAngle = 0
-                appliedRotationAngle = 0
             } else if connection.isVideoRotationAngleSupported(90) {
                 connection.videoRotationAngle = 90
-                appliedRotationAngle = 90
             }
             if connection.isCameraIntrinsicMatrixDeliverySupported {
                 connection.isCameraIntrinsicMatrixDeliveryEnabled = true
@@ -141,7 +149,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
             queue: nil
         ) { [weak self] notification in
             let reasonDescription = Self.interruptionReason(from: notification)
-            self?.eventHandler?(.interrupted(reason: reasonDescription))
+            self?.handlers.withLock { $0?.event }?(.interrupted(reason: reasonDescription))
         }
 
         let interruptionEnded = center.addObserver(
@@ -149,7 +157,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
             object: session,
             queue: nil
         ) { [weak self] _ in
-            self?.eventHandler?(.interruptionEnded)
+            self?.handlers.withLock { $0?.event }?(.interruptionEnded)
         }
 
         let runtimeError = center.addObserver(
@@ -157,7 +165,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
             object: session,
             queue: nil
         ) { [weak self] _ in
-            self?.eventHandler?(.runtimeError("Camera capture encountered a runtime error."))
+            self?.handlers.withLock { $0?.event }?(.runtimeError("Camera capture encountered a runtime error."))
         }
 
         notificationTokens = [interrupted, interruptionEnded, runtimeError]
@@ -270,7 +278,7 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        guard let handler = frameHandler,
+        guard let handler = handlers.withLock({ $0?.frame }),
               let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
         else {
             return
@@ -278,8 +286,10 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
         let (orientation, intrinsics) = Self.extractIntrinsics(
             from: sampleBuffer,
             pixelBuffer: pixelBuffer,
-            appliedRotationAngle: appliedRotationAngle
+            appliedRotationAngle: connection.videoRotationAngle
         )
-        handler(pixelBuffer, orientation, intrinsics)
+        if let frame = processor.process(pixelBuffer, orientation: orientation, intrinsics: intrinsics) {
+            handler(frame)
+        }
     }
 }

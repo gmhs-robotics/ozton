@@ -138,13 +138,14 @@ final class CompanionProtocolTests: XCTestCase {
         XCTAssertEqual(projection.fy, 0.96, accuracy: 1e-12)
         XCTAssertEqual(projection.cx, 0.49, accuracy: 1e-12)
         XCTAssertEqual(projection.cy, 0.51, accuracy: 1e-12)
+        XCTAssertEqual(projection.fieldMap, FieldMapIdentity(id: "ozton-vex-practice", revision: 2))
 
         let reencoded = try JSONEncoder().encode(pose)
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
         let projObj = try XCTUnwrap(obj["projection"] as? [String: Any])
         XCTAssertEqual(
             Set(projObj.keys),
-            ["frame_sequence", "height_m", "forward", "up", "fx", "fy", "cx", "cy"]
+            ["frame_sequence", "height_m", "forward", "up", "fx", "fy", "cx", "cy", "field_map"]
         )
         let roundTripped = try JSONDecoder().decode(PoseObservation.self, from: reencoded)
         XCTAssertEqual(roundTripped, pose)

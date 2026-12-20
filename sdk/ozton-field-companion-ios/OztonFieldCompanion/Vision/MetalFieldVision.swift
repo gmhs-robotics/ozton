@@ -1,0 +1,148 @@
+import CoreGraphics
+import CoreVideo
+import Foundation
+import ImageIO
+import Metal
+
+struct FieldOutline: Equatable, Sendable {
+    enum Kind: UInt32, Sendable { case gps = 1, aprilTag = 2, robotTag = 4 }
+    let kind: Kind
+    let id: UInt32
+    /// Coordinates relative to the full upright frame, in canonical landmark order.
+    let corners: [CGPoint]
+}
+
+struct FieldAnalysis: Sendable {
+    enum Status: String, Sendable {
+        case localized = "Localized"
+        case noSupport = "Insufficient or inconsistent geometry"
+        case noCalibration = "Camera intrinsics unavailable"
+        case ambiguous = "Ambiguous landmark geometry"
+        case metalUnavailable = "Metal analysis unavailable"
+    }
+
+    let outlines: [FieldOutline]
+    let pose: GpsPoseEstimate?
+    let status: Status
+
+    static let unavailable = Self(outlines: [], pose: nil, status: .metalUnavailable)
+}
+
+/// Lives exclusively on the serial AVFoundation output queue for the duration of a capture session.
+/// All per-frame localization and correspondence selection run in the Metal command buffer.
+final class MetalFieldVision {
+    private let engine: MetalFieldEngine
+    private let map: FieldLandmarkMap
+    private let strips: any MTLBuffer
+    private let tags: any MTLBuffer
+    private let cells: any MTLBuffer
+    private let code: any MTLBuffer
+    private let robotTagCount: Int
+    private var workspace: FieldWorkspace?
+
+    var deviceName: String { engine.device.name }
+    private(set) var lastGPUTime: TimeInterval?
+
+    init(device: any MTLDevice, map: FieldLandmarkMap) throws {
+        self.map = map
+        engine = try MetalFieldEngine(device: device)
+        func point(_ values: [Float]) -> SIMD4<Float> { SIMD4(values[0], values[1], values[2], 0) }
+        strips = try engine.buffer(map.gps.strips.map { strip in
+            MetalStrip(
+                origin: point(strip.startTopCornerM),
+                column: point(strip.columnTangent) * map.gps.columnWidth,
+                down: SIMD4(0, 0, -map.gps.rowHeightM, 0),
+                identity: SIMD4(strip.id, UInt32(strip.phase), UInt32(map.gps.columnsPerStrip), 0)
+            )
+        })
+        var tagEntries = map.apriltag.tags.map { tag in
+            let corners = tag.cornersM.map(point)
+            let code = UInt64(tag.code, radix: 16) ?? 0
+            return MetalTag(world: (corners[0], corners[1], corners[2], corners[3]),
+                            identity: SIMD4(tag.id, UInt32(truncatingIfNeeded: code), UInt32(code >> 32), 0))
+        }
+        let declaredRobotIDs = map.apriltag.robotIdRange
+        let robotIDs = declaredRobotIDs[0]...declaredRobotIDs[1]
+        let robotTags = RobotTagCodes.codes.enumerated().compactMap { index, code -> MetalTag? in
+            let id = RobotTagCodes.firstID + UInt32(index)
+            guard robotIDs.contains(id) else { return nil }
+            return MetalTag(world: (.zero, .zero, .zero, .zero),
+                            identity: SIMD4(id, UInt32(truncatingIfNeeded: code), UInt32(code >> 32), 0))
+        }
+        robotTagCount = robotTags.count
+        tagEntries.append(contentsOf: robotTags)
+        tags = try engine.buffer(tagEntries)
+        cells = try engine.buffer(map.apriltag.bitCells.map { SIMD2($0[0], $0[1]) })
+        code = try engine.buffer(map.gps.pattern)
+    }
+
+    static func make() -> MetalFieldVision? {
+        guard let device = MTLCreateSystemDefaultDevice(), let map = try? FieldLandmarkMap.load() else { return nil }
+        return try? MetalFieldVision(device: device, map: map)
+    }
+
+    func analyze(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation,
+                 intrinsics: CameraIntrinsics?) -> FieldAnalysis {
+        lastGPUTime = nil
+        do {
+            let rotated = orientation == .right
+            guard rotated || orientation == .up else { return .unavailable }
+            let (source, retained) = try engine.texture(from: buffer)
+            defer { withExtendedLifetime(retained) {} }
+            let width = rotated ? source.height : source.width
+            let height = rotated ? source.width : source.height
+            let count = map.gps.strips.count + map.apriltag.tags.count + robotTagCount
+            if workspace?.width != width || workspace?.height != height {
+                workspace = try FieldWorkspace(device: engine.device, width: width, height: height, count: count)
+            }
+            guard let work = workspace else { return .unavailable }
+            let calibration = intrinsics.flatMap { k in
+                k.isValid && k.width == width && k.height == height ? k : nil
+            }
+            let parameters = MetalFrame(
+                intrinsics: calibration.map { SIMD4(Float($0.fx), Float($0.fy), Float($0.cx), Float($0.cy)) } ?? .zero,
+                counts: SIMD4(rotated ? 1 : 0, UInt32(map.apriltag.tags.count), UInt32(map.gps.strips.count), UInt32(robotTagCount))
+            )
+            lastGPUTime = try engine.run(source: source, work: work, frame: parameters, strips: strips,
+                           tags: tags, cells: cells, code: code)
+            return read(work: work, intrinsics: calibration)
+        } catch {
+            return .unavailable
+        }
+    }
+
+    private func read(work: FieldWorkspace, intrinsics: CameraIntrinsics?) -> FieldAnalysis {
+        let observations = work.selected.contents().bindMemory(to: MetalObservation.self, capacity: work.count)
+        let result = work.result.contents().load(as: MetalPose.self)
+        let valid = (0..<work.count).filter { FieldOutline.Kind(rawValue: observations[$0].identity.x) != nil }
+        let outlines = valid.compactMap { i -> FieldOutline? in
+            let obs = observations[i]
+            guard let kind = FieldOutline.Kind(rawValue: obs.identity.x) else { return nil }
+            let points = [obs.image.0, obs.image.1, obs.image.2, obs.image.3].map {
+                CGPoint(x: (Double($0.x) + 0.5) / Double(work.width),
+                        y: (Double($0.y) + 0.5) / Double(work.height))
+            }
+            return FieldOutline(kind: kind, id: obs.identity.z, corners: points)
+        }
+        guard result.details.x == 1, let intrinsics else {
+            let status: FieldAnalysis.Status = intrinsics == nil ? .noCalibration :
+                result.details.x == 3 ? .ambiguous : .noSupport
+            return FieldAnalysis(outlines: outlines, pose: nil, status: status)
+        }
+        let mask = UInt64(result.details.z) | (UInt64(result.details.w) << 32)
+        let strips = valid.filter { mask & (1 << $0) != 0 && observations[$0].identity.x == 1 }
+            .map { Int(observations[$0].identity.z) }
+        let pose = GpsPoseEstimate(
+            xM: Double(result.center.x), yM: Double(result.center.y), zM: Double(result.center.z),
+            headingRad: Double(result.center.w), reprojectionRMSEPx: Double(result.forward.w),
+            inlierRatio: Double(result.up.w), pointCount: Int(result.details.y), stripIDs: strips,
+            intrinsicsSource: intrinsics.source, forwardVector: vector(result.forward), upVector: vector(result.up),
+            intrinsics: intrinsics, fieldMap: FieldMapIdentity(id: map.id, revision: map.revision)
+        )
+        return FieldAnalysis(outlines: outlines, pose: pose, status: .localized)
+    }
+
+    private func vector(_ point: SIMD4<Float>) -> SIMD3<Double> {
+        SIMD3(Double(point.x), Double(point.y), Double(point.z))
+    }
+}

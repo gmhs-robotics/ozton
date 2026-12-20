@@ -91,21 +91,13 @@ enum FrameEncoder {
         }
 
         for _ in 0..<5 {
-            let scaledImage: CIImage
-            if targetScale < 0.999 {
-                scaledImage = originImage.transformed(
-                    by: CGAffineTransform(scaleX: targetScale, y: targetScale)
-                )
-            } else {
-                scaledImage = originImage
-            }
-
-            let targetRect = CGRect(
-                x: 0,
-                y: 0,
-                width: max(1, Int((normalizedExtent.width * targetScale).rounded(.down))),
-                height: max(1, Int((normalizedExtent.height * targetScale).rounded(.down)))
-            )
+            let width = max(1, Int((normalizedExtent.width * targetScale).rounded(.down)))
+            let height = max(1, Int((normalizedExtent.height * targetScale).rounded(.down)))
+            let targetRect = CGRect(x: 0, y: 0, width: width, height: height)
+            let scaledImage = originImage.transformed(by: CGAffineTransform(
+                scaleX: CGFloat(width) / normalizedExtent.width,
+                y: CGFloat(height) / normalizedExtent.height
+            ))
 
             guard let uprightCGImage = ciContext.createCGImage(
                 scaledImage,

@@ -27,36 +27,33 @@ struct CameraPublisherSectionView: View {
                 }
             }
 
-            if store.publisher.isPublishing {
-                CameraPreviewView(session: store.captureSession)
-                    .frame(height: 220)
+            if let frame = store.liveFrame {
+                CameraPreviewView(frame: frame.image)
+                    .frame(height: 300)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
+                liveSummary(frame.image)
+            }
+
+            if store.isPreviewing {
+                Button("Stop Camera", role: .destructive) { store.stopCameraPreview() }
+            } else {
+                Button("Start Camera Preview") { Task { await store.startCameraPreview() } }
+                    .disabled(!store.canStartCamera)
             }
 
             if store.publisher.isPublishing {
-                Button("Stop Publishing", role: .destructive) {
-                    store.stopCameraPublishing()
-                }
+                Button("Stop Publishing", role: .destructive) { store.publisher.stop() }
             } else {
-                Button {
-                    Task { await store.startCameraPublishing() }
-                } label: {
-                    if store.isCameraStarting {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Text("Start Publishing")
-                    }
-                }
-                .disabled(!store.canStartCamera)
+                Button("Start Publishing") { Task { await store.startCameraPublishing() } }
+                    .disabled(!store.isConnected || !store.canStartCamera)
             }
 
-            Toggle(
-                "Publish Optical GPS Pose",
-                isOn: Bindable(store.publisher).isPosePublishingEnabled
-            )
-
-            liveGpsSummary
+            Toggle("Publish Camera Pose", isOn: Bindable(store.publisher).isPosePublishingEnabled)
+            if store.publisher.isPublishing && store.publisher.isPosePublishingEnabled && !store.isPoseMapMatched {
+                Text("The phone and Hub must use the same field map to send camera pose.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
 
             if let cameraID = store.publisher.cameraID {
                 LabeledContent("Publisher ID") {
@@ -104,59 +101,11 @@ struct CameraPublisherSectionView: View {
                     .foregroundStyle(.orange)
             }
         } header: {
-            Text("Camera Publisher (Opt-In)")
+            Text("Field Camera")
         } footer: {
             Text(
-                "Sends upright JPEGs (<= 1280 px, <= 1 MiB) sequentially at up to 5 fps with a fresh lowercased UUID per session. When enabled, calibrated optical GPS poses are sent separately as read-only comparison data; uncalibrated, ambiguous, invalid, or stale observations are never transmitted."
+                "Sends upright JPEGs (<= 1280 px, <= 1 MiB) sequentially at up to 5 fps with a fresh lowercased UUID per session. When enabled, valid camera poses are sent as read-only comparison data for their matching frame."
             )
-        }
-    }
-
-    @ViewBuilder
-    private var liveGpsSummary: some View {
-        let stale = store.isLivePoseStale
-        if let outcome = store.liveLocalizationOutcome {
-            LabeledContent("Optical GPS") {
-                Text(stale && outcome.poseEstimate != nil ? "Stale" : outcome.statusLabel)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(gpsTint(for: outcome, stale: stale))
-            }
-
-            if let pose = outcome.poseEstimate {
-                LabeledContent("Position (m)") {
-                    Text(String(format: "x %.2f, y %.2f, z %.2f", pose.xM, pose.yM, pose.zM))
-                        .font(.caption.monospaced())
-                }
-                LabeledContent("Heading") {
-                    Text(String(format: "%.1f° (%.2f rad)", pose.headingDeg, pose.headingRad))
-                        .font(.caption.monospaced())
-                }
-                LabeledContent("Reprojection RMSE") {
-                    Text(String(format: "%.2f px · %d pts", pose.reprojectionRMSEPx, pose.pointCount))
-                        .font(.caption.monospaced())
-                }
-            }
-            if !outcome.detectedStrips.isEmpty {
-                LabeledContent("Strips") {
-                    Text(
-                        outcome.detectedStrips
-                            .map { "#\($0.match.stripID) c\($0.match.startColumn)–\($0.endColumnExclusive - 1)" }
-                            .joined(separator: ", ")
-                    )
-                    .font(.caption.monospaced())
-                }
-            }
-            LabeledContent("Camera Intrinsics", value: store.liveIntrinsicsAvailable ? "Available" : "Unavailable")
-        }
-    }
-
-    private func gpsTint(for outcome: OpticalLocalizationOutcome, stale: Bool) -> Color {
-        if stale && outcome.poseEstimate != nil { return .orange }
-        switch outcome {
-        case .localized: return .green
-        case .recognizedUncalibrated, .ambiguous: return .orange
-        case .invalid: return .red
-        case .noStripDetected: return .secondary
         }
     }
 
@@ -165,6 +114,25 @@ struct CameraPublisherSectionView: View {
         case .availableAuthorized: .green
         case .availableNotDetermined: .orange
         case .denied, .restricted, .unavailable: .secondary
+        }
+    }
+
+    @ViewBuilder
+    private func liveSummary(_ frame: AnalyzedFieldImage) -> some View {
+        if let pose = frame.analysis.pose {
+            LabeledContent("Camera Position") {
+                Text(String(format: "x %.2f, y %.2f, z %.2f m", pose.xM, pose.yM, pose.zM))
+                    .font(.caption.monospaced())
+            }
+            LabeledContent("Reprojection RMSE") {
+                Text(String(format: "%.2f px · %d points", pose.reprojectionRMSEPx, pose.pointCount))
+                    .font(.caption.monospaced())
+            }
+        } else {
+            LabeledContent("Camera Pose", value: "No fix")
+            Text(frame.analysis.status.rawValue)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }

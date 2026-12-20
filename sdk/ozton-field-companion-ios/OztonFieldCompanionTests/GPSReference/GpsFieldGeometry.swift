@@ -1,3 +1,4 @@
+@testable import OztonFieldCompanion
 import Foundation
 import simd
 
