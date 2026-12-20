@@ -9,6 +9,8 @@ const DEFAULT_CAMERA_DISTANCE: f32 = 6.9;
 pub struct Replay {
     pub t: f64,
     pub follow_live: bool,
+    pub(crate) show_plots: bool,
+    pub(crate) show_statistics: bool,
     pub(crate) brain_screen: crate::brain_screen::BrainScreen,
     play: bool,
     speed: f64,
@@ -38,6 +40,8 @@ impl Default for Replay {
         Self {
             t: 0.0,
             follow_live: true,
+            show_plots: false,
+            show_statistics: false,
             brain_screen: Default::default(),
             play: false,
             speed: 1.0,
@@ -92,44 +96,41 @@ impl Replay {
         self.top = false;
         self.follow = false;
     }
-    pub fn toolbar(&mut self, ui: &mut eg::Ui) {
-        ui.toggle_value(&mut self.top, "Top")
-            .on_hover_text("Switch to a top-down field view");
-        if ui
-            .toggle_value(&mut self.follow, "Follow")
-            .on_hover_text("Center the camera on the estimated robot position")
-            .changed()
-        {
-            self.pan = Vec3::ZERO;
-        }
-        ui.toggle_value(&mut self.future, "Future trail")
-            .on_hover_text("Show recorded poses ahead of the playback cursor");
-        ui.toggle_value(&mut self.reference, "Planned path")
-            .on_hover_text("Show firmware-recorded reference as a dashed white line");
-        ui.toggle_value(&mut self.ranges, "Measured ranges")
-            .on_hover_text("Show range readings as rays on the field");
-        eg::ComboBox::from_id_salt("field_mode")
-            .selected_text(self.layout.label())
-            .show_ui(ui, |ui| {
-                for mode in [
-                    scene::FieldLayout::Match,
-                    scene::FieldLayout::Skills,
-                    scene::FieldLayout::Empty,
-                ] {
-                    ui.selectable_value(&mut self.layout, mode, mode.label());
+    pub fn view_menus(&mut self, ui: &mut eg::Ui) {
+        ui.menu_button("View", |ui| {
+            ui.checkbox(&mut self.top, "Top view");
+            if ui.checkbox(&mut self.follow, "Follow robot").changed() {
+                self.pan = Vec3::ZERO;
+            }
+            ui.separator();
+            for mode in [
+                scene::FieldLayout::Match,
+                scene::FieldLayout::Skills,
+                scene::FieldLayout::Empty,
+            ] {
+                if ui
+                    .selectable_value(&mut self.layout, mode, mode.label())
+                    .clicked()
+                {
+                    ui.close_menu();
                 }
-            });
-        if ui
-            .button("Reset camera")
-            .on_hover_text("Restore the default orbit and zoom")
-            .clicked()
-        {
-            self.reset_camera();
-        }
-        ui.separator();
-        for (i, name) in scene::NAMES.iter().enumerate() {
-            ui.checkbox(&mut self.layers[i], *name);
-        }
+            }
+            ui.separator();
+            if ui.button("Reset camera").clicked() {
+                self.reset_camera();
+                ui.close_menu();
+            }
+        });
+        ui.menu_button("Overlays", |ui| {
+            ui.checkbox(&mut self.future, "Future trail");
+            ui.checkbox(&mut self.reference, "Planned path");
+            ui.checkbox(&mut self.ranges, "Measured ranges");
+            for (i, name) in scene::NAMES.iter().enumerate() {
+                ui.checkbox(&mut self.layers[i], *name);
+            }
+            ui.separator();
+            ui.checkbox(&mut self.show_statistics, "Render statistics");
+        });
     }
     pub fn camera_input(&mut self, ui: &eg::Ui, response: &eg::Response, rect: eg::Rect) {
         let (right, up) = self.axes();

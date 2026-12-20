@@ -3,9 +3,8 @@ use eg::{Frame, Key, Modifiers, RichText};
 use egui_macroquad::egui as eg;
 
 use crate::{
-    desktop_feedback,
+    App, desktop_feedback,
     theme::{self, Palette},
-    App,
 };
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -80,8 +79,7 @@ impl App {
             return;
         }
 
-        self.header(ctx);
-        self.workspace_tabs(ctx);
+        self.project_header(ctx);
         self.status_bar(ctx);
         self.terminal_ui(ctx);
         match self.page {
@@ -235,149 +233,108 @@ impl App {
         }
     }
 
-    fn header(&mut self, ctx: &eg::Context) {
+    fn project_header(&mut self, ctx: &eg::Context) {
         let p = Palette::from_ui_context(ctx);
         eg::TopBottomPanel::top("hub_header")
             .frame(
                 Frame::new()
                     .fill(p.deep)
-                    .inner_margin(eg::Margin::symmetric(17, 8)),
+                    .stroke(eg::Stroke::new(1.0_f32, p.border))
+                    .inner_margin(eg::Margin::symmetric(10, 5)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.label(RichText::new("OZTON HUB").font(theme::display_font(17.0)));
-                    if ui.available_width() > 440.0 {
-                        ui.separator();
-                        self.file_menu(ui);
+                    if ui.available_width() >= 680.0 {
+                        ui.label(RichText::new("OZTON HUB").font(theme::display_font(15.0)));
                     }
+                    self.file_menu(ui);
+                    ui.separator();
                     ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                        if self.deployment.busy() {
-                            if ui.button("Cancel").clicked() {
-                                self.deployment.cancel();
-                            }
-                        } else {
-                            let pipeline_blocked = self.pipeline_blocked();
-                            let run_help = self.run_tooltip();
-                            let run_btn = ui
-                                .add_enabled_ui(pipeline_blocked.is_none(), |ui| {
-                                    theme::primary(ui, "▶  RUN")
-                                })
-                                .inner;
-                            if run_btn
-                                .on_hover_text(run_help)
-                                .on_disabled_hover_text(pipeline_blocked.unwrap_or_default())
-                                .clicked()
-                            {
-                                self.start_run();
-                            }
-                            let upload_help = self.upload_tooltip();
-                            if ui
-                                .add_enabled(
-                                    pipeline_blocked.is_none(),
-                                    eg::Button::new(RichText::new("UPLOAD").strong())
-                                        .min_size(eg::vec2(72.0, 30.0)),
+                        self.firmware_menu(ui);
+                        if ui.available_width() >= 730.0 {
+                            if let Some(project) = &self.project {
+                                let name = &project.name;
+                                ui.add_sized(
+                                    [120.0, 20.0],
+                                    eg::Label::new(RichText::new(name).color(p.dim)).truncate(),
                                 )
-                                .on_hover_text(upload_help)
-                                .on_disabled_hover_text(pipeline_blocked.unwrap_or_default())
-                                .clicked()
-                            {
-                                self.start_upload();
+                                .on_hover_text(name);
                             }
-                            let blocked = self.build_blocked();
+                        }
+                        if let Some(id) = self.field.tabs.iter().find_map(|tab| match &tab.source {
+                            crate::desktop_field::Source::Usb(live) if live.active() => {
+                                Some(tab.id)
+                            }
+                            _ => None,
+                        }) {
                             if ui
-                                .add_enabled(
-                                    blocked.is_none(),
-                                    eg::Button::new(RichText::new("BUILD").strong())
-                                        .min_size(eg::vec2(64.0, 30.0)),
-                                )
-                                .on_hover_text("Build and stage firmware  (Ctrl+Shift+B)")
-                                .on_disabled_hover_text(blocked.unwrap_or_default())
+                                .colored_label(p.green, "● USB")
+                                .interact(eg::Sense::click())
+                                .on_hover_text("Focus the active USB capture")
                                 .clicked()
                             {
-                                self.start_build();
+                                self.field.focus(id);
+                                self.page = Page::Field;
                             }
                         }
-                        if ui
-                            .add_enabled(
-                                !self.busy() && !self.field.usb_active(),
-                                eg::Button::new("Close Project").min_size(eg::vec2(96.0, 30.0)),
-                            )
-                            .on_hover_text("Return to project launcher")
-                            .clicked()
-                        {
-                            self.close_project();
-                        }
-                        if ui.available_width() > 210.0 {
-                            let label = self
-                                .project
-                                .as_ref()
-                                .map(|project| project.name.as_str())
-                                .unwrap_or("No project");
-                            ui.add(eg::Label::new(RichText::new(label).color(p.dim)).truncate())
-                                .on_hover_text(
-                                    self.manifest
-                                        .as_ref()
-                                        .map(|path| path.display().to_string())
-                                        .unwrap_or_else(|| label.to_owned()),
-                                );
-                        }
+                        ui.with_layout(eg::Layout::left_to_right(eg::Align::Center), |ui| {
+                            eg::ScrollArea::horizontal().show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                ui.spacing_mut().button_padding = eg::vec2(9.0, 4.0);
+                                for page in Page::ALL {
+                                    if ui
+                                        .selectable_label(self.page == page, page.label())
+                                        .on_hover_text(page.help())
+                                        .clicked()
+                                    {
+                                        self.page = page;
+                                    }
+                                }
+                            });
+                        });
                     });
                 });
             });
     }
 
-    fn workspace_tabs(&mut self, ctx: &eg::Context) {
-        let p = Palette::from_ui_context(ctx);
-        eg::TopBottomPanel::top("workspaces")
-            .frame(
-                Frame::new()
-                    .fill(p.panel)
-                    .stroke(eg::Stroke::new(1.0_f32, p.border))
-                    .inner_margin(eg::Margin::symmetric(13, 5)),
-            )
-            .show(ctx, |ui| {
-                eg::ScrollArea::horizontal().show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 4.0;
-                        ui.spacing_mut().button_padding = eg::vec2(10.0, 4.0);
-                        let widgets = &mut ui.visuals_mut().widgets;
-                        widgets.inactive.weak_bg_fill = eg::Color32::TRANSPARENT;
-                        widgets.inactive.bg_stroke = eg::Stroke::NONE;
-                        for &page in &Page::ALL {
-                            if ui
-                                .selectable_label(
-                                    self.page == page,
-                                    RichText::new(page.label()).strong(),
-                                )
-                                .on_hover_text(page.help())
-                                .clicked()
-                            {
-                                self.page = page;
-                            }
-                        }
-                        if self.field.usb_active() {
-                            ui.separator();
-                            if ui
-                                .colored_label(p.green, "● USB LIVE")
-                                .interact(eg::Sense::click())
-                                .clicked()
-                            {
-                                if let Some(id) = self.field.tabs.iter().find_map(|tab| match &tab
-                                    .source
-                                {
-                                    crate::desktop_field::Source::Usb(live) if live.active() => {
-                                        Some(tab.id)
-                                    }
-                                    _ => None,
-                                }) {
-                                    self.field.focus(id);
-                                }
-                                self.page = Page::Field;
-                            }
-                        }
-                    });
-                });
-            });
+    fn firmware_menu(&mut self, ui: &mut eg::Ui) {
+        if self.deployment.busy() {
+            if ui.button("Cancel firmware task").clicked() {
+                self.deployment.cancel();
+            }
+            return;
+        }
+        ui.menu_button("Firmware", |ui| {
+            let build_blocked = self.build_blocked();
+            if ui
+                .add_enabled(build_blocked.is_none(), eg::Button::new("Build and stage"))
+                .on_hover_text("Ctrl+Shift+B")
+                .on_disabled_hover_text(build_blocked.unwrap_or_default())
+                .clicked()
+            {
+                self.start_build();
+                ui.close_menu();
+            }
+            let blocked = self.pipeline_blocked();
+            if ui
+                .add_enabled(blocked.is_none(), eg::Button::new("Build and upload"))
+                .on_hover_text(self.upload_tooltip())
+                .on_disabled_hover_text(blocked.unwrap_or_default())
+                .clicked()
+            {
+                self.start_upload();
+                ui.close_menu();
+            }
+            if ui
+                .add_enabled(blocked.is_none(), eg::Button::new("Build, upload, and run"))
+                .on_hover_text(self.run_tooltip())
+                .on_disabled_hover_text(blocked.unwrap_or_default())
+                .clicked()
+            {
+                self.start_run();
+                ui.close_menu();
+            }
+        });
     }
 
     fn status_bar(&mut self, ctx: &eg::Context) {
@@ -397,30 +354,11 @@ impl App {
                     if let Some((task, progress)) = self.recordings.progress() {
                         status_task(ui, task, progress);
                     }
-                    if !self.busy() {
-                        if self.has_changes() {
-                            ui.colored_label(p.yellow, "Unsaved changes");
-                        } else {
-                            ui.label(RichText::new("Local workspace").small().color(p.dim));
-                        }
+                    if !self.busy() && self.has_changes() {
+                        ui.colored_label(p.yellow, "Unsaved changes");
                     }
                     self.terminal_toggle(ui);
                     self.feedback.status(ui);
-                    ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                        let recording = self
-                            .field
-                            .recording()
-                            .and_then(|(run, _)| run.path.file_name())
-                            .map(|name| name.to_string_lossy());
-                        ui.add(
-                            eg::Label::new(
-                                RichText::new(recording.as_deref().unwrap_or("VEX V5"))
-                                    .small()
-                                    .color(p.dim),
-                            )
-                            .truncate(),
-                        );
-                    });
                 });
             });
     }

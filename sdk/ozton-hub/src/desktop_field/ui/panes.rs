@@ -4,63 +4,61 @@ use super::super::{Data, Source, Tab, Workspace};
 use crate::{desktop_replay::draw_fps_overlay, theme};
 
 impl Tab {
-    pub(super) fn panels(&mut self, ctx: &eg::Context, inspector: bool) {
+    pub(super) fn timeline_panel(&mut self, ctx: &eg::Context, hidden: bool, shortcuts: bool) {
+        let Some(Data::Telemetry(data)) = &self.data else {
+            return;
+        };
+        let Some(session) = &data.session else {
+            return;
+        };
+        if shortcuts {
+            self.replay.timeline_shortcuts(ctx, session, data.streaming);
+        }
+        self.replay.brain_screen.update(ctx, session, self.replay.t);
+        if hidden {
+            return;
+        }
+        let min = if self.replay.show_plots { 180.0 } else { 112.0 };
+        let max = (ctx.screen_rect().height() * 0.42).max(min);
+        eg::TopBottomPanel::bottom("field_timeline")
+            .resizable(true)
+            .height_range(min..=max)
+            .default_height(min)
+            .show(ctx, |ui| {
+                ui.push_id(self.id, |ui| {
+                    self.replay.timeline(ui, session, data.streaming)
+                });
+            });
+    }
+
+    pub(super) fn properties(&mut self, ui: &mut eg::Ui) {
         match &self.data {
             Some(Data::Telemetry(data)) => {
-                if let Some(session) = &data.session {
-                    let max = (ctx.screen_rect().height() * 0.42).max(115.0);
-                    eg::TopBottomPanel::bottom("field_timeline")
-                        .resizable(true)
-                        .height_range(115.0..=max)
-                        .default_height(190.0_f32.min(max))
-                        .show(ctx, |ui| {
-                            ui.push_id(self.id, |ui| {
-                                self.replay.timeline(ui, session, data.streaming)
-                            })
-                        });
-                    self.replay.brain_screen.update(ctx, session, self.replay.t);
+                if let Source::Simulation(sim) = &mut self.source {
+                    sim.controls_panel(ui, data.session.is_some());
                 }
-                if inspector {
-                    inspector_panel(ctx, self.id, |ui| {
-                        if let Source::Simulation(sim) = &mut self.source {
-                            sim.controls_panel(ui, data.session.is_some());
+                if let (Some(session), Some(report)) = (&data.session, &data.report) {
+                    let interactive = matches!(&self.source, Source::Simulation(_))
+                        && data.streaming
+                        && self.replay.follow_live;
+                    if let Some((x, y)) = self.replay.brain_screen.panel(ui, interactive) {
+                        if let Source::Simulation(sim) = &self.source {
+                            sim.touch(x, y);
                         }
-                        if let (Some(session), Some(report)) = (&data.session, &data.report) {
-                            let interactive = matches!(&self.source, Source::Simulation(_))
-                                && data.streaming
-                                && self.replay.follow_live;
-                            if let Some((x, y)) = self.replay.brain_screen.panel(ui, interactive) {
-                                if let Source::Simulation(sim) = &self.source {
-                                    sim.touch(x, y);
-                                }
-                            }
-                            self.replay.inspector(ui, session, report);
-                        } else if let Source::Usb(live) = &self.source {
-                            live.inspector(ui);
-                        }
-                    });
+                    }
+                    self.replay.inspector(ui, session, report);
+                } else if let Source::Usb(live) = &self.source {
+                    live.inspector(ui);
                 }
             }
-            Some(Data::Camera(camera)) if inspector => {
+            Some(Data::Camera(camera)) => {
                 if let Source::Camera(view) = &self.source {
-                    inspector_panel(ctx, self.id, |ui| view.inspector(ui, camera));
+                    view.inspector(ui, camera);
                 }
             }
-            _ => {}
+            None => {}
         }
     }
-}
-
-fn inspector_panel(ctx: &eg::Context, id: u64, contents: impl FnOnce(&mut eg::Ui)) {
-    eg::SidePanel::right("field_inspector")
-        .resizable(true)
-        .width_range(200.0..=(ctx.screen_rect().width() * 0.48).max(200.0))
-        .default_width(310.0)
-        .show(ctx, |ui| {
-            ui.push_id(id, |ui| {
-                eg::ScrollArea::vertical().show(ui, contents);
-            });
-        });
 }
 
 impl Workspace {
@@ -80,6 +78,7 @@ impl Workspace {
         let available = ui.available_rect_before_wrap();
         let mut focus = None;
         let active = self.active;
+        let show_titles = visible.len() > 1 || self.hide_sidebar;
         for (id, rect) in visible
             .iter()
             .copied()
@@ -92,31 +91,36 @@ impl Workspace {
                 let palette = theme::Palette::from_ui(ui);
                 let title = eg::Rect::from_min_max(
                     rect.min,
-                    eg::pos2(rect.right(), (rect.top() + 26.0).min(rect.bottom())),
+                    eg::pos2(rect.right(), (rect.top() + 24.0).min(rect.bottom())),
                 );
-                let mut label = tab.title();
-                if let Some(Data::Telemetry(data)) = &tab.data {
-                    if data.session.is_some() {
-                        label.push_str(&format!("   {:.2} s", tab.replay.t));
+                if show_titles {
+                    let mut label = tab.title();
+                    if let Some(Data::Telemetry(data)) = &tab.data {
+                        if data.session.is_some() {
+                            label.push_str(&format!("   {:.2} s", tab.replay.t));
+                        }
+                    }
+                    ui.painter().rect_filled(
+                        title,
+                        0.0,
+                        if Some(id) == active {
+                            palette.deep
+                        } else {
+                            palette.panel
+                        },
+                    );
+                    if ui
+                        .put(title, eg::Button::new(label).frame(false).truncate())
+                        .clicked()
+                    {
+                        focus = Some(id);
                     }
                 }
-                ui.painter().rect_filled(
-                    title,
-                    0.0,
-                    if Some(id) == active {
-                        palette.deep
-                    } else {
-                        palette.panel
-                    },
-                );
-                if ui
-                    .put(title, eg::Button::new(label).frame(false).truncate())
-                    .clicked()
-                {
-                    focus = Some(id);
-                }
-                let viewport =
-                    eg::Rect::from_min_max(eg::pos2(rect.left(), title.bottom()), rect.max);
+                let viewport = if show_titles {
+                    eg::Rect::from_min_max(eg::pos2(rect.left(), title.bottom()), rect.max)
+                } else {
+                    rect
+                };
                 if viewport.width() < 2.0 || viewport.height() < 2.0 {
                     return;
                 }
@@ -143,7 +147,9 @@ impl Workspace {
                         }
                         tab.viewport = Some(viewport);
                         tab.replay.camera_input(ui, &response, viewport);
-                        draw_fps_overlay(ui, viewport, tab.geometry.robot.as_deref());
+                        if tab.replay.show_statistics {
+                            draw_fps_overlay(ui, viewport, tab.geometry.robot.as_deref());
+                        }
                     }
                     _ => {}
                 }
