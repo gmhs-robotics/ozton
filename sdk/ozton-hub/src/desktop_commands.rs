@@ -53,12 +53,12 @@ impl Action {
         match self {
             Self::New => !app.busy() && !app.dirty && !app.description.has_changes(),
             Self::Open => !app.busy(),
-            Self::CloseProject => app.project.is_some() && !app.busy() && !app.live.active(),
+            Self::CloseProject => app.project.is_some() && !app.busy() && !app.field.usb_active(),
             Self::Save => app.project.is_some() && app.dirty,
             Self::OpenRecording | Self::Import | Self::Run => {
                 app.project.is_some() && !app.recordings.busy()
             }
-            Self::Export => app.project.is_some() && app.recordings.loaded.is_some(),
+            Self::Export => app.project.is_some() && app.field.recording().is_some(),
             Self::Build => app.build_blocked().is_none(),
             Self::Workspace(_) => app.project.is_some(),
         }

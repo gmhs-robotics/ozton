@@ -34,73 +34,7 @@ impl App {
                     .on_hover_text("Scan the project’s runs folder")
                     .clicked()
                 {
-                    self.confirm_clean_runs = false;
                     self.refresh_runs();
-                }
-                if !self.runs.is_empty() {
-                    if self.confirm_clean_runs {
-                        let p = theme::Palette::from_ui(ui);
-                        if ui
-                            .button(
-                                eg::RichText::new(format!("Confirm clean ({})", self.runs.len()))
-                                    .color(p.red),
-                            )
-                            .clicked()
-                        {
-                            self.confirm_clean_runs = false;
-                            let active_capture = if self.live.active() {
-                                self.live.capture_path().map(std::path::Path::to_path_buf)
-                            } else {
-                                None
-                            };
-                            let mut removed = 0usize;
-                            let mut skipped = 0usize;
-                            let mut errors = Vec::new();
-                            for entry in self.runs.clone() {
-                                if active_capture.as_deref() == Some(entry.path.as_path()) {
-                                    skipped += 1;
-                                    continue;
-                                }
-                                match std::fs::remove_file(&entry.path) {
-                                    Ok(()) => {
-                                        if self
-                                            .recordings
-                                            .loaded
-                                            .as_ref()
-                                            .is_some_and(|r| r.path == entry.path)
-                                        {
-                                            self.recordings.loaded = None;
-                                            self.session = 0;
-                                            self.replay.reset();
-                                        }
-                                        removed += 1;
-                                    }
-                                    Err(e) => {
-                                        errors.push(format!("{}: {e}", entry.path.display()));
-                                    }
-                                }
-                            }
-                            self.refresh_runs();
-                            if !errors.is_empty() {
-                                self.fail(errors.join("\n"));
-                            } else if skipped > 0 {
-                                self.succeed(format!(
-                                    "Deleted {removed} log(s); kept {skipped} active capture"
-                                ));
-                            } else {
-                                self.succeed(format!("Deleted {removed} log(s)"));
-                            }
-                        }
-                        if ui.small_button("Cancel").clicked() {
-                            self.confirm_clean_runs = false;
-                        }
-                    } else if ui
-                        .button("Clean logs")
-                        .on_hover_text("Delete all recorded logs in the project’s runs folder")
-                        .clicked()
-                    {
-                        self.confirm_clean_runs = true;
-                    }
                 }
             });
         });
@@ -143,7 +77,6 @@ impl App {
             }
             ui.add(eg::TextEdit::singleline(&mut self.run_filter).hint_text("Filter by filename…"));
             let filter = self.run_filter.to_lowercase();
-            let active = self.recordings.loaded.as_ref().map(|run| &run.path);
             let rows = self
                 .runs
                 .iter()
@@ -165,11 +98,10 @@ impl App {
                 .max_height(600.0)
                 .show_rows(ui, row_height, rows.len(), |ui, range| {
                     for (name, entry) in &rows[range] {
-                        let is_live_capture = self.live.active()
-                            && self.live.capture_path() == Some(entry.path.as_path());
+                        let is_live_capture = self.field.capture_active(&entry.path);
                         ui.horizontal(|ui| {
                             let label = eg::Button::new(eg::RichText::new(name.as_ref()).strong())
-                                .selected(active == Some(&entry.path))
+                                .selected(self.field.opened_path(&entry.path))
                                 .truncate()
                                 .min_size(eg::vec2(
                                     (ui.available_width() - 225.0).max(90.0),
@@ -192,7 +124,7 @@ impl App {
                                 )
                                 .on_hover_text("Delete this log file from disk")
                                 .on_disabled_hover_text(if is_live_capture {
-                                    "Stop the active USB capture before deleting"
+                                    "Stop the active capture before deleting"
                                 } else {
                                     "Wait for recording task to finish"
                                 })
@@ -210,19 +142,9 @@ impl App {
                     }
                 });
             if let Some(path) = to_delete {
-                self.confirm_clean_runs = false;
                 match std::fs::remove_file(&path) {
                     Ok(()) => {
-                        if self
-                            .recordings
-                            .loaded
-                            .as_ref()
-                            .is_some_and(|r| r.path == path)
-                        {
-                            self.recordings.loaded = None;
-                            self.session = 0;
-                            self.replay.reset();
-                        }
+                        self.field.close_recordings_at(&path);
                         self.refresh_runs();
                         self.succeed(format!(
                             "Deleted {}",
@@ -290,9 +212,9 @@ impl App {
                 "The ozton-hub CLI exposes the same project and analysis tools over local MCP.",
             );
             ui.horizontal_wrapped(|ui| {
-                ui.code("ozton-hub mcp");
+                ui.code("ozton-cli mcp");
                 if ui.button("Copy command").clicked() {
-                    ui.ctx().copy_text("ozton-hub mcp".into());
+                    ui.ctx().copy_text("ozton-cli mcp".into());
                     self.succeed("MCP command copied");
                 }
             });

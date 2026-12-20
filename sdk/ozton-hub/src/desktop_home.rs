@@ -109,7 +109,7 @@ impl App {
                                     .on_hover_text(hint)
                                     .clicked()
                                 {
-                                    self.replay.reset_camera();
+                                    self.preview.reset_camera();
                                 }
                                 ui.add(
                                     eg::Label::new(RichText::new(hint).small().color(p.dim))
@@ -126,9 +126,9 @@ impl App {
                     crate::desktop_replay::draw_fps_overlay(
                         ui,
                         visible_rect,
-                        self.robot_model.as_ref(),
+                        self.preview_geometry.robot.as_deref(),
                     );
-                    self.replay.camera_input(ui, &response, visible_rect);
+                    self.preview.camera_input(ui, &response, visible_rect);
                 }
             });
     }

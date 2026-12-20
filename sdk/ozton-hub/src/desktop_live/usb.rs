@@ -57,7 +57,7 @@ pub(crate) struct View {
     pub bytes: u64,
     pub rejected: u64,
     pub session: Arc<crate::log::Session>,
-    pub report: serde_json::Value,
+    pub report: Arc<serde_json::Value>,
 }
 
 #[derive(Default)]
@@ -106,7 +106,7 @@ impl Window {
         );
         rows.sort_by_key(|r| r.line);
         let session = Arc::new(crate::log::Session::from_rows(rows, rejected as usize));
-        let report = ozton_analysis::analysis::summary(&session);
+        let report = Arc::new(ozton_analysis::analysis::summary(&session));
         View {
             rows: self.total as u64,
             bytes,
@@ -145,7 +145,8 @@ pub(super) fn scan() -> mpsc::Receiver<Result<Vec<ozton_v5::V5DeviceInfo>, Strin
             .map_err(|e| format!("Controller discovery failed. {e}"));
         match &result {
             Ok(devices) => {
-                let labels: Vec<String> = devices.iter().map(ozton_v5::V5DeviceInfo::label).collect();
+                let labels: Vec<String> =
+                    devices.iter().map(ozton_v5::V5DeviceInfo::label).collect();
                 crate::desktop_journal::event(
                     "INFO",
                     "usb",

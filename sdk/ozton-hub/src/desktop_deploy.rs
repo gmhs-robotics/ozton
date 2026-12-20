@@ -419,7 +419,7 @@ impl App {
     pub(crate) fn pipeline_blocked(&self) -> Option<&'static str> {
         if let Some(reason) = self.build_blocked() {
             Some(reason)
-        } else if self.live.active() {
+        } else if self.field.usb_active() {
             Some("Disconnect the Live USB capture before uploading")
         } else {
             None

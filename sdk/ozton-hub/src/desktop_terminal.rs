@@ -226,7 +226,7 @@ impl App {
     pub(crate) fn terminal_ui(&mut self, ctx: &eg::Context) {
         self.terminal.poll();
         let root = self.root().map(std::path::Path::to_path_buf);
-        let blocked = self.deployment.busy() || self.live.active();
+        let blocked = self.deployment.busy() || self.field.usb_active();
         if self.deployment.busy() && !self.terminal.was_deploying {
             self.terminal.reveal();
         }

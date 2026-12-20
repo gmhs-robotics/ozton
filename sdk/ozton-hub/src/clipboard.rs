@@ -1,16 +1,30 @@
 //! Cross-platform clipboard and folder-open helpers (with Wayland/X11 CLI fallbacks on Linux).
 use std::{
+    cell::RefCell,
     io::Write,
     path::Path,
     process::{Command, Stdio},
 };
 
+thread_local! {
+    // On X11, keep a selection owner alive so other applications can paste.
+    static CLIPBOARD: RefCell<Option<arboard::Clipboard>> = const { RefCell::new(None) };
+}
+
+fn with_clipboard<T>(action: impl FnOnce(&mut arboard::Clipboard) -> Option<T>) -> Option<T> {
+    CLIPBOARD.with(|clipboard| {
+        let mut clipboard = clipboard.borrow_mut();
+        if clipboard.is_none() {
+            *clipboard = arboard::Clipboard::new().ok();
+        }
+        action(clipboard.as_mut()?)
+    })
+}
+
 /// Writes text to the OS clipboard using `arboard`, falling back to `wl-copy` / `xclip` / `xsel`.
 pub fn set_text(text: &str) -> bool {
-    if let Ok(mut cb) = arboard::Clipboard::new() {
-        if cb.set_text(text.to_owned()).is_ok() {
-            return true;
-        }
+    if with_clipboard(|clipboard| clipboard.set_text(text.to_owned()).ok()).is_some() {
+        return true;
     }
     if cfg!(target_os = "linux") {
         let try_tool = |program: &str, args: &[&str]| -> bool {
@@ -30,7 +44,9 @@ pub fn set_text(text: &str) -> bool {
             let _ = child.try_wait();
             true
         };
-        if std::env::var_os("WAYLAND_DISPLAY").is_some() && try_tool("wl-copy", &[]) {
+        if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty())
+            && try_tool("wl-copy", &[])
+        {
             return true;
         }
         if try_tool("xclip", &["-selection", "clipboard", "-in"])
@@ -44,12 +60,10 @@ pub fn set_text(text: &str) -> bool {
 
 /// Reads plain text from the OS clipboard using `arboard`, falling back to `wl-paste` / `xclip`.
 pub fn get_text() -> Option<String> {
-    if let Ok(mut cb) = arboard::Clipboard::new() {
-        if let Ok(text) = cb.get_text() {
-            if !text.is_empty() {
-                return Some(text);
-            }
-        }
+    if let Some(text) =
+        with_clipboard(|clipboard| clipboard.get_text().ok().filter(|text| !text.is_empty()))
+    {
+        return Some(text);
     }
     if cfg!(target_os = "linux") {
         let try_read = |program: &str, args: &[&str]| -> Option<String> {
@@ -64,7 +78,7 @@ pub fn get_text() -> Option<String> {
                 .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
                 .filter(|s| !s.is_empty())
         };
-        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty()) {
             if let Some(text) = try_read("wl-paste", &["--no-newline"]) {
                 return Some(text);
             }

@@ -1,0 +1,99 @@
+use std::{
+    io::{Read, Write},
+    net::TcpStream,
+    time::{Duration, Instant},
+};
+
+use super::{Listener, SessionStatus};
+
+const JPEG: &[u8] = include_bytes!("../../companion/v1/frame.jpg");
+const POSE: &[u8] = include_bytes!("../../companion/v1/pose.json");
+
+fn request(listener: &Listener, method: &str, path: &str, headers: &str, body: &[u8]) -> String {
+    let mut client = TcpStream::connect(listener.address).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(client, "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n", body.len()).unwrap();
+    let _ = client.write_all(body);
+    let mut reply = String::new();
+    client.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+#[test]
+fn companion_contract_accepts_independent_camera_feeds() {
+    let listener = Listener::start("127.0.0.1:0".parse().unwrap()).unwrap();
+    let unauthorized = request(&listener, "GET", "/v1/status", "", &[]);
+    assert!(unauthorized.starts_with("HTTP/1.1 401"));
+    let auth = format!("Authorization: Bearer {}\r\n", listener.token);
+    let frame = |sequence: u64| {
+        format!("{auth}Content-Type: image/jpeg\r\nX-Ozton-Sequence: {sequence}\r\n")
+    };
+    let pose = format!("{auth}Content-Type: application/json\r\n");
+    let front = "/v1/cameras/front/frame";
+    let back = "/v1/cameras/back/frame";
+    assert!(request(&listener, "POST", front, &frame(1), JPEG).starts_with("HTTP/1.1 204"));
+    assert!(request(&listener, "POST", back, &frame(2), JPEG).starts_with("HTTP/1.1 204"));
+    assert!(request(&listener, "POST", back, &frame(1), JPEG).starts_with("HTTP/1.1 409"));
+    assert!(
+        request(&listener, "POST", "/v1/cameras/front/pose", &pose, POSE)
+            .starts_with("HTTP/1.1 204")
+    );
+    assert!(
+        request(&listener, "POST", front, &frame(3), b"invalid JPEG").starts_with("HTTP/1.1 422")
+    );
+    assert!(request(
+        &listener,
+        "POST",
+        front,
+        &frame(3),
+        &vec![0; super::http::MAX_JPEG + 1]
+    )
+    .starts_with("HTTP/1.1 413"));
+
+    let status: serde_json::Value =
+        serde_json::from_str(include_str!("../../companion/v1/status.json")).unwrap();
+    listener.publish(vec![
+        SessionStatus {
+            id: 1,
+            title: "USB · /dev/ttyACM1".into(),
+            kind: "usb",
+        },
+        SessionStatus {
+            id: 2,
+            title: "Camera · practice-camera".into(),
+            kind: "camera",
+        },
+    ]);
+    let reply = request(&listener, "GET", "/v1/status", &auth, &[]);
+    let payload: serde_json::Value =
+        serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(payload, status);
+    let cameras = listener.cameras();
+    let first = &cameras["front"];
+    let image = &first.frame.as_ref().unwrap().value;
+    assert_eq!((image.width, image.height, image.sequence), (160, 120, 1));
+    assert_eq!(image.rgba.len(), 160 * 120 * 4);
+    assert_eq!(first.pose.as_ref().unwrap().value.x_m, 0.25);
+    assert_eq!(cameras["back"].frame.as_ref().unwrap().value.sequence, 2);
+    assert!(cameras["back"].pose.is_none());
+
+    listener
+        .data
+        .lock()
+        .unwrap()
+        .cameras
+        .get_mut("back")
+        .unwrap()
+        .frame
+        .as_mut()
+        .unwrap()
+        .received = Instant::now() - super::CAMERA_TTL;
+    assert_eq!(listener.cameras().len(), 1);
+    assert!(request(&listener, "POST", back, &frame(1), JPEG).starts_with("HTTP/1.1 204"));
+    assert!(Listener::start("0.0.0.0:0".parse().unwrap()).is_err());
+    let address = listener.address;
+    drop(listener);
+    assert!(TcpStream::connect(address).is_err());
+}

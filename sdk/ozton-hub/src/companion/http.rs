@@ -1,0 +1,186 @@
+//! HTTP adapter for companion/v1.
+use std::{
+    io::Cursor,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use axum::{
+    body::to_bytes,
+    extract::{Path, Request, State},
+    http::{header, StatusCode},
+    middleware::{self, Next},
+    response::Response,
+    routing::{get, post},
+    Json, Router,
+};
+use image::{ImageFormat, ImageReader, Limits};
+use subtle::ConstantTimeEq;
+use tokio::sync::Semaphore;
+
+use super::{Camera, Data, Frame, Pose, Sample, MAX_CAMERAS};
+
+pub(super) const MAX_JPEG: usize = 1024 * 1024;
+const MAX_EDGE: u32 = 1280;
+const BODY_TIMEOUT: Duration = Duration::from_secs(3);
+
+#[derive(Clone)]
+struct Connection {
+    authorization: Arc<str>,
+    data: Arc<Mutex<Data>>,
+    uploads: Arc<Semaphore>,
+}
+
+pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
+    let state = Connection {
+        authorization: format!("Bearer {token}").into(),
+        data,
+        uploads: Arc::new(Semaphore::new(4)),
+    };
+    Router::new()
+        .route("/v1/status", get(status))
+        .route("/v1/cameras/{id}/frame", post(frame))
+        .route("/v1/cameras/{id}/pose", post(pose))
+        .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))
+        .with_state(state)
+}
+
+async fn authenticate(
+    State(state): State<Connection>,
+    request: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let valid = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .is_some_and(|h| h.as_bytes().ct_eq(state.authorization.as_bytes()).into());
+    if !valid {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(next.run(request).await)
+}
+
+async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
+    let data = state.data.lock().expect("companion data lock poisoned");
+    Json(serde_json::json!({"schema_version": 1, "sessions": data.sessions}))
+}
+
+async fn frame(
+    State(state): State<Connection>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<StatusCode, StatusCode> {
+    validate_id(&id)?;
+    let sequence = request
+        .headers()
+        .get("x-ozton-sequence")
+        .and_then(|header| header.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|sequence| *sequence > 0)
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    let permit = Arc::clone(&state.uploads)
+        .try_acquire_owned()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let bytes = body(request, "image/jpeg", MAX_JPEG).await?;
+    let image = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg);
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(MAX_EDGE);
+        limits.max_image_height = Some(MAX_EDGE);
+        limits.max_alloc = Some(u64::from(MAX_EDGE).pow(2) * 8);
+        reader.limits(limits);
+        reader.decode().map(image::DynamicImage::into_rgba8)
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    let frame = Arc::new(Frame {
+        sequence,
+        width: image.width() as usize,
+        height: image.height() as usize,
+        rgba: image.into_raw(),
+    });
+    store(&state, id, |camera| {
+        replace(&mut camera.frame, frame, sequence, |frame| frame.sequence)
+    })
+}
+
+async fn pose(
+    State(state): State<Connection>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<StatusCode, StatusCode> {
+    validate_id(&id)?;
+    let _permit = state
+        .uploads
+        .try_acquire()
+        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+    let bytes = body(request, "application/json", 1024).await?;
+    let pose: Pose = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if pose.sequence == 0
+        || ![pose.x_m, pose.y_m, pose.heading_rad]
+            .iter()
+            .all(|v| v.is_finite())
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    store(&state, id, |camera| {
+        replace(&mut camera.pose, pose, pose.sequence, |pose| pose.sequence)
+    })
+}
+
+fn validate_id(id: &str) -> Result<(), StatusCode> {
+    ((1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+    .then_some(())
+    .ok_or(StatusCode::BAD_REQUEST)
+}
+
+async fn body(request: Request, mime: &str, limit: usize) -> Result<axum::body::Bytes, StatusCode> {
+    let content_type = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok());
+    if !content_type.is_some_and(|value| value.split(';').next() == Some(mime)) {
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    tokio::time::timeout(BODY_TIMEOUT, to_bytes(request.into_body(), limit))
+        .await
+        .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
+        .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)
+}
+
+fn store(
+    state: &Connection,
+    id: String,
+    update: impl FnOnce(&mut Camera) -> Result<StatusCode, StatusCode>,
+) -> Result<StatusCode, StatusCode> {
+    let mut data = state.data.lock().expect("companion data lock poisoned");
+    data.cameras.retain(|_, camera| camera.active());
+    if data.cameras.len() >= MAX_CAMERAS && !data.cameras.contains_key(&id) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
+    update(data.cameras.entry(id).or_default())
+}
+
+fn replace<T>(
+    slot: &mut Option<Sample<T>>,
+    value: T,
+    sequence: u64,
+    previous: impl FnOnce(&T) -> u64,
+) -> Result<StatusCode, StatusCode> {
+    if slot
+        .as_ref()
+        .is_some_and(|sample| previous(&sample.value) >= sequence)
+    {
+        return Err(StatusCode::CONFLICT);
+    }
+    *slot = Some(Sample {
+        received: Instant::now(),
+        value,
+    });
+    Ok(StatusCode::NO_CONTENT)
+}

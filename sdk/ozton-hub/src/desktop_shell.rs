@@ -46,7 +46,7 @@ impl Page {
     pub(crate) fn help(self) -> &'static str {
         match self {
             Self::Robot => "Configure robot geometry, hardware devices, and sensor mounts",
-            Self::Field => "Inspect live USB telemetry or replay recorded runs on the 3D field",
+            Self::Field => "View and tile live USB, camera, simulation and replay sessions",
             Self::Runs => "Browse, import, and delete recorded runs",
             Self::Analysis => "Review and compare recorded evidence",
             Self::Tuning => "Fit calibration, response, and coast-stopping parameters",
@@ -66,7 +66,11 @@ impl App {
 
         if self.project.is_none() {
             self.launcher_header(ctx);
-            self.launcher(ctx);
+            if self.page == Page::Field {
+                self.field_workspace_ui(ctx);
+            } else {
+                self.launcher(ctx);
+            }
             self.dialogs(ctx);
             let obscured = self.show_new
                 || self.pending_project.is_some()
@@ -123,11 +127,14 @@ impl App {
                 ui.horizontal_centered(|ui| {
                     ui.label(RichText::new("OZTON HUB").font(theme::display_font(17.0)));
                     ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                        ui.label(
-                            RichText::new("Select or create a project to continue")
-                                .small()
-                                .color(p.dim),
-                        );
+                        let (label, page) = if self.page == Page::Field {
+                            ("Projects", Page::Robot)
+                        } else {
+                            ("Field sessions", Page::Field)
+                        };
+                        if ui.button(label).clicked() {
+                            self.page = page;
+                        }
                     });
                 });
             });
@@ -146,7 +153,7 @@ impl App {
                             if self.deployment.ui(
                                 ui,
                                 blocked,
-                                self.live.active() || self.terminal.busy(),
+                                self.field.usb_active() || self.terminal.busy(),
                             ) {
                                 self.start_build();
                             }
@@ -154,24 +161,20 @@ impl App {
                         Page::Runs => self.runs_ui(ui),
                         Page::Analysis => self.analysis_ui(ui),
                         Page::Tuning => {
-                            let session = self
-                                .recordings
-                                .loaded
-                                .as_ref()
-                                .and_then(|run| run.sessions.get(self.session))
+                            let recording = self.field.recording();
+                            let session = recording
+                                .and_then(|(run, index)| run.sessions.get(index))
                                 .map(std::sync::Arc::as_ref);
-                            let loaded_log = self
-                                .recordings
-                                .loaded
-                                .as_ref()
-                                .map(|run| run.path.as_path());
+                            let loaded_log = recording.map(|(run, _)| run.path.as_path());
                             let root = self.manifest.as_deref().and_then(|path| path.parent());
                             if let Some(params) = self.tuning.ui(ui, session, root, loaded_log) {
                                 if let Some(r) = root {
                                     self.sim_config.reload(r);
                                 }
                                 #[cfg(unix)]
-                                self.sim.load_params(params);
+                                for sim in self.field.sims() {
+                                    sim.load_params(params);
+                                }
                             }
                         }
                         Page::Settings => self.settings_ui(ui, ctx),
@@ -296,7 +299,7 @@ impl App {
                         }
                         if ui
                             .add_enabled(
-                                !self.busy() && !self.live.active(),
+                                !self.busy() && !self.field.usb_active(),
                                 eg::Button::new("Close Project").min_size(eg::vec2(96.0, 30.0)),
                             )
                             .on_hover_text("Return to project launcher")
@@ -352,14 +355,23 @@ impl App {
                                 self.page = page;
                             }
                         }
-                        if self.live.active() {
+                        if self.field.usb_active() {
                             ui.separator();
                             if ui
                                 .colored_label(p.green, "● USB LIVE")
                                 .interact(eg::Sense::click())
                                 .clicked()
                             {
-                                self.field_source = crate::FieldSource::Live;
+                                if let Some(id) = self.field.tabs.iter().find_map(|tab| match &tab
+                                    .source
+                                {
+                                    crate::desktop_field::Source::Usb(live) if live.active() => {
+                                        Some(tab.id)
+                                    }
+                                    _ => None,
+                                }) {
+                                    self.field.focus(id);
+                                }
                                 self.page = Page::Field;
                             }
                         }
@@ -396,10 +408,9 @@ impl App {
                     self.feedback.status(ui);
                     ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
                         let recording = self
-                            .recordings
-                            .loaded
-                            .as_ref()
-                            .and_then(|run| run.path.file_name())
+                            .field
+                            .recording()
+                            .and_then(|(run, _)| run.path.file_name())
                             .map(|name| name.to_string_lossy());
                         ui.add(
                             eg::Label::new(

@@ -111,10 +111,7 @@ impl SimConfigPanel {
                 self.has_saved_file = true;
                 self.spec = Some(res.spec);
                 self.last_report = Some(res.report);
-                self.status_msg = Some((
-                    true,
-                    format!("Saved {}", out_path.display()),
-                ));
+                self.status_msg = Some((true, format!("Saved {}", out_path.display())));
             }
             Err(e) => {
                 self.spec = Some(res.spec);
@@ -125,7 +122,7 @@ impl SimConfigPanel {
     }
 
     /// Render the "Simulation & Onshape CAD" section. Returns `Some((spec, hot_push))`
-    /// when `sim_robot.json` was updated or the user requested a hot-push to the running sim.
+    /// when `sim_robot.json` was updated or the user requested a push to running simulations.
     pub fn ui(
         &mut self,
         ui: &mut eg::Ui,
@@ -314,13 +311,13 @@ impl SimConfigPanel {
                         }
                     }
                     if ui
-                        .add_enabled(sim_running, eg::Button::new("Hot-Push Params to Sim"))
-                        .on_hover_text("Send PhysicsParams live to the running simulator via CMD_LOAD_PARAMS")
+                        .add_enabled(sim_running, eg::Button::new("Apply Params to Running Sims"))
+                        .on_hover_text("Send project physics parameters to all running simulations")
                         .clicked()
                     {
                         updated = Some((spec.clone(), true));
                         self.status_msg =
-                            Some((true, "Pushed PhysicsParams to running simulator".into()));
+                            Some((true, "Sent parameters to running simulations".into()));
                     }
                     if ui.button("Reset Physics Defaults").clicked() {
                         spec.physics = PhysicsParams::default();

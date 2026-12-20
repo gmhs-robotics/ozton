@@ -8,7 +8,7 @@ use std::{
 use ozton_analysis::{analysis, log, project};
 use serde_json::{json, Value};
 
-use crate::{desktop_shell::Page, open_dialog, write_json, App};
+use crate::{desktop_field::Source, desktop_shell::Page, open_dialog, write_json, App};
 
 #[derive(Clone)]
 pub(crate) struct RunEntry {
@@ -19,7 +19,7 @@ pub(crate) struct RunEntry {
 pub struct Loaded {
     pub path: PathBuf,
     pub sessions: Vec<Arc<log::Session>>,
-    pub reports: Vec<Value>,
+    pub reports: Vec<Arc<Value>>,
 }
 
 impl Loaded {
@@ -28,7 +28,10 @@ impl Loaded {
         if sessions.iter().all(|session| session.rows.is_empty()) {
             return Err(format!("{}: No complete records found", path.display()));
         }
-        let reports = sessions.iter().map(analysis::summary).collect();
+        let reports = sessions
+            .iter()
+            .map(|session| Arc::new(analysis::summary(session)))
+            .collect();
         let sessions = sessions.into_iter().map(Arc::new).collect();
         Ok(Self {
             path,
@@ -64,7 +67,6 @@ struct Active {
 
 #[derive(Default)]
 pub struct Runs {
-    pub loaded: Option<Loaded>,
     pub comparison: Option<Value>,
     active: Option<Active>,
 }
@@ -190,8 +192,11 @@ impl App {
 
     pub(crate) fn open_recording(&mut self) {
         if !self.recordings.busy() {
-            if let Some(path) = open_dialog(&["log"]) {
-                self.load_run(path);
+            if let Some(paths) = rfd::FileDialog::new()
+                .add_filter("Ozton logs", &["log"])
+                .pick_files()
+            {
+                self.field.pending_recordings.extend(paths);
             }
         }
     }
@@ -200,10 +205,15 @@ impl App {
         if self.recordings.busy() {
             return;
         }
-        if let Some(duration) = self.session().map(|session| session.duration) {
-            self.replay.play(duration);
-            self.field_source = crate::FieldSource::Recording;
-            self.page = Page::Field;
+        if let Some((run, index)) = self.field.recording() {
+            let duration = run.sessions[index].duration;
+            if let Some(id) = self.field.last_replay {
+                self.field.focus(id);
+                if let Some(tab) = self.field.tab_mut(id) {
+                    tab.replay.play(duration);
+                    self.page = Page::Field;
+                }
+            }
         } else if let Some(path) = open_dialog(&["log"]) {
             self.recordings.start(Job::Open(path, true));
         }
@@ -243,7 +253,7 @@ impl App {
     }
 
     pub(crate) fn export_report(&mut self) {
-        let Some(run) = &self.recordings.loaded else {
+        let Some((run, _)) = self.field.recording() else {
             return;
         };
         if let Some(path) = rfd::FileDialog::new()
@@ -261,14 +271,7 @@ impl App {
 
     pub(crate) fn poll(&mut self) {
         let root = self.root().map(Path::to_path_buf);
-        if let Some(result) = self.sim.poll(root.as_deref()) {
-            self.refresh_runs();
-            match result {
-                Ok(message) => self.succeed(message),
-                Err(error) => self.fail(error),
-            }
-        }
-        if let Some(result) = self.live.poll(root.as_deref()) {
+        for result in self.field.poll(root.as_deref()) {
             self.refresh_runs();
             match result {
                 Ok(message) => self.succeed(message),
@@ -276,22 +279,25 @@ impl App {
             }
         }
         if !self.recordings.busy() {
-            if let Some(path) = self.live.take_review() {
+            if let Some(path) = self.field.pending_recordings.pop_front() {
                 self.load_run(path);
             }
         }
         if let Some(result) = self.recordings.poll() {
             match result {
                 Ok(Completed::Opened(run, autoplay)) => {
-                    self.recordings.loaded = Some(run);
-                    self.select_session(0);
-                    self.field_source = crate::FieldSource::Recording;
-                    self.page = Page::Field;
-                    if autoplay {
-                        if let Some(duration) = self.session().map(|session| session.duration) {
-                            self.replay.play(duration);
+                    let duration = run.sessions[0].duration;
+                    let id = self.field.add(Source::Replay {
+                        run: Arc::new(run),
+                        index: 0,
+                    });
+                    if let Some(tab) = self.field.tab_mut(id) {
+                        tab.data = tab.telemetry().map(crate::desktop_field::Data::Telemetry);
+                        if autoplay {
+                            tab.replay.play(duration);
                         }
                     }
+                    self.page = Page::Field;
                     self.succeed("Recording loaded");
                 }
                 Ok(Completed::Compared(report)) => {
@@ -317,9 +323,10 @@ impl App {
                 Ok(message) => {
                     self.succeed(message);
                     if self.deployment.take_run_completed() {
-                        self.field_source = crate::FieldSource::Live;
+                        let mut live = crate::desktop_live::Live::default();
+                        live.autoconnect();
+                        self.field.add(Source::Usb(live));
                         self.page = Page::Field;
-                        self.live.autoconnect();
                     }
                 }
                 Err(error) => self.fail(error),

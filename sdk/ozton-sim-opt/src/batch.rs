@@ -7,7 +7,10 @@ use std::{
     io::{BufWriter, ErrorKind, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -26,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::{BatchReport, BatchRolloutConfig, OptError, RolloutEvent, RolloutOutcome};
 
 static UNIQUE_SEQ: AtomicU64 = AtomicU64::new(1);
+static HOST_BUILD: Mutex<()> = Mutex::new(());
 
 /// Axis specification for autonomous parameter sweeps and optimization.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -289,6 +293,10 @@ pub fn expected_host_sim_binary(project_root: &Path) -> Result<(PathBuf, bool), 
 /// Build the host robot binary ONCE, patching `vex-sdk-mock` to `sdk/ozton-sim`
 /// while preserving `Cargo.lock`, using `nix develop` when available on NixOS.
 pub fn build_host_sim_binary(project_root: &Path, rebuild: bool) -> Result<PathBuf, OptError> {
+    // Host builds temporarily patch the same project lockfile.
+    let _build = HOST_BUILD
+        .lock()
+        .map_err(|_| OptError::Sim("Simulator build lock poisoned".into()))?;
     let (expected_bin, has_logging) = expected_host_sim_binary(project_root)?;
     if !rebuild && expected_bin.is_file() {
         return Ok(expected_bin);
