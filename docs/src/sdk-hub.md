@@ -42,21 +42,11 @@ Inactive sessions continue to capture or play. USB captures use one port per ses
 
 1. In the **Field** workspace, open **Companion** in the **Sessions** list. Use `127.0.0.1:8710` for a local smoke test. For an iPhone, put both devices on the same private Tailscale network and use the Hub computer's IPv4 address from `tailscale ip -4` with a port such as `8710`.
 2. Choose **Start private listener**. Copy the Hub URL and pairing token into the companion. The token changes every time the listener starts. Keep it private.
-3. Verify the connection in the companion and tap **Start Publishing**. Grant camera access when prompted and hold the iPhone upright in portrait. Turn on **Publish Camera Pose** to share eligible fixes with the Hub. Open the publisher from the Hub's **Companion** menu and tile its camera tab beside a robot session. To try the camera before pairing, tap **Start Camera Preview**. The preview outlines the GPS strips and AprilTags detected in each displayed frame. The companion can also inspect a photo locally.
+3. Verify the connection in the companion and tap **Start Publishing**. Grant camera access when prompted and hold the iPhone upright in portrait. Turn on **Publish Camera Pose** to share eligible fixes with the Hub. Open the publisher from the Hub's **Companion** menu and tile its camera tab beside a robot session. To try the camera before pairing, tap **Start Camera Preview**. The preview outlines the stock VEX GPS wall strips (and any separate robot AprilTags) detected in each displayed frame. The companion can also inspect a photo locally.
 4. Stop the listener from the same menu when finished.
 
 
-The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its GPS and wall tag detections locate the camera for read-only comparison. The Hub uses the selected robot session's telemetry for robot pose. The phone can outline reserved robot tags, and CAD mount authoring and robot alignment from those tags are pending. See `sdk/ozton-field-companion-ios/README.md` for the integrated Xcode checkout and simulator setup.
-
-### Practice field kit
-
-Use **Companion → Save practice tag kit** or download the PDF. It contains the placement diagram, large `tag36h11` wall tags 100–107, and a 100 mm ruler. Print at **Actual size (100%)** on US Letter and verify the ruler and the 152.4 mm black squares. Mount two tags on the inside of each portable wall below its GPS strip, with their white margins intact. [Actual-size practice tag kit](assets/ozton-vex-practice-v2.pdf)
-
-To regenerate the PDF from the same field map the Hub uses, run:
-
-```sh
-nix run .#hub -- --export-practice-kit ozton-vex-practice-v2.pdf
-```
+The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS wall strip detections locate the camera for read-only comparison across all four walls. The Hub uses the selected robot session's telemetry for robot pose. Separate robot AprilTags (IDs 200–255) can be outlined on the phone without affecting field camera pose; CAD mount authoring and robot alignment from those tags remain pending. See `sdk/ozton-field-companion-ios/README.md` for the integrated Xcode checkout and simulator setup.
 
 ## Keyboard shortcuts
 

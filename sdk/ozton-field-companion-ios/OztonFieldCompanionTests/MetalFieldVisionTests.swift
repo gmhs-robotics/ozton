@@ -7,83 +7,110 @@ import XCTest
 @testable import OztonFieldCompanion
 
 final class MetalFieldVisionTests: XCTestCase {
-    func testBundledMapMatchesRevisionTwo() throws {
+    func testBundledMapIsStockGPSOnly() throws {
         let map = try FieldLandmarkMap.load()
-        XCTAssertEqual(map.id, "ozton-vex-practice")
-        XCTAssertEqual(map.revision, 2)
-        XCTAssertEqual(map.apriltag.tags.map(\.id), Array(100...107))
+        XCTAssertEqual(map.id, "ozton-vex-gps")
+        XCTAssertEqual(map.revision, 1)
+        XCTAssertEqual(map.gps.strips.map(\.id), [1, 2, 3, 4])
+        XCTAssertTrue(map.apriltag.tags.isEmpty)
         XCTAssertEqual(map.apriltag.robotIdRange, [200, 255])
         XCTAssertEqual(map.gps.pattern.map { $0 == 1 }, GpsFieldGeometry.code)
         XCTAssertEqual(MemoryLayout<MetalObservation>.stride, 112)
         XCTAssertEqual(MemoryLayout<MetalPose>.stride, 64)
     }
 
-    func testDualWallFixtureRunsTheMetalPipeline() throws {
-        let root = try mixedFixtureDirectory()
-        let data = try Data(contentsOf: root.appending(path: "optical-mixed-v1.json"))
-        let fixture = try JSONDecoder().decode(MixedFixture.self, from: data)
+    func testMovingGPSOnlySequenceCoversAllWallsLossAndReacquisition() throws {
+        let root = try sequenceFixtureDirectory()
+        let data = try Data(contentsOf: root.appending(path: "gps-sequence-v1.json"))
+        let fixture = try JSONDecoder().decode(SequenceFixture.self, from: data)
         let vision = try makeVision()
-        let frame = try loadFrame(root.appending(path: "optical-mixed-v1.jpg"), maxSize: 1280)
         let k = fixture.intrinsics
         let intrinsics = CameraIntrinsics(fx: k.fx, fy: k.fy, cx: k.cx, cy: k.cy,
                                           width: k.width, height: k.height, source: .synthetic)
-        let analysis = vision.analyze(frame, orientation: .up, intrinsics: intrinsics)
-        let tags = analysis.outlines.filter { $0.kind == .aprilTag }
-        let strips = analysis.outlines.filter { $0.kind == .gps }
-        print("Metal \(vision.deviceName): tags \(tags.map(\.id)), GPS \(strips.map(\.id)), \(analysis.status)")
-        print("Metal command GPU duration: \(vision.lastGPUTime ?? -1) s")
-        XCTAssertNotNil(vision.lastGPUTime)
-        XCTAssertEqual(Set(tags.map(\.id)), Set(fixture.apriltags.map(\.id)))
-        XCTAssertEqual(Set(strips.map(\.id)), Set(fixture.gpsStrips.map(\.id)))
-        for tag in tags {
-            let expected = try XCTUnwrap(fixture.apriltags.first { $0.id == tag.id })
-            for (actual, truth) in zip(tag.corners, expected.corners) {
-                XCTAssertEqual(actual.x * Double(k.width) - 0.5, truth[0], accuracy: 2)
-                XCTAssertEqual(actual.y * Double(k.height) - 0.5, truth[1], accuracy: 2)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+
+        var coveredWalls = Set<UInt32>()
+        var poseSeq: UInt64 = 0
+        var sawLoss = false
+        var sawReacquisition = false
+
+        for spec in fixture.frames {
+            let frame = try loadFrame(root.appending(path: spec.image), maxSize: 1280)
+            let analysis = vision.analyze(frame, orientation: .up, intrinsics: intrinsics)
+            let strips = analysis.outlines.filter { $0.kind == .gps }
+            let robotTags = analysis.outlines.filter { $0.kind == .robotTag }
+            let gpuTime = try XCTUnwrap(vision.lastGPUTime)
+            print("Metal \(vision.deviceName) seq \(spec.frameSequence) (\(spec.label)): GPS \(strips.map(\.id)), robotTags \(robotTags.map(\.id)), \(analysis.status), GPU \(String(format: "%.3f", gpuTime * 1000)) ms")
+
+            XCTAssertEqual(Set(strips.map(\.id)), Set(spec.gpsStrips.map(\.id)), spec.label)
+            XCTAssertEqual(Set(robotTags.map(\.id)), Set(spec.robotTags.map(\.id)), spec.label)
+            for tag in robotTags {
+                let expected = try XCTUnwrap(spec.robotTags.first { $0.id == tag.id })
+                for (actual, truth) in zip(tag.corners, expected.corners) {
+                    XCTAssertEqual(actual.x * Double(k.width) - 0.5, truth[0], accuracy: 2.5, spec.label)
+                    XCTAssertEqual(actual.y * Double(k.height) - 0.5, truth[1], accuracy: 2.5, spec.label)
+                }
+            }
+
+            if spec.expectFix {
+                if sawLoss { sawReacquisition = true }
+                coveredWalls.formUnion(strips.map(\.id))
+                let pose = try XCTUnwrap(analysis.pose, spec.label)
+                XCTAssertEqual(analysis.status, .localized, spec.label)
+                XCTAssertEqual(pose.pointCount, 8, spec.label)
+                XCTAssertEqual(Set(pose.stripIDs), Set(spec.gpsStrips.map { Int($0.id) }), spec.label)
+                print("  pose (\(String(format: "%.4f", pose.xM)), \(String(format: "%.4f", pose.yM)), \(String(format: "%.4f", pose.zM))), RMSE \(String(format: "%.3f", pose.reprojectionRMSEPx)) px")
+                XCTAssertEqual(pose.xM, spec.camera.position[0], accuracy: 0.12, spec.label)
+                XCTAssertEqual(pose.yM, spec.camera.position[1], accuracy: 0.12, spec.label)
+                XCTAssertEqual(pose.zM, spec.camera.position[2], accuracy: 0.12, spec.label)
+                for index in 0..<3 {
+                    XCTAssertEqual(pose.forwardVector[index], spec.camera.forward[index], accuracy: 0.04, spec.label)
+                    XCTAssertEqual(pose.upVector[index], spec.camera.up[index], accuracy: 0.04, spec.label)
+                }
+                let projection = try XCTUnwrap(pose.makeProjection(frameSequence: spec.frameSequence,
+                                                                   jpegWidth: k.width, jpegHeight: k.height))
+                XCTAssertTrue(projection.isValid, spec.label)
+                XCTAssertEqual(projection.forward, [pose.forwardVector.x, pose.forwardVector.y, pose.forwardVector.z])
+                XCTAssertEqual(projection.up, [pose.upVector.x, pose.upVector.y, pose.upVector.z])
+                XCTAssertEqual(projection.fieldMap, FieldMapIdentity(id: "ozton-vex-gps", revision: 1))
+                XCTAssertEqual(projection.frameSequence, spec.frameSequence)
+
+                poseSeq += 1
+                let observation = pose.asPoseObservation(sequence: poseSeq, projection: projection)
+                let payload = try encoder.encode(observation)
+                XCTAssertEqual(try JSONDecoder().decode(PoseObservation.self, from: payload), observation)
+                print("GPS_SEQ_POSE_JSON[\(spec.frameSequence)]=\(String(decoding: payload, as: UTF8.self))")
+
+                if spec.frameSequence == 1 {
+                    let uncalibrated = vision.analyze(frame, orientation: .up, intrinsics: nil)
+                    XCTAssertEqual(uncalibrated.status, .noCalibration)
+                    XCTAssertEqual(uncalibrated.outlines, analysis.outlines)
+                    XCTAssertNil(uncalibrated.pose)
+                }
+            } else {
+                sawLoss = true
+                XCTAssertNil(analysis.pose, spec.label)
+                XCTAssertEqual(analysis.status, .noSupport, spec.label)
             }
         }
 
-        let uncalibrated = vision.analyze(frame, orientation: .up, intrinsics: nil)
-        XCTAssertEqual(uncalibrated.status, .noCalibration)
-        XCTAssertEqual(uncalibrated.outlines, analysis.outlines)
-        XCTAssertNil(uncalibrated.pose)
-
-        let pose = try XCTUnwrap(analysis.pose)
-        print("Metal pose (\(pose.xM), \(pose.yM), \(pose.zM)), RMSE \(pose.reprojectionRMSEPx) px, \(pose.pointCount) inlier corners")
-        XCTAssertEqual(pose.xM, fixture.camera.position[0], accuracy: 0.10)
-        XCTAssertEqual(pose.yM, fixture.camera.position[1], accuracy: 0.10)
-        XCTAssertEqual(pose.zM, fixture.camera.position[2], accuracy: 0.10)
-        for index in 0..<3 {
-            XCTAssertEqual(pose.forwardVector[index], fixture.camera.forward[index], accuracy: 0.035)
-            XCTAssertEqual(pose.upVector[index], fixture.camera.up[index], accuracy: 0.035)
-        }
-        let projection = try XCTUnwrap(pose.makeProjection(frameSequence: fixture.frameSequence,
-                                                          jpegWidth: k.width, jpegHeight: k.height))
-        XCTAssertTrue(projection.isValid)
-        XCTAssertEqual(projection.forward, [pose.forwardVector.x, pose.forwardVector.y, pose.forwardVector.z])
-        XCTAssertEqual(projection.up, [pose.upVector.x, pose.upVector.y, pose.upVector.z])
-        XCTAssertEqual(projection.fieldMap, FieldMapIdentity(id: "ozton-vex-practice", revision: 2))
-        XCTAssertEqual(projection.frameSequence, 42)
-
-        let observation = pose.asPoseObservation(sequence: 1, projection: projection)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let payload = try encoder.encode(observation)
-        XCTAssertEqual(try JSONDecoder().decode(PoseObservation.self, from: payload), observation)
-        print("Synthetic Metal pose POST body: \(String(decoding: payload, as: UTF8.self))")
+        XCTAssertEqual(coveredWalls, [1, 2, 3, 4])
+        XCTAssertTrue(sawLoss)
+        XCTAssertTrue(sawReacquisition)
     }
 
     func testRotatedCaptureUsesTheSameUprightCoordinates() throws {
-        let root = try mixedFixtureDirectory()
+        let root = try sequenceFixtureDirectory()
         let vision = try makeVision()
-        let frame = try loadFrame(root.appending(path: "optical-mixed-v1.jpg"), maxSize: 1280)
+        let frame = try loadFrame(root.appending(path: "gps-seq-01.jpg"), maxSize: 1280)
         let upright = vision.analyze(frame, orientation: .up, intrinsics: nil)
         let raw = try allocateFrame(width: CVPixelBufferGetHeight(frame), height: CVPixelBufferGetWidth(frame))
         CIContext().render(CIImage(cvPixelBuffer: frame).oriented(.left), to: raw)
         let rotated = vision.analyze(raw, orientation: .right, intrinsics: nil)
         XCTAssertEqual(rotated.status, .noCalibration)
         XCTAssertEqual(rotated.outlines.map(\.id), upright.outlines.map(\.id))
-        XCTAssertEqual(upright.outlines.count, 4)
+        XCTAssertEqual(upright.outlines.count, 2)
         for (transformed, original) in zip(rotated.outlines, upright.outlines) {
             for (a, b) in zip(transformed.corners, original.corners) {
                 XCTAssertEqual(a.x, b.x, accuracy: 0.003)

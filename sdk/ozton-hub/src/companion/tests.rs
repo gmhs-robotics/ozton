@@ -143,7 +143,7 @@ fn projection_pairs_only_with_its_own_uploaded_frame() {
     assert_eq!(paired().value.frame.value.sequence, 1);
     pose["projection"]["up"] = valid_up;
     let revision = pose["projection"]["field_map"]["revision"].clone();
-    pose["projection"]["field_map"]["revision"] = 1.into();
+    pose["projection"]["field_map"]["revision"] = 99.into();
     assert!(publish_pose(&pose).starts_with("HTTP/1.1 400"));
     assert_eq!(paired().value.frame.value.sequence, 1);
     pose["projection"]["field_map"]["revision"] = revision;

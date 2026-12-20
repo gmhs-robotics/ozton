@@ -27,7 +27,6 @@ struct CameraPreviewView: View {
                                     path.closeSubpath()
                                     let color: Color = switch outline.kind {
                                         case .gps: .yellow
-                                        case .aprilTag: .cyan
                                         case .robotTag: .mint
                                     }
                                     context.stroke(path, with: .color(color), lineWidth: 2)

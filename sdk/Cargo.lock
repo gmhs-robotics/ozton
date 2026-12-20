@@ -2358,7 +2358,6 @@ dependencies = [
  "ozton-sim-onshape",
  "ozton-sim-opt",
  "ozton-v5",
- "pdf-writer",
  "rfd",
  "serde",
  "serde_json",
@@ -2493,18 +2492,6 @@ dependencies = [
  "smallvec",
  "spade",
  "thiserror",
-]
-
-[[package]]
-name = "pdf-writer"
-version = "0.14.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "92a79477295a713c2ed425aa82a8b5d20cec3fdee203706cbe6f3854880c1c81"
-dependencies = [
- "bitflags 2.13.2",
- "itoa",
- "memchr",
- "ryu",
 ]
 
 [[package]]

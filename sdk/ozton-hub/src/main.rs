@@ -143,18 +143,6 @@ fn conf() -> Conf {
     }
 }
 fn main() -> std::process::ExitCode {
-    let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() == Some(std::ffi::OsStr::new("--export-practice-kit")) {
-        let Some(path) = args.next().filter(|_| args.next().is_none()) else {
-            eprintln!("Usage: ozton-hub --export-practice-kit OUTPUT.pdf");
-            return std::process::ExitCode::FAILURE;
-        };
-        if let Err(error) = std::fs::write(&path, field_map::print::practice_kit()) {
-            eprintln!("Could not save {}: {error}", PathBuf::from(path).display());
-            return std::process::ExitCode::FAILURE;
-        }
-        return std::process::ExitCode::SUCCESS;
-    }
     macroquad::Window::from_config(conf(), run());
     std::process::ExitCode::SUCCESS
 }

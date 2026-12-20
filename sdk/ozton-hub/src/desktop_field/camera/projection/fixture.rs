@@ -6,19 +6,15 @@ use serde::Deserialize;
 use super::*;
 use crate::{
     companion::{Frame, Pose, Projection, Sample},
-    field_map::{Identity, practice_map},
+    field_map::{Identity, field_map},
 };
 
 #[derive(Deserialize)]
-struct Fixture {
+struct SequenceFixture {
     schema_version: u32,
     field_map: Identity,
-    frame_sequence: u64,
     intrinsics_px: Intrinsics,
-    camera: CameraPose,
-    apriltags: Vec<TagReference>,
-    partially_visible_apriltag_ids: Vec<u16>,
-    gps_strips: Vec<StripReference>,
+    frames: Vec<FrameFixture>,
 }
 
 #[derive(Deserialize)]
@@ -32,16 +28,20 @@ struct Intrinsics {
 }
 
 #[derive(Deserialize)]
+struct FrameFixture {
+    frame_sequence: u64,
+    image: String,
+    expect_fix: bool,
+    camera: CameraPose,
+    gps_strips: Vec<StripReference>,
+    robot_tags: Vec<RobotTagReference>,
+}
+
+#[derive(Deserialize)]
 struct CameraPose {
     position_m: [f32; 3],
     forward: [f32; 3],
     up: [f32; 3],
-}
-
-#[derive(Deserialize)]
-struct TagReference {
-    id: u16,
-    corners_px: [[f32; 2]; 4],
 }
 
 #[derive(Deserialize)]
@@ -52,12 +52,17 @@ struct StripReference {
     corners_px: [[f32; 2]; 4],
 }
 
-impl Fixture {
-    fn aligned_frame(&self) -> AlignedFrame {
-        let i = &self.intrinsics_px;
+#[derive(Deserialize)]
+struct RobotTagReference {
+    id: u16,
+    corners_px: [[f32; 2]; 4],
+}
+
+impl FrameFixture {
+    fn aligned_frame(&self, field_map: &Identity, i: &Intrinsics) -> AlignedFrame {
         let [x_m, y_m, height_m] = self.camera.position_m;
         let projection = Projection {
-            field_map: Some(self.field_map.clone()),
+            field_map: Some(field_map.clone()),
             frame_sequence: self.frame_sequence,
             height_m,
             forward: self.camera.forward,
@@ -89,112 +94,112 @@ impl Fixture {
     }
 }
 
+fn fixture_jpeg(name: &str) -> &'static [u8] {
+    match name {
+        "gps-seq-01.jpg" => include_bytes!("../../../../companion/fixtures/gps-seq-01.jpg"),
+        "gps-seq-02.jpg" => include_bytes!("../../../../companion/fixtures/gps-seq-02.jpg"),
+        "gps-seq-03.jpg" => include_bytes!("../../../../companion/fixtures/gps-seq-03.jpg"),
+        "gps-seq-04.jpg" => include_bytes!("../../../../companion/fixtures/gps-seq-04.jpg"),
+        "gps-seq-05.jpg" => include_bytes!("../../../../companion/fixtures/gps-seq-05.jpg"),
+        "gps-seq-06.jpg" => include_bytes!("../../../../companion/fixtures/gps-seq-06.jpg"),
+        other => panic!("unexpected fixture image {other}"),
+    }
+}
+
 #[test]
-fn mixed_optical_fixture_projects_map_landmarks_onto_the_jpeg() {
-    let fixture: Fixture = serde_json::from_str(include_str!(
-        "../../../../companion/fixtures/optical-mixed-v1.json"
+fn gps_moving_sequence_projects_all_four_walls_onto_the_jpegs() {
+    let fixture: SequenceFixture = serde_json::from_str(include_str!(
+        "../../../../companion/fixtures/gps-sequence-v1.json"
     ))
     .unwrap();
-    let raster = image::load_from_memory_with_format(
-        include_bytes!("../../../../companion/fixtures/optical-mixed-v1.jpg"),
-        ImageFormat::Jpeg,
-    )
-    .unwrap()
-    .into_luma8();
-    let map = practice_map();
+    let map = field_map();
     assert_eq!(fixture.schema_version, 1);
     assert_eq!(fixture.field_map, map.identity);
-    let frame = fixture.aligned_frame();
-    assert_eq!(frame.frame.value.sequence, frame.projection.frame_sequence);
-    assert_eq!(
-        raster.dimensions(),
-        (fixture.intrinsics_px.width, fixture.intrinsics_px.height)
-    );
-    let matrix = view_projection(&frame);
-    let pixel = |point: Vec3| {
-        let ndc = matrix.project_point3(scene::ground(point.x, point.y, point.z));
-        vec2(
-            (ndc.x + 1.0) * 0.5 * raster.width() as f32,
-            (1.0 - ndc.y) * 0.5 * raster.height() as f32,
-        )
-    };
+    assert_eq!(fixture.frames.len(), 6);
 
-    let family = &map.apriltag;
-    let margin = f32::from(family.quiet_zone_cells());
-    let width = f32::from(family.width_at_border);
-    for reference in &fixture.apriltags {
-        let tag = family
-            .tags
-            .iter()
-            .find(|tag| tag.id == reference.id)
-            .unwrap();
-        let corners = tag.corners_m.map(Vec3::from_array);
-        assert_corners(corners.map(pixel), reference.corners_px);
-        let [top_left, top_right, _, bottom_left] = corners;
-        let across = (top_right - top_left) / width;
-        let down = (bottom_left - top_left) / width;
-        let white_cells: Vec<_> = family.white_cells(tag).collect();
-        for row in 0..family.total_width {
-            for col in 0..family.total_width {
-                let x = f32::from(col) - margin;
-                let y = f32::from(row) - margin;
-                let inside = (0.0..width).contains(&x) && (0.0..width).contains(&y);
-                let white = !inside || white_cells.contains(&[x as u8, y as u8]);
-                let center = pixel(top_left + across * (x + 0.5) + down * (y + 0.5));
-                assert_eq!(
-                    is_light(&raster, center),
-                    white,
-                    "tag {} cell {col},{row}",
-                    tag.id
-                );
-            }
-        }
-    }
-    for id in fixture.partially_visible_apriltag_ids {
-        let tag = family.tags.iter().find(|tag| tag.id == id).unwrap();
-        let visible = tag.corners_m.into_iter().filter(|corner| {
-            let p = pixel(Vec3::from_array(*corner));
-            (0.0..raster.width() as f32).contains(&p.x)
-                && (0.0..raster.height() as f32).contains(&p.y)
-        });
-        assert!((1..4).contains(&visible.count()), "partial tag {id}");
-    }
     let gps = &map.gps;
     let column_width = 2.0 * gps.inner_wall_m / gps.columns_per_strip as f32;
     let code = gps.top_row();
-    for reference in fixture.gps_strips {
-        let strip = gps
-            .strips
-            .iter()
-            .find(|strip| strip.id == reference.id)
-            .unwrap();
-        let start = Vec3::from_array(strip.start_top_corner_m);
-        let right = Vec3::from_array(strip.column_tangent) * column_width;
-        let down = Vec3::NEG_Z * gps.row_height_m;
-        let at = |column: f32, row: f32| pixel(start + right * column + down * row);
-        let first = reference.first_column as f32;
-        let end = reference.end_column_exclusive as f32;
-        assert_corners(
-            [at(first, 0.0), at(end, 0.0), at(end, 2.0), at(first, 2.0)],
-            reference.corners_px,
+    let mut covered_walls = std::collections::BTreeSet::new();
+    let mut saw_loss_frame = false;
+    let mut saw_reacquisition = false;
+    let mut saw_robot_tag = false;
+
+    for frame_spec in &fixture.frames {
+        if !frame_spec.expect_fix {
+            saw_loss_frame = true;
+        } else if saw_loss_frame {
+            saw_reacquisition = true;
+        }
+        let raster =
+            image::load_from_memory_with_format(fixture_jpeg(&frame_spec.image), ImageFormat::Jpeg)
+                .unwrap()
+                .into_luma8();
+        assert_eq!(
+            raster.dimensions(),
+            (fixture.intrinsics_px.width, fixture.intrinsics_px.height)
         );
-        for column in reference.first_column..reference.end_column_exclusive {
-            let dark_top = code[(strip.phase + column) % code.len()];
-            let center = column as f32 + 0.5;
-            assert_eq!(
-                is_light(&raster, at(center, 0.5)),
-                !dark_top,
-                "strip {} top column {column}",
-                strip.id
+        let aligned = frame_spec.aligned_frame(&fixture.field_map, &fixture.intrinsics_px);
+        assert_eq!(
+            aligned.frame.value.sequence,
+            aligned.projection.frame_sequence
+        );
+        let matrix = view_projection(&aligned);
+        let pixel = |point: Vec3| {
+            let ndc = matrix.project_point3(scene::ground(point.x, point.y, point.z));
+            vec2(
+                (ndc.x + 1.0) * 0.5 * raster.width() as f32,
+                (1.0 - ndc.y) * 0.5 * raster.height() as f32,
+            )
+        };
+
+        for reference in &frame_spec.gps_strips {
+            covered_walls.insert(reference.id);
+            let strip = gps
+                .strips
+                .iter()
+                .find(|strip| strip.id == reference.id)
+                .unwrap();
+            let start = Vec3::from_array(strip.start_top_corner_m);
+            let right = Vec3::from_array(strip.column_tangent) * column_width;
+            let down = Vec3::NEG_Z * gps.row_height_m;
+            let at = |column: f32, row: f32| pixel(start + right * column + down * row);
+            let first = reference.first_column as f32;
+            let end = reference.end_column_exclusive as f32;
+            assert_corners(
+                [at(first, 0.0), at(end, 0.0), at(end, 2.0), at(first, 2.0)],
+                reference.corners_px,
             );
-            assert_eq!(
-                is_light(&raster, at(center, 1.5)),
-                dark_top,
-                "strip {} bottom column {column}",
-                strip.id
-            );
+            for column in reference.first_column..reference.end_column_exclusive {
+                let dark_top = code[(strip.phase + column) % code.len()];
+                let center = column as f32 + 0.5;
+                assert_eq!(
+                    is_light(&raster, at(center, 0.5)),
+                    !dark_top,
+                    "seq {} strip {} top column {column}",
+                    frame_spec.frame_sequence,
+                    strip.id
+                );
+                assert_eq!(
+                    is_light(&raster, at(center, 1.5)),
+                    dark_top,
+                    "seq {} strip {} bottom column {column}",
+                    frame_spec.frame_sequence,
+                    strip.id
+                );
+            }
+        }
+        for tag in &frame_spec.robot_tags {
+            assert!((200..=255).contains(&tag.id));
+            assert_eq!(tag.corners_px.len(), 4);
+            saw_robot_tag = true;
         }
     }
+
+    assert_eq!(covered_walls, [1, 2, 3, 4].into_iter().collect());
+    assert!(saw_loss_frame);
+    assert!(saw_reacquisition);
+    assert!(saw_robot_tag);
 }
 
 fn assert_corners(projected: [Vec2; 4], reference: [[f32; 2]; 4]) {

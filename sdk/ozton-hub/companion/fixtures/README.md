@@ -1,8 +1,11 @@
-# Calibrated optical fixture
+# Calibrated GPS-only moving sequence fixture
 
-`optical-mixed-v1.jpg` and `optical-mixed-v1.json` describe one synthetic upright frame of the revision 2 portable field. The perspective scene uses two adjacent walls, the GPS strip code from the field map, and the AprilRobotics reference bitmaps. The camera intrinsics are intentionally off-center with different horizontal and vertical focal lengths. Use the image with the intrinsics for repeatable detector and pose tests, and without the intrinsics to exercise the no-fix path. These ideal intrinsics apply to this fixture only. [AprilRobotics tag36h11 reference images](https://github.com/AprilRobotics/apriltag-imgs/tree/master/tag36h11)
+`gps-sequence-v1.json` and `gps-seq-01.jpg` through `gps-seq-06.jpg` describe a six-frame moving camera sequence around the stock VEX GPS field (`ozton-vex-gps`, revision 1) with no field AprilTags. The camera intrinsics are intentionally off-center (`1280 × 720`, `fx = 860`, `fy = 875`, `cx = 646`, `cy = 341`).
 
-- Frame sequence `42` identifies both the raster and the corresponding observations. Coordinates are measured in pixels from the upper left of the upright raster, with field axes and camera orientation defined by the field map and companion protocol.
-- The complete wall tags are `101` and `102`. Their corners start at the printed top left of the black border and proceed clockwise. Tags `100` and `103` are clipped and should be rejected.
-- The GPS reference spans specify visible column windows on strips `1` and `2`. The corners describe those windows in column order, from the start of the top row clockwise to the start of the bottom row. A detector can report a larger observed span.
-- This image omits real lens distortion, lighting, motion blur, and printing tolerances. Field testing with a physical camera and printed tags is still required.
+- **Frames 1 & 2:** corners of strips 1+2 and 2+3 (localized GPS-only poses).
+- **Frame 3:** single wall only (strip 3 alone) — outlines strip 3 and expects **No fix** (rejects planar single-wall ambiguity).
+- **Frame 4:** floor only (no walls in view) — expects no outlines and **No fix**.
+- **Frame 5:** corner of strips 3+4 — clean reacquisition after loss of fix.
+- **Frame 6:** corner of strips 4+1 plus a separate foreground robot `tag36h11` #200 — outlines both GPS strips and robot tag 200 while solving field pose from GPS strips 4 and 1 alone.
+
+These synthetic intrinsics apply to this fixture only. Live handheld capture uses the per-frame intrinsics supplied by iOS.

@@ -61,7 +61,7 @@ pub(super) fn goal_tags(model: &Model, root: &str, origin: Vec3, id: usize) -> O
 /// complementary. Appendix A and Override assembly views 135, 142, 158, and
 /// 165 establish the mount height, sequence, and ordering of the four faces.
 pub(super) fn gps_strips(transform: Mat4) -> [Mesh; 4] {
-    let gps = &crate::field_map::practice_map().gps;
+    let gps = &crate::field_map::field_map().gps;
     let code = gps.top_row();
     let column_width = (2.0 * gps.inner_wall_m) / gps.columns_per_strip as f32;
     std::array::from_fn(|index| {
@@ -84,34 +84,6 @@ pub(super) fn gps_strips(transform: Mat4) -> [Mesh; 4] {
         }
         mesh.finish()
     })
-}
-
-pub(super) fn practice_tags() -> Mesh {
-    let family = &crate::field_map::practice_map().apriltag;
-    let margin = f32::from(family.quiet_zone_cells());
-    let mut mesh = MarkerMesh::default();
-    for tag in &family.tags {
-        let [top_left, top_right, _, bottom_left] = tag.corners_m.map(field_vector);
-        let pitch = f32::from(family.width_at_border);
-        let across = (top_right - top_left) / pitch;
-        let down = (bottom_left - top_left) / pitch;
-        let start = top_left + down.cross(across).normalize() * INK_OFFSET;
-        let light_cells: Vec<_> = family.white_cells(tag).collect();
-        for y in 0..family.total_width {
-            for x in 0..family.total_width {
-                let x_cell = f32::from(x) - margin;
-                let y_cell = f32::from(y) - margin;
-                let in_border = (0.0..pitch).contains(&x_cell) && (0.0..pitch).contains(&y_cell);
-                let color = if !in_border || light_cells.contains(&[x_cell as u8, y_cell as u8]) {
-                    LIGHT
-                } else {
-                    DARK
-                };
-                mesh.quad(start + across * x_cell + down * y_cell, across, down, color);
-            }
-        }
-    }
-    mesh.finish()
 }
 
 fn field_vector([x, y, z]: [f32; 3]) -> Vec3 {
@@ -175,7 +147,7 @@ mod tests {
 
     #[test]
     fn gps_matches_the_toggle_drawing() {
-        let code = crate::field_map::practice_map().gps.top_row();
+        let code = crate::field_map::field_map().gps.top_row();
         // Bottom row of the Toggle Specifications elevation, left to right.
         let drawing = b"10010110011010100101010101100110";
         let expected = drawing.iter().map(|bit| *bit == b'1');

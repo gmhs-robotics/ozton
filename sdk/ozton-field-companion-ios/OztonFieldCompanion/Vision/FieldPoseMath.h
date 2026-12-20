@@ -87,7 +87,7 @@ inline PoseMetrics evaluatePose(CameraTransform pose, float4 K, device const Lan
     PoseMetrics metrics = {};
     float3 normal = 0;
     for (uint i = 0; i < count; ++i) {
-        if (landmarks[i].identity.x == 0 || landmarks[i].identity.x > 2) continue;
+        if (landmarks[i].identity.x != 1) continue;
         uint inliers = 0;
         float squaredError = 0;
         metrics.points += 4;

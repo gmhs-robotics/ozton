@@ -119,20 +119,16 @@ fn optics_respect_field_axes_roll_and_off_center_intrinsics() {
 }
 
 #[test]
-fn projected_practice_landmarks_follow_the_wire_camera_model() {
+fn projected_gps_landmarks_follow_the_wire_camera_model() {
     let frame = aligned_fixture();
-    let map = crate::field_map::practice_map();
+    let map = crate::field_map::field_map();
     assert_eq!(frame.projection.field_map.as_ref(), Some(&map.identity));
     let matrix = view_projection(&frame);
     let pixel = |[x, y, z]: [f32; 3]| {
         let ndc = matrix.project_point3(scene::ground(x, y, z));
         vec2((ndc.x + 1.0) * 0.5, (1.0 - ndc.y) * 0.5)
     };
-    // Independent pinhole projections for the pose in the wire fixture.
-    let tag = map.apriltag.tags.iter().find(|tag| tag.id == 106).unwrap();
-    assert!(pixel(tag.corners_m[0]).abs_diff_eq(vec2(0.34687266, 0.23175646), 1e-6));
-    assert!(pixel(tag.corners_m[1]).abs_diff_eq(vec2(0.36921707, 0.23175646), 1e-6));
-    assert!(pixel(tag.corners_m[2]).abs_diff_eq(vec2(0.37142497, 0.2602411), 1e-6));
+    // Independent pinhole projection for the stock GPS strip midpoint in the wire fixture.
     let strip = &map.gps.strips[3];
     let meters = 63.0 * 2.0 * map.gps.inner_wall_m / map.gps.columns_per_strip as f32;
     let midpoint = std::array::from_fn(|axis| {
