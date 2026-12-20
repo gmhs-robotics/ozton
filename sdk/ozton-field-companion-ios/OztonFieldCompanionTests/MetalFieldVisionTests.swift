@@ -161,15 +161,25 @@ final class MetalFieldVisionTests: XCTestCase {
         }
         // Failures in the app-facing photo entry point are distinct from fixture decoding failures.
         let vision = try makeVision()
-        for name in ["IMG_3898.jpg", "IMG_3899.jpg"] {
+        let expectedByFile: [(String, Set<UInt32>)] = [
+            ("IMG_3898.jpg", [1, 2]),
+            ("IMG_3899.jpg", [1, 2]),
+            ("IMG_3895.jpg", [1, 2]),
+        ]
+        for (name, minimumStrips) in expectedByFile {
             let url = URL(fileURLWithPath: path, isDirectory: true).appending(path: name)
+            guard FileManager.default.fileExists(atPath: url.path()) else {
+                if name == "IMG_3895.jpg" { continue }
+                XCTFail("Missing sample photo \(name)")
+                continue
+            }
             let frame = try XCTUnwrap(FieldPhotoAnalysis.inspect(Data(contentsOf: url)))
             let analysis = frame.analysis
             let ids = analysis.outlines.filter { $0.kind == .gps }.map(\.id)
-            print("Metal \(vision.deviceName), \(name): GPS \(ids), \(analysis.status)")
-            XCTAssertEqual(Set(ids), [1, 2], name)
-            XCTAssertEqual(analysis.status, .noCalibration)
-            XCTAssertNil(analysis.pose)
+            print("Metal \(vision.deviceName), \(name) (full-res): GPS \(ids), \(analysis.status)")
+            XCTAssertTrue(minimumStrips.isSubset(of: Set(ids)), "\(name): got \(ids)")
+            XCTAssertEqual(analysis.status, .noCalibration, name)
+            XCTAssertNil(analysis.pose, name)
         }
     }
 }

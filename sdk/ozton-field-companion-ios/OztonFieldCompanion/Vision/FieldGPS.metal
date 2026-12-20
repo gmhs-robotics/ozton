@@ -7,7 +7,7 @@ namespace {
 bool refineCorner(texture2d<half, access::sample> luma, float2 seam, float2 tangent,
                   float pitch, float side, thread float2 &corner) {
     float2 horizontal = tangent * clamp(pitch * 0.25f, 0.9f, 2.5f);
-    float start = 1.5f, limit = clamp(2.7f * pitch, 6.0f, 32.0f);
+    float start = 1.5f, limit = clamp(2.7f * pitch, 6.0f, 80.0f);
     float bestScore = 0, bestDistance = 0, bestShift = 0;
     for (int k = -2; k <= 2; ++k) {
         float shift = float(k) * 0.5f;
