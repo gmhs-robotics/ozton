@@ -124,20 +124,24 @@ impl Workspace {
                 if viewport.width() < 2.0 || viewport.height() < 2.0 {
                     return;
                 }
-                let response = ui.interact(
-                    viewport,
-                    ui.id().with("viewport"),
-                    eg::Sense::click_and_drag(),
-                );
-                if response.clicked() || response.drag_started() {
-                    focus = Some(id);
-                }
                 match (&mut tab.source, &tab.data) {
                     (Source::Camera(view), Some(Data::Camera(camera))) => {
-                        ui.painter().rect_filled(viewport, 0.0, eg::Color32::BLACK);
-                        view.draw(ui, viewport, camera);
+                        let (field, focused) =
+                            view.viewports(ui, viewport, camera, &mut tab.replay);
+                        tab.viewport = field;
+                        if focused {
+                            focus = Some(id);
+                        }
                     }
                     (_, Some(Data::Telemetry(data))) => {
+                        let response = ui.interact(
+                            viewport,
+                            ui.id().with("viewport"),
+                            eg::Sense::click_and_drag(),
+                        );
+                        if response.clicked() || response.drag_started() {
+                            focus = Some(id);
+                        }
                         if matches!(tab.source, Source::Simulation(_)) {
                             if let Some(session) = &data.session {
                                 tab.replay

@@ -22,7 +22,7 @@ Once you open a robot project folder, Ozton Hub gives you seven focused tabs plu
 
 | Tab | What it does |
 | --- | --- |
-| **Robot** | Interactive 3D chassis preview paired with the `robot.yaml` editor. Add and configure Ozton devices (`Motor`, `Rotation`, `Inertial`, `Distance`, `Radio`) through a 3-step flow: pick device type → pick smart port (1–21) → set name, direction, gear cartridge, and optional surveyed mount. |
+| **Robot** | Robot-only 3D preview paired with the `robot.yaml` editor. Use **Field** to show the event field around the robot. Add and configure Ozton devices (`Motor`, `Rotation`, `Inertial`, `Distance`, `Radio`) through a 3-step flow: pick device type → pick smart port (1–21) → set name, direction, gear cartridge, and optional surveyed mount. |
 | **Field** | Open USB, replay, simulation, and companion camera sessions from the Sessions list. Tile any combination and use the focused session’s timeline and properties. USB, simulation, and recordings use one field renderer. |
 | **Recordings** | Project run library for browsing, filtering, importing, opening, and deleting individual logs. Active captures are protected. |
 | **Diagnostics** | Event timeline, range/localization status counters, per-stage `PROFILE` timing summaries, and multi-run comparisons. Click any event timestamp to jump directly to that instant in the **Field** view. |
@@ -45,7 +45,7 @@ Inactive sessions continue to capture or play. USB captures use one port per ses
 3. Verify the connection in the companion, grant camera access, and start publishing. Open the publisher from the Hub's **Companion** menu to show its camera tab. Tile it beside a robot session for comparison.
 4. Stop the listener from the same menu when finished.
 
-The Hub displays a camera publisher's aligned pose in its inspector when present. It uses this pose only for read-only comparison. The v1 contract and shared fixtures live in `sdk/ozton-hub/companion/v1`.
+**Compare field** starts enabled in the camera tab. The bundled field CAD appears next to the video when the phone publishes a calibrated pose for a matching frame. Pan, orbit, or zoom the CAD view to switch to manual control, then use **Reset view** to follow the phone again. The camera's pose also appears in the inspector as read-only comparison data. The v1 contract and shared fixtures live in `sdk/ozton-hub/companion/v1`.
 
 ## Keyboard shortcuts
 

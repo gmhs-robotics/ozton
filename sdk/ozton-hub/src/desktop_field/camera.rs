@@ -1,12 +1,23 @@
-use std::time::Instant;
+mod projection;
+
+use std::{sync::Arc, time::Instant};
 
 use egui_macroquad::egui as eg;
+use macroquad::prelude::{set_camera, set_default_camera};
 
-use crate::companion::{Camera, STALE_AFTER};
+use self::projection::OpticalCamera;
+use crate::{
+    companion::{Camera, Frame, Sample, STALE_AFTER},
+    desktop_geometry::Geometry,
+    desktop_replay::Replay,
+    scene,
+};
 
 pub(crate) struct CameraView {
     pub publisher: String,
     texture: Option<(Instant, eg::TextureHandle)>,
+    compare: bool,
+    following: bool,
 }
 
 impl CameraView {
@@ -14,11 +25,98 @@ impl CameraView {
         Self {
             publisher,
             texture: None,
+            compare: true,
+            following: true,
         }
     }
 
-    pub fn draw(&mut self, ui: &mut eg::Ui, rect: eg::Rect, camera: &Camera) {
-        let Some(frame) = camera.frame.as_ref() else {
+    pub fn controls(&mut self, ui: &mut eg::Ui, replay: &mut Replay) {
+        ui.toggle_value(&mut self.compare, "Compare field")
+            .on_hover_text("Show the field next to video when the phone sends a calibrated view");
+        if self.compare && !self.following && ui.button("Reset view").clicked() {
+            replay.reset_camera();
+            self.following = true;
+        }
+    }
+
+    pub fn viewports(
+        &mut self,
+        ui: &mut eg::Ui,
+        rect: eg::Rect,
+        camera: &Camera,
+        replay: &mut Replay,
+    ) -> (Option<eg::Rect>, bool) {
+        let alignment = camera.alignment.as_ref().filter(|_| self.compare);
+        let frame = if self.following {
+            alignment
+                .map(|sample| &sample.value.frame)
+                .or(camera.frame.as_ref())
+        } else {
+            camera.frame.as_ref()
+        };
+        let mut focused = false;
+        let mut field = None;
+        let mut video = rect;
+        if let (Some(alignment), Some(frame)) = (alignment, frame) {
+            let native = eg::vec2(frame.value.width as f32, frame.value.height as f32);
+            let view_area = eg::Rect::from_min_max(rect.min + eg::vec2(0.0, 24.0), rect.max);
+            if view_area.width() >= 16.0 && view_area.height() >= 16.0 {
+                let [video_area, model_area] = split(view_area, native);
+                video = video_area;
+                let rect = fit(model_area, native);
+                let hit = ui.interact(
+                    rect,
+                    ui.id().with("camera-field"),
+                    eg::Sense::click_and_drag(),
+                );
+                if self.following {
+                    replay.orbit_from_camera(
+                        OpticalCamera::eye(&alignment.value),
+                        OpticalCamera::forward(&alignment.value),
+                    );
+                }
+                if replay.camera_input(ui, &hit, rect) {
+                    self.following = false;
+                }
+                focused = hit.clicked() || hit.drag_started();
+                field = Some(rect);
+                let title = if !self.following {
+                    "Manual view"
+                } else if alignment.is_stale() {
+                    "Alignment stale"
+                } else {
+                    "Following camera"
+                };
+                ui.painter().text(
+                    eg::pos2(model_area.center().x, view_area.top() - 12.0),
+                    eg::Align2::CENTER_CENTER,
+                    title,
+                    eg::FontId::proportional(13.0),
+                    ui.visuals().text_color(),
+                );
+            }
+        }
+        self.draw_video(ui, video, frame);
+        let hit = ui.interact(video, ui.id().with("video"), eg::Sense::click());
+        (field, focused || hit.clicked())
+    }
+
+    pub fn render(&self, rect: eg::Rect, camera: &Camera, replay: &Replay, geometry: &Geometry) {
+        if let Some(alignment) = camera.alignment.as_ref().filter(|_| self.following) {
+            if let Some(assets) = geometry.assets.as_deref() {
+                let camera = OpticalCamera::new(rect, &alignment.value);
+                set_camera(&camera);
+                scene::draw_field(&geometry.cfg, assets, scene::FieldLayout::Match);
+                set_default_camera();
+            }
+        } else {
+            replay.render_live(rect, &geometry.cfg, geometry.assets.as_deref(), None, None);
+        }
+    }
+
+    fn draw_video(&mut self, ui: &eg::Ui, rect: eg::Rect, frame: Option<&Sample<Arc<Frame>>>) {
+        ui.painter().rect_filled(rect, 0.0, eg::Color32::BLACK);
+        let Some(frame) = frame else {
             self.texture = None;
             ui.painter().text(
                 rect.center(),
@@ -52,11 +150,9 @@ impl CameraView {
             }
         }
         if let Some((_, texture)) = &self.texture {
-            let native = eg::vec2(data.width as f32, data.height as f32);
-            let scale = (rect.width() / native.x).min(rect.height() / native.y);
             ui.painter().image(
                 texture.id(),
-                eg::Rect::from_center_size(rect.center(), native * scale),
+                fit(rect, eg::vec2(data.width as f32, data.height as f32)),
                 eg::Rect::from_min_max(eg::Pos2::ZERO, eg::pos2(1.0, 1.0)),
                 eg::Color32::WHITE,
             );
@@ -85,5 +181,26 @@ impl CameraView {
             ui.label("Waiting for an aligned pose");
         }
         ui.label("Read-only comparison · clocks are unsynchronized");
+    }
+}
+
+fn fit(rect: eg::Rect, native: eg::Vec2) -> eg::Rect {
+    let scale = (rect.width() / native.x).min(rect.height() / native.y);
+    eg::Rect::from_center_size(rect.center(), native * scale)
+}
+
+fn split(rect: eg::Rect, native: eg::Vec2) -> [eg::Rect; 2] {
+    let center = rect.center();
+    let half_gap = 3.0;
+    if rect.width() * native.y >= rect.height() * native.x {
+        [
+            eg::Rect::from_min_max(rect.min, eg::pos2(center.x - half_gap, rect.bottom())),
+            eg::Rect::from_min_max(eg::pos2(center.x + half_gap, rect.top()), rect.max),
+        ]
+    } else {
+        [
+            eg::Rect::from_min_max(rect.min, eg::pos2(rect.right(), center.y - half_gap)),
+            eg::Rect::from_min_max(eg::pos2(rect.left(), center.y + half_gap), rect.max),
+        ]
     }
 }

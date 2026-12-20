@@ -30,6 +30,29 @@ impl Cache {
         self.robots.retain(|_, asset| asset.strong_count() > 0);
     }
 
+    pub fn prepare_camera_field(&mut self, geometry: &mut Geometry, feedback: &mut Feedback) {
+        if geometry.key.is_empty() {
+            geometry.key = "companion/v1".into();
+            geometry.cfg = Config::default();
+            geometry.assets = self.field(&geometry.cfg, None, feedback);
+        }
+    }
+
+    fn field(
+        &mut self,
+        cfg: &Config,
+        directory: Option<&Path>,
+        feedback: &mut Feedback,
+    ) -> Option<Rc<models::Assets>> {
+        let key = format!(
+            "{directory:?}|{}|{}|{}|{}",
+            cfg.width_m, cfg.length_m, cfg.override_goals, cfg.initial_objects
+        );
+        cached(&mut self.fields, key, || {
+            load_field(cfg, directory, feedback)
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn prepare(
         &mut self,
@@ -61,13 +84,7 @@ impl Cache {
             .as_ref()
             .map(|p| root.join(p))
             .or_else(|| std::env::var_os("OZTON_HUB_ASSETS").map(PathBuf::from));
-        let field_key = format!(
-            "{dir:?}|{}|{}|{}|{}",
-            cfg.width_m, cfg.length_m, cfg.override_goals, cfg.initial_objects
-        );
-        geometry.assets = cached(&mut self.fields, field_key, || {
-            load_field(&cfg, dir.as_deref(), feedback)
-        });
+        geometry.assets = self.field(&cfg, dir.as_deref(), feedback);
 
         let sim_path = spec
             .and_then(|s| s.cad.as_ref())

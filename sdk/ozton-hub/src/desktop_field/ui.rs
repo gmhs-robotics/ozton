@@ -7,7 +7,7 @@ mod source_controls;
 use egui_macroquad::egui as eg;
 
 use super::Source;
-use crate::{App, desktop_shell::Page, theme::Palette};
+use crate::{desktop_shell::Page, theme::Palette, App};
 
 impl App {
     pub(crate) fn field_workspace_ui(&mut self, ctx: &eg::Context) {
@@ -75,9 +75,10 @@ impl App {
                     ui.strong("Viewport");
                     if let Some(id) = self.field.active {
                         if let Some(tab) = self.field.tab_mut(id) {
-                            if !matches!(tab.source, Source::Camera(_)) {
-                                ui.push_id(id, |ui| tab.replay.view_menus(ui));
-                            }
+                            ui.push_id(id, |ui| match &mut tab.source {
+                                Source::Camera(view) => view.controls(ui, &mut tab.replay),
+                                _ => tab.replay.view_menus(ui),
+                            });
                         }
                     }
                     ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {

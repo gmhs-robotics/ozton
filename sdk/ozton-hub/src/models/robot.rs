@@ -18,6 +18,7 @@ use super::gpu::GpuMesh;
 pub struct RobotModel {
     assembly: Assembly,
     root: Mat4,
+    bounds: (Vec3, Vec3),
     bindings: Vec<Option<Binding>>,
     pub triangles: usize,
 }
@@ -175,6 +176,7 @@ impl RobotModel {
             .map(|instance| assembly.meshes[instance.mesh].as_ref().unwrap().triangles)
             .sum();
         let model = Self {
+            bounds: assembly.bounds(root),
             assembly,
             root,
             bindings,
@@ -205,6 +207,10 @@ impl RobotModel {
                     .draw_calls()
             })
             .sum()
+    }
+
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        self.bounds
     }
 
     pub fn draw(&self, world: Mat4) {
