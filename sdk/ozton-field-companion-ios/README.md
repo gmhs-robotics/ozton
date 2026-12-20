@@ -76,12 +76,14 @@ To include `IMG_3898.jpg` and `IMG_3899.jpg` in the test run, prefix the test co
 
 ## FAQ
 
-- **How does Hub 3D view alignment (`projection`) stay matched to the right JPEG?**
-  When the opt-in **Publish Optical GPS Pose** toggle is enabled and capture intrinsics map cleanly to the transmitted upright JPEG, the publisher attaches an optional `projection` object (`frame_sequence`, `height_m > 0`, unit perpendicular `forward` and `up` in Ozton `(right, forward, up)` coordinates, and normalized `fx`, `fy`, `cx`, `cy`). `frame_sequence` is always the `X-Ozton-Sequence` of the **already uploaded** JPEG from the exact same capture, and the `FrameUploadGate` slot stays held until that paired pose `POST` finishes so a newer JPEG cannot overtake it on the Hub. A failed JPEG upload skips the paired pose request. If the JPEG succeeds but the projection cannot be formed, the phone can still send the validated camera pose by itself.
+- **Can this build drive the Hub's 3D comparison?**
+
+- **How does the publisher pair a projection with a JPEG?**
+  When **Publish Optical GPS Pose** is enabled and capture intrinsics map to the upright JPEG, `projection.frame_sequence` records the `X-Ozton-Sequence` from that capture. The `FrameUploadGate` keeps the slot until the paired pose upload finishes. If the JPEG upload fails, the phone skips that pose request. If the JPEG succeeds and a valid pose is available without a projection, the phone can send the pose by itself.
 
 ## Notes & Limitations
 
 - `Info.plist` sets `NSAllowsArbitraryLoads = true` because ATS has no CIDR exception for Tailscale `100.64.0.0/10` plaintext HTTP links; `CompanionProtocol.normalizeBaseURL` enforces the exact loopback/numeric-Tailscale plaintext restriction before any request is issued.
 - Sample field photos are kept strictly outside Git and skipped cleanly when `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` is unset. They carry no focal-length EXIF and no surveyed pose, so they verify strip recognition only (`Uncalibrated`, no pose claimed or transmitted).
-- Optical GPS estimates the iPhone camera pose from the field strips. AprilTag detection, the Metal detector, direct USB transport for the iPhone, and robot tracking from the phone are outside the current build.
+- Optical GPS estimates the iPhone camera pose from the field strips. The current recognizer and pose solver run on the CPU. AprilTag detection, fused pose, matching-frame outlines in the live preview, and direct USB transport for the iPhone are pending. Robot tracking uses the separate robot telemetry source in Hub.
 - Physical iPhone capture, live intrinsics, lens distortion, phone-to-Hub connectivity, and accuracy against a surveyed field reference remain unverified. Live capture uses a fixed portrait transform.

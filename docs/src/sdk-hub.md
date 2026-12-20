@@ -45,9 +45,8 @@ Inactive sessions continue to capture or play. USB captures use one port per ses
 3. Verify the connection in the companion, grant camera access, and start publishing. Open the publisher from the Hub's **Companion** menu to show its camera tab. Tile it beside a robot session for comparison. Enable **Publish Optical GPS Pose** in the companion to let the phone read the field's VEX GPS strips. The companion also has a local photo inspector for checking which strips it can recognize.
 4. Stop the listener from the same menu when finished.
 
-**Compare field** starts enabled in the camera tab. The bundled field CAD appears next to the video when the phone publishes a calibrated pose for a matching frame and field map revision. Pan, orbit, or zoom the CAD view to switch to manual control, then use **Reset view** to follow the phone again. The camera's pose also appears in the inspector as read-only comparison data. The v1 contract and shared fixtures live in `sdk/ozton-hub/companion/v1`.
 
-The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its Optical GPS pose locates the camera, and the Hub continues to use the robot session's telemetry for robot pose. The field CAD displays reference AprilTags on the goal models. AprilTag detection, Metal processing, and direct USB iPhone capture are pending. See `sdk/ozton-field-companion-ios/README.md` for the integrated Xcode checkout and simulator setup.
+The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS pose locates the camera, and the Hub uses the robot session's telemetry for robot pose. The aligned field CAD displays the eight wall-mounted practice tags. AprilTag detection, Metal processing, and direct USB iPhone capture are pending. See `sdk/ozton-field-companion-ios/README.md` for the integrated Xcode checkout and simulator setup.
 
 ### Practice field kit
 
