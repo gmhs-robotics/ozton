@@ -214,7 +214,7 @@ final class CompanionClientTests: XCTestCase {
     }
 }
 
-private final class LockedClock: @unchecked Sendable {
+final class LockedClock: @unchecked Sendable {
     private let lock = NSLock()
     private var current: Date
 

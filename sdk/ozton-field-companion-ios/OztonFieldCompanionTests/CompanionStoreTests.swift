@@ -9,7 +9,8 @@ final class CompanionStoreTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let client = CompanionClient(session: MockURLProtocol.makeSession())
+        let clock = LockedClock(initial: Date(timeIntervalSince1970: 1_000))
+        let client = CompanionClient(session: MockURLProtocol.makeSession(), now: { clock.now() })
         let store = CompanionStore(client: client, defaults: defaults)
         defer { store.disconnect() }
         let firstHost = "100.64.98.21"
@@ -41,9 +42,22 @@ final class CompanionStoreTests: XCTestCase {
         await store.connect()
         XCTAssertTrue(store.isConnected)
 
+        let sessions = store.sessions
+        await store.manualRefresh()
+        XCTAssertEqual(store.connectionState, .connected)
+        XCTAssertEqual(store.sessions, sessions)
+        XCTAssertNil(store.statusErrorMessage)
+
         store.hubURLInput = "http://\(rejectedHost):8710"
         await store.connect()
-        XCTAssertFalse(store.isConnected)
+        let throttleMessage = try XCTUnwrap(CompanionError.rateLimitedLocally.errorDescription)
+        XCTAssertEqual(store.connectionState, .error(throttleMessage))
+        XCTAssertTrue(store.canConnect)
+
+        clock.advance(by: CompanionProtocol.minimumStatusPollInterval + 0.5)
+        await store.connect()
+        let rejectionMessage = try XCTUnwrap(CompanionError.unauthorized(statusCode: 401).errorDescription)
+        XCTAssertEqual(store.connectionState, .authorizationFailed(rejectionMessage))
         let reopened = CompanionStore(defaults: defaults)
         XCTAssertEqual(reopened.hubURLInput, firstURL)
         XCTAssertEqual(reopened.pairingTokenInput, "")

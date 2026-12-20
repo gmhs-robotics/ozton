@@ -274,7 +274,7 @@ final class CompanionStore {
             return false
         } catch let error as CompanionError {
             guard connectionGeneration == generation else { return false }
-            if case .rateLimitedLocally = error {
+            if case .rateLimitedLocally = error, connectionState != .connecting {
                 return isConnected
             }
             let message = error.errorDescription ?? "Unable to reach Hub."
