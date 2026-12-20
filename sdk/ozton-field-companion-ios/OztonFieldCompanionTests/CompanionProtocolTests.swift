@@ -110,9 +110,73 @@ final class CompanionProtocolTests: XCTestCase {
         XCTAssertEqual(pose.xM, 0.25, accuracy: 1e-12)
         XCTAssertEqual(pose.yM, -0.5, accuracy: 1e-12)
         XCTAssertEqual(pose.headingRad, 1.25, accuracy: 1e-12)
+        XCTAssertNil(pose.projection)
 
         let reencoded = try JSONEncoder().encode(pose)
+        let jsonObject = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
+        XCTAssertNil(jsonObject["projection"])
         let roundTripped = try JSONDecoder().decode(PoseObservation.self, from: reencoded)
         XCTAssertEqual(roundTripped, pose)
+    }
+
+    func testDecodesAndEncodesSharedProjectionFixture() throws {
+        let fixtureData = try FixtureLoader.loadData(named: "projection.json")
+        let pose = try JSONDecoder().decode(PoseObservation.self, from: fixtureData)
+
+        XCTAssertEqual(pose.sequence, 1)
+        XCTAssertEqual(pose.xM, 0.0, accuracy: 1e-12)
+        XCTAssertEqual(pose.yM, -3.0, accuracy: 1e-12)
+        XCTAssertEqual(pose.headingRad, 0.0, accuracy: 1e-12)
+
+        let projection = try XCTUnwrap(pose.projection)
+        XCTAssertTrue(projection.isValid)
+        XCTAssertEqual(projection.frameSequence, 1)
+        XCTAssertEqual(projection.heightM, 2.0, accuracy: 1e-12)
+        XCTAssertEqual(projection.forward, [0.0, 0.8, -0.6])
+        XCTAssertEqual(projection.up, [0.0, 0.6, 0.8])
+        XCTAssertEqual(projection.fx, 0.72, accuracy: 1e-12)
+        XCTAssertEqual(projection.fy, 0.96, accuracy: 1e-12)
+        XCTAssertEqual(projection.cx, 0.49, accuracy: 1e-12)
+        XCTAssertEqual(projection.cy, 0.51, accuracy: 1e-12)
+
+        let reencoded = try JSONEncoder().encode(pose)
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: reencoded) as? [String: Any])
+        let projObj = try XCTUnwrap(obj["projection"] as? [String: Any])
+        XCTAssertEqual(
+            Set(projObj.keys),
+            ["frame_sequence", "height_m", "forward", "up", "fx", "fy", "cx", "cy"]
+        )
+        let roundTripped = try JSONDecoder().decode(PoseObservation.self, from: reencoded)
+        XCTAssertEqual(roundTripped, pose)
+    }
+
+    func testProjectionValidationRejectsInvalidBasisAndIntrinsics() {
+        let nonUnit = PoseProjection(
+            frameSequence: 1, heightM: 1.0,
+            forward: [0, 2, 0], up: [0, 0, 1],
+            fx: 0.8, fy: 1.0, cx: 0.5, cy: 0.5
+        )
+        XCTAssertFalse(nonUnit.isValid)
+
+        let nonPerpendicular = PoseProjection(
+            frameSequence: 1, heightM: 1.0,
+            forward: [0, 0.8, 0.6], up: [0, 0, 1],
+            fx: 0.8, fy: 1.0, cx: 0.5, cy: 0.5
+        )
+        XCTAssertFalse(nonPerpendicular.isValid)
+
+        let zeroFrameSeq = PoseProjection(
+            frameSequence: 0, heightM: 1.0,
+            forward: [0, 1, 0], up: [0, 0, 1],
+            fx: 0.8, fy: 1.0, cx: 0.5, cy: 0.5
+        )
+        XCTAssertFalse(zeroFrameSeq.isValid)
+
+        let badPrincipal = PoseProjection(
+            frameSequence: 1, heightM: 1.0,
+            forward: [0, 1, 0], up: [0, 0, 1],
+            fx: 0.8, fy: 1.0, cx: 1.2, cy: 0.5
+        )
+        XCTAssertFalse(badPrincipal.isValid)
     }
 }

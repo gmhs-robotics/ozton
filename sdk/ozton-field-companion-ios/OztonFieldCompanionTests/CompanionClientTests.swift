@@ -120,6 +120,25 @@ final class CompanionClientTests: XCTestCase {
         try await client.uploadPose(configuration: config, cameraID: cameraID, pose: pose)
     }
 
+    func testUploadPoseWithSharedProjectionFixture() async throws {
+        let poseData = try FixtureLoader.loadData(named: "projection.json")
+        let pose = try JSONDecoder().decode(PoseObservation.self, from: poseData)
+        let (host, config, client) = makeFixtureClient()
+        let cameraID = CompanionProtocol.newCameraID()
+        defer { MockURLProtocol.unregister(host: host) }
+
+        MockURLProtocol.register(host: host) { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path(), "/v1/cameras/\(cameraID)/pose")
+            let sent = try JSONDecoder().decode(PoseObservation.self, from: MockURLProtocol.readBody(from: request))
+            XCTAssertEqual(sent, pose)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
+            return (response, Data())
+        }
+
+        try await client.uploadPose(configuration: config, cameraID: cameraID, pose: pose)
+    }
+
     func testBlocksRedirectsWithoutForwardingCredentialsOrJPEG() async throws {
         let (host, config, client) = makeFixtureClient()
         let targetHost = makeUniqueTailscaleHost()
