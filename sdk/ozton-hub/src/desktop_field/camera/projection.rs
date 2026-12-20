@@ -129,7 +129,7 @@ fn projected_practice_landmarks_follow_the_wire_camera_model() {
     let tag = map.apriltag.tags.iter().find(|tag| tag.id == 6).unwrap();
     assert!(pixel(tag.corners_m[0]).abs_diff_eq(vec2(0.3407834, 0.16546175), 1e-6));
     assert!(pixel(tag.corners_m[1]).abs_diff_eq(vec2(0.3640784, 0.16546175), 1e-6));
-    assert!(pixel(tag.corners_m[2]).abs_diff_eq(vec2(0.3664763, 0.19639760), 1e-6));
+    assert!(pixel(tag.corners_m[2]).abs_diff_eq(vec2(0.3664763, 0.1963976), 1e-6));
     let strip = &map.gps.strips[3];
     let meters = 63.0 * 2.0 * map.gps.inner_wall_m / map.gps.columns_per_strip as f32;
     let midpoint = std::array::from_fn(|axis| {
