@@ -42,7 +42,7 @@ Inactive sessions continue to capture or play. USB captures use one port per ses
 
 1. In the **Field** workspace, open **Companion** in the **Sessions** list. Use `127.0.0.1:8710` for a local smoke test. For an iPhone, put both devices on the same private Tailscale network and use the Hub computer's IPv4 address from `tailscale ip -4` with a port such as `8710`.
 2. Choose **Start private listener**. Copy the Hub URL and pairing token into the companion. The token changes every time the listener starts. Keep it private.
-3. Verify the connection in the companion, grant camera access, and start publishing. Open the publisher from the Hub's **Companion** menu to show its camera tab. Tile it beside a robot session for comparison.
+3. Verify the connection in the companion, grant camera access, and start publishing. Open the publisher from the Hub's **Companion** menu to show its camera tab. Tile it beside a robot session for comparison. Enable **Publish Optical GPS Pose** in the companion to let the phone read the field's VEX GPS strips. The companion also has a local photo inspector for checking which strips it can recognize.
 4. Stop the listener from the same menu when finished.
 
 **Compare field** starts enabled in the camera tab. The bundled field CAD appears next to the video when the phone publishes a calibrated pose for a matching frame. Pan, orbit, or zoom the CAD view to switch to manual control, then use **Reset view** to follow the phone again. The camera's pose also appears in the inspector as read-only comparison data. The v1 contract and shared fixtures live in `sdk/ozton-hub/companion/v1`.
