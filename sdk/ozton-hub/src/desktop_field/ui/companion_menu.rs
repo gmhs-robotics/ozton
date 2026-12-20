@@ -3,10 +3,10 @@ use std::net::SocketAddr;
 use egui_macroquad::egui as eg;
 
 use super::super::{Source, Workspace, camera::CameraView};
-use crate::{clipboard, companion, desktop_feedback::Feedback, field_map, theme};
+use crate::{clipboard, companion, theme};
 
 impl Workspace {
-    pub(super) fn companion_menu(&mut self, ui: &mut eg::Ui, feedback: &mut Feedback) {
+    pub(super) fn companion_menu(&mut self, ui: &mut eg::Ui) {
         if let Some(listener) = &self.listener {
             let url = format!("http://{}", listener.address);
             ui.monospace(&url);
@@ -62,25 +62,6 @@ impl Workspace {
                 self.focus(id);
             } else {
                 self.add(Source::Camera(CameraView::new(publisher)));
-            }
-        }
-        ui.separator();
-        if ui.button("Save practice tag kit…").clicked() {
-            ui.close_menu();
-            let map = &field_map::practice_map().identity;
-            if let Some(path) = rfd::FileDialog::new()
-                .set_file_name(format!("{}-v{}.pdf", map.id, map.revision))
-                .add_filter("PDF", &["pdf"])
-                .save_file()
-            {
-                match std::fs::write(&path, field_map::print::practice_kit()) {
-                    Ok(()) => {
-                        feedback.success(format!("Practice tag kit saved to {}", path.display()))
-                    }
-                    Err(error) => {
-                        feedback.error(format!("Could not save practice tag kit: {error}"))
-                    }
-                }
             }
         }
     }

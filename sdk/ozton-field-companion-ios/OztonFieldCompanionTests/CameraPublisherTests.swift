@@ -112,7 +112,7 @@ final class CameraPublisherTests: XCTestCase {
         let transport = FakeCompanionTransport()
         let now = Date(timeIntervalSince1970: 1_000)
         let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0, now: { now })
-        let map = FieldMapIdentity(id: "ozton-vex-practice", revision: 2)
+        let map = FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
         let intrinsics = CameraIntrinsics(fx: 130, fy: 130, cx: 80, cy: 60,
                                           width: 160, height: 120, source: .captureDevice)
         let pose = GpsPoseEstimate(xM: 0.25, yM: 0, zM: 0.95, headingRad: 0,

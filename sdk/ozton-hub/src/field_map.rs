@@ -1,5 +1,4 @@
-//! Shared optical references in field right, forward, up coordinates.
-pub(crate) mod print;
+//! Shared stock VEX GPS field reference in field right, forward, up coordinates.
 
 use std::sync::LazyLock;
 
@@ -51,8 +50,11 @@ pub(crate) struct AprilTags {
 
 #[derive(Deserialize)]
 pub(crate) struct Tag {
+    #[allow(dead_code)]
     pub id: u16,
+    #[allow(dead_code)]
     code: String,
+    #[allow(dead_code)]
     pub corners_m: [[f32; 3]; 4],
 }
 
@@ -70,54 +72,26 @@ impl Gps {
     }
 }
 
-impl AprilTags {
-    pub fn quiet_zone_cells(&self) -> u8 {
-        (self.total_width - self.width_at_border) / 2
-    }
-
-    pub fn white_cells<'a>(&'a self, tag: &Tag) -> impl Iterator<Item = [u8; 2]> + 'a {
-        let code = u64::from_str_radix(&tag.code, 16).expect("valid bundled AprilTag code");
-        self.bit_cells
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(move |(bit, _)| code & (1 << (35 - bit)) != 0)
-            .map(|(_, cell)| cell)
-    }
-}
-
-impl Tag {
-    pub fn center_m(&self) -> [f32; 3] {
-        let [top_left, _, bottom_right, _] = self.corners_m;
-        std::array::from_fn(|axis| (top_left[axis] + bottom_right[axis]) / 2.0)
-    }
-
-    pub fn edge_m(&self) -> f32 {
-        let [top_left, top_right, ..] = self.corners_m;
-        top_left
-            .into_iter()
-            .zip(top_right)
-            .map(|(left, right)| (left - right).powi(2))
-            .sum::<f32>()
-            .sqrt()
-    }
-}
-
-pub(crate) fn practice_map() -> &'static FieldMap {
+pub(crate) fn field_map() -> &'static FieldMap {
     static MAP: LazyLock<FieldMap> = LazyLock::new(|| {
         let map: FieldMap = serde_json::from_str(include_str!("../companion/field-map/v1.json"))
             .expect("valid bundled field map");
         assert_eq!(map.schema_version, 1);
+        assert_eq!(map.apriltag.family, "tag36h11");
+        assert_eq!(map.apriltag.width_at_border, 8);
+        assert_eq!(map.apriltag.total_width, 10);
         assert_eq!(map.apriltag.bit_cells.len(), 36);
-        assert!(!map.apriltag.tags.is_empty());
+        assert!(
+            map.apriltag.tags.is_empty(),
+            "active field map uses stock GPS strips without field AprilTags"
+        );
+        for (index, strip) in map.gps.strips.iter().enumerate() {
+            assert_eq!(strip.id as usize, index + 1);
+            let norm_sq: f32 = strip.inward_normal.iter().map(|v| v * v).sum();
+            assert!((norm_sq - 1.0).abs() < 1e-5);
+        }
         let [first_robot_id, last_robot_id] = map.apriltag.robot_id_range;
         assert!(first_robot_id <= last_robot_id);
-        assert!(
-            map.apriltag
-                .tags
-                .iter()
-                .all(|tag| { !(first_robot_id..=last_robot_id).contains(&tag.id) })
-        );
         map
     });
     &MAP
@@ -128,39 +102,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn portable_wall_tags_fit_under_each_gps_strip() {
-        let map = practice_map();
-        let tags = &map.apriltag;
-        assert_eq!(
-            tags.tags.iter().map(|tag| tag.id).collect::<Vec<_>>(),
-            (100..=107).collect::<Vec<_>>()
-        );
-        assert_eq!(tags.robot_id_range, [200, 255]);
-        let printed_width_ratio = f32::from(tags.total_width) / f32::from(tags.width_at_border);
-        for strip in &map.gps.strips {
-            let axis = strip
+    fn stock_gps_map_covers_all_four_walls_without_field_apriltags() {
+        let map = field_map();
+        assert_eq!(map.identity.id, "ozton-vex-gps");
+        assert_eq!(map.identity.revision, 1);
+        assert!(map.apriltag.tags.is_empty());
+        assert_eq!(map.apriltag.robot_id_range, [200, 255]);
+        assert_eq!(map.apriltag.width_at_border, 8);
+        assert_eq!(map.apriltag.total_width, 10);
+
+        let ids: Vec<_> = map.gps.strips.iter().map(|s| s.id).collect();
+        assert_eq!(ids, vec![1, 2, 3, 4]);
+        for (i, strip) in map.gps.strips.iter().enumerate() {
+            let next = &map.gps.strips[(i + 1) % 4];
+            // Adjacent walls must be orthogonal and inward normals unit-length.
+            let dot: f32 = strip
                 .inward_normal
                 .iter()
-                .position(|&normal| normal != 0.0)
-                .unwrap();
-            let plane = strip.start_top_corner_m[axis];
-            let strip_bottom = strip.start_top_corner_m[2] - 2.0 * map.gps.row_height_m;
-            let wall_tags: Vec<_> = tags
-                .tags
-                .iter()
-                .filter(|tag| {
-                    tag.corners_m
-                        .iter()
-                        .all(|corner| (corner[axis] - plane).abs() < 1e-6)
-                })
-                .collect();
-            assert_eq!(wall_tags.len(), 2, "strip {}", strip.id);
-            for tag in wall_tags {
-                let printed_half_width = tag.edge_m() * printed_width_ratio / 2.0;
-                let height = tag.center_m()[2];
-                assert!(height - printed_half_width > 0.0, "tag {}", tag.id);
-                assert!(height + printed_half_width < strip_bottom, "tag {}", tag.id);
-            }
+                .zip(next.inward_normal)
+                .map(|(a, b)| a * b)
+                .sum();
+            assert!(dot.abs() < 1e-6, "strip {} vs {}", strip.id, next.id);
+            let norm_sq: f32 = strip.inward_normal.iter().map(|v| v * v).sum();
+            assert!((norm_sq - 1.0).abs() < 1e-6, "strip {}", strip.id);
+            assert!(strip.phase < 510, "strip {}", strip.id);
         }
     }
 }

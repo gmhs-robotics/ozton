@@ -1,6 +1,6 @@
 # Ozton Field Companion (iOS)
 
-Native SwiftUI companion app for **Ozton Field Companion protocol v1** (`sdk/ozton-hub/companion/v1/`), with on-device **Metal field localization** from VEX GPS strips and AprilTags.
+Native SwiftUI companion app for **Ozton Field Companion protocol v1** (`sdk/ozton-hub/companion/v1/`), with on-device **Metal field localization** from the stock VEX GPS wall strips (and separate robot AprilTag detection).
 
 ## Features
 
@@ -10,16 +10,16 @@ Native SwiftUI companion app for **Ozton Field Companion protocol v1** (`sdk/ozt
   - Pairing token is ephemeral in memory only (never saved to `UserDefaults`, Keychain, caches, or logs) and redacted from errors and descriptions.
 - **Read-only status & sessions**: Calls `GET /v1/status` with `Authorization: Bearer <token>`, polls at most once per second while active, tolerates additive JSON fields and unknown session kinds, and exposes no robot controls.
 - **Opt-in camera publisher**: Allocates a fresh lowercased UUID per start, renders upright orientation-corrected JPEGs (`<= 1280` px, `<= 1 MiB`), publishes sequentially to `POST /v1/cameras/{id}/frame` at up to 5 fps (discards frames while an upload is in flight, never retries old frames), and stops on Stop, Disconnect, backgrounding, capture interruption, `401`/`403`, `409`, or blocked redirects.
-- **Local camera preview**. Start Camera Preview works before pairing to the Hub. The preview displays the same upright JPEG and outlines produced for an individual capture. GPS strips are yellow, wall tags are cyan, and robot tags are mint.
-- **Metal field localization**. Xcode bundles the Hub’s [revisioned practice map](../ozton-hub/companion/field-map/README.md) directly. Metal reads the camera surface, computes upright luminance, detects and refines GPS-strip and tag36h11 corners, and matches them against the map. Robot IDs 200–255 produce outlines and have no field coordinates. Their codewords come from AprilRobotics tag36h11 v3.4.5 and use the bundled upstream license.
-- **Camera pose**. Metal fits a single SE(3) camera transform to the mapped corners together using per-sample AVFoundation intrinsics, homography seeds, and Huber-weighted Levenberg–Marquardt refinement. The camera uses a portrait transform for the buffer and intrinsics. Frame encoding scales the entire upright image to the JPEG dimensions.
-- **Local photo inspector**. The inspector analyzes the selected image with the same Metal pipeline. It reports GPS and AprilTag outlines. It uses no camera calibration and sends nothing to the Hub. The earlier guided CPU inspector and solver remain reference tests.
+- **Local camera preview**. Start Camera Preview works before pairing to the Hub. The preview displays the same upright JPEG and outlines produced for an individual capture. Stock GPS wall strips are yellow, and separate robot AprilTags are mint.
+- **Metal field localization**. Xcode bundles the Hub’s [stock GPS field map](../ozton-hub/companion/field-map/README.md) (`ozton-vex-gps` revision 1) directly, with no custom field AprilTags. Metal reads the camera surface, computes upright luminance, detects and refines all four stock VEX GPS wall strips, and matches them against the map. Robot AprilTag IDs 200–255 produce separate mint outlines and never affect field pose. Their codewords come from AprilRobotics tag36h11 v3.4.5 and use the bundled upstream license.
+- **Camera pose**. Metal fits a single SE(3) camera transform to the visible GPS strip corners together using per-sample AVFoundation intrinsics, homography seeds, and Huber-weighted Levenberg–Marquardt refinement. The camera uses a portrait transform for the buffer and intrinsics. Frame encoding scales the entire upright image to the JPEG dimensions.
+- **Local photo inspector**. The inspector analyzes the selected image with the same Metal pipeline. It reports GPS strip (and robot tag) outlines. It uses no camera calibration and sends nothing to the Hub. The earlier guided CPU inspector and solver remain reference tests.
 
 ## Pose acceptance
 
-- GPS candidates require at least 22 decoded Manchester columns, at most two disagreements, and a three-bit margin over the next map match. Tag candidates require a visible black border and white quiet zone, a best code match within two differing bits, and a three-bit margin.
-- A pose needs at least two complete inlier landmarks on different wall planes. A landmark contributes when all four corners reproject within 4 pixels. At least 75% of detected mapped corners must belong to accepted landmarks, and their RMSE must be at most 2.5 pixels.
-- Missing or invalid intrinsics, insufficient support, planar-only support, duplicate fixed tags, incompatible pose candidates, and Metal failures produce **No fix**. Detections may still be shown on that capture. A pose is never carried forward to another capture.
+- GPS candidates require at least 22 decoded Manchester columns, at most two disagreements, and a three-bit margin over the next map match.
+- A pose needs at least two complete inlier GPS strips on different wall planes (any adjacent corner pair around the four walls). A strip contributes when all four corners reproject within 4 pixels. At least 75% of detected GPS corners must belong to accepted strips, and their RMSE must be at most 2.5 pixels.
+- Missing or invalid intrinsics, single-wall or empty views, incompatible pose candidates, and Metal failures produce **No fix**. Detections may still be shown on that capture. A pose is never carried forward to another capture.
 
 ## Open the integrated revision in Xcode
 

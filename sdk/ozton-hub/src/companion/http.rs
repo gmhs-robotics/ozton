@@ -64,7 +64,7 @@ async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
     let data = state.data.lock().expect("companion data lock poisoned");
     Json(serde_json::json!({
         "schema_version": 1,
-        "field_map": crate::field_map::practice_map().identity,
+        "field_map": crate::field_map::field_map().identity,
         "sessions": data.sessions
     }))
 }
@@ -131,7 +131,7 @@ async fn pose(
                 || projection
                     .field_map
                     .as_ref()
-                    .is_some_and(|identity| identity != &crate::field_map::practice_map().identity)
+                    .is_some_and(|identity| identity != &crate::field_map::field_map().identity)
         })
     {
         return Err(StatusCode::BAD_REQUEST);

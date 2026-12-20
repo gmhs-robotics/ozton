@@ -46,10 +46,9 @@ impl CameraView {
         camera: &Camera,
         replay: &mut Replay,
     ) -> (Option<eg::Rect>, bool) {
-        let alignment = camera
-            .alignment
-            .as_deref()
-            .filter(|sample| self.compare && (!self.following || !sample.is_stale()));
+        let alignment = camera.alignment.as_deref().filter(|sample| {
+            self.compare && (!self.following || (!sample.is_stale() && !fix_lost(camera, sample)))
+        });
         let frame = if self.following {
             alignment
                 .map(|sample| &sample.value.frame)
@@ -122,15 +121,12 @@ impl CameraView {
         if let Some(alignment) = camera
             .alignment
             .as_ref()
-            .filter(|sample| self.following && !sample.is_stale())
+            .filter(|sample| self.following && !sample.is_stale() && !fix_lost(camera, sample))
         {
             if let Some(assets) = geometry.assets.as_deref() {
                 let camera = OpticalCamera::new(rect, &alignment.value);
                 set_camera(&camera);
                 scene::draw_field(&geometry.cfg, assets, scene::FieldLayout::Match);
-                assets
-                    .practice_tags
-                    .draw(macroquad::prelude::Mat4::IDENTITY);
                 set_default_camera();
             }
         } else {
@@ -213,6 +209,76 @@ impl CameraView {
             ui.label("Waiting for an aligned pose");
         }
         ui.label("Read-only comparison · clocks are unsynchronized");
+    }
+}
+
+fn fix_lost(camera: &Camera, alignment: &Sample<crate::companion::AlignedFrame>) -> bool {
+    camera.frame.as_ref().is_some_and(|latest| {
+        latest.value.sequence > alignment.value.frame.value.sequence.saturating_add(1)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::companion::{AlignedFrame, Pose, Projection};
+
+    fn sample_frame(sequence: u64) -> Sample<Arc<Frame>> {
+        Sample {
+            received: Instant::now(),
+            value: Arc::new(Frame {
+                sequence,
+                width: 1280,
+                height: 720,
+                rgba: Vec::new(),
+            }),
+        }
+    }
+
+    fn aligned_at(sequence: u64) -> Sample<AlignedFrame> {
+        let projection = Projection {
+            field_map: Some(crate::field_map::field_map().identity.clone()),
+            frame_sequence: sequence,
+            height_m: 0.9,
+            forward: [0.0, 1.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fx: 0.7,
+            fy: 1.2,
+            cx: 0.5,
+            cy: 0.5,
+        };
+        Sample {
+            received: Instant::now(),
+            value: AlignedFrame {
+                frame: sample_frame(sequence),
+                pose: Pose {
+                    sequence,
+                    x_m: 0.0,
+                    y_m: 0.0,
+                    heading_rad: 0.0,
+                    projection: Some(projection.clone()),
+                },
+                projection,
+            },
+        }
+    }
+
+    #[test]
+    fn fix_lost_triggers_after_unmatched_frames_and_clears_on_reacquisition() {
+        let mut camera = Camera::default();
+        let aligned = aligned_at(2);
+        camera.frame = Some(sample_frame(2));
+        assert!(!fix_lost(&camera, &aligned));
+        // One frame ahead (in-flight pose upload) does not drop alignment immediately.
+        camera.frame = Some(sample_frame(3));
+        assert!(!fix_lost(&camera, &aligned));
+        // Second consecutive unmatched frame signals loss of fix immediately.
+        camera.frame = Some(sample_frame(4));
+        assert!(fix_lost(&camera, &aligned));
+        // Reacquisition at sequence 5 clears fix_lost.
+        let reacquired = aligned_at(5);
+        camera.frame = Some(sample_frame(5));
+        assert!(!fix_lost(&camera, &reacquired));
     }
 }
 

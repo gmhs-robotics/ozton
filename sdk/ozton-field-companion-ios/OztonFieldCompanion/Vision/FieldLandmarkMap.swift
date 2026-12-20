@@ -78,14 +78,9 @@ struct FieldLandmarkMap: Decodable, Sendable {
               apriltag.robotIdRange.count == 2, apriltag.robotIdRange[0] <= apriltag.robotIdRange[1],
               apriltag.bitCells.count == 36, Set(apriltag.bitCells).count == 36,
               apriltag.bitCells.allSatisfy({ $0.count == 2 && $0.allSatisfy { (1...6).contains($0) } }),
-              !apriltag.tags.isEmpty, apriltag.tags.count <= 32,
-              Set(apriltag.tags.map(\.id)).count == apriltag.tags.count
+              apriltag.tags.isEmpty
         else { return false }
-        let robotIDs = apriltag.robotIdRange[0]...apriltag.robotIdRange[1]
-        return apriltag.tags.allSatisfy {
-            !robotIDs.contains($0.id) && UInt64($0.code, radix: 16).map { $0 < (1 << 36) } == true
-                && $0.cornersM.count == 4 && $0.cornersM.allSatisfy(Self.isPoint)
-        }
+        return true
     }
 
     private static func isPoint(_ point: [Float]) -> Bool {

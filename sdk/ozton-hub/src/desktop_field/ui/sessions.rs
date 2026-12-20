@@ -30,7 +30,7 @@ impl App {
                     }
                 });
                 ui.menu_button("Companion", |ui| {
-                    self.field.companion_menu(ui, &mut self.feedback)
+                    self.field.companion_menu(ui)
                 });
             });
         });

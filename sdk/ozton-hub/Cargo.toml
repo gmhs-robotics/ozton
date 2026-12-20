@@ -35,6 +35,5 @@ ozton-sim-onshape = { path = "../ozton-sim-onshape" }
 ozton-sim-opt = { path = "../ozton-sim-opt" }
 ozton-v5 = { path = "../ozton-v5" }
 meshopt = "0.7.0"
-pdf-writer = "0.14.0"
 
 [lints]

@@ -5,7 +5,7 @@ import ImageIO
 import Metal
 
 struct FieldOutline: Equatable, Sendable {
-    enum Kind: UInt32, Sendable { case gps = 1, aprilTag = 2, robotTag = 4 }
+    enum Kind: UInt32, Sendable { case gps = 1, robotTag = 4 }
     let kind: Kind
     let id: UInt32
     /// Coordinates relative to the full upright frame, in canonical landmark order.
@@ -55,12 +55,6 @@ final class MetalFieldVision {
                 identity: SIMD4(strip.id, UInt32(strip.phase), UInt32(map.gps.columnsPerStrip), 0)
             )
         })
-        var tagEntries = map.apriltag.tags.map { tag in
-            let corners = tag.cornersM.map(point)
-            let code = UInt64(tag.code, radix: 16) ?? 0
-            return MetalTag(world: (corners[0], corners[1], corners[2], corners[3]),
-                            identity: SIMD4(tag.id, UInt32(truncatingIfNeeded: code), UInt32(code >> 32), 0))
-        }
         let declaredRobotIDs = map.apriltag.robotIdRange
         let robotIDs = declaredRobotIDs[0]...declaredRobotIDs[1]
         let robotTags = RobotTagCodes.codes.enumerated().compactMap { index, code -> MetalTag? in
@@ -70,8 +64,7 @@ final class MetalFieldVision {
                             identity: SIMD4(id, UInt32(truncatingIfNeeded: code), UInt32(code >> 32), 0))
         }
         robotTagCount = robotTags.count
-        tagEntries.append(contentsOf: robotTags)
-        tags = try engine.buffer(tagEntries)
+        tags = try engine.buffer(robotTags)
         cells = try engine.buffer(map.apriltag.bitCells.map { SIMD2($0[0], $0[1]) })
         code = try engine.buffer(map.gps.pattern)
     }
@@ -91,7 +84,7 @@ final class MetalFieldVision {
             defer { withExtendedLifetime(retained) {} }
             let width = rotated ? source.height : source.width
             let height = rotated ? source.width : source.height
-            let count = map.gps.strips.count + map.apriltag.tags.count + robotTagCount
+            let count = map.gps.strips.count + robotTagCount
             if workspace?.width != width || workspace?.height != height {
                 workspace = try FieldWorkspace(device: engine.device, width: width, height: height, count: count)
             }
@@ -101,7 +94,7 @@ final class MetalFieldVision {
             }
             let parameters = MetalFrame(
                 intrinsics: calibration.map { SIMD4(Float($0.fx), Float($0.fy), Float($0.cx), Float($0.cy)) } ?? .zero,
-                counts: SIMD4(rotated ? 1 : 0, UInt32(map.apriltag.tags.count), UInt32(map.gps.strips.count), UInt32(robotTagCount))
+                counts: SIMD4(rotated ? 1 : 0, 0, UInt32(map.gps.strips.count), UInt32(robotTagCount))
             )
             lastGPUTime = try engine.run(source: source, work: work, frame: parameters, strips: strips,
                            tags: tags, cells: cells, code: code)

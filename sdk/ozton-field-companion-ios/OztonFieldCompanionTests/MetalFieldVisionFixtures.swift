@@ -13,17 +13,17 @@ extension MetalFieldVisionTests {
         return try MetalFieldVision(device: device, map: FieldLandmarkMap.load())
     }
 
-    func mixedFixtureDirectory() throws -> URL {
+    func sequenceFixtureDirectory() throws -> URL {
         let relative = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "ozton-hub/companion/fixtures")
-        if FileManager.default.fileExists(atPath: relative.appending(path: "optical-mixed-v1.jpg").path()) {
+        if FileManager.default.fileExists(atPath: relative.appending(path: "gps-sequence-v1.json").path()) {
             return relative
         }
         if let path = ProcessInfo.processInfo.environment["OZTON_COMPANION_OPTICAL_FIXTURES_DIR"] {
             return URL(fileURLWithPath: path, isDirectory: true)
         }
-        throw XCTSkip("Set TEST_RUNNER_OZTON_COMPANION_OPTICAL_FIXTURES_DIR for the shared optical fixture.")
+        throw XCTSkip("Set TEST_RUNNER_OZTON_COMPANION_OPTICAL_FIXTURES_DIR for the shared GPS sequence fixture.")
     }
 
     func loadFrame(_ url: URL, maxSize: Int) throws -> CVPixelBuffer {
@@ -62,7 +62,7 @@ extension MetalFieldVisionTests {
         action(context)
     }
 
-    struct MixedFixture: Decodable {
+    struct SequenceFixture: Decodable {
         struct Intrinsics: Decodable {
             let width, height: Int
             let fx, fy, cx, cy: Double
@@ -82,15 +82,30 @@ extension MetalFieldVisionTests {
                 case corners = "corners_px"
             }
         }
-        let frameSequence: UInt64
+        struct Frame: Decodable {
+            let frameSequence: UInt64
+            let image: String
+            let label: String
+            let expectFix: Bool
+            let camera: Camera
+            let gpsStrips: [Landmark]
+            let robotTags: [Landmark]
+            enum CodingKeys: String, CodingKey {
+                case frameSequence = "frame_sequence"
+                case image, label
+                case expectFix = "expect_fix"
+                case camera
+                case gpsStrips = "gps_strips"
+                case robotTags = "robot_tags"
+            }
+        }
+        let fieldMap: FieldMapIdentity
         let intrinsics: Intrinsics
-        let camera: Camera
-        let apriltags, gpsStrips: [Landmark]
+        let frames: [Frame]
         enum CodingKeys: String, CodingKey {
-            case frameSequence = "frame_sequence"
+            case fieldMap = "field_map"
             case intrinsics = "intrinsics_px"
-            case camera, apriltags
-            case gpsStrips = "gps_strips"
+            case frames
         }
     }
 }

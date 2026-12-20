@@ -6,8 +6,8 @@ kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
                                 uint index [[thread_position_in_grid]]) {
     results[index].details = 0;
     float4 K = frame.intrinsics;
-    if (min(K.x, K.y) <= 0 || landmarks[index].identity.x == 0 || landmarks[index].identity.x > 2) return;
-    const uint count = frame.counts.y + frame.counts.z;
+    if (min(K.x, K.y) <= 0 || landmarks[index].identity.x != 1) return;
+    const uint count = frame.counts.z;
     CameraTransform pose;
     if (!initializePose(landmarks[index], K, pose)) return;
 
@@ -75,7 +75,7 @@ kernel void fieldPoseSelect(constant FrameParameters &frame [[buffer(0)]],
                             device PoseResult &result [[buffer(3)]]) {
     result.details = 0;
     if (min(frame.intrinsics.x, frame.intrinsics.y) <= 0) { result.details.x = 2; return; }
-    uint count = frame.counts.y + frame.counts.z;
+    uint count = frame.counts.z;
     uint best = count;
     for (uint i = 0; i < count; ++i) {
         if (landmarks[i].identity.x == 3) { result.details.x = 3; return; }
