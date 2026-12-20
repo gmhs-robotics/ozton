@@ -104,4 +104,6 @@ The native implementation at `8ccb9edfdb85ec6d8426dc4a1dd313e81cab7618` passed 4
 
 The tests cover capture-specific JPEG and outline association, JPEG-before-pose upload order, withholding fixes for invalid inputs, and separate robot tag detection. Robot tags can be outlined without contributing to the camera solve. CAD mount authoring and robot pose alignment from tags remain pending.
 
-Physical iPhone signing and deployment, AVFoundation intrinsics from a real camera, handheld capture and GPU timing, and accuracy against a surveyed field remain unverified. Check the ruler and map measurements on the actual field before field testing.
+An independent Sol review reran all 22 Hub tests, checked that the pose and outlines stay associated with their JPEG, and traced the Metal dispatches and map identity through to the Hub. The reviewer exported the practice kit again and matched the checked-in PDF byte for byte (SHA-256 `ec487b3e56749c008903dd73972d93515adfda7b32641905846b7bcb44a65eee`).
+
+Physical iPhone signing and deployment, AVFoundation intrinsics from a real camera, handheld capture and GPU timing, and accuracy against a surveyed field remain unverified. Check the ruler and map measurements on the actual field before field testing. Use repeatable upright captures of surveyed tags to check live intrinsics, orientation, and pixel alignment.
