@@ -4,6 +4,9 @@ use macroquad::prelude::*;
 
 use crate::{companion::AlignedFrame, scene};
 
+#[cfg(test)]
+mod fixture;
+
 pub(super) struct OpticalCamera {
     matrix: Mat4,
     viewport: (i32, i32, i32, i32),
