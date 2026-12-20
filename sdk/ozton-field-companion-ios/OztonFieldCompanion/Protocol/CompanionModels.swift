@@ -132,7 +132,7 @@ struct PoseProjection: Hashable, Codable, Sendable {
 
     var isValid: Bool {
         guard frameSequence >= 1,
-              heightM.isFinite, heightM >= -0.05, heightM <= 5.0,
+              heightM.isFinite, heightM > 0, heightM <= 5.0,
               forward.count == 3, up.count == 3,
               forward.allSatisfy(\.isFinite), up.allSatisfy(\.isFinite),
               fx.isFinite, fy.isFinite, fx > 0, fy > 0,

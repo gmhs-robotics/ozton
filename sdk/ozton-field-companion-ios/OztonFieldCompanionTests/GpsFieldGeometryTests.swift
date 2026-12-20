@@ -190,15 +190,82 @@ final class GpsFieldGeometryTests: XCTestCase {
         XCTAssertEqual(events2, ["frame:1", "pose:1:frame=1", "frame-fail:2"])
         XCTAssertEqual(publisher.stats.uploadedPoses, 1)
     }
+
+    @MainActor
+    func testFrameGateHeldUntilPairedPoseCompletes() async throws {
+        let config = try CompanionConfiguration(rawBaseURL: "http://127.0.0.1:8080", rawToken: "tok")
+        let transport = PoseRecordingTransport()
+        let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0.0)
+        publisher.isPosePublishingEnabled = true
+        _ = publisher.start(configuration: config)
+
+        let intrinsics = CameraIntrinsics(
+            fx: 920, fy: 1140, cx: 310, cy: 540, width: 720, height: 1280, source: .captureDevice
+        )
+        let estimate = GpsPoseEstimate(
+            xM: 0.0, yM: -3.0, zM: 2.0, headingRad: 0.0,
+            reprojectionRMSEPx: 0.3, inlierRatio: 1.0, pointCount: 36,
+            stripIDs: [1, 2], intrinsicsSource: .captureDevice,
+            forwardVector: SIMD3(0, 0.8, -0.6), upVector: SIMD3(0, 0.6, 0.8),
+            intrinsics: intrinsics
+        )
+        let frame = EncodedFrame(data: Data([0xFF, 0xD8, 0xFF, 0xD9]), width: 720, height: 1280)
+
+        await transport.setHoldNextPose(true)
+        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: estimate)
+
+        let poseStarted = await transport.waitForPoseStart()
+        XCTAssertTrue(poseStarted)
+
+        // Newer frame offered while pose 1 is still in flight MUST be discarded.
+        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: nil)
+        XCTAssertEqual(publisher.stats.droppedFrames, 1)
+        let eventsWhileHeld = await transport.events
+        XCTAssertEqual(eventsWhileHeld, ["frame:1", "pose-start:1:frame=1"])
+
+        // Release stalled pose 1; subsequent frame must now be accepted.
+        await transport.releaseHeldPose()
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: nil)
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        let finalEvents = await transport.events
+        XCTAssertEqual(finalEvents, ["frame:1", "pose-start:1:frame=1", "pose:1:frame=1", "frame:2"])
+        XCTAssertEqual(publisher.stats.uploadedFrames, 2)
+        XCTAssertEqual(publisher.stats.uploadedPoses, 1)
+        XCTAssertEqual(publisher.stats.droppedFrames, 1)
+    }
 }
 
 private actor PoseRecordingTransport: CompanionTransport {
     private(set) var poses: [(String, PoseObservation)] = []
     private(set) var events: [String] = []
     private var failNextFrame = false
+    private var holdNextPose = false
+    private var poseStarted = false
+    private var poseStartWaiter: CheckedContinuation<Bool, Never>?
+    private var heldPoseContinuation: CheckedContinuation<Void, Never>?
 
     func setFailNextFrame(_ fail: Bool) {
         failNextFrame = fail
+    }
+
+    func setHoldNextPose(_ hold: Bool) {
+        holdNextPose = hold
+    }
+
+    func waitForPoseStart() async -> Bool {
+        if poseStarted { return true }
+        return await withCheckedContinuation { continuation in
+            poseStartWaiter = continuation
+        }
+    }
+
+    func releaseHeldPose() {
+        let cont = heldPoseContinuation
+        heldPoseContinuation = nil
+        cont?.resume()
     }
 
     func fetchStatus(configuration: CompanionConfiguration) async throws -> HubStatus {
@@ -225,6 +292,17 @@ private actor PoseRecordingTransport: CompanionTransport {
         pose: PoseObservation
     ) async throws {
         let projTag = pose.projection.map { ":frame=\($0.frameSequence)" } ?? ":no-proj"
+        if holdNextPose {
+            holdNextPose = false
+            poseStarted = true
+            events.append("pose-start:\(pose.sequence)\(projTag)")
+            let waiter = poseStartWaiter
+            poseStartWaiter = nil
+            waiter?.resume(returning: true)
+            await withCheckedContinuation { continuation in
+                heldPoseContinuation = continuation
+            }
+        }
         events.append("pose:\(pose.sequence)\(projTag)")
         poses.append((cameraID, pose))
     }
