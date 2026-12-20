@@ -34,6 +34,7 @@
 		B20000000000000000000002 /* MockURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000002 /* MockURLProtocol.swift */; };
 		B20000000000000000000003 /* CompanionProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000003 /* CompanionProtocolTests.swift */; };
 		B20000000000000000000004 /* CompanionClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000004 /* CompanionClientTests.swift */; };
+		B20000000000000000000010 /* CompanionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000010 /* CompanionStoreTests.swift */; };
 		B20000000000000000000005 /* FrameEncoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000005 /* FrameEncoderTests.swift */; };
 		B20000000000000000000006 /* CameraPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000006 /* CameraPublisherTests.swift */; };
 		B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000007 /* GpsFieldGeometryTests.swift */; };
@@ -99,6 +100,7 @@
 		F20000000000000000000002 /* MockURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockURLProtocol.swift; sourceTree = "<group>"; };
 		F20000000000000000000003 /* CompanionProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionProtocolTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000004 /* CompanionClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClientTests.swift; sourceTree = "<group>"; };
+		F20000000000000000000010 /* CompanionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStoreTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000005 /* FrameEncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameEncoderTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000006 /* CameraPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisherTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000007 /* GpsFieldGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometryTests.swift; sourceTree = "<group>"; };
@@ -253,6 +255,7 @@
 				F20000000000000000000002 /* MockURLProtocol.swift */,
 				F20000000000000000000003 /* CompanionProtocolTests.swift */,
 				F20000000000000000000004 /* CompanionClientTests.swift */,
+				F20000000000000000000010 /* CompanionStoreTests.swift */,
 				F20000000000000000000005 /* FrameEncoderTests.swift */,
 				F20000000000000000000006 /* CameraPublisherTests.swift */,
 				F20000000000000000000007 /* GpsFieldGeometryTests.swift */,
@@ -420,6 +423,7 @@
 				B20000000000000000000002 /* MockURLProtocol.swift in Sources */,
 				B20000000000000000000003 /* CompanionProtocolTests.swift in Sources */,
 				B20000000000000000000004 /* CompanionClientTests.swift in Sources */,
+				B20000000000000000000010 /* CompanionStoreTests.swift in Sources */,
 				B20000000000000000000005 /* FrameEncoderTests.swift in Sources */,
 				B20000000000000000000006 /* CameraPublisherTests.swift in Sources */,
 				B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */,
