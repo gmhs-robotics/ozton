@@ -104,22 +104,80 @@ struct HubStatus: Hashable, Codable, Sendable {
     }
 }
 
+/// Camera basis and normalized upright-JPEG intrinsics for Hub 3D view alignment.
+///
+/// Direction vectors are unit and perpendicular in Ozton field `(right, forward, up)`
+/// order. `fx` and `cx` are fractions of the transmitted upright JPEG width; `fy` and
+/// `cy` are fractions of its height, measured from the top-left corner.
+struct PoseProjection: Hashable, Codable, Sendable {
+    let frameSequence: UInt64
+    let heightM: Double
+    let forward: [Double]
+    let up: [Double]
+    let fx: Double
+    let fy: Double
+    let cx: Double
+    let cy: Double
+
+    enum CodingKeys: String, CodingKey {
+        case frameSequence = "frame_sequence"
+        case heightM = "height_m"
+        case forward
+        case up
+        case fx
+        case fy
+        case cx
+        case cy
+    }
+
+    var isValid: Bool {
+        guard frameSequence >= 1,
+              heightM.isFinite, heightM >= -0.05, heightM <= 5.0,
+              forward.count == 3, up.count == 3,
+              forward.allSatisfy(\.isFinite), up.allSatisfy(\.isFinite),
+              fx.isFinite, fy.isFinite, fx > 0, fy > 0,
+              cx.isFinite, cy.isFinite, cx >= 0, cx <= 1, cy >= 0, cy <= 1
+        else {
+            return false
+        }
+        let fwdNorm = sqrt(forward.reduce(0.0) { $0 + $1 * $1 })
+        let upNorm = sqrt(up.reduce(0.0) { $0 + $1 * $1 })
+        let dot = forward[0] * up[0] + forward[1] * up[1] + forward[2] * up[2]
+        return abs(fwdNorm - 1.0) <= 1e-3 && abs(upNorm - 1.0) <= 1e-3 && abs(dot) <= 1e-3
+    }
+}
+
 /// Optional external comparison pose observation for `POST /v1/cameras/{id}/pose`.
 ///
 /// Coordinates use meters and radians with origin at field center, +x right,
 /// +y forward, and zero heading facing forward (positive turns left).
-/// Live publishing omits pose in this build until field alignment is validated.
 struct PoseObservation: Hashable, Codable, Sendable {
     let sequence: UInt64
     let xM: Double
     let yM: Double
     let headingRad: Double
+    let projection: PoseProjection?
+
+    init(
+        sequence: UInt64,
+        xM: Double,
+        yM: Double,
+        headingRad: Double,
+        projection: PoseProjection? = nil
+    ) {
+        self.sequence = sequence
+        self.xM = xM
+        self.yM = yM
+        self.headingRad = headingRad
+        self.projection = projection
+    }
 
     enum CodingKeys: String, CodingKey {
         case sequence
         case xM = "x_m"
         case yM = "y_m"
         case headingRad = "heading_rad"
+        case projection
     }
 }
 

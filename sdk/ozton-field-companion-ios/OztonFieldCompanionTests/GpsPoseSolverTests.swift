@@ -80,6 +80,65 @@ final class GpsPoseSolverTests: XCTestCase {
         XCTAssertEqual(estimate.zM, camera.position.z, accuracy: 0.015)
         XCTAssertEqual(angleDiff(estimate.headingRad, camera.expectedHeadingRad), 0, accuracy: 0.02)
         XCTAssertLessThan(estimate.reprojectionRMSEPx, 0.25)
+
+        // Verify normalized projection basis and upright JPEG intrinsics mapping.
+        let projection = try! XCTUnwrap(estimate.makeProjection(frameSequence: 42, jpegWidth: 640, jpegHeight: 360))
+        XCTAssertTrue(projection.isValid)
+        XCTAssertEqual(projection.frameSequence, 42)
+        XCTAssertEqual(projection.heightM, camera.position.z, accuracy: 0.015)
+        XCTAssertEqual(projection.fx, 1050.0 / 1280.0, accuracy: 1e-6)
+        XCTAssertEqual(projection.fy, 1050.0 / 720.0, accuracy: 1e-6)
+        XCTAssertEqual(projection.cx, 0.5, accuracy: 1e-6)
+        XCTAssertEqual(projection.cy, 0.5, accuracy: 1e-6)
+
+        let expectedForward = simd_normalize(camera.lookAt - camera.position)
+        let rWorldToCam = camera.rotationWorldToCam
+        let expectedUp = simd_normalize(rWorldToCam.transpose * SIMD3<Double>(0, -1, 0))
+        let solvedFwd = SIMD3<Double>(projection.forward[0], projection.forward[1], projection.forward[2])
+        let solvedUp = SIMD3<Double>(projection.up[0], projection.up[1], projection.up[2])
+        XCTAssertEqual(simd_dot(solvedFwd, expectedForward), 1.0, accuracy: 0.002)
+        XCTAssertEqual(simd_dot(solvedUp, expectedUp), 1.0, accuracy: 0.002)
+        XCTAssertEqual(simd_dot(solvedFwd, solvedUp), 0.0, accuracy: 1e-6)
+
+        // Mismatched JPEG aspect ratio (e.g. unexpected crop) must omit projection.
+        XCTAssertNil(estimate.makeProjection(frameSequence: 42, jpegWidth: 640, jpegHeight: 640))
+    }
+
+    func testAsymmetricOffCenterIntrinsicsRotateExactlyOnce() throws {
+        // Asymmetric off-center K matching a 1280x720 landscape raw sensor buffer.
+        let rawMatrix = simd_float3x3(
+            columns: (
+                SIMD3<Float>(920, 0, 0),
+                SIMD3<Float>(0, 1140, 0),
+                SIMD3<Float>(540, 410, 1)
+            )
+        )
+        let (orientation, resolved) = CameraCaptureService.resolveCaptureIntrinsics(
+            rawMatrix: rawMatrix,
+            rawWidth: 1280,
+            rawHeight: 720,
+            appliedRotationAngle: 0
+        )
+        XCTAssertEqual(orientation, .right)
+        let k = try XCTUnwrap(resolved)
+        XCTAssertEqual(k.width, 720)
+        XCTAssertEqual(k.height, 1280)
+        XCTAssertEqual(k.fx, 1140, accuracy: 1e-4)
+        XCTAssertEqual(k.fy, 920, accuracy: 1e-4)
+        XCTAssertEqual(k.cx, 719 - 410, accuracy: 1e-4)
+        XCTAssertEqual(k.cy, 540, accuracy: 1e-4)
+
+        // Hardware-rotated frame (angle 90) must keep .up and NOT rotate K a second time.
+        let (hwOrientation, hwResolved) = CameraCaptureService.resolveCaptureIntrinsics(
+            rawMatrix: rawMatrix,
+            rawWidth: 720,
+            rawHeight: 1280,
+            appliedRotationAngle: 90
+        )
+        XCTAssertEqual(hwOrientation, .up)
+        let hwK = try XCTUnwrap(hwResolved)
+        XCTAssertEqual(hwK.fx, 920, accuracy: 1e-4)
+        XCTAssertEqual(hwK.fy, 1140, accuracy: 1e-4)
     }
 
     func testSolvesSingleWallPoseFromSyntheticCorrespondences() {

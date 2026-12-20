@@ -100,6 +100,40 @@ struct GpsPoseEstimate: Equatable, Sendable {
     let stripIDs: [Int]
     /// Intrinsics provenance used to solve this pose.
     let intrinsicsSource: IntrinsicsSource
+    /// Unit camera optical viewing direction in Ozton field `(right, forward, up)`.
+    let forwardVector: SIMD3<Double>
+    /// Unit camera image-up direction in Ozton field `(right, forward, up)`.
+    let upVector: SIMD3<Double>
+    /// Intrinsics matching the solved upright frame pixel dimensions.
+    let intrinsics: CameraIntrinsics?
+
+    init(
+        xM: Double,
+        yM: Double,
+        zM: Double,
+        headingRad: Double,
+        reprojectionRMSEPx: Double,
+        inlierRatio: Double,
+        pointCount: Int,
+        stripIDs: [Int],
+        intrinsicsSource: IntrinsicsSource,
+        forwardVector: SIMD3<Double> = SIMD3(0, 1, 0),
+        upVector: SIMD3<Double> = SIMD3(0, 0, 1),
+        intrinsics: CameraIntrinsics? = nil
+    ) {
+        self.xM = xM
+        self.yM = yM
+        self.zM = zM
+        self.headingRad = headingRad
+        self.reprojectionRMSEPx = reprojectionRMSEPx
+        self.inlierRatio = inlierRatio
+        self.pointCount = pointCount
+        self.stripIDs = stripIDs
+        self.intrinsicsSource = intrinsicsSource
+        self.forwardVector = forwardVector
+        self.upVector = upVector
+        self.intrinsics = intrinsics
+    }
 
     var headingDeg: Double {
         headingRad * 180.0 / .pi
@@ -109,12 +143,63 @@ struct GpsPoseEstimate: Equatable, Sendable {
         stripIDs.count >= 2
     }
 
-    func asPoseObservation(sequence: UInt64) -> PoseObservation {
+    /// Builds a normalized `PoseProjection` for an already-uploaded upright JPEG derived
+    /// from the exact same capture as this pose. Returns `nil` if intrinsics are missing
+    /// or cannot be mapped cleanly to the transmitted JPEG aspect ratio.
+    func makeProjection(
+        frameSequence: UInt64,
+        jpegWidth: Int,
+        jpegHeight: Int
+    ) -> PoseProjection? {
+        guard frameSequence >= 1,
+              jpegWidth > 0,
+              jpegHeight > 0,
+              let intrinsics,
+              intrinsics.isValid
+        else {
+            return nil
+        }
+
+        // Verify the solved frame and transmitted upright JPEG share the same aspect ratio
+        // (i.e., scaling only, no unmodeled crop or mismatched rotation).
+        let srcAspect = Double(intrinsics.width) / Double(intrinsics.height)
+        let dstAspect = Double(jpegWidth) / Double(jpegHeight)
+        guard abs(srcAspect - dstAspect) / srcAspect <= 0.02 else {
+            return nil
+        }
+
+        let mapped = intrinsics.scaled(toWidth: jpegWidth, height: jpegHeight)
+        let fwdNorm = simd_length(forwardVector)
+        let upRawNorm = simd_length(upVector)
+        guard fwdNorm > 1e-6, upRawNorm > 1e-6 else { return nil }
+
+        let fwdUnit = forwardVector / fwdNorm
+        // Re-orthogonalize image-up against forward for exact numerical perpendicularity.
+        let upOrth = upVector - fwdUnit * simd_dot(upVector, fwdUnit)
+        let upNorm = simd_length(upOrth)
+        guard upNorm > 1e-6 else { return nil }
+        let upUnit = upOrth / upNorm
+
+        let projection = PoseProjection(
+            frameSequence: frameSequence,
+            heightM: zM,
+            forward: [fwdUnit.x, fwdUnit.y, fwdUnit.z],
+            up: [upUnit.x, upUnit.y, upUnit.z],
+            fx: mapped.fx / Double(jpegWidth),
+            fy: mapped.fy / Double(jpegHeight),
+            cx: mapped.cx / Double(jpegWidth),
+            cy: mapped.cy / Double(jpegHeight)
+        )
+        return projection.isValid ? projection : nil
+    }
+
+    func asPoseObservation(sequence: UInt64, projection: PoseProjection? = nil) -> PoseObservation {
         PoseObservation(
             sequence: sequence,
             xM: xM,
             yM: yM,
-            headingRad: headingRad
+            headingRad: headingRad,
+            projection: projection
         )
     }
 }
@@ -266,8 +351,9 @@ enum GpsPoseSolver {
             )
         }
 
-        // Camera optical axis (+Z_c) transformed into Ozton field coordinates.
-        let forwardWorld = rTranspose * SIMD3<Double>(0, 0, 1)
+        // Camera optical axis (+Z_c) and image-up (-Y_c) transformed into Ozton field coordinates.
+        let forwardWorld = simd_normalize(rTranspose * SIMD3<Double>(0, 0, 1))
+        let upWorld = simd_normalize(rTranspose * SIMD3<Double>(0, -1, 0))
         guard let headingRad = GpsFieldGeometry.headingRad(fromForwardVector: forwardWorld) else {
             return .rejected(reason: "Viewing direction is nearly vertical; heading is undefined.")
         }
@@ -282,7 +368,10 @@ enum GpsPoseSolver {
                 inlierRatio: inlierRatio,
                 pointCount: correspondences.count,
                 stripIDs: distinctStrips,
-                intrinsicsSource: intrinsics.source
+                intrinsicsSource: intrinsics.source,
+                forwardVector: forwardWorld,
+                upVector: upWorld,
+                intrinsics: intrinsics
             )
         )
     }

@@ -127,9 +127,15 @@ final class CameraPublisher {
     private(set) var lastErrorMessage: String?
     private(set) var lastPoseErrorMessage: String?
 
-    /// Opt-in flag controlling whether calibrated, validated live GPS poses are uploaded.
-    var isPosePublishingEnabled = false
+    /// Opt-in flag controlling whether optical GPS runs and calibrated poses are uploaded.
+    var isPosePublishingEnabled = false {
+        didSet {
+            let enabled = isPosePublishingEnabled
+            poseEnabledLock.withLock { $0 = enabled }
+        }
+    }
 
+    let poseEnabledLock = OSAllocatedUnfairLock<Bool>(initialState: false)
     let gate: FrameUploadGate
 
     private let transport: any CompanionTransport
@@ -188,8 +194,13 @@ final class CameraPublisher {
     }
 
     /// Offers an already-encoded frame directly (used by unit tests and custom pipelines).
-    func submitEncodedFrame(_ frame: EncodedFrame, at timestamp: Date? = nil) {
-        let acquisition = gate.tryAcquireSlot(at: timestamp ?? now())
+    func submitEncodedFrame(
+        _ frame: EncodedFrame,
+        at timestamp: Date? = nil,
+        poseEstimate: GpsPoseEstimate? = nil
+    ) {
+        let captureTime = timestamp ?? now()
+        let acquisition = gate.tryAcquireSlot(at: captureTime)
         switch acquisition {
         case .stopped:
             return
@@ -197,23 +208,45 @@ final class CameraPublisher {
             stats.droppedFrames &+= gate.drainDroppedCount()
         case .accepted(let generation, let sequence, let droppedCount):
             stats.droppedFrames &+= droppedCount
-            enqueueUpload(frame: frame, generation: generation, sequence: sequence)
+            enqueueUpload(
+                frame: frame,
+                generation: generation,
+                sequence: sequence,
+                poseEstimate: poseEstimate,
+                capturedAt: captureTime
+            )
         }
     }
 
     /// Called by the capture queue after `gate.tryAcquireSlot(at:)` accepted the slot.
-    func submitAcceptedFrame(_ frame: EncodedFrame, generation: UInt64, sequence: UInt64, droppedCount: UInt64) {
+    func submitAcceptedFrame(
+        _ frame: EncodedFrame,
+        generation: UInt64,
+        sequence: UInt64,
+        droppedCount: UInt64,
+        poseEstimate: GpsPoseEstimate? = nil,
+        capturedAt: Date? = nil
+    ) {
         stats.droppedFrames &+= droppedCount
-        enqueueUpload(frame: frame, generation: generation, sequence: sequence)
+        enqueueUpload(
+            frame: frame,
+            generation: generation,
+            sequence: sequence,
+            poseEstimate: poseEstimate,
+            capturedAt: capturedAt
+        )
     }
 
     /// Publishes a freshly solved, calibrated optical GPS pose observation if enabled.
     ///
     /// Rejects non-calibrated, stale, or non-finite estimates. Discards observations while
     /// a previous pose upload is in flight so only fresh observations are transmitted.
+    /// Callers must pass `projection` only when its `frameSequence` matches an already
+    /// uploaded JPEG from the exact same capture.
     func submitPoseObservation(
         _ estimate: GpsPoseEstimate,
         capturedAt: Date,
+        projection: PoseProjection? = nil,
         generation: UInt64? = nil
     ) {
         guard isPosePublishingEnabled,
@@ -242,9 +275,13 @@ final class CameraPublisher {
             return
         }
 
+        let validatedProjection = (projection?.isValid == true) ? projection : nil
         let sequence = nextPoseSequence
         nextPoseSequence &+= 1
-        let observation = estimate.asPoseObservation(sequence: sequence)
+        let observation = estimate.asPoseObservation(
+            sequence: sequence,
+            projection: validatedProjection
+        )
         isPoseUploading = true
         stats.lastPoseSequence = sequence
 
@@ -303,7 +340,13 @@ final class CameraPublisher {
         lastErrorMessage = CompanionError.frameEncodingFailed.errorDescription
     }
 
-    private func enqueueUpload(frame: EncodedFrame, generation: UInt64, sequence: UInt64) {
+    private func enqueueUpload(
+        frame: EncodedFrame,
+        generation: UInt64,
+        sequence: UInt64,
+        poseEstimate: GpsPoseEstimate?,
+        capturedAt: Date?
+    ) {
         guard isPublishing,
               activeGeneration == generation,
               let configuration,
@@ -336,6 +379,21 @@ final class CameraPublisher {
                 self.stats.consecutiveFailures = 0
                 self.lastErrorMessage = nil
                 self.uploadTask = nil
+
+                // Only attach and transmit projection after the exact same-capture JPEG succeeded.
+                if let poseEstimate, let capturedAt {
+                    let projection = poseEstimate.makeProjection(
+                        frameSequence: sequence,
+                        jpegWidth: frame.width,
+                        jpegHeight: frame.height
+                    )
+                    self.submitPoseObservation(
+                        poseEstimate,
+                        capturedAt: capturedAt,
+                        projection: projection,
+                        generation: generation
+                    )
+                }
             } catch is CancellationError {
                 guard let self, self.activeGeneration == generation else { return }
                 self.uploadTask = nil

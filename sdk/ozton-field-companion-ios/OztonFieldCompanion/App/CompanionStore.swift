@@ -204,6 +204,7 @@ final class CompanionStore {
         }
 
         let gate = publisher.gate
+        let poseEnabledLock = publisher.poseEnabledLock
         let publisherRef = publisher
 
         do {
@@ -214,11 +215,15 @@ final class CompanionStore {
                     guard case .accepted(let frameGen, let sequence, let droppedCount) = result else {
                         return
                     }
-                    let gpsOutcome = OpticalLocalizer.localize(
-                        pixelBuffer: pixelBuffer,
-                        orientation: orientation,
-                        intrinsics: intrinsics
-                    )
+                    // Skip the optical GPS detector entirely during video-only publishing.
+                    let runGps = poseEnabledLock.withLock { $0 }
+                    let gpsOutcome: OpticalLocalizationOutcome? = runGps
+                        ? OpticalLocalizer.localize(
+                            pixelBuffer: pixelBuffer,
+                            orientation: orientation,
+                            intrinsics: intrinsics
+                        )
+                        : nil
                     let hasIntrinsics = intrinsics?.isValid == true
                     do {
                         let encoded = try FrameEncoder.encode(
@@ -230,14 +235,17 @@ final class CompanionStore {
                                 encoded,
                                 generation: frameGen,
                                 sequence: sequence,
-                                droppedCount: droppedCount
+                                droppedCount: droppedCount,
+                                poseEstimate: gpsOutcome?.poseEstimate,
+                                capturedAt: captureTime
                             )
-                            self?.recordLiveLocalization(
-                                outcome: gpsOutcome,
-                                capturedAt: captureTime,
-                                hasIntrinsics: hasIntrinsics,
-                                sessionGeneration: frameGen
-                            )
+                            if let gpsOutcome {
+                                self?.recordLiveLocalization(
+                                    outcome: gpsOutcome,
+                                    capturedAt: captureTime,
+                                    hasIntrinsics: hasIntrinsics
+                                )
+                            }
                         }
                     } catch {
                         Task { @MainActor in
@@ -245,6 +253,13 @@ final class CompanionStore {
                                 generation: frameGen,
                                 droppedCount: droppedCount
                             )
+                            if let gpsOutcome {
+                                self?.recordLiveLocalization(
+                                    outcome: gpsOutcome,
+                                    capturedAt: captureTime,
+                                    hasIntrinsics: hasIntrinsics
+                                )
+                            }
                         }
                     }
                 },
@@ -344,15 +359,11 @@ final class CompanionStore {
     private func recordLiveLocalization(
         outcome: OpticalLocalizationOutcome,
         capturedAt: Date,
-        hasIntrinsics: Bool,
-        sessionGeneration: UInt64
+        hasIntrinsics: Bool
     ) {
         liveIntrinsicsAvailable = hasIntrinsics
         liveLocalizationOutcome = outcome
         liveLocalizationUpdatedAt = capturedAt
-        if let pose = outcome.poseEstimate {
-            publisher.submitPoseObservation(pose, capturedAt: capturedAt, generation: sessionGeneration)
-        }
     }
 
     private func startPolling() {

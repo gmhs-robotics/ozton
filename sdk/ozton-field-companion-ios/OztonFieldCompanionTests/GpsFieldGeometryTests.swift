@@ -151,11 +151,55 @@ final class GpsFieldGeometryTests: XCTestCase {
         let recorded2 = await transport.poses
         XCTAssertEqual(recorded2.last?.0, id2)
         XCTAssertEqual(recorded2.last?.1.sequence, 1)
+        XCTAssertNil(recorded2.last?.1.projection)
+    }
+
+    @MainActor
+    func testProjectionOnlySentAfterSameCaptureFrameUploadSucceeds() async throws {
+        let config = try CompanionConfiguration(rawBaseURL: "http://127.0.0.1:8080", rawToken: "tok")
+        let transport = PoseRecordingTransport()
+        let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0.0)
+        publisher.isPosePublishingEnabled = true
+        _ = publisher.start(configuration: config)
+
+        let intrinsics = CameraIntrinsics(
+            fx: 920, fy: 1140, cx: 310, cy: 540, width: 720, height: 1280, source: .captureDevice
+        )
+        let estimate = GpsPoseEstimate(
+            xM: 0.0, yM: -3.0, zM: 2.0, headingRad: 0.0,
+            reprojectionRMSEPx: 0.3, inlierRatio: 1.0, pointCount: 36,
+            stripIDs: [1, 2], intrinsicsSource: .captureDevice,
+            forwardVector: SIMD3(0, 0.8, -0.6), upVector: SIMD3(0, 0.6, 0.8),
+            intrinsics: intrinsics
+        )
+        let frame = EncodedFrame(data: Data([0xFF, 0xD8, 0xFF, 0xD9]), width: 720, height: 1280)
+
+        // Frame 1 succeeds -> pose 1 uploaded AFTER frame 1 with projection.frameSequence == 1.
+        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: estimate)
+        try await Task.sleep(nanoseconds: 80_000_000)
+
+        let events1 = await transport.events
+        XCTAssertEqual(events1, ["frame:1", "pose:1:frame=1"])
+
+        // Frame 2 fails -> no pose uploaded for frame 2!
+        await transport.setFailNextFrame(true)
+        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: estimate)
+        try await Task.sleep(nanoseconds: 80_000_000)
+
+        let events2 = await transport.events
+        XCTAssertEqual(events2, ["frame:1", "pose:1:frame=1", "frame-fail:2"])
+        XCTAssertEqual(publisher.stats.uploadedPoses, 1)
     }
 }
 
 private actor PoseRecordingTransport: CompanionTransport {
     private(set) var poses: [(String, PoseObservation)] = []
+    private(set) var events: [String] = []
+    private var failNextFrame = false
+
+    func setFailNextFrame(_ fail: Bool) {
+        failNextFrame = fail
+    }
 
     func fetchStatus(configuration: CompanionConfiguration) async throws -> HubStatus {
         HubStatus(schemaVersion: 1, sessions: [])
@@ -166,13 +210,22 @@ private actor PoseRecordingTransport: CompanionTransport {
         cameraID: String,
         sequence: UInt64,
         jpegData: Data
-    ) async throws {}
+    ) async throws {
+        if failNextFrame {
+            failNextFrame = false
+            events.append("frame-fail:\(sequence)")
+            throw CompanionError.serverError(statusCode: 503)
+        }
+        events.append("frame:\(sequence)")
+    }
 
     func uploadPose(
         configuration: CompanionConfiguration,
         cameraID: String,
         pose: PoseObservation
     ) async throws {
+        let projTag = pose.projection.map { ":frame=\($0.frameSequence)" } ?? ":no-proj"
+        events.append("pose:\(pose.sequence)\(projTag)")
         poses.append((cameraID, pose))
     }
 }
