@@ -19,7 +19,36 @@ Native SwiftUI companion app for **Ozton Field Companion protocol v1** (`sdk/ozt
   - Uncalibrated, ambiguous, invalid, or stale observations are **never** transmitted.
 - **Local photo inspector**: `PhotosPicker` runs the exact same detector and optional two-tap guided seam decoding locally. Still photos without calibrated intrinsics report recognized strip matches only and never transmit pose guesses.
 
-## Verification
+## Open the integrated revision in Xcode
+
+Use a checkout of the integrated `feat/ozton-field-companion` branch. It contains both this Xcode project and the shared fixtures under `sdk/ozton-hub/companion/v1`. The original iOS handoff describes an earlier detached checkout.
+
+If the branch only exists on NixOS, create a Git bundle there and transfer it over the private mesh:
+
+```sh
+git bundle create /tmp/ozton-field-companion.bundle feat/ozton-field-companion
+git bundle list-heads /tmp/ozton-field-companion.bundle
+scp /tmp/ozton-field-companion.bundle mesh-mac:/tmp/ozton-field-companion.bundle
+```
+
+On the Mac, create a dedicated checkout at an unused path and compare its `HEAD` with the SHA printed by `git bundle list-heads`:
+
+```sh
+git clone --branch feat/ozton-field-companion /tmp/ozton-field-companion.bundle \
+  "$HOME/Developer/ozton-field-companion-integrated"
+cd "$HOME/Developer/ozton-field-companion-integrated"
+git rev-parse HEAD
+git status --short --branch
+open sdk/ozton-field-companion-ios/OztonFieldCompanion.xcodeproj
+```
+
+If that dedicated checkout already exists, fetch the new bundle from inside it with `git fetch /tmp/ozton-field-companion.bundle feat/ozton-field-companion`, then update with `git merge --ff-only FETCH_HEAD`. Confirm `HEAD` again before opening Xcode.
+
+In Xcode, select the **OztonFieldCompanion** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the pairing form and local photo inspector. The simulator can exercise the UI and protocol tests. Live camera capture and intrinsics require a physical iPhone.
+
+## Simulator checks
+
+Run these commands from the integrated checkout. On the homelab Mac, use `"$HOME/.codex/bin/codex-xcodebuild"` in place of `xcodebuild`.
 
 Build for generic iOS Simulator (Debug / Release):
 
@@ -33,23 +62,27 @@ xcodebuild -project sdk/ozton-field-companion-ios/OztonFieldCompanion.xcodeproj 
   -destination 'generic/platform=iOS Simulator' build
 ```
 
-Run unit tests (with optional detached-worktree fixture and private sample-photo paths):
+List installed destinations, then substitute an available iPhone simulator ID in the test command. The tests automatically read the checked-in fixtures from the same checkout.
 
 ```bash
-TEST_RUNNER_OZTON_COMPANION_FIXTURES_DIR="$HOME/Developer/ozton-field-companion-contract-v1/sdk/ozton-hub/companion/v1" \
-TEST_RUNNER_OZTON_GPS_SAMPLE_DIR="$HOME/Developer/ozton-field-gps-samples" \
+xcodebuild -project sdk/ozton-field-companion-ios/OztonFieldCompanion.xcodeproj \
+  -scheme OztonFieldCompanion -showdestinations
+
 xcodebuild -project sdk/ozton-field-companion-ios/OztonFieldCompanion.xcodeproj \
   -scheme OztonFieldCompanion -configuration Debug \
-  -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' test
+  -destination 'platform=iOS Simulator,id=SIMULATOR_ID' test
 ```
+
+To include `IMG_3898.jpg` and `IMG_3899.jpg` in the test run, prefix the test command with `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR="$HOME/Developer/ozton-field-gps-samples"` or use the directory that holds your private copies.
 
 ## FAQ
 
 - **How does Hub 3D view alignment (`projection`) stay matched to the right JPEG?**
-  When the opt-in **Publish Optical GPS Pose** toggle is enabled and capture intrinsics map cleanly to the transmitted upright JPEG, the publisher attaches an optional `projection` object (`frame_sequence`, `height_m > 0`, unit perpendicular `forward` and `up` in Ozton `(right, forward, up)` coordinates, and normalized `fx`, `fy`, `cx`, `cy`). `frame_sequence` is always the `X-Ozton-Sequence` of the **already uploaded** JPEG from the exact same capture, and the `FrameUploadGate` slot stays held until that paired pose `POST` finishes so a newer JPEG cannot overtake it on the Hub. If the frame upload fails or intrinsics cannot be mapped, `projection` is omitted.
+  When the opt-in **Publish Optical GPS Pose** toggle is enabled and capture intrinsics map cleanly to the transmitted upright JPEG, the publisher attaches an optional `projection` object (`frame_sequence`, `height_m > 0`, unit perpendicular `forward` and `up` in Ozton `(right, forward, up)` coordinates, and normalized `fx`, `fy`, `cx`, `cy`). `frame_sequence` is always the `X-Ozton-Sequence` of the **already uploaded** JPEG from the exact same capture, and the `FrameUploadGate` slot stays held until that paired pose `POST` finishes so a newer JPEG cannot overtake it on the Hub. A failed JPEG upload skips the paired pose request. If the JPEG succeeds but the projection cannot be formed, the phone can still send the validated camera pose by itself.
 
 ## Notes & Limitations
 
 - `Info.plist` sets `NSAllowsArbitraryLoads = true` because ATS has no CIDR exception for Tailscale `100.64.0.0/10` plaintext HTTP links; `CompanionProtocol.normalizeBaseURL` enforces the exact loopback/numeric-Tailscale plaintext restriction before any request is issued.
 - Sample field photos are kept strictly outside Git and skipped cleanly when `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` is unset. They carry no focal-length EXIF and no surveyed pose, so they verify strip recognition only (`Uncalibrated`, no pose claimed or transmitted).
-- Physical iPhone camera capture, live intrinsic-matrix delivery, dynamic device rotation (the data connection requests `videoRotationAngle = 0` and applies one shared fixed-portrait `.right` transform), lens distortion calibration, Tailscale mesh connectivity, and surveyed end-to-end Hub interoperability were not executed in this simulator-only build.
+- Optical GPS estimates the iPhone camera pose from the field strips. AprilTag detection, the Metal detector, direct USB transport for the iPhone, and robot tracking from the phone are outside the current build.
+- Physical iPhone capture, live intrinsics, lens distortion, phone-to-Hub connectivity, and accuracy against a surveyed field reference remain unverified. Live capture uses a fixed portrait transform.

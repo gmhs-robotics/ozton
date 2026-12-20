@@ -3,6 +3,7 @@ use eg::RichText;
 use egui_macroquad::egui as eg;
 
 use crate::{
+    desktop_shell::Page,
     theme::{self, Palette},
     App,
 };
@@ -22,7 +23,7 @@ impl App {
                         |ui| {
                             ui.label(RichText::new("OZTON HUB").size(34.0).strong());
                             ui.label(
-                                RichText::new("Open a VEX V5 robot project to launch the IDE.")
+                                RichText::new("Open a VEX V5 project or view field sessions.")
                                     .color(p.dim),
                             );
                             ui.add_space(16.0);
@@ -43,6 +44,13 @@ impl App {
                                     .clicked()
                                 {
                                     self.new_project();
+                                }
+                                if ui
+                                    .button("Field sessions")
+                                    .on_hover_text("Open replay, USB, or camera sessions")
+                                    .clicked()
+                                {
+                                    self.page = Page::Field;
                                 }
                             });
                             ui.add_space(18.0);
