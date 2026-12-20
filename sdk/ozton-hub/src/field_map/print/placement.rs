@@ -9,7 +9,13 @@ pub(super) fn placement_page(map: &FieldMap) -> Content {
     let center = tags[0].center_m();
     let offset_mm = center[0].abs().min(center[1].abs()) * 1000.0;
     let mut page = Content::new();
-    text(&mut page, LEFT, 738.0, 25.0, "Ozton practice field");
+    text(
+        &mut page,
+        LEFT,
+        738.0,
+        25.0,
+        "Ozton portable practice field",
+    );
     map_label(&mut page, map);
     lines(
         &mut page,
@@ -19,7 +25,7 @@ pub(super) fn placement_page(map: &FieldMap) -> Content {
             "2. Check the ruler and black square with a physical ruler before placing tags.",
             "3. Match the VEX wall numbers in the diagram to your field setup.",
             "4. Trim along the outer corner marks and keep the white quiet zone intact.",
-            "5. Use rigid backing to mount each tag upright, flush with the GPS strip plane.",
+            "5. Back each tag rigidly and mount it upright on the inside wall below the strip.",
         ],
     );
     text(
@@ -36,7 +42,9 @@ pub(super) fn placement_page(map: &FieldMap) -> Content {
         LEFT,
         561.0,
         11.0,
-        &format!("Each black square must measure {edge_mm:.1} mm along an edge."),
+        &format!(
+            "Black squares measure {edge_mm:.1} mm per edge. Align each face to the strip plane."
+        ),
     );
     plan_view(&mut page, map);
     ruler(&mut page, LEFT, 120.0);
@@ -85,8 +93,8 @@ fn plan_view(page: &mut Content, map: &FieldMap) {
             [0.0, dy.signum()]
         };
         let [x, y] = [x - nx * 16.0, y - ny * 16.0];
-        page.rect(x - 8.0, y - 8.0, 16.0, 16.0).stroke();
-        text(page, x - 3.0, y - 4.0, 10.0, &tag.id.to_string());
+        page.rect(x - 12.0, y - 8.0, 24.0, 16.0).stroke();
+        text(page, x - 8.5, y - 4.0, 10.0, &tag.id.to_string());
     }
     let [x, y] = center;
     line(page, [x, y], [x, y + 38.0]);

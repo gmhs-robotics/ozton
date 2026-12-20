@@ -76,6 +76,18 @@ The release Hub at `bfda3c8ebee9259636950a854643329d434c63ab` launched with a cl
 
 A fresh Sol reviewer reran the 20 Hub tests, including the frame, publisher, and map revision checks and projection checks against independent pinhole coordinates. The reviewer found setup text that overstated what the phone could publish. The Hub guide, [iOS setup](../../ozton-field-companion-ios/README.md), and [map readme](field-map/README.md) now describe that limitation.
 
-The reviewer regenerated the [practice tag kit PDF](../../../docs/src/assets/ozton-vex-practice-v1.pdf) and verified a byte-for-byte match. It has ten US Letter pages. The eight tag images match the AprilRobotics references cell for cell, and each black border rasterizes to 432 × 432 pixels at 72 dpi, or 152.4 × 152.4 mm. The placement page's 100 mm line measures 283.46457 PDF points. The physical printer and installed tag locations still need a scale and layout check.
+The reviewer regenerated the revision 1 practice kit and verified a byte-for-byte match. It had ten US Letter pages. The eight tag images matched the AprilRobotics references cell for cell, and each black border rasterized to 432 × 432 pixels at 72 dpi, or 152.4 × 152.4 mm. The placement page's 100 mm line measured 283.46457 PDF points.
 
 The iOS results above are for the earlier CPU GPS implementation. The linked Mac Sol worker encountered `gRPC code-mode host timed out waiting for session opening response` on both attempts and produced no iOS changes. The current app can publish video and eligible read-only GPS pose. Its projection omits the field map revision, so the current 3D follow evidence uses the synthetic Hub fixture. AprilTag detection, live matching-frame outlines, fused pose on Metal, iPhone signing and live intrinsics, and surveyed field validation remain open.
+
+## Portable wall tags and field map revision 2
+
+The release Hub launched under Xvfb with a clean NixOS profile and accepted the revision 2 JPEG and pose fixture with HTTP 204. The aligned CAD showed the targets below the GPS strips. Manual orbit survived a new pair, **Reset view** resumed following, and the unmatched update moved from **Last aligned frame** to **No fix for current frame** after the aligned pair expired.
+
+Both locked firmware workspace checks passed, including `logging`. The Hub, analysis, robot and V5 crates passed 34 tests, including 21 Hub tests. The checks cover tag fit under each strip, projection at independent pinhole coordinates, and rejection of the old map revision for camera alignment. Hub Clippy passed with five existing warnings and the local mdBook build passed.
+
+The [revision 2 practice kit](../../../docs/src/assets/ozton-vex-practice-v2.pdf) has ten US Letter pages. At 72 dpi, all eight `tag36h11` targets match the AprilRobotics references cell for cell. Each black border is 432 × 432 pixels with 54 pixels of white margin on each side. The 100 mm ruler is 283.46457 PDF points long. Check actual printer scale and mounted geometry before using the tags as a pose reference.
+
+A fresh Sol reviewer independently checked all eight printed patterns against AprilRobotics source and raster references, verified the print dimensions, and reran all 21 Hub tests. The reviewer confirmed two targets per wall, with each target's white margin clearing the nominal floor and GPS strip by 20.75 mm. The reviewer found no substantive defect in the scoped wall-tag changes.
+
+The linked Xcode worker confirmed the integrated project and fixture files at earlier revisions. Its shell was denied the Xcode wrapper and private photo directory, and the Xcode MCP open operation required folder approval. The current map revision has no same-commit Xcode build or simulator test result. Robot tag detection and CAD mount authoring are pending, with mount IDs reserved separately from the wall markers.
