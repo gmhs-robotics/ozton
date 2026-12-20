@@ -42,11 +42,11 @@ Inactive sessions continue to capture or play. USB captures use one port per ses
 
 1. In the **Field** workspace, open **Companion** in the **Sessions** list. Use `127.0.0.1:8710` for a local smoke test. For an iPhone, put both devices on the same private Tailscale network and use the Hub computer's IPv4 address from `tailscale ip -4` with a port such as `8710`.
 2. Choose **Start private listener**. Copy the Hub URL and pairing token into the companion. The token changes every time the listener starts. Keep it private.
-3. Verify the connection in the companion, grant camera access, and start publishing. Open the publisher from the Hub's **Companion** menu to show its camera tab. Tile it beside a robot session for comparison. Enable **Publish Optical GPS Pose** in the companion to let the phone read the field's VEX GPS strips. The companion also has a local photo inspector for checking which strips it can recognize.
+3. Verify the connection in the companion and tap **Start Publishing**. Grant camera access when prompted and hold the iPhone upright in portrait. Turn on **Publish Camera Pose** to share eligible fixes with the Hub. Open the publisher from the Hub's **Companion** menu and tile its camera tab beside a robot session. To try the camera before pairing, tap **Start Camera Preview**. The preview outlines the GPS strips and AprilTags detected in each displayed frame. The companion can also inspect a photo locally.
 4. Stop the listener from the same menu when finished.
 
 
-The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS pose locates the camera, and the Hub uses the robot session's telemetry for robot pose. The aligned field CAD displays the eight wall-mounted practice tags. AprilTag detection, Metal processing, and direct USB iPhone capture are pending. See `sdk/ozton-field-companion-ios/README.md` for the integrated Xcode checkout and simulator setup.
+The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its GPS and wall tag detections locate the camera for read-only comparison. The Hub uses the selected robot session's telemetry for robot pose. The phone can outline reserved robot tags, and CAD mount authoring and robot alignment from those tags are pending. See `sdk/ozton-field-companion-ios/README.md` for the integrated Xcode checkout and simulator setup.
 
 ### Practice field kit
 
