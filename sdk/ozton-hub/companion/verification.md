@@ -107,3 +107,11 @@ The tests cover capture-specific JPEG and outline association, JPEG-before-pose 
 An independent Sol review reran all 22 Hub tests, checked that the pose and outlines stay associated with their JPEG, and traced the Metal dispatches and map identity through to the Hub. The reviewer exported the practice kit again and matched the checked-in PDF byte for byte (SHA-256 `ec487b3e56749c008903dd73972d93515adfda7b32641905846b7bcb44a65eee`).
 
 Physical iPhone signing and deployment, AVFoundation intrinsics from a real camera, handheld capture and GPU timing, and accuracy against a surveyed field remain unverified. Check the ruler and map measurements on the actual field before field testing. Use repeatable upright captures of surveyed tags to check live intrinsics, orientation, and pixel alignment.
+
+## Integrated Metal pose and Hub follow
+
+At `de4fb59400d8452e7ddf26d8cfcfda9fd2989f14`, both locked Linux workspace checks passed, including `logging`, along with 35 selected SDK tests and the release Hub build. On the iPhone 17 simulator, Xcode 27.2 passed all 44 tests in Debug and Release using the checked-in optical fixture and both private GPS photos. The unsigned generic iOS Release build passed. An independent reviewer verified the GPU basis, frame sequence, map identity, and exclusion of robot tags from camera pose, reran 22 Hub tests, and reproduced the practice PDF byte for byte.
+
+The release Hub accepted the shared JPEG at sequence 42 and the iPhone simulator’s actual Metal pose over loopback. Both requests returned HTTP 204. The Hub aligned the same GPS strips and wall tags in read-only **Following camera** mode. Dragging held **Manual view** across the next pair, **Reset view** restored follow, and a fresh JPEG without a pose showed **No fix** after the matched pair expired.
+
+The simulator launch at this revision showed a default URL of `http://127.0.0.1:8080`. The Hub listener defaults to port 8710, and an iPhone needs the desktop’s mesh URL. The setup follow-up leaves the URL empty for new installs, remembers the last successful URL, and points users to the Hub’s **Companion** menu for the URL and pairing token. Physical signing, capture, and field testing were outside this verification.

@@ -60,7 +60,7 @@ struct ConnectionSectionView: View {
             Text("Hub Connection")
         } footer: {
             Text(
-                "Plaintext http:// is restricted to loopback or numeric Tailscale IPs (100.64.0.0/10, fd7a:115c:a1e0::/48); https:// uses normal TLS. Redirects are blocked to protect the ephemeral in-memory token and frame data. Read-only Hub view with no robot controls."
+                "In Hub’s Field workspace, open Companion from Sessions. Start the listener on the desktop’s Tailscale address, then copy the Hub URL and pairing token into these fields."
             )
         }
     }

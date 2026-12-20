@@ -35,11 +35,7 @@ enum ConnectionState: Equatable, Sendable {
 final class CompanionStore {
     private static let savedHubURLKey = "ozton.companion.hubURL"
 
-    var hubURLInput: String {
-        didSet {
-            UserDefaults.standard.set(hubURLInput, forKey: Self.savedHubURLKey)
-        }
-    }
+    var hubURLInput: String
     var pairingTokenInput = ""
 
     private(set) var connectionState: ConnectionState = .disconnected
@@ -65,6 +61,7 @@ final class CompanionStore {
     private let client: CompanionClient
     private let poller: StatusPoller
     private let cameraAccess: any CameraAccessProviding
+    private let defaults: UserDefaults
     private var activeConfiguration: CompanionConfiguration?
     private var connectionGeneration: UInt64 = 0
     private var isSceneActive = true
@@ -72,15 +69,16 @@ final class CompanionStore {
     init(
         client: CompanionClient = CompanionClient(),
         cameraAccess: any CameraAccessProviding = SystemCameraAccessProvider(),
-        captureService: CameraCaptureService = CameraCaptureService()
+        captureService: CameraCaptureService = CameraCaptureService(),
+        defaults: UserDefaults = .standard
     ) {
         self.client = client
         self.cameraAccess = cameraAccess
         self.captureService = captureService
+        self.defaults = defaults
         self.poller = StatusPoller()
         self.publisher = CameraPublisher(transport: client)
-        self.hubURLInput = UserDefaults.standard.string(forKey: Self.savedHubURLKey)
-            ?? "http://127.0.0.1:8080"
+        self.hubURLInput = defaults.string(forKey: Self.savedHubURLKey) ?? ""
         self.cameraAvailability = cameraAccess.currentAvailability()
     }
 
@@ -267,6 +265,9 @@ final class CompanionStore {
             sessions = status.sessions
             lastStatusUpdatedAt = Date()
             statusErrorMessage = nil
+            if !isConnected {
+                defaults.set(configuration.baseURL.absoluteString, forKey: Self.savedHubURLKey)
+            }
             connectionState = .connected
             return true
         } catch is CancellationError {
