@@ -2,7 +2,7 @@
 
 use macroquad::prelude::*;
 
-use super::{rgb, Model};
+use super::{Model, rgb};
 
 /// Black cells, left to right, in the five Override tagCircle21h7 targets.
 /// The full 9-cell grid includes the reversed border used by this family.
@@ -61,28 +61,19 @@ pub(super) fn goal_tags(model: &Model, root: &str, origin: Vec3, id: usize) -> O
 /// complementary. Appendix A and Override assembly views 135, 142, 158, and
 /// 165 establish the mount height, sequence, and ordering of the four faces.
 pub(super) fn gps_strips(transform: Mat4) -> [Mesh; 4] {
-    const INNER_WALL: f32 = 1.78295;
-    const COLUMNS: usize = 127;
-    const STRIP_TOP: f32 = 0.290;
-    const ROW_HEIGHT: f32 = 0.029;
-    let code = gps_code();
-    let column_width = (2.0 * INNER_WALL) / COLUMNS as f32;
-    // Inward normals and starting phases for VEX strips #1 through #4.
-    [
-        (Vec3::NEG_X, 80),
-        (Vec3::NEG_Z, 207),
-        (Vec3::X, 334),
-        (Vec3::Z, 461),
-    ]
-    .map(|(inward, phase)| {
+    let gps = &crate::field_map::practice_map().gps;
+    let code = gps.top_row();
+    let column_width = (2.0 * gps.inner_wall_m) / gps.columns_per_strip as f32;
+    std::array::from_fn(|index| {
+        let strip = &gps.strips[index];
         let mut mesh = MarkerMesh::default();
-        let right = Vec3::Y.cross(inward);
-        let start = -inward * (INNER_WALL - INK_OFFSET) - right * INNER_WALL + Vec3::Y * STRIP_TOP;
+        let right = field_vector(strip.column_tangent);
+        let start = field_vector(strip.start_top_corner_m);
         let across = transform.transform_vector3(right * column_width);
-        let down = Vec3::NEG_Y * ROW_HEIGHT;
-        for column in 0..COLUMNS {
+        let down = Vec3::NEG_Y * gps.row_height_m;
+        for column in 0..gps.columns_per_strip {
             let top = transform.transform_point3(start + right * (column_width * column as f32));
-            let dark_top = code[(phase + column) % code.len()];
+            let dark_top = code[(strip.phase + column) % code.len()];
             let colors = if dark_top {
                 [DARK, LIGHT]
             } else {
@@ -95,18 +86,36 @@ pub(super) fn gps_strips(transform: Mat4) -> [Mesh; 4] {
     })
 }
 
-fn gps_code() -> [bool; 510] {
-    // Manchester encoding of a 255-bit sequence. The output bit is the
-    // low bit and its recurrence uses taps 0, 1, 6, and 7.
-    let mut state = 0x16u8;
-    let mut columns = [false; 510];
-    for pair in columns.as_chunks_mut::<2>().0 {
-        pair[0] = state & 1 != 0;
-        pair[1] = !pair[0];
-        let next = ((state & 0xc3).count_ones() & 1) as u8;
-        state = (state >> 1) | (next << 7);
+pub(super) fn practice_tags() -> Mesh {
+    let family = &crate::field_map::practice_map().apriltag;
+    let margin = f32::from(family.quiet_zone_cells());
+    let mut mesh = MarkerMesh::default();
+    for tag in &family.tags {
+        let [top_left, top_right, _, bottom_left] = tag.corners_m.map(field_vector);
+        let pitch = f32::from(family.width_at_border);
+        let across = (top_right - top_left) / pitch;
+        let down = (bottom_left - top_left) / pitch;
+        let start = top_left + down.cross(across).normalize() * INK_OFFSET;
+        let light_cells: Vec<_> = family.white_cells(tag).collect();
+        for y in 0..family.total_width {
+            for x in 0..family.total_width {
+                let x_cell = f32::from(x) - margin;
+                let y_cell = f32::from(y) - margin;
+                let in_border = (0.0..pitch).contains(&x_cell) && (0.0..pitch).contains(&y_cell);
+                let color = if !in_border || light_cells.contains(&[x_cell as u8, y_cell as u8]) {
+                    LIGHT
+                } else {
+                    DARK
+                };
+                mesh.quad(start + across * x_cell + down * y_cell, across, down, color);
+            }
+        }
     }
-    columns
+    mesh.finish()
+}
+
+fn field_vector([x, y, z]: [f32; 3]) -> Vec3 {
+    crate::scene::ground(x, y, z)
 }
 
 fn bounds(mut values: impl Iterator<Item = f32>) -> Option<(f32, f32)> {
@@ -166,7 +175,7 @@ mod tests {
 
     #[test]
     fn gps_matches_the_toggle_drawing() {
-        let code = gps_code();
+        let code = crate::field_map::practice_map().gps.top_row();
         // Bottom row of the Toggle Specifications elevation, left to right.
         let drawing = b"10010110011010100101010101100110";
         let expected = drawing.iter().map(|bit| *bit == b'1');

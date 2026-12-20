@@ -7,7 +7,7 @@ use macroquad::prelude::{set_camera, set_default_camera};
 
 use self::projection::OpticalCamera;
 use crate::{
-    companion::{Camera, Frame, Sample, STALE_AFTER},
+    companion::{Camera, Frame, STALE_AFTER, Sample},
     desktop_geometry::Geometry,
     desktop_replay::Replay,
     scene,
@@ -46,7 +46,10 @@ impl CameraView {
         camera: &Camera,
         replay: &mut Replay,
     ) -> (Option<eg::Rect>, bool) {
-        let alignment = camera.alignment.as_ref().filter(|_| self.compare);
+        let alignment = camera
+            .alignment
+            .as_deref()
+            .filter(|sample| self.compare && (!self.following || !sample.is_stale()));
         let frame = if self.following {
             alignment
                 .map(|sample| &sample.value.frame)
@@ -82,8 +85,10 @@ impl CameraView {
                 field = Some(rect);
                 let title = if !self.following {
                     "Manual view"
-                } else if alignment.is_stale() {
-                    "Alignment stale"
+                } else if camera.frame.as_ref().is_some_and(|latest| {
+                    latest.value.sequence != alignment.value.frame.value.sequence
+                }) {
+                    "Last aligned frame"
                 } else {
                     "Following camera"
                 };
@@ -97,16 +102,35 @@ impl CameraView {
             }
         }
         self.draw_video(ui, video, frame);
+        if self.compare && alignment.is_none() && frame.is_some() {
+            let live = frame.is_some_and(|sample| sample.received.elapsed() < STALE_AFTER);
+            if live {
+                ui.painter().text(
+                    video.left_top() + eg::vec2(8.0, 8.0),
+                    eg::Align2::LEFT_TOP,
+                    "No fix for current frame",
+                    eg::FontId::proportional(14.0),
+                    eg::Color32::YELLOW,
+                );
+            }
+        }
         let hit = ui.interact(video, ui.id().with("video"), eg::Sense::click());
         (field, focused || hit.clicked())
     }
 
     pub fn render(&self, rect: eg::Rect, camera: &Camera, replay: &Replay, geometry: &Geometry) {
-        if let Some(alignment) = camera.alignment.as_ref().filter(|_| self.following) {
+        if let Some(alignment) = camera
+            .alignment
+            .as_ref()
+            .filter(|sample| self.following && !sample.is_stale())
+        {
             if let Some(assets) = geometry.assets.as_deref() {
                 let camera = OpticalCamera::new(rect, &alignment.value);
                 set_camera(&camera);
                 scene::draw_field(&geometry.cfg, assets, scene::FieldLayout::Match);
+                assets
+                    .practice_tags
+                    .draw(macroquad::prelude::Mat4::IDENTITY);
                 set_default_camera();
             }
         } else {
@@ -176,6 +200,14 @@ impl CameraView {
             ui.label(format!("Heading {:.3} rad", pose.value.heading_rad));
             if pose.received.elapsed() >= STALE_AFTER {
                 ui.label("Stale pose");
+            }
+            if let Some(map) = pose
+                .value
+                .projection
+                .as_ref()
+                .and_then(|p| p.field_map.as_ref())
+            {
+                ui.label(format!("{} · revision {}", map.id, map.revision));
             }
         } else {
             ui.label("Waiting for an aligned pose");

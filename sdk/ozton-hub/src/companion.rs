@@ -26,7 +26,7 @@ pub(crate) struct Frame {
     pub rgba: Vec<u8>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct Pose {
     pub sequence: u64,
     pub x_m: f32,
@@ -35,8 +35,9 @@ pub(crate) struct Pose {
     pub projection: Option<Projection>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(crate) struct Projection {
+    pub field_map: Option<crate::field_map::Identity>,
     pub frame_sequence: u64,
     pub height_m: f32,
     pub forward: [f32; 3],

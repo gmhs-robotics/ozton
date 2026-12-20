@@ -32,8 +32,14 @@ impl Cache {
 
     pub fn prepare_camera_field(&mut self, geometry: &mut Geometry, feedback: &mut Feedback) {
         if geometry.key.is_empty() {
-            geometry.key = "companion/v1".into();
-            geometry.cfg = Config::default();
+            let map = crate::field_map::practice_map();
+            geometry.key = format!("{}/{}", map.identity.id, map.identity.revision);
+            let span = 2.0 * map.gps.inner_wall_m;
+            geometry.cfg = Config {
+                width_m: span,
+                length_m: span,
+                ..Config::default()
+            };
             geometry.assets = self.field(&geometry.cfg, None, feedback);
         }
     }

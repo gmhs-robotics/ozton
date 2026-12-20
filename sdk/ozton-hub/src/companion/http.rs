@@ -6,19 +6,19 @@ use std::{
 };
 
 use axum::{
+    Json, Router,
     body::to_bytes,
     extract::{Path, Request, State},
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     middleware::{self, Next},
     response::Response,
     routing::{get, post},
-    Json, Router,
 };
 use image::{ImageFormat, ImageReader, Limits};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
-use super::{Camera, Data, Frame, Pose, Sample, MAX_CAMERAS};
+use super::{Camera, Data, Frame, MAX_CAMERAS, Pose, Sample};
 
 pub(super) const MAX_JPEG: usize = 1024 * 1024;
 const MAX_EDGE: u32 = 1280;
@@ -62,7 +62,11 @@ async fn authenticate(
 
 async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
     let data = state.data.lock().expect("companion data lock poisoned");
-    Json(serde_json::json!({"schema_version": 1, "sessions": data.sessions}))
+    Json(serde_json::json!({
+        "schema_version": 1,
+        "field_map": crate::field_map::practice_map().identity,
+        "sessions": data.sessions
+    }))
 }
 
 async fn frame(
@@ -122,15 +126,21 @@ async fn pose(
         || ![pose.x_m, pose.y_m, pose.heading_rad]
             .iter()
             .all(|v| v.is_finite())
-        || pose
-            .projection
-            .is_some_and(|projection| !projection.valid())
+        || pose.projection.as_ref().is_some_and(|projection| {
+            !projection.valid()
+                || projection
+                    .field_map
+                    .as_ref()
+                    .is_some_and(|identity| identity != &crate::field_map::practice_map().identity)
+        })
     {
         return Err(StatusCode::BAD_REQUEST);
     }
     store(&state, id, |camera| {
-        let status = replace(&mut camera.pose, pose, pose.sequence, |pose| pose.sequence)?;
-        if let Some(projection) = pose.projection {
+        let status = replace(&mut camera.pose, pose.clone(), pose.sequence, |pose| {
+            pose.sequence
+        })?;
+        if let Some(projection) = pose.projection.as_ref().filter(|p| p.field_map.is_some()) {
             if let Some(frame) = camera
                 .frame
                 .as_ref()
@@ -140,8 +150,8 @@ async fn pose(
                     received: Instant::now(),
                     value: super::AlignedFrame {
                         frame: frame.clone(),
-                        pose,
-                        projection,
+                        pose: pose.clone(),
+                        projection: projection.clone(),
                     },
                 }));
             }

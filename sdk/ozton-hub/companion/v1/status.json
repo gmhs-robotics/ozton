@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "field_map": {"id": "ozton-vex-practice", "revision": 1},
   "sessions": [
     {"id": 1, "title": "USB · /dev/ttyACM1", "kind": "usb"},
     {"id": 2, "title": "Camera · practice-camera", "kind": "camera"}
