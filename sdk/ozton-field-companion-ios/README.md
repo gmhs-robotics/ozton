@@ -23,10 +23,10 @@ Native SwiftUI companion app for **Ozton Field Companion protocol v1** (`sdk/ozt
 
 Use a checkout of the integrated `feat/ozton-field-companion` branch. It contains both this Xcode project and the shared fixtures under `sdk/ozton-hub/companion/v1`. The original iOS handoff describes an earlier detached checkout.
 
-If the branch only exists on NixOS, create a Git bundle there and transfer it over the private mesh:
+If the branch only exists on NixOS, run these commands from the `feat/ozton-field-companion` checkout and transfer the bundle over the private mesh. Include `HEAD` so a default T3 clone checks out the integration revision.
 
 ```sh
-git bundle create /tmp/ozton-field-companion.bundle feat/ozton-field-companion
+git bundle create /tmp/ozton-field-companion.bundle HEAD feat/ozton-field-companion
 git bundle list-heads /tmp/ozton-field-companion.bundle
 ```
 

@@ -4,7 +4,7 @@
   "y_m": -3.0,
   "heading_rad": 0.0,
   "projection": {
-    "field_map": {"id": "ozton-vex-practice", "revision": 1},
+    "field_map": {"id": "ozton-vex-practice", "revision": 2},
     "frame_sequence": 1,
     "height_m": 2.0,
     "forward": [0.0, 0.8, -0.6],

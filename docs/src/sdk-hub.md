@@ -50,12 +50,12 @@ The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over
 
 ### Practice field kit
 
-Download the [actual-size practice tag kit](assets/ozton-vex-practice-v1.pdf) or choose **Companion → Save practice tag kit**. The PDF contains the placement diagram, eight `tag36h11` targets, and a 100 mm ruler. Print at **Actual size (100%)** on US Letter and verify the ruler and the 152.4 mm black squares before mounting. Mount the tags in the numbered positions shown, with their white margins intact and the VEX GPS strips visible.
+Use **Companion → Save practice tag kit** or download the PDF. It contains the placement diagram, large `tag36h11` wall tags 100–107, and a 100 mm ruler. Print at **Actual size (100%)** on US Letter and verify the ruler and the 152.4 mm black squares. Mount two tags on the inside of each portable wall below its GPS strip, with their white margins intact. [Actual-size practice tag kit](assets/ozton-vex-practice-v2.pdf)
 
 To regenerate the PDF from the same field map the Hub uses, run:
 
 ```sh
-nix run .#hub -- --export-practice-kit ozton-vex-practice-v1.pdf
+nix run .#hub -- --export-practice-kit ozton-vex-practice-v2.pdf
 ```
 
 ## Keyboard shortcuts

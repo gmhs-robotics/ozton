@@ -42,6 +42,7 @@ pub(crate) struct Strip {
 #[derive(Deserialize)]
 pub(crate) struct AprilTags {
     pub family: String,
+    robot_id_range: [u16; 2],
     pub width_at_border: u8,
     pub total_width: u8,
     bit_cells: Vec<[u8; 2]>,
@@ -50,7 +51,7 @@ pub(crate) struct AprilTags {
 
 #[derive(Deserialize)]
 pub(crate) struct Tag {
-    pub id: u8,
+    pub id: u16,
     code: String,
     pub corners_m: [[f32; 3]; 4],
 }
@@ -109,7 +110,57 @@ pub(crate) fn practice_map() -> &'static FieldMap {
         assert_eq!(map.schema_version, 1);
         assert_eq!(map.apriltag.bit_cells.len(), 36);
         assert!(!map.apriltag.tags.is_empty());
+        let [first_robot_id, last_robot_id] = map.apriltag.robot_id_range;
+        assert!(first_robot_id <= last_robot_id);
+        assert!(
+            map.apriltag
+                .tags
+                .iter()
+                .all(|tag| { !(first_robot_id..=last_robot_id).contains(&tag.id) })
+        );
         map
     });
     &MAP
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portable_wall_tags_fit_under_each_gps_strip() {
+        let map = practice_map();
+        let tags = &map.apriltag;
+        assert_eq!(
+            tags.tags.iter().map(|tag| tag.id).collect::<Vec<_>>(),
+            (100..=107).collect::<Vec<_>>()
+        );
+        assert_eq!(tags.robot_id_range, [200, 255]);
+        let printed_width_ratio = f32::from(tags.total_width) / f32::from(tags.width_at_border);
+        for strip in &map.gps.strips {
+            let axis = strip
+                .inward_normal
+                .iter()
+                .position(|&normal| normal != 0.0)
+                .unwrap();
+            let plane = strip.start_top_corner_m[axis];
+            let strip_bottom = strip.start_top_corner_m[2] - 2.0 * map.gps.row_height_m;
+            let wall_tags: Vec<_> = tags
+                .tags
+                .iter()
+                .filter(|tag| {
+                    tag.corners_m
+                        .iter()
+                        .all(|corner| (corner[axis] - plane).abs() < 1e-6)
+                })
+                .collect();
+            assert_eq!(wall_tags.len(), 2, "strip {}", strip.id);
+            for tag in wall_tags {
+                let printed_half_width = tag.edge_m() * printed_width_ratio / 2.0;
+                let height = tag.center_m()[2];
+                assert!(height - printed_half_width > 0.0, "tag {}", tag.id);
+                assert!(height + printed_half_width < strip_bottom, "tag {}", tag.id);
+            }
+        }
+    }
 }
