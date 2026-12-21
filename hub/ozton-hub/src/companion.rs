@@ -1,6 +1,7 @@
 //! Opt-in private connection used by the field companion.
 mod http;
 mod journal;
+mod poses;
 mod recording;
 mod reference;
 #[cfg(test)]

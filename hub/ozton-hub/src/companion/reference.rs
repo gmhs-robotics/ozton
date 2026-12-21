@@ -2,7 +2,7 @@ use std::collections::VecDeque;
 
 use serde::Deserialize;
 
-// At the companion's typical 5 uploads/second this covers 30 minutes.
+// The live plot has a bounded sample history. Recordings retain the full run.
 const MAX_SAMPLES: usize = 9000;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -42,21 +42,19 @@ impl RobotReference {
 pub(crate) struct ReferenceTrace {
     pub origin_us: u64,
     pub samples: VecDeque<RobotReference>,
-    last_frame: u64,
 }
 
 impl ReferenceTrace {
-    pub(super) fn accepts(&self, reference: &RobotReference, frame: u64) -> bool {
-        frame > self.last_frame
-            && self.samples.back().is_none_or(|last| {
-                last.lock_id != reference.lock_id
-                    || (last.tag_id == reference.tag_id
-                        && last.capture_unix_us < reference.capture_unix_us)
-            })
+    pub(super) fn latest(&self) -> Option<&RobotReference> {
+        self.samples.back()
     }
 
-    pub(super) fn append(&mut self, reference: RobotReference, frame: u64) {
-        if self.samples.back().is_none_or(|last| last.lock_id != reference.lock_id) {
+    pub(super) fn append(&mut self, reference: RobotReference) {
+        if self
+            .samples
+            .back()
+            .is_none_or(|last| last.lock_id != reference.lock_id)
+        {
             self.samples.clear();
             self.origin_us = reference.capture_unix_us;
         }
@@ -64,7 +62,6 @@ impl ReferenceTrace {
             self.samples.pop_front();
         }
         self.samples.push_back(reference);
-        self.last_frame = frame;
     }
 
     pub fn elapsed(&self, sample: &RobotReference) -> f64 {
