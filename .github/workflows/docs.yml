@@ -2,9 +2,9 @@ name: Documentation
 
 on:
   push:
-    paths: ['docs/**', 'packages/ozton/examples/**', 'vercel.json', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'robot/ozton/examples/**', 'vercel.json', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['docs/**', 'packages/ozton/examples/**', 'vercel.json', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'robot/ozton/examples/**', 'vercel.json', '.github/workflows/docs.yml']
   workflow_dispatch:
 
 permissions:

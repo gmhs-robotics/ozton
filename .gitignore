@@ -1,8 +1,8 @@
 /target/
 /.vercel/
-/sdk/target/
-/sdk/ozton-hub/target/
-/sdk/ozton-sim/target/
-/sdk/ozton-v5/target/
-/sdk/ozton-robot/target/
-/sdk/ozton-robot/Cargo.lock
+/hub/target/
+/hub/ozton-hub/target/
+/hub/ozton-sim/target/
+/hub/ozton-v5/target/
+/hub/ozton-robot/target/
+/hub/ozton-robot/Cargo.lock

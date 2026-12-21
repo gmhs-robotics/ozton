@@ -1,6 +1,8 @@
 # Ozton Hub
 
-**Ozton Hub** is the native desktop engineering workspace for Ozton robots, living in `sdk/ozton-hub`. Its headless counterpart, **`ozton-cli`**, lives in `sdk/ozton-cli` and provides the CLI, JSON-line server (`serve`), live IPC, and stdio MCP server (`mcp`).
+**Ozton Hub** is the native desktop engineering workspace for Ozton robots (`eframe` + `wgpu`), living in `hub/ozton-hub`. Its headless counterpart, **`ozton-cli`**, lives in `hub/ozton-cli` and provides the CLI, JSON-line server (`serve`), live IPC, and stdio MCP server (`mcp`).
+
+For the mobile companion app see [Ozton Hub (iOS)](sdk-ios.md). For CAD-backed physics simulation see [3D simulator and Onshape](sdk-sim.md). For visual tokens and accents see [Design system (v2.1)](design-system.md).
 
 ## Launching the GUI
 
@@ -13,7 +15,7 @@ nix run .#hub
 Or run directly inside the Nix hub shell:
 
 ```sh
-nix develop .#hub -c cargo run --release --manifest-path sdk/Cargo.toml -p ozton-hub
+nix develop .#hub -c cargo run --release --manifest-path hub/Cargo.toml -p ozton-hub
 ```
 
 ## Workspaces
@@ -45,9 +47,9 @@ Inactive sessions continue to capture or play. USB captures use one port per ses
 3. Verify the connection in the companion and tap **Start Publishing**. Grant camera access when prompted and hold the iPhone upright in portrait. Turn on **Publish Camera Pose** to share eligible fixes with the Hub. Open the publisher from the Hub's **Companion** menu and tile its camera tab beside a robot session. To try the camera before pairing, tap **Start Camera Preview**. The preview outlines the stock VEX GPS wall strips (and any separate robot AprilTags) detected in each displayed frame. The companion can also inspect a photo locally.
 4. Stop the listener from the same menu when finished.
 
-**Compare field** starts enabled in the camera tab. The phone uses the per-frame lens intrinsics supplied by iOS, so there is no manual lens calibration step. With **Publish Camera Pose** on and a valid fix from stock GPS strips on two walls, the Hub aligns the CAD view to the matching JPEG and field map revision. Pan, orbit, or zoom the CAD view to take manual control, then use **Reset view** to resume following the camera. When fix is lost and fresh JPEGs are arriving without a pose, the camera tab displays **No fix for current frame**, then resumes following cleanly when walls reenter view. The synthetic GPS sequence fixtures and local test procedure are in `sdk/ozton-hub/companion/verification.md`.
+**Compare field** starts enabled in the camera tab. The phone uses the per-frame lens intrinsics supplied by iOS, so there is no manual lens calibration step. With **Publish Camera Pose** on and a valid fix from stock GPS strips on two walls, the Hub aligns the CAD view to the matching JPEG and field map revision. Pan, orbit, or zoom the CAD view to take manual control, then use **Reset view** to resume following the camera. When fix is lost and fresh JPEGs are arriving without a pose, the camera tab displays **No fix for current frame**, then resumes following cleanly when walls reenter view. The synthetic GPS sequence fixtures and local test procedure are in `hub/ozton-hub/companion/verification.md`.
 
-The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS wall strip detections locate the camera for read-only comparison across all four walls. The Hub uses the selected robot session's telemetry for robot pose. Separate robot AprilTags (IDs 200–255) can be outlined on the phone without affecting field camera pose; CAD mount authoring and robot alignment from those tags remain pending. See `sdk/ozton-hub-ios/README.md` for the integrated Xcode checkout and simulator setup.
+The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS wall strip detections locate the camera for read-only comparison across all four walls. The Hub uses the selected robot session's telemetry for robot pose. Separate robot AprilTags (IDs 200–255) can be detected on the phone without affecting field camera pose; a locked stationary tripod camera can optionally publish `robot_reference` observations paired with its matching JPEG. See [Ozton Hub (iOS)](sdk-ios.md) and `ios/README.md` for Xcode setup and simulator tests.
 
 ## Keyboard shortcuts
 
@@ -67,7 +69,7 @@ The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over
 Build `ozton-cli` once for fast scripting or agent workflows:
 
 ```sh
-nix develop .#hub -c cargo build --release --manifest-path sdk/Cargo.toml -p ozton-cli
+nix develop .#hub -c cargo build --release --manifest-path hub/Cargo.toml -p ozton-cli
 ```
 
 Common commands (JSON stdout with `schema_version: 1`):

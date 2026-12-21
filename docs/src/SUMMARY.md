@@ -18,16 +18,19 @@
 - [Programmed autonomous](programmed.md)
 - [Mechanisms and background work](mechanisms.md)
 
-# Ozton SDK
+# Hub, iOS, and simulator
 
-- [Ozton Hub](sdk-hub.md)
+- [Ozton Hub (desktop)](sdk-hub.md)
+- [Ozton Hub (iOS)](sdk-ios.md)
+- [3D simulator and Onshape](sdk-sim.md)
 - [Robot description (`robot.yaml`)](sdk-description.md)
 - [Building and deploying (`ozton-v5`)](sdk-deploy.md)
 
-# Testing and tuning
+# Testing, tuning, and design
 
 - [Calibration](calibration.md)
 - [Logging and profiling](recording.md)
+- [Design system (v2.1)](design-system.md)
 
 # Reference
 

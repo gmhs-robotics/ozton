@@ -1,18 +1,44 @@
 # Mechanisms and background work
 
-Keep a lift, intake or other mechanism in its own struct. The mechanism owns its motors, position references and mechanical limits. Your robot can borrow the drive and mechanisms separately when it needs to coordinate them.
+Keep each lift, intake, or other subsystem in its own struct. A mechanism owns its motors, position references, and mechanical limits, allowing the robot to borrow the drivetrain and mechanisms independently when coordinating autonomous routines.
 
-An async function can issue a target and then await completion. Do not keep a mutable RefCell borrow alive while waiting. If you need motion and scoring in parallel, use short synchronous commands or a scoped TaskSlot with an owned handle.
+## Async coordination & event scoping
 
-TaskSlot work belongs to the current event activation. It cannot keep running after a mode switch simply because the same mode becomes active again. Raw detached vexide tasks are not automatically scoped by Ozton.
+- Short synchronous commands or a scoped `TaskSlot` with an owned handle let scoring and driving run concurrently.
+- Do **not** keep a mutable `RefCell` borrow alive across an `.await`.
+- `TaskSlot` work is scoped to the current event activation and stops when modes change. Raw detached vexide tasks are **not** automatically scoped by Ozton.
+- Use `stop` to define disabled/fault behavior and `mode_changed` to clear transient software state. Do not assume a latched motor command clears automatically when transitioning directly between enabled modes — driver control must take explicit ownership of its outputs.
 
-Use the stop hook to define disabled and fault behavior, and mode_changed to clear transient software state. Do not treat a mode switch as a guarantee that a latched motor command is cleared when moving directly between enabled modes. The driver must take ownership of its outputs.
+## Hardware-agnostic device interfaces
 
+Ozton separates actuation and sensing into composable traits under `ozton::drivetrain::device` (also re-exported via `ozton::runtime::device`):
 
-The device capabilities live in `ozton::drivetrain::device` (also exposed through
-`runtime::device`). `VoltageOutput`, `ReadPosition`, `SetPosition`,
-`ReadVelocity`, `ReadTorque` and `HasBraking` are independent interfaces.
-`MotorOutput` combines voltage output and braking with matching device error
-types. `PidMotor::apply` accepts external feedback, while `update` additionally
-requires position and velocity readers. Neither interface requires a VEX motor. Tracking wheels and mechanism encoders
-share the same SI-valued position interface, including simulated sensors.
+| Trait | Role |
+| --- | --- |
+| `VoltageOutput` | Normalized/SI voltage command output |
+| `ReadPosition` / `SetPosition` | SI-valued position read and tare/reset |
+| `ReadVelocity` / `ReadTorque` | Measured velocity and torque feedback |
+| `HasBraking` | Brake mode control (`Coast`, `Brake`, `Hold`) |
+| `MotorOutput` | Combines `VoltageOutput` and `HasBraking` with matching error types |
+
+`PidMotor::apply` accepts external feedback, while `PidMotor::update` reads position and velocity directly from the device. Neither requires a VEX motor, so tracking wheels, mechanism encoders, and simulated actuators share the exact same SI interfaces.
+
+## Example pattern
+
+```rust,ignore
+use ozton::runtime::device::{HasBraking, VoltageOutput};
+
+pub struct Intake<M> {
+    motor: M,
+}
+
+impl<M: VoltageOutput + HasBraking> Intake<M> {
+    pub fn set_percent(&mut self, effort: f64) -> Result<(), M::Error> {
+        self.motor.set_voltage(qty!((12.0 * effort.clamp(-1.0, 1.0)) V))
+    }
+
+    pub fn stop(&mut self) -> Result<(), M::Error> {
+        self.motor.set_voltage(qty!(0 V))
+    }
+}
+```

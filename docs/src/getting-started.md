@@ -29,7 +29,7 @@ compress = true
 For a local checkout alongside your robot folder, use a path dependency:
 
 ```toml
-ozton = { path = "../ozton/packages/ozton" }
+ozton = { path = "../ozton/robot/ozton" }
 ```
 
 ## 2. Write a minimal robot
@@ -37,7 +37,7 @@ ozton = { path = "../ozton/packages/ozton" }
 The code below is included directly from [first_robot.rs](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton/examples/first_robot.rs). Adjust the ports, gearset, and motor directions to match your wiring, and keep the wheels off the ground for your first test.
 
 ```rust,ignore
-{{#include ../../packages/ozton/examples/first_robot.rs}}
+{{#include ../../robot/ozton/examples/first_robot.rs}}
 ```
 
 ### What each part does

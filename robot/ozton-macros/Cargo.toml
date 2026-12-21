@@ -1,0 +1,19 @@
+[package]
+name = "ozton-macros"
+version = "0.4.0"
+edition = "2024"
+repository.workspace = true
+license.workspace = true
+description = "Entry point attributes for Ozton robot applications."
+
+[lib]
+proc-macro = true
+
+[dependencies]
+ozton-robot = { path = "../../hub/ozton-robot" }
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+
+[lints]
+workspace = true

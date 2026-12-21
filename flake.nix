@@ -33,7 +33,7 @@
               exit 1
             fi
             cd "$root"
-            exec nix develop .#hub -c cargo run --release --manifest-path sdk/Cargo.toml -p ozton-hub -- "$@"
+            exec nix develop .#hub -c cargo run --release --manifest-path hub/Cargo.toml -p ozton-hub -- "$@"
           '';
         };
 
@@ -47,7 +47,7 @@
               exit 1
             fi
             cd "$root"
-            exec nix develop .#sim -c cargo run --release --manifest-path sdk/Cargo.toml -p ozton-cli -- "$@"
+            exec nix develop .#sim -c cargo run --release --manifest-path hub/Cargo.toml -p ozton-cli -- "$@"
           '';
         };
 

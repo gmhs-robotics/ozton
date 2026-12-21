@@ -8,14 +8,14 @@ Ozton is built around a few strict engineering principles that keep event robot 
 2. **SI units everywhere.** New interfaces accept typed physical quantities (`Length`, `Angle`, `Velocity`, `Acceleration`) via `qty!` and `position_xyzh!` rather than unlabeled `f64`s. Internally, Ozton standardizes on meters, radians, and seconds.
 3. **Explicit composition over hidden magic.** You explicitly wire your sensors into `Tracking`, pick your estimator via `LocalizationBuilder`, assemble a `Drivetrain`, and attach optional `DriveAssist` transforms. No hidden global state, no silent fallback to guessed dimensions.
 4. **Same production path for calibration and competition.** Characterization and tuning run through the exact actuation, tracking, and logging pipeline you compete with.
-5. **Host and firmware stay cleanly separated.** Heavy analysis, 3D field replay, path generation, calibration fitting, and binary staging live in `sdk/` on your laptop. Firmware in `packages/` stays lean, deterministic, and allocation-conscious.
+5. **Host and firmware stay cleanly separated.** Heavy analysis, 3D field replay, path generation, calibration fitting, and binary staging live in `hub/` on your laptop. Firmware in `robot/` stays lean, deterministic, and allocation-conscious.
 6. **Zero-cost logging when disabled.** The default firmware build emits no logs. Enabling the `logging` Cargo feature activates structured binary telemetry to both SD card and USB with fixed-order typed records and CRC protection.
 
 ## Repository layout
 
 ```text
 ozton/
-├── packages/                  # VEX V5 framework workspace (target: thumbv7a-vex-v5)
+├── robot/                  # VEX V5 framework workspace (target: thumbv7a-vex-v5)
 │   ├── ozton/                 # Facade crate & prelude re-exports
 │   ├── ozton-macros/          # #[ozton::main] entrypoint macro
 │   ├── ozton-math/            # Geometry, SI units, PID/FF control, curves, paths, MCL math
@@ -27,7 +27,7 @@ ozton/
 │   ├── ozton-runtime/         # Runtime, Route, RunContext, competition dispatch, motor health
 │   ├── ozton-ui/              # Brain touchscreen route selector
 │   └── ozton-diagnostics/     # Canonical binary wire/SD/USB log schema and profiler
-└── sdk/                       # Host-only SDK workspace (desktop target)
+└── hub/                       # Host-only SDK workspace (desktop target)
     ├── Cargo.toml             # Shared workspace manifest & lints
     ├── ozton-hub/             # Native 3D desktop IDE (bin: ozton-hub)
     ├── ozton-cli/             # Headless CLI, JSON-line serve, IPC & MCP server (bin: ozton-cli)

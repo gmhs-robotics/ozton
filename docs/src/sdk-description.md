@@ -1,6 +1,6 @@
 # Robot description (`robot.yaml`)
 
-`sdk/ozton-robot` defines a lean YAML hardware schema (`robot.yaml`) shared between Ozton Hub's 3D preview, device configurator, and host tooling. It describes **physical geometry and smart devices** while keeping robot behavior, mechanisms, and control loops in Rust.
+`hub/ozton-robot` defines a lean YAML hardware schema (`robot.yaml`) shared between Ozton Hub's 3D preview, device configurator, and host tooling. It describes **physical geometry and smart devices** while keeping robot behavior, mechanisms, and control loops in Rust.
 
 ## Example `robot.yaml`
 

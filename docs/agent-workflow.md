@@ -2,7 +2,7 @@
 
 This runbook defines how T3 Code, Git, and Basic Memory coordinate work across the three Ozton machines. Keep it lightweight: no custom orchestrator, background service, or wrapper scripts.
 
-For repository rules see [AGENTS.md](../AGENTS.md). For build/test commands see [docs/src/development.md](src/development.md), [sdk/ozton-hub/AGENTS.md](../sdk/ozton-hub/AGENTS.md), [docs/src/sdk-hub.md](src/sdk-hub.md), and [sdk/ozton-hub-ios/README.md](../sdk/ozton-hub-ios/README.md).
+For repository rules see [AGENTS.md](../AGENTS.md). For build/test commands see [docs/src/development.md](src/development.md), [sdk/ozton-hub/AGENTS.md](../sdk/ozton-hub/AGENTS.md), [docs/src/sdk-hub.md](src/sdk-hub.md), and [ios/README.md](../ios/README.md).
 
 ## Source of truth
 
@@ -38,7 +38,7 @@ Check peers with `ssh -o BatchMode=yes -o ConnectTimeout=5 <alias> ...` (strict 
 ## Example handoff: iPhone-to-Hub USB
 
 1. **Base**: record `main` SHA (for example `7f2d7a7`) and confirm Hub listener/companion contract in [sdk/ozton-hub/AGENTS.md](../sdk/ozton-hub/AGENTS.md).
-2. **Mac worker (`homelab`)**: build and test `sdk/ozton-hub-ios` from `~/Developer/ozton` (or a task-scoped worktree off `7f2d7a7`). Return commit SHA, `codex-xcodebuild` Debug/Release and Simulator test counts, and explicitly mark physical iPhone capture/USB as unverified.
+2. **Mac worker (`homelab`)**: build and test `ios` from `~/Developer/ozton` (or a task-scoped worktree off `7f2d7a7`). Return commit SHA, `codex-xcodebuild` Debug/Release and Simulator test counts, and explicitly mark physical iPhone capture/USB as unverified.
 3. **Desktop lead (`nixos`)**: verify Linux Hub/CLI checks on that commit, integrate onto `main`, push to GitHub, and record the final SHA.
 4. **Laptop check (`nixos-laptop`)**: fast-forward to that exact integrated SHA, run the finished Hub package, and perform the lightweight real-device USB/Tailscale smoke check against the iPhone and V5 Brain.
 5. **Evidence**: a Simulator pass is **not** a hardware pass. Record durable verified results (SHA, command, pass/fail, remaining physical checks) in Basic Memory `ozton`.
