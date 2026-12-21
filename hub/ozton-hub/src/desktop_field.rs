@@ -1,5 +1,6 @@
 //! Independent field sessions and the common view of their data.
 mod camera;
+mod comparison;
 #[cfg(unix)]
 mod ipc;
 mod poll;
@@ -50,6 +51,7 @@ pub(crate) struct Workspace {
     listener_error: String,
     publishers: std::collections::BTreeMap<String, companion::Camera>,
     pub pending_recordings: std::collections::VecDeque<std::path::PathBuf>,
+    comparison: comparison::Comparison,
 }
 
 impl Workspace {
@@ -204,22 +206,6 @@ impl Workspace {
             Source::Replay { run, index } => Some((run, *index)),
             _ => None,
         }
-    }
-
-    fn replay_cursor(&self) -> Option<camera::ReplayCursor> {
-        let tab = self
-            .tabs
-            .iter()
-            .find(|tab| Some(tab.id) == self.last_replay)?;
-        let Source::Replay { run, index } = &tab.source else {
-            return None;
-        };
-        Some(camera::ReplayCursor {
-            key: (tab.id, *index),
-            title: tab.title(),
-            session: run.sessions.get(*index)?.clone(),
-            time: tab.replay.t,
-        })
     }
 
     pub fn usb_active(&self) -> bool {

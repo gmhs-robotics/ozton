@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) use reference::{ReferenceTrace, RobotReference};
+pub(crate) use reference::RobotReference;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
@@ -101,7 +101,7 @@ pub(crate) struct Camera {
     pub frame: Option<Sample<Arc<Frame>>>,
     pub pose: Option<Sample<Pose>>,
     pub alignment: Option<Arc<Sample<AlignedFrame>>>,
-    pub references: Arc<Mutex<ReferenceTrace>>,
+    last_reference: Option<RobotReference>,
     recording: Option<Arc<recording::Recording>>,
 }
 

@@ -57,7 +57,6 @@ impl Workspace {
                     .get(&view.publisher)
                     .cloned()
                     .unwrap_or_default();
-                view.reference.observe(&camera);
                 Some(Data::Camera(camera))
             } else {
                 tab.telemetry().map(Data::Telemetry)

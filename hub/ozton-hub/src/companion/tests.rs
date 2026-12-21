@@ -282,7 +282,14 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
             .sequence,
         1
     );
-    assert_eq!(snapshot.references.lock().unwrap().samples.len(), 1);
+    assert_eq!(
+        listener.cameras()["tripod"]
+            .last_reference
+            .as_ref()
+            .unwrap()
+            .capture_unix_us,
+        start
+    );
 
     assert!(publish(&batch).starts_with("HTTP/1.1 204"));
     assert_eq!(
@@ -294,7 +301,14 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
             .sequence,
         17
     );
-    assert_eq!(snapshot.references.lock().unwrap().samples.len(), 17);
+    assert_eq!(
+        listener.cameras()["tripod"]
+            .last_reference
+            .as_ref()
+            .unwrap()
+            .capture_unix_us,
+        start + 16 * 8_333
+    );
     let recording = ozton_analysis::log::parse(std::fs::File::open(path).unwrap()).unwrap();
     let session = &recording[0];
     assert_eq!(session.rows[0].text("clock"), "unix_microseconds");

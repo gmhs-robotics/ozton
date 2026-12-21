@@ -54,9 +54,7 @@ fn store_poses(
     mut poses: Vec<Pose>,
 ) -> Result<StatusCode, StatusCode> {
     let map = &crate::field_map::field_map().identity;
-    let references = Arc::clone(&camera.references);
-    let mut trace = references.lock().expect("reference trace lock poisoned");
-    validate(camera, &poses, trace.latest(), map)?;
+    validate(camera, &poses, camera.last_reference.as_ref(), map)?;
 
     // Keep the live state unchanged unless the whole batch has been written.
     if let Some(runs) = runs {
@@ -79,11 +77,12 @@ fn store_poses(
             }));
         }
     }
-    for reference in poses
+    if let Some(reference) = poses
         .iter()
-        .filter_map(|pose| pose.robot_reference.as_ref())
+        .rev()
+        .find_map(|pose| pose.robot_reference.as_ref())
     {
-        trace.append(reference.clone());
+        camera.last_reference = Some(reference.clone());
     }
     camera.pose = poses.pop().map(|value| Sample { received, value });
     Ok(StatusCode::NO_CONTENT)

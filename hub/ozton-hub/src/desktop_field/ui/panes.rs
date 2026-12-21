@@ -1,6 +1,6 @@
 use eframe::egui as eg;
 
-use super::super::{camera::ReplayCursor, render::paint_tab_3d, Data, Source, SplitMode, Tab, Workspace};
+use super::super::{Data, Source, SplitMode, Tab, Workspace, render::paint_tab_3d};
 use crate::{desktop_replay::draw_fps_overlay, theme};
 
 impl Tab {
@@ -75,7 +75,7 @@ impl Tab {
         }
     }
 
-    pub(super) fn properties(&mut self, ui: &mut eg::Ui, cursor: Option<&ReplayCursor>) {
+    pub(super) fn properties(&mut self, ui: &mut eg::Ui) {
         match &self.data {
             Some(Data::Telemetry(data)) => {
                 if let Source::Simulation(sim) = &mut self.source {
@@ -98,7 +98,6 @@ impl Tab {
             Some(Data::Camera(camera)) => {
                 if let Source::Camera(view) = &mut self.source {
                     view.inspector(ui, camera);
-                    view.reference.inspect(ui, camera, cursor);
                 }
             }
             None => {}
