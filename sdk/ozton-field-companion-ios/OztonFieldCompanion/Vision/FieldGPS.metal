@@ -85,7 +85,7 @@ kernel void fieldGPSCoarse(texture2d<half, access::sample> luma [[texture(0)]],
         float slope = -d.x / d.y;
         float left = differential(luma, p, float2(0, 2));
         uint flips = 0;
-        for (uint x = 4; x <= 28; x += 4) {
+        for (uint x = 4; x <= 48; x += 4) {
             float2 q = p + float(x) * float2(1, slope);
             if (!inImage(luma, q, 3)) break;
             float right = differential(luma, q, float2(0, 2));
