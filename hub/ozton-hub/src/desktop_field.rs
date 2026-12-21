@@ -45,6 +45,7 @@ pub(crate) struct Workspace {
     pub show_inspector_drawer: bool,
     pub pending_close: Option<u64>,
     listener: Option<companion::Listener>,
+    pairing_code: Option<companion::PairingCode>,
     companion_project: Option<std::path::PathBuf>,
     listen_address: String,
     listener_error: String,

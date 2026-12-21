@@ -10,6 +10,8 @@
 		B10000000000000000000001 /* OztonHubApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* OztonHubApp.swift */; };
 		B10000000000000000000002 /* CompanionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* CompanionStore.swift */; };
 		B10000000000000000000003 /* CompanionProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* CompanionProtocol.swift */; };
+		B10000000000000000000051 /* CompanionPairingCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000051 /* CompanionPairingCode.swift */; };
+		B10000000000000000000052 /* PairingQRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000052 /* PairingQRScanner.swift */; };
 		B10000000000000000000004 /* CompanionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000004 /* CompanionModels.swift */; };
 		B10000000000000000000005 /* CompanionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000005 /* CompanionClient.swift */; };
 		B10000000000000000000026 /* CompanionTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000026 /* CompanionTLS.swift */; };
@@ -103,6 +105,8 @@
 		F10000000000000000000001 /* OztonHubApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OztonHubApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* CompanionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStore.swift; sourceTree = "<group>"; };
 		F10000000000000000000003 /* CompanionProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionProtocol.swift; sourceTree = "<group>"; };
+		F10000000000000000000051 /* CompanionPairingCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionPairingCode.swift; sourceTree = "<group>"; };
+		F10000000000000000000052 /* PairingQRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingQRScanner.swift; sourceTree = "<group>"; };
 		F10000000000000000000004 /* CompanionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionModels.swift; sourceTree = "<group>"; };
 		F10000000000000000000005 /* CompanionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClient.swift; sourceTree = "<group>"; };
 		F10000000000000000000026 /* CompanionTLS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTLS.swift; sourceTree = "<group>"; };
@@ -259,6 +263,7 @@
 			isa = PBXGroup;
 			children = (
 				F10000000000000000000003 /* CompanionProtocol.swift */,
+				F10000000000000000000051 /* CompanionPairingCode.swift */,
 				F10000000000000000000004 /* CompanionModels.swift */,
 			);
 			path = Protocol;
@@ -303,6 +308,7 @@
 			children = (
 				F10000000000000000000011 /* ContentView.swift */,
 				F10000000000000000000012 /* ConnectionSectionView.swift */,
+				F10000000000000000000052 /* PairingQRScanner.swift */,
 				F10000000000000000000013 /* SessionListSectionView.swift */,
 				F10000000000000000000014 /* CameraPublisherSectionView.swift */,
 				F40000000000000000000002 /* CameraPreviewLayerView.swift */,
@@ -481,6 +487,7 @@
 				B3000000000000000000000E /* RobotTagCodes.swift in Sources */,
 				B10000000000000000000002 /* CompanionStore.swift in Sources */,
 				B10000000000000000000003 /* CompanionProtocol.swift in Sources */,
+				B10000000000000000000051 /* CompanionPairingCode.swift in Sources */,
 				B10000000000000000000004 /* CompanionModels.swift in Sources */,
 				B10000000000000000000005 /* CompanionClient.swift in Sources */,
 				B10000000000000000000026 /* CompanionTLS.swift in Sources */,
@@ -500,6 +507,7 @@
 				B1000000000000000000002B /* PoseBatchDelivery.swift in Sources */,
 				B10000000000000000000011 /* ContentView.swift in Sources */,
 				B10000000000000000000012 /* ConnectionSectionView.swift in Sources */,
+				B10000000000000000000052 /* PairingQRScanner.swift in Sources */,
 				B10000000000000000000013 /* SessionListSectionView.swift in Sources */,
 				B10000000000000000000014 /* CameraPublisherSectionView.swift in Sources */,
 				B40000000000000000000001 /* OztonTheme.swift in Sources */,

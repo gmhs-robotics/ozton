@@ -2,6 +2,7 @@
 mod cameras;
 mod http;
 mod journal;
+mod pairing;
 mod poses;
 mod recording;
 mod reference;
@@ -18,6 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) use pairing::PairingCode;
 pub(crate) use reference::RobotReference;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;

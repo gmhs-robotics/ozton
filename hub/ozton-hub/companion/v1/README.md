@@ -6,6 +6,13 @@ SHA-256 certificate fingerprint displayed by that listener. A new listener
 generates fresh pairing material. Loopback supports local HTTP testing. Tailscale
 can carry HTTP inside its encrypted tunnel on a verified local Tailscale address.
 
+The [pairing QR payload](pairing-qr.json) is UTF-8 JSON with `kind` set to
+`ozton-hub-pairing` and `version` set to 1. The URL identifies the listener
+origin and includes its port. The token has 48 lowercase hex characters. Private
+HTTPS includes the listener’s 64-character lowercase hex fingerprint. The
+fingerprint is omitted for verified Tailscale listeners. Loopback listeners
+display manual details only. Treat the QR as a credential for the running listener.
+
 Every request uses `Authorization: Bearer <token>`. Clients should accept
 additive fields, surface non-2xx responses, and discard old observations.
 Endpoints are read-only with respect to robot hardware.

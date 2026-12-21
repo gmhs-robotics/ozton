@@ -6,7 +6,7 @@ Native SwiftUI app for **Ozton Hub** with offline Metal localization from the st
 
 - **Private Hub connection (hardened)**:
   - Plaintext `http://` is restricted strictly to loopback (`localhost`, `127.0.0.0/8`, `::1`) or numeric Tailscale ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`). `https://` remains permitted under normal TLS validation.
-  - For direct Wi-Fi or USB tethering, paste the private HTTPS URL, pairing token, and 64-character certificate fingerprint from the running Hub listener. The fingerprint is scoped to that exact origin.
+  - Choose **Hub → Scan pairing QR** to connect to the desktop listener. **Manual pairing** accepts the URL, pairing token, and certificate fingerprint when camera access is unavailable. For direct Wi-Fi or USB tethering, the fingerprint is scoped to the exact HTTPS origin.
   - All HTTP redirects are blocked (`CompanionSessionDelegate`) so pairing tokens and JPEG/pose payloads are never forwarded.
   - Pairing token is ephemeral in memory only (never saved to `UserDefaults`, Keychain, caches, or logs) and redacted from errors and descriptions.
 - **Read-only status & sessions**: Calls `GET /v1/status` with `Authorization: Bearer <token>`, polls at most once per second while active, tolerates additive JSON fields and unknown session kinds, and exposes no robot controls.
