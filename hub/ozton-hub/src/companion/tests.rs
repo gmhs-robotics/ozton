@@ -138,6 +138,7 @@ fn companion_contract_accepts_independent_camera_feeds() {
         .cameras
         .get_mut("back")
         .unwrap()
+        .snapshot
         .frame
         .as_mut()
         .unwrap()

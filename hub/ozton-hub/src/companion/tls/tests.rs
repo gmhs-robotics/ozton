@@ -111,8 +111,8 @@ async fn serves_the_paired_leaf_and_router_over_tls() -> Result<(), Box<dyn std:
     server?;
     client?;
     let file = {
-        let data = data.lock().unwrap();
-        std::fs::File::open(data.cameras["tls"].recording_path().unwrap())?
+        let mut data = data.lock().unwrap();
+        std::fs::File::open(data.camera_snapshots()["tls"].recording_path().unwrap())?
     };
     let sessions = ozton_analysis::log::parse(file)?;
     let recording = &sessions[0];

@@ -9,7 +9,8 @@ use serde::Deserialize;
 
 use super::{
     AlignedFrame, Camera, Pose, RobotReference, Sample,
-    http::{Connection, body, store, validate_id},
+    cameras::store,
+    http::{Connection, body, validate_id},
     recording::Recording,
 };
 use crate::field_map::Identity;
@@ -39,7 +40,7 @@ pub(super) async fn ingest(
 
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        store(&state, id, |camera, runs, publisher| {
+        store(&state.data, id, |camera, runs, publisher| {
             store_poses(camera, runs, publisher, batch.poses)
         })
     })
