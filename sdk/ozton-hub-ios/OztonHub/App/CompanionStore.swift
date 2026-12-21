@@ -55,6 +55,7 @@ final class CompanionStore {
     var hubURLInput: String
     var pairingTokenInput = ""
     var isHubSheetPresented = false
+    var isFieldScanPresented = false
     var pendingRemoteDestination: RemoteToolDestination?
 
     private(set) var connectionState: ConnectionState = .disconnected
@@ -142,6 +143,14 @@ final class CompanionStore {
         // Query authorization status without prompting at startup.
         self.cameraAvailability = cameraAccess.currentAvailability()
         self.savedDiagnosticFiles = diagnosticsRecorder.savedFiles()
+
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--open-field-scan") {
+            self.isFieldScanPresented = true
+        }
+        if args.contains("--record-diagnostics") {
+            self.setDiagnosticsRecordingEnabled(true)
+        }
     }
 
     var latestDiagnosticFileURL: URL? {

@@ -33,8 +33,8 @@ struct ToolsView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(palette.muted)
 
-                        NavigationLink {
-                            FieldScannerView(store: store)
+                        Button {
+                            store.isFieldScanPresented = true
                         } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -99,6 +99,9 @@ struct ToolsView: View {
             .background(palette.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $store.isFieldScanPresented) {
+                FieldScannerView(store: store)
+            }
             .navigationDestination(isPresented: $openLiveSessions) {
                 Form {
                     SessionListSectionView(store: store)
