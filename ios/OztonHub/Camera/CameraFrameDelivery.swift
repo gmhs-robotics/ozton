@@ -23,6 +23,7 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
         let generation: UInt64
         let profile: CameraCaptureProfile
         let onFrame: @Sendable (LiveCameraFrame) -> Void
+        let onSummary: @Sendable (String) -> Void
         let onFallback: @Sendable (CameraFallbackReason, UInt64) -> Void
     }
 
@@ -44,6 +45,7 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
 
     private let runtimeConfig = OSAllocatedUnfairLock(initialState: RuntimeConfig())
     private let processor = CameraFrameProcessor()
+    private var scannerDiagnostics = ScannerDiagnosticWindow() // analysisQueue
     private var exposureClock = CameraExposureClock() // outputQueue only
 
     init(session: AVCaptureSession) {
@@ -59,6 +61,7 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
     func begin(
         generation: UInt64, profile: CameraCaptureProfile, resetCounters: Bool,
         allowFallback: Bool, onFrame: @escaping @Sendable (LiveCameraFrame) -> Void,
+        onSummary: @escaping @Sendable (String) -> Void,
         onFallback: @escaping @Sendable (CameraFallbackReason, UInt64) -> Void
     ) {
         outputQueue.sync {
@@ -70,9 +73,12 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
                 skipped = 0
             }
         }
-        analysisQueue.async { self.processor.resetSessionMetrics() }
+        analysisQueue.async {
+            self.processor.resetSessionMetrics()
+            self.scannerDiagnostics = ScannerDiagnosticWindow()
+        }
         active.withLock { $0 = ActiveCapture(
-            generation: generation, profile: profile, onFrame: onFrame, onFallback: onFallback
+            generation: generation, profile: profile, onFrame: onFrame, onSummary: onSummary, onFallback: onFallback
         ) }
     }
 
@@ -199,9 +205,16 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
             )
             guard runtimeConfig.withLock({ $0.orientation }) == config.orientation,
                   let frame else { return }
+            let summary = scannerDiagnostics.observe(
+                fieldFix: frame.analysis.pose != nil,
+                seesTag: frame.analysis.outlines.contains { $0.kind == .robotTag },
+                robotFix: frame.tripod.reference != nil,
+                delivery: timing
+            )
             active.withLock { current in
                 guard current?.generation == capture.generation else { return }
                 capture.onFrame(frame)
+                if let summary { capture.onSummary(summary) }
             }
         }
     }

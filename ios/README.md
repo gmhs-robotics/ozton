@@ -20,7 +20,7 @@ Native SwiftUI app for **Ozton Hub** with offline Metal localization from the st
 
 - GPS candidates require at least 22 decoded Manchester columns, at most two disagreements, and a three-bit margin over the next map match.
 - A uniquely decoded partial strip can contribute geometric constraints. The solver checks the available observations against a shared pose and rejects ambiguous or poorly constrained fits. A clearly outlined strip can appear before the scanner has enough evidence to report position and heading.
-- Missing or invalid intrinsics, insufficient or conflicting geometry, and Metal failures produce **No fix**. Each frame is evaluated independently. The overlay can hold the previous result for up to 100 ms during a detector miss. Upload and robot verification still require a valid current exposure.
+- Missing or invalid intrinsics, insufficient or conflicting geometry, and Metal failures produce **No fix**. Each frame is evaluated independently. The overlay can hold the last GPS outlines, robot tag outlines, and projected field pose independently for up to 100 ms during a detector miss. Upload and robot verification still require a valid current exposure.
 
 ## Tripod robot reference
 

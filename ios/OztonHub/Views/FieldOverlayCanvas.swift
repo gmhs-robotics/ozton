@@ -16,7 +16,8 @@ struct ScannerOverlayState {
     private(set) var orientation: CGImagePropertyOrientation = .right
     private var width = 0
     private var height = 0
-    private var outlines: (value: [FieldOutline], capturedAt: Date)?
+    private var gpsOutlines: (value: [FieldOutline], capturedAt: Date)?
+    private var tagOutlines: (value: [FieldOutline], capturedAt: Date)?
     private var localized: (value: GpsPoseEstimate, capturedAt: Date)?
 
     init(orientation: CGImagePropertyOrientation = .right) {
@@ -33,8 +34,13 @@ struct ScannerOverlayState {
             width = metrics.frameWidth
             height = metrics.frameHeight
         }
-        if !frame.analysis.outlines.isEmpty {
-            outlines = (frame.analysis.outlines, frame.capturedAt)
+        let gps = frame.analysis.outlines.filter { $0.kind == .gps }
+        let tags = frame.analysis.outlines.filter { $0.kind == .robotTag }
+        if !gps.isEmpty {
+            gpsOutlines = (gps, frame.capturedAt)
+        }
+        if !tags.isEmpty {
+            tagOutlines = (tags, frame.capturedAt)
         }
         if let pose = frame.analysis.pose {
             localized = (pose, frame.capturedAt)
@@ -48,7 +54,7 @@ struct ScannerOverlayState {
             }
             return sample.value
         }
-        let outlines = fresh(outlines) ?? []
+        let outlines = (fresh(gpsOutlines) ?? []) + (fresh(tagOutlines) ?? [])
         let pose = fresh(localized)
         guard !outlines.isEmpty || pose != nil else { return nil }
         return Snapshot(width: width, height: height, outlines: outlines, pose: pose)
