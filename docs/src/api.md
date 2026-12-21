@@ -38,7 +38,7 @@ Use `use ozton::prelude::*;` alongside `use vexide::prelude::*;` to bring common
 
 | Path | Contents |
 | --- | --- |
-| `ios/` | Native SwiftUI + Metal iOS app (`Ozton Hub.xcodeproj`), offline GPS scanner, tripod reference, and diagnostics export |
+| `ios/` | Native SwiftUI + Metal iOS app (`Ozton Hub.xcodeproj`), offline GPS scanner, tripod reference, and automatic Hub diagnostics |
 | `design/` | Ozton Design Contract v2.1 (`mark.svg`, `lockup.svg`, `lockup-light.svg`, `tokens.json`, `ozton-design-v2.1.html`) |
 
 ## Direction helper

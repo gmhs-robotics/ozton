@@ -3,6 +3,7 @@ mod fusion;
 mod metadata;
 mod recording;
 mod residuals;
+mod sources;
 mod stream;
 mod timing;
 
@@ -10,6 +11,7 @@ use std::{path::Path, time::Duration};
 
 use fusion::Fusion;
 pub use fusion::FusionOptions;
+pub use sources::sources;
 use recording::FusionRecording;
 use residuals::Errors;
 use serde_json::{Value, json};

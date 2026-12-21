@@ -67,6 +67,58 @@ fn input<'a>(session: &'a Session, source: &'a str) -> Recording<'a> {
 }
 
 #[test]
+fn discovers_robot_tag_streams_from_camera_publisher() {
+    let mut bytes = wire::FILE_HEADER.to_vec();
+    let mut frame = Vec::new();
+    wire::encode(
+        &mut frame,
+        "RECORDING_SOURCE",
+        None,
+        [
+            ("source", Wire::Text("camera")),
+            ("publisher", Wire::Text("phone")),
+        ],
+    )
+    .unwrap();
+    bytes.extend_from_slice(&frame);
+    for (kind, tag, x) in [
+        ("ROBOT_POSE", 203, 1.0),
+        ("ROBOT_POSE", 211, 4.0),
+        ("CAMERA_POSE", 207, 8.0),
+    ] {
+        wire::encode(
+            &mut frame,
+            kind,
+            Some(Duration::from_secs(27)),
+            [
+                ("source", Wire::Text("camera")),
+                ("tag_id", Wire::Unsigned(tag)),
+                ("x_m", Wire::Number(x)),
+                ("y_m", Wire::Number(0.0)),
+                ("heading_rad", Wire::Number(0.0)),
+            ],
+        )
+        .unwrap();
+        bytes.extend_from_slice(&frame);
+    }
+    let camera = log::parse(bytes.as_slice()).unwrap().remove(0);
+    assert_eq!(sources(&camera), ["camera:phone:203", "camera:phone:211"]);
+    let robot = recording("robot", 9_000, &[(0, 3.0, 0.0)]);
+    let report = compare(
+        input(&robot, "robot"),
+        input(&camera, "camera:phone:211"),
+        Alignment::ElapsedOrigins {
+            left_s: 0.0,
+            right_s: 0.0,
+        },
+        0.2,
+    )
+    .unwrap();
+    assert_eq!(report["coverage"]["matched"], 1);
+    assert_eq!(report["residuals"]["translation_m"]["rms"], 1.0);
+}
+
+#[test]
 fn compares_session_elapsed_origins_and_wraps_heading_across_pi() {
     let left = recording(
         "robot",

@@ -1,12 +1,10 @@
 mod projection;
-mod reference;
 
 use std::{sync::Arc, time::Instant};
 
 use eframe::egui as eg;
 
-pub(super) use self::reference::ReplayCursor;
-use self::{projection::OpticalCamera, reference::ReferenceView};
+use self::projection::OpticalCamera;
 use crate::{
     companion::{Camera, Frame, STALE_AFTER, Sample},
     desktop_geometry::Geometry,
@@ -17,7 +15,6 @@ use crate::{
 
 pub(crate) struct CameraView {
     pub publisher: String,
-    pub(super) reference: ReferenceView,
     texture: Option<(Instant, eg::TextureHandle)>,
     compare: bool,
     following: bool,
@@ -27,7 +24,6 @@ impl CameraView {
     pub fn new(publisher: String) -> Self {
         Self {
             publisher,
-            reference: ReferenceView::default(),
             texture: None,
             compare: true,
             following: true,
@@ -210,7 +206,7 @@ impl CameraView {
     }
 
     pub fn inspector(&self, ui: &mut eg::Ui, camera: &Camera) {
-        ui.heading("External pose");
+        ui.heading("Camera pose");
         if let Some(pose) = &camera.pose {
             ui.label(format!("Right {:.3} m", pose.value.x_m));
             ui.label(format!("Forward {:.3} m", pose.value.y_m));
@@ -227,9 +223,27 @@ impl CameraView {
                 ui.label(format!("{} · revision {}", map.id, map.revision));
             }
         } else {
-            ui.label("Waiting for an aligned pose");
+            ui.label("Waiting for a field pose");
         }
-        ui.label("Read-only comparison · clocks are unsynchronized");
+        ui.collapsing("Tripod robot reference", |ui| {
+            if let Some(sample) = camera.current_reference() {
+                ui.label(format!(
+                    "Tag {} · {:.3} m right · {:.3} m forward",
+                    sample.tag_id, sample.x_m, sample.y_m
+                ));
+                ui.label(format!(
+                    "{:.1}° · quality {:.0}% · {:.2} px RMS",
+                    sample.heading_rad.to_degrees(),
+                    sample.confidence * 100.0,
+                    sample.reprojection_rmse_px
+                ));
+            } else {
+                ui.label("Lock a tripod and observe the chassis tag on the phone.");
+            }
+            if camera.recording_path().is_some() {
+                ui.weak("Open Review capture, then choose Compare poses from the Field + menu.");
+            }
+        });
     }
 }
 

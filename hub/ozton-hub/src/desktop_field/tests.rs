@@ -17,6 +17,7 @@ fn recording(name: &str, durations: &[f64]) -> Source {
         run: Arc::new(Loaded {
             path: PathBuf::from(name),
             sessions,
+            pose_sources: vec![Vec::new(); durations.len()],
             reports: durations
                 .iter()
                 .map(|_| Arc::new(serde_json::Value::Null))

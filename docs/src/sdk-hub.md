@@ -114,7 +114,11 @@ nix develop .#hub -c ./hub/target/release/ozton-cli sim-run \
 
 Open the returned `log_path` in Field → Replay. Expand the joint inspector to see mechanism motion, or pass the same path to `channels` to check actual sample rates. The MCP equivalent is `sim_run`.
 
-To compare independent recordings, identify one event visible in both timelines and enter its elapsed time on each recording. Supply a second event pair when a longer run needs drift correction.
+To check robot localization against the phone, open both recordings with **Field → + → Replay**, then choose **Field → + → Compare poses**. Select **Robot** on the left and the camera's robot tag on the right. The comparison window stays open while you switch tabs and scrub. Pause each replay at the same observed event, such as the robot crossing a marked line, then select **Use cursor** on its side. Choose **Two events** and mark a second common event to account for clock drift across a longer run. **Shared clock** requires both streams to declare the same clock instance.
+
+Select **Compare** to see matched sample counts and position and heading differences. Check coverage and use the same surveyed field coordinates before interpreting the differences. The maximum interpolation gap bounds the full span between right-side samples used for interpolation.
+
+For the CLI, pass the elapsed seconds of corresponding events in each recording.
 
 ```sh
 cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- \

@@ -42,6 +42,7 @@ impl App {
             });
 
         self.detached_windows_ui(ctx);
+        self.field.comparison.ui(ctx, &self.field.tabs);
         self.safe_close_dialog(ctx);
     }
 
@@ -156,6 +157,10 @@ impl App {
                                             self.open_recording();
                                             ui.close_menu();
                                         }
+                                        if ui.button("Compare poses").clicked() {
+                                            self.field.comparison.open = true;
+                                            ui.close_menu();
+                                        }
                                         if ui
                                             .add_enabled(
                                                 self.project.is_some(),
@@ -236,14 +241,13 @@ impl App {
                 eg::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        let replay = self.field.replay_cursor();
                         if let Some(tab) = self.field.tab_mut(id) {
                             tab.summary_inspector(ui);
                         }
                         self.source_controls(ui, id);
                         ui.add_space(8.0);
                         if let Some(tab) = self.field.tab_mut(id) {
-                            tab.properties(ui, replay.as_ref());
+                            tab.properties(ui);
                         }
                     });
             });
