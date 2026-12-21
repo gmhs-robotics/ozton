@@ -5,7 +5,10 @@ use serde_json::Value;
 
 use super::camera;
 use crate::{
-    companion, desktop_geometry::Geometry, desktop_live::Live, desktop_replay::Replay,
+    companion,
+    desktop_geometry::Geometry,
+    desktop_live::Live,
+    desktop_replay::{Replay, SceneView},
     desktop_sim::Sim, desktop_tasks::Loaded, log, scene,
 };
 
@@ -74,6 +77,13 @@ pub(crate) struct Telemetry {
 }
 
 impl Tab {
+    pub fn default_view(&self) -> Option<SceneView> {
+        let Some(Data::Telemetry(data)) = &self.data else {
+            return None;
+        };
+        SceneView::preferred(data.session.as_deref()?, data.streaming)
+    }
+
     pub fn telemetry(&self) -> Option<Telemetry> {
         match &self.source {
             Source::Usb(live) => {

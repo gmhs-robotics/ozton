@@ -69,7 +69,7 @@ impl Tab {
             }
             ui.add_space(16.0);
             theme::inspector_eyebrow(ui, "DISPLAY");
-            self.replay.display_inspector_rows(ui);
+            self.replay.display_inspector_rows(ui, self.default_view());
             ui.add_space(14.0);
             theme::inspector_eyebrow(ui, "SESSION");
         }
@@ -232,7 +232,9 @@ impl Workspace {
                             }
                         }
                         tab.viewport = Some(viewport);
-                        tab.replay.camera_input(ui, &response, viewport);
+                        let scene = tab.replay.current_scene(tab.default_view());
+                        tab.replay
+                            .scene_camera_input(ui, &response, viewport, scene);
                         paint_tab_3d(ui, viewport, tab);
                         if tab.replay.show_statistics {
                             draw_fps_overlay(ui, viewport, tab.geometry.robot.as_deref());
