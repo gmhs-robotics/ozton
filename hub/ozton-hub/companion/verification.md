@@ -1,12 +1,12 @@
 # Field sessions verification
 
-## NixOS laptop and iPhone Simulator pairing
+## NixOS and iPhone Simulator pairing
 
-At `7a09faab91af605cb8939992c965383b330dc3ae`, the laptop built the release Hub and CLI with locked dependencies. An isolated listener using the production Rust TLS and HTTP implementation presented the expected certificate fingerprint and returned HTTP 401 for a local status request without a bearer token.
+At `7a09faab91af605cb8939992c965383b330dc3ae`, the release Hub and CLI built on NixOS with locked dependencies. A local listener using the production TLS and HTTP implementation presented the expected certificate fingerprint and returned HTTP 401 for a status request without a bearer token.
 
-The Xcode 27.2 iPhone 18 Pro Simulator ran the targeted Swift pairing test on the same private subnet. Its first status request timed out. The laptop's active firewall had no rule allowing the fixture's test port on Wi-Fi. A follow-up using SSH forwarding ended on the laptop's forwarding policy before reaching the listener. Both attempts ran without skips and produced no pose recordings or diagnostic journal entries. The fixtures stopped after verification.
+The Xcode 27.2 iPhone 18 Pro simulator ran the targeted Swift pairing test on the same private subnet. The Wi-Fi request timed out with the test port blocked by the host firewall. An SSH-forwarded retry also failed to reach the listener. Neither attempt produced pose recordings or diagnostic journal entries.
 
-Direct pairing still needs a run with the laptop's scoped Wi-Fi rule active at the chosen Hub port. USB tethering, camera cadence and temperature, and surveyed field and robot pose accuracy need a physical iPhone.
+Direct pairing still needs a run with the Hub port allowed on the Wi-Fi interface. USB tethering, camera cadence and temperature, and surveyed field and robot pose accuracy need a physical iPhone.
 
 ## Pose-only recording throughput
 
@@ -46,11 +46,11 @@ The revised Field workspace displayed both supplied photographs as separate came
 
 The release Hub opened the bundled Clawbot CAD with setup markers in the Robot workspace. The Field toggle added the field for context. The synthetic calibrated camera fixture opened a side-by-side view with synchronized JPEG and field CAD. Orbiting switched to manual control and held the manual angle across the next valid frame. Reset view restored the calibrated projection. When the publisher stopped, both panes held the last matched pair and showed it as stale.
 
-The loopback listener accepted both JPEG publishers and rejected an unauthenticated status request. The release build then bound to the NixOS host’s Tailscale IPv4. An authenticated request from the Mac returned the open Hub sessions, an unauthenticated request returned 401, and stopping the listener closed the port.
+The loopback listener accepted both JPEG publishers and rejected an unauthenticated status request. The release build also accepted a connection over Tailscale. An authenticated request returned the open Hub sessions and an unauthenticated request returned 401. Stopping the listener closed the port.
 
 ## Optical GPS photo references
 
-The original private `IMG_3898.jpg` and `IMG_3899.jpg` show two adjacent Override field walls. Independent luminance sampling of the complementary rows matched three code windows in both images against the Hub CAD strip generator. Columns are zero-based from the start of each strip.
+Two field photographs show adjacent walls. Independent luminance sampling of the complementary rows matched three code windows in both images against the Hub CAD strip generator. Columns are zero-based from the start of each strip.
 
 | Visible strip | First matching column | Consecutive columns matched |
 | --- | ---: | ---: |
@@ -98,7 +98,7 @@ A fresh Sol reviewer reran the 20 Hub tests, including the frame, publisher, and
 
 The reviewer regenerated the revision 1 practice kit and verified a byte-for-byte match. It had ten US Letter pages. The eight tag images matched the AprilRobotics references cell for cell, and each black border rasterized to 432 × 432 pixels at 72 dpi, or 152.4 × 152.4 mm. The placement page's 100 mm line measured 283.46457 PDF points.
 
-The iOS baseline used the earlier CPU GPS implementation. At that revision its projection omitted the field map revision, so the 3D follow test used the Hub fixture. The linked Mac Sol worker initially reported `gRPC code-mode host timed out waiting for session opening response`. The Mac tool host resumed after the signed Homebrew helper's standard first-launch approval.
+The iOS baseline used the earlier CPU GPS implementation. At that revision its projection omitted the field map revision, so the 3D follow test used the Hub fixture.
 
 ## Portable wall tags and field map revision 2
 
@@ -109,8 +109,6 @@ Both locked firmware workspace checks passed, including `logging`. The Hub, anal
 The [revision 2 practice kit](../../../docs/src/assets/ozton-vex-practice-v2.pdf) has ten US Letter pages. At 72 dpi, all eight `tag36h11` targets match the AprilRobotics references cell for cell. Each black border is 432 × 432 pixels with 54 pixels of white margin on each side. The 100 mm ruler is 283.46457 PDF points long. Check actual printer scale and mounted geometry before using the tags as a pose reference.
 
 A fresh Sol reviewer independently checked all eight printed patterns against AprilRobotics source and raster references, verified the print dimensions, and reran all 21 Hub tests. The reviewer confirmed two targets per wall, with each target's white margin clearing the nominal floor and GPS strip by 20.75 mm. The reviewer found no substantive defect in the scoped wall-tag changes.
-
-The native Mac worker used the approved Xcode wrapper with its Apple Metal Toolchain for the implementation below. The earlier sandboxed invocation could not resolve that toolchain. The native worker confirmed the installed toolchain through the approved scope.
 
 ## Calibrated mixed optical fixture
 
@@ -134,4 +132,4 @@ At `de4fb59400d8452e7ddf26d8cfcfda9fd2989f14`, both locked Linux workspace check
 
 The release Hub accepted the shared JPEG at sequence 42 and the iPhone simulator’s actual Metal pose over loopback. Both requests returned HTTP 204. The Hub aligned the same GPS strips and wall tags in read-only **Following camera** mode. Dragging held **Manual view** across the next pair, **Reset view** restored follow, and a fresh JPEG without a pose showed **No fix** after the matched pair expired.
 
-The simulator launch at this revision showed a default URL of `http://127.0.0.1:8080`. The Hub listener defaults to port 8710, and an iPhone needs the desktop’s mesh URL. The setup follow-up leaves the URL empty for new installs, remembers the last successful URL, and points users to the Hub’s **Companion** menu for the URL and pairing token. Physical signing, capture, and field testing were outside this verification.
+The simulator initially showed a loopback URL. New installs leave the URL empty, remember the last successful URL, and direct users to the Hub's **Companion** menu for pairing details. See the [pairing guide](../../../docs/src/sdk-hub.md#pair-an-iphone) for selecting an address the iPhone can reach. Physical signing, capture, and field testing were outside this verification.

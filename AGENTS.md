@@ -45,4 +45,4 @@ Public documentation lives in docs/src. Keep examples and the README aligned wit
 
 - See [docs/agent-workflow.md](docs/agent-workflow.md) for T3 host roles, Basic Memory vs. Git boundaries, worktree/integration rules, and the blocker protocol.
 - One writer works on clean `main`; parallel writers use task-scoped worktrees from the same base SHA with explicit file ownership and hand a fetchable commit, checks run, and unverified items to the lead.
-- Integration lands as a new commit on `main` (no force-push), with `~/Developer/ozton` on the Mac synced to that exact SHA before building Ozton Hub. Preserve local edits and Xcode signing. Report the landed SHA, checks, and any missing physical hardware validation.
+- Integration lands as a new commit on `main` (no force-push). Sync each platform's checkout to that exact SHA before building Ozton Hub. Preserve local edits and Xcode signing. Report the landed SHA, checks, and any missing physical hardware validation.

@@ -44,7 +44,7 @@ In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulato
 
 ## Simulator checks
 
-Run these commands from the integrated checkout with Xcode and its Metal Toolchain component available. On the homelab Mac, use `"$HOME/.codex/bin/codex-xcodebuild"` in place of `xcodebuild`.
+Run these commands from the repository root with Xcode and its Metal Toolchain component available.
 
 Build for generic iOS Simulator (Debug / Release):
 
@@ -69,7 +69,7 @@ xcodebuild -project "ios/Ozton Hub.xcodeproj" \
   -destination 'platform=iOS Simulator,id=SIMULATOR_ID' test
 ```
 
-To include `IMG_3898.jpg` and `IMG_3899.jpg` in the test run, prefix the test command with `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR="$HOME/Developer/ozton-field-gps-samples"` or use the directory that holds your private copies.
+Set `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` to the directory containing the optional photo fixtures if you have them. The checked-in synthetic fixture runs without these photos.
 
 ## FAQ
 
