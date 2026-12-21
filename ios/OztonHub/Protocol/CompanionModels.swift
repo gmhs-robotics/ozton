@@ -121,7 +121,7 @@ struct FieldMapIdentity: Hashable, Codable, Sendable {
 /// order. `fx` and `cx` are fractions of the transmitted upright JPEG width; `fy` and
 /// `cy` are fractions of its height, measured from the top-left corner.
 struct PoseProjection: Hashable, Codable, Sendable {
-    let frameSequence: UInt64
+    let frameSequence: UInt64?
     let heightM: Double
     let forward: [Double]
     let up: [Double]
@@ -130,10 +130,12 @@ struct PoseProjection: Hashable, Codable, Sendable {
     let cx: Double
     let cy: Double
     var fieldMap: FieldMapIdentity? = nil
+    var imageAspectRatio: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case fieldMap = "field_map"
         case frameSequence = "frame_sequence"
+        case imageAspectRatio = "image_aspect_ratio"
         case heightM = "height_m"
         case forward
         case up
@@ -144,7 +146,8 @@ struct PoseProjection: Hashable, Codable, Sendable {
     }
 
     var isValid: Bool {
-        guard frameSequence >= 1,
+        guard frameSequence.map({ $0 >= 1 }) ?? (imageAspectRatio != nil),
+              imageAspectRatio.map({ $0.isFinite && $0 > 0 }) ?? true,
               heightM.isFinite, heightM > 0, heightM <= 5.0,
               forward.count == 3, up.count == 3,
               forward.allSatisfy(\.isFinite), up.allSatisfy(\.isFinite),
@@ -170,6 +173,7 @@ struct PoseObservation: Hashable, Codable, Sendable {
     let yM: Double
     let headingRad: Double
     let projection: PoseProjection?
+    let viewpoint: PoseProjection?
     let captureTimeUnixUs: Int64?
     let fieldMap: FieldMapIdentity?
     var robotReference: RobotReference?
@@ -180,6 +184,7 @@ struct PoseObservation: Hashable, Codable, Sendable {
         yM: Double,
         headingRad: Double,
         projection: PoseProjection? = nil,
+        viewpoint: PoseProjection? = nil,
         captureTimeUnixUs: Int64? = nil,
         fieldMap: FieldMapIdentity? = nil,
         robotReference: RobotReference? = nil
@@ -189,6 +194,7 @@ struct PoseObservation: Hashable, Codable, Sendable {
         self.yM = yM
         self.headingRad = headingRad
         self.projection = projection
+        self.viewpoint = viewpoint
         self.captureTimeUnixUs = captureTimeUnixUs
         self.fieldMap = fieldMap
         self.robotReference = robotReference
@@ -200,6 +206,7 @@ struct PoseObservation: Hashable, Codable, Sendable {
         case yM = "y_m"
         case headingRad = "heading_rad"
         case projection
+        case viewpoint
         case captureTimeUnixUs = "capture_time_unix_us"
         case fieldMap = "field_map"
         case robotReference = "robot_reference"

@@ -289,7 +289,7 @@ private actor PoseRecordingTransport: CompanionTransport {
         poses batch: [PoseObservation]
     ) async throws {
         for pose in batch {
-            let projTag = pose.projection.map { ":frame=\($0.frameSequence)" } ?? ":no-proj"
+            let projTag = pose.projection?.frameSequence.map { ":frame=\($0)" } ?? ":no-proj"
             if holdNextPose {
                 holdNextPose = false
                 poseStarted = true

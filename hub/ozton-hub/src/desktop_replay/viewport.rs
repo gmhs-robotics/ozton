@@ -1,8 +1,7 @@
 use eframe::egui as eg;
-use crate::render3d::*;
 
 use super::{Replay, DEFAULT_CAMERA_DISTANCE};
-use crate::{log::Session, models, scene};
+use crate::{log::Session, models, render3d::*, scene};
 
 impl Replay {
     pub fn render(
@@ -45,14 +44,19 @@ impl Replay {
         assets: Option<&models::Assets>,
         robot_model: Option<&models::RobotModel>,
         pose: Option<[f32; 3]>,
+        optical_camera: Option<&dyn Camera>,
     ) {
-        if self.activate_camera(rect, self.pan, 1.0, true) {
-            if let Some(assets) = assets {
-                scene::draw_field(cfg, assets, scene::FieldLayout::Match);
-            }
-            if let Some(position) = pose {
-                scene::draw_live_robot(position, cfg, robot_model);
-            }
+        if let Some(camera) = optical_camera {
+            set_camera(camera);
+            scene::set_camera_scale(camera.eye(), None);
+        } else if !self.activate_camera(rect, self.pan, 1.0, true) {
+            return;
+        }
+        if let Some(assets) = assets {
+            scene::draw_field(cfg, assets, scene::FieldLayout::Match);
+        }
+        if let Some(position) = pose {
+            scene::draw_live_robot(position, cfg, robot_model);
         }
     }
 

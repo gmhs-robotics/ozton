@@ -137,12 +137,12 @@ impl Workspace {
     }
 
     fn view_controls(&mut self, ui: &mut eg::Ui) {
-        if let Some(tab) = self.active.and_then(|id| self.tab_mut(id)) {
+        let Some(tab) = self.active.and_then(|id| self.tab_mut(id)) else {
+            return;
+        };
+        if !matches!(tab.source, Source::Camera(_)) {
             let default_view = tab.default_view();
-            ui.push_id(tab.id, |ui| match &mut tab.source {
-                Source::Camera(view) => view.controls(ui, &mut tab.replay),
-                _ => tab.replay.view_menus(ui, default_view),
-            });
+            ui.push_id(tab.id, |ui| tab.replay.view_menus(ui, default_view));
         }
     }
 }

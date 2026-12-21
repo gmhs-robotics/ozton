@@ -70,7 +70,7 @@ Open an Ozton robot project, then select **Robot**. **Hardware** writes the proj
 Start Hub on a computer the iPhone can reach over a private network. The same pairing steps work over Wi-Fi and a USB network connection. The computer's operating system handles the network interface and any inbound firewall rules.
 
 - **Wi-Fi.** Connect the iPhone and computer to the same private network and, if prompted, allow Local Network access on the iPhone. Allow inbound TCP port `8710` on the computer's private interface if its firewall blocks it.
-- **USB.** Enable **Settings → Personal Hotspot → Allow Others to Join** on the iPhone, connect a data-capable cable, unlock the phone and accept **Trust** if prompted. Wait for the computer to show a network interface with an IPv4 address. USB tethering requires OS support and an iPhone plan that supports Personal Hotspot. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
+- **USB.** Enable **Settings → Personal Hotspot → Allow Others to Join** on the iPhone, connect a data-capable cable, unlock the phone and accept **Trust** if prompted. Wait for the computer to show a network interface with an IPv4 address. If the phone appears only as a photo device, reconnect the cable with Personal Hotspot open and the iPhone unlocked. USB tethering requires OS support and an iPhone plan that supports Personal Hotspot. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
 
 Once your connection is ready:
 
@@ -83,7 +83,7 @@ For a phone without camera access, use **Manual pairing** on both devices. The Q
 
 If pairing times out, check reachability, the listener address, and whether the firewall allows the selected port on the chosen interface. Scan the current QR after restarting the desktop listener or fully quitting the iPhone app. The iPhone keeps the pairing token in memory.
 
-The phone computes both poses on-device and publishes observations by default. Optional video provides the field-side preview. The [recording guide](recording.md) lists the streams each source supplies and where Hub stores diagnostics.
+The phone computes both poses on-device and publishes observations by default. Its Field session follows the phone's calibrated viewpoint when a fresh fix is available. Drag, pan or zoom to take manual control. **Reset view** resumes phone follow from a manual view, and pressing it while following restores the oblique field overview. In USB, simulation and replay panes, **Reset view** restores that same viewing angle. Use **Show video** to display the optional preview alongside the field. The [recording guide](recording.md) lists the streams each source supplies and where Hub stores diagnostics.
 
 ### Optional NixOS companion module
 

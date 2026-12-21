@@ -6,7 +6,7 @@ use serde::Deserialize;
 use super::*;
 use crate::{
     companion::{Frame, Pose, Projection, Sample},
-    field_map::{Identity, field_map},
+    field_map::{field_map, Identity},
 };
 
 #[derive(Deserialize)]
@@ -63,7 +63,8 @@ impl FrameFixture {
         let [x_m, y_m, height_m] = self.camera.position_m;
         let projection = Projection {
             field_map: Some(field_map.clone()),
-            frame_sequence: self.frame_sequence,
+            frame_sequence: Some(self.frame_sequence),
+            image_aspect_ratio: None,
             height_m,
             forward: self.camera.forward,
             up: self.camera.up,
@@ -91,6 +92,7 @@ impl FrameFixture {
                 y_m,
                 heading_rad: (-self.camera.forward[0]).atan2(self.camera.forward[1]),
                 projection: Some(projection.clone()),
+                viewpoint: None,
             },
             projection,
         }
@@ -144,7 +146,7 @@ fn gps_moving_sequence_projects_all_four_walls_onto_the_jpegs() {
         );
         let aligned = frame_spec.aligned_frame(&fixture.field_map, &fixture.intrinsics_px);
         assert_eq!(
-            aligned.frame.value.sequence,
+            Some(aligned.frame.value.sequence),
             aligned.projection.frame_sequence
         );
         let matrix = view_projection(&aligned);

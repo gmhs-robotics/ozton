@@ -2,11 +2,13 @@
 use std::collections::HashMap;
 
 use eframe::egui as eg;
-
-use crate::{models, render3d::*, scene};
 pub(crate) use scene_view::SceneView;
 
+use crate::{models, render3d::*, scene};
+
 const DEFAULT_CAMERA_DISTANCE: f32 = 5.2;
+const DEFAULT_CAMERA_AZIMUTH: f32 = 0.65;
+const DEFAULT_CAMERA_PITCH: f32 = 0.88;
 const FIELD_HALF_M: f32 = 1.83;
 const FIELD_WALL_TOP_M: f32 = 0.30;
 const FIELD_FIT_MARGIN: f32 = 0.84;
@@ -63,8 +65,8 @@ impl Default for Replay {
             layers: [true, true, true, false, false],
             layout: scene::FieldLayout::Match,
             scene_view: None,
-            az: 0.65,
-            pitch: 0.88,
+            az: DEFAULT_CAMERA_AZIMUTH,
+            pitch: DEFAULT_CAMERA_PITCH,
             distance: DEFAULT_CAMERA_DISTANCE,
             pan: Vec3::ZERO,
             user_adjusted: false,
@@ -102,8 +104,8 @@ impl Replay {
         *self = Self::default();
     }
     pub fn reset_camera(&mut self) {
-        self.az = 0.65;
-        self.pitch = 0.88;
+        self.az = DEFAULT_CAMERA_AZIMUTH;
+        self.pitch = DEFAULT_CAMERA_PITCH;
         self.distance = DEFAULT_CAMERA_DISTANCE;
         self.pan = Vec3::ZERO;
         self.top = false;
@@ -262,11 +264,6 @@ impl Replay {
                 {
                     ui.close_menu();
                 }
-            }
-            ui.separator();
-            if ui.button("Reset camera").clicked() {
-                self.reset_camera();
-                ui.close_menu();
             }
         });
         ui.menu_button("Overlays", |ui| {

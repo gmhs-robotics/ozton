@@ -47,13 +47,15 @@ pub(crate) struct Pose {
     pub capture_time_unix_us: Option<u64>,
     pub field_map: Option<crate::field_map::Identity>,
     pub projection: Option<Projection>,
+    pub viewpoint: Option<Projection>,
     pub robot_reference: Option<RobotReference>,
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
 pub(crate) struct Projection {
     pub field_map: Option<crate::field_map::Identity>,
-    pub frame_sequence: u64,
+    pub frame_sequence: Option<u64>,
+    pub image_aspect_ratio: Option<f32>,
     pub height_m: f32,
     pub forward: [f32; 3],
     pub up: [f32; 3],
@@ -68,8 +70,7 @@ impl Projection {
         const BASIS_TOLERANCE: f32 = 0.01;
         let forward = crate::render3d::Vec3::from_array(self.forward);
         let up = crate::render3d::Vec3::from_array(self.up);
-        self.frame_sequence != 0
-            && self.height_m.is_finite()
+        self.height_m.is_finite()
             && self.height_m > 0.0
             && [self.fx, self.fy]
                 .into_iter()

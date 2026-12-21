@@ -57,16 +57,21 @@ score in [0, 1] and reprojection RMS is in full capture pixels. Omit the referen
 when the tripod lock, map or tag solution is unavailable. Hub automatically
 writes `CAMERA_POSE` and camera-sourced `ROBOT_POSE` to the project's `runs/`.
 
-## Optional video
+## Live field viewpoint
 
-JPEG previews are at most 1 MiB and 1,280 pixels per side. Aim for at most five
-per second. To project the field next to the image, upload the JPEG first and
-send the optional [projection](projection.json) in a pose observation with the same JPEG sequence and
-map. Use the optical center's positive height in metres and perpendicular unit
-forward/up vectors in field right, forward, up order. Intrinsics are fractions
-of upright JPEG width or height with an upper-left origin and image y down.
-Apply capture orientation and crop before publishing. The last aligned pair
-remains fresh for two seconds.
+On a calibrated pose, include `viewpoint` to let Hub follow the camera through pose
+updates alone. Use the [projection geometry](projection.json) with
+`image_aspect_ratio` (upright width divided by height) in place of
+`frame_sequence`. The viewpoint uses the pose's position, capture time and
+matching field map. Report the optical center's positive height in metres and
+perpendicular unit forward/up vectors in field right, forward, up order.
+Normalize intrinsics by upright image width or height with an upper-left origin
+and image y down. Apply capture orientation and crop before publishing.
+
+For optional video, upload the JPEG first and include `projection` with the
+corresponding `frame_sequence` and map. Hub uses the exact pair to draw the
+field alongside the image. Limit JPEGs to 1 MiB, 1,280 pixels per side, and aim
+for at most five per second. Both forms expire after two seconds without updates.
 
 ## Diagnostics
 

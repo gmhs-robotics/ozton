@@ -183,6 +183,8 @@ final class CameraPublisherTests: XCTestCase {
         let pose = GpsPoseEstimate(
             xM: 0.25, yM: 0, zM: 0.95, headingRad: 0, reprojectionRMSEPx: 0.3,
             inlierRatio: 1, pointCount: 16, stripIDs: [1, 2], intrinsicsSource: .captureDevice,
+            intrinsics: CameraIntrinsics(fx: 130, fy: 130, cx: 80, cy: 60,
+                                         width: 160, height: 120, source: .captureDevice),
             fieldMap: map
         )
         let exposure: Int64 = 999_950_000
@@ -199,6 +201,11 @@ final class CameraPublisherTests: XCTestCase {
         let posts = await transport.uploadedPoses
         let observation = try XCTUnwrap(posts.first)
         XCTAssertNil(observation.projection)
+        let viewpoint = try XCTUnwrap(observation.viewpoint)
+        XCTAssertNil(viewpoint.frameSequence)
+        XCTAssertEqual(viewpoint.imageAspectRatio, 4.0 / 3.0)
+        XCTAssertEqual(viewpoint.fx, 130.0 / 160.0)
+        XCTAssertEqual(viewpoint.fieldMap, map)
         XCTAssertEqual(observation.fieldMap, map)
         XCTAssertEqual(observation.robotReference, reference)
         XCTAssertEqual(observation.captureTimeUnixUs, exposure)
@@ -207,6 +214,9 @@ final class CameraPublisherTests: XCTestCase {
         XCTAssertEqual(json["capture_time_unix_us"] as? Int64, exposure)
         XCTAssertNotNil(json["field_map"])
         XCTAssertNil(json["projection"])
+        let encodedViewpoint = try XCTUnwrap(json["viewpoint"] as? [String: Any])
+        XCTAssertNil(encodedViewpoint["frame_sequence"])
+        XCTAssertEqual(encodedViewpoint["image_aspect_ratio"] as? Double, 4.0 / 3.0)
     }
 
     private func waitUntil(
