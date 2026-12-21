@@ -57,16 +57,36 @@ pub const BROWN: Color = Color::new(0.50, 0.42, 0.31, 1.0);
 #[derive(Clone, Copy, Debug)]
 pub struct Vertex {
     pub position: Vec3,
+    pub normal: [f32; 3],
     pub uv: Vec2,
     pub color: [u8; 4],
+    pub material: [f32; 2],
 }
 
 impl Vertex {
     pub fn new2(position: Vec3, uv: Vec2, color: Color) -> Self {
         Self {
             position,
+            normal: [0.0, 0.0, 0.0],
             uv,
             color: color.to_rgba8(),
+            material: [0.0, 1.0],
+        }
+    }
+
+    pub fn lit(
+        position: Vec3,
+        normal: Vec3,
+        color: Color,
+        metallic: f32,
+        roughness: f32,
+    ) -> Self {
+        Self {
+            position,
+            normal: normal.to_array(),
+            uv: Vec2::ZERO,
+            color: color.to_rgba8(),
+            material: [metallic, roughness],
         }
     }
 }
@@ -148,6 +168,7 @@ impl Default for Camera3D {
 
 pub trait Camera {
     fn matrix(&self) -> Mat4;
+    fn eye(&self) -> Vec3;
 }
 
 impl Camera for Camera3D {
@@ -165,6 +186,10 @@ impl Camera for Camera3D {
             }
         };
         proj * view
+    }
+
+    fn eye(&self) -> Vec3 {
+        self.position
     }
 }
 
@@ -184,6 +209,7 @@ pub(crate) struct TexturedDraw {
 
 pub(crate) struct ScenePass {
     pub view_proj: Mat4,
+    pub camera_pos: Vec3,
     pub static_draws: Vec<(Arc<GpuMeshData>, Mat4)>,
     pub triangles: Vec<GpuVertex>,
     pub lines: Vec<GpuVertex>,
@@ -191,9 +217,10 @@ pub(crate) struct ScenePass {
 }
 
 impl ScenePass {
-    fn new(view_proj: Mat4) -> Self {
+    fn new(view_proj: Mat4, camera_pos: Vec3) -> Self {
         Self {
             view_proj,
+            camera_pos,
             static_draws: Vec::new(),
             triangles: Vec::new(),
             lines: Vec::new(),
@@ -208,8 +235,9 @@ thread_local! {
 
 pub fn set_camera(camera: &dyn Camera) {
     let vp = camera.matrix();
+    let eye = camera.eye();
     ACTIVE_PASS.with(|cell| {
-        *cell.borrow_mut() = Some(ScenePass::new(vp));
+        *cell.borrow_mut() = Some(ScenePass::new(vp, eye));
     });
 }
 
@@ -229,14 +257,8 @@ pub fn draw_line_3d(start: Vec3, end: Vec3, color: Color) {
     let c = color.to_f32_array();
     ACTIVE_PASS.with(|cell| {
         if let Some(pass) = cell.borrow_mut().as_mut() {
-            pass.lines.push(GpuVertex {
-                pos: start.to_array(),
-                color: c,
-            });
-            pass.lines.push(GpuVertex {
-                pos: end.to_array(),
-                color: c,
-            });
+            pass.lines.push(GpuVertex::unlit(start.to_array(), c));
+            pass.lines.push(GpuVertex::unlit(end.to_array(), c));
         }
     });
 }
@@ -274,12 +296,14 @@ pub fn draw_mesh(mesh: &Mesh) {
             if let Some(v) = mesh.vertices.get(usize::from(idx)) {
                 pass.triangles.push(GpuVertex {
                     pos: v.position.to_array(),
+                    normal: v.normal,
                     color: [
                         f32::from(v.color[0]) / 255.0,
                         f32::from(v.color[1]) / 255.0,
                         f32::from(v.color[2]) / 255.0,
                         f32::from(v.color[3]) / 255.0,
                     ],
+                    material: v.material,
                 });
             }
         }
@@ -299,23 +323,21 @@ pub fn draw_cube(position: Vec3, size: Vec3, _texture: Option<&Texture2D>, color
         position + vec3(h.x, h.y, h.z),
         position + vec3(-h.x, h.y, h.z),
     ];
-    const FACES: [[usize; 6]; 6] = [
-        [4, 5, 6, 4, 6, 7],
-        [1, 0, 3, 1, 3, 2],
-        [3, 7, 6, 3, 6, 2],
-        [0, 1, 5, 0, 5, 4],
-        [5, 1, 2, 5, 2, 6],
-        [0, 4, 7, 0, 7, 3],
+    const FACES: [([usize; 6], [f32; 3]); 6] = [
+        ([4, 5, 6, 4, 6, 7], [0.0, 0.0, 1.0]),
+        ([1, 0, 3, 1, 3, 2], [0.0, 0.0, -1.0]),
+        ([3, 7, 6, 3, 6, 2], [0.0, 1.0, 0.0]),
+        ([0, 1, 5, 0, 5, 4], [0.0, -1.0, 0.0]),
+        ([5, 1, 2, 5, 2, 6], [1.0, 0.0, 0.0]),
+        ([0, 4, 7, 0, 7, 3], [-1.0, 0.0, 0.0]),
     ];
     ACTIVE_PASS.with(|cell| {
         if let Some(pass) = cell.borrow_mut().as_mut() {
             pass.triangles.reserve(36);
-            for face in FACES {
+            for (face, normal) in FACES {
                 for idx in face {
-                    pass.triangles.push(GpuVertex {
-                        pos: corners[idx].to_array(),
-                        color: c,
-                    });
+                    pass.triangles
+                        .push(GpuVertex::lit(corners[idx].to_array(), normal, c, 0.12, 0.45));
                 }
             }
         }
@@ -323,8 +345,8 @@ pub fn draw_cube(position: Vec3, size: Vec3, _texture: Option<&Texture2D>, color
 }
 
 pub fn draw_sphere(center: Vec3, radius: f32, _texture: Option<&Texture2D>, color: Color) {
-    const STACKS: usize = 6;
-    const SLICES: usize = 10;
+    const STACKS: usize = 8;
+    const SLICES: usize = 14;
     let c = color.to_f32_array();
     ACTIVE_PASS.with(|cell| {
         if let Some(pass) = cell.borrow_mut().as_mut() {
@@ -332,12 +354,12 @@ pub fn draw_sphere(center: Vec3, radius: f32, _texture: Option<&Texture2D>, colo
             let point = |i: usize, j: usize| {
                 let phi = std::f32::consts::PI * i as f32 / STACKS as f32;
                 let theta = std::f32::consts::TAU * j as f32 / SLICES as f32;
-                center
-                    + vec3(
-                        radius * phi.sin() * theta.cos(),
-                        radius * phi.cos(),
-                        radius * phi.sin() * theta.sin(),
-                    )
+                let n = vec3(
+                    phi.sin() * theta.cos(),
+                    phi.cos(),
+                    phi.sin() * theta.sin(),
+                );
+                (center + n * radius, n.to_array())
             };
             for i in 0..STACKS {
                 for j in 0..SLICES {
@@ -345,11 +367,9 @@ pub fn draw_sphere(center: Vec3, radius: f32, _texture: Option<&Texture2D>, colo
                     let p10 = point(i + 1, j);
                     let p11 = point(i + 1, j + 1);
                     let p01 = point(i, j + 1);
-                    for p in [p00, p10, p11, p00, p11, p01] {
-                        pass.triangles.push(GpuVertex {
-                            pos: p.to_array(),
-                            color: c,
-                        });
+                    for (p, n) in [p00, p10, p11, p00, p11, p01] {
+                        pass.triangles
+                            .push(GpuVertex::lit(p.to_array(), n, c, 0.12, 0.40));
                     }
                 }
             }

@@ -116,7 +116,6 @@ impl Mesh {
         let mut indices = Vec::new();
         let mut min = Vec3::splat(f32::INFINITY);
         let mut max = Vec3::splat(f32::NEG_INFINITY);
-        let light = vec3(-0.4, 0.6, 1.0).normalize();
         for primitive in mesh
             .primitives()
             .filter(|p| p.mode() == gltf::mesh::Mode::Triangles)
@@ -125,11 +124,12 @@ impl Mesh {
             let Some(positions) = reader.read_positions() else {
                 continue;
             };
+            let pbr = primitive.material().pbr_metallic_roughness();
+            let rgba = pbr.base_color_factor();
+            let metallic = pbr.metallic_factor().clamp(0.0, 1.0);
+            let roughness = pbr.roughness_factor().clamp(0.22, 0.88);
             let mut normals = reader.read_normals();
-            let rgba = primitive
-                .material()
-                .pbr_metallic_roughness()
-                .base_color_factor();
+            let has_normals = normals.is_some();
             let offset = vertices.len() as u32;
             let count = positions.len() as u32;
             for pos in positions {
@@ -142,13 +142,12 @@ impl Mesh {
                 let normal = normals
                     .as_mut()
                     .and_then(Iterator::next)
-                    .map_or(Vec3::Z, Vec3::from_array);
-                let shade = 0.62 + 0.38 * normal.dot(light).abs().min(1.0);
-                vertices.push(GpuVertex {
-                    pos,
-                    color: [rgba[0] * shade, rgba[1] * shade, rgba[2] * shade, rgba[3]],
-                });
+                    .map(Vec3::from_array)
+                    .map(Vec3::normalize_or_zero)
+                    .unwrap_or(Vec3::ZERO);
+                vertices.push(GpuVertex::lit(pos, normal.to_array(), rgba, metallic, roughness));
             }
+            let idx_start = indices.len();
             if let Some(source) = reader.read_indices() {
                 let source = source.into_u32();
                 if source.len() % 3 != 0 {
@@ -165,6 +164,26 @@ impl Mesh {
                     return Err("GLB mesh contains an incomplete triangle".into());
                 }
                 indices.extend(offset..offset + count);
+            }
+            if !has_normals {
+                for tri in indices[idx_start..].chunks_exact(3) {
+                    let a = Vec3::from_array(vertices[tri[0] as usize].pos);
+                    let b = Vec3::from_array(vertices[tri[1] as usize].pos);
+                    let c = Vec3::from_array(vertices[tri[2] as usize].pos);
+                    let fnrm = (b - a).cross(c - a).normalize_or_zero();
+                    for &vi in tri {
+                        let cur = Vec3::from_array(vertices[vi as usize].normal);
+                        vertices[vi as usize].normal = (cur + fnrm).to_array();
+                    }
+                }
+                for v in &mut vertices[offset as usize..] {
+                    let n = Vec3::from_array(v.normal).normalize_or_zero();
+                    v.normal = if n.length_squared() > 1e-6 {
+                        n.to_array()
+                    } else {
+                        [0.0, 1.0, 0.0]
+                    };
+                }
             }
         }
         if indices.is_empty() {
