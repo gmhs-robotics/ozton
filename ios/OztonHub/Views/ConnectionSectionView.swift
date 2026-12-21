@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ConnectionSectionView: View {
     @Bindable var store: CompanionStore
+    @State private var isScannerPresented = false
+    @State private var scannedCode: CompanionPairingCode?
 
     var body: some View {
         Section {
@@ -11,6 +13,49 @@ struct ConnectionSectionView: View {
                 StatusBadge(state: store.connectionState)
             }
 
+            Button {
+                isScannerPresented = true
+            } label: {
+                Label("Scan pairing QR", systemImage: "qrcode.viewfinder")
+            }
+            .disabled(store.connectionState == .connecting)
+            .sheet(isPresented: $isScannerPresented, onDismiss: connectAfterScan) {
+                PairingQRScanner { code in
+                    scannedCode = code
+                    isScannerPresented = false
+                }
+            }
+
+            NavigationLink("Manual pairing") {
+                Form {
+                    manualCredentials
+                    if let message = errorMessage {
+                        connectionError(message)
+                    }
+                }
+                .navigationTitle("Manual pairing")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar(.visible, for: .navigationBar)
+            }
+
+            if store.isConnected {
+                Button("Disconnect", role: .destructive) { store.disconnect() }
+            } else if store.canConnect {
+                Button("Reconnect") { Task { await store.connect() } }
+            }
+
+            if let message = errorMessage {
+                connectionError(message)
+            }
+        } header: {
+            Text("Hub Connection")
+        } footer: {
+            Text("Show the pairing QR from Phone camera in desktop Hub.")
+        }
+    }
+
+    private var manualCredentials: some View {
+        Section {
             TextField("Hub URL", text: $store.hubURLInput)
                 .keyboardType(.URL)
                 .textInputAutocapitalization(.never)
@@ -41,12 +86,6 @@ struct ConnectionSectionView: View {
 
                 Spacer()
 
-                if store.connectionState != .disconnected || !store.pairingTokenInput.isEmpty {
-                    Button("Disconnect", role: .destructive) {
-                        store.disconnect(clearToken: false)
-                    }
-                }
-
                 if !store.pairingTokenInput.isEmpty {
                     Button("Clear Token") {
                         store.disconnect(clearToken: true)
@@ -55,19 +94,21 @@ struct ConnectionSectionView: View {
                 }
             }
             .buttonStyle(.borderless)
-
-            if let message = errorMessage {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            }
-        } header: {
-            Text("Hub Connection")
         } footer: {
-            Text(
-                "Copy the URL and pairing token from Companion in Hub. For direct Wi-Fi or USB pairing, also paste the fingerprint shown for that HTTPS listener."
-            )
+            Text("Copy the URL, token, and any certificate fingerprint shown under Manual pairing in desktop Hub.")
         }
+    }
+
+    private func connectAfterScan() {
+        guard let code = scannedCode else { return }
+        scannedCode = nil
+        Task { await store.connect(scanned: code) }
+    }
+
+    private func connectionError(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle")
+            .font(.footnote)
+            .foregroundStyle(.red)
     }
 
     private var errorMessage: String? {

@@ -3,6 +3,30 @@ import XCTest
 @testable import OztonHub
 
 final class CompanionProtocolTests: XCTestCase {
+    func testPairingQRValidatesTheListenerOriginAndPin() throws {
+        let data = try FixtureLoader.loadData(named: "pairing-qr.json")
+        let qr = try XCTUnwrap(CompanionPairingCode(scanned: String(decoding: data, as: UTF8.self)))
+        XCTAssertEqual(qr.configuration.baseURL.absoluteString, "https://192.168.1.20:8710")
+        XCTAssertEqual(qr.configuration.tlsPin?.host, "192.168.1.20")
+        XCTAssertEqual(qr.configuration.tlsPin?.port, 8710)
+        XCTAssertFalse(String(reflecting: qr).contains(qr.configuration.token))
+
+        let original = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for (key, value) in [
+            ("kind", "unknown"), ("version", 2), ("token", "wrong"),
+            ("fingerprint", "wrong"), ("fingerprint", NSNull()),
+            ("url", "https://192.168.1.20:8710/other"),
+            ("url", "https://192.168.1.20:70000"),
+            ("url", "https://example.com:8710"),
+            ("url", "http://192.168.1.20:8710")
+        ] as [(String, Any)] {
+            var payload = original
+            payload[key] = value
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+            XCTAssertNil(CompanionPairingCode(scanned: text), key)
+        }
+    }
+
     func testNormalizeBaseURL() throws {
         let loopback = try CompanionProtocol.normalizeBaseURL("  http://127.0.0.1:8080///  ")
         XCTAssertEqual(loopback.absoluteString, "http://127.0.0.1:8080")

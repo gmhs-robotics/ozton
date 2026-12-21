@@ -4,6 +4,36 @@ import XCTest
 
 @MainActor
 final class CompanionStoreTests: XCTestCase {
+    func testScanConnectsWithoutEnteringCredentials() async throws {
+        let suite = "CompanionStoreTests.qr.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = "100.64.98.23"
+        let token = String(repeating: "a", count: 48)
+        let code = try XCTUnwrap(CompanionPairingCode(scanned: """
+            {"kind":"ozton-hub-pairing","version":1,"url":"http://\(host):8710","token":"\(token)"}
+            """))
+        let status = try FixtureLoader.loadData(named: "status.json")
+        MockURLProtocol.register(host: host) { request in
+            let authenticated = request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)"
+                && request.url?.path == "/v1/status"
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: authenticated ? 200 : 401, httpVersion: nil, headerFields: nil
+            )!
+            return (response, status)
+        }
+        defer { MockURLProtocol.unregister(host: host) }
+        let client = CompanionClient(session: MockURLProtocol.makeSession())
+        let store = CompanionStore(client: client, defaults: defaults)
+        defer { store.disconnect() }
+
+        await store.connect(scanned: code)
+        XCTAssertTrue(store.isConnected)
+        XCTAssertNil(code.configuration.tlsPin)
+        XCTAssertTrue(store.certificateFingerprintInput.isEmpty)
+        XCTAssertEqual(CompanionStore(defaults: defaults).pairingTokenInput, "")
+    }
+
     func testFieldScanLaunchWaitsForActiveToolsAndOpensOnlyOnce() {
         let store = CompanionStore(launchArguments: ["--open-field-scan"])
         XCTAssertFalse(store.isFieldScanPresented)

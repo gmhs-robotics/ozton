@@ -17,6 +17,7 @@ impl Workspace {
         let mut notices = Vec::new();
         if self.companion_project.as_deref() != root {
             self.listener = None;
+            self.pairing_code = None;
             self.companion_project = root.map(Path::to_path_buf);
         }
         let mut closed = Vec::new();

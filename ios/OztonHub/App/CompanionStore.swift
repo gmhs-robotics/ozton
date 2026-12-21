@@ -229,6 +229,13 @@ final class CompanionStore {
 
     // MARK: - Hub Connection
 
+    func connect(scanned code: CompanionPairingCode) async {
+        hubURLInput = code.configuration.baseURL.absoluteString
+        pairingTokenInput = code.configuration.token
+        certificateFingerprintInput = code.fingerprint ?? ""
+        await connect()
+    }
+
     func connect() async {
         stopStreamingToHub()
         poller.stop()

@@ -76,10 +76,12 @@ Once your connection is ready:
 
 1. Open the project and go to **Field → + Source → Phone camera**.
 2. Open **Choose network interface** and select the interface the iPhone can reach. For USB, select the tether interface. It appears as **iPhone USB tether** when the NixOS module names it `oztoniphone`. The picker fills in the address and default port `8710`. You can also enter an address and port directly. **This computer only** is for local testing.
-3. Choose **Start private listener**. Enter the displayed Hub URL, pairing token and certificate fingerprint in the iPhone companion. Direct Wi-Fi and USB use pinned HTTPS. If both devices use Tailscale, the verified private Tailscale address lets you pair with the URL and token over the tunnel.
+3. Choose **Start private listener**, then **Show pairing QR**. On the iPhone, open Ozton Hub, select **Hub → Scan pairing QR**, and point the camera at the code. The phone connects as soon as it reads the code.
 4. Open **Tools → Field scan** on the iPhone. Scan the installed VEX GPS wall strips and lock a stationary tripod before publishing a surveyed robot tag. The camera session appears in Hub after the first observation. **Review capture** opens the project's recording.
 
-If pairing times out, check reachability, the listener address, and whether the firewall allows the selected port on the chosen interface. If the phone reports an untrusted certificate after the listener restarts, use the pairing token and certificate fingerprint currently displayed in Hub.
+For a phone without camera access, use **Manual pairing** on both devices. The QR and manual details cover the same connection. Direct Wi-Fi and USB use pinned HTTPS. A verified private Tailscale address uses the encrypted tunnel. Keep the QR private because it grants access for the lifetime of the listener.
+
+If pairing times out, check reachability, the listener address, and whether the firewall allows the selected port on the chosen interface. Scan the current QR after restarting the desktop listener or fully quitting the iPhone app. The iPhone keeps the pairing token in memory.
 
 The phone computes both poses on-device and publishes observations by default. Optional video provides the field-side preview. The [recording guide](recording.md) lists the streams each source supplies and where Hub stores diagnostics.
 
