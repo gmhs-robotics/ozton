@@ -129,31 +129,6 @@ fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&
         .collect()
 }
 
-/// Truth trajectory polyline extracted directly from simulation pose rows up to `t` (or full if `future`).
-pub fn sim_trail(s: &Session, t: f64, future: bool) -> Vec<[f32; 3]> {
-    let Some(indices) = s.streams.get(SIM_POSE_STREAM) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut last: Option<[f32; 2]> = None;
-    for &i in indices {
-        let row = &s.rows[i];
-        if !future && row.time.is_some_and(|rt| rt > t) {
-            break;
-        }
-        if let (Some(x), Some(y), Some(h)) =
-            (row.num("x_m"), row.num("y_m"), row.num("heading_rad"))
-        {
-            let pt = [x as f32, y as f32];
-            if last.is_none_or(|[lx, ly]| (pt[0] - lx).hypot(pt[1] - ly) >= 0.012) {
-                last = Some(pt);
-                out.push([pt[0], pt[1], h as f32]);
-            }
-        }
-    }
-    out
-}
-
 pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
     let row = s.latest(KIND_SIM_PIECES, t)?;
     let b64 = row.label("b64")?;

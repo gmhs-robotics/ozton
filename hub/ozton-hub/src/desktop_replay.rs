@@ -22,6 +22,7 @@ pub struct Replay {
     top: bool,
     follow: bool,
     future: bool,
+    full_trail: bool,
     ranges: bool,
     reference: bool,
     layers: [bool; 5],
@@ -56,6 +57,7 @@ impl Default for Replay {
             top: false,
             follow: false,
             future: false,
+            full_trail: false,
             ranges: true,
             reference: true,
             layers: [true, true, true, false, false],
@@ -196,7 +198,7 @@ impl Replay {
                     ui.close_menu();
                 }
                 ui.separator();
-                ui.checkbox(&mut self.future, "Future trail");
+                self.trail_controls(ui);
                 ui.checkbox(&mut self.ranges, "Measured ranges");
             });
         });
@@ -268,7 +270,7 @@ impl Replay {
             }
         });
         ui.menu_button("Overlays", |ui| {
-            ui.checkbox(&mut self.future, "Future trail");
+            self.trail_controls(ui);
             ui.checkbox(&mut self.reference, "Planned path");
             ui.checkbox(&mut self.ranges, "Measured ranges");
             for (i, name) in scene::NAMES.iter().enumerate() {
@@ -277,6 +279,13 @@ impl Replay {
             ui.separator();
             ui.checkbox(&mut self.show_statistics, "Render statistics");
         });
+    }
+
+    fn trail_controls(&mut self, ui: &mut eg::Ui) {
+        ui.checkbox(&mut self.full_trail, "Full trail")
+            .on_hover_text("Show the whole traveled trail. The default shows the last 30 seconds.");
+        ui.checkbox(&mut self.future, "Future trail")
+            .on_hover_text("Show the next 30 seconds, or the rest of the run with Full trail.");
     }
     pub fn camera_input(&mut self, ui: &eg::Ui, response: &eg::Response, rect: eg::Rect) -> bool {
         self.scene_camera_input(ui, response, rect, SceneView::Field)

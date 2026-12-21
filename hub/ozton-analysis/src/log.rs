@@ -195,6 +195,18 @@ impl Session {
         before.last().map(|&i| &self.rows[i])
     }
 
+    /// Visits the timed rows in an inclusive elapsed-time range, in replay order.
+    pub fn rows_between(&self, stream: &str, start: f64, end: f64) -> impl Iterator<Item = &Row> {
+        let indices = self
+            .streams
+            .get(stream)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let first = indices.partition_point(|&i| self.rows[i].time.is_some_and(|t| t < start));
+        let (window, _) = self.split_at_time(&indices[first..], end);
+        window.iter().map(|&i| &self.rows[i])
+    }
+
     /// The rows at the neighboring timestamps. Keep the last row at each
     /// timestamp so interpolation and exact seeks agree on repeated times.
     pub(crate) fn surrounding(&self, indices: &[usize], time: f64) -> (Option<&Row>, Option<&Row>) {
@@ -347,6 +359,37 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn stream_range_includes_both_bounds_and_keeps_repeated_times() {
+        let mut recording = wire::FILE_HEADER.to_vec();
+        let mut frame = Vec::new();
+        for (kind, time_ms) in [
+            ("POSE", 30),
+            ("POSE", 20),
+            ("OTHER", 20),
+            ("POSE", 20),
+            ("POSE", 10),
+        ] {
+            wire::encode(
+                &mut frame,
+                kind,
+                Some(Duration::from_millis(time_ms)),
+                std::iter::empty::<(&str, wire::Value<'_>)>(),
+            )
+            .unwrap();
+            recording.extend_from_slice(&frame);
+        }
+        let sessions = parse(recording.as_slice()).unwrap();
+        let session = &sessions[0];
+        let lines: Vec<_> = session
+            .rows_between("POSE", 0.01, 0.02)
+            .map(|row| row.line)
+            .collect();
+        assert_eq!(lines, [2, 4, 1]);
+        assert_eq!(session.rows_between("POSE", 0.02, 0.01).count(), 0);
+        assert_eq!(session.rows_between("MISSING", 0.0, 0.02).count(), 0);
+    }
 
     #[test]
     fn reads_binary_frames_and_preserves_typed_json() {
