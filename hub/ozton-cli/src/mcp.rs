@@ -248,7 +248,6 @@ const TOOLS: &[ToolDef] = &[
             ("field", "optional_string"),
             ("duration_s", "optional_number"),
             ("seed", "optional_integer"),
-            ("rebuild", "optional_boolean"),
         ],
     ),
     (
@@ -393,10 +392,6 @@ fn call(params: &Value) -> Result<Value, String> {
             None => "0".to_owned(),
             Some(v) => format_arg("seed", "optional_integer", v)?,
         };
-        let rebuild = match input.get("rebuild") {
-            None => "true".to_owned(),
-            Some(v) => format_arg("rebuild", "optional_boolean", v)?,
-        };
         return crate::agent::dispatch(&[
             "sim-run".into(),
             dir.to_owned(),
@@ -404,7 +399,6 @@ fn call(params: &Value) -> Result<Value, String> {
             field,
             duration_s,
             seed,
-            rebuild,
         ]);
     }
     if name == "sim_batch" {

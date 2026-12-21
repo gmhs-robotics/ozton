@@ -15,7 +15,9 @@ ozton-diagnostics = { path = "../../robot/ozton-diagnostics" }
 rayon = "1.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
 thiserror = "2"
+toml = "0.8"
 
 [lints.rust]
 warnings = "deny"

@@ -111,7 +111,6 @@ pub struct Sim {
     pub speed: SimSpeed,
     pub seed: u64,
     build_rx: Option<mpsc::Receiver<Result<PathBuf, String>>>,
-    built_binary: Option<PathBuf>,
     child: Option<Child>,
     #[cfg(unix)]
     bridge: Option<ipc::IpcBridge>,
@@ -139,7 +138,6 @@ impl Default for Sim {
             speed: SimSpeed::Realtime,
             seed: 0x2800_2A00_CAFE_BABE,
             build_rx: None,
-            built_binary: None,
             child: None,
             #[cfg(unix)]
             bridge: None,
@@ -206,8 +204,7 @@ impl Sim {
 
     pub fn force_refresh_routes(&mut self, root: Option<&Path>) {
         if self.routes_root.as_deref() != root {
-            // A cached or still-building binary belongs to the previous project.
-            self.built_binary = None;
+            // Discard the build result when switching to another project.
             self.build_rx = None;
         }
         self.routes_root = root.map(Path::to_path_buf);
@@ -293,7 +290,7 @@ impl Sim {
         }
     }
 
-    pub fn start_or_build(&mut self, root: &Path, force_rebuild: bool) {
+    fn start(&mut self, root: &Path) {
         self.refresh_routes(Some(root));
         if let Err(error) = SimRobotSpec::discover(root) {
             self.last_error = Some(error.to_string());
@@ -301,20 +298,12 @@ impl Sim {
         }
         self.last_error = None;
         self.stop();
-        if !force_rebuild {
-            if let Some(bin) = self.built_binary.clone().filter(|p| p.is_file()) {
-                if let Err(err) = self.spawn_binary(root, &bin) {
-                    self.last_error = Some(err);
-                }
-                return;
-            }
-        }
         let project_root = root.to_path_buf();
         let (tx, rx) = mpsc::channel();
         self.build_rx = Some(rx);
         thread::spawn(move || {
-            let res = ozton_sim_opt::build_host_sim_binary(&project_root, force_rebuild)
-                .map_err(|e| e.to_string());
+            let res =
+                ozton_sim_opt::build_host_sim_binary(&project_root).map_err(|e| e.to_string());
             let _ = tx.send(res);
         });
     }
@@ -338,7 +327,6 @@ impl Sim {
             match rx.try_recv() {
                 Ok(Ok(bin)) => {
                     self.build_rx = None;
-                    self.built_binary = Some(bin.clone());
                     if let Some(root) = root {
                         match self.spawn_binary(root, &bin) {
                             Ok(()) => return Some(Ok("Simulation started")),
@@ -557,21 +545,11 @@ impl Sim {
         if ui
             .add_enabled_ui(can_run, |ui| theme::primary(ui, run_label))
             .inner
-            .on_hover_text("Compile (if needed) and launch the robot in the 3D physics simulator")
+            .on_hover_text("Build the current firmware and launch the 3D simulation")
             .clicked()
         {
             if let Some(root) = root {
-                self.start_or_build(root, false);
-            }
-        }
-
-        if ui
-            .add_enabled(can_run, eg::Button::new("Rebuild"))
-            .on_hover_text("Recompile the robot code for host physics simulation and run")
-            .clicked()
-        {
-            if let Some(root) = root {
-                self.start_or_build(root, true);
+                self.start(root);
             }
         }
 
