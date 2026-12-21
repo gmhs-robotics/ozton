@@ -82,19 +82,20 @@ impl Default for Comparison {
 }
 
 impl Comparison {
-    pub(super) fn ui(&mut self, ctx: &eg::Context, tabs: &[Tab]) {
+    pub(super) fn ui(&mut self, ctx: &eg::Context, tabs: &[Tab]) -> Option<(u64, f64)> {
         if !self.open {
-            return;
+            return None;
         }
         self.poll(ctx);
         let candidates: Vec<_> = tabs.iter().filter_map(Candidate::new).collect();
         let mut open = self.open;
-        eg::Window::new("Compare poses")
+        let result = eg::Window::new("Compare poses")
             .open(&mut open)
             .default_width(500.0)
             .vscroll(true)
             .show(ctx, |ui| self.contents(ui, &candidates));
         self.open = open;
+        result?.inner?
     }
 
     fn poll(&mut self, ctx: &eg::Context) {
@@ -111,12 +112,12 @@ impl Comparison {
         self.work = None;
     }
 
-    fn contents(&mut self, ui: &mut eg::Ui, candidates: &[Candidate<'_>]) {
+    fn contents(&mut self, ui: &mut eg::Ui, candidates: &[Candidate<'_>]) -> Option<(u64, f64)> {
         if candidates.is_empty() {
             self.sides = Default::default();
             self.outcome = None;
             ui.label("Open a replay with recorded robot poses to get started.");
-            return;
+            return None;
         }
 
         let previous = (self.timing, self.max_gap_ms, self.sides.clone());
@@ -184,11 +185,15 @@ impl Comparison {
             ui.spinner();
         }
         match &self.outcome {
-            Some(Ok(value)) => report::show(ui, value),
+            Some(Ok(value)) => {
+                let (side, time) = report::show(ui, value)?;
+                Some((self.sides[side].tab_id()?, time))
+            }
             Some(Err(message)) => {
                 ui.colored_label(ui.visuals().error_fg_color, message);
+                None
             }
-            None => {}
+            None => None,
         }
     }
 
