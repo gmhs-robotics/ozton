@@ -41,7 +41,8 @@ The default firmware performs no logging. The `logging` feature emits USB diagno
 
 Public documentation lives in docs/src. Keep examples and the README aligned with API changes; run `mdbook build docs` before publishing the book. The production documentation project is ozton-docs on Vercel.
 
-## Ozton integration and Xcode handoff
+## Cross-machine agent workflow
 
-- Use isolated worktrees when parallel agents need them. The handoff is not finished until the verified changes are integrated in a new commit on Ozton’s private `main` and the regular Mac checkout at `~/Developer/ozton` is synced to it. Build Ozton Hub from the normal main checkout, not from a temporary worktree.
-- Preserve local edits and Xcode signing. Follow repository protections and approval requirements; do not force-push. Report the landed SHA, checks, and any validation still needed on real hardware.
+- See [docs/agent-workflow.md](docs/agent-workflow.md) for T3 host roles, Basic Memory vs. Git boundaries, worktree/integration rules, and the blocker protocol.
+- One writer works on clean `main`; parallel writers use task-scoped worktrees from the same base SHA with explicit file ownership and hand a fetchable commit, checks run, and unverified items to the lead.
+- Integration lands as a new commit on `main` (no force-push), with `~/Developer/ozton` on the Mac synced to that exact SHA before building Ozton Hub. Preserve local edits and Xcode signing. Report the landed SHA, checks, and any missing physical hardware validation.
