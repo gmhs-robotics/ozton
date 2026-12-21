@@ -1,4 +1,5 @@
 //! Native Ozton engineering workspace.
+#![recursion_limit = "256"]
 pub use ozton_analysis::log;
 
 mod brain_screen;
@@ -29,6 +30,7 @@ mod desktop_tuning;
 mod field_map;
 mod layout;
 mod models;
+mod render3d;
 mod scene;
 mod sim_events;
 
@@ -39,8 +41,7 @@ use desktop_project::{Preferences, prefs_path, write_json};
 use desktop_shell::Page;
 use desktop_tasks::Runs;
 use desktop_theme as theme;
-use egui_macroquad::egui as eg;
-use macroquad::prelude::*;
+use eframe::egui as eg;
 use ozton_analysis::project::{self, Project};
 use serde_json::Value;
 
@@ -132,79 +133,74 @@ pub fn value_ui(ui: &mut eg::Ui, value: &Value) {
     });
     ui.add(eg::Label::new(eg::RichText::new(text).monospace()).wrap());
 }
-fn conf() -> Conf {
-    Conf {
-        window_title: "Ozton Robot Hub".into(),
-        window_width: 1280,
-        window_height: 720,
-        high_dpi: true,
-        sample_count: 4,
-        ..Default::default()
-    }
-}
 fn main() -> std::process::ExitCode {
-    macroquad::Window::from_config(conf(), run());
-    std::process::ExitCode::SUCCESS
+    desktop_journal::initialize();
+    let options = eframe::NativeOptions {
+        viewport: eg::ViewportBuilder::default()
+            .with_title("Ozton Hub")
+            .with_inner_size([1280.0, 720.0])
+            .with_min_inner_size([640.0, 420.0]),
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        "Ozton Hub",
+        options,
+        Box::new(|cc| {
+            if let Some(render_state) = cc.wgpu_render_state.as_ref() {
+                render3d::init_renderer(render_state);
+            }
+            let mut app = App::new();
+            app.field
+                .pending_recordings
+                .extend(std::env::args_os().skip(1).map(PathBuf::from));
+            theme::install_fonts(&cc.egui_ctx);
+            cc.egui_ctx.set_zoom_factor(app.prefs.ui_scale());
+            theme::apply(&cc.egui_ctx, app.prefs.light, app.prefs.accent);
+            Ok(Box::new(app))
+        }),
+    );
+    desktop_journal::event("INFO", "hub", "closed normally");
+    match result {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            desktop_journal::event("ERROR", "hub", &format!("eframe exited with error: {error}"));
+            eprintln!("Ozton Hub failed to start: {error}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
-async fn run() {
-    desktop_journal::initialize();
-    let mut app = App::new();
-    app.field
-        .pending_recordings
-        .extend(std::env::args_os().skip(1).map(PathBuf::from));
-    egui_macroquad::cfg(|ctx| {
-        theme::install_fonts(ctx);
-        ctx.set_zoom_factor(app.prefs.ui_scale());
-        theme::apply(ctx, app.prefs.light, app.prefs.accent);
-    });
-    prevent_quit();
-    loop {
-        app.poll();
+impl eframe::App for App {
+    fn update(&mut self, ctx: &eg::Context, _frame: &mut eframe::Frame) {
+        let dt = ctx.input(|i| i.stable_dt as f64);
+        self.poll(dt);
         #[cfg(unix)]
-        app.sync_ipc();
-        if is_quit_requested() {
-            app.request_close();
-            if app.exit {
-                break;
+        self.sync_ipc();
+
+        if ctx.input(|i| i.viewport().close_requested()) && !self.exit {
+            self.request_close();
+            if !self.exit {
+                ctx.send_viewport_cmd(eg::ViewportCommand::CancelClose);
             }
         }
-        clear_background(theme::scene_color(
-            theme::Palette::new(app.prefs.light, app.prefs.accent).bg,
-        ));
-        egui_macroquad::ui(|ctx| {
-            let paste_shortcut = (is_key_down(KeyCode::LeftControl)
-                || is_key_down(KeyCode::RightControl)
-                || is_key_down(KeyCode::LeftSuper)
-                || is_key_down(KeyCode::RightSuper))
-                && is_key_pressed(KeyCode::V);
-            let shift_insert = (is_key_down(KeyCode::LeftShift)
-                || is_key_down(KeyCode::RightShift))
-                && is_key_pressed(KeyCode::Insert);
-            if paste_shortcut || shift_insert {
-                if let Some(text) = clipboard::get_text() {
-                    ctx.input_mut(|i| i.events.push(eg::Event::Paste(text)));
+
+        self.ui(ctx);
+        self.update_sim_input(ctx);
+        self.field.publish();
+
+        ctx.output_mut(|o| {
+            for cmd in &o.commands {
+                if let eg::OutputCommand::CopyText(text) = cmd {
+                    clipboard::set_text(text);
                 }
             }
-            scene::set_ui_screen(ctx.screen_rect());
-            app.ui(ctx);
-            app.update_sim_input(ctx);
-            app.field.publish();
-            ctx.output_mut(|o| {
-                for cmd in &o.commands {
-                    if let eg::OutputCommand::CopyText(text) = cmd {
-                        clipboard::set_text(text);
-                    }
-                }
-            });
         });
-        app.render();
-        set_default_camera();
-        egui_macroquad::draw();
-        if app.exit {
-            break;
+
+        if self.exit {
+            ctx.send_viewport_cmd(eg::ViewportCommand::Close);
+        } else {
+            ctx.request_repaint();
         }
-        next_frame().await;
     }
-    desktop_journal::event("INFO", "hub", "closed normally");
 }

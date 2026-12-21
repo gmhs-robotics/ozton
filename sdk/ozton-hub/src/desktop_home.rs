@@ -1,6 +1,6 @@
 //! Project launcher (shown only when no project is open) and shared 3D field viewport.
 use eg::RichText;
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use crate::{
     desktop_shell::Page,
@@ -126,6 +126,7 @@ impl App {
                 if visible_rect.is_positive() {
                     self.viewport = Some(visible_rect);
                     self.preview.camera_input(ui, &response, visible_rect);
+                    self.paint_robot_preview(ui, visible_rect);
                 }
             });
     }

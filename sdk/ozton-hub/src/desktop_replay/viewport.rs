@@ -1,5 +1,5 @@
-use egui_macroquad::egui as eg;
-use macroquad::prelude::*;
+use eframe::egui as eg;
+use crate::render3d::*;
 
 use super::{Replay, DEFAULT_CAMERA_DISTANCE};
 use crate::{log::Session, models, scene};
@@ -37,7 +37,6 @@ impl Replay {
             robot_model,
             self.layout,
         );
-        set_default_camera();
     }
 
     pub fn render_live(
@@ -55,7 +54,6 @@ impl Replay {
             if let Some(position) = pose {
                 scene::draw_live_robot(position, cfg, robot_model);
             }
-            set_default_camera();
         }
     }
 
@@ -105,7 +103,6 @@ impl Replay {
         if let Some(plane) = screen_plane {
             self.brain_screen.draw(plane);
         }
-        set_default_camera();
     }
 
     pub fn render_setup(
@@ -149,7 +146,6 @@ impl Replay {
                 scene::draw_field(cfg, assets, scene::FieldLayout::Match);
             }
             scene::draw_setup(cfg, robot);
-            set_default_camera();
         }
     }
 
@@ -190,8 +186,6 @@ impl Replay {
             z_near: 0.08 * scale.min(1.0),
             z_far: 35.0 * scale.max(1.0),
             aspect: Some(rect.width() / rect.height()),
-            viewport: Some(scene::viewport(rect)),
-            ..Default::default()
         });
         true
     }

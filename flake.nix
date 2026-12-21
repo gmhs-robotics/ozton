@@ -61,6 +61,7 @@
           (pkgs.libxinerama or pkgs.xorg.libXinerama)
           (pkgs.libxfixes or pkgs.xorg.libXfixes)
           libglvnd
+          vulkan-loader
           wayland
           dbus
           libxkbcommon

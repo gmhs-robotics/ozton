@@ -1,8 +1,8 @@
 //! Interactive replay controls, plots and native 3D viewport.
 use std::collections::HashMap;
 
-use egui_macroquad::egui as eg;
-use macroquad::prelude::*;
+use eframe::egui as eg;
+use crate::render3d::*;
 
 use crate::{models, scene};
 const DEFAULT_CAMERA_DISTANCE: f32 = 6.9;
@@ -284,7 +284,8 @@ pub(crate) fn draw_fps_overlay(
     rect: eg::Rect,
     robot_model: Option<&models::RobotModel>,
 ) {
-    let fps = macroquad::time::get_fps();
+    let dt = ui.ctx().input(|i| i.stable_dt);
+    let fps = if dt > 1e-4 { (1.0 / dt).round() as i32 } else { 0 };
     let label = match robot_model {
         Some(m) => {
             let tris = m.triangles;

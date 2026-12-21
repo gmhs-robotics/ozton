@@ -8,7 +8,7 @@ use std::{
     time::Instant,
 };
 
-use macroquad::prelude::*;
+use crate::render3d::*;
 use ozton_analysis::project::{Cad, Config};
 use ozton_sim_core::{protocol::BodyPose, SimRobotSpec};
 

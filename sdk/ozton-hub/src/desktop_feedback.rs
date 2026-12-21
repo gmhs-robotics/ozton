@@ -1,7 +1,7 @@
 //! Desktop feedback for completed actions and background operations.
 use std::{collections::VecDeque, time::Instant};
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use crate::theme::{self, Palette};
 

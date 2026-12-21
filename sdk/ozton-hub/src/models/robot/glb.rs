@@ -1,7 +1,7 @@
 //! Decode robot GLB meshes once, preserving assembly instances and Onshape occurrence paths.
 use std::path::Path;
 
-use macroquad::prelude::*;
+use crate::render3d::*;
 use meshopt::{DecodePosition, SimplifyOptions};
 
 use crate::models::gpu::{GpuMesh, GpuVertex};

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use super::super::Source;
 use crate::{App, clipboard};

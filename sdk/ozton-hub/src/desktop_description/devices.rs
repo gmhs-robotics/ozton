@@ -1,6 +1,6 @@
 //! VEXcode-inspired device list and 3-step Add / Edit flow for Ozton devices.
 use eg::{CornerRadius, RichText, Stroke, Vec2};
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use ozton_robot::{self as d, Angle, Device, DeviceKind, Length, MotorKind, Robot};
 
 use super::{

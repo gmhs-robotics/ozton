@@ -1,7 +1,7 @@
 //! Field and CAD visual metadata editor. Hardware description lives in `robot.yaml`.
 use std::collections::BTreeMap;
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use ozton_analysis::project::{Cad, Project};
 
 #[derive(Default)]

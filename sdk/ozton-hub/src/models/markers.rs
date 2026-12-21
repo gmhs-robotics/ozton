@@ -1,6 +1,6 @@
 //! Optical references mounted on the native CAD geometry.
 
-use macroquad::prelude::*;
+use crate::render3d::*;
 
 use super::{Model, rgb};
 

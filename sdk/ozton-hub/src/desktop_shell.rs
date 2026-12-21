@@ -1,6 +1,6 @@
 //! Top-level launcher vs Project IDE workspace tabs, global controls, and status.
 use eg::{Frame, Key, Modifiers, RichText};
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use crate::{
     desktop_feedback,
@@ -197,7 +197,7 @@ impl App {
         if self.project.is_none() {
             return;
         }
-        if macroquad::input::is_key_pressed(macroquad::input::KeyCode::F1)
+        if ctx.input(|i| i.key_pressed(Key::F1))
             || ctx.input_mut(|i| {
                 i.consume_key(Modifiers::COMMAND, Key::K)
                     || i.consume_key(Modifiers::COMMAND, Key::P)
@@ -228,7 +228,7 @@ impl App {
         {
             self.start_run();
         }
-        if macroquad::input::is_key_pressed(macroquad::input::KeyCode::F5) {
+        if ctx.input(|i| i.key_pressed(Key::F5)) {
             self.run_recording();
         }
         if self.dirty && ctx.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::S)) {

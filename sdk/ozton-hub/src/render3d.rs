@@ -1,0 +1,375 @@
+//! WebGPU-backed 3D scene recording and viewport painting for Ozton Hub.
+mod wgpu_pass;
+
+use std::{
+    cell::RefCell,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, RwLock,
+    },
+};
+
+use eframe::egui as eg;
+pub use glam::{vec2, vec3, vec4, Mat4, Quat, Vec2, Vec3};
+
+pub use wgpu_pass::init_renderer;
+
+use crate::models::gpu::{GpuMeshData, GpuVertex};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Color {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+    pub a: f32,
+}
+
+impl Color {
+    pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
+        Self { r, g, b, a }
+    }
+
+    pub fn to_rgba8(self) -> [u8; 4] {
+        [
+            (self.r.clamp(0.0, 1.0) * 255.0).round() as u8,
+            (self.g.clamp(0.0, 1.0) * 255.0).round() as u8,
+            (self.b.clamp(0.0, 1.0) * 255.0).round() as u8,
+            (self.a.clamp(0.0, 1.0) * 255.0).round() as u8,
+        ]
+    }
+
+    pub fn to_f32_array(self) -> [f32; 4] {
+        [self.r, self.g, self.b, self.a]
+    }
+}
+
+pub const WHITE: Color = Color::new(1.0, 1.0, 1.0, 1.0);
+pub const RED: Color = Color::new(0.90, 0.16, 0.22, 1.0);
+pub const LIME: Color = Color::new(0.0, 0.62, 0.18, 1.0);
+pub const GREEN: Color = Color::new(0.0, 0.89, 0.19, 1.0);
+pub const SKYBLUE: Color = Color::new(0.40, 0.75, 1.0, 1.0);
+pub const ORANGE: Color = Color::new(1.0, 0.63, 0.0, 1.0);
+pub const MAGENTA: Color = Color::new(1.0, 0.0, 1.0, 1.0);
+pub const YELLOW: Color = Color::new(0.99, 0.98, 0.0, 1.0);
+pub const PINK: Color = Color::new(1.0, 0.43, 0.76, 1.0);
+pub const BROWN: Color = Color::new(0.50, 0.42, 0.31, 1.0);
+
+#[derive(Clone, Copy, Debug)]
+pub struct Vertex {
+    pub position: Vec3,
+    pub uv: Vec2,
+    pub color: [u8; 4],
+}
+
+impl Vertex {
+    pub fn new2(position: Vec3, uv: Vec2, color: Color) -> Self {
+        Self {
+            position,
+            uv,
+            color: color.to_rgba8(),
+        }
+    }
+}
+
+static NEXT_TEXTURE_ID: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone)]
+pub struct Texture2D {
+    pub(crate) inner: Arc<TextureData>,
+}
+
+pub(crate) struct TextureData {
+    pub id: u64,
+    pub version: AtomicU64,
+    pub state: RwLock<(u32, u32, Vec<u8>)>,
+}
+
+impl Texture2D {
+    pub fn from_rgba8(width: u16, height: u16, bytes: &[u8]) -> Self {
+        Self {
+            inner: Arc::new(TextureData {
+                id: NEXT_TEXTURE_ID.fetch_add(1, Ordering::Relaxed),
+                version: AtomicU64::new(1),
+                state: RwLock::new((u32::from(width), u32::from(height), bytes.to_vec())),
+            }),
+        }
+    }
+
+    pub fn update_from_bytes(&self, width: u32, height: u32, bytes: &[u8]) {
+        if let Ok(mut guard) = self.inner.state.write() {
+            guard.0 = width;
+            guard.1 = height;
+            guard.2.clear();
+            guard.2.extend_from_slice(bytes);
+            self.inner.version.fetch_add(1, Ordering::Release);
+        }
+    }
+}
+
+pub struct Mesh {
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u16>,
+    pub texture: Option<Texture2D>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Projection {
+    #[default]
+    Perspective,
+    Orthographics,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Camera3D {
+    pub position: Vec3,
+    pub target: Vec3,
+    pub up: Vec3,
+    pub projection: Projection,
+    pub fovy: f32,
+    pub z_near: f32,
+    pub z_far: f32,
+    pub aspect: Option<f32>,
+}
+
+impl Default for Camera3D {
+    fn default() -> Self {
+        Self {
+            position: vec3(0.0, 2.0, 4.0),
+            target: Vec3::ZERO,
+            up: Vec3::Y,
+            projection: Projection::Perspective,
+            fovy: 45.0_f32.to_radians(),
+            z_near: 0.08,
+            z_far: 35.0,
+            aspect: None,
+        }
+    }
+}
+
+pub trait Camera {
+    fn matrix(&self) -> Mat4;
+}
+
+impl Camera for Camera3D {
+    fn matrix(&self) -> Mat4 {
+        let aspect = self.aspect.unwrap_or(16.0 / 9.0).max(1e-3);
+        let view = Mat4::look_at_rh(self.position, self.target, self.up);
+        let proj = match self.projection {
+            Projection::Perspective => {
+                Mat4::perspective_rh_gl(self.fovy, aspect, self.z_near, self.z_far)
+            }
+            Projection::Orthographics => {
+                let top = self.fovy * 0.5;
+                let right = top * aspect;
+                Mat4::orthographic_rh_gl(-right, right, -top, top, self.z_near, self.z_far)
+            }
+        };
+        proj * view
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct TexturedVertex {
+    pub pos: [f32; 3],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
+}
+
+pub(crate) struct TexturedDraw {
+    pub texture: Texture2D,
+    pub vertices: Vec<TexturedVertex>,
+    pub indices: Vec<u16>,
+}
+
+pub(crate) struct ScenePass {
+    pub view_proj: Mat4,
+    pub static_draws: Vec<(Arc<GpuMeshData>, Mat4)>,
+    pub triangles: Vec<GpuVertex>,
+    pub lines: Vec<GpuVertex>,
+    pub textured: Vec<TexturedDraw>,
+}
+
+impl ScenePass {
+    fn new(view_proj: Mat4) -> Self {
+        Self {
+            view_proj,
+            static_draws: Vec::new(),
+            triangles: Vec::new(),
+            lines: Vec::new(),
+            textured: Vec::new(),
+        }
+    }
+}
+
+thread_local! {
+    static ACTIVE_PASS: RefCell<Option<ScenePass>> = const { RefCell::new(None) };
+}
+
+pub fn set_camera(camera: &dyn Camera) {
+    let vp = camera.matrix();
+    ACTIVE_PASS.with(|cell| {
+        *cell.borrow_mut() = Some(ScenePass::new(vp));
+    });
+}
+
+pub(crate) fn take_scene_pass() -> Option<ScenePass> {
+    ACTIVE_PASS.with(|cell| cell.borrow_mut().take())
+}
+
+pub(crate) fn record_gpu_mesh(data: &Arc<GpuMeshData>, world: Mat4) {
+    ACTIVE_PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            pass.static_draws.push((Arc::clone(data), world));
+        }
+    });
+}
+
+pub fn draw_line_3d(start: Vec3, end: Vec3, color: Color) {
+    let c = color.to_f32_array();
+    ACTIVE_PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            pass.lines.push(GpuVertex {
+                pos: start.to_array(),
+                color: c,
+            });
+            pass.lines.push(GpuVertex {
+                pos: end.to_array(),
+                color: c,
+            });
+        }
+    });
+}
+
+pub fn draw_mesh(mesh: &Mesh) {
+    ACTIVE_PASS.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let Some(pass) = borrow.as_mut() else {
+            return;
+        };
+        if let Some(texture) = &mesh.texture {
+            let vertices = mesh
+                .vertices
+                .iter()
+                .map(|v| TexturedVertex {
+                    pos: v.position.to_array(),
+                    uv: v.uv.to_array(),
+                    color: [
+                        f32::from(v.color[0]) / 255.0,
+                        f32::from(v.color[1]) / 255.0,
+                        f32::from(v.color[2]) / 255.0,
+                        f32::from(v.color[3]) / 255.0,
+                    ],
+                })
+                .collect();
+            pass.textured.push(TexturedDraw {
+                texture: texture.clone(),
+                vertices,
+                indices: mesh.indices.clone(),
+            });
+            return;
+        }
+        pass.triangles.reserve(mesh.indices.len());
+        for &idx in &mesh.indices {
+            if let Some(v) = mesh.vertices.get(usize::from(idx)) {
+                pass.triangles.push(GpuVertex {
+                    pos: v.position.to_array(),
+                    color: [
+                        f32::from(v.color[0]) / 255.0,
+                        f32::from(v.color[1]) / 255.0,
+                        f32::from(v.color[2]) / 255.0,
+                        f32::from(v.color[3]) / 255.0,
+                    ],
+                });
+            }
+        }
+    });
+}
+
+pub fn draw_cube(position: Vec3, size: Vec3, _texture: Option<&Texture2D>, color: Color) {
+    let h = size * 0.5;
+    let c = color.to_f32_array();
+    let corners = [
+        position + vec3(-h.x, -h.y, -h.z),
+        position + vec3(h.x, -h.y, -h.z),
+        position + vec3(h.x, h.y, -h.z),
+        position + vec3(-h.x, h.y, -h.z),
+        position + vec3(-h.x, -h.y, h.z),
+        position + vec3(h.x, -h.y, h.z),
+        position + vec3(h.x, h.y, h.z),
+        position + vec3(-h.x, h.y, h.z),
+    ];
+    const FACES: [[usize; 6]; 6] = [
+        [4, 5, 6, 4, 6, 7],
+        [1, 0, 3, 1, 3, 2],
+        [3, 7, 6, 3, 6, 2],
+        [0, 1, 5, 0, 5, 4],
+        [5, 1, 2, 5, 2, 6],
+        [0, 4, 7, 0, 7, 3],
+    ];
+    ACTIVE_PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            pass.triangles.reserve(36);
+            for face in FACES {
+                for idx in face {
+                    pass.triangles.push(GpuVertex {
+                        pos: corners[idx].to_array(),
+                        color: c,
+                    });
+                }
+            }
+        }
+    });
+}
+
+pub fn draw_sphere(center: Vec3, radius: f32, _texture: Option<&Texture2D>, color: Color) {
+    const STACKS: usize = 6;
+    const SLICES: usize = 10;
+    let c = color.to_f32_array();
+    ACTIVE_PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            pass.triangles.reserve(STACKS * SLICES * 6);
+            let point = |i: usize, j: usize| {
+                let phi = std::f32::consts::PI * i as f32 / STACKS as f32;
+                let theta = std::f32::consts::TAU * j as f32 / SLICES as f32;
+                center
+                    + vec3(
+                        radius * phi.sin() * theta.cos(),
+                        radius * phi.cos(),
+                        radius * phi.sin() * theta.sin(),
+                    )
+            };
+            for i in 0..STACKS {
+                for j in 0..SLICES {
+                    let p00 = point(i, j);
+                    let p10 = point(i + 1, j);
+                    let p11 = point(i + 1, j + 1);
+                    let p01 = point(i, j + 1);
+                    for p in [p00, p10, p11, p00, p11, p01] {
+                        pass.triangles.push(GpuVertex {
+                            pos: p.to_array(),
+                            color: c,
+                        });
+                    }
+                }
+            }
+        }
+    });
+}
+
+pub fn paint_viewport(
+    ui: &eg::Ui,
+    rect: eg::Rect,
+    bg: eg::Color32,
+    record: impl FnOnce(),
+) {
+    if rect.width() < 2.0 || rect.height() < 2.0 {
+        return;
+    }
+    ACTIVE_PASS.with(|cell| *cell.borrow_mut() = None);
+    record();
+    let Some(pass) = take_scene_pass() else {
+        return;
+    };
+    wgpu_pass::paint_pass(ui, rect, bg, pass);
+}

@@ -269,9 +269,9 @@ impl App {
         }
     }
 
-    pub(crate) fn poll(&mut self) {
+    pub(crate) fn poll(&mut self, dt: f64) {
         let root = self.root().map(Path::to_path_buf);
-        for result in self.field.poll(root.as_deref()) {
+        for result in self.field.poll(root.as_deref(), dt) {
             self.refresh_runs();
             match result {
                 Ok(message) => self.succeed(message),

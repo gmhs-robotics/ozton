@@ -1,6 +1,6 @@
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
-use super::super::{Data, Source, SplitMode, Tab, Workspace};
+use super::super::{render::paint_tab_3d, Data, Source, SplitMode, Tab, Workspace};
 use crate::{desktop_replay::draw_fps_overlay, theme};
 
 impl Tab {
@@ -66,10 +66,15 @@ impl Workspace {
         let visible: Vec<u64> = match self.split_mode {
             SplitMode::SplitRight | SplitMode::SplitBelow => {
                 let mut ids = Vec::new();
-                if let Some(a) = self.active {
+                if let Some(a) = self
+                    .active
+                    .filter(|id| self.tabs.iter().any(|t| t.id == *id && !t.detached))
+                {
                     ids.push(a);
                 }
-                if let Some(b) = self.secondary.filter(|b| Some(*b) != self.active) {
+                if let Some(b) = self.secondary.filter(|b| {
+                    Some(*b) != self.active && self.tabs.iter().any(|t| t.id == *b && !t.detached)
+                }) {
                     ids.push(b);
                 }
                 ids
@@ -77,7 +82,7 @@ impl Workspace {
             SplitMode::Single => self
                 .tabs
                 .iter()
-                .filter(|tab| Some(tab.id) == self.active || (self.tiled && tab.pinned))
+                .filter(|tab| !tab.detached && (Some(tab.id) == self.active || (self.tiled && tab.pinned)))
                 .map(|tab| tab.id)
                 .collect(),
         };
@@ -154,6 +159,9 @@ impl Workspace {
                         let (field, focused) =
                             view.viewports(ui, viewport, camera, &mut tab.replay);
                         tab.viewport = field;
+                        if let Some(field_rect) = field {
+                            paint_tab_3d(ui, field_rect, tab);
+                        }
                         if focused {
                             focus = Some(id);
                         }
@@ -176,6 +184,7 @@ impl Workspace {
                         }
                         tab.viewport = Some(viewport);
                         tab.replay.camera_input(ui, &response, viewport);
+                        paint_tab_3d(ui, viewport, tab);
                         if tab.replay.show_statistics {
                             draw_fps_overlay(ui, viewport, tab.geometry.robot.as_deref());
                         }

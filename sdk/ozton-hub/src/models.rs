@@ -1,9 +1,9 @@
 //! Native, offline geometry loading. No Vsim runtime or physics dependency.
 use std::{collections::BTreeMap, path::Path};
 
-use macroquad::prelude::*;
+use crate::render3d::*;
 
-mod gpu;
+pub(crate) mod gpu;
 mod markers;
 mod robot;
 mod surface;

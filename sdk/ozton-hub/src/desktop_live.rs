@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use crate::{
     theme::{self, Palette},
