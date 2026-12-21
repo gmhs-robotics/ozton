@@ -93,11 +93,13 @@ bool matchRuns(thread const Run *runs, uint count, device const StripLandmark *s
                 else next = min(next, errors);
             }
         }
-        if (best <= 2 && next < best + 3) {
+        uint maxErrors = bitCount < 26 ? 1u : 2u;
+        uint minMargin = bitCount < 26 ? 4u : 3u;
+        if (best <= maxErrors && next < best + minMargin) {
             sawAmbiguous = true;
             continue;
         }
-        if (best > 2 || next < best + 3) continue;
+        if (best > maxErrors || next < best + minMargin) continue;
         uint quality = bitCount - 3 * best;
         if (quality <= bestQuality) continue;
         bestQuality = quality;

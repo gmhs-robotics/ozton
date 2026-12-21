@@ -107,7 +107,7 @@ kernel void fieldGPSCoarse(texture2d<half, access::sample> luma [[texture(0)]],
             flips += (left > 0) != (right > 0);
             left = right;
         }
-        if (flips < 3) continue;
+        if (flips < 2) continue;
         float score = mag * float(flips);
         if (score > bestScore) {
             bestScore = score;
