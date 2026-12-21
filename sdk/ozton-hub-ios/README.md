@@ -21,29 +21,13 @@ Native SwiftUI iOS app for **Ozton Hub** (connecting over Ozton Field Companion 
 - A pose needs at least two complete inlier GPS strips on different wall planes (any adjacent corner pair around the four walls). A strip contributes when all four corners reproject within 4 pixels. At least 75% of detected GPS corners must belong to accepted strips, and their RMSE must be at most 2.5 pixels.
 - Missing or invalid intrinsics, single-wall or empty views, incompatible pose candidates, and Metal failures produce **No fix**. Detections may still be shown on that capture. A pose is never carried forward to another capture.
 
-## Open the integrated revision in Xcode
+## Open in Xcode
 
-Use a checkout of the integrated `feat/ozton-field-companion` branch. It contains this Xcode project, the shared protocol fixtures under `sdk/ozton-hub/companion/v1`, and the calibrated optical fixture under `sdk/ozton-hub/companion/fixtures`. The original iOS handoff describes an earlier detached checkout.
-
-If the branch only exists on NixOS, run these commands from the `feat/ozton-field-companion` checkout and transfer the bundle over the private mesh. Include `HEAD` so a default T3 clone checks out the integration revision.
+From a checkout of `main` (which includes this Xcode project, the shared protocol fixtures under `sdk/ozton-hub/companion/v1`, and the calibrated optical fixture under `sdk/ozton-hub/companion/fixtures`):
 
 ```sh
-git bundle create /tmp/ozton-field-companion.bundle HEAD feat/ozton-field-companion
-git bundle list-heads /tmp/ozton-field-companion.bundle
-```
-
-On the Mac, create a dedicated checkout at an unused path and compare its `HEAD` with the SHA printed by `git bundle list-heads`:
-
-```sh
-git clone --branch feat/ozton-field-companion /tmp/ozton-field-companion.bundle \
-  "$HOME/Developer/ozton-field-companion-integrated"
-cd "$HOME/Developer/ozton-field-companion-integrated"
-git rev-parse HEAD
-git status --short --branch
 open "sdk/ozton-hub-ios/Ozton Hub.xcodeproj"
 ```
-
-If that dedicated checkout already exists, fetch the new bundle from inside it with `git fetch /tmp/ozton-field-companion.bundle feat/ozton-field-companion`, then update with `git merge --ff-only FETCH_HEAD`. Confirm `HEAD` again before opening Xcode.
 
 In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the **Tools** tab (`Field scan` on-device and `Live sessions` when connected to a Hub). The simulator can exercise the UI and protocol tests. Live camera capture and intrinsics require a physical iPhone.
 
