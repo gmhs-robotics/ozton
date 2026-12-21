@@ -11,10 +11,10 @@ use std::{path::Path, time::Duration};
 
 use fusion::Fusion;
 pub use fusion::FusionOptions;
-pub use sources::sources;
 use recording::FusionRecording;
 use residuals::Errors;
 use serde_json::{Value, json};
+pub use sources::sources;
 pub use stream::Recording;
 use stream::{Pose, Sample, Stream};
 pub use timing::Alignment;
@@ -109,14 +109,15 @@ fn analyze(
         {
             next_right += 1;
         }
-        let right_sample = match bracket(&right.samples, next_right, target, max_gap_us) {
+        let matched = bracket(&right.samples, next_right, target, max_gap_us);
+        let (right_sample, right_interpolated) = match matched {
             Match::Exact(sample) => {
                 exact += 1;
-                sample
+                (sample, false)
             }
             Match::Interpolated(sample) => {
                 interpolated += 1;
-                sample
+                (sample, true)
             }
             Match::Outside => {
                 outside += 1;
@@ -132,7 +133,7 @@ fn analyze(
             }
         };
         let time_s = seconds(aligned_time);
-        errors.push(time_s, sample.pose, right_sample.pose)?;
+        errors.push(time_s, [*sample, right_sample], right_interpolated)?;
         if let Some(fusion) = &mut fusion {
             if !sample.trusted || !right_sample.trusted {
                 fusion.rejected += 1;
@@ -171,7 +172,7 @@ fn analyze(
             "matched_fraction": matched as f64 / left_count as f64,
             "matched_fraction_in_right_time_range": eligible_fraction
         },
-        "residuals": errors.report(),
+        "residuals": errors.report([left.session_origin_us(), right.session_origin_us()]),
         "interpretation": "Residuals quantify agreement between the selected observations under the reported time alignment and assumed common field coordinates."
     });
     if let Some(fusion) = fusion {

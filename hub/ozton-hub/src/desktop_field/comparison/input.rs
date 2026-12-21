@@ -67,6 +67,10 @@ impl Input {
 }
 
 impl Side {
+    pub(super) fn tab_id(&self) -> Option<u64> {
+        self.selected.map(|(tab, _)| tab)
+    }
+
     fn candidate<'a>(&self, candidates: &'a [Candidate<'_>]) -> Option<&'a Candidate<'a>> {
         candidates
             .iter()

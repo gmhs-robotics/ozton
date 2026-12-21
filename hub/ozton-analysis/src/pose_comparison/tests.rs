@@ -198,6 +198,52 @@ fn reports_zero_coverage_without_fabricating_residuals() {
     assert_eq!(report["coverage"]["matched"], 0);
     assert!(report["coverage"]["matched_fraction_in_right_time_range"].is_null());
     assert_eq!(report["residuals"]["translation_m"], json!({"count": 0}));
+    assert_eq!(
+        report["residuals"]["peaks"],
+        json!({"translation_m": null, "absolute_heading_rad": null})
+    );
+}
+
+#[test]
+fn reports_distinct_peak_times_in_each_replay_after_drift_correction() {
+    let left = recording(
+        "robot",
+        1_000,
+        &[(100, 1.0, 0.0), (150, 4.0, 0.0), (200, 2.0, 1.0)],
+    );
+    let right = recording("camera", 30_000, &[(300, 1.0, 0.0), (500, 2.0, 0.0)]);
+    let report = compare(
+        input(&left, "robot"),
+        input(&right, "camera"),
+        Alignment::TwoEvents {
+            left_s: [0.1, 0.2],
+            right_s: [0.3, 0.5],
+        },
+        0.2,
+    )
+    .unwrap();
+    assert_eq!(report["residuals"]["translation_m"]["max"], 2.5);
+    assert_eq!(
+        report["residuals"]["peaks"]["translation_m"],
+        json!({
+            "left_time_s": 0.15,
+            "right_time_s": 0.4,
+            "left_untrusted": false,
+            "right_untrusted": false,
+            "right_interpolated": true
+        })
+    );
+    assert_eq!(report["residuals"]["absolute_heading_rad"]["max"], 1.0);
+    assert_eq!(
+        report["residuals"]["peaks"]["absolute_heading_rad"],
+        json!({
+            "left_time_s": 0.2,
+            "right_time_s": 0.5,
+            "left_untrusted": false,
+            "right_untrusted": false,
+            "right_interpolated": false
+        })
+    );
 }
 
 #[test]

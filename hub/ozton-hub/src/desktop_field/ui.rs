@@ -42,7 +42,13 @@ impl App {
             });
 
         self.detached_windows_ui(ctx);
-        self.field.comparison.ui(ctx, &self.field.tabs);
+        if let Some((tab_id, time)) = self.field.comparison.ui(ctx, &self.field.tabs) {
+            if let Some(tab) = self.field.tab_mut(tab_id) {
+                tab.replay.seek(time);
+            }
+            self.field.focus(tab_id);
+            ctx.request_repaint();
+        }
         self.safe_close_dialog(ctx);
     }
 

@@ -7,7 +7,7 @@ use std::{
 };
 
 use ozton_diagnostics::wire::{self, Value as Wire};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[test]
 fn cli_and_mcp_compare_independently_captured_pose_logs() {
@@ -62,6 +62,16 @@ fn cli_and_mcp_compare_independently_captured_pose_logs() {
     assert_eq!(cli["result"]["coverage"]["exact"], 1);
     assert_eq!(cli["result"]["residuals"]["translation_m"]["rms"], 0.75);
     assert_eq!(
+        cli["result"]["residuals"]["peaks"]["translation_m"],
+        json!({
+            "left_time_s": 0.0,
+            "right_time_s": 0.0,
+            "left_untrusted": true,
+            "right_untrusted": false,
+            "right_interpolated": false
+        })
+    );
+    assert_eq!(
         cli["result"]["right"]["clock"]["clock"],
         "unix_microseconds"
     );
@@ -105,6 +115,9 @@ fn write_pose(path: &Path, source: &str, timestamp_ms: u64, x_m: f64) {
     ];
     if source == "camera" {
         fields.push(("tag_id", Wire::Unsigned(201)));
+    } else {
+        fields.push(("registered", Wire::Bool(true)));
+        fields.push(("trusted", Wire::Bool(false)));
     }
     wire::encode(
         &mut frame,
