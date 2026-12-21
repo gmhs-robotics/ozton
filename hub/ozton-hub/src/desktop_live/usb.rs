@@ -1,27 +1,27 @@
 use std::{
-    collections::VecDeque,
-    fs::{File, OpenOptions},
-    io::{BufWriter, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc},
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
 
-use ozton_diagnostics::wire::{self, Packet, Value, transport::Receiver};
+use ozton_diagnostics::wire::{self, transport::Receiver, Packet, Value};
 use vex_v5_serial::{
-    Connection,
     protocol::{
-        Decode, DecodeError,
         cdc::cmds::USER_CDC,
         cdc2::{
-            Cdc2ReplyPacket,
             controller::{UserDataPacket, UserDataPayload},
             ecmds::USER_READ,
+            Cdc2ReplyPacket,
         },
+        Decode, DecodeError,
     },
-    serial::{SerialDevice, find_devices},
+    serial::{find_devices, SerialDevice},
+    Connection,
 };
+
+use crate::desktop_capture::Recording;
+pub(crate) use crate::desktop_capture::View;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const REPLY_TIMEOUT: Duration = Duration::from_millis(300);
@@ -49,73 +49,6 @@ impl LinkRetry {
     }
 }
 const VIEW_INTERVAL: Duration = Duration::from_millis(350);
-const VIEW_ROWS: usize = 120_000;
-
-#[derive(Default)]
-pub(crate) struct View {
-    pub rows: u64,
-    pub bytes: u64,
-    pub rejected: u64,
-    pub session: Arc<crate::log::Session>,
-    pub report: Arc<serde_json::Value>,
-}
-
-#[derive(Default)]
-struct Window {
-    rows: VecDeque<crate::log::Row>,
-    registration: Option<crate::log::Row>,
-    path_reference: Vec<crate::log::Row>,
-    total: usize,
-}
-
-impl Window {
-    fn push(&mut self, packet: &Packet) {
-        self.total += 1;
-        let row = crate::log::Row::from_packet(packet, self.total);
-        if row.kind == "LOCALIZATION_REGISTER" {
-            self.registration = Some(row.clone());
-            self.path_reference.clear();
-        }
-        if row.kind == "PATH_PLAN" {
-            self.path_reference.clear();
-        }
-        if matches!(row.kind.as_str(), "PATH_PLAN" | "PATH_SAMPLE")
-            && self.path_reference.len() < 256
-        {
-            self.path_reference.push(row.clone());
-        }
-        if self.rows.len() == VIEW_ROWS {
-            self.rows.pop_front();
-        }
-        self.rows.push_back(row);
-    }
-
-    fn snapshot(&self, bytes: u64, rejected: u64) -> View {
-        let mut rows: Vec<_> = self.rows.iter().cloned().collect();
-        if let Some(registration) = &self.registration {
-            if rows.first().is_some_and(|r| r.line > registration.line) {
-                rows.insert(0, registration.clone());
-            }
-        }
-        let first_window_line = self.rows.front().map_or(0, |r| r.line);
-        rows.extend(
-            self.path_reference
-                .iter()
-                .filter(|r| r.line < first_window_line)
-                .cloned(),
-        );
-        rows.sort_by_key(|r| r.line);
-        let session = Arc::new(crate::log::Session::from_rows(rows, rejected as usize));
-        let report = Arc::new(ozton_analysis::analysis::summary(&session));
-        View {
-            rows: self.total as u64,
-            bytes,
-            rejected,
-            session,
-            report,
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(super) struct Sample {
@@ -209,7 +142,7 @@ impl Stream {
                             .connect(reply_timeout)
                             .map_err(|e| format!("opening USB device: {e}"))?,
                     );
-                    let mut recording = Capture::open(&capture).map_err(|e| e.to_string())?;
+                    let mut recording = Capture::open(&capture, published).map_err(|e| e.to_string())?;
                     crate::desktop_journal::event("INFO", "usb", format!("opened direct_brain={direct}"));
                     if send.send(Event::Opened).is_err() {
                         return Ok(());
@@ -231,9 +164,8 @@ impl Stream {
                     let mut direct_eofs = 0u32;
                     loop {
                         if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-                            recording.finish().map_err(|e| e.to_string())?;
-                            if let Ok(mut view) = published.lock() { *view = Arc::new(recording.snapshot()); }
-                            return Ok(());
+                            drop(serial);
+                            return recording.file.finish().map_err(|e| e.to_string());
                         }
                         let mut backoff = POLL_INTERVAL;
                         let data = if direct {
@@ -351,27 +283,24 @@ impl Stream {
                         if last_diagnostic.elapsed() >= Duration::from_secs(5) {
                             let rate = interval_bytes as f64 / last_diagnostic.elapsed().as_secs_f64();
                             let pose_age_ms = last_pose_time.map(|t| t.elapsed().as_millis());
-                            crate::desktop_journal::event("INFO", "usb", format!("port={system_port} raw_bytes={raw_bytes} rate_Bps={rate:.1} polls={polls} nonempty={nonempty} zero_padding={padding} max_chunk={peak_chunk} poses={poses} pose_age_ms={pose_age_ms:?} saved_bytes={} rows={} rejected={} timeouts={timeouts}", recording.bytes, recording.window.total, recording.receiver.rejected));
+                            crate::desktop_journal::event("INFO", "usb", format!("port={system_port} raw_bytes={raw_bytes} rate_Bps={rate:.1} polls={polls} nonempty={nonempty} zero_padding={padding} max_chunk={peak_chunk} poses={poses} pose_age_ms={pose_age_ms:?} saved_bytes={} rows={} rejected={} timeouts={timeouts}", recording.file.bytes(), recording.rows, recording.receiver.rejected));
                             last_diagnostic = Instant::now();
                             interval_bytes = 0;
                         }
                         if last_view.elapsed() >= VIEW_INTERVAL {
-                            recording.file.flush().map_err(|e| e.to_string())?;
-                            let next = Arc::new(recording.snapshot());
-                            if let Ok(mut view) = published.lock() { *view = next; }
+                            recording.file.publish().map_err(|e| e.to_string())?;
                             last_view = Instant::now();
                         }
                         if last_sync.elapsed() >= Duration::from_secs(1) {
-                            recording.checkpoint().map_err(|e| e.to_string())?;
+                            recording.file.sync().map_err(|e| e.to_string())?;
                             last_sync = Instant::now();
                         }
                         if !direct || data.is_empty() {
                             let until = Instant::now() + backoff;
                             while Instant::now() < until {
                                 if !matches!(cancel.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-                                    recording.finish().map_err(|e| e.to_string())?;
-                                    if let Ok(mut view) = published.lock() { *view = Arc::new(recording.snapshot()); }
-                                    return Ok(());
+                                    drop(serial);
+                                    return recording.file.finish().map_err(|e| e.to_string());
                                 }
                                 tokio::time::sleep(until.saturating_duration_since(Instant::now()).min(Duration::from_millis(50))).await;
                             }
@@ -430,41 +359,35 @@ type RawReply = Cdc2ReplyPacket<USER_CDC, USER_READ, RawPayload>;
 
 struct Capture {
     receiver: Receiver,
-    file: BufWriter<File>,
-    window: Window,
-    bytes: u64,
+    file: Recording,
+    rows: u64,
 }
 impl Capture {
-    fn open(path: &Path) -> std::io::Result<Self> {
-        let mut file = BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?);
-        file.write_all(wire::FILE_HEADER)?;
-        file.flush()?;
+    fn open(path: &Path, view: Arc<Mutex<Arc<View>>>) -> std::io::Result<Self> {
         Ok(Self {
             receiver: Receiver::default(),
-            file,
-            window: Window::default(),
-            bytes: wire::FILE_HEADER.len() as u64,
+            file: Recording::open(path, view, "usb")?,
+            rows: 0,
         })
     }
     fn push(&mut self, data: &[u8]) -> std::io::Result<Option<Sample>> {
         let mut result = Ok(());
         let mut latest = None;
         let file = &mut self.file;
-        let window = &mut self.window;
-        let bytes = &mut self.bytes;
+        let rows = &mut self.rows;
         let rejected = self.receiver.rejected;
         self.receiver.push(data, |packet| {
             if result.is_ok() {
-                result = file.write_all(packet.bytes());
+                result = file.append(packet.bytes());
                 if result.is_ok() {
-                    *bytes += packet.bytes().len() as u64;
-                    window.push(&packet);
+                    *rows += 1;
                 }
             }
             if let Some(pose) = pose(&packet) {
                 latest = Some(pose);
             }
         });
+        self.file.set_rejected(self.receiver.rejected);
         result?;
         let lost = self.receiver.rejected.saturating_sub(rejected);
         if lost > 0 {
@@ -475,37 +398,22 @@ impl Capture {
                 None,
                 [("corrupt_frames", Value::Unsigned(lost))],
             )?;
-            self.file.write_all(&gap)?;
-            self.bytes += gap.len() as u64;
+            self.file.append(&gap)?;
+            self.rows += 1;
         }
         Ok(latest)
-    }
-    fn snapshot(&self) -> View {
-        self.window.snapshot(self.bytes, self.receiver.rejected)
-    }
-    fn checkpoint(&mut self) -> std::io::Result<()> {
-        self.file.flush()?;
-        self.file.get_ref().sync_data()
-    }
-    fn finish(&mut self) -> std::io::Result<()> {
-        self.checkpoint()
     }
 }
 impl Drop for Capture {
     fn drop(&mut self) {
-        if let Err(error) = self.checkpoint() {
-            crate::desktop_journal::event(
-                "ERROR",
-                "usb",
-                format!("final capture checkpoint: {error}"),
-            );
-        }
         crate::desktop_journal::event(
             "INFO",
             "usb",
             format!(
-                "capture finalized bytes={} rows={} rejected={}",
-                self.bytes, self.window.total, self.receiver.rejected
+                "capture closed bytes={} rows={} rejected={}",
+                self.file.bytes(),
+                self.rows,
+                self.receiver.rejected
             ),
         );
     }
@@ -540,7 +448,8 @@ fn pose(frame: &Packet) -> Option<Sample> {
 fn capture_matches_sd_recording_byte_for_byte() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("capture.log");
-    let mut capture = Capture::open(&path).unwrap();
+    let view = Arc::new(Mutex::new(Arc::new(View::default())));
+    let mut capture = Capture::open(&path, Arc::clone(&view)).unwrap();
     let mut frame = Vec::new();
     wire::encode(
         &mut frame,
@@ -563,9 +472,10 @@ fn capture_matches_sd_recording_byte_for_byte() {
         capture.push(&[0]).unwrap();
     }
     assert_eq!(sample.unwrap().position, [0.25, -0.5, 1.25]);
-    assert_eq!(capture.snapshot().rows, 1);
-    assert_eq!(capture.snapshot().session.rows[0].kind, "ROBOT_POSE");
-    capture.finish().unwrap();
+    capture.file.finish().unwrap();
+    let view = view.lock().unwrap();
+    assert_eq!(view.rows, 1);
+    assert_eq!(view.session.rows[0].kind, "ROBOT_POSE");
     let mut expected = wire::FILE_HEADER.to_vec();
     expected.extend_from_slice(&frame);
     assert_eq!(std::fs::read(path).unwrap(), expected);

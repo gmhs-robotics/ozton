@@ -5,6 +5,7 @@ pub use ozton_analysis::log;
 mod brain_screen;
 mod clipboard;
 mod companion;
+mod desktop_capture;
 mod desktop_commands;
 mod desktop_deploy;
 mod desktop_description;
