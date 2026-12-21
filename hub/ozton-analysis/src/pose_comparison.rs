@@ -1,14 +1,16 @@
 //! Compare independently recorded robot pose observations on an explicit time basis.
 mod fusion;
 mod metadata;
+mod recording;
 mod residuals;
 mod stream;
 mod timing;
 
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use fusion::Fusion;
 pub use fusion::FusionOptions;
+use recording::FusionRecording;
 use residuals::Errors;
 use serde_json::{Value, json};
 pub use stream::Recording;
@@ -24,7 +26,7 @@ pub fn compare(
     alignment: Alignment,
     max_gap_s: f64,
 ) -> Result<Value, String> {
-    analyze(left, right, alignment, max_gap_s, None)
+    analyze(left, right, alignment, max_gap_s, None, None)
 }
 
 /// Estimate an offline planar pose from two aligned observations and supplied diagonal variances.
@@ -42,6 +44,26 @@ pub fn fuse(
         alignment,
         max_gap_s,
         Some(Fusion::new(options)?),
+        None,
+    )
+}
+
+/// Save all fused poses as a new recording and return the requested page and analysis.
+pub fn fuse_to_recording(
+    left: Recording<'_>,
+    right: Recording<'_>,
+    alignment: Alignment,
+    max_gap_s: f64,
+    options: FusionOptions,
+    out: &Path,
+) -> Result<Value, String> {
+    analyze(
+        left,
+        right,
+        alignment,
+        max_gap_s,
+        Some(Fusion::new(options)?),
+        Some(out),
     )
 }
 
@@ -51,6 +73,7 @@ fn analyze(
     alignment: Alignment,
     max_gap_s: f64,
     mut fusion: Option<Fusion>,
+    out: Option<&Path>,
 ) -> Result<Value, String> {
     let max_gap_us = Duration::try_from_secs_f64(max_gap_s)
         .ok()
@@ -62,12 +85,19 @@ fn analyze(
     left.check_field_frame(&right)?;
     let timing = Timing::new(&left, &right, alignment)?;
     let [left_origin, right_origin] = timing.origins;
+    let mut recording = out
+        .zip(fusion.as_ref())
+        .map(|(path, fusion)| {
+            FusionRecording::create(path, &left, &right, alignment, max_gap_s, fusion)
+        })
+        .transpose()
+        .map_err(|error| format!("Creating fusion recording: {error}"))?;
 
     let mut errors = Errors::default();
     let (mut exact, mut interpolated, mut outside, mut gap_exceeded, mut discontinuity) =
         (0, 0, 0, 0, 0);
     let mut next_right = 0;
-    for sample in &left.samples {
+    for (index, sample) in left.samples.iter().enumerate() {
         let aligned_time = sample.time_us - left_origin;
         let target = timing.right_time(aligned_time);
         while right
@@ -77,36 +107,40 @@ fn analyze(
         {
             next_right += 1;
         }
-        let (right_pose, right_trusted) =
-            match bracket(&right.samples, next_right, target, max_gap_us) {
-                Match::Exact(pose, trusted) => {
-                    exact += 1;
-                    (pose, trusted)
-                }
-                Match::Interpolated(pose, trusted) => {
-                    interpolated += 1;
-                    (pose, trusted)
-                }
-                Match::Outside => {
-                    outside += 1;
-                    continue;
-                }
-                Match::GapExceeded => {
-                    gap_exceeded += 1;
-                    continue;
-                }
-                Match::Discontinuity => {
-                    discontinuity += 1;
-                    continue;
-                }
-            };
+        let right_sample = match bracket(&right.samples, next_right, target, max_gap_us) {
+            Match::Exact(sample) => {
+                exact += 1;
+                sample
+            }
+            Match::Interpolated(sample) => {
+                interpolated += 1;
+                sample
+            }
+            Match::Outside => {
+                outside += 1;
+                continue;
+            }
+            Match::GapExceeded => {
+                gap_exceeded += 1;
+                continue;
+            }
+            Match::Discontinuity => {
+                discontinuity += 1;
+                continue;
+            }
+        };
         let time_s = seconds(aligned_time);
-        errors.push(time_s, sample.pose, right_pose)?;
+        errors.push(time_s, sample.pose, right_sample.pose)?;
         if let Some(fusion) = &mut fusion {
-            if sample.trusted && right_trusted {
-                fusion.push(time_s, sample.pose, right_pose);
-            } else {
+            if !sample.trusted || !right_sample.trusted {
                 fusion.rejected += 1;
+                continue;
+            }
+            let pose = fusion.push(time_s, sample.pose, right_sample.pose);
+            if let (Some(pose), Some(recording)) = (pose, &mut recording) {
+                recording
+                    .append(index, *sample, right_sample, pose)
+                    .map_err(|error| format!("Writing fusion recording: {error}"))?;
             }
         }
     }
@@ -140,14 +174,20 @@ fn analyze(
     });
     if let Some(fusion) = fusion {
         report["fused"] = json!({
-            "method": "diagonal_covariance_intersection",
-            "left_weight": fusion.left_weight(),
+            "method": fusion::METHOD,
+            "left_weight": fusion.options().left_weight,
             "variance_m2_m2_rad2": fusion.variance,
             "count": fusion.count,
             "rejected_untrusted_or_antipodal": fusion.rejected,
             "next_offset": fusion.next_offset(),
             "items": fusion.page
         });
+    }
+    if let Some((recording, path)) = recording.zip(out) {
+        recording
+            .finish(path)
+            .map_err(|error| format!("Saving {}: {error}", path.display()))?;
+        report["fused"]["recording_path"] = json!(path);
     }
     Ok(report)
 }
@@ -157,8 +197,8 @@ fn seconds(micros: i128) -> f64 {
 }
 
 enum Match {
-    Exact(Pose, bool),
-    Interpolated(Pose, bool),
+    Exact(Sample),
+    Interpolated(Sample),
     Outside,
     GapExceeded,
     Discontinuity,
@@ -169,7 +209,7 @@ fn bracket(samples: &[Sample], next: usize, target: i128, max_gap: i128) -> Matc
         return Match::Outside;
     };
     if right.time_us == target {
-        return Match::Exact(right.pose, right.trusted);
+        return Match::Exact(*right);
     }
     let Some(left) = next.checked_sub(1).map(|index| &samples[index]) else {
         return Match::Outside;
@@ -182,14 +222,16 @@ fn bracket(samples: &[Sample], next: usize, target: i128, max_gap: i128) -> Matc
         return Match::GapExceeded;
     }
     let t = (target - left.time_us) as f64 / gap as f64;
-    Match::Interpolated(
-        Pose {
+    Match::Interpolated(Sample {
+        time_us: target,
+        pose: Pose {
             x: left.pose.x * (1.0 - t) + right.pose.x * t,
             y: left.pose.y * (1.0 - t) + right.pose.y * t,
             heading: left.pose.heading + wrap(right.pose.heading - left.pose.heading) * t,
         },
-        left.trusted && right.trusted,
-    )
+        segment: left.segment,
+        trusted: left.trusted && right.trusted,
+    })
 }
 
 // Same circular residual as the desktop camera reference.

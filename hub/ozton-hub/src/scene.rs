@@ -1,4 +1,4 @@
-mod camera_recording;
+mod recorded_pose;
 
 pub use ozton_analysis::project::Config;
 
@@ -200,7 +200,9 @@ fn field_interp(s: &Session, stream: &str, t: f64, registration: &Row) -> Option
 
 pub fn estimate_at(s: &Session, t: f64) -> Option<Pose> {
     let Some(reg) = s.latest("LOCALIZATION_REGISTER", t) else {
-        return camera_recording::at(s, t);
+        return recorded_pose::Source::Camera
+            .at(s, t)
+            .or_else(|| recorded_pose::Source::Fusion.at(s, t));
     };
     field_interp(s, POSES[0], t, reg)
         .or_else(|| field_interp(s, "MOTION_STEP", t, reg))
@@ -928,7 +930,8 @@ fn draw_inner(
     // An unregistered pose is local odometry, not a position on the field.
     let Some(reg) = reg else {
         if layers[0] {
-            camera_recording::draw(s, cfg, t, future, robot_model);
+            recorded_pose::Source::Camera.draw(s, cfg, t, future, robot_model);
+            recorded_pose::Source::Fusion.draw(s, cfg, t, future, robot_model);
         }
         return;
     };

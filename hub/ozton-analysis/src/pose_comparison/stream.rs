@@ -14,7 +14,7 @@ pub struct Recording<'a> {
     pub path: &'a str,
     pub session_index: usize,
     pub session: &'a Session,
-    /// robot, simulation, camera, or camera:PUBLISHER[:TAG_ID].
+    /// robot, simulation, fusion, camera, or camera:PUBLISHER[:TAG_ID].
     pub source: &'a str,
 }
 
@@ -25,6 +25,7 @@ pub(super) struct Pose {
     pub(super) heading: f64,
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Sample {
     pub(super) time_us: i128,
     pub(super) pose: Pose,
@@ -33,10 +34,10 @@ pub(super) struct Sample {
 }
 
 pub(super) struct Stream<'a> {
-    recording: Recording<'a>,
+    pub(super) recording: Recording<'a>,
     source: &'a str,
     pub(super) samples: Vec<Sample>,
-    metadata: Metadata,
+    pub(super) metadata: Metadata,
     invalid_rows: usize,
     duplicate_rows: usize,
     untrusted_samples: usize,
@@ -73,7 +74,7 @@ impl<'a> Stream<'a> {
         let metadata = Metadata::read(first, header);
         let mut samples: Vec<Sample> = Vec::new();
         let (mut invalid_rows, mut duplicate_rows, mut untrusted_samples) = (0, 0, 0);
-        let mut previous_lock = first.text("lock_id");
+        let mut previous_segment = (first.text("lock_id"), first.text("segment"));
         let mut segment = 0;
         let mut registration_lines: Vec<_> = recording
             .session
@@ -92,10 +93,10 @@ impl<'a> Stream<'a> {
             {
                 segment += 1;
             }
-            let lock = row.text("lock_id");
-            if lock != previous_lock {
+            let row_segment = (row.text("lock_id"), row.text("segment"));
+            if row_segment != previous_segment {
                 segment += 1;
-                previous_lock = lock;
+                previous_segment = row_segment;
             }
             let Some(sample) = sample(row, segment) else {
                 invalid_rows += 1;
@@ -159,10 +160,12 @@ impl<'a> Stream<'a> {
         let session = self.recording.session;
         let first_us = self.samples[0].time_us;
         let last_us = self.samples[self.samples.len() - 1].time_us;
-        let provenance = session
-            .rows
-            .iter()
-            .filter(|row| matches!(row.kind.as_str(), "SESSION" | "BUILD" | "RECORDING_SOURCE"));
+        let provenance = session.rows.iter().filter(|row| {
+            matches!(
+                row.kind.as_str(),
+                "SESSION" | "BUILD" | "RECORDING_SOURCE" | "FUSION_INPUT"
+            )
+        });
         json!({
             "path": self.recording.path,
             "session_index": self.recording.session_index,
@@ -192,7 +195,9 @@ fn selector(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'static s
     let publisher = parts.next();
     let tag = parts.next();
     match (source, publisher, tag, parts.next()) {
-        ("robot" | "camera" | "simulation", None, None, None) => Ok((source, None, None)),
+        ("robot" | "camera" | "simulation" | "fusion", None, None, None) => {
+            Ok((source, None, None))
+        }
         ("camera", Some(id), tag, None) if !id.is_empty() => {
             let tag_id = tag
                 .map(str::parse)
@@ -200,7 +205,7 @@ fn selector(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'static s
                 .map_err(|_| "Invalid camera tag ID")?;
             Ok((source, Some(id), tag_id))
         }
-        _ => Err("source must be robot, simulation, camera or camera:PUBLISHER[:TAG_ID]"),
+        _ => Err("source must be robot, simulation, fusion, camera or camera:PUBLISHER[:TAG_ID]"),
     }
 }
 

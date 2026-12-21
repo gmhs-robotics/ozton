@@ -6,15 +6,15 @@ use serde_json::{Value, json};
 use crate::log::{self, Session};
 
 pub(crate) const USAGE: &str = "compare-poses LEFT_LOG LEFT_SESSION LEFT_SOURCE RIGHT_LOG RIGHT_SESSION RIGHT_SOURCE MAX_GAP_S [LEFT_ORIGIN_S RIGHT_ORIGIN_S [LEFT_SECOND_S RIGHT_SECOND_S]]";
-pub(crate) const FUSION_USAGE: &str = "fuse-poses LEFT_LOG LEFT_SESSION LEFT_SOURCE RIGHT_LOG RIGHT_SESSION RIGHT_SOURCE MAX_GAP_S OPTIONS_JSON [LEFT_ORIGIN_S RIGHT_ORIGIN_S [LEFT_SECOND_S RIGHT_SECOND_S]]";
-pub(crate) const FUSION_DESCRIPTION: &str = "Fuse two aligned canonical ROBOT_POSE streams with caller-supplied variance. options requires left_variance and right_variance arrays in m², m², rad², left_weight strictly between 0 and 1, offset and limit (1..1000). Supply both elapsed origin times for a common event. Optionally supply both second event times to account for clock drift. Omit timing only when the streams declare the same clock instance.";
+pub(crate) const FUSION_USAGE: &str = "fuse-poses LEFT_LOG LEFT_SESSION LEFT_SOURCE RIGHT_LOG RIGHT_SESSION RIGHT_SOURCE MAX_GAP_S OPTIONS_JSON [LEFT_ORIGIN_S RIGHT_ORIGIN_S [LEFT_SECOND_S RIGHT_SECOND_S]] [--out-log PATH]";
+pub(crate) const FUSION_DESCRIPTION: &str = "Fuse two aligned canonical ROBOT_POSE streams with caller-supplied variance. options requires left_variance and right_variance arrays in m², m², rad², left_weight strictly between 0 and 1, offset and limit (1..1000). Set out_log to save all accepted fused poses as a replayable Ozton recording at a new path. Supply both elapsed origin times for a common event. Optionally supply both second event times to account for clock drift. Omit timing only when the streams declare the same clock instance.";
 
-pub(crate) const DESCRIPTION: &str = "Compare canonical ROBOT_POSE streams from two recordings. Select robot, simulation, camera, or camera:PUBLISHER[:TAG_ID]. Report left-minus-right residual distributions and coverage. max_gap_s bounds the right interpolation bracket. Provide both elapsed origins, the seconds from each session origin to the same event. Optionally provide both times of a second event to account for clock drift. Omit timing only for recordings declaring the same clock instance.";
+pub(crate) const DESCRIPTION: &str = "Compare canonical ROBOT_POSE streams from two recordings. Select robot, simulation, fusion, camera, or camera:PUBLISHER[:TAG_ID]. Report left-minus-right residual distributions and coverage. max_gap_s bounds the right interpolation bracket. Provide both elapsed origins, the seconds from each session origin to the same event. Optionally provide both times of a second event to account for clock drift. Omit timing only for recordings declaring the same clock instance.";
 
 pub(crate) fn help() -> Value {
     json!({
         "description": DESCRIPTION,
-        "sources": ["robot", "camera", "camera:PUBLISHER[:TAG_ID]", "simulation"],
+        "sources": ["robot", "camera", "camera:PUBLISHER[:TAG_ID]", "simulation", "fusion"],
         "elapsed_origin_relation": "aligned_time_s = session_elapsed_s - origin_s",
         "shared_clock": "Requires equal nonempty recorded clock and clock_id values identifying the same clock instance",
         "matching": "Exact or interpolated right observation at each left observation time",
@@ -37,15 +37,19 @@ pub(crate) fn dispatch(args: &[String], fuse: bool) -> Result<Value, String> {
     else {
         return Err(format!("Usage: {usage}"));
     };
-    let (options, origins) = if fuse {
+    let (options, origins, out) = if fuse {
         let (json, origins) = remaining
             .split_first()
             .ok_or_else(|| format!("Usage: {usage}"))?;
         let options: FusionOptions = serde_json::from_str(json)
             .map_err(|error| format!("Invalid fusion options: {error}"))?;
-        (Some(options), origins)
+        let (origins, out) = match origins {
+            [origins @ .., flag, path] if flag == "--out-log" => (origins, Some(Path::new(path))),
+            _ => (origins, None),
+        };
+        (Some(options), origins, out)
     } else {
-        (None, remaining)
+        (None, remaining, None)
     };
     let alignment = match origins {
         [] => Alignment::SharedClock,
@@ -86,10 +90,19 @@ pub(crate) fn dispatch(args: &[String], fuse: bool) -> Result<Value, String> {
         session: &right,
         source: right_source,
     };
-    if let Some(options) = options {
-        pose_comparison::fuse(left_recording, right_recording, alignment, gap, options)
-    } else {
-        pose_comparison::compare(left_recording, right_recording, alignment, gap)
+    match (options, out) {
+        (Some(options), Some(out)) => pose_comparison::fuse_to_recording(
+            left_recording,
+            right_recording,
+            alignment,
+            gap,
+            options,
+            out,
+        ),
+        (Some(options), None) => {
+            pose_comparison::fuse(left_recording, right_recording, alignment, gap, options)
+        }
+        (None, _) => pose_comparison::compare(left_recording, right_recording, alignment, gap),
     }
 }
 
