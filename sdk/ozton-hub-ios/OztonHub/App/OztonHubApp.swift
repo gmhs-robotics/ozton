@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct OztonFieldCompanionApp: App {
+struct OztonHubApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var store = CompanionStore()
 

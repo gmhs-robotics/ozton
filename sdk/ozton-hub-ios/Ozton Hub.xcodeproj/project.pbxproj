@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		B10000000000000000000001 /* OztonFieldCompanionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* OztonFieldCompanionApp.swift */; };
+		B10000000000000000000001 /* OztonHubApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* OztonHubApp.swift */; };
 		B10000000000000000000002 /* CompanionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* CompanionStore.swift */; };
 		B10000000000000000000003 /* CompanionProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* CompanionProtocol.swift */; };
 		B10000000000000000000004 /* CompanionModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000004 /* CompanionModels.swift */; };
@@ -69,14 +69,14 @@
 			containerPortal = P10000000000000000000001 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = T10000000000000000000001;
-			remoteInfo = OztonFieldCompanion;
+			remoteInfo = "Ozton Hub";
 		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		A10000000000000000000001 /* OztonFieldCompanion.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OztonFieldCompanion.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A10000000000000000000002 /* OztonFieldCompanionTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OztonFieldCompanionTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		F10000000000000000000001 /* OztonFieldCompanionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OztonFieldCompanionApp.swift; sourceTree = "<group>"; };
+		A10000000000000000000001 /* Ozton Hub.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Ozton Hub.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000002 /* Ozton Hub Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Ozton Hub Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		F10000000000000000000001 /* OztonHubApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OztonHubApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* CompanionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStore.swift; sourceTree = "<group>"; };
 		F10000000000000000000003 /* CompanionProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionProtocol.swift; sourceTree = "<group>"; };
 		F10000000000000000000004 /* CompanionModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionModels.swift; sourceTree = "<group>"; };
@@ -98,7 +98,7 @@
 		F10000000000000000000021 /* GpsStripDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsStripDetector.swift; path = "GPSReference/GpsStripDetector.swift"; sourceTree = "<group>"; };
 		F10000000000000000000022 /* CameraPose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPose.swift; sourceTree = "<group>"; };
 		F10000000000000000000023 /* OpticalLocalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OpticalLocalizer.swift; path = "GPSReference/OpticalLocalizer.swift"; sourceTree = "<group>"; };
-		F40000000000000000000001 /* OztonTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OztonTheme.swift; path = "OztonFieldCompanion/Theme/OztonTheme.swift"; sourceTree = SOURCE_ROOT; };
+		F40000000000000000000001 /* OztonTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OztonTheme.swift; path = "OztonHub/Theme/OztonTheme.swift"; sourceTree = SOURCE_ROOT; };
 		F40000000000000000000002 /* CameraPreviewLayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewLayerView.swift; sourceTree = "<group>"; };
 		F40000000000000000000003 /* FieldOverlayCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldOverlayCanvas.swift; sourceTree = "<group>"; };
 		F40000000000000000000004 /* FieldScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldScannerView.swift; sourceTree = "<group>"; };
@@ -115,25 +115,25 @@
 		F20000000000000000000007 /* GpsFieldGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometryTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000008 /* GpsPoseSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolverTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000009 /* GpsSamplePhotosTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsSamplePhotosTests.swift; sourceTree = "<group>"; };
-		F30000000000000000000001 /* FieldLandmarkMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FieldLandmarkMap.swift; path = "OztonFieldCompanion/Vision/FieldLandmarkMap.swift"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000002 /* MetalFieldVision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldVision.swift; path = "OztonFieldCompanion/Vision/MetalFieldVision.swift"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000003 /* MetalFieldEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldEngine.swift; path = "OztonFieldCompanion/Vision/MetalFieldEngine.swift"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000004 /* FieldLuma.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldLuma.metal; path = "OztonFieldCompanion/Vision/FieldLuma.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000005 /* FieldTag.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldTag.metal; path = "OztonFieldCompanion/Vision/FieldTag.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000006 /* FieldGPS.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldGPS.metal; path = "OztonFieldCompanion/Vision/FieldGPS.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000007 /* FieldSelect.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldSelect.metal; path = "OztonFieldCompanion/Vision/FieldSelect.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000008 /* FieldPose.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldPose.metal; path = "OztonFieldCompanion/Vision/FieldPose.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000009 /* FieldVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldVision.h; path = "OztonFieldCompanion/Vision/FieldVision.h"; sourceTree = SOURCE_ROOT; };
-		F3000000000000000000000A /* FieldPoseMath.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldPoseMath.h; path = "OztonFieldCompanion/Vision/FieldPoseMath.h"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000001 /* FieldLandmarkMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FieldLandmarkMap.swift; path = "OztonHub/Vision/FieldLandmarkMap.swift"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000002 /* MetalFieldVision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldVision.swift; path = "OztonHub/Vision/MetalFieldVision.swift"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000003 /* MetalFieldEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldEngine.swift; path = "OztonHub/Vision/MetalFieldEngine.swift"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000004 /* FieldLuma.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldLuma.metal; path = "OztonHub/Vision/FieldLuma.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000005 /* FieldTag.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldTag.metal; path = "OztonHub/Vision/FieldTag.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000006 /* FieldGPS.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldGPS.metal; path = "OztonHub/Vision/FieldGPS.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000007 /* FieldSelect.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldSelect.metal; path = "OztonHub/Vision/FieldSelect.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000008 /* FieldPose.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldPose.metal; path = "OztonHub/Vision/FieldPose.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000009 /* FieldVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldVision.h; path = "OztonHub/Vision/FieldVision.h"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000A /* FieldPoseMath.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldPoseMath.h; path = "OztonHub/Vision/FieldPoseMath.h"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000000B /* v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = v1.json; path = "../ozton-hub/companion/field-map/v1.json"; sourceTree = SOURCE_ROOT; };
-		F3000000000000000000000C /* CameraFrameProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraFrameProcessor.swift; path = "OztonFieldCompanion/Camera/CameraFrameProcessor.swift"; sourceTree = SOURCE_ROOT; };
-		F3000000000000000000000D /* MetalFieldVisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldVisionTests.swift; path = "OztonFieldCompanionTests/MetalFieldVisionTests.swift"; sourceTree = SOURCE_ROOT; };
-		F3000000000000000000000E /* RobotTagCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagCodes.swift; path = "OztonFieldCompanion/Vision/RobotTagCodes.swift"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000C /* CameraFrameProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraFrameProcessor.swift; path = "OztonHub/Camera/CameraFrameProcessor.swift"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000D /* MetalFieldVisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldVisionTests.swift; path = "OztonHubTests/MetalFieldVisionTests.swift"; sourceTree = SOURCE_ROOT; };
+		F3000000000000000000000E /* RobotTagCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagCodes.swift; path = "OztonHub/Vision/RobotTagCodes.swift"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000000F /* apriltag-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = apriltag-LICENSE.txt; path = "../ozton-hub/companion/field-map/apriltag-LICENSE.txt"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000011 /* GpsPoseSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsPoseSolver.swift; path = "OztonFieldCompanionTests/GPSReference/GpsPoseSolver.swift"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000011 /* GpsPoseSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsPoseSolver.swift; path = "OztonHubTests/GPSReference/GpsPoseSolver.swift"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000012 /* MetalFieldVisionFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalFieldVisionFixtures.swift; sourceTree = "<group>"; };
-		F30000000000000000000013 /* FieldTagContour.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldTagContour.h; path = "OztonFieldCompanion/Vision/FieldTagContour.h"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000014 /* FieldGPSDecode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldGPSDecode.h; path = "OztonFieldCompanion/Vision/FieldGPSDecode.h"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000013 /* FieldTagContour.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldTagContour.h; path = "OztonHub/Vision/FieldTagContour.h"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000014 /* FieldGPSDecode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldGPSDecode.h; path = "OztonHub/Vision/FieldGPSDecode.h"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000015 /* CameraIntrinsics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraIntrinsics.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -158,13 +158,13 @@
 		E10000000000000000000001 = {
 			isa = PBXGroup;
 			children = (
-				E10000000000000000000002 /* OztonFieldCompanion */,
-				E10000000000000000000008 /* OztonFieldCompanionTests */,
+				E10000000000000000000002 /* OztonHub */,
+				E10000000000000000000008 /* OztonHubTests */,
 				E10000000000000000000009 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
-		E10000000000000000000002 /* OztonFieldCompanion */ = {
+		E10000000000000000000002 /* OztonHub */ = {
 			isa = PBXGroup;
 			children = (
 				E10000000000000000000003 /* App */,
@@ -192,13 +192,13 @@
 				F10000000000000000000016 /* Assets.xcassets */,
 				F10000000000000000000017 /* Info.plist */,
 			);
-			path = OztonFieldCompanion;
+			path = OztonHub;
 			sourceTree = "<group>";
 		};
 		E10000000000000000000003 /* App */ = {
 			isa = PBXGroup;
 			children = (
-				F10000000000000000000001 /* OztonFieldCompanionApp.swift */,
+				F10000000000000000000001 /* OztonHubApp.swift */,
 				F10000000000000000000002 /* CompanionStore.swift */,
 			);
 			path = App;
@@ -260,7 +260,7 @@
 			path = GPS;
 			sourceTree = "<group>";
 		};
-		E10000000000000000000008 /* OztonFieldCompanionTests */ = {
+		E10000000000000000000008 /* OztonHubTests */ = {
 			isa = PBXGroup;
 			children = (
 				F20000000000000000000001 /* FixtureLoader.swift */,
@@ -282,14 +282,14 @@
 				F3000000000000000000000D /* MetalFieldVisionTests.swift */,
 				F30000000000000000000012 /* MetalFieldVisionFixtures.swift */,
 			);
-			path = OztonFieldCompanionTests;
+			path = OztonHubTests;
 			sourceTree = "<group>";
 		};
 		E10000000000000000000009 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000001 /* OztonFieldCompanion.app */,
-				A10000000000000000000002 /* OztonFieldCompanionTests.xctest */,
+				A10000000000000000000001 /* Ozton Hub.app */,
+				A10000000000000000000002 /* Ozton Hub Tests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -297,9 +297,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		T10000000000000000000001 /* OztonFieldCompanion */ = {
+		T10000000000000000000001 /* Ozton Hub */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = L10000000000000000000002 /* Build configuration list for PBXNativeTarget "OztonFieldCompanion" */;
+			buildConfigurationList = L10000000000000000000002 /* Build configuration list for PBXNativeTarget "Ozton Hub" */;
 			buildPhases = (
 				S10000000000000000000001 /* Sources */,
 				D10000000000000000000001 /* Frameworks */,
@@ -309,14 +309,14 @@
 			);
 			dependencies = (
 			);
-			name = OztonFieldCompanion;
-			productName = OztonFieldCompanion;
-			productReference = A10000000000000000000001 /* OztonFieldCompanion.app */;
+			name = "Ozton Hub";
+			productName = "Ozton Hub";
+			productReference = A10000000000000000000001 /* Ozton Hub.app */;
 			productType = "com.apple.product-type.application";
 		};
-		T10000000000000000000002 /* OztonFieldCompanionTests */ = {
+		T10000000000000000000002 /* Ozton Hub Tests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = L10000000000000000000003 /* Build configuration list for PBXNativeTarget "OztonFieldCompanionTests" */;
+			buildConfigurationList = L10000000000000000000003 /* Build configuration list for PBXNativeTarget "Ozton Hub Tests" */;
 			buildPhases = (
 				S10000000000000000000002 /* Sources */,
 				D10000000000000000000002 /* Frameworks */,
@@ -327,9 +327,9 @@
 			dependencies = (
 				N10000000000000000000001 /* PBXTargetDependency */,
 			);
-			name = OztonFieldCompanionTests;
-			productName = OztonFieldCompanionTests;
-			productReference = A10000000000000000000002 /* OztonFieldCompanionTests.xctest */;
+			name = "Ozton Hub Tests";
+			productName = "Ozton Hub Tests";
+			productReference = A10000000000000000000002 /* Ozton Hub Tests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
@@ -351,7 +351,7 @@
 					};
 				};
 			};
-			buildConfigurationList = L10000000000000000000001 /* Build configuration list for PBXProject "OztonFieldCompanion" */;
+			buildConfigurationList = L10000000000000000000001 /* Build configuration list for PBXProject "Ozton Hub" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -364,8 +364,8 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				T10000000000000000000001 /* OztonFieldCompanion */,
-				T10000000000000000000002 /* OztonFieldCompanionTests */,
+				T10000000000000000000001 /* Ozton Hub */,
+				T10000000000000000000002 /* Ozton Hub Tests */,
 			);
 		};
 /* End PBXProject section */
@@ -403,7 +403,7 @@
 				B30000000000000000000006 /* FieldGPS.metal in Sources */,
 				B30000000000000000000007 /* FieldSelect.metal in Sources */,
 				B30000000000000000000008 /* FieldPose.metal in Sources */,
-				B10000000000000000000001 /* OztonFieldCompanionApp.swift in Sources */,
+				B10000000000000000000001 /* OztonHubApp.swift in Sources */,
 				B3000000000000000000000E /* RobotTagCodes.swift in Sources */,
 				B10000000000000000000002 /* CompanionStore.swift in Sources */,
 				B10000000000000000000003 /* CompanionProtocol.swift in Sources */,
@@ -461,7 +461,7 @@
 /* Begin PBXTargetDependency section */
 		N10000000000000000000001 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = T10000000000000000000001 /* OztonFieldCompanion */;
+			target = T10000000000000000000001 /* Ozton Hub */;
 			targetProxy = C10000000000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -523,13 +523,14 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = OztonFieldCompanion/Info.plist;
+				INFOPLIST_FILE = OztonHub/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = best.eli.oztonhub;
+				PRODUCT_MODULE_NAME = OztonHub;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -546,13 +547,14 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = OztonFieldCompanion/Info.plist;
+				INFOPLIST_FILE = OztonHub/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = best.eli.oztonhub;
+				PRODUCT_MODULE_NAME = OztonHub;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -568,10 +570,11 @@
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = best.eli.oztonhub.tests;
+				PRODUCT_MODULE_NAME = OztonHubTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OztonFieldCompanion.app/OztonFieldCompanion";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ozton Hub.app/Ozton Hub";
 			};
 			name = Debug;
 		};
@@ -583,17 +586,18 @@
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = best.eli.oztonhub.tests;
+				PRODUCT_MODULE_NAME = OztonHubTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OztonFieldCompanion.app/OztonFieldCompanion";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ozton Hub.app/Ozton Hub";
 			};
 			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		L10000000000000000000001 /* Build configuration list for PBXProject "OztonFieldCompanion" */ = {
+		L10000000000000000000001 /* Build configuration list for PBXProject "Ozton Hub" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				K10000000000000000000001 /* Debug */,
@@ -602,7 +606,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		L10000000000000000000002 /* Build configuration list for PBXNativeTarget "OztonFieldCompanion" */ = {
+		L10000000000000000000002 /* Build configuration list for PBXNativeTarget "Ozton Hub" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				K20000000000000000000001 /* Debug */,
@@ -611,7 +615,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		L10000000000000000000003 /* Build configuration list for PBXNativeTarget "OztonFieldCompanionTests" */ = {
+		L10000000000000000000003 /* Build configuration list for PBXNativeTarget "Ozton Hub Tests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				K30000000000000000000001 /* Debug */,

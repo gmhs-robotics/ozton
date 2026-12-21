@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import simd
-@testable import OztonFieldCompanion
+@testable import OztonHub
 
 enum GpsPoseSolveOutcome: Equatable, Sendable {
     case solved(GpsPoseEstimate)

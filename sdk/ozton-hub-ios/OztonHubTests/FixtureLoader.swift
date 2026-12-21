@@ -12,8 +12,8 @@ enum FixtureLoader {
         let fileManager = FileManager.default
         let sourceURL = URL(fileURLWithPath: String(describing: sourceFile))
         let repoRelative = sourceURL
-            .deletingLastPathComponent() // OztonFieldCompanionTests
-            .deletingLastPathComponent() // ozton-field-companion-ios
+            .deletingLastPathComponent() // OztonHubTests
+            .deletingLastPathComponent() // ozton-hub-ios
             .deletingLastPathComponent() // sdk
             .appending(path: "ozton-hub/companion/v1")
 

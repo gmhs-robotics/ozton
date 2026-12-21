@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import OztonFieldCompanion
+@testable import OztonHub
 
 final class CompanionProtocolTests: XCTestCase {
     func testNormalizeBaseURL() throws {

@@ -1,7 +1,7 @@
 import CoreGraphics
 import ImageIO
 import XCTest
-@testable import OztonFieldCompanion
+@testable import OztonHub
 
 final class FrameEncoderTests: XCTestCase {
     func testSharedFrameFixtureRemainsValidAndBounded() throws {
