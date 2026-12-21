@@ -221,6 +221,9 @@ pub struct Project {
     pub mechanisms: BTreeMap<String, Value>,
     #[serde(default)]
     pub cad: Option<Cad>,
+    /// Firmware replay bindings for the active simulation assembly.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub simulation_replay_joints: BTreeMap<String, CadJoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub robot_tag: Option<RobotTag>,
 }
@@ -241,6 +244,7 @@ impl Project {
             tracking: BTreeMap::new(),
             mechanisms: BTreeMap::new(),
             cad: None,
+            simulation_replay_joints: BTreeMap::new(),
             robot_tag: None,
         }
     }
@@ -295,6 +299,7 @@ impl Project {
         if let Some(cad) = &self.cad {
             cad.validate()?;
         }
+        cad_joints::validate_simulation(&self.simulation_replay_joints)?;
         Ok(warnings)
     }
 }

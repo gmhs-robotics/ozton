@@ -12,12 +12,14 @@ use crate::{ImportError, math::*};
 
 /// Decode the assembly occurrence path attached to an Onshape GLB node.
 pub fn onshape_occurrence(node: &gltf::Node<'_>) -> Option<Vec<String>> {
-    node.extension_value("PTC_onshape_metadata")?
+    let path: Vec<_> = node
+        .extension_value("PTC_onshape_metadata")?
         .get("id")?
         .as_array()?
         .iter()
         .map(|id| id.as_str().map(str::to_owned))
-        .collect()
+        .collect::<Option<_>>()?;
+    (!path.is_empty()).then_some(path)
 }
 
 pub fn load_gltf(path: &Path) -> Result<Vec<TriangleMesh>, ImportError> {
@@ -96,7 +98,7 @@ pub(crate) fn decode_gltf(
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("node_{}", node.index()))
         };
-        if let Some(path) = onshape_occurrence(&node).filter(|path| !path.is_empty()) {
+        if let Some(path) = onshape_occurrence(&node) {
             let index = *occurrences.entry(path.clone()).or_insert_with(|| {
                 let index = meshes.len();
                 meshes.push(empty_mesh(name(), path, transform));

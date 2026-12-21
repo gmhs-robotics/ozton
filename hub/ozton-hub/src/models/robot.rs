@@ -9,7 +9,7 @@ use std::{
     time::Instant,
 };
 
-use ozton_analysis::project::{Cad, Config};
+use ozton_analysis::project::{Cad, CadJoint, Config};
 use ozton_sim_core::{SimRobotSpec, protocol::BodyPose};
 
 use self::{articulation::Articulation, glb::Assembly};
@@ -51,7 +51,6 @@ fn resolve(base_dir: &Path, path: &Path) -> std::path::PathBuf {
 
 impl RobotModel {
     pub fn load(cad: &Cad, cfg: &Config, base_dir: &Path) -> Result<Self, String> {
-        cad.validate()?;
         cad.validate()?;
         let started = Instant::now();
         let path = resolve(base_dir, &cad.path);
@@ -97,7 +96,10 @@ impl RobotModel {
         }
         let [right, forward, up] = cad.translation_right_forward_up_m.map(|x| x as f32);
         let root = Mat4::from_translation(offset + vec3(right, up, -forward)) * transform;
-        let articulation = Articulation::bind(cad, &assembly)?;
+        let (articulation, issues) = Articulation::bind(&cad.joints, &assembly.instances);
+        if let Some(issue) = issues.into_iter().next() {
+            return Err(issue);
+        }
         Ok(Self::new(
             assembly,
             root,
@@ -111,7 +113,7 @@ impl RobotModel {
     pub fn load_sim(
         spec: &SimRobotSpec,
         path: &Path,
-        replay_cad: Option<&Cad>,
+        replay_joints: Option<&BTreeMap<String, CadJoint>>,
     ) -> Result<Self, String> {
         let started = Instant::now();
         let cad = spec
@@ -170,10 +172,13 @@ impl RobotModel {
                 bindings.len()
             ),
         );
-        let articulation = match replay_cad {
-            Some(cad) => Articulation::bind(cad, &assembly)?,
-            None => Articulation::default(),
-        };
+        let articulation = replay_joints.map_or_else(Articulation::default, |joints| {
+            let (articulation, issues) = Articulation::bind(joints, &assembly.instances);
+            for issue in issues {
+                crate::desktop_journal::event("WARN", "robot_model", issue);
+            }
+            articulation
+        });
         Ok(Self::new(
             assembly,
             z_up_to_view() * rebase,
