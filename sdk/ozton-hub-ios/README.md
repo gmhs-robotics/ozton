@@ -1,6 +1,6 @@
-# Ozton Field Companion (iOS)
+# Ozton Hub (iOS)
 
-Native SwiftUI companion app for **Ozton Field Companion protocol v1** (`sdk/ozton-hub/companion/v1/`), with on-device **Metal field localization** from the stock VEX GPS wall strips (and separate robot AprilTag detection).
+Native SwiftUI iOS app for **Ozton Hub** (connecting over Ozton Field Companion protocol v1, `sdk/ozton-hub/companion/v1/`), with on-device **Metal field localization** from the stock VEX GPS wall strips (and separate robot AprilTag detection).
 
 ## Features
 
@@ -40,12 +40,12 @@ git clone --branch feat/ozton-field-companion /tmp/ozton-field-companion.bundle 
 cd "$HOME/Developer/ozton-field-companion-integrated"
 git rev-parse HEAD
 git status --short --branch
-open sdk/ozton-field-companion-ios/OztonFieldCompanion.xcodeproj
+open "sdk/ozton-hub-ios/Ozton Hub.xcodeproj"
 ```
 
 If that dedicated checkout already exists, fetch the new bundle from inside it with `git fetch /tmp/ozton-field-companion.bundle feat/ozton-field-companion`, then update with `git merge --ff-only FETCH_HEAD`. Confirm `HEAD` again before opening Xcode.
 
-In Xcode, select the **OztonFieldCompanion** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the pairing form and local photo inspector. The simulator can exercise the UI and protocol tests. Live camera capture and intrinsics require a physical iPhone.
+In Xcode, select the **Ozton Hub** scheme, choose an installed **iPhone simulator**, and press **Run**. The app opens to the **Tools** tab (`Field scan` on-device and `Live sessions` when connected to a Hub). The simulator can exercise the UI and protocol tests. Live camera capture and intrinsics require a physical iPhone.
 
 ## Simulator checks
 
@@ -54,23 +54,23 @@ Run these commands from the integrated checkout with Xcode and its Metal Toolcha
 Build for generic iOS Simulator (Debug / Release):
 
 ```bash
-xcodebuild -project sdk/ozton-field-companion-ios/OztonFieldCompanion.xcodeproj \
-  -scheme OztonFieldCompanion -configuration Debug \
+xcodebuild -project "sdk/ozton-hub-ios/Ozton Hub.xcodeproj" \
+  -scheme "Ozton Hub" -configuration Debug \
   -destination 'generic/platform=iOS Simulator' build
 
-xcodebuild -project sdk/ozton-field-companion-ios/OztonFieldCompanion.xcodeproj \
-  -scheme OztonFieldCompanion -configuration Release \
+xcodebuild -project "sdk/ozton-hub-ios/Ozton Hub.xcodeproj" \
+  -scheme "Ozton Hub" -configuration Release \
   -destination 'generic/platform=iOS Simulator' build
 ```
 
 List installed destinations, then substitute an available iPhone simulator ID in the test command. Tests read the integrated checkout’s fixtures. For an independently staged calibrated JPEG and JSON pair, set `TEST_RUNNER_OZTON_COMPANION_OPTICAL_FIXTURES_DIR`. The Metal tests report the device and command duration when a Metal device is available.
 
 ```bash
-xcodebuild -project sdk/ozton-field-companion-ios/OztonFieldCompanion.xcodeproj \
-  -scheme OztonFieldCompanion -showdestinations
+xcodebuild -project "sdk/ozton-hub-ios/Ozton Hub.xcodeproj" \
+  -scheme "Ozton Hub" -showdestinations
 
-xcodebuild -project sdk/ozton-field-companion-ios/OztonFieldCompanion.xcodeproj \
-  -scheme OztonFieldCompanion -configuration Debug \
+xcodebuild -project "sdk/ozton-hub-ios/Ozton Hub.xcodeproj" \
+  -scheme "Ozton Hub" -configuration Debug \
   -destination 'platform=iOS Simulator,id=SIMULATOR_ID' test
 ```
 

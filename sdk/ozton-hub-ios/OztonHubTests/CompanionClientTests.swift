@@ -1,7 +1,7 @@
 import Foundation
 import os
 import XCTest
-@testable import OztonFieldCompanion
+@testable import OztonHub
 
 final class CompanionClientTests: XCTestCase {
     private static let hostCounter = OSAllocatedUnfairLock<UInt32>(initialState: 1)

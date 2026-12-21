@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import simd
 import XCTest
-@testable import OztonFieldCompanion
+@testable import OztonHub
 
 final class GpsPoseSolverTests: XCTestCase {
     private struct SyntheticCamera {

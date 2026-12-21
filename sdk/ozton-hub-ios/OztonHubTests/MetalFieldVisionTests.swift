@@ -4,7 +4,7 @@ import CoreVideo
 import ImageIO
 import Metal
 import XCTest
-@testable import OztonFieldCompanion
+@testable import OztonHub
 
 final class MetalFieldVisionTests: XCTestCase {
     func testBundledMapIsStockGPSOnly() throws {

@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import XCTest
-@testable import OztonFieldCompanion
+@testable import OztonHub
 
 /// Opt-in integration tests exercising strip recognition on privately staged field photos.
 ///

@@ -1,7 +1,7 @@
 import Foundation
 import simd
 import XCTest
-@testable import OztonFieldCompanion
+@testable import OztonHub
 
 final class GpsFieldGeometryTests: XCTestCase {
     func testCodeMatchesToggleSpecificationsDrawingFromMarkersRs() {

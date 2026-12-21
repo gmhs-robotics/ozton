@@ -1,4 +1,4 @@
-@testable import OztonFieldCompanion
+@testable import OztonHub
 import CoreVideo
 import Foundation
 import ImageIO

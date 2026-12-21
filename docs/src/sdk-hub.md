@@ -46,7 +46,7 @@ Inactive sessions continue to capture or play. USB captures use one port per ses
 4. Stop the listener from the same menu when finished.
 
 
-The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS wall strip detections locate the camera for read-only comparison across all four walls. The Hub uses the selected robot session's telemetry for robot pose. Separate robot AprilTags (IDs 200–255) can be outlined on the phone without affecting field camera pose; CAD mount authoring and robot alignment from those tags remain pending. See `sdk/ozton-field-companion-ios/README.md` for the integrated Xcode checkout and simulator setup.
+The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS wall strip detections locate the camera for read-only comparison across all four walls. The Hub uses the selected robot session's telemetry for robot pose. Separate robot AprilTags (IDs 200–255) can be outlined on the phone without affecting field camera pose; CAD mount authoring and robot alignment from those tags remain pending. See `sdk/ozton-hub-ios/README.md` for the integrated Xcode checkout and simulator setup.
 
 ## Keyboard shortcuts
 

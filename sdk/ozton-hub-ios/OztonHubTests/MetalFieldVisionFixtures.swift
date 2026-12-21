@@ -3,7 +3,7 @@ import CoreVideo
 import ImageIO
 import Metal
 import XCTest
-@testable import OztonFieldCompanion
+@testable import OztonHub
 
 extension MetalFieldVisionTests {
     func makeVision() throws -> MetalFieldVision {
