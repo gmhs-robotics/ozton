@@ -44,6 +44,46 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
         XCTAssertEqual(poses[2], poses[4])
     }
 
+    func testStationaryCornerRecoversAfterIntermittentLoss() throws {
+        _ = try makeVision()
+        let root = try sequenceFixtureDirectory()
+        let fixture = try JSONDecoder().decode(
+            SequenceFixture.self, from: Data(contentsOf: root.appending(path: "gps-sequence-v1.json"))
+        )
+        let k = fixture.intrinsics
+        let intrinsics = CameraIntrinsics(fx: k.fx, fy: k.fy, cx: k.cx, cy: k.cy,
+                                         width: k.width, height: k.height, source: .synthetic)
+        let corner = try XCTUnwrap(fixture.frames.first { $0.frameSequence == 2 })
+        let loss = try XCTUnwrap(fixture.frames.first { $0.frameSequence == 4 })
+        let visible = try loadFrame(root.appending(path: corner.image), maxSize: 1280)
+        let obscured = try loadFrame(root.appending(path: loss.image), maxSize: 1280)
+        let processor = CameraFrameProcessor()
+        var reference: GpsPoseEstimate?
+        for (index, hasObservations) in [true, false, true, false, true].enumerated() {
+            let frame = try XCTUnwrap(processor.process(
+                hasObservations ? visible : obscured, orientation: .up, intrinsics: intrinsics,
+                detectRobotTags: false, encodeJPEGForStreaming: false
+            ))
+            XCTAssertEqual(frame.id, UInt64(index + 1))
+            guard hasObservations else {
+                XCTAssertNil(frame.analysis.pose)
+                XCTAssertTrue(frame.analysis.outlines.isEmpty)
+                XCTAssertEqual(frame.analysis.diagnosticReason, .noDecode)
+                continue
+            }
+            let pose = try XCTUnwrap(frame.analysis.pose)
+            XCTAssertEqual(Set(pose.stripIDs), [2, 3])
+            let expected = corner.camera.position
+            XCTAssertLessThan(simd_distance(SIMD3(pose.xM, pose.yM, pose.zM),
+                                            SIMD3(expected[0], expected[1], expected[2])), 0.10)
+            if let reference {
+                XCTAssertEqual(pose, reference)
+            } else {
+                reference = pose
+            }
+        }
+    }
+
     func testThreeWallsOpposingWallsAndOccludedSameWallLocalize() throws {
         let map = try FieldLandmarkMap.load()
         let vision = try makeVision()
