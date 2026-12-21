@@ -293,15 +293,15 @@ final class CompanionStore {
 
         do {
             try await client.uploadFrame(
-                jpegData: jpeg.data,
-                sequence: frameSeq,
+                configuration: configuration,
                 cameraID: cameraID,
-                configuration: configuration
+                sequence: frameSeq,
+                jpegData: jpeg.data
             )
             try await client.uploadPose(
-                observation,
+                configuration: configuration,
                 cameraID: cameraID,
-                configuration: configuration
+                pose: observation
             )
             guard connectionGeneration == generation else {
                 sendPoseState = .idle
