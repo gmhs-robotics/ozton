@@ -42,6 +42,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
 
     private let runtimeConfig = OSAllocatedUnfairLock(initialState: RuntimeConfig())
     private let handlers = OSAllocatedUnfairLock<Handlers?>(initialState: nil)
+    private let clockOffsetUs = OSAllocatedUnfairLock<Int64?>(initialState: nil)
     private let processor = CameraFrameProcessor()
 
     deinit {
@@ -264,6 +265,27 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         return (effectiveOrientation, rawIntrinsics.oriented(effectiveOrientation))
     }
 
+    /// Maps the hardware exposure PTS on `CMSampleBuffer` to Unix microseconds using a
+    /// single per-session monotonic offset so frame spacing has no wall-clock jitter.
+    private static func captureTimestampUnixUs(
+        from sampleBuffer: CMSampleBuffer,
+        offsetLock: OSAllocatedUnfairLock<Int64?>
+    ) -> UInt64 {
+        let wallNowUs = Int64(Date().timeIntervalSince1970 * 1_000_000.0)
+        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        guard pts.isValid, !pts.isIndefinite, pts.seconds.isFinite else {
+            return UInt64(max(1, wallNowUs))
+        }
+        let ptsUs = Int64((pts.seconds * 1_000_000.0).rounded())
+        let offset = offsetLock.withLock { state -> Int64 in
+            if let existing = state { return existing }
+            let computed = wallNowUs - ptsUs
+            state = computed
+            return computed
+        }
+        return UInt64(max(1, ptsUs + offset))
+    }
+
     private static func interruptionReason(from notification: Notification) -> String {
         guard let rawValue = notification.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int,
               let reason = AVCaptureSession.InterruptionReason(rawValue: rawValue)
@@ -321,12 +343,17 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
             appliedRotationAngle: connection.videoRotationAngle,
             desiredOrientation: config.orientation
         )
+        let captureUnixUs = Self.captureTimestampUnixUs(
+            from: sampleBuffer,
+            offsetLock: clockOffsetUs
+        )
         if let frame = processor.process(
             pixelBuffer,
             orientation: orientation,
             intrinsics: intrinsics,
             detectRobotTags: config.detectRobotTags,
-            encodeJPEGForStreaming: config.encodeJPEGForStreaming || config.encodeSingleFrameOnce
+            encodeJPEGForStreaming: config.encodeJPEGForStreaming || config.encodeSingleFrameOnce,
+            captureUnixUs: captureUnixUs
         ) {
             handler(frame)
         }

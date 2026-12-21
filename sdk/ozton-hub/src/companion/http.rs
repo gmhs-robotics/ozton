@@ -120,7 +120,7 @@ async fn pose(
         .uploads
         .try_acquire()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    let bytes = body(request, "application/json", 1024).await?;
+    let bytes = body(request, "application/json", 2048).await?;
     let pose: Pose = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
     if pose.sequence == 0
         || ![pose.x_m, pose.y_m, pose.heading_rad]
@@ -137,24 +137,48 @@ async fn pose(
         return Err(StatusCode::BAD_REQUEST);
     }
     store(&state, id, |camera| {
+        let paired = pose
+            .projection
+            .as_ref()
+            .filter(|projection| projection.field_map.is_some())
+            .and_then(|projection| {
+                let frame = camera
+                    .frame
+                    .as_ref()
+                    .filter(|frame| frame.value.sequence == projection.frame_sequence)?;
+                Some((projection, frame))
+            });
+        let mut references = if let Some(reference) = &pose.robot_reference {
+            let frame = paired
+                .map(|(_, frame)| frame)
+                .filter(|frame| frame.received.elapsed() < super::STALE_AFTER)
+                .ok_or(StatusCode::BAD_REQUEST)?;
+            if !reference.valid() {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let trace = camera.references.lock().expect("reference trace lock poisoned");
+            if !trace.accepts(reference, frame.value.sequence) {
+                return Err(StatusCode::CONFLICT);
+            }
+            Some(trace)
+        } else {
+            None
+        };
         let status = replace(&mut camera.pose, pose.clone(), pose.sequence, |pose| {
             pose.sequence
         })?;
-        if let Some(projection) = pose.projection.as_ref().filter(|p| p.field_map.is_some()) {
-            if let Some(frame) = camera
-                .frame
-                .as_ref()
-                .filter(|frame| frame.value.sequence == projection.frame_sequence)
-            {
-                camera.alignment = Some(Arc::new(Sample {
-                    received: Instant::now(),
-                    value: super::AlignedFrame {
-                        frame: frame.clone(),
-                        pose: pose.clone(),
-                        projection: projection.clone(),
-                    },
-                }));
+        if let Some((projection, frame)) = paired {
+            if let (Some(trace), Some(reference)) = (&mut references, &pose.robot_reference) {
+                trace.append(reference.clone(), frame.value.sequence);
             }
+            camera.alignment = Some(Arc::new(Sample {
+                received: Instant::now(),
+                value: super::AlignedFrame {
+                    frame: frame.clone(),
+                    pose: pose.clone(),
+                    projection: projection.clone(),
+                },
+            }));
         }
         Ok(status)
     })

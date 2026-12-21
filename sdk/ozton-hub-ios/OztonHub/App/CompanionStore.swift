@@ -72,11 +72,16 @@ final class CompanionStore {
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
+    private(set) var tripodLockState: TripodLockState = .unlocked
+    private(set) var lastRobotReference: RobotReferencePayload?
 
+    var tripodConfig = TripodMountConfig()
     var showFieldBoundary = true
     var showTelemetryHUD = false
     var detectRobotTags = false {
-        didSet { captureService.setDetectRobotTags(detectRobotTags) }
+        didSet {
+            captureService.setDetectRobotTags(detectRobotTags || tripodLockState.activeLock != nil)
+        }
     }
     var selectedAccent: OztonAccent {
         didSet { defaults.set(selectedAccent.rawValue, forKey: Self.savedAccentKey) }
@@ -240,6 +245,69 @@ final class CompanionStore {
         captureService.setOrientation(orientation)
     }
 
+    var canLockTripod: Bool {
+        guard let frame = liveFrame,
+              let pose = frame.analysis.pose,
+              isCurrentPoseFresh(),
+              pose.intrinsics?.isValid == true,
+              pose.fieldMap != nil,
+              tripodConfig.isValid
+        else {
+            return false
+        }
+        return true
+    }
+
+    func lockTripod() {
+        guard let frame = liveFrame,
+              let pose = frame.analysis.pose,
+              isCurrentPoseFresh(),
+              pose.intrinsics?.isValid == true,
+              pose.fieldMap != nil,
+              tripodConfig.isValid
+        else {
+            return
+        }
+        let lock = TripodCalibrationLock(cameraPose: pose)
+        tripodLockState = .locked(lock)
+        lastRobotReference = nil
+        captureService.setDetectRobotTags(true)
+    }
+
+    func unlockTripod() {
+        tripodLockState = .unlocked
+        lastRobotReference = nil
+        captureService.setDetectRobotTags(detectRobotTags)
+    }
+
+    private func evaluateTripodReference(for frame: LiveCameraFrame) -> RobotReferencePayload? {
+        guard let lock = tripodLockState.activeLock else {
+            lastRobotReference = nil
+            return nil
+        }
+        if let livePose = frame.analysis.pose, !lock.isConsistent(with: livePose) {
+            tripodLockState = .invalidated(reason: "Tripod or camera moved — re-lock before recording.")
+            lastRobotReference = nil
+            captureService.setDetectRobotTags(detectRobotTags)
+            return nil
+        }
+        let matchingTags = frame.analysis.outlines.filter {
+            $0.kind == .robotTag && $0.id == tripodConfig.tagID
+        }
+        guard matchingTags.count == 1, let tagOutline = matchingTags.first else {
+            lastRobotReference = nil
+            return nil
+        }
+        let resolved = TripodRobotPoseSolver.solve(
+            outline: tagOutline,
+            lock: lock,
+            config: tripodConfig,
+            captureUnixUs: frame.captureUnixUs
+        )
+        lastRobotReference = resolved
+        return resolved
+    }
+
     // MARK: - Explicit Fresh Send Pose (Real HTTP 204 Ack)
 
     /// Sends one fresh calibrated frame + pose to the connected Hub over `/v1/cameras/{id}/frame`
@@ -289,7 +357,11 @@ final class CompanionStore {
             sendPoseState = .failed("Camera projection is invalid.")
             return
         }
-        let observation = pose.asPoseObservation(sequence: poseSeq, projection: projection)
+        let observation = pose.asPoseObservation(
+            sequence: poseSeq,
+            projection: projection,
+            robotReference: evaluateTripodReference(for: frame)
+        )
 
         do {
             try await client.uploadFrame(
@@ -342,7 +414,7 @@ final class CompanionStore {
         }
         guard captureGeneration == generation, isSceneActive else { return }
 
-        captureService.setDetectRobotTags(detectRobotTags)
+        captureService.setDetectRobotTags(detectRobotTags || tripodLockState.activeLock != nil)
         captureService.setStreamingEnabled(publisher.isPublishing)
 
         let (frames, continuation) = AsyncStream.makeStream(
@@ -357,6 +429,7 @@ final class CompanionStore {
                 if frame.analysis.pose != nil {
                     self.lastLocalizedAt = frame.capturedAt
                 }
+                let robotReference = self.evaluateTripodReference(for: frame)
                 if let waiting = self.pendingOneShotContinuation, frame.jpeg != nil {
                     self.pendingOneShotContinuation = nil
                     waiting.resume(returning: frame)
@@ -365,10 +438,18 @@ final class CompanionStore {
                    self.publisher.isPublishing,
                    let jpeg = frame.jpeg,
                    frame.capturedAt >= self.publishRequestedAt {
-                    let pairedPose = frame.analysis.pose.flatMap { pose in
-                        self.publisher.isPosePublishingEnabled && pose.fieldMap == self.hubFieldMap ? pose : nil
+                    let activeLockPose = self.tripodLockState.activeLock?.cameraPose
+                    let candidatePose = activeLockPose ?? frame.analysis.pose
+                    let pairedPose = candidatePose.flatMap { pose in
+                        (self.publisher.isPosePublishingEnabled || activeLockPose != nil)
+                            && pose.fieldMap == self.hubFieldMap ? pose : nil
                     }
-                    self.publisher.submitEncodedFrame(jpeg, at: frame.capturedAt, poseEstimate: pairedPose)
+                    self.publisher.submitEncodedFrame(
+                        jpeg,
+                        at: frame.capturedAt,
+                        poseEstimate: pairedPose,
+                        robotReference: pairedPose != nil ? robotReference : nil
+                    )
                 }
             }
         }
@@ -400,6 +481,10 @@ final class CompanionStore {
         liveFrame = nil
         isPreviewing = false
         sendPoseState = .idle
+        if tripodLockState.activeLock != nil {
+            tripodLockState = .invalidated(reason: "Camera preview stopped — re-lock tripod.")
+        }
+        lastRobotReference = nil
         cameraStatusNote = reason
     }
 

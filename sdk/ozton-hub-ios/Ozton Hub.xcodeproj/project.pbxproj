@@ -27,6 +27,7 @@
 		B10000000000000000000019 /* GpsStripDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000020 /* GpsStripDecoder.swift */; };
 		B10000000000000000000020 /* GpsStripDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000021 /* GpsStripDetector.swift */; };
 		B10000000000000000000021 /* CameraPose.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000022 /* CameraPose.swift */; };
+		B10000000000000000000024 /* TripodRobotReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000024 /* TripodRobotReference.swift */; };
 		B10000000000000000000022 /* OpticalLocalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000023 /* OpticalLocalizer.swift */; };
 		B40000000000000000000001 /* OztonTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000001 /* OztonTheme.swift */; };
 		B40000000000000000000002 /* CameraPreviewLayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000002 /* CameraPreviewLayerView.swift */; };
@@ -42,6 +43,7 @@
 		B20000000000000000000010 /* CompanionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000010 /* CompanionStoreTests.swift */; };
 		B20000000000000000000005 /* FrameEncoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000005 /* FrameEncoderTests.swift */; };
 		B20000000000000000000006 /* CameraPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000006 /* CameraPublisherTests.swift */; };
+		B20000000000000000000011 /* TripodRobotReferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000011 /* TripodRobotReferenceTests.swift */; };
 		B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000007 /* GpsFieldGeometryTests.swift */; };
 		B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000008 /* GpsPoseSolverTests.swift */; };
 		B20000000000000000000009 /* GpsSamplePhotosTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000009 /* GpsSamplePhotosTests.swift */; };
@@ -99,6 +101,7 @@
 		F10000000000000000000020 /* GpsStripDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsStripDecoder.swift; path = "GPSReference/GpsStripDecoder.swift"; sourceTree = "<group>"; };
 		F10000000000000000000021 /* GpsStripDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsStripDetector.swift; path = "GPSReference/GpsStripDetector.swift"; sourceTree = "<group>"; };
 		F10000000000000000000022 /* CameraPose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPose.swift; sourceTree = "<group>"; };
+		F10000000000000000000024 /* TripodRobotReference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodRobotReference.swift; sourceTree = "<group>"; };
 		F10000000000000000000023 /* OpticalLocalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OpticalLocalizer.swift; path = "GPSReference/OpticalLocalizer.swift"; sourceTree = "<group>"; };
 		F40000000000000000000001 /* OztonTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OztonTheme.swift; path = "OztonHub/Theme/OztonTheme.swift"; sourceTree = SOURCE_ROOT; };
 		F40000000000000000000002 /* CameraPreviewLayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewLayerView.swift; sourceTree = "<group>"; };
@@ -114,6 +117,7 @@
 		F20000000000000000000010 /* CompanionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStoreTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000005 /* FrameEncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameEncoderTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000006 /* CameraPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisherTests.swift; sourceTree = "<group>"; };
+		F20000000000000000000011 /* TripodRobotReferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodRobotReferenceTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000007 /* GpsFieldGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometryTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000008 /* GpsPoseSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolverTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000009 /* GpsSamplePhotosTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsSamplePhotosTests.swift; sourceTree = "<group>"; };
@@ -261,6 +265,7 @@
 			isa = PBXGroup;
 			children = (
 				F10000000000000000000022 /* CameraPose.swift */,
+				F10000000000000000000024 /* TripodRobotReference.swift */,
 				F30000000000000000000015 /* CameraIntrinsics.swift */,
 			);
 			path = GPS;
@@ -276,6 +281,7 @@
 				F20000000000000000000010 /* CompanionStoreTests.swift */,
 				F20000000000000000000005 /* FrameEncoderTests.swift */,
 				F20000000000000000000006 /* CameraPublisherTests.swift */,
+				F20000000000000000000011 /* TripodRobotReferenceTests.swift */,
 				F20000000000000000000007 /* GpsFieldGeometryTests.swift */,
 				F20000000000000000000008 /* GpsPoseSolverTests.swift */,
 				F10000000000000000000018 /* GpsFieldGeometry.swift */,
@@ -435,6 +441,7 @@
 				B40000000000000000000006 /* SettingsView.swift in Sources */,
 				B40000000000000000000007 /* ToolsView.swift in Sources */,
 				B10000000000000000000021 /* CameraPose.swift in Sources */,
+				B10000000000000000000024 /* TripodRobotReference.swift in Sources */,
 				B30000000000000000000015 /* CameraIntrinsics.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -450,6 +457,7 @@
 				B20000000000000000000010 /* CompanionStoreTests.swift in Sources */,
 				B20000000000000000000005 /* FrameEncoderTests.swift in Sources */,
 				B20000000000000000000006 /* CameraPublisherTests.swift in Sources */,
+				B20000000000000000000011 /* TripodRobotReferenceTests.swift in Sources */,
 				B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */,
 				B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */,
 				B10000000000000000000017 /* GpsFieldGeometry.swift in Sources */,

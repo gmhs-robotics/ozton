@@ -231,8 +231,9 @@ impl App {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         self.source_controls(ui, id);
+                        let replay = self.field.replay_cursor();
                         if let Some(tab) = self.field.tab_mut(id) {
-                            tab.properties(ui);
+                            tab.properties(ui, replay.as_ref());
                         }
                     });
             });

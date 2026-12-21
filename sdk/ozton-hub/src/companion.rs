@@ -1,7 +1,10 @@
 //! Opt-in private connection used by the field companion.
 mod http;
+mod reference;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use reference::{ReferenceTrace, RobotReference};
 
 use std::{
     collections::BTreeMap,
@@ -33,6 +36,7 @@ pub(crate) struct Pose {
     pub y_m: f32,
     pub heading_rad: f32,
     pub projection: Option<Projection>,
+    pub robot_reference: Option<RobotReference>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -91,9 +95,23 @@ pub(crate) struct Camera {
     pub frame: Option<Sample<Arc<Frame>>>,
     pub pose: Option<Sample<Pose>>,
     pub alignment: Option<Arc<Sample<AlignedFrame>>>,
+    pub references: Arc<Mutex<ReferenceTrace>>,
 }
 
 impl Camera {
+    pub fn current_reference(&self) -> Option<&RobotReference> {
+        let aligned = self.alignment.as_deref()?;
+        let pose = &self.pose.as_ref()?.value;
+        let frame = &self.frame.as_ref()?.value;
+        if aligned.is_stale()
+            || aligned.value.frame.value.sequence != frame.sequence
+            || aligned.value.pose.sequence != pose.sequence
+        {
+            return None;
+        }
+        pose.robot_reference.as_ref()
+    }
+
     fn active(&self) -> bool {
         self.frame
             .as_ref()

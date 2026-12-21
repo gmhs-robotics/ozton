@@ -1,10 +1,13 @@
 mod projection;
+mod reference;
 
 use std::{sync::Arc, time::Instant};
 
 use eframe::egui as eg;
 
 use self::projection::OpticalCamera;
+use self::reference::ReferenceView;
+pub(super) use self::reference::ReplayCursor;
 use crate::{
     companion::{Camera, Frame, STALE_AFTER, Sample},
     desktop_geometry::Geometry,
@@ -15,6 +18,7 @@ use crate::{
 
 pub(crate) struct CameraView {
     pub publisher: String,
+    pub(super) reference: ReferenceView,
     texture: Option<(Instant, eg::TextureHandle)>,
     compare: bool,
     following: bool,
@@ -24,6 +28,7 @@ impl CameraView {
     pub fn new(publisher: String) -> Self {
         Self {
             publisher,
+            reference: ReferenceView::default(),
             texture: None,
             compare: true,
             following: true,
@@ -251,6 +256,7 @@ mod tests {
             value: AlignedFrame {
                 frame: sample_frame(sequence),
                 pose: Pose {
+                    robot_reference: None,
                     sequence,
                     x_m: 0.0,
                     y_m: 0.0,

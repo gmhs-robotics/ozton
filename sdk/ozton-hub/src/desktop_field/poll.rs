@@ -47,14 +47,12 @@ impl Workspace {
                 }
                 _ => {}
             }
-            tab.data = match &tab.source {
-                Source::Camera(camera) => Some(Data::Camera(
-                    self.publishers
-                        .get(&camera.publisher)
-                        .cloned()
-                        .unwrap_or_default(),
-                )),
-                _ => tab.telemetry().map(Data::Telemetry),
+            tab.data = if let Source::Camera(view) = &mut tab.source {
+                let camera = self.publishers.get(&view.publisher).cloned().unwrap_or_default();
+                view.reference.observe(&camera);
+                Some(Data::Camera(camera))
+            } else {
+                tab.telemetry().map(Data::Telemetry)
             };
             if let Some(Data::Telemetry(data)) = &tab.data {
                 if let Some(session) = &data.session {
