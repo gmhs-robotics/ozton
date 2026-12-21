@@ -65,7 +65,7 @@ final class FieldWorkspace {
         descriptor.usage = [.shaderRead, .shaderWrite]
 
         guard let luma = device.makeTexture(descriptor: descriptor),
-              let counters = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 2, options: .storageModePrivate),
+              let counters = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 4, options: .storageModeShared),
               let activeTiles = device.makeBuffer(
                   length: Self.maxActiveGPSTiles * MemoryLayout<MetalActiveGPSTile>.stride,
                   options: .storageModePrivate

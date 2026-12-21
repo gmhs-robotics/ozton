@@ -32,6 +32,8 @@ struct ActiveGPSTile {
 struct GPSCounters {
     atomic_uint activeTiles;
     atomic_uint observations;
+    atomic_uint ambiguous;
+    atomic_uint reserved;
 };
 
 struct LandmarkObservation {

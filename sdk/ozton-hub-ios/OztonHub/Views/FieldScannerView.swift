@@ -202,50 +202,63 @@ struct FieldScannerView: View {
     }
 
     private func stateHeadline(pose: GpsPoseEstimate?, gpsCount: Int, isFresh: Bool) -> String {
-        if pose != nil {
-            return "Field located"
+        if let pose {
+            let wallLabel = pose.stripIDs.count == 1 ? "1 wall" : "\(pose.stripIDs.count) walls"
+            return "Field located (\(wallLabel))"
         }
         if store.liveFrame?.analysis.pose != nil && !isFresh {
             return "Pose stale"
         }
-        if gpsCount == 1 {
-            return "1 GPS strip observed"
-        }
-        if store.liveFrame?.analysis.status == .noCalibration {
+        switch store.liveFrame?.analysis.status {
+        case .noCalibration:
             return "Intrinsics unavailable"
+        case .ambiguous:
+            return "Ambiguous GPS strip"
+        case .metalUnavailable:
+            return "Metal unavailable"
+        case .noSupport, .localized, .none:
+            return gpsCount > 0 ? "Insufficient geometry" : "No GPS strip decoded"
         }
-        return "Searching for field"
     }
 
     private func guidanceMessage(pose: GpsPoseEstimate?, gpsCount: Int, isFresh: Bool) -> String {
         if let pose {
+            let quality = String(format: "%.2f px RMSE", pose.reprojectionRMSEPx)
             if !store.isConnected {
-                return "Local only. Connect to send this pose."
+                return "Local only (\(quality)). Connect to send this pose."
             }
             if !store.isPoseMapMatched {
                 return "Phone and Hub field maps do not match."
             }
             switch store.sendPoseState {
             case .acknowledged:
-                return "Pose acknowledged by Hub (\(String(format: "%.2f px", pose.reprojectionRMSEPx)) RMSE)."
+                return "Pose acknowledged by Hub (\(quality))."
             case .failed(let reason):
                 return reason
             case .sending:
                 return "Waiting for Hub acknowledgment…"
             case .idle:
-                return "Connected. Tap Send pose to share this calibrated frame."
+                return "Connected (\(quality)). Tap Send pose to share this calibrated frame."
             }
         }
         if store.liveFrame?.analysis.pose != nil && !isFresh {
-            return "Tracking paused or stale. Aim at two adjacent walls to reacquire."
+            return "Tracking paused or stale. Aim at any VEX GPS wall strip to reacquire."
         }
-        if gpsCount == 1 {
-            return "Aim at an adjacent VEX GPS wall to complete 3D pose."
+        switch store.liveFrame?.analysis.status {
+        case .noCalibration:
+            return gpsCount > 0
+                ? "GPS strip outlined; waiting for live camera intrinsics from iOS."
+                : "Waiting for live camera intrinsics from iOS."
+        case .ambiguous:
+            return "Strip code is ambiguous. Show a longer or clearer section of the GPS strip."
+        case .metalUnavailable:
+            return "Metal vision pipeline is unavailable on this device."
+        case .noSupport, .localized, .none:
+            if gpsCount > 0 {
+                return "GPS strip outlined — move closer or square up slightly to resolve 3D pose."
+            }
+            return "Point the camera at any section of a stock VEX GPS wall strip."
         }
-        if store.liveFrame?.analysis.status == .noCalibration {
-            return "Waiting for live camera intrinsics from iOS."
-        }
-        return "Aim at two adjacent VEX GPS walls."
     }
 
     // MARK: - Permission Denied / Unavailable
