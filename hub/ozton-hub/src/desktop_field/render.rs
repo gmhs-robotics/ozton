@@ -38,7 +38,6 @@ impl Replay {
                     sim_events::sim_score_at(session, self.t).as_ref(),
                     sim_events::screen_plane_at(session, self.t),
                     truth.colliding,
-                    &sim_events::sim_trail(session, self.t, false),
                 );
                 return;
             }

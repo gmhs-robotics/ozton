@@ -1,5 +1,5 @@
 //! Field poses from camera observations and offline fusion.
-use super::{Config, Pose, Session, ground, line};
+use super::{Config, Pose, Session, Trail, ground, line};
 use crate::{
     log::Row,
     render3d::{Color, ORANGE, SKYBLUE},
@@ -54,22 +54,11 @@ impl Source {
         self,
         session: &Session,
         cfg: &Config,
-        time: f64,
-        future: bool,
+        trail: Trail,
         model: Option<&crate::models::RobotModel>,
     ) {
-        let Some(indices) = session.streams.get(self.stream()) else {
-            return;
-        };
         let mut previous = None;
-        for &index in indices {
-            let row = &session.rows[index];
-            let Some(at) = row.time else {
-                continue;
-            };
-            if at > time && !future {
-                break;
-            }
+        for (at, row) in trail.rows(session, self.stream()) {
             let Some(position) = self.pose(row) else {
                 previous = None;
                 continue;
@@ -82,20 +71,16 @@ impl Source {
             if let Some((prior_time, prior_identity, other)) = previous {
                 let other: Pose = other;
                 if at - prior_time <= MAX_AGE_S && identity == prior_identity {
-                    let mut color = self.color();
-                    if at > time {
-                        color.a = 0.25;
-                    }
                     line(
                         ground(other.x, other.y, 0.025),
                         ground(position.x, position.y, 0.025),
-                        color,
+                        trail.color(at, self.color()),
                     );
                 }
             }
             previous = Some((at, identity, position));
         }
-        if let Some(position) = self.at(session, time) {
+        if let Some(position) = self.at(session, trail.cursor) {
             super::chassis(position, cfg, model);
             super::outline(position, cfg, 0.028, self.color());
         }

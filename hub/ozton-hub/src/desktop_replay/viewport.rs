@@ -28,9 +28,8 @@ impl Replay {
         scene::draw(
             s,
             cfg,
-            self.t,
+            scene::Trail::new(self.t, self.full_trail, self.future),
             &self.layers,
-            self.future,
             self.ranges,
             self.reference,
             assets,
@@ -72,7 +71,6 @@ impl Replay {
         score: Option<&ozton_sim_core::ScoreBreakdown>,
         screen_plane: Option<ozton_sim_core::protocol::ScreenPlane>,
         colliding: bool,
-        truth_trail: &[[f32; 3]],
     ) {
         let target = if self.follow {
             truth_3d.map_or(Vec3::ZERO, |p| scene::ground(p.x, p.y, p.z))
@@ -85,7 +83,7 @@ impl Replay {
         scene::draw_sim(
             session,
             cfg,
-            self.t,
+            scene::Trail::new(self.t, self.full_trail, self.future),
             &self.layers,
             self.ranges,
             self.reference,
@@ -98,7 +96,6 @@ impl Replay {
             score,
             screen_plane.is_some(),
             colliding,
-            truth_trail,
         );
         if let Some(plane) = screen_plane {
             self.brain_screen.draw(plane);

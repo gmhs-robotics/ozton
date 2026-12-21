@@ -1,6 +1,8 @@
 mod recorded_pose;
+mod trail;
 
 pub use ozton_analysis::project::Config;
+pub(crate) use trail::Trail;
 
 use crate::{
     log::{Row, Session},
@@ -567,12 +569,11 @@ fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
         line(point(i), point(i + 1), MAGENTA);
     }
 }
-pub fn draw(
+pub(crate) fn draw(
     s: &Session,
     cfg: &Config,
-    t: f64,
+    trail: Trail,
     layers: &[bool; 5],
-    future: bool,
     ranges: bool,
     reference: bool,
     assets: Option<&crate::models::Assets>,
@@ -582,9 +583,8 @@ pub fn draw(
     draw_inner(
         s,
         cfg,
-        t,
+        trail,
         layers,
-        future,
         ranges,
         reference,
         assets,
@@ -851,10 +851,10 @@ fn draw_toggle_indicators(score: &ozton_sim_core::ScoreBreakdown) {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn draw_sim(
+pub(crate) fn draw_sim(
     s: Option<&Session>,
     cfg: &Config,
-    t: f64,
+    trail: Trail,
     layers: &[bool; 5],
     ranges: bool,
     reference: bool,
@@ -867,15 +867,13 @@ pub fn draw_sim(
     score: Option<&ozton_sim_core::ScoreBreakdown>,
     show_screen: bool,
     colliding: bool,
-    truth_trail: &[[f32; 3]],
 ) {
     if let Some(session) = s {
         draw_inner(
             session,
             cfg,
-            t,
+            trail,
             layers,
-            false,
             ranges,
             reference,
             assets,
@@ -894,10 +892,8 @@ pub fn draw_sim(
 
     // Draw true physics trail in bright cyan
     let trail_color = Color::new(0.15, 0.95, 0.85, 0.95);
-    for pair in truth_trail.windows(2) {
-        let a = ground(pair[0][0], pair[0][1], 0.022);
-        let b = ground(pair[1][0], pair[1][1], 0.022);
-        line(a, b, trail_color);
+    if let Some(session) = s {
+        trail.draw_simulation(session, trail_color);
     }
 
     // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
@@ -912,9 +908,8 @@ pub fn draw_sim(
 fn draw_inner(
     s: &Session,
     cfg: &Config,
-    t: f64,
+    trail: Trail,
     layers: &[bool; 5],
-    future: bool,
     ranges: bool,
     reference: bool,
     assets: Option<&crate::models::Assets>,
@@ -923,6 +918,7 @@ fn draw_inner(
     dynamic_pieces: Option<&[DynamicPiece]>,
     draw_estimate_chassis: bool,
 ) {
+    let t = trail.cursor;
     let reg = s.latest("LOCALIZATION_REGISTER", t);
     if let Some(assets) = assets {
         draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
@@ -930,8 +926,8 @@ fn draw_inner(
     // An unregistered pose is local odometry, not a position on the field.
     let Some(reg) = reg else {
         if layers[0] {
-            recorded_pose::Source::Camera.draw(s, cfg, t, future, robot_model);
-            recorded_pose::Source::Fusion.draw(s, cfg, t, future, robot_model);
+            recorded_pose::Source::Camera.draw(s, cfg, trail, robot_model);
+            recorded_pose::Source::Fusion.draw(s, cfg, trail, robot_model);
         }
         return;
     };
@@ -950,35 +946,7 @@ fn draw_inner(
         if !layers[i] {
             continue;
         }
-        if let Some(indices) = s.streams.get(*k) {
-            let mut prior: Option<(f64, Pose)> = None;
-            for &index in indices {
-                let row = &s.rows[index];
-                let Some(time) = row.time else { continue };
-                if !future && time > t {
-                    break;
-                }
-                if row.line <= reg.line || row.line >= next_registration || time < registered_time {
-                    continue;
-                }
-                if let Some(p) = Pose::read(row) {
-                    if let Some((pt, q)) = prior {
-                        if time - pt < 0.5 {
-                            let mut c = path_color(i);
-                            if time > t {
-                                c.a = 0.25;
-                            }
-                            line(
-                                ground(q.x, q.y, 0.01 + i as f32 * 0.003),
-                                ground(p.x, p.y, 0.01 + i as f32 * 0.003),
-                                c,
-                            );
-                        }
-                    }
-                    prior = Some((time, p));
-                }
-            }
-        }
+        trail.draw_registered(s, k, i, reg, next_registration);
         if i != 0 {
             if let Some(p) = field_latest(s, k, t, reg)
                 .filter(|r| r.time.is_some_and(|v| t - v < 0.5))
