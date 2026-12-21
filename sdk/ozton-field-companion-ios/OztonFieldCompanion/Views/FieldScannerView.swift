@@ -18,11 +18,12 @@ struct FieldScannerView: View {
         ZStack {
             palette.bg.ignoresSafeArea()
 
-            if store.cameraAvailability == .denied || store.cameraAvailability == .restricted {
+            switch store.cameraAvailability {
+            case .denied, .restricted:
                 permissionDeniedView
-            } else if store.cameraAvailability == .unavailable {
+            case .unavailable:
                 cameraUnavailableView
-            } else {
+            case .availableNotDetermined, .availableAuthorized:
                 scannerWorkspace
             }
         }
