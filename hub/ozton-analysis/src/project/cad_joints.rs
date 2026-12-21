@@ -74,3 +74,11 @@ pub(super) fn validate(joints: &BTreeMap<String, CadJoint>) -> Result<(), String
     }
     Ok(())
 }
+
+pub(super) fn validate_simulation(joints: &BTreeMap<String, CadJoint>) -> Result<(), String> {
+    validate(joints)?;
+    if joints.values().any(|joint| joint.gltf_node.is_some()) {
+        return Err("Simulation replay joints require Onshape occurrence IDs".into());
+    }
+    Ok(())
+}

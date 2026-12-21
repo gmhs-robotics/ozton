@@ -5,31 +5,10 @@ use std::{
     rc::{Rc, Weak},
 };
 
-use ozton_analysis::project::{Cad, Config, Project};
-use ozton_sim_core::{CadModelSpec, SimRobotSpec};
+use ozton_analysis::project::{Config, Project};
+use ozton_sim_core::SimRobotSpec;
 
 use crate::{desktop_feedback::Feedback, log, models};
-
-pub(crate) fn matches_sim_model(root: &Path, visual: &Cad, sim: &CadModelSpec) -> bool {
-    root.join(&visual.path) == root.join(&sim.glb_path)
-        && visual.metres_per_unit == sim.metres_per_unit
-        && visual.rotation_xyzw == sim.rotation_xyzw
-        && visual.translation_right_forward_up_m == sim.translation_m
-}
-
-pub(crate) fn visual_model_uses_sim(
-    root: &Path,
-    project: Option<&Project>,
-    spec: &SimRobotSpec,
-) -> bool {
-    project
-        .and_then(|project| project.cad.as_ref())
-        .is_none_or(|visual| {
-            spec.cad
-                .as_ref()
-                .is_some_and(|sim| matches_sim_model(root, visual, sim))
-        })
-}
 
 #[derive(Default)]
 pub(crate) struct Geometry {
@@ -94,8 +73,11 @@ impl Cache {
     ) {
         let scene = project.map(|p| &p.scene);
         let cad = project.and_then(|p| p.cad.as_ref());
+        let simulation_joints = project
+            .filter(|_| replay_joints && cad.is_none() && spec.is_some())
+            .map(|p| &p.simulation_replay_joints);
         let key = format!(
-            "{root:?}|{scene:?}|{cad:?}|{spec_revision}|{replay_joints}|{}|{:?}",
+            "{root:?}|{scene:?}|{cad:?}|{simulation_joints:?}|{spec_revision}|{}|{:?}",
             spec.is_some(),
             recording.map(|(index, _)| index),
         );
@@ -116,14 +98,13 @@ impl Cache {
             .map(|cad| root.join(&cad.glb_path))
             .filter(|path| path.is_file());
         let robot_key = format!(
-            "{root:?}|{spec_revision}|{sim_path:?}|{cad:?}|{replay_joints}|{}|{}",
+            "{root:?}|{spec_revision}|{sim_path:?}|{cad:?}|{simulation_joints:?}|{}|{}",
             cfg.robot_center_right_m, cfg.robot_center_forward_m,
         );
         geometry.robot = cached(&mut self.robots, robot_key, || {
             let loaded = match (spec, sim_path) {
                 (Some(spec), Some(path)) => {
-                    let replay_cad = cad.filter(|_| replay_joints);
-                    models::RobotModel::load_sim(spec, &path, replay_cad)
+                    models::RobotModel::load_sim(spec, &path, simulation_joints)
                 }
                 _ => cad.map(|cad| models::RobotModel::load(cad, &cfg, root))?,
             };
