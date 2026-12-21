@@ -43,7 +43,14 @@ impl crate::App {
                     session_count = run.sessions.len();
                 }
                 Source::Simulation(sim) => open_log = sim.capture_path().map(Path::to_path_buf),
-                Source::Camera(_) => {}
+                Source::Camera(camera) => {
+                    open_log = self
+                        .field
+                        .publishers
+                        .get(&camera.publisher)
+                        .and_then(|camera| camera.recording_path())
+                        .map(Path::to_path_buf);
+                }
             }
         }
         let duration_s = active_session

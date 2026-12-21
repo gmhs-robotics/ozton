@@ -96,7 +96,7 @@ fn formatted(
 }
 
 #[cfg(feature = "logging")]
-pub use levels::{flush_usb, live_pose};
+pub use levels::{flush_usb, joint_position, robot_pose};
 
 /// An informational event independent of periodic sampling.
 pub fn event(time: Duration, fields: fmt::Arguments<'_>) {

@@ -3,24 +3,24 @@ use std::{
     fs::{File, OpenOptions},
     io::{BufWriter, Write},
     path::{Path, PathBuf},
-    sync::{mpsc, Arc, Mutex},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
 
-use ozton_diagnostics::wire::{self, transport::Receiver, Packet, Value};
+use ozton_diagnostics::wire::{self, Packet, Value, transport::Receiver};
 use vex_v5_serial::{
+    Connection,
     protocol::{
+        Decode, DecodeError,
         cdc::cmds::USER_CDC,
         cdc2::{
+            Cdc2ReplyPacket,
             controller::{UserDataPacket, UserDataPayload},
             ecmds::USER_READ,
-            Cdc2ReplyPacket,
         },
-        Decode, DecodeError,
     },
-    serial::{find_devices, SerialDevice},
-    Connection,
+    serial::{SerialDevice, find_devices},
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
@@ -512,13 +512,15 @@ impl Drop for Capture {
 }
 
 fn pose(frame: &Packet) -> Option<Sample> {
-    if frame.kind() != "LIVE_POSE" {
+    if frame.kind() != "ROBOT_POSE" {
         return None;
     }
     let mut position = [f32::NAN; 3];
     let mut trusted = false;
+    let mut from_robot = false;
     for field in frame.fields() {
         match field {
+            ("source", Value::Text("robot")) => from_robot = true,
             ("x_m", Value::Number(x)) => position[0] = x as f32,
             ("y_m", Value::Number(y)) => position[1] = y as f32,
             ("heading_rad", Value::Number(h)) => position[2] = h as f32,
@@ -526,7 +528,7 @@ fn pose(frame: &Packet) -> Option<Sample> {
             _ => {}
         }
     }
-    position.iter().all(|x| x.is_finite()).then(|| Sample {
+    (from_robot && position.iter().all(|x| x.is_finite())).then(|| Sample {
         position,
         trusted,
         received: Instant::now(),
@@ -542,9 +544,10 @@ fn capture_matches_sd_recording_byte_for_byte() {
     let mut frame = Vec::new();
     wire::encode(
         &mut frame,
-        "LIVE_POSE",
+        "ROBOT_POSE",
         None,
         [
+            ("source", Value::Text("robot")),
             ("x_m", Value::Number(0.25)),
             ("y_m", Value::Number(-0.5)),
             ("heading_rad", Value::Number(1.25)),
@@ -561,7 +564,7 @@ fn capture_matches_sd_recording_byte_for_byte() {
     }
     assert_eq!(sample.unwrap().position, [0.25, -0.5, 1.25]);
     assert_eq!(capture.snapshot().rows, 1);
-    assert_eq!(capture.snapshot().session.rows[0].kind, "LIVE_POSE");
+    assert_eq!(capture.snapshot().session.rows[0].kind, "ROBOT_POSE");
     capture.finish().unwrap();
     let mut expected = wire::FILE_HEADER.to_vec();
     expected.extend_from_slice(&frame);

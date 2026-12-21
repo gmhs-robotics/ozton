@@ -83,6 +83,8 @@ impl FrameFixture {
                 }),
             },
             pose: Pose {
+                capture_time_unix_us: None,
+                field_map: None,
                 robot_reference: None,
                 sequence: self.frame_sequence,
                 x_m,

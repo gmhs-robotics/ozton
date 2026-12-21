@@ -1,7 +1,11 @@
-use crate::render3d::*;
+mod camera_recording;
+
 pub use ozton_analysis::project::Config;
 
-use crate::log::{Row, Session};
+use crate::{
+    log::{Row, Session},
+    render3d::*,
+};
 
 #[derive(Clone, Copy, Debug)]
 pub struct DynamicPiece {
@@ -107,7 +111,7 @@ pub fn path_color(i: usize) -> Color {
     [SKYBLUE, ORANGE, LIME, MAGENTA, YELLOW, PINK][i % 6]
 }
 pub const POSES: [&str; 5] = [
-    "LOCALIZATION_POSE [source=estimate]",
+    "ROBOT_POSE [source=robot]",
     "LOCALIZATION_POSE [source=odometry]",
     "LOCALIZATION_POSE [source=prediction]",
     "LOCALIZATION_POSE [source=candidate]",
@@ -195,7 +199,9 @@ fn field_interp(s: &Session, stream: &str, t: f64, registration: &Row) -> Option
 }
 
 pub fn estimate_at(s: &Session, t: f64) -> Option<Pose> {
-    let reg = s.latest("LOCALIZATION_REGISTER", t)?;
+    let Some(reg) = s.latest("LOCALIZATION_REGISTER", t) else {
+        return camera_recording::at(s, t);
+    };
     field_interp(s, POSES[0], t, reg)
         .or_else(|| field_interp(s, "MOTION_STEP", t, reg))
         .or_else(|| field_interp(s, "PATH_TICK", t, reg))
@@ -259,9 +265,9 @@ fn range_mount_for_index_resolves_by_distance_packet_port_and_estimate_interpola
     );
     push(
         2_000,
-        "LOCALIZATION_POSE",
+        "ROBOT_POSE",
         vec![
-            ("source", Value::Text("estimate")),
+            ("source", Value::Text("robot")),
             ("x_m", Value::measurement(0.0)),
             ("y_m", Value::measurement(0.0)),
             ("heading_rad", Value::measurement(3.041_592_65)),
@@ -269,9 +275,9 @@ fn range_mount_for_index_resolves_by_distance_packet_port_and_estimate_interpola
     );
     push(
         52_000,
-        "LOCALIZATION_POSE",
+        "ROBOT_POSE",
         vec![
-            ("source", Value::Text("estimate")),
+            ("source", Value::Text("robot")),
             ("x_m", Value::measurement(1.0)),
             ("y_m", Value::measurement(0.0)),
             ("heading_rad", Value::measurement(-3.041_592_65)),
@@ -369,7 +375,7 @@ impl TouchTracker {
 }
 #[test]
 fn viewport_tracks_resize_and_ui_scale() {
-    use eframe::egui::{pos2, Rect};
+    use eframe::egui::{Rect, pos2};
     let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0));
     let rect = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 450.0));
     assert_eq!(
@@ -475,9 +481,19 @@ fn center_markers(p: Pose, cfg: &Config) {
         cfg,
     );
     let origin = p.at(0.0, 0.0, 0.016, cfg);
-    draw_sphere(center, screen_radius(center, 0.0045, 0.0015, 0.022), None, WHITE);
+    draw_sphere(
+        center,
+        screen_radius(center, 0.0045, 0.0015, 0.022),
+        None,
+        WHITE,
+    );
     if (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4) {
-        draw_sphere(origin, screen_radius(origin, 0.0045, 0.0015, 0.022), None, YELLOW);
+        draw_sphere(
+            origin,
+            screen_radius(origin, 0.0045, 0.0015, 0.022),
+            None,
+            YELLOW,
+        );
         line(origin, center, YELLOW);
     }
 }
@@ -911,6 +927,9 @@ fn draw_inner(
     }
     // An unregistered pose is local odometry, not a position on the field.
     let Some(reg) = reg else {
+        if layers[0] {
+            camera_recording::draw(s, cfg, t, future, robot_model);
+        }
         return;
     };
     let registered_time = reg.time.unwrap_or(0.0);
@@ -998,7 +1017,15 @@ fn draw_inner(
     }
     if let Some(p) = estimate_at(s, t) {
         if draw_estimate_chassis {
-            chassis(p, cfg, robot_model);
+            if let Some(model) = robot_model {
+                model.draw_recorded(
+                    p.world_transform(cfg),
+                    crate::desktop_replay::joints::observations(s, t),
+                );
+                center_markers(p, cfg);
+            } else {
+                chassis(p, cfg, None);
+            }
             outline(p, cfg, 0.008, WHITE);
         } else {
             outline(p, cfg, 0.018, YELLOW);

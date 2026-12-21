@@ -115,25 +115,6 @@ pub(crate) fn initialize() {
         previous(info);
     }));
 }
-pub(crate) fn export(destination: &Path) -> io::Result<()> {
-    let j = journal().ok_or_else(|| io::Error::other("Hub diagnostic log unavailable"))?;
-    let mut file = j
-        .file
-        .lock()
-        .map_err(|_| io::Error::other("Hub diagnostic lock poisoned"))?;
-    file.flush()?;
-    if destination == j.path
-        || destination
-            .canonicalize()
-            .ok()
-            .zip(j.path.canonicalize().ok())
-            .is_some_and(|(a, b)| a == b)
-    {
-        return Ok(());
-    }
-    fs::copy(&j.path, destination)?;
-    Ok(())
-}
 #[cfg(test)]
 #[test]
 fn multiline_event_is_one_json_record() {

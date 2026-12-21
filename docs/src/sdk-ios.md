@@ -6,15 +6,16 @@
 
 - **Offline Metal GPS field scan** (**Tools → Field scan**): reads stock VEX GPS wall strips on the GPU using the bundled field map (`hub/ozton-hub/companion/field-map/v1.json`, `ozton-vex-gps` revision 1) and live per-frame AVFoundation intrinsics. Solid outlines mark observed GPS strips; dashed lines mark the inferred field boundary.
 - **Independent robot AprilTags**: detects `tag36h11` markers (IDs 200–255) separately from field pose so chassis tags never corrupt camera localization.
-- **Stationary tripod robot reference**: mounts a horizontal, up-facing `tag36h11` marker on the chassis, verifies a stationary two-wall GPS lock for half a second using synchronized presentation timestamps (`CameraExposureClock`), and fits the robot origin and heading on the GPU (`TripodRobotPose.metal`). A shared `TripodReferenceGate` consumes each observation only after its paired JPEG succeeds.
-- **Private Hub connection**: plaintext `http://` is restricted strictly to loopback or numeric Tailscale ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`); `https://` uses normal TLS validation. All HTTP redirects are blocked, and pairing tokens stay ephemeral in memory only.
-- **One-shot & streaming uploads**: send a single calibrated frame + pose (**Send pose**), or stream upright JPEGs (`<= 1280 px`, `<= 1 MiB`) at up to 5 fps with optional paired `robot_reference` payloads.
-- **Offline diagnostics export**: opt-in bounded JSONL per-frame records (timing, Metal counters, decode/rejection reasons, overlay flags — zero images or tokens) in **Settings → Diagnostics**. See `ios/DIAGNOSTICS.md`.
+- **Stationary tripod robot reference**. Mount a horizontal, up-facing `tag36h11` on the chassis. The iPhone verifies a stationary two-wall GPS lock for half a second and fits the robot origin and heading on the GPU. The robot observation carries its exposure timestamp.
+- **Capture**. The scanner negotiates a calibrated wide-camera format up to 3840×2160 at 120 fps. It can switch to a lower mode for sustained delivery or analysis drops, missing intrinsics, or system pressure. Brief detector misses hold the outline for up to 100 ms. Publishing still requires a fresh fix.
+- **Private Hub connection**. Pair using the URL, token, and certificate fingerprint for direct Wi-Fi or USB tethering. Numeric Tailscale addresses can use HTTP inside the private tunnel. Pairing tokens stay in memory, and the app blocks redirects. See [Pair an iPhone](sdk-hub.md#pair-an-iphone).
+- **Pose sharing**. **Send pose** publishes one calibrated fix. **Share live pose** publishes up to five observations per second, including robot pose when the tripod has a lock. Enable **Upload camera previews** to also send matching upright JPEGs, capped at 1280 pixels and 1 MiB per frame.
+- **Diagnostics**. The paired app sends scanner and capture rate summaries to the desktop Hub journal automatically. Developer builds also offer bounded local per-frame diagnostics. See `ios/DIAGNOSTICS.md`.
 
 ## Using the tripod reference
 
 1. Place the iPhone on a tripod seeing at least two stock GPS wall strips.
-2. Open **Tools → Field scan → Set up tag** and enter:
+2. Open **Tools → Field scan → Set up tag**. Use the paired project's tag survey or enter the measurements manually.
    - Tag ID (`200`–`255`)
    - Outer black border size (m)
    - Height above the floor (m)
@@ -55,6 +56,6 @@ xcodebuild -project "ios/Ozton Hub.xcodeproj" \
   -destination 'platform=iOS Simulator,id=SIMULATOR_ID' test
 ```
 
-> **Note:** Simulator tests validate protocol serialization, Metal shaders on synthetic/fixture images, tripod state transitions, and diagnostics export. Live camera intrinsics, capture latency, lens distortion, thermal behavior, and surveyed field accuracy still require a physical iPhone.
+Simulator tests cover protocol serialization, Metal detection on fixtures, tripod state transitions, and diagnostics. Verify actual capture cadence, lighting, thermal behavior, tethering, and surveyed pose accuracy on the intended iPhone.
 
 For full protocol details, see `hub/ozton-hub/companion/v1/README.md` and `ios/README.md`.

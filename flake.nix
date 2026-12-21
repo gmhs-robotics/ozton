@@ -12,7 +12,10 @@
       rust-overlay,
       ...
     }:
-    (flake-utils.lib.eachDefaultSystem (
+    {
+      nixosModules.iphoneCompanion = import ./nix/iphone-companion.nix;
+    }
+    // flake-utils.lib.eachDefaultSystem (
       system:
       let
         pkgs = import nixpkgs {
@@ -139,5 +142,5 @@
           shellHook = replayShellHook;
         };
       }
-    ));
+    );
 }

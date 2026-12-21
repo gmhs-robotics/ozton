@@ -13,6 +13,20 @@ impl App {
         let occupied = self.field.occupied_ports(id);
         let mut review = None;
         let mut copy = None;
+        let camera_capture = self
+            .field
+            .tabs
+            .iter()
+            .find(|tab| tab.id == id)
+            .and_then(|tab| match &tab.source {
+                Source::Camera(view) => self
+                    .field
+                    .publishers
+                    .get(&view.publisher)?
+                    .recording_path()
+                    .map(std::path::Path::to_path_buf),
+                _ => None,
+            });
         let Some(tab) = self.field.tab_mut(id) else {
             return;
         };
@@ -87,7 +101,13 @@ impl App {
                         }
                     });
                 }
-                Source::Camera(_) => {}
+                Source::Camera(_) => {
+                    if let Some(path) = camera_capture {
+                        capture_actions(ui, path, false, busy, &mut review, &mut copy);
+                    } else {
+                        ui.label("Waiting for the first field pose");
+                    }
+                }
             });
             if let Some(index) = select {
                 tab.select_recording_session(index);

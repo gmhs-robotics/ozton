@@ -231,12 +231,12 @@ impl Replay {
         if !self.init && !s.series.is_empty() {
             self.init = true;
             self.pinned = [
-                "LOCALIZATION_POSE [source=estimate].x_m",
-                "LOCALIZATION_POSE [source=estimate].y_m",
+                "ROBOT_POSE [source=robot].x_m",
+                "ROBOT_POSE [source=robot].y_m",
                 "LOCALIZATION.forward_mps",
                 "PATH_TICK.cross_m",
                 "PATH_TICK.forward_mps",
-                "SIM_TRUTH.vy_mps",
+                "ROBOT_POSE [source=simulation].vy_mps",
             ]
             .into_iter()
             .filter(|k| s.series.contains_key(*k))

@@ -1,19 +1,22 @@
 //! Opt-in private connection used by the field companion.
 mod http;
+mod journal;
+mod recording;
 mod reference;
 #[cfg(test)]
 mod tests;
-
-pub(crate) use reference::{ReferenceTrace, RobotReference};
+mod tls;
 
 use std::{
     collections::BTreeMap,
     fmt::Write,
     net::{Ipv4Addr, SocketAddr, TcpListener},
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
+pub(crate) use reference::{ReferenceTrace, RobotReference};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
@@ -35,6 +38,8 @@ pub(crate) struct Pose {
     pub x_m: f32,
     pub y_m: f32,
     pub heading_rad: f32,
+    pub capture_time_unix_us: Option<u64>,
+    pub field_map: Option<crate::field_map::Identity>,
     pub projection: Option<Projection>,
     pub robot_reference: Option<RobotReference>,
 }
@@ -96,20 +101,20 @@ pub(crate) struct Camera {
     pub pose: Option<Sample<Pose>>,
     pub alignment: Option<Arc<Sample<AlignedFrame>>>,
     pub references: Arc<Mutex<ReferenceTrace>>,
+    recording: Option<Arc<recording::Recording>>,
 }
 
 impl Camera {
     pub fn current_reference(&self) -> Option<&RobotReference> {
-        let aligned = self.alignment.as_deref()?;
-        let pose = &self.pose.as_ref()?.value;
-        let frame = &self.frame.as_ref()?.value;
-        if aligned.is_stale()
-            || aligned.value.frame.value.sequence != frame.sequence
-            || aligned.value.pose.sequence != pose.sequence
-        {
+        let sample = self.pose.as_ref()?;
+        if sample.received.elapsed() >= STALE_AFTER {
             return None;
         }
-        pose.robot_reference.as_ref()
+        sample.value.robot_reference.as_ref()
+    }
+
+    pub fn recording_path(&self) -> Option<&Path> {
+        Some(&self.recording.as_ref()?.path)
     }
 
     fn active(&self) -> bool {
@@ -134,27 +139,55 @@ pub(crate) struct SessionStatus {
 struct Data {
     cameras: BTreeMap<String, Camera>,
     sessions: Vec<SessionStatus>,
+    runs_dir: Option<PathBuf>,
+    robot_tag: Option<ozton_analysis::project::RobotTag>,
+    last_diagnostic_batch: Option<Instant>,
 }
 
 pub(crate) struct Listener {
     pub address: SocketAddr,
     pub token: String,
+    pub certificate_fingerprint: Option<String>,
     data: Arc<Mutex<Data>>,
     stop: Option<oneshot::Sender<()>>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Listener {
+    #[cfg(test)]
     pub fn start(address: SocketAddr) -> Result<Self, String> {
-        check_address(address)?;
+        Self::bind(address, None)
+    }
+
+    pub fn start_recording(address: SocketAddr, project: &Path) -> Result<Self, String> {
+        let runs = project.join("runs");
+        std::fs::create_dir_all(&runs).map_err(|error| error.to_string())?;
+        Self::bind(address, Some(runs))
+    }
+
+    fn bind(address: SocketAddr, runs_dir: Option<PathBuf>) -> Result<Self, String> {
+        let direct = matches!(address.ip(), std::net::IpAddr::V4(ip) if ip.is_private());
+        if !direct {
+            check_address(address)?;
+        }
         let mut random = [0; 24];
         getrandom::fill(&mut random).map_err(|error| error.to_string())?;
         let mut token = String::with_capacity(random.len() * 2);
         for byte in random {
             write!(token, "{byte:02x}").map_err(|error| error.to_string())?;
         }
-        let listener = TcpListener::bind(address).map_err(|error| error.to_string())?;
+        let listener = if direct {
+            tls::bind(address)
+        } else {
+            TcpListener::bind(address)
+        }
+        .map_err(|error| error.to_string())?;
         let address = listener.local_addr().map_err(|error| error.to_string())?;
+        let identity = direct
+            .then(|| tls::Identity::generate(address))
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let certificate_fingerprint = identity.as_ref().map(|tls| tls.fingerprint().to_owned());
         listener
             .set_nonblocking(true)
             .map_err(|error| error.to_string())?;
@@ -167,14 +200,23 @@ impl Listener {
             tokio::net::TcpListener::from_std(listener).map_err(|error| error.to_string())?
         };
         let (stop, stopped) = oneshot::channel();
-        let data = Arc::new(Mutex::new(Data::default()));
+        let data = Arc::new(Mutex::new(Data {
+            runs_dir,
+            ..Data::default()
+        }));
         let router = http::router(token.clone(), Arc::clone(&data));
         let worker = std::thread::Builder::new()
             .name("ozton-hub-companion".into())
             .spawn(move || {
                 runtime.block_on(async {
+                    let serve = async {
+                        match identity {
+                            Some(identity) => identity.serve(listener, router).await,
+                            None => axum::serve(listener, router).await,
+                        }
+                    };
                     tokio::select! {
-                        result = axum::serve(listener, router) => {
+                        result = serve => {
                             if let Err(error) = result {
                                 crate::desktop_journal::event("ERROR", "companion", error.to_string());
                             }
@@ -187,6 +229,7 @@ impl Listener {
         Ok(Self {
             address,
             token,
+            certificate_fingerprint,
             data,
             stop: Some(stop),
             worker: Some(worker),
@@ -199,11 +242,23 @@ impl Listener {
         data.cameras.clone()
     }
 
-    pub fn publish(&self, sessions: Vec<SessionStatus>) {
-        self.data
-            .lock()
-            .expect("companion data lock poisoned")
-            .sessions = sessions;
+    pub fn url(&self) -> String {
+        let scheme = if self.certificate_fingerprint.is_some() {
+            "https"
+        } else {
+            "http"
+        };
+        format!("{scheme}://{}", self.address)
+    }
+
+    pub fn publish(
+        &self,
+        sessions: Vec<SessionStatus>,
+        robot_tag: Option<ozton_analysis::project::RobotTag>,
+    ) {
+        let mut data = self.data.lock().expect("companion data lock poisoned");
+        data.sessions = sessions;
+        data.robot_tag = robot_tag.filter(|tag| tag.validate().is_ok());
     }
 }
 
@@ -236,6 +291,6 @@ fn check_address(address: SocketAddr) -> Result<(), String> {
         _ => false,
     };
     allowed.then_some(()).ok_or_else(|| {
-        "Use a loopback address or this host’s IPv4 address from tailscale ip -4".into()
+        "Use this host’s private Wi-Fi, USB tether, Tailscale IPv4, or loopback address".into()
     })
 }

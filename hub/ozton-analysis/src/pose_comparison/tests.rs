@@ -165,13 +165,15 @@ fn matches_with_shared_clock_even_when_recording_origins_differ() {
     assert_eq!(report["residuals"]["translation_m"]["rms"], 1.0);
 
     let other = recording_with_clock("camera", 200, &[(50, 1.0, 0.0)], Some("clock-b"));
-    assert!(compare(
-        input(&left, "robot"),
-        input(&other, "camera"),
-        Alignment::SharedClock,
-        0.1,
-    )
-    .is_err());
+    assert!(
+        compare(
+            input(&left, "robot"),
+            input(&other, "camera"),
+            Alignment::SharedClock,
+            0.1,
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -186,13 +188,51 @@ fn right_interpolation_stops_at_camera_lock_changes() {
             time_us: 10,
             pose,
             segment: 0,
+            trusted: true,
         },
         Sample {
             time_us: 12,
             pose,
             segment: 1,
+            trusted: true,
         },
     ];
     assert!(matches!(bracket(&samples, 1, 11, 10), Match::Discontinuity));
-    assert!(matches!(bracket(&samples, 1, 12, 10), Match::Exact(_)));
+    assert!(matches!(bracket(&samples, 1, 12, 10), Match::Exact(..)));
+}
+
+#[test]
+fn aligns_two_events_and_fuses_the_wrapped_heading() {
+    let left = recording("robot", 8000, &[(100, 0.0, PI - 0.1), (200, 2.0, PI - 0.1)]);
+    let right = recording(
+        "camera",
+        500,
+        &[(100, 2.0, -PI + 0.1), (201, 4.0, -PI + 0.1)],
+    );
+    let report = fuse(
+        input(&left, "robot"),
+        input(&right, "camera"),
+        Alignment::TwoEvents {
+            left_s: [0.1, 0.2],
+            right_s: [0.1, 0.201],
+        },
+        0.001,
+        FusionOptions {
+            left_variance: [1.0, 1.0, 1.0],
+            right_variance: [1.0, 1.0, 1.0],
+            left_weight: 0.5,
+            offset: 0,
+            limit: 1,
+        },
+    )
+    .unwrap();
+    assert_eq!(report["coverage"]["exact"], 2);
+    assert_eq!(report["fused"]["count"], 2);
+    assert_eq!(report["fused"]["next_offset"], 1);
+    assert_eq!(report["fused"]["items"][0]["x_m"], 1.0);
+    assert_eq!(report["fused"]["items"][0]["heading_rad"], PI);
+    assert_eq!(
+        report["fused"]["variance_m2_m2_rad2"],
+        json!([1.0, 1.0, 1.0])
+    );
 }

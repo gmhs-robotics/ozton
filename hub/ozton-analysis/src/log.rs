@@ -104,7 +104,8 @@ impl Session {
                         | "VELOCITY_UNCERTAINTY"
                         | "TRACKING_INPUT"
                         | "TRACKING_WHEEL"
-                ) {
+                ) || (row.kind == "ROBOT_POSE" && row.text("source") == "robot")
+                {
                     row.time = row.time.map(|v| v + offset);
                 }
             }
@@ -264,16 +265,12 @@ fn scan(
     mut reader: impl Read,
     mut record: impl FnMut(Packet) -> io::Result<()>,
 ) -> io::Result<usize> {
-    let mut schema = [0u8];
-    reader.read_exact(&mut schema)?;
-    if schema[0] != wire::SCHEMA {
+    let mut header = [0; wire::FILE_HEADER.len()];
+    reader.read_exact(&mut header)?;
+    if &header != wire::FILE_HEADER {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!(
-                "Recording schema {} does not match {}",
-                schema[0],
-                wire::SCHEMA
-            ),
+            format!("Expected an Ozton schema {} recording", wire::SCHEMA),
         ));
     }
     let mut decoder = wire::Decoder::default();

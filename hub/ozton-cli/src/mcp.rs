@@ -1,7 +1,7 @@
 //! Local stdio MCP adapter. Connects to the single running Ozton Hub instance
 //! when available (zero re-parse, works on open logs and live USB captures) and
 //! falls back cleanly to standalone CLI dispatch.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const SESSION_TOOLS: &[&str] = &[
     "inspect",
@@ -48,11 +48,31 @@ const TOOLS: &[ToolDef] = &[
             ("max_gap_s", "number"),
             ("left_origin_s", "optional_number"),
             ("right_origin_s", "optional_number"),
+            ("left_second_s", "optional_number"),
+            ("right_second_s", "optional_number"),
+        ],
+    ),
+    (
+        "fuse_poses",
+        crate::pose_comparison::FUSION_DESCRIPTION,
+        &[
+            ("left_log", "string"),
+            ("left_session", "integer"),
+            ("left_source", "string"),
+            ("right_log", "string"),
+            ("right_session", "integer"),
+            ("right_source", "string"),
+            ("max_gap_s", "number"),
+            ("options", "object"),
+            ("left_origin_s", "optional_number"),
+            ("right_origin_s", "optional_number"),
+            ("left_second_s", "optional_number"),
+            ("right_second_s", "optional_number"),
         ],
     ),
     (
         "channels",
-        "Discover available numeric telemetry channels and stream names (defaults to the open Hub log/session).",
+        "Discover telemetry channels with observed stream rates and largest gaps (defaults to the open Hub log/session).",
         &[("log", "optional_string"), ("session", "optional_integer")],
     ),
     (
@@ -261,10 +281,7 @@ const TOOLS: &[ToolDef] = &[
     (
         "sim_import_onshape",
         "Import an Onshape assembly JSON snapshot or Onshape URL into a SimRobotSpec (optionally writing JSON to disk).",
-        &[
-            ("source", "string"),
-            ("out_spec_json", "optional_string"),
-        ],
+        &[("source", "string"), ("out_spec_json", "optional_string")],
     ),
     (
         "sim_fields",
@@ -278,6 +295,7 @@ fn schema_type(kind: &str) -> &'static str {
         "string" | "optional_string" => "string",
         "integer" | "optional_integer" => "integer",
         "boolean" | "optional_boolean" => "boolean",
+        "object" => "object",
         _ => "number",
     }
 }
@@ -343,6 +361,19 @@ fn call(params: &Value) -> Result<Value, String> {
         .any(|k| !spec.iter().any(|(key, _)| k.as_str() == *key))
     {
         return Err("Unknown argument".into());
+    }
+
+    if matches!(name, "compare_poses" | "fuse_poses") {
+        let left = input.contains_key("left_origin_s");
+        let right = input.contains_key("right_origin_s");
+        if left != right {
+            return Err("Provide both elapsed origins or omit both".into());
+        }
+        let second_left = input.contains_key("left_second_s");
+        let second_right = input.contains_key("right_second_s");
+        if second_left != second_right || (second_left && !left) {
+            return Err("Provide both second event times with both elapsed origins".into());
+        }
     }
 
     if name == "run_sim" {
@@ -563,6 +594,8 @@ fn format_arg(key: &str, kind: &str, v: &Value) -> Result<String, String> {
             .as_bool()
             .ok_or_else(|| format!("{key} must be a boolean"))?
             .to_string()),
+        "object" if v.is_object() => Ok(v.to_string()),
+        "object" => Err(format!("{key} must be an object")),
         _ => Ok(v
             .as_f64()
             .filter(|v| v.is_finite())
@@ -579,7 +612,7 @@ pub fn message(line: &str) -> Option<Value> {
                 "jsonrpc": "2.0",
                 "id": null,
                 "error": {"code": -32700, "message": "Parse error"}
-            }))
+            }));
         }
     };
     let id = v.get("id")?.clone(); // Notifications have no response.
@@ -613,7 +646,7 @@ pub fn message(line: &str) -> Option<Value> {
                 "jsonrpc": "2.0",
                 "id": id,
                 "error": {"code": -32601, "message": "Method not found"}
-            }))
+            }));
         }
     };
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
@@ -655,10 +688,12 @@ mod tests {
             .iter()
             .find(|t| t["name"] == "inspect")
             .expect("inspect tool");
-        assert!(inspect["inputSchema"]["required"]
-            .as_array()
-            .expect("required array")
-            .is_empty());
+        assert!(
+            inspect["inputSchema"]["required"]
+                .as_array()
+                .expect("required array")
+                .is_empty()
+        );
     }
 
     #[test]
@@ -678,10 +713,12 @@ mod tests {
         });
         let response = message(&request.to_string()).unwrap();
         assert_eq!(response["result"]["isError"], true);
-        assert!(response["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("both elapsed origins"));
+        assert!(
+            response["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("both elapsed origins")
+        );
     }
 
     #[test]

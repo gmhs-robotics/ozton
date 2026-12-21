@@ -45,6 +45,7 @@ pub(crate) struct Workspace {
     pub show_inspector_drawer: bool,
     pub pending_close: Option<u64>,
     listener: Option<companion::Listener>,
+    companion_project: Option<std::path::PathBuf>,
     listen_address: String,
     listener_error: String,
     publishers: std::collections::BTreeMap<String, companion::Camera>,
@@ -86,18 +87,20 @@ impl Workspace {
     /// Opens an independent view sharing the same underlying replay/camera source
     /// with its own camera viewport, selection, and overlays.
     pub fn new_view_of(&mut self, id: u64) -> Option<u64> {
-        let source = self.tabs.iter().find(|tab| tab.id == id).and_then(|tab| {
-            match &tab.source {
-                Source::Replay { run, index } => Some(Source::Replay {
-                    run: Arc::clone(run),
-                    index: *index,
-                }),
-                Source::Camera(view) => Some(Source::Camera(camera::CameraView::new(
-                    view.publisher.clone(),
-                ))),
-                _ => None,
-            }
-        })?;
+        let source =
+            self.tabs
+                .iter()
+                .find(|tab| tab.id == id)
+                .and_then(|tab| match &tab.source {
+                    Source::Replay { run, index } => Some(Source::Replay {
+                        run: Arc::clone(run),
+                        index: *index,
+                    }),
+                    Source::Camera(view) => Some(Source::Camera(camera::CameraView::new(
+                        view.publisher.clone(),
+                    ))),
+                    _ => None,
+                })?;
         let new_id = self.add(source);
         self.secondary = Some(id);
         if self.split_mode == SplitMode::Single {
@@ -204,7 +207,10 @@ impl Workspace {
     }
 
     fn replay_cursor(&self) -> Option<camera::ReplayCursor> {
-        let tab = self.tabs.iter().find(|tab| Some(tab.id) == self.last_replay)?;
+        let tab = self
+            .tabs
+            .iter()
+            .find(|tab| Some(tab.id) == self.last_replay)?;
         let Source::Replay { run, index } = &tab.source else {
             return None;
         };

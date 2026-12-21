@@ -2,9 +2,8 @@
 use std::collections::HashMap;
 
 use eframe::egui as eg;
-use crate::render3d::*;
 
-use crate::{models, scene};
+use crate::{models, render3d::*, scene};
 const DEFAULT_CAMERA_DISTANCE: f32 = 5.2;
 const FIELD_HALF_M: f32 = 1.83;
 const FIELD_WALL_TOP_M: f32 = 0.30;
@@ -153,22 +152,34 @@ impl Replay {
         };
         crate::theme::inspector_control_row(ui, "Route", |ui| {
             ui.menu_button(route_label, |ui| {
-                if ui.selectable_label(self.layers[0] && self.reference, "Both").clicked() {
+                if ui
+                    .selectable_label(self.layers[0] && self.reference, "Both")
+                    .clicked()
+                {
                     self.layers[0] = true;
                     self.reference = true;
                     ui.close_menu();
                 }
-                if ui.selectable_label(self.layers[0] && !self.reference, "Traveled").clicked() {
+                if ui
+                    .selectable_label(self.layers[0] && !self.reference, "Traveled")
+                    .clicked()
+                {
                     self.layers[0] = true;
                     self.reference = false;
                     ui.close_menu();
                 }
-                if ui.selectable_label(!self.layers[0] && self.reference, "Planned").clicked() {
+                if ui
+                    .selectable_label(!self.layers[0] && self.reference, "Planned")
+                    .clicked()
+                {
                     self.layers[0] = false;
                     self.reference = true;
                     ui.close_menu();
                 }
-                if ui.selectable_label(!self.layers[0] && !self.reference, "Off").clicked() {
+                if ui
+                    .selectable_label(!self.layers[0] && !self.reference, "Off")
+                    .clicked()
+                {
                     self.layers[0] = false;
                     self.reference = false;
                     ui.close_menu();
@@ -412,6 +423,7 @@ impl Replay {
 }
 
 mod inspector;
+pub(crate) mod joints;
 mod timeline;
 mod viewport;
 
@@ -421,7 +433,11 @@ pub(crate) fn draw_fps_overlay(
     robot_model: Option<&models::RobotModel>,
 ) {
     let dt = ui.ctx().input(|i| i.stable_dt);
-    let fps = if dt > 1e-4 { (1.0 / dt).round() as i32 } else { 0 };
+    let fps = if dt > 1e-4 {
+        (1.0 / dt).round() as i32
+    } else {
+        0
+    };
     let label = match robot_model {
         Some(m) => {
             let tris = m.triangles;

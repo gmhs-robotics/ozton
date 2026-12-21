@@ -164,7 +164,11 @@ fn main() -> std::process::ExitCode {
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            desktop_journal::event("ERROR", "hub", &format!("eframe exited with error: {error}"));
+            desktop_journal::event(
+                "ERROR",
+                "hub",
+                &format!("eframe exited with error: {error}"),
+            );
             eprintln!("Ozton Hub failed to start: {error}");
             std::process::ExitCode::FAILURE
         }
@@ -187,7 +191,8 @@ impl eframe::App for App {
 
         self.ui(ctx);
         self.update_sim_input(ctx);
-        self.field.publish();
+        self.field
+            .publish(self.project.as_ref().and_then(|project| project.robot_tag));
 
         ctx.output_mut(|o| {
             for cmd in &o.commands {

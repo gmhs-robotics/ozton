@@ -7,11 +7,13 @@ use ozton_analysis::project::Project;
 use crate::theme;
 
 mod import;
+mod joints;
 
 #[derive(Default)]
 pub struct Editor {
     pub section: usize,
     import_error: Option<String>,
+    joints: joints::Editor,
 }
 
 fn metres(ui: &mut eg::Ui, label: &str, value: &mut f32) -> bool {
@@ -147,6 +149,7 @@ impl Editor {
                         .changed();
                 }
             });
+            changed |= self.joints.ui(ui, root, cad);
             if let Err(error) = cad.validate() {
                 ui.colored_label(theme::Palette::from_ui(ui).red, error);
             }

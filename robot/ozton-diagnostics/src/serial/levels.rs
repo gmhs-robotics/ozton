@@ -276,8 +276,8 @@ pub fn flush_usb() {
     usb::flush();
 }
 
-/// The live pose is a normal canonical record, present in both recordings.
-pub fn live_pose(time: Duration, position: [f64; 3], trusted: bool) {
+/// Record the robot's pose from one estimator update.
+pub fn robot_pose(frame: super::Frame, position: [f64; 3], registered: bool, trusted: bool) {
     if !recording_enabled() {
         return;
     }
@@ -287,17 +287,33 @@ pub fn live_pose(time: Duration, position: [f64; 3], trusted: bool) {
         let [x, y, heading] = position;
         if wire::encode_typed(
             &mut packet,
-            "LIVE_POSE",
-            Some(time),
+            "ROBOT_POSE",
+            Some(frame.time),
             [
+                ("seq", Value::Unsigned(frame.sequence)),
+                ("source", Value::Text("robot")),
                 ("x_m", Value::measurement(x)),
                 ("y_m", Value::measurement(y)),
                 ("heading_rad", Value::measurement(heading)),
+                ("registered", Value::Bool(registered)),
                 ("trusted", Value::Bool(trusted)),
             ],
         )
         .is_ok()
         {
+            publish(&packet, false);
+        }
+    }
+}
+
+/// Publish a measured mechanism coordinate to the same sinks as robot pose.
+pub fn joint_position(time: Duration, joint: crate::wire::JointPosition<'_>) {
+    if !recording_enabled() {
+        return;
+    }
+    static FRAME: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+    if let Ok(mut packet) = FRAME.try_lock() {
+        if joint.encode(&mut packet, time).is_ok() {
             publish(&packet, false);
         }
     }

@@ -1,10 +1,12 @@
 //! Decode robot GLB meshes once, preserving assembly instances and Onshape occurrence paths.
 use std::path::Path;
 
-use crate::render3d::*;
 use meshopt::{DecodePosition, SimplifyOptions};
 
-use crate::models::gpu::{GpuMesh, GpuVertex};
+use crate::{
+    models::gpu::{GpuMesh, GpuVertex},
+    render3d::*,
+};
 
 impl DecodePosition for GpuVertex {
     fn decode_position(&self) -> [f32; 3] {
@@ -23,6 +25,7 @@ pub(super) struct Instance {
     pub mesh: usize,
     pub transform: Mat4,
     pub path: Vec<String>,
+    pub nodes: Vec<usize>,
 }
 
 pub(super) struct Assembly {
@@ -55,10 +58,10 @@ impl Assembly {
         let mut instances = Vec::new();
         let mut stack: Vec<_> = scene
             .nodes()
-            .map(|node| (node, Mat4::IDENTITY, Vec::new()))
+            .map(|node| (node, Mat4::IDENTITY, Vec::new(), Vec::new()))
             .collect();
         let mut visited = std::collections::HashSet::new();
-        while let Some((node, parent, mut path)) = stack.pop() {
+        while let Some((node, parent, mut path, mut nodes)) = stack.pop() {
             if !visited.insert(node.index()) {
                 return Err("GLB scene contains a cycle or shared node".into());
             }
@@ -69,6 +72,7 @@ impl Assembly {
             {
                 path = ids;
             }
+            nodes.push(node.index());
             let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
             if let Some(mesh) = node.mesh() {
                 if meshes[mesh.index()].is_some() {
@@ -76,12 +80,13 @@ impl Assembly {
                         mesh: mesh.index(),
                         transform,
                         path: path.clone(),
+                        nodes: nodes.clone(),
                     });
                 }
             }
             stack.extend(
                 node.children()
-                    .map(|child| (child, transform, path.clone())),
+                    .map(|child| (child, transform, path.clone(), nodes.clone())),
             );
         }
         if instances.is_empty() {
@@ -145,7 +150,13 @@ impl Mesh {
                     .map(Vec3::from_array)
                     .map(Vec3::normalize_or_zero)
                     .unwrap_or(Vec3::ZERO);
-                vertices.push(GpuVertex::lit(pos, normal.to_array(), rgba, metallic, roughness));
+                vertices.push(GpuVertex::lit(
+                    pos,
+                    normal.to_array(),
+                    rgba,
+                    metallic,
+                    roughness,
+                ));
             }
             let idx_start = indices.len();
             if let Some(source) = reader.read_indices() {

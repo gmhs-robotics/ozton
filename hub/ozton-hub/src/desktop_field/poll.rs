@@ -15,6 +15,10 @@ impl Workspace {
 
     pub fn poll(&mut self, root: Option<&Path>, dt: f64) -> Vec<Result<&'static str, String>> {
         let mut notices = Vec::new();
+        if self.companion_project.as_deref() != root {
+            self.listener = None;
+            self.companion_project = root.map(Path::to_path_buf);
+        }
         let mut closed = Vec::new();
         let mut ports = self.occupied_ports(0);
         self.publishers = self
@@ -48,7 +52,11 @@ impl Workspace {
                 _ => {}
             }
             tab.data = if let Source::Camera(view) = &mut tab.source {
-                let camera = self.publishers.get(&view.publisher).cloned().unwrap_or_default();
+                let camera = self
+                    .publishers
+                    .get(&view.publisher)
+                    .cloned()
+                    .unwrap_or_default();
                 view.reference.observe(&camera);
                 Some(Data::Camera(camera))
             } else {
@@ -66,9 +74,9 @@ impl Workspace {
         notices
     }
 
-    pub fn publish(&self) {
+    pub fn publish(&self, robot_tag: Option<ozton_analysis::project::RobotTag>) {
         if let Some(listener) = &self.listener {
-            listener.publish(self.statuses());
+            listener.publish(self.statuses(), robot_tag);
         }
     }
 
@@ -107,6 +115,10 @@ impl Workspace {
 
     pub fn capture_active(&self, path: &Path) -> bool {
         self.tabs.iter().any(|tab| tab.capture_active(path))
+            || self
+                .publishers
+                .values()
+                .any(|camera| camera.recording_path() == Some(path))
     }
 }
 

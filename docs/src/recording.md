@@ -1,71 +1,44 @@
-# Logging and profiling
+# Recording and replay
 
-Build firmware with the logging feature. A writable SD card is optional for USB recording. Ozton records telemetry to a new numbered binary file (`1.log`, `2.log`, …). Keep the binary `index.bin` and `index.bin.bak` files when deleting recordings to retain the run numbering. Firmware opens new files exclusively to protect existing recordings.
+Enable the firmware’s `logging` feature to record VEX telemetry. Ozton writes a new numbered `.log` file to a writable Brain SD card. Keep `index.bin` and `index.bin.bak` on the card to preserve run numbering. Hub can also capture the same packets over Controller USB without an SD card.
+
+| Producer | Default destination | Available data |
+| --- | --- | --- |
+| VEX Brain | Numbered `.log` on its SD card | Estimated robot pose, event status, hardware feedback, mechanisms reported by the project, and diagnostics |
+| Hub USB | `<project>/runs/usb-*.log` | The firmware packets received over the Controller connection |
+| Simulator | `<project>/runs/` or a path supplied to the headless runner | Simulated robot pose, rigid-body joint positions, field objects and score, plus telemetry from logging-enabled simulated firmware |
+| iPhone companion | `<project>/runs/camera-*.log` | Camera pose from stock VEX GPS strips and chassis pose when a surveyed robot AprilTag is observed under a locked tripod calibration |
+
+Review any of these files in **Field → Add → Replay**. **Review capture** opens the data already written by a live source. USB capture without an open project asks where to store its file.
 
 ```sh
-cargo build --release --features logging
-cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- export 1.log jsonl > telemetry.jsonl
-cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- export 1.log text > telemetry.txt
+cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- inspect 1.log
+cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- channels 1.log 0
+cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- export 1.log jsonl
 ```
 
-The same canonical binary frames are offered to independent SD and USB sinks. USB uses a zero-free binary envelope to accommodate the controller FIFO; the Hub validates and saves original frame bytes with the normal SD header, automatically into project runs when connected (or to a chosen file without a project). A direct Brain USB connection is preferred for high-rate captures. USB and SD can independently drop records under pressure; USB_GAP and SD_GAP indicate loss. A late connection cannot recover records already lost from the bounded USB queue. The live capture is not guaranteed to be a complete copy of the SD run. Copy the SD file to your computer for the fullest available recording. The standalone [Ozton Hub](../../hub/ozton-hub/README.md) reads the versioned binary recordings directly, provides structured analysis, and supports JSONL and text export. Both sinks store the same binary schema. Standard hot records use fixed-order typed layouts without field IDs. Custom records use compact tagged fields, integers use unsigned or ZigZag varints, booleans are encoded in field tags, known enum strings use symbol IDs, and exactly representable floating-point values use f32 otherwise f64. Microsecond timestamps use unsigned varints. Each independent frame retains CRC protection. Native typed logging is available through Frame::typed; the Hub indexes numeric values directly without reparsing text.
+## Streams, units and time
 
-## What is recorded
+- `ROBOT_POSE` uses `source=robot`, `source=simulation` or `source=camera`. All three use `x_m`, `y_m` and `heading_rad` in the field frame. The field origin is its center. Positive x points right, positive y points forward, and positive heading turns left from forward. The firmware flags registration and trust. Camera samples carry the map revision, tag, lock identity and reprojection error.
+- `CAMERA_POSE` is the optical center projected onto the field plane and the heading of the camera. Chassis pose from the robot tag is a separate `ROBOT_POSE` sample from the same exposure.
+- `JOINT_POSITION` carries a stable project-defined joint name, physical position, and optional velocity. Translation uses metres and metres per second. Rotation uses radians and radians per second. Override records the measured `lift` travel and `pivot` angle. A model can bind those names to CAD geometry for replay.
+- `COMPETITION_STATUS` records each transition observed by the firmware poller, with `disabled`, `autonomous`, or `driver_control`, the connection status, and the control system. Hardware streams identify devices by their smart port. Shared motor groups report the software command when available.
+- `RECORDING_SOURCE` describes the pose producer and clock. The robot uses monotonic tracking time, simulation truth uses simulated elapsed time, and the phone uses exposure time in Unix microseconds. Hub uses simultaneous firmware tracking and log timestamps to register clocks within a robot run. Comparing across independent devices requires common timed events or an explicitly recorded shared clock instance.
 
-- An optional `BUILD` record contains the application name and version, application and Ozton Git revisions and tree states, compiler, Rust target, Cargo profile, and application configuration.
-- MOTION_STEP and PATH_TICK: target wheel speeds, measured pose and motion timing.
-- LOCALIZATION_POSE, LOCALIZATION_RANGE, TRACKING_INPUT and TRACKING_WHEEL: raw inputs, estimator output and correction decisions.
-- MCL and DSR: particle or reset decisions.
-- MOTOR, DRIVE and IMU: measured device values and requested motor control.
-- LEGACY_MOTION_TICK and LEGACY_PURSUIT_TICK: normalized controller outputs.
-- PROFILE: per-stage execution-time summaries.
+Each record has its own timestamp. There is no file-wide sample rate. Firmware records pose on estimator updates, polls hardware health at up to 10 Hz in autonomous and 4 Hz otherwise, and Override samples mechanisms at up to 25 Hz. The phone negotiates capture independently of analysis and publication. `channels` reports the observed rate, distinct sample times, and largest gap per stream. Missing streams or gaps mean the source supplied no observation for that interval. The replay joint inspector hides stale samples.
 
-Ozton starts the diagnostics task automatically when event begins. It reads the Brain's smart-port device table once per sampling frame (nominally 25 ms) and records every connected motor, including raw vexide motors in your own mechanisms. No reporter or registration is required in application code. The task uses read-only SDK access: it does not create another motor handle, change device settings or issue commands.
+## Binary format
 
-Motor rows use the port number as the stable identifier. Shared Ozton motor groups also supply the exact software command (including voltage); for unregistered motors the SDK's available mode, brake, RPM and position target registers are recorded instead. Unknown requested values are NaN, not fabricated from measured voltage. Localization workers automatically supply pose, calibrated wheel feedback and IMU samples. During motion, a shared rate gate avoids duplicate drivetrain snapshots.
+Version 4 starts with `OZLOG` followed by byte `04`. Each record has a two-byte sync marker (`D3 04`), a little-endian payload length, a payload of up to 4,096 bytes, and a little-endian CRC-16/CCITT-FALSE over the encoded length and payload. The payload identifies the record kind and holds a varint microsecond timestamp and typed fields. The shared implementation in `robot/ozton-diagnostics/src/wire/` defines the exact encoding and symbol table. The frequently emitted robot pose uses a fixed layout with 32-bit measurements and registration/trust flags. USB adds escaped delimiters and removes that envelope before appending the validated record to disk. The binary reader recovers after damaged frames and rejects recordings with other schema headers.
 
-The scheduler may produce fewer samples; use actual timestamps. Serialization reuses a scratch buffer. The `#[ozton::main]` attribute handles startup error and panic logging, the SD/USB writer lifetime and the startup duration. With logging disabled, no hardware-sampling task is started. Low-level custom startup APIs remain available for applications that need them.
+## Controller USB
 
-The shared build helper supplies build-time information for the BUILD record.
-Override captures both Git commits and reports each source tree
-as `clean`, `dirty`, or `unknown` when repository information is unavailable.
-A dirty commit identifies the base revision. Keep the build inputs or commit
-the changes when exact reproduction matters. `configuration` is the selected
-Override field profile. When no BUILD record is present, use the operator's
-run notes to identify the firmware.
+Pair the V5 Controller with the Brain and plug the Controller into the computer. Start logging-enabled firmware, open **Field → Add → USB robot**, select the Controller and press **Connect**. The original capture saves automatically. Use **Stop & review** before uploading firmware so the uploader can acquire the Controller port.
 
-## Read profiling records
+The SD writer batches writes and normally syncs once a second. `SD_GAP` reports dropped rows and `SD_QUEUE` reports backlog. Allow the writer to flush before removing the card. Capture over USB has its own independent loss counters.
 
-PROFILE rows summarize each active stage over a flush window (normally about one second). They include count, total_us, mean_us, max_us, p95_upper_us and over_budget. The p95 value is an upper histogram-bucket estimate, not an exact percentile. ControlInterval reports time between control ticks against the configured period plus 1 ms; other stages count samples exceeding the nominal 10 ms budget.
+## Profiling and provenance
 
-Tracking measures device sampling. Localization includes estimator work and its logging. MclPredict and MclObserve are nested inside Localization. MotionTick covers synchronous work in physical-velocity Seeking, Planner measures the synchronous path search, HardwareReport measures diagnostic snapshots, and SdFlush measures synchronous SD I/O. These timings are inclusive; do not add nested totals together as if they were independent CPU consumption.
+`BUILD` identifies application and source revisions when the build supplies them. A dirty revision identifies the base commit. `PROFILE` reports count, total, mean, maximum, an upper p95 estimate, and over-budget work per time window. Nested stages such as `MclPredict` and `MclObserve` contribute to `Localization` and should be read as inclusive timings. Path records share a process-local path ID. `PATH_SAMPLE` is reference geometry, and `ROBOT_POSE` records observations or simulation truth.
 
-A long flush or planning spike may delay the next control tick. A high average in localization may indicate expensive particle work. Use counts and timestamps to distinguish infrequent spikes from continuous load. SD_GAP reports rows dropped when the writer falls behind. Disable and allow the writer to flush before removing the card.
-
-## Format
-
-The first byte is the schema number. Every frame uses a two-byte synchronization marker (including the schema), a two-byte length and CRC-16. Each independent record contains the kind, a microsecond timestamp when available, typed fields, and a checksum. The Hub recovers valid records after damaged frames and reports truncated tails. The firmware keeps the file open, syncs about once a second, and resumes partial writes from the last confirmed byte. Optional hardware sampling pauses as the bounded queue fills. SD_QUEUE reports backlog.
-
-Startup records enter the bounded memory buffer immediately. SD file opening
-runs on the writer task after the hardware initialization future has yielded,
-so synchronous card setup can overlap IMU calibration. The startup event reports
-elapsed application initialization and the SD event reports card-open duration.
-A failed card probe disables the SD sink; operational USB messages remain.
-
-## Live over Controller USB
-
-Pair the V5 Controller with the Brain and connect the Controller's USB cable to
-your computer. Start firmware built with `logging`, open **Field**, and choose
-**Add → USB robot** in the Sessions list. Select the Controller and click **Connect**. The inspector shows the
-localization status, and the field displays the latest fresh, trusted pose.
-An SD card is optional. The Hub automatically writes every validated USB frame
-into a binary `.log` file. With a project open, the destination is
-`<project>/runs/usb-*.log`; without a project, Connect asks for a
-save location. **Copy path** copies the capture destination.
-After capture stops, **Save copy…** can copy the completed log to another folder.
-No manual save is required for the original capture.
-
-Firmware uploads and the live view share the Controller port, so disconnect the
-live view before uploading. Live mode only reads the robot's console data.
-
-Path execution assigns a process-local path ID shared by PATH_PLAN, PATH_SAMPLE, PATH_TICK, PATH_RESULT, PATH_TIMING and PATH_END. PATH_SAMPLE is a bounded reference preview (not measured motion). Hub summary exposes paths by ID, exact raw microsecond timestamps, typed fields and independent SD/USB loss counters. Hot motion and localization measurement values are explicitly f32; tuning coefficients and exact typed f64 values are preserved.
+Desktop diagnostics and paired iPhone diagnostic summaries save automatically in the Hub settings directory under `logs/`. The terminal's **Copy diagnostics path** points to that launch's JSONL journal. Set `OZTON_HUB_LOG_DIR` to choose a different directory.

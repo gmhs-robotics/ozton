@@ -59,8 +59,16 @@ pub(in crate::desktop_field) struct ReferenceView {
 
 impl ReferenceView {
     pub fn observe(&mut self, camera: &Camera) {
-        if !self.trace.as_ref().is_some_and(|trace| Arc::ptr_eq(trace, &camera.references))
-            && !camera.references.lock().expect("reference trace lock poisoned").samples.is_empty()
+        if !self
+            .trace
+            .as_ref()
+            .is_some_and(|trace| Arc::ptr_eq(trace, &camera.references))
+            && !camera
+                .references
+                .lock()
+                .expect("reference trace lock poisoned")
+                .samples
+                .is_empty()
         {
             self.trace = Some(camera.references.clone());
             self.selected_lock = None;
@@ -74,20 +82,28 @@ fn nearest(trace: &ReferenceTrace, time: f64) -> Option<&RobotReference> {
     {
         return None;
     }
-    let right = trace.samples.partition_point(|sample| trace.elapsed(sample) < time);
-    right.checked_sub(1)
+    let right = trace
+        .samples
+        .partition_point(|sample| trace.elapsed(sample) < time);
+    right
+        .checked_sub(1)
         .and_then(|left| trace.samples.get(left))
         .into_iter()
         .chain(trace.samples.get(right))
         .min_by(|a, b| {
-            (trace.elapsed(a) - time).abs().total_cmp(&(trace.elapsed(b) - time).abs())
+            (trace.elapsed(a) - time)
+                .abs()
+                .total_cmp(&(trace.elapsed(b) - time).abs())
         })
         .filter(|sample| (trace.elapsed(sample) - time).abs() <= MAX_DELTA_S)
 }
 
 fn coverage(trace: &ReferenceTrace, align: &Alignment) -> f64 {
     let lower = align.start.camera.max(trace.elapsed(&trace.samples[0]));
-    let upper = align.end.camera.min(trace.elapsed(&trace.samples[trace.samples.len() - 1]));
+    let upper = align
+        .end
+        .camera
+        .min(trace.elapsed(&trace.samples[trace.samples.len() - 1]));
     let mut covered = 0.0;
     let mut previous = lower;
     for sample in &trace.samples {
@@ -103,7 +119,7 @@ fn coverage(trace: &ReferenceTrace, align: &Alignment) -> f64 {
 }
 
 fn mcl_at(session: &Session, cursor: f64) -> Option<&Row> {
-    let pose = session.latest("LOCALIZATION_POSE [source=estimate]", cursor)?;
+    let pose = session.latest("ROBOT_POSE [source=robot]", cursor)?;
     let time = pose.time?;
     let mode = session.latest("LOCALIZATION", cursor)?;
     (cursor - time <= MAX_DELTA_S
@@ -130,8 +146,11 @@ fn comparison<'a>(
         f64::from(camera.y_m) - pose.num("y_m")?,
         heading.sin().atan2(heading.cos()),
     ];
-    delta.iter().all(|value| value.is_finite())
-        .then_some((delta, camera, trace.elapsed(camera) - expected))
+    delta.iter().all(|value| value.is_finite()).then_some((
+        delta,
+        camera,
+        trace.elapsed(camera) - expected,
+    ))
 }
 
 #[cfg(test)]

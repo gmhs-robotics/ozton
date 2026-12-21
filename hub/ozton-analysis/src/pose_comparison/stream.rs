@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::{
     metadata::{self, Metadata},
@@ -29,6 +29,7 @@ pub(super) struct Sample {
     pub(super) time_us: i128,
     pub(super) pose: Pose,
     pub(super) segment: usize,
+    pub(super) trusted: bool,
 }
 
 pub(super) struct Stream<'a> {
@@ -45,16 +46,24 @@ impl<'a> Stream<'a> {
     pub(super) fn read(recording: Recording<'a>) -> Result<Self, String> {
         let (source, publisher, tag_id) = selector(recording.source)?;
         let header = metadata::header(recording.session, source)?;
-        let mut rows = recording.session.rows.iter().filter(|row| {
-            row.kind == "ROBOT_POSE"
-                && row.text("source") == source
-                && publisher.is_none_or(|id| {
-                    metadata::field(row, header, "publisher").and_then(Value::as_str) == Some(id)
-                })
-                && tag_id.is_none_or(|id| {
-                    row.typed_fields().get("tag_id").and_then(Value::as_u64) == Some(id)
-                })
-        });
+        let mut selected: Vec<_> = recording
+            .session
+            .rows
+            .iter()
+            .filter(|row| {
+                row.kind == "ROBOT_POSE"
+                    && row.text("source") == source
+                    && publisher.is_none_or(|id| {
+                        metadata::field(row, header, "publisher").and_then(Value::as_str)
+                            == Some(id)
+                    })
+                    && tag_id.is_none_or(|id| {
+                        row.typed_fields().get("tag_id").and_then(Value::as_u64) == Some(id)
+                    })
+            })
+            .collect();
+        selected.sort_unstable_by_key(|row| row.line);
+        let mut rows = selected.into_iter();
         let first = rows.next().ok_or_else(|| {
             format!(
                 "No canonical ROBOT_POSE rows with source={}",
@@ -66,8 +75,23 @@ impl<'a> Stream<'a> {
         let (mut invalid_rows, mut duplicate_rows, mut untrusted_samples) = (0, 0, 0);
         let mut previous_lock = first.text("lock_id");
         let mut segment = 0;
+        let mut registration_lines: Vec<_> = recording
+            .session
+            .rows
+            .iter()
+            .filter(|row| source == "robot" && row.kind == "LOCALIZATION_REGISTER")
+            .map(|row| row.line)
+            .collect();
+        registration_lines.sort_unstable();
+        let mut registration_lines = registration_lines.into_iter().peekable();
         for row in std::iter::once(first).chain(rows) {
             metadata.check(row, header)?;
+            while registration_lines
+                .next_if(|&line| line < row.line)
+                .is_some()
+            {
+                segment += 1;
+            }
             let lock = row.text("lock_id");
             if lock != previous_lock {
                 segment += 1;
@@ -81,6 +105,7 @@ impl<'a> Stream<'a> {
                 if previous.time_us == sample.time_us
                     && previous.pose == sample.pose
                     && previous.segment == sample.segment
+                    && previous.trusted == sample.trusted
                 {
                     duplicate_rows += 1;
                     continue;
@@ -109,7 +134,13 @@ impl<'a> Stream<'a> {
     }
 
     pub(super) fn session_origin_us(&self) -> i128 {
-        (self.recording.session.origin * 1000.0).round() as i128
+        let session = self.recording.session;
+        let offset = if self.source == "robot" {
+            session.tracking_offset_ms.unwrap_or_default()
+        } else {
+            0.0
+        };
+        ((session.origin - offset) * 1000.0).round() as i128
     }
 
     pub(super) fn shared_clock(&self, other: &Self) -> Result<([i128; 2], Value), String> {
@@ -179,9 +210,13 @@ fn sample(row: &Row, segment: usize) -> Option<Sample> {
             .as_f64()
             .filter(|v| v.is_finite())
     };
+    if row.typed_fields().get("registered") == Some(&Value::Bool(false)) {
+        return None;
+    }
     Some(Sample {
         time_us: i128::from(row.timestamp_us?),
         segment,
+        trusted: row.typed_fields().get("trusted") != Some(&Value::Bool(false)),
         pose: Pose {
             x: field("x_m")?,
             y: field("y_m")?,
