@@ -1,0 +1,198 @@
+use std::{f64::consts::PI, time::Duration};
+
+use ozton_diagnostics::wire::{self, Value as Wire};
+
+use super::*;
+use crate::log::{self, Session};
+
+fn recording(source: &str, origin_ms: u64, poses: &[(u64, f64, f64)]) -> Session {
+    recording_with_clock(source, origin_ms, poses, None)
+}
+
+fn recording_with_clock(
+    source: &str,
+    origin_ms: u64,
+    poses: &[(u64, f64, f64)],
+    clock_id: Option<&str>,
+) -> Session {
+    let mut bytes = wire::FILE_HEADER.to_vec();
+    let mut frame = Vec::new();
+    wire::encode(
+        &mut frame,
+        "BUILD",
+        Some(Duration::from_millis(origin_ms)),
+        [("name", Wire::Text("recorded build"))],
+    )
+    .unwrap();
+    bytes.extend_from_slice(&frame);
+    if let Some(clock_id) = clock_id {
+        wire::encode(
+            &mut frame,
+            "RECORDING_SOURCE",
+            None,
+            [
+                ("source", Wire::Text(source)),
+                ("clock", Wire::Text("unix_microseconds")),
+                ("clock_id", Wire::Text(clock_id)),
+            ],
+        )
+        .unwrap();
+        bytes.extend_from_slice(&frame);
+    }
+    for &(elapsed_ms, x, heading) in poses {
+        wire::encode(
+            &mut frame,
+            "ROBOT_POSE",
+            Some(Duration::from_millis(origin_ms + elapsed_ms)),
+            [
+                ("source", Wire::Text(source)),
+                ("x_m", Wire::Number(x)),
+                ("y_m", Wire::Number(0.0)),
+                ("heading_rad", Wire::Number(heading)),
+            ],
+        )
+        .unwrap();
+        bytes.extend_from_slice(&frame);
+    }
+    log::parse(bytes.as_slice()).unwrap().remove(0)
+}
+
+fn input<'a>(session: &'a Session, source: &'a str) -> Recording<'a> {
+    Recording {
+        path: "recording.log",
+        session_index: 0,
+        session,
+        source,
+    }
+}
+
+#[test]
+fn compares_session_elapsed_origins_and_wraps_heading_across_pi() {
+    let left = recording(
+        "robot",
+        9_000,
+        &[
+            (50, 0.0, 0.0),
+            (100, 1.0, PI - 0.1),
+            (150, 2.0, PI),
+            (350, 3.0, 0.0),
+            (600, 4.0, 0.0),
+        ],
+    );
+    let right = recording(
+        "camera",
+        23_000,
+        &[(250, 0.0, PI - 0.1), (350, 2.0, -PI + 0.1), (650, 4.0, 0.0)],
+    );
+    let report = compare(
+        input(&left, "robot"),
+        input(&right, "camera"),
+        Alignment::ElapsedOrigins {
+            left_s: 0.1,
+            right_s: 0.25,
+        },
+        0.1,
+    )
+    .unwrap();
+
+    assert_eq!(report["coverage"]["exact"], 1);
+    assert_eq!(report["coverage"]["interpolated"], 1);
+    assert_eq!(report["coverage"]["right_gap_exceeded"], 1);
+    assert_eq!(report["coverage"]["outside_right_time_range"], 2);
+    assert_eq!(report["coverage"]["matched_fraction"], 0.4);
+    assert_eq!(report["residuals"]["translation_m"]["rms"], 1.0);
+    assert!(
+        report["residuals"]["absolute_heading_rad"]["max"]
+            .as_f64()
+            .unwrap()
+            < 1e-12
+    );
+    assert_eq!(report["right"]["first_packet_timestamp_us"], 23_250_000);
+    assert_eq!(
+        report["right"]["provenance"][0]["fields"]["name"],
+        "recorded build"
+    );
+    assert_eq!(report["alignment"]["clock_synchronization_verified"], false);
+}
+
+#[test]
+fn missing_shared_clock_requires_explicit_origins() {
+    let left = recording("robot", 100, &[(0, 0.0, 0.0)]);
+    let right = recording("simulation", 100, &[(0, 0.0, 0.0)]);
+    let error = compare(
+        input(&left, "robot"),
+        input(&right, "simulation"),
+        Alignment::SharedClock,
+        0.1,
+    )
+    .unwrap_err();
+    assert!(error.contains("elapsed origins"));
+}
+
+#[test]
+fn reports_zero_coverage_without_fabricating_residuals() {
+    let left = recording("robot", 100, &[(200, 0.0, 0.0)]);
+    let right = recording("simulation", 100, &[(50, 0.0, 0.0)]);
+    let report = compare(
+        input(&left, "robot"),
+        input(&right, "simulation"),
+        Alignment::ElapsedOrigins {
+            left_s: 0.0,
+            right_s: 0.0,
+        },
+        0.1,
+    )
+    .unwrap();
+    assert_eq!(report["coverage"]["matched"], 0);
+    assert!(report["coverage"]["matched_fraction_in_right_time_range"].is_null());
+    assert_eq!(report["residuals"]["translation_m"], json!({"count": 0}));
+}
+
+#[test]
+fn matches_with_shared_clock_even_when_recording_origins_differ() {
+    let left = recording_with_clock("robot", 100, &[(150, 2.0, 0.0)], Some("clock-a"));
+    let right = recording_with_clock("camera", 200, &[(50, 1.0, 0.0)], Some("clock-a"));
+    let report = compare(
+        input(&left, "robot"),
+        input(&right, "camera"),
+        Alignment::SharedClock,
+        0.1,
+    )
+    .unwrap();
+    assert_eq!(report["coverage"]["exact"], 1);
+    assert_eq!(report["alignment"]["common_packet_origin_us"], 250_000);
+    assert_eq!(report["alignment"]["clock_id"], "clock-a");
+    assert_eq!(report["residuals"]["translation_m"]["rms"], 1.0);
+
+    let other = recording_with_clock("camera", 200, &[(50, 1.0, 0.0)], Some("clock-b"));
+    assert!(compare(
+        input(&left, "robot"),
+        input(&other, "camera"),
+        Alignment::SharedClock,
+        0.1,
+    )
+    .is_err());
+}
+
+#[test]
+fn right_interpolation_stops_at_camera_lock_changes() {
+    let pose = Pose {
+        x: 0.0,
+        y: 0.0,
+        heading: 0.0,
+    };
+    let samples = [
+        Sample {
+            time_us: 10,
+            pose,
+            segment: 0,
+        },
+        Sample {
+            time_us: 12,
+            pose,
+            segment: 1,
+        },
+    ];
+    assert!(matches!(bracket(&samples, 1, 11, 10), Match::Discontinuity));
+    assert!(matches!(bracket(&samples, 1, 12, 10), Match::Exact(_)));
+}

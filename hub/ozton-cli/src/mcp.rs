@@ -36,6 +36,21 @@ const TOOLS: &[ToolDef] = &[
         &[("log", "optional_string")],
     ),
     (
+        "compare_poses",
+        crate::pose_comparison::DESCRIPTION,
+        &[
+            ("left_log", "string"),
+            ("left_session", "integer"),
+            ("left_source", "string"),
+            ("right_log", "string"),
+            ("right_session", "integer"),
+            ("right_source", "string"),
+            ("max_gap_s", "number"),
+            ("left_origin_s", "optional_number"),
+            ("right_origin_s", "optional_number"),
+        ],
+    ),
+    (
         "channels",
         "Discover available numeric telemetry channels and stream names (defaults to the open Hub log/session).",
         &[("log", "optional_string"), ("session", "optional_integer")],
@@ -630,6 +645,12 @@ mod tests {
         assert!(tools.iter().any(|t| t["name"] == "sim_calibrate"));
         assert!(tools.iter().any(|t| t["name"] == "sim_import_onshape"));
         assert!(tools.iter().any(|t| t["name"] == "sim_fields"));
+        let comparison = tools.iter().find(|t| t["name"] == "compare_poses").unwrap();
+        assert_eq!(comparison["annotations"]["readOnlyHint"], true);
+        assert_eq!(
+            comparison["inputSchema"]["properties"]["max_gap_s"]["type"],
+            "number"
+        );
         let inspect = tools
             .iter()
             .find(|t| t["name"] == "inspect")
@@ -638,6 +659,29 @@ mod tests {
             .as_array()
             .expect("required array")
             .is_empty());
+    }
+
+    #[test]
+    fn pose_comparison_requires_both_elapsed_origins() {
+        let request = json!({
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "compare_poses",
+                "arguments": {
+                    "left_log": "robot.log", "left_session": 0, "left_source": "robot",
+                    "right_log": "camera.log", "right_session": 0, "right_source": "camera",
+                    "max_gap_s": 0.2, "right_origin_s": 1.25
+                }
+            }
+        });
+        let response = message(&request.to_string()).unwrap();
+        assert_eq!(response["result"]["isError"], true);
+        assert!(response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("both elapsed origins"));
     }
 
     #[test]

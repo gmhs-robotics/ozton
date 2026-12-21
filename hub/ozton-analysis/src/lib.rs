@@ -6,6 +6,7 @@ pub mod csv;
 pub mod deploy;
 pub mod drivetrain_fit;
 pub mod log;
+pub mod pose_comparison;
 pub mod project;
 pub mod tuning;
 

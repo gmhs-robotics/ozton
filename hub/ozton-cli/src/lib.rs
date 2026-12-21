@@ -2,6 +2,7 @@
 pub mod agent;
 pub mod instance;
 pub mod mcp;
+mod pose_comparison;
 pub mod sim;
 
 pub use ozton_analysis::{
