@@ -70,32 +70,27 @@ inline float2 rotate2(float2 v, float angle) {
 
 } // namespace
 
-// Coarse GPU pass: screen 16x8 tiles for alternating-contrast strip seams at ANY 360-deg
-// roll angle (portrait, both landscape sides, sideways under Orientation Lock, or tilted)
-// and compact passing tiles into a bounded active list for fine Manchester decoding.
+// Coarse GPU pass: screen 16x8 tiles independently for near-horizontal seams (|dy| >= |dx|,
+// covering upright/tilted/upside-down) AND near-vertical seams (|dx| > |dy|, covering
+// sideways phone under Orientation Lock) so orthogonal square boundaries never shadow a strip.
 kernel void fieldGPSCoarse(texture2d<half, access::sample> luma [[texture(0)]],
                            device ActiveGPSTile *activeTiles [[buffer(0)]],
                            device GPSCounters &counters [[buffer(1)]],
                            uint2 tile [[thread_position_in_grid]]) {
     float2 base = float2(tile * uint2(16, 8));
-    float bestScore = 0;
-    float2 bestOrigin = 0;
-    float2 bestTangent = float2(1, 0);
+    float bestHScore = 0, bestVScore = 0;
+    float2 bestHOrigin = 0, bestHTangent = float2(1, 0);
+    float2 bestVOrigin = 0, bestVTangent = float2(0, 1);
 
-    // Sample the left edge (0, 0..7) and top edge (1..15, 0) of each 16x8 tile so every
-    // horizontal, vertical, and oblique strip seam intersects at least one sample pixel.
-    for (uint s = 0; s < 23; ++s) {
-        float2 p = s < 8 ? (base + float2(0.0f, float(s)))
-                         : (base + float2(float(s - 7), 0.0f));
+    // 1. Horizontal-ish seams (left edge x=0, y=0..7)
+    for (uint y = 0; y < 8; ++y) {
+        float2 p = base + float2(0.0f, float(y));
         if (!inImage(luma, p, 3)) continue;
         float2 d = float2(lumaAt(luma, p + float2(1, 0)) - lumaAt(luma, p - float2(1, 0)),
                           lumaAt(luma, p + float2(0, 1)) - lumaAt(luma, p - float2(0, 1)));
-        float mag = length(d);
-        if (mag < 0.12f) continue;
-        float2 tangent = float2(d.y, -d.x) / mag;
-        if (tangent.x < 0.0f || (tangent.x == 0.0f && tangent.y < 0.0f)) {
-            tangent = -tangent;
-        }
+        float magY = abs(d.y);
+        if (magY < 0.12f || abs(d.x) > magY) continue;
+        float2 tangent = normalize(float2(1.0f, -d.x / d.y));
         float2 normal = float2(-tangent.y, tangent.x) * 2.0f;
         float left = differential(luma, p, normal);
         uint flips = 0;
@@ -108,18 +103,53 @@ kernel void fieldGPSCoarse(texture2d<half, access::sample> luma [[texture(0)]],
             left = right;
         }
         if (flips < 2) continue;
-        float score = mag * float(flips);
-        if (score > bestScore) {
-            bestScore = score;
-            bestOrigin = p;
-            bestTangent = tangent;
+        float score = magY * float(flips);
+        if (score > bestHScore) {
+            bestHScore = score;
+            bestHOrigin = p;
+            bestHTangent = tangent;
         }
     }
 
-    if (bestScore > 0) {
+    // 2. Vertical-ish seams (top edge y=0, x=0..15) for sideways phone orientations
+    for (uint x = 0; x < 16; ++x) {
+        float2 p = base + float2(float(x), 0.0f);
+        if (!inImage(luma, p, 3)) continue;
+        float2 d = float2(lumaAt(luma, p + float2(1, 0)) - lumaAt(luma, p - float2(1, 0)),
+                          lumaAt(luma, p + float2(0, 1)) - lumaAt(luma, p - float2(0, 1)));
+        float magX = abs(d.x);
+        if (magX < 0.12f || abs(d.y) >= magX) continue;
+        float2 tangent = normalize(float2(-d.y / d.x, 1.0f));
+        float2 normal = float2(-tangent.y, tangent.x) * 2.0f;
+        float left = differential(luma, p, normal);
+        uint flips = 0;
+        for (uint step = 4; step <= 64; step += 4) {
+            float2 q = p + float(step) * tangent;
+            if (!inImage(luma, q, 3)) break;
+            float right = differential(luma, q, normal);
+            if (abs(right) < 0.12f) continue;
+            flips += (left > 0) != (right > 0);
+            left = right;
+        }
+        if (flips < 2) continue;
+        float score = magX * float(flips);
+        if (score > bestVScore) {
+            bestVScore = score;
+            bestVOrigin = p;
+            bestVTangent = tangent;
+        }
+    }
+
+    if (bestHScore > 0) {
         uint slot = atomic_fetch_add_explicit(&counters.activeTiles, 1u, memory_order_relaxed);
         if (slot < kMaxActiveGPSTiles) {
-            activeTiles[slot] = {bestOrigin, bestTangent};
+            activeTiles[slot] = {bestHOrigin, bestHTangent};
+        }
+    }
+    if (bestVScore > 0) {
+        uint slot = atomic_fetch_add_explicit(&counters.activeTiles, 1u, memory_order_relaxed);
+        if (slot < kMaxActiveGPSTiles) {
+            activeTiles[slot] = {bestVOrigin, bestVTangent};
         }
     }
 }
