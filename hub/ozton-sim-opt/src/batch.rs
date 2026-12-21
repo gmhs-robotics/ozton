@@ -251,17 +251,13 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         cmd.env(k, v);
     }
 
+    let clock = crate::recording::SimulationClock::new()?;
     let mut log_writer = if let Some(path) = req.save_log_path {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let mut w = BufWriter::new(
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(path)?,
-        );
-        crate::recording::write_header(&mut w)?;
+        let mut w = BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?);
+        clock.write_header(&mut w)?;
         Some(w)
     } else {
         None
@@ -302,7 +298,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     };
 
     let mut raw_log_bytes = Vec::<u8>::with_capacity(64 * 1024);
-    crate::recording::write_header(&mut raw_log_bytes)?;
+    clock.write_header(&mut raw_log_bytes)?;
 
     let mut receiver = Receiver::default();
     let mut rx_buf = Vec::<u8>::with_capacity(16_384);

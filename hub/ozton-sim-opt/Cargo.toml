@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 base64 = "0.22"
+getrandom = "0.4"
 ozton-sim-core = { path = "../ozton-sim-core" }
 ozton-analysis = { path = "../ozton-analysis" }
 ozton-robot = { path = "../ozton-robot" }

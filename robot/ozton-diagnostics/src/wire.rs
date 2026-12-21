@@ -12,6 +12,8 @@ pub mod transport;
 
 pub const SCHEMA: u8 = 4;
 pub const FILE_HEADER: &[u8; 6] = b"OZLOG\x04";
+pub const SIMULATION_CLOCK: &str = "simulation_elapsed_microseconds";
+pub const TRACKING_CLOCK: &str = "tracking_monotonic_microseconds";
 const SYNC: [u8; 2] = [0xD3, SCHEMA];
 const PREFIX: usize = SYNC.len() + 2;
 pub const MAX_PAYLOAD: usize = 4096;

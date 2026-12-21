@@ -1,6 +1,7 @@
-use serde_json::{Value, json};
+use ozton_diagnostics::wire::{SIMULATION_CLOCK, TRACKING_CLOCK};
+use serde_json::{json, Value};
 
-use crate::log::{FieldValue, Row, Session, json_value};
+use crate::log::{json_value, FieldValue, Row, Session};
 
 const IDENTITY_FIELDS: &[&str] = &["publisher", "tag_id", "field_map_id", "field_map_revision"];
 const CLOCK_FIELDS: &[&str] = &["clock", "clock_id"];
@@ -45,6 +46,12 @@ impl Metadata {
             }));
         }
         Err("Provide both elapsed origins for recordings without a declared shared clock".into())
+    }
+
+    pub(super) fn use_simulation_clock(&mut self, clock_id: &str) {
+        if self.clock == json!({"clock": TRACKING_CLOCK}) {
+            self.clock = json!({"clock": SIMULATION_CLOCK, "clock_id": clock_id});
+        }
     }
 
     pub(super) fn check_field_frame(&self, other: &Self) -> Result<(), String> {
