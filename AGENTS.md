@@ -41,6 +41,3 @@ The default firmware performs no logging. The `logging` feature emits USB diagno
 
 Public documentation lives in docs/src. Keep examples and the README aligned with API changes; run `mdbook build docs` before publishing the book. The production documentation project is ozton-docs on Vercel.
 
-## Ozton integration and Xcode handoff
-
-- Preserve local edits and Xcode signing. Follow repository protections and approval requirements; do not force-push. Report the landed SHA, checks, and any validation still needed on real hardware.
