@@ -8,18 +8,18 @@ Once paired, the scanner sends lifecycle events and an aggregate of localization
 
 Launch a Debug build through Xcode with `--record-diagnostics` and open **Tools → Field scan**. Add `--open-field-scan` to enter the scanner automatically. Leaving the scanner flushes the recording. Files stay in `Documents/Diagnostics` in the app container. Each session is capped at 10,000 frames or 8 MiB, and the app retains at most five files. The recorder excludes camera pixels, audio, Hub URLs, and pairing tokens.
 
-## Pulling Diagnostics from a Paired iPhone (macOS / Agent Workflow)
+## Copying a developer recording over USB
 
-From the paired Mac, list connected devices to find the UDID, then copy `Documents/Diagnostics` out of the `best.eli.oztonhub` app container:
+On a Mac with Xcode, list the connected devices to get the paired iPhone's UDID. Use the Bundle Identifier shown in your app target's **Signing & Capabilities** settings to copy `Documents/Diagnostics` from the app container.
 
 ```bash
 xcrun devicectl list devices
 
 mkdir -p /tmp/ozton-ios-diag
 xcrun devicectl device copy from \
-  --device <UDID> \
+  --device 'DEVICE_UDID' \
   --domain-type appDataContainer \
-  --domain-identifier best.eli.oztonhub \
+  --domain-identifier 'APP_BUNDLE_ID' \
   --source Documents/Diagnostics \
   --destination /tmp/ozton-ios-diag
 ```

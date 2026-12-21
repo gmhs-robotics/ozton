@@ -33,6 +33,8 @@ From a checkout of `main` on macOS (Xcode 27.2+ with Metal Toolchain):
 open "ios/Ozton Hub.xcodeproj"
 ```
 
+To install a development build, select the **Ozton Hub** scheme, choose your connected iPhone, configure a development team in **Signing & Capabilities**, and click **Run**. Once the app is installed, it can pair with Hub on any reachable supported computer. The computer running Hub can be different from the one running Xcode.
+
 Build for the generic iOS Simulator:
 
 ```sh

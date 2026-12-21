@@ -6,13 +6,17 @@ For the mobile companion app see [Ozton Hub (iOS)](sdk-ios.md). For CAD-backed p
 
 ## Launching the GUI
 
-From the Ozton checkout:
+Run Hub from a Git checkout on a Linux or macOS computer with Nix and flakes enabled.
 
 ```sh
+git clone https://github.com/gmhs-robotics/ozton.git
+cd ozton
 nix run .#hub
 ```
 
-Or run directly inside the Nix hub shell:
+The flake builds and launches Hub from that checkout. Use a tested Git commit when you want a repeatable setup. To try a newer build, update the checkout and run the same command. If you also build the iPhone app from source, use the same commit for both apps.
+
+To run Cargo directly inside the Nix Hub shell:
 
 ```sh
 nix develop .#hub -c cargo run --release --manifest-path hub/Cargo.toml -p ozton-hub
@@ -50,28 +54,47 @@ Open an Override or Ozton robot project, then select **Robot setup**. **Hardware
 
 ## Pair an iPhone
 
-1. Open the project and go to **Field → Companion** in the Sessions list.
-2. Open **Choose network interface** and select the laptop's Wi-Fi interface on the shared private network or **iPhone USB tether** after connecting the cable. The picker fills in the address with port `8710` by default. You can also enter an address and port directly. **This computer only** is for local testing.
-3. Choose **Start private listener**. Copy the Hub URL, pairing token and certificate fingerprint into the iPhone companion. Direct Wi-Fi and USB tether use pinned HTTPS. A private Tailscale connection uses the laptop address from `tailscale ip -4` and requires only the URL and token.
-4. Once the phone pairs, the Companion menu reports the connection while it waits for observations. On the iPhone open **Tools → Field scan**. Scan the installed VEX GPS wall strips and lock a stationary tripod before publishing a surveyed robot tag. The camera session appears in Hub after the first observation. **Review capture** opens the project's recording.
+Start Hub on a computer the iPhone can reach over a private network. The same pairing steps work over Wi-Fi and a USB network connection. The computer's operating system handles the network interface and any inbound firewall rules.
 
-For a NixOS flake that uses Ozton as an input, add `inputs.ozton.nixosModules.iphoneCompanion` to the laptop's modules. Configure the module before connecting the phone. It enables USB pairing tools, gives one iPhone USB tether the stable name `oztoniphone` and opens the companion port on that interface. Add the laptop's private Wi-Fi interface to enable Wi-Fi pairing too.
+- **Wi-Fi.** Connect the iPhone and computer to the same private network and, if prompted, allow Local Network access on the iPhone. Allow inbound TCP port `8710` on the computer's private interface if its firewall blocks it.
+- **USB.** Enable **Settings → Personal Hotspot → Allow Others to Join** on the iPhone, connect a data-capable cable, unlock the phone and accept **Trust** if prompted. Wait for the computer to show a network interface with an IPv4 address. USB tethering requires OS support and an iPhone plan that supports Personal Hotspot. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
+
+Once your connection is ready:
+
+1. Open the project and go to **Field → Companion** in the Sessions list.
+2. Open **Choose network interface** and select the interface the iPhone can reach. For USB, select the tether interface. It appears as **iPhone USB tether** when the NixOS module names it `oztoniphone`. The picker fills in the address and default port `8710`. You can also enter an address and port directly. **This computer only** is for local testing.
+3. Choose **Start private listener**. Enter the displayed Hub URL, pairing token and certificate fingerprint in the iPhone companion. Direct Wi-Fi and USB use pinned HTTPS. If both devices use Tailscale, the verified private Tailscale address lets you pair with the URL and token over the tunnel.
+4. Open **Tools → Field scan** on the iPhone. Scan the installed VEX GPS wall strips and lock a stationary tripod before publishing a surveyed robot tag. The camera session appears in Hub after the first observation. **Review capture** opens the project's recording.
+
+If pairing times out, check reachability, the listener address, and whether the firewall allows the selected port on the chosen interface. If the phone reports an untrusted certificate after the listener restarts, use the pairing token and certificate fingerprint currently displayed in Hub.
+
+The phone computes both poses on-device and publishes observations by default. Optional video provides the field-side preview. The [recording guide](recording.md) lists the streams each source supplies and where Hub stores diagnostics.
+
+### Optional NixOS companion module
+
+Use the module to configure USB pairing and interface-specific firewall access on NixOS. It enables `usbmuxd`, provides `idevicepair`, names one `ipheth` tether `oztoniphone`, and opens the selected port on that interface. Include your private Wi-Fi interface for Wi-Fi pairing. Launch Hub separately from the source checkout.
+
+In your **NixOS system flake**, add an Ozton input and include `inputs.ozton.nixosModules.iphoneCompanion` in the host's `modules` list. The system's `flake.lock` pins the module to a Git revision. To use the same checkout you run Hub from, point the input at it. Use an absolute path on the computer that evaluates the system flake and commit any changes you want the input to use.
+
+```nix
+inputs.ozton.url = "git+file:///absolute/path/to/ozton";
+```
+
+For a system config shared across computers, use a Git remote as the input, such as `github:gmhs-robotics/ozton/main` once that branch contains the module. Each computer can then resolve the locked commit without a shared checkout path.
+
+In the host configuration, enable the module and replace the example interface with the name shown by `ip -brief address`. Omit `interfaces` for USB only.
 
 ```nix
 services.ozton-iphone-companion = {
   enable = true;
-  interfaces = [ "wlo1" ];
+  interfaces = [ "wlan0" ];
   port = 8710;
 };
 ```
 
-Use the same TCP port in the Hub listener and the module. If the phone times out and Hub still shows **Waiting for a companion connection**, check that both devices are on the same reachable private network, the listener uses the laptop's address on that network, and the active firewall allows the listener port on that interface. If the phone reports an untrusted certificate after the listener restarts, copy the new pairing token and certificate fingerprint from Hub.
+Apply the configuration with your usual `nixos-rebuild` workflow. Use the same port in Hub and the module. To update the module, run `nix flake update ozton` from your system flake directory, then rebuild to activate it. [Nix flake updates](https://nix.dev/manual/nix/2.32/command-ref/new-cli/nix3-flake-update)
 
-For USB, turn on **Settings → Personal Hotspot → Allow Others to Join**, connect a data-capable cable, unlock the iPhone and accept **Trust** when prompted. If the tether is missing from Hub's picker, run `ip -4 -brief address show dev oztoniphone` on the laptop to check whether it received an IPv4 address. Personal Hotspot availability depends on the iPhone's plan and settings. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
-
-If the laptop already manages tether interface names, set `manageUsbTether = false;` and list the site's tether interface in `interfaces`. For a manual setup without the module, enable `services.usbmuxd.enable = true;`, install `pkgs.libimobiledevice` for `idevicepair`, and open the selected TCP port on each private interface with `networking.firewall.interfaces.<name>.allowedTCPPorts`. For local smoke tests on one host, use `127.0.0.1:8710`. [NixOS interface-specific firewall rules](https://wiki.nixos.org/wiki/Firewall#Interface_specific_rules)
-
-The phone computes both poses on-device and publishes observations by default. Optional video is for the field-side preview. Robot USB capture remains available as its own Field session. The [recording guide](recording.md) lists the streams supplied by each source and the shared diagnostic log directory.
+If the computer already manages tether interface names, set `manageUsbTether = false;` and add the existing tether interface to `interfaces`. For Wi-Fi only, you can skip the module and allow the companion port on the private interface in the system firewall. [NixOS interface-specific firewall rules](https://wiki.nixos.org/wiki/Firewall#Interface_specific_rules)
 
 ## Keyboard shortcuts
 

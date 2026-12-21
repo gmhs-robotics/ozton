@@ -75,9 +75,15 @@ See [Your first robot](docs/src/getting-started.md) and [`robot/ozton/examples/f
 
 ### 2. Ozton Hub (desktop) & CLI
 
+Run from a Git checkout on Linux or macOS with Nix and flakes enabled.
+
 ```sh
+git clone https://github.com/gmhs-robotics/ozton.git
+cd ozton
 nix run .#hub
 ```
+
+To connect a phone, follow [Pair an iPhone](docs/src/sdk-hub.md#pair-an-iphone).
 
 Build the headless CLI once for fast log inspection, calibration, or agent MCP access:
 

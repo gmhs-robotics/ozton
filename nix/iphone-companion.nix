@@ -28,7 +28,7 @@ in
     interfaces = lib.mkOption {
       type = lib.types.listOf lib.types.nonEmptyStr;
       default = [ ];
-      example = [ "wlo1" ];
+      example = [ "wlan0" ];
       description = "Additional private network interfaces that may reach the Hub listener.";
     };
   };
