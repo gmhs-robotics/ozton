@@ -1,7 +1,13 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.ozton-iphone-companion;
+  usbInterface = "oztoniphone";
 in
 {
   options.services.ozton-iphone-companion = {
@@ -13,11 +19,17 @@ in
       description = "TCP port selected for the Hub companion listener.";
     };
 
+    manageUsbTether = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Give a single iPhone USB tether the fixed interface name ${usbInterface} and allow the companion port on it.";
+    };
+
     interfaces = lib.mkOption {
       type = lib.types.listOf lib.types.nonEmptyStr;
       default = [ ];
-      example = [ "wlo1" "enp0s20f0u2c4i2" ];
-      description = "Private Wi-Fi and iPhone tether interfaces that may reach the Hub listener.";
+      example = [ "wlo1" ];
+      description = "Additional private network interfaces that may reach the Hub listener.";
     };
   };
 
@@ -35,8 +47,14 @@ in
 
     services.usbmuxd.enable = true;
     environment.systemPackages = [ pkgs.libimobiledevice ];
-    networking.firewall.interfaces = lib.genAttrs cfg.interfaces (_: {
-      allowedTCPPorts = [ cfg.port ];
-    });
+    systemd.network.links."50-ozton-iphone" = lib.mkIf cfg.manageUsbTether {
+      matchConfig.Driver = "ipheth";
+      linkConfig.Name = usbInterface;
+    };
+    networking.firewall.interfaces =
+      lib.genAttrs (cfg.interfaces ++ lib.optional cfg.manageUsbTether usbInterface)
+        (_: {
+          allowedTCPPorts = [ cfg.port ];
+        });
   };
 }

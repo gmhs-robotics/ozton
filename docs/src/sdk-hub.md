@@ -55,9 +55,7 @@ Open an Override or Ozton robot project, then select **Robot setup**. **Hardware
 3. Choose **Start private listener**. Copy the Hub URL, pairing token and certificate fingerprint into the iPhone companion. Direct Wi-Fi and USB tether use pinned HTTPS. A private Tailscale connection uses the laptop address from `tailscale ip -4` and requires only the URL and token.
 4. On the iPhone open **Tools → Field scan**. Scan the installed VEX GPS wall strips and lock a stationary tripod before publishing a surveyed robot tag. The camera session appears in Hub after the first observation. **Review capture** opens the project's recording.
 
-For USB on NixOS, enable `services.usbmuxd.enable = true;` and make `pkgs.libimobiledevice` available for `idevicepair`. Turn on **Settings → Personal Hotspot → Allow Others to Join**, plug in a data-capable cable, unlock the iPhone and accept **Trust** when prompted. The Linux `ipheth` interface should appear and get a private IPv4 address. Use that laptop address in the listener. Personal Hotspot availability depends on the iPhone's plan and settings. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
-
-For a NixOS flake that uses Ozton as an input, add `inputs.ozton.nixosModules.iphoneCompanion` to the laptop's modules. The module enables USB pairing tools and opens the selected TCP port on the listed interfaces. For example, use the Wi-Fi interface name below and add the `ipheth` interface once it appears.
+For a NixOS flake that uses Ozton as an input, add `inputs.ozton.nixosModules.iphoneCompanion` to the laptop's modules. Configure the module before connecting the phone. It enables USB pairing tools, gives one iPhone USB tether the stable name `oztoniphone` and opens the companion port on that interface. Add the laptop's private Wi-Fi interface to enable Wi-Fi pairing too.
 
 ```nix
 services.ozton-iphone-companion = {
@@ -67,7 +65,9 @@ services.ozton-iphone-companion = {
 };
 ```
 
-To configure the firewall directly, set `networking.firewall.interfaces."wlo1".allowedTCPPorts = [ 8710 ];` with your interface name. For local smoke tests on one host, use `127.0.0.1:8710`. [NixOS interface-specific firewall rules](https://wiki.nixos.org/wiki/Firewall#Interface_specific_rules)
+For USB, turn on **Settings → Personal Hotspot → Allow Others to Join**, connect a data-capable cable, unlock the iPhone and accept **Trust** when prompted. Run `ip -4 -brief address show dev oztoniphone` on the laptop and use the tether's IPv4 address for the Hub listener. Personal Hotspot availability depends on the iPhone's plan and settings. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
+
+If the laptop already manages tether interface names, set `manageUsbTether = false;` and list the site's tether interface in `interfaces`. For a manual setup without the module, enable `services.usbmuxd.enable = true;`, install `pkgs.libimobiledevice` for `idevicepair`, and open the selected TCP port on each private interface with `networking.firewall.interfaces.<name>.allowedTCPPorts`. For local smoke tests on one host, use `127.0.0.1:8710`. [NixOS interface-specific firewall rules](https://wiki.nixos.org/wiki/Firewall#Interface_specific_rules)
 
 The phone computes both poses on-device and publishes observations by default. Optional video is for the field-side preview. Robot USB capture remains available as its own Field session. The [recording guide](recording.md) lists the streams supplied by each source and the shared diagnostic log directory.
 
