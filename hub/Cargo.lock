@@ -3075,6 +3075,7 @@ name = "ozton-sim-opt"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "getrandom 0.4.4",
  "ozton-analysis",
  "ozton-diagnostics",
  "ozton-robot",

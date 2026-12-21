@@ -91,6 +91,9 @@ fn capture_drains_final_frame_before_eof() {
 
 #[test]
 fn capture_records_sim_events_into_unified_session_and_log() {
+    use ozton_analysis::pose_comparison::{compare, Alignment, Recording};
+    use ozton_diagnostics::wire::{self, Value};
+
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("sim_capture.log");
 
@@ -129,6 +132,38 @@ fn capture_records_sim_events_into_unified_session_and_log() {
     let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
     let mut cap = Capture::open(&path, Arc::clone(&view)).unwrap();
     let mut buf = Vec::new();
+    let mut envelope = Vec::new();
+    let mut firmware = |kind, time, fields: &[(&str, Value<'_>)]| {
+        wire::encode(&mut buf, kind, Some(time), fields.iter().copied()).unwrap();
+        wire::transport::wrap(&buf, &mut envelope);
+        cap.push_transport(&envelope).unwrap();
+    };
+    firmware(
+        "RECORDING_SOURCE",
+        Duration::from_micros(snap.time_us),
+        &[
+            ("source", Value::Text("robot")),
+            ("clock", Value::Text(wire::TRACKING_CLOCK)),
+        ],
+    );
+    for time_us in [snap.time_us, snap.time_us + 10_000] {
+        firmware(
+            "ROBOT_POSE",
+            Duration::from_micros(time_us),
+            &[
+                ("source", Value::Text("robot")),
+                ("x_m", Value::measurement(snap.x_m)),
+                ("y_m", Value::measurement(snap.y_m)),
+                ("heading_rad", Value::measurement(snap.heading_rad)),
+                ("registered", Value::Bool(true)),
+            ],
+        );
+        firmware(
+            "TRACKING_UPDATE",
+            Duration::from_micros(time_us + 3_000),
+            &[("snapshot_ms", Value::Unsigned(time_us / 1_000))],
+        );
+    }
     let mut snapshots = crate::sim_events::SnapshotEncoder::default();
     snapshots.encode(&mut buf, &snap).unwrap();
     cap.file.append(&buf).unwrap();
@@ -146,7 +181,7 @@ fn capture_records_sim_events_into_unified_session_and_log() {
     cap.file.finish().unwrap();
 
     let view = view.lock().unwrap();
-    assert_eq!(view.rows, 8);
+    assert_eq!(view.rows, 13);
     let tr = crate::sim_events::sim_truth_at(&view.session, 0.0).unwrap();
     assert!((tr.pose.x - 1.2).abs() < 1e-4);
     assert_eq!(
@@ -160,6 +195,39 @@ fn capture_records_sim_events_into_unified_session_and_log() {
     let replayed = crate::log::read(&path).unwrap();
     assert_eq!(replayed.len(), 1);
     let replay = &replayed[0];
+    assert_eq!(replay.tracking_offset_ms, Some(0.0));
+    assert!(replay.latest("ROBOT_POSE [source=robot]", 0.0).is_some());
+    let input = |session, source| Recording {
+        path: "sim_capture.log",
+        session_index: 0,
+        session,
+        source,
+    };
+    let compare_with = |simulation| {
+        compare(
+            input(replay, "robot"),
+            input(simulation, "simulation"),
+            Alignment::SharedClock,
+            0.01,
+        )
+    };
+    let report = compare_with(replay).unwrap();
+    assert_eq!(report["alignment"]["basis"], "recorded_shared_clock");
+    assert_eq!(report["coverage"]["exact"], 2);
+    assert_eq!(report["residuals"]["translation_m"]["rms"], 0.0);
+
+    let mut other_run = Vec::new();
+    ozton_sim_opt::recording::SimulationClock::new()
+        .unwrap()
+        .write_header(&mut other_run)
+        .unwrap();
+    ozton_sim_opt::recording::encode_truth_frame(&mut buf, &snap).unwrap();
+    other_run.extend_from_slice(&buf);
+    let other_sessions = crate::log::parse(other_run.as_slice()).unwrap();
+    assert!(compare_with(&other_sessions[0])
+        .unwrap_err()
+        .contains("declared shared clock"));
+
     let tr2 = crate::sim_events::sim_truth_at(replay, 0.0).unwrap();
     assert!((tr2.pose.x - 1.2).abs() < 1e-4);
     let stream = replay.competition_stream();

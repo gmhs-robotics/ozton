@@ -164,7 +164,10 @@ impl Startup {
                 "RECORDING_SOURCE",
                 [
                     ("source", Value::Text("robot")),
-                    ("clock", Value::Text("tracking_monotonic_microseconds")),
+                    (
+                        "clock",
+                        Value::Text(ozton_diagnostics::wire::TRACKING_CLOCK),
+                    ),
                 ],
             );
             Self {

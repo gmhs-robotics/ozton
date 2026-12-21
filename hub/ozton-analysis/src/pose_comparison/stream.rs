@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::{
     metadata::{self, Metadata},
@@ -67,7 +67,7 @@ impl<'a> Stream<'a> {
                 recording.source
             )
         })?;
-        let metadata = Metadata::read(first, header);
+        let mut metadata = Metadata::read(first, header);
         let mut samples: Vec<Sample> = Vec::new();
         let (mut invalid_rows, mut duplicate_rows, mut untrusted_samples) = (0, 0, 0);
         let mut previous_segment = (first.value("lock_id"), first.value("segment"));
@@ -117,6 +117,11 @@ impl<'a> Stream<'a> {
         }
         if samples.is_empty() {
             return Err("No timed, finite canonical pose samples".into());
+        }
+        if source == "robot" {
+            if let Some(clock_id) = recording.session.simulated_tracking_clock() {
+                metadata.use_simulation_clock(clock_id);
+            }
         }
         Ok(Self {
             recording,

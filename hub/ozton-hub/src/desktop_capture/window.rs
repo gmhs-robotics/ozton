@@ -18,6 +18,8 @@ pub(super) struct Window {
     registration: Option<Row>,
     path: Vec<Row>,
     range_setup: BTreeMap<String, Row>,
+    simulation_source: Option<Row>,
+    robot_source: Option<Row>,
     total: usize,
 }
 
@@ -26,6 +28,20 @@ impl Window {
         self.total += 1;
         let row = Row::from_packet(packet, self.total);
         match row.kind.as_str() {
+            "RECORDING_SOURCE" => {
+                let source = match row.text("source") {
+                    "simulation" => Some(&mut self.simulation_source),
+                    "robot" => Some(&mut self.robot_source),
+                    _ => None,
+                };
+                if let Some(source) = source {
+                    source.get_or_insert_with(|| {
+                        let mut declaration = row.clone();
+                        declaration.time = None;
+                        declaration
+                    });
+                }
+            }
             "LOCALIZATION_REGISTER" => {
                 self.registration = Some(row.clone());
                 self.path.clear();
@@ -55,6 +71,8 @@ impl Window {
             .iter()
             .chain(&self.path)
             .chain(self.range_setup.values())
+            .chain(&self.simulation_source)
+            .chain(&self.robot_source)
             .filter(|r| r.line < first_line)
             .cloned()
             .collect();

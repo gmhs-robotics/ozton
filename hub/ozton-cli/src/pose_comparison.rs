@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use ozton_analysis::pose_comparison::{self, Alignment, FusionOptions, Recording};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::log::{self, Session};
 
@@ -9,14 +9,14 @@ pub(crate) const USAGE: &str = "compare-poses LEFT_LOG LEFT_SESSION LEFT_SOURCE 
 pub(crate) const FUSION_USAGE: &str = "fuse-poses LEFT_LOG LEFT_SESSION LEFT_SOURCE RIGHT_LOG RIGHT_SESSION RIGHT_SOURCE MAX_GAP_S OPTIONS_JSON [LEFT_ORIGIN_S RIGHT_ORIGIN_S [LEFT_SECOND_S RIGHT_SECOND_S]] [--out-log PATH]";
 pub(crate) const FUSION_DESCRIPTION: &str = "Fuse two aligned canonical ROBOT_POSE streams with caller-supplied variance. options requires left_variance and right_variance arrays in m², m², rad², left_weight strictly between 0 and 1, offset and limit (1..1000). Set out_log to save all accepted fused poses as a replayable Ozton recording at a new path. Supply both elapsed origin times for a common event. Optionally supply both second event times to account for clock drift. Omit timing only when the streams declare the same clock instance.";
 
-pub(crate) const DESCRIPTION: &str = "Compare canonical ROBOT_POSE streams from two recordings. Select robot, simulation, fusion, camera, or camera:PUBLISHER[:TAG_ID]. Report left-minus-right residual distributions, coverage, and the session times of the largest position and heading differences. max_gap_s bounds the right interpolation bracket. Provide both elapsed origins, the seconds from each session origin to the same event. Optionally provide both times of a second event to account for clock drift. Omit timing only for recordings declaring the same clock instance.";
+pub(crate) const DESCRIPTION: &str = "Compare two canonical ROBOT_POSE streams. Select robot, simulation, fusion, camera, or camera:PUBLISHER[:TAG_ID]. Report left-minus-right residual distributions, coverage, and the session times of the largest position and heading differences. max_gap_s bounds the right interpolation bracket. Provide both elapsed origins, the seconds from each session origin to the same event. Optionally provide both times of a second event to account for clock drift. Omit timing for streams sharing a recorded clock instance, such as robot and simulation from the same simulator recording.";
 
 pub(crate) fn help() -> Value {
     json!({
         "description": DESCRIPTION,
         "sources": ["robot", "camera", "camera:PUBLISHER[:TAG_ID]", "simulation", "fusion"],
         "elapsed_origin_relation": "aligned_time_s = session_elapsed_s - origin_s",
-        "shared_clock": "Requires equal nonempty recorded clock and clock_id values identifying the same clock instance",
+        "shared_clock": "Requires a common recorded clock instance. A simulator recording declares this for its firmware and ground truth.",
         "matching": "Exact or interpolated right observation at each left observation time",
         "mcp_tools": ["compare_poses", "fuse_poses"]
     })
@@ -24,16 +24,8 @@ pub(crate) fn help() -> Value {
 
 pub(crate) fn dispatch(args: &[String], fuse: bool) -> Result<Value, String> {
     let usage = if fuse { FUSION_USAGE } else { USAGE };
-    let [
-        left_path,
-        left_index,
-        left_source,
-        right_path,
-        right_index,
-        right_source,
-        gap,
-        remaining @ ..,
-    ] = args
+    let [left_path, left_index, left_source, right_path, right_index, right_source, gap, remaining @ ..] =
+        args
     else {
         return Err(format!("Usage: {usage}"));
     };

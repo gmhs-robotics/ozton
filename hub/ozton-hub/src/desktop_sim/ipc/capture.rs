@@ -20,9 +20,9 @@ pub(super) struct Capture {
 
 impl Capture {
     pub fn open(path: &Path, view: Arc<Mutex<Arc<SimView>>>) -> io::Result<Self> {
-        let mut file = Recording::open(path, view, "sim")?;
         let mut source = Vec::new();
-        ozton_sim_opt::recording::encode_source(&mut source)?;
+        ozton_sim_opt::recording::SimulationClock::new()?.encode_source(&mut source)?;
+        let mut file = Recording::open(path, view, "sim")?;
         file.append(&source)?;
         Ok(Self {
             file,

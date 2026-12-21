@@ -6,6 +6,7 @@ use std::{
 
 use ozton_diagnostics::wire::{self, Packet};
 
+mod clock;
 mod row;
 pub use row::{FieldValue, Row};
 
@@ -29,7 +30,7 @@ pub struct Session {
     /// Present for recordings read from disk.
     pub recording_integrity: Option<RecordingIntegrity>,
     pub origin: f64,
-    /// Tracking sample clock to logger clock, inferred only from paired observations.
+    /// Tracking sample clock to logger clock.
     pub tracking_offset_ms: Option<f64>,
     pub duration: f64,
     pub series: BTreeMap<String, Vec<[f64; 2]>>,
@@ -53,30 +54,12 @@ impl Session {
     }
 
     fn finish(&mut self) {
-        // Tracking snapshots can use separate clock origins from
-        // log events. TRACKING_UPDATE reports both clocks on the same row.
-        let mut offsets: Vec<f64> = self
-            .rows
-            .iter()
-            .filter(|r| r.kind == "TRACKING_UPDATE")
-            .filter_map(|r| Some(r.time? - r.num("snapshot_ms")?))
-            .filter(|v| v.is_finite())
-            .collect();
-        offsets.sort_by(f64::total_cmp);
-        if offsets.len() >= 2 {
-            let median = offsets[offsets.len() / 2];
-            // Only align a consistent offset; never silently invent timing.
-            if offsets
-                .iter()
-                .filter(|&&v| (v - median).abs() <= 5.0)
-                .count()
-                * 4
-                >= offsets.len() * 3
-            {
-                self.tracking_offset_ms = Some(median);
-            }
-        }
-        if let Some(offset) = self.tracking_offset_ms {
+        self.tracking_offset_ms = if self.simulated_tracking_clock().is_some() {
+            Some(0.0)
+        } else {
+            clock::infer_tracking_offset(&self.rows)
+        };
+        if let Some(offset) = self.tracking_offset_ms.filter(|offset| *offset != 0.0) {
             for row in &mut self.rows {
                 if matches!(
                     row.kind.as_str(),
@@ -177,6 +160,10 @@ impl Session {
 
     pub fn sample_time(&self, ms: f64) -> f64 {
         (ms + self.tracking_offset_ms.unwrap_or(0.0) - self.origin) / 1000.0
+    }
+
+    pub(crate) fn simulated_tracking_clock(&self) -> Option<&str> {
+        clock::simulated_tracking_clock(&self.rows)
     }
 
     /// The simulator controls the field state when both producers are present.
