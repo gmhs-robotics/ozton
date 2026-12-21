@@ -83,7 +83,7 @@ Build the headless CLI once for fast log inspection, calibration, or agent MCP a
 
 ```sh
 nix develop .#hub -c cargo build --release --manifest-path hub/Cargo.toml -p ozton-cli
-./sdk/target/release/ozton-cli inspect 1.log
+./hub/target/release/ozton-cli inspect 1.log
 ```
 
 Enable the `logging` feature in firmware to write compact binary logs (`1.log`, `2.log`, …) to an SD card or live USB stream. See [Ozton Hub](docs/src/sdk-hub.md) and [Logging and profiling](docs/src/recording.md).
