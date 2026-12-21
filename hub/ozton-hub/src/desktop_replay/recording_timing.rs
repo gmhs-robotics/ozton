@@ -66,6 +66,9 @@ impl Replay {
                 gap.as_deref().unwrap_or("—"),
                 gap.is_some(),
             );
+            if let Some(missing) = timing.missing_sequences {
+                theme::inspector_row(ui, "Missing pose sequences", &missing.to_string(), true);
+            }
             ui.add_space(4.0);
         });
     }

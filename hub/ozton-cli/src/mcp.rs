@@ -78,7 +78,7 @@ const TOOLS: &[ToolDef] = &[
     ),
     (
         "channels",
-        "Discover telemetry channels with observed stream rates and largest gaps (defaults to the open Hub log/session).",
+        "Discover telemetry channels with observed rates, largest gaps and missing camera pose sequences (defaults to the open Hub log/session).",
         &[("log", "optional_string"), ("session", "optional_integer")],
     ),
     (

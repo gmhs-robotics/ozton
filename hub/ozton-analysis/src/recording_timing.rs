@@ -11,6 +11,8 @@ pub struct StreamTiming {
     pub last_s: Option<f64>,
     pub observed_hz: Option<f64>,
     pub largest_gap_s: Option<f64>,
+    /// Missing sequence values between accepted camera observations, when measurable.
+    pub missing_sequences: Option<u64>,
 }
 
 pub fn streams(session: &Session) -> impl Iterator<Item = (&str, StreamTiming)> {
@@ -42,9 +44,28 @@ pub fn streams(session: &Session) -> impl Iterator<Item = (&str, StreamTiming)> 
                 last_s: last,
                 observed_hz,
                 largest_gap_s: (distinct > 1).then_some(largest_gap_s),
+                missing_sequences: missing_camera_pose_sequences(session, indices),
             },
         )
     })
+}
+
+fn missing_camera_pose_sequences(session: &Session, indices: &[usize]) -> Option<u64> {
+    let [first, rest @ ..] = indices else {
+        return None;
+    };
+    if rest.is_empty() || session.rows[*first].kind != "CAMERA_POSE" {
+        return None;
+    }
+    let sequence = |row: usize| session.rows[row].typed_fields().get("sequence")?.as_u64();
+    let mut previous = sequence(*first).filter(|&value| value > 0)?;
+    let mut missing = 0;
+    for &row in rest {
+        let current = sequence(row)?;
+        missing += current.checked_sub(previous)?.checked_sub(1)?;
+        previous = current;
+    }
+    Some(missing)
 }
 
 #[cfg(test)]
@@ -91,5 +112,43 @@ mod tests {
         assert_eq!(pose.distinct_sample_times, 1);
         assert_eq!(pose.observed_hz, None);
         assert_eq!(pose.largest_gap_s, None);
+    }
+
+    #[test]
+    fn counts_only_numbered_camera_observations_between_recorded_samples() {
+        let base = u64::MAX - 8;
+        assert_eq!(
+            camera_missing(&[Some(base), Some(base + 1), Some(base + 5)]),
+            Some(3)
+        );
+        assert_eq!(camera_missing(&[Some(base), Some(base + 1)]), Some(0));
+        for sequences in [
+            &[Some(1)][..],
+            &[Some(1), None, Some(3)],
+            &[Some(0), Some(2)],
+            &[Some(1), Some(1)],
+            &[Some(2), Some(1)],
+        ] {
+            assert_eq!(camera_missing(sequences), None);
+        }
+    }
+
+    fn camera_missing(sequences: &[Option<u64>]) -> Option<u64> {
+        let mut recording = wire::FILE_HEADER.to_vec();
+        let mut frame = Vec::new();
+        for (index, &sequence) in sequences.iter().enumerate() {
+            let time = Some(Duration::from_millis(10 * index as u64));
+            let fields = sequence.map(|value| ("sequence", wire::Value::Unsigned(value)));
+            wire::encode(&mut frame, "CAMERA_POSE", time, fields).unwrap();
+            recording.extend_from_slice(&frame);
+            if index == 0 || index == sequences.len() - 1 {
+                wire::encode(&mut frame, "ROBOT_POSE", time, fields).unwrap();
+                recording.extend_from_slice(&frame);
+            }
+        }
+        let sessions = log::parse(recording.as_slice()).unwrap();
+        let timing: std::collections::BTreeMap<_, _> = streams(&sessions[0]).collect();
+        assert_eq!(timing["ROBOT_POSE"].missing_sequences, None);
+        timing["CAMERA_POSE"].missing_sequences
     }
 }

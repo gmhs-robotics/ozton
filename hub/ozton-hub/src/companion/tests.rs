@@ -260,7 +260,8 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
         .map(|index| {
             let mut payload = payload.clone();
             let stamp = start + index * 8_333;
-            payload["sequence"] = (index + 1).into();
+            // Sequence 2 never made it into the recording.
+            payload["sequence"] = (index + 2).into();
             payload["capture_time_unix_us"] = stamp.into();
             payload["robot_reference"]["capture_unix_us"] = stamp.into();
             payload
@@ -310,7 +311,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
             .unwrap()
             .value
             .sequence,
-        17
+        18
     );
     assert_eq!(
         listener.cameras()["tripod"]
@@ -324,6 +325,10 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     let session = &recording[0];
     assert_eq!(session.rows[0].text("clock"), "unix_microseconds");
     assert_eq!(session.rows[0].text("publisher"), "tripod");
+    let timing: std::collections::BTreeMap<_, _> =
+        ozton_analysis::recording_timing::streams(session).collect();
+    assert_eq!(timing["CAMERA_POSE"].missing_sequences, Some(1));
+    assert_eq!(timing["ROBOT_POSE [source=camera]"].missing_sequences, None);
     for stream in ["CAMERA_POSE", "ROBOT_POSE [source=camera]"] {
         let rows = &session.streams[stream];
         assert_eq!(rows.len(), 17);
