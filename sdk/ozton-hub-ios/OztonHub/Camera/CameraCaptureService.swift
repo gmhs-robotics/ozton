@@ -33,6 +33,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         var detectRobotTags = false
         var encodeJPEGForStreaming = false
         var encodeSingleFrameOnce = false
+        var collectDiagnostics = false
     }
 
     private struct Handlers: Sendable {
@@ -55,6 +56,10 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
 
     func setDetectRobotTags(_ enabled: Bool) {
         runtimeConfig.withLock { $0.detectRobotTags = enabled }
+    }
+
+    func setCollectDiagnostics(_ enabled: Bool) {
+        runtimeConfig.withLock { $0.collectDiagnostics = enabled }
     }
 
     func setStreamingEnabled(_ enabled: Bool) {
@@ -353,7 +358,8 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
             intrinsics: intrinsics,
             detectRobotTags: config.detectRobotTags,
             encodeJPEGForStreaming: config.encodeJPEGForStreaming || config.encodeSingleFrameOnce,
-            captureUnixUs: captureUnixUs
+            captureUnixUs: captureUnixUs,
+            collectDiagnostics: config.collectDiagnostics
         ) {
             handler(frame)
         }

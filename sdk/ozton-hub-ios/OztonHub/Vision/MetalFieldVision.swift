@@ -35,17 +35,20 @@ struct FieldAnalysis: Sendable {
     let pose: GpsPoseEstimate?
     let status: Status
     let diagnosticReason: DiagnosticReason
+    let diagnostics: FieldDiagnosticsSnapshot?
 
     init(
         outlines: [FieldOutline],
         pose: GpsPoseEstimate?,
         status: Status,
-        diagnosticReason: DiagnosticReason = .none
+        diagnosticReason: DiagnosticReason = .none,
+        diagnostics: FieldDiagnosticsSnapshot? = nil
     ) {
         self.outlines = outlines
         self.pose = pose
         self.status = status
         self.diagnosticReason = diagnosticReason
+        self.diagnostics = diagnostics
     }
 
     static let unavailable = Self(
@@ -70,6 +73,7 @@ final class MetalFieldVision {
 
     var deviceName: String { engine.device.name }
     private(set) var lastGPUTime: TimeInterval?
+    private(set) var lastCommandTime: TimeInterval?
 
     init(device: any MTLDevice, map: FieldLandmarkMap) throws {
         self.map = map
@@ -106,9 +110,11 @@ final class MetalFieldVision {
         _ buffer: CVPixelBuffer,
         orientation: CGImagePropertyOrientation,
         intrinsics: CameraIntrinsics?,
-        detectRobotTags: Bool = false
+        detectRobotTags: Bool = false,
+        collectDiagnostics: Bool = false
     ) -> FieldAnalysis {
         lastGPUTime = nil
+        lastCommandTime = nil
         do {
             let quarterTurns: UInt32
             switch orientation {
@@ -141,7 +147,7 @@ final class MetalFieldVision {
                     UInt32(robotTagCount)
                 )
             )
-            lastGPUTime = try engine.run(
+            let timing = try engine.run(
                 source: source,
                 work: work,
                 frame: parameters,
@@ -151,7 +157,14 @@ final class MetalFieldVision {
                 code: code,
                 detectRobotTags: detectRobotTags
             )
-            return read(work: work, intrinsics: calibration, detectRobotTags: detectRobotTags)
+            lastGPUTime = timing.gpuTime
+            lastCommandTime = timing.commandTime
+            return read(
+                work: work,
+                intrinsics: calibration,
+                detectRobotTags: detectRobotTags,
+                collectDiagnostics: collectDiagnostics
+            )
         } catch {
             return .unavailable
         }
@@ -160,7 +173,8 @@ final class MetalFieldVision {
     private func read(
         work: FieldWorkspace,
         intrinsics: CameraIntrinsics?,
-        detectRobotTags: Bool
+        detectRobotTags: Bool,
+        collectDiagnostics: Bool
     ) -> FieldAnalysis {
         let gpsSlotCount = map.gps.strips.count * FieldWorkspace.gpsSlotsPerStrip
         let activeCount = detectRobotTags ? work.count : gpsSlotCount
@@ -176,6 +190,39 @@ final class MetalFieldVision {
                         y: (Double($0.y) + 0.5) / Double(work.height))
             }
             return FieldOutline(kind: kind, id: obs.identity.z, corners: points)
+        }
+
+        func buildDiagnostics(localized: Bool, mask: UInt64, fallbackReason: String?) -> FieldDiagnosticsSnapshot? {
+            guard collectDiagnostics else { return nil }
+            let counters = work.counters.contents().bindMemory(to: UInt32.self, capacity: 4)
+            var slots: [StripSlotDiagnostic] = []
+            for i in 0..<gpsSlotCount {
+                let obs = observations[i]
+                guard obs.identity.x == 1 else { continue }
+                let accepted = localized && ((mask & (1 << i)) != 0)
+                let reason: String? = accepted
+                    ? nil
+                    : (localized ? "excluded_outlier_from_pose_fit" : fallbackReason)
+                slots.append(StripSlotDiagnostic(
+                    slot: i,
+                    stripID: obs.identity.z,
+                    column: Int(obs.world.0.w.rounded()),
+                    bits: Int(obs.world.1.w.rounded()),
+                    quality: obs.identity.w,
+                    acceptedInlier: accepted,
+                    rejectionReason: reason
+                ))
+            }
+            return FieldDiagnosticsSnapshot(
+                activeTiles: counters[0],
+                activeTileCap: UInt32(FieldWorkspace.maxActiveGPSTiles),
+                rawObservations: counters[1],
+                observationCap: UInt32(FieldWorkspace.maxGPSObservations),
+                ambiguousCount: counters[2],
+                geometryRejectedCount: counters[3],
+                poseStatusCode: result.details.x,
+                gpsSlots: slots
+            )
         }
 
         guard result.details.x == 1, let intrinsics else {
@@ -201,7 +248,13 @@ final class MetalFieldVision {
                     reason = .noDecode
                 }
             }
-            return FieldAnalysis(outlines: outlines, pose: nil, status: status, diagnosticReason: reason)
+            return FieldAnalysis(
+                outlines: outlines,
+                pose: nil,
+                status: status,
+                diagnosticReason: reason,
+                diagnostics: buildDiagnostics(localized: false, mask: 0, fallbackReason: reason.rawValue)
+            )
         }
         let mask = UInt64(result.details.z) | (UInt64(result.details.w) << 32)
         // When localized, emit only geometrically consistent inlier GPS outlines (plus any robot
@@ -220,7 +273,12 @@ final class MetalFieldVision {
             intrinsicsSource: intrinsics.source, forwardVector: vector(result.forward), upVector: vector(result.up),
             intrinsics: intrinsics, fieldMap: FieldMapIdentity(id: map.id, revision: map.revision)
         )
-        return FieldAnalysis(outlines: outlines, pose: pose, status: .localized)
+        return FieldAnalysis(
+            outlines: outlines,
+            pose: pose,
+            status: .localized,
+            diagnostics: buildDiagnostics(localized: true, mask: mask, fallbackReason: nil)
+        )
     }
 
     private func vector(_ point: SIMD4<Float>) -> SIMD3<Double> {

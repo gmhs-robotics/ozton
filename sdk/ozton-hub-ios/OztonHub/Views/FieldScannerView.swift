@@ -142,12 +142,34 @@ struct FieldScannerView: View {
 
             tripodReferenceSection
 
+            if store.isRecordingDiagnostics {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 8, height: 8)
+                    Text(
+                        store.diagnosticsCapped
+                            ? "Diagnostics capped (\(store.recordedDiagnosticFrames) frames)"
+                            : "Recording diagnostics (\(store.recordedDiagnosticFrames) frames)"
+                    )
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(palette.muted)
+                    Spacer()
+                    Button("Stop") {
+                        store.setDiagnosticsRecordingEnabled(false)
+                    }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+                }
+            }
+
             if store.showTelemetryHUD, let metrics = store.liveFrame?.metrics {
                 let ageMs = max(0, now.timeIntervalSince(metrics.capturedAt) * 1000.0)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 12) {
                         Text(String(format: "%.1f FPS", metrics.analyzedFPS))
                         Text(String(format: "GPU %.1f ms", metrics.gpuTimeMs))
+                        Text(String(format: "Cmd %.1f ms", metrics.commandTimeMs))
                         Text(String(format: "Age %.0f ms", ageMs))
                         Text("Drops \(metrics.droppedFrames)")
                     }

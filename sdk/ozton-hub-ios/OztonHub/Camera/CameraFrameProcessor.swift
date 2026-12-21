@@ -6,11 +6,14 @@ import ImageIO
 /// Real measured per-frame performance metrics from the Metal vision pipeline.
 struct ScannerMetrics: Equatable, Sendable {
     let gpuTimeMs: Double
+    let commandTimeMs: Double
     let totalTimeMs: Double
     let analyzedFPS: Double
     let droppedFrames: Int
     let frameWidth: Int
     let frameHeight: Int
+    let orientation: CGImagePropertyOrientation
+    let intrinsics: CameraIntrinsics?
     let capturedAt: Date
 }
 
@@ -52,7 +55,8 @@ final class CameraFrameProcessor {
         intrinsics: CameraIntrinsics?,
         detectRobotTags: Bool,
         encodeJPEGForStreaming: Bool,
-        captureUnixUs: UInt64? = nil
+        captureUnixUs: UInt64? = nil,
+        collectDiagnostics: Bool = false
     ) -> LiveCameraFrame? {
         let start = clock.now
         let capturedAt = Date()
@@ -65,9 +69,11 @@ final class CameraFrameProcessor {
             buffer,
             orientation: orientation,
             intrinsics: intrinsics,
-            detectRobotTags: detectRobotTags
+            detectRobotTags: detectRobotTags,
+            collectDiagnostics: collectDiagnostics
         ) ?? .unavailable
         let gpuMs = (vision?.lastGPUTime ?? 0) * 1000.0
+        let commandMs = (vision?.lastCommandTime ?? 0) * 1000.0
 
         // Only encode a network JPEG when Hub streaming is explicitly active and the
         // 5 FPS transport interval has elapsed, keeping local scanning zero-JPEG.
@@ -113,11 +119,14 @@ final class CameraFrameProcessor {
         let swaps = orientation == .right || orientation == .left
         let metrics = ScannerMetrics(
             gpuTimeMs: gpuMs,
+            commandTimeMs: commandMs,
             totalTimeMs: totalMs,
             analyzedFPS: fps,
             droppedFrames: droppedCount,
             frameWidth: swaps ? rawH : rawW,
             frameHeight: swaps ? rawW : rawH,
+            orientation: orientation,
+            intrinsics: intrinsics,
             capturedAt: capturedAt
         )
         return LiveCameraFrame(

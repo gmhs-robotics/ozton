@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import ImageIO
+import Metal
 import Observation
 
 enum ConnectionState: Equatable, Sendable {
@@ -74,6 +75,12 @@ final class CompanionStore {
     private(set) var sendPoseState: SendPoseState = .idle
     private(set) var tripodLockState: TripodLockState = .unlocked
     private(set) var lastRobotReference: RobotReferencePayload?
+    private(set) var isRecordingDiagnostics = false
+    private(set) var savedDiagnosticFiles: [URL] = []
+    private(set) var recordedDiagnosticFrames = 0
+    private(set) var diagnosticsCapped = false
+
+    let diagnosticsRecorder = ScannerDiagnosticsRecorder()
 
     var tripodConfig = TripodMountConfig()
     var showFieldBoundary = true
@@ -134,6 +141,39 @@ final class CompanionStore {
             .flatMap(OztonAppearance.init(rawValue:)) ?? .dark
         // Query authorization status without prompting at startup.
         self.cameraAvailability = cameraAccess.currentAvailability()
+        self.savedDiagnosticFiles = diagnosticsRecorder.savedFiles()
+    }
+
+    var latestDiagnosticFileURL: URL? {
+        savedDiagnosticFiles.first
+    }
+
+    func setDiagnosticsRecordingEnabled(_ enabled: Bool) {
+        guard enabled != isRecordingDiagnostics else { return }
+        if enabled {
+            let mapID = fieldMap.map { FieldMapIdentity(id: $0.id, revision: $0.revision) }
+            let metalName = MTLCreateSystemDefaultDevice()?.name ?? "Unknown"
+            _ = diagnosticsRecorder.startSession(metalDevice: metalName, fieldMap: mapID)
+            isRecordingDiagnostics = true
+            recordedDiagnosticFrames = 0
+            diagnosticsCapped = false
+            captureService.setCollectDiagnostics(true)
+        } else {
+            captureService.setCollectDiagnostics(false)
+            _ = diagnosticsRecorder.stopSession()
+            isRecordingDiagnostics = false
+            savedDiagnosticFiles = diagnosticsRecorder.savedFiles()
+        }
+    }
+
+    func clearDiagnosticsFiles() {
+        if isRecordingDiagnostics {
+            setDiagnosticsRecordingEnabled(false)
+        }
+        diagnosticsRecorder.clearSavedFiles()
+        savedDiagnosticFiles = []
+        recordedDiagnosticFrames = 0
+        diagnosticsCapped = false
     }
 
     var isConnected: Bool { connectionState.isConnected }
@@ -415,6 +455,7 @@ final class CompanionStore {
         guard captureGeneration == generation, isSceneActive else { return }
 
         captureService.setDetectRobotTags(detectRobotTags || tripodLockState.activeLock != nil)
+        captureService.setCollectDiagnostics(isRecordingDiagnostics)
         captureService.setStreamingEnabled(publisher.isPublishing)
 
         let (frames, continuation) = AsyncStream.makeStream(
@@ -430,6 +471,17 @@ final class CompanionStore {
                     self.lastLocalizedAt = frame.capturedAt
                 }
                 let robotReference = self.evaluateTripodReference(for: frame)
+                if self.isRecordingDiagnostics {
+                    self.diagnosticsRecorder.record(
+                        frame: frame,
+                        showFieldBoundary: self.showFieldBoundary,
+                        isPoseFresh: self.isCurrentPoseFresh(now: frame.capturedAt),
+                        tripodLockState: self.tripodLockState
+                    )
+                    let stats = self.diagnosticsRecorder.currentStats()
+                    self.recordedDiagnosticFrames = stats.frames
+                    self.diagnosticsCapped = stats.capped
+                }
                 if let waiting = self.pendingOneShotContinuation, frame.jpeg != nil {
                     self.pendingOneShotContinuation = nil
                     waiting.resume(returning: frame)
@@ -483,6 +535,9 @@ final class CompanionStore {
         sendPoseState = .idle
         if tripodLockState.activeLock != nil {
             tripodLockState = .invalidated(reason: "Camera preview stopped — re-lock tripod.")
+        }
+        if isRecordingDiagnostics {
+            setDiagnosticsRecordingEnabled(false)
         }
         lastRobotReference = nil
         cameraStatusNote = reason
