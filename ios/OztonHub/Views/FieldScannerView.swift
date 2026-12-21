@@ -238,6 +238,8 @@ struct FieldScannerView: View {
             return "Reacquiring field pose"
         }
         switch analysis?.status {
+        case .acquiring:
+            return FieldAnalysis.Status.acquiring.rawValue
         case .noCalibration:
             return "Intrinsics unavailable"
         case .ambiguous:
@@ -274,6 +276,8 @@ struct FieldScannerView: View {
         }
         let analysis = store.liveFrame?.analysis
         switch analysis?.status {
+        case .acquiring:
+            return "Keep the GPS strips in view while the camera confirms its pose."
         case .noCalibration:
             return seesStrip
                 ? "GPS strip outlined; waiting for live camera intrinsics from iOS."

@@ -117,6 +117,10 @@ struct DiagnosticFrameRecord: Codable, Sendable {
     let poseYM: Double?
     let poseZM: Double?
     let poseHeadingRad: Double?
+    let trackedXM: Double?
+    let trackedYM: Double?
+    let trackedZM: Double?
+    let trackedHeadingRad: Double?
     let drawnGPSOutlineIDs: [UInt32]
     let drawnRobotTagIDs: [UInt32]
     let drawnFieldBoundary: Bool
@@ -161,6 +165,10 @@ struct DiagnosticFrameRecord: Codable, Sendable {
         case poseYM = "pose_y_m"
         case poseZM = "pose_z_m"
         case poseHeadingRad = "pose_heading_rad"
+        case trackedXM = "tracked_x_m"
+        case trackedYM = "tracked_y_m"
+        case trackedZM = "tracked_z_m"
+        case trackedHeadingRad = "tracked_heading_rad"
         case drawnGPSOutlineIDs = "drawn_gps_outline_ids"
         case drawnRobotTagIDs = "drawn_robot_tag_ids"
         case drawnFieldBoundary = "drawn_field_boundary"
@@ -317,9 +325,10 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
             let dropDelta = max(0, frame.metrics.droppedFrames - state.lastDroppedTotal)
             state.lastDroppedTotal = frame.metrics.droppedFrames
 
-            let analysis = frame.analysis
+            let analysis = frame.rawAnalysis
             let diag = analysis.diagnostics
             let pose = analysis.pose
+            let trackedPose = frame.analysis.pose
             let k = frame.metrics.intrinsics
             let drawnGPS = analysis.outlines.filter { $0.kind == .gps }.map(\.id)
             let drawnRobot = analysis.outlines.filter { $0.kind == .robotTag }.map(\.id)
@@ -364,9 +373,13 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
                 poseYM: pose?.yM,
                 poseZM: pose?.zM,
                 poseHeadingRad: pose?.headingRad,
+                trackedXM: trackedPose?.xM,
+                trackedYM: trackedPose?.yM,
+                trackedZM: trackedPose?.zM,
+                trackedHeadingRad: trackedPose?.headingRad,
                 drawnGPSOutlineIDs: drawnGPS,
                 drawnRobotTagIDs: drawnRobot,
-                drawnFieldBoundary: showFieldBoundary && isPoseFresh && pose != nil,
+                drawnFieldBoundary: showFieldBoundary && isPoseFresh && trackedPose != nil,
                 tripodLockState: lockLabel
             )
 

@@ -25,14 +25,14 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
                 detectRobotTags: false, encodeJPEGForStreaming: false
             ))
             frameIDs.append(frame.id)
-            poses.append(frame.analysis.pose)
+            poses.append(frame.rawAnalysis.pose)
             XCTAssertNil(frame.jpeg)
             if sequence == 4 {
-                XCTAssertNil(frame.analysis.pose)
-                XCTAssertEqual(frame.analysis.diagnosticReason, .noDecode)
-                XCTAssertTrue(frame.analysis.outlines.isEmpty)
+                XCTAssertNil(frame.rawAnalysis.pose)
+                XCTAssertEqual(frame.rawAnalysis.diagnosticReason, .noDecode)
+                XCTAssertTrue(frame.rawAnalysis.outlines.isEmpty)
             } else {
-                let pose = try XCTUnwrap(frame.analysis.pose)
+                let pose = try XCTUnwrap(frame.rawAnalysis.pose)
                 let actual = SIMD3(pose.xM, pose.yM, pose.zM)
                 let expected = SIMD3(spec.camera.position[0], spec.camera.position[1], spec.camera.position[2])
                 XCTAssertLessThan(simd_distance(actual, expected), 0.10)
@@ -59,12 +59,19 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
         let obscured = try loadFrame(root.appending(path: loss.image), maxSize: 1280)
         let processor = CameraFrameProcessor()
         var reference: GpsPoseEstimate?
-        for (index, hasObservations) in [true, false, true, false, true].enumerated() {
+        for (index, hasObservations) in [true, true, true, false, true, false, true].enumerated() {
             let frame = try XCTUnwrap(processor.process(
                 hasObservations ? visible : obscured, orientation: .up, intrinsics: intrinsics,
-                detectRobotTags: false, encodeJPEGForStreaming: false
+                detectRobotTags: false, encodeJPEGForStreaming: false,
+                trackingTimeUs: UInt64(index) * 33_333
             ))
             XCTAssertEqual(frame.id, UInt64(index + 1))
+            if index < 2 {
+                XCTAssertNotNil(frame.rawAnalysis.pose)
+                XCTAssertNil(frame.analysis.pose)
+                XCTAssertEqual(frame.analysis.status, .acquiring)
+                continue
+            }
             guard hasObservations else {
                 XCTAssertNil(frame.analysis.pose)
                 XCTAssertTrue(frame.analysis.outlines.isEmpty)
@@ -77,7 +84,11 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
             XCTAssertLessThan(simd_distance(SIMD3(pose.xM, pose.yM, pose.zM),
                                             SIMD3(expected[0], expected[1], expected[2])), 0.10)
             if let reference {
-                XCTAssertEqual(pose, reference)
+                XCTAssertEqual(pose.xM, reference.xM, accuracy: 1e-9)
+                XCTAssertEqual(pose.yM, reference.yM, accuracy: 1e-9)
+                XCTAssertEqual(pose.zM, reference.zM, accuracy: 1e-9)
+                // Tracked heading is reconstructed from the solver's float optical axes.
+                XCTAssertEqual(pose.headingRad, reference.headingRad, accuracy: 1e-6)
             } else {
                 reference = pose
             }

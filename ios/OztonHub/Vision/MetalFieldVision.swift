@@ -15,6 +15,7 @@ struct FieldOutline: Equatable, Sendable {
 struct FieldAnalysis: Sendable {
     enum Status: String, Sendable {
         case localized = "Localized"
+        case acquiring = "Acquiring GPS lock"
         case noSupport = "Insufficient or inconsistent geometry"
         case noCalibration = "Camera intrinsics unavailable"
         case ambiguous = "Ambiguous landmark geometry"
@@ -23,6 +24,7 @@ struct FieldAnalysis: Sendable {
 
     enum DiagnosticReason: String, Sendable {
         case none = "OK"
+        case inconsistentMotion = "Waiting for consistent GPS fixes"
         case noDecode = "No strip decoded"
         case geometryRejected = "Insufficient geometry"
         case residualRejected = "Strip geometry disagrees with the fit"
@@ -60,6 +62,18 @@ struct FieldAnalysis: Sendable {
         status: .metalUnavailable,
         diagnosticReason: .metalUnavailable
     )
+
+    func withTrackedPose(_ trackedPose: GpsPoseEstimate?) -> Self {
+        guard pose != nil else { return self }
+        return Self(
+            outlines: outlines,
+            pose: trackedPose,
+            status: trackedPose == nil ? .acquiring : status,
+            diagnosticReason: trackedPose == nil ? .inconsistentMotion : diagnosticReason,
+            diagnostics: diagnostics,
+            robotFit: robotFit
+        )
+    }
 }
 
 /// Lives exclusively on the serial AVFoundation output queue for the duration of a capture session.
