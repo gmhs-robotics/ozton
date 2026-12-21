@@ -44,4 +44,6 @@ The SD writer batches writes and normally syncs once a second. `SD_GAP` reports 
 
 `BUILD` identifies application and source revisions when the build supplies them. A dirty revision identifies the base commit. `PROFILE` reports count, total, mean, maximum, an upper p95 estimate, and over-budget work per time window. Nested stages such as `MclPredict` and `MclObserve` contribute to `Localization` and should be read as inclusive timings. Path records share a process-local path ID. `PATH_SAMPLE` is reference geometry, and `ROBOT_POSE` records observations or simulation truth.
 
-Desktop diagnostics and paired iPhone diagnostic summaries save automatically in the Hub settings directory under `logs/`. The terminal's **Copy diagnostics path** points to that launch's JSONL journal. Set `OZTON_HUB_LOG_DIR` to choose a different directory.
+Hub, CLI, and MCP write JSONL diagnostics automatically in the Hub settings directory under `logs/`. Each process has its own journal in that directory. Paired iPhone summaries arrive in the Hub journal. **Copy diagnostics path** in Hub points to the current journal. To locate the directory from a script or agent, run `ozton-cli diagnostics-path` or call MCP `diagnostics_path`. Set `OZTON_HUB_LOG_DIR` to choose a different directory for all three desktop processes.
+
+The CLI and MCP journals record command and tool names, outcomes, and durations. Detailed errors are returned in the command or tool response. Robot and simulator measurements are in the separate OZLOG recordings.

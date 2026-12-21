@@ -68,28 +68,43 @@ pub(super) async fn ingest(
         data.last_diagnostic_batch = Some(Instant::now());
     }
     tokio::task::spawn_blocking(move || {
-        for event in batch.events {
-            let level = match event.level {
-                Level::Info => "INFO",
-                Level::Warn => "WARN",
-                Level::Error => "ERROR",
-            };
-            let component = match event.component {
-                Component::Scanner => "scanner",
-                Component::Connection => "connection",
-                Component::Capture => "capture",
-            };
-            crate::desktop_journal::event(
+        let messages: Vec<_> = batch
+            .events
+            .into_iter()
+            .map(|event| {
+                let level = match event.level {
+                    Level::Info => "INFO",
+                    Level::Warn => "WARN",
+                    Level::Error => "ERROR",
+                };
+                let component = match event.component {
+                    Component::Scanner => "scanner",
+                    Component::Connection => "connection",
+                    Component::Capture => "capture",
+                };
+                (
+                    level,
+                    format!(
+                        "{id} {component} captured_at_ms={} {}",
+                        event.time_unix_ms, event.message
+                    ),
+                )
+            })
+            .collect();
+        let events: Vec<_> = messages
+            .iter()
+            .map(|(level, message)| ozton_analysis::journal::Event {
                 level,
-                "iPhone",
-                format!(
-                    "{id} {component} captured_at_ms={} {}",
-                    event.time_unix_ms, event.message
-                ),
-            );
-        }
+                source: "iPhone",
+                message,
+            })
+            .collect();
+        crate::desktop_journal::receive(&events).map_err(|error| {
+            eprintln!("iPhone diagnostic batch could not be saved: {error}");
+            StatusCode::SERVICE_UNAVAILABLE
+        })
     })
     .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
     Ok(StatusCode::NO_CONTENT)
 }

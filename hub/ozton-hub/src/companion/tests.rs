@@ -36,7 +36,7 @@ fn paired_iphone_diagnostics_reach_the_hub_journal() {
     let empty = request(&listener, "POST", path, &headers, br#"{"events":[]}"#);
     assert!(empty.starts_with("HTTP/1.1 400"));
     let accepted = request(&listener, "POST", path, &headers, diagnostic);
-    assert!(accepted.starts_with("HTTP/1.1 204"));
+    assert!(accepted.starts_with("HTTP/1.1 204"), "{accepted}");
 
     let journal = std::fs::read_to_string(crate::desktop_journal::path().unwrap()).unwrap();
     assert!(

@@ -1,5 +1,6 @@
 //! Headless CLI, JSON-line agent server, live IPC, and stdio MCP adapter.
 pub mod agent;
+pub mod diagnostics;
 pub mod instance;
 pub mod mcp;
 mod pose_comparison;
