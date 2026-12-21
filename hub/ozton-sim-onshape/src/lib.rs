@@ -184,6 +184,7 @@ fn import_assembly_inner(
         connections: Vec::new(),
         pneumatics: Default::default(),
         sensors: Vec::new(),
+        device_bindings: BTreeMap::new(),
         cad: None,
         brain_screen: None,
         start_poses: BTreeMap::new(),
@@ -464,9 +465,50 @@ devices:
   imu: { port: 15, kind: inertial }
   front_range: { port: 10, kind: distance }
 "#;
-        let ry = Robot::parse(yaml).unwrap();
-        let res = import_assembly(&fixture, &[], Some(&ry)).unwrap();
-        assert!(res.spec.sensors.iter().any(|s| s.port == 15));
-        assert!(res.spec.sensors.iter().any(|s| s.port == 10));
+        let hardware = Robot::parse(yaml).unwrap();
+        let result = import_assembly(&fixture, &[], Some(&hardware)).unwrap();
+        let distance_id = result
+            .spec
+            .device_bindings
+            .iter()
+            .find(|(_, name)| name.as_str() == "front_range")
+            .unwrap()
+            .0;
+        assert!(result.spec.sensors.iter().any(|s| s.port == 15));
+        assert!(
+            result
+                .spec
+                .sensors
+                .iter()
+                .any(|sensor| &sensor.id == distance_id && sensor.port == 10)
+        );
+
+        // Changing the hardware after import should rewire the CAD components without a new import.
+        let edited = yaml
+            .replace(
+                "front_range: { port: 10, kind: distance }",
+                "front_range:
+    port: 15
+    kind: distance
+    mount: { right: 0.04 m, forward: 0.17 m, up: 0.11 m, yaw: 30 deg }",
+            )
+            .replace("imu: { port: 15", "imu: { port: 10");
+        let mut hardware = Robot::parse(&edited).unwrap();
+        let resolved = result.spec.clone().with_project_devices(&hardware).unwrap();
+        let distance = resolved
+            .sensors
+            .iter()
+            .find(|sensor| &sensor.id == distance_id)
+            .unwrap();
+        assert_eq!(distance.port, 15);
+        assert_eq!(distance.mount_m, [0.04, 0.17, 0.11]);
+        assert!((distance.mount_rpy_rad[2] - std::f64::consts::FRAC_PI_6).abs() < 1e-12);
+        assert!(resolved.sensors.iter().any(|sensor| {
+            sensor.port == 10 && matches!(sensor.kind, ozton_sim_core::SensorKind::Imu)
+        }));
+
+        hardware.devices.remove("front_range");
+        let error = result.spec.with_project_devices(&hardware).unwrap_err();
+        assert!(error.to_string().contains("missing device 'front_range'"));
     }
 }

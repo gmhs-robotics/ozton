@@ -16,7 +16,7 @@ cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-cli -- insp
 
 Agents should build once (`cargo build --release --locked --manifest-path hub/Cargo.toml -p ozton-cli`) then invoke `hub/target/release/ozton-cli` directly. The default target must be a desktop host, not thumbv7a-vex-v5. If the root Cargo config sets a VEX target, run in this crate directory or add an explicit host target. No X11, GPU, simulator, or Brain connection is needed for the CLI.
 
-All analysis commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. The CLI-only export command emits JSONL or human-readable text. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes the same read and calibration operations through local JSON-RPC stdio MCP tools; configure your coding agent with the absolute binary path and args ["mcp"]. This adapter has not yet been integration-tested with an MCP client. It does not start a network server.
+All analysis commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. The CLI-only export command emits JSONL or human-readable text. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes recording analysis, calibration, and simulation over local JSON-RPC stdio. Configure the agent with the absolute binary path and args `["mcp"]`. Call `workspace_state` for the active Hub project and recording. Use `sim_run`, `compare_poses`, and `fuse_poses` for headless simulation and localization analysis.
 
 ## Typical agent workflow
 
@@ -30,14 +30,14 @@ All analysis commands use JSON stdout, schema_version=1, with errors on stderr a
 
 ```sh
 ozton-cli init ./robots/mybot MyBot
-ozton-cli validate ./robots/mybot/robot.json
+ozton-cli validate ./robots/mybot
 ozton-cli import ./robots/mybot /path/to/run.log
 ozton-cli runs ./robots/mybot
 ```
 
-Edit robot.json to set physical dimensions, center offset, sensor mounts, drive geometry/gear ratios, expected ports, controller settings and optional CAD references. Mark geometry_measured only after survey. Placeholder values are not measurements. CAD metadata is not yet an articulated model importer. Controller/tracking/mechanism blocks are extensible JSON, not validated firmware-specific Rust generation. New projects disable historical Override auto-survey. Known historical Override builds in the viewer get surveyed chassis footprint and range mounts only; height remains a placeholder unless configured.
+The project directory contains the Rust application, `robot.yaml` hardware and survey, optional `ozton.json` Hub settings, and optional `sim_robot.json` CAD physics and device bindings. Edit hardware through **Robot setup → Hardware**. Import CAD in **Model & field** for GLB replay and **Simulation** for articulated physics. Bind recognized CAD components to hardware device keys, then restart the simulation after wiring changes. The application owns its routines and mechanism logic.
 
-Launch the desktop with `nix run .#hub`. Open project geometry from the launcher. Open binary recordings from Field, or pass recording paths after `nix run .#hub --`. The GUI and CLI use the shared log reader and analysis types. Keep camera pose as a comparison observation, independent of robot localization and simulation controls. The opt-in companion listener is for loopback or private mesh access. The versioned contract and fixtures are in `companion/v1`.
+Launch the desktop with `nix run .#hub`. Open project geometry from the launcher. Open binary recordings from Field, or pass recording paths after `nix run .#hub --`. The GUI and CLI use the shared log reader and analysis types. Keep camera pose as a comparison observation, independent of robot localization and simulation controls. The opt-in companion listener supports pinned HTTPS on private Wi-Fi and USB tethering, plus private Tailscale connections. The versioned contract and fixtures are in `companion/v1`.
 
 ## Firmware deployment
 A Rust application folder is the project. Use project-info to inspect Cargo metadata and optional ozton.json; builds are ignored local artifacts in .ozton/builds. Build and upload are independent. Use build DIRECTORY event|logging [nix], builds DIRECTORY and verify-build DIRECTORY ID. Never assume the latest build is the user's intended build. Physical upload is a direct user action: the Hub UI has a one-click Upload button for the selected staged artifact and slot, while the CLI requires explicit authorization, exact artifact ID and slot, with --confirm. Never trigger physical upload through MCP, analysis, or tuning actions; do not start, stop or otherwise manipulate the robot through those actions. Build scripts execute arbitrary project code, so only build trusted projects. 

@@ -295,6 +295,10 @@ impl Sim {
 
     pub fn start_or_build(&mut self, root: &Path, force_rebuild: bool) {
         self.refresh_routes(Some(root));
+        if let Err(error) = SimRobotSpec::discover(root) {
+            self.last_error = Some(error.to_string());
+            return;
+        }
         self.last_error = None;
         self.stop();
         if !force_rebuild {

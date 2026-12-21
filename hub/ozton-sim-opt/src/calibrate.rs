@@ -1464,6 +1464,7 @@ mod tests {
             connections: Vec::new(),
             pneumatics: PneumaticSystemSpec::default(),
             sensors: Vec::new(),
+            device_bindings: Default::default(),
             cad: None,
             brain_screen: None,
             start_poses: BTreeMap::new(),

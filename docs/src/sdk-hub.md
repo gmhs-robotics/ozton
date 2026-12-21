@@ -46,7 +46,7 @@ Open an Override or Ozton robot project, then select **Robot setup**. **Hardware
 
 - **Model & field → Import GLB…** copies a robot model into the project. Export separate nodes for moving assemblies. Align the model to the tracking origin in **Model alignment** and bind named signals in **Replay joints**.
 - **AprilTag** records the physical tag ID, printed black-square size, and surveyed tag center and heading in robot coordinates. The phone reads this configuration when paired. Use IDs 200–255 from tag36h11.
-- **Simulation** imports an Onshape assembly from JSON or the Onshape API. Check assembly joints, gear mates, mount geometry, mass and friction before running a simulation. A display GLB supplies visual geometry. Use an assembly spec to simulate physical joints and actuators.
+- **Simulation** imports an Onshape assembly from JSON or the Onshape API. Open **CAD device bindings** to review the imported matches and bind each CAD component to its device in **Hardware**. Choose **Save sim_robot.json** to save the bindings. New simulations use current port numbers, cartridge selection, and reversal from `robot.yaml`. For a chassis-mounted distance sensor, a surveyed mount supplies the position and yaw in the chassis frame. Sensors attached to moving bodies follow their CAD mounts. Check assembly joints, gear mates, mount geometry, mass and friction before running a simulation. A display GLB supplies visual geometry. Use an assembly spec to simulate physical joints and actuators.
 
 ## Pair an iPhone
 

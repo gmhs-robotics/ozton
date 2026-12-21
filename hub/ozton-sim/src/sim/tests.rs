@@ -211,6 +211,7 @@ fn test_cad_robot_spec() -> SimRobotSpec {
             SensorSpec { id: "rot".into(), name: "Wheel Rot".into(), port: 17, adi_port: None, body_id: "chassis".into(), mount_m: [0.0, 0.0, 0.05], mount_rpy_rad: [0.0; 3], reversed: false, kind: SensorKind::Rotation { target: RotationTarget::Node { node: MechanicalNode::Joint { id: w_jid }, revs_per_unit: 1.0 / core::f64::consts::TAU } } },
             SensorSpec { id: "front".into(), name: "Front".into(), port: 10, adi_port: None, body_id: "chassis".into(), mount_m: [0.0, 0.19, 0.10], mount_rpy_rad: [0.0; 3], reversed: false, kind: SensorKind::Distance },
         ],
+        device_bindings: Default::default(),
         cad: None,
         brain_screen: None,
         start_poses: Default::default(),

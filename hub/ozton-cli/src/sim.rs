@@ -214,14 +214,18 @@ pub fn calibrate(
 /// into a `SimRobotSpec` (`sim-import-onshape`).
 pub fn import_onshape(source: &str, out_spec_json: Option<&Path>) -> Result<Value, String> {
     let path = Path::new(source);
+    let out_dir = out_spec_json.and_then(Path::parent);
+    let robot_yaml = out_dir
+        .map(ozton_robot::source_path)
+        .filter(|path| path.is_file());
     let res = if path.is_file() {
-        ozton_sim_onshape::import_assembly_json(path).map_err(|e| e.to_string())?
+        ozton_sim_onshape::import_assembly_json_with_robot_yaml(path, robot_yaml.as_deref(), None)
+            .map_err(|e| e.to_string())?
     } else if source.starts_with("http://") || source.starts_with("https://") {
         let cfg = ozton_sim_onshape::OnshapeConfig::from_env().map_err(|e| e.to_string())?;
         let onshape_ref =
             ozton_sim_onshape::OnshapeRef::parse_url(source).map_err(|e| e.to_string())?;
-        let out_dir = out_spec_json.and_then(Path::parent);
-        ozton_sim_onshape::import_from_onshape(&cfg, &onshape_ref, None, out_dir)
+        ozton_sim_onshape::import_from_onshape(&cfg, &onshape_ref, robot_yaml.as_deref(), out_dir)
             .map_err(|e| e.to_string())?
     } else {
         return Err(format!("Onshape assembly JSON file not found: {source}"));

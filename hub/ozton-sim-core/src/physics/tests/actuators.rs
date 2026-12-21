@@ -165,6 +165,7 @@ fn workbench_assembly() -> SimRobotSpec {
                 },
             },
         ],
+        device_bindings: Default::default(),
         cad: None,
         brain_screen: None,
         start_poses: BTreeMap::new(),

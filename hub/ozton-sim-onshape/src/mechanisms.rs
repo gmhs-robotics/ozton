@@ -706,16 +706,20 @@ pub(crate) fn synthesize(
             MechanicalNode::Shaft { id: sid }
         };
 
-        let (preferred_port, yaml_reversed) = match_robot_yaml_motor(robot_yaml, &mp.name);
+        let binding = match_robot_yaml_device(robot_yaml, DeviceKind::Motor, &mp.name);
+        let preferred_port = binding.map(|(_, device)| device.port);
         let port = alloc_port(preferred_port)?;
-        let reversed = yaml_reversed.unwrap_or(cad_reversed);
+        let id = sanitize_ident(&format!("motor_{mi}_{}", mp.name));
+        if let Some((name, _)) = binding.filter(|(_, device)| device.port == port) {
+            spec.device_bindings.insert(id.clone(), name.to_owned());
+        }
 
         spec.motors.push(MotorSpec {
-            id: sanitize_ident(&format!("motor_{port}_{}", mp.name)),
+            id,
             name: mp.name.clone(),
             port,
             gearset,
-            reversed,
+            reversed: cad_reversed,
             node,
         });
     }
@@ -763,9 +767,16 @@ pub(crate) fn synthesize(
         let Component::Sensor(sk) = sp.component else {
             continue;
         };
-        let (preferred_port, yaml_rev) = match_robot_yaml_sensor(robot_yaml, sk, &sp.name);
-        let mount_m = sp.position();
-        let mount_rpy = rpy(sp.pose);
+        let device_kind = match sk {
+            VexSensor::Imu => Some(DeviceKind::Inertial),
+            VexSensor::Distance => Some(DeviceKind::Distance),
+            VexSensor::Rotation => Some(DeviceKind::Rotation),
+            VexSensor::Radio => Some(DeviceKind::Radio),
+            _ => None,
+        };
+        let binding = device_kind.and_then(|kind| match_robot_yaml_device(robot_yaml, kind, &sp.name));
+        let preferred_port = binding.map(|(_, device)| device.port);
+        let mount_in_body = mul(inverse(body_frames[sp.body]), sp.pose);
         let (port, adi_port, kind) = match sk {
             VexSensor::Imu => (alloc_port(preferred_port)?, None, SensorKind::Imu),
             VexSensor::Distance => (alloc_port(preferred_port)?, None, SensorKind::Distance),
@@ -820,15 +831,19 @@ pub(crate) fn synthesize(
                 },
             ),
         };
+        let id = sanitize_ident(&format!("sensor_{idx}_{}", sp.name));
+        if let Some((name, _)) = binding.filter(|(_, device)| device.port == port) {
+            spec.device_bindings.insert(id.clone(), name.to_owned());
+        }
         spec.sensors.push(SensorSpec {
-            id: sanitize_ident(&format!("{}_{idx}", sp.name)),
+            id,
             name: sp.name.clone(),
             port,
             adi_port,
             body_id: spec.bodies[sp.body].id.clone(),
-            mount_m,
-            mount_rpy_rad: mount_rpy,
-            reversed: yaml_rev.unwrap_or(false),
+            mount_m: pos(mount_in_body),
+            mount_rpy_rad: rpy(mount_in_body),
+            reversed: false,
             kind,
         });
     }
@@ -1085,54 +1100,42 @@ fn mate_anchor_and_axis(
     }
 }
 
-fn match_robot_yaml_motor(robot: Option<&Robot>, part_name: &str) -> (Option<u8>, Option<bool>) {
-    let Some(r) = robot else {
-        return (None, None);
-    };
-    let lower = part_name.to_ascii_lowercase();
-    for (k, dev) in &r.devices {
-        if dev.kind == DeviceKind::Motor && lower.contains(&k.to_ascii_lowercase()) {
-            return (Some(dev.port), Some(dev.reversed));
-        }
-    }
-    (None, None)
-}
-
-fn match_robot_yaml_sensor(
-    robot: Option<&Robot>,
-    kind: VexSensor,
+fn match_robot_yaml_device<'a>(
+    robot: Option<&'a Robot>,
+    kind: DeviceKind,
     part_name: &str,
-) -> (Option<u8>, Option<bool>) {
-    let Some(r) = robot else {
-        return (None, None);
-    };
-    let dk = match kind {
-        VexSensor::Imu => DeviceKind::Inertial,
-        VexSensor::Distance => DeviceKind::Distance,
-        VexSensor::Rotation => DeviceKind::Rotation,
-        VexSensor::Radio => DeviceKind::Radio,
-        _ => return (None, None),
-    };
-    let lower = part_name.to_ascii_lowercase();
-    if let Some((_, dev)) = r.devices.iter().find(|(k, d)| {
-        if d.kind != dk {
-            return false;
-        }
-        let kl = k.to_ascii_lowercase();
-        lower.contains(&kl)
-            || kl
+) -> Option<(&'a str, &'a ozton_robot::Device)> {
+    let robot = robot?;
+    let part = format!("_{}_", sanitize_ident(part_name));
+    let mut best = None;
+    let mut best_score = 0;
+    for (name, device) in robot.devices.iter().filter(|(_, device)| device.kind == kind) {
+        let label = sanitize_ident(name);
+        let matches_full_name = part.contains(&format!("_{label}_"));
+        let matches_sensor_name = kind != DeviceKind::Motor
+            && label
                 .split('_')
-                .filter(|tok| tok.len() >= 3 && !matches!(*tok, "range" | "sensor" | "rot" | "enc"))
-                .any(|tok| lower.contains(tok))
-    }) {
-        return (Some(dev.port), Some(dev.reversed));
+                .filter(|word| word.len() >= 3 && !matches!(*word, "range" | "sensor" | "rot" | "enc"))
+                .any(|word| part.split('_').any(|component| word == component));
+        let score = if matches_full_name {
+            3
+        } else if matches_sensor_name {
+            2
+        } else if matches!(kind, DeviceKind::Inertial | DeviceKind::Radio) {
+            1
+        } else {
+            continue;
+        };
+        match score.cmp(&best_score) {
+            std::cmp::Ordering::Greater => {
+                best = Some((name.as_str(), device));
+                best_score = score;
+            }
+            std::cmp::Ordering::Equal => best = None,
+            std::cmp::Ordering::Less => {}
+        }
     }
-    if matches!(dk, DeviceKind::Inertial | DeviceKind::Radio)
-        && let Some((_, dev)) = r.devices.iter().find(|(_, d)| d.kind == dk)
-    {
-        return (Some(dev.port), Some(dev.reversed));
-    }
-    (None, None)
+    best
 }
 
 fn sanitize_ident(s: &str) -> String {
