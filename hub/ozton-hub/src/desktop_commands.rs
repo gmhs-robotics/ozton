@@ -102,21 +102,18 @@ impl App {
         self.show_new = true;
     }
 
-    pub(crate) fn file_menu(&mut self, ui: &mut eg::Ui) {
-        ui.menu_button("File", |ui| {
-            for action in Action::FILE {
-                if ui
-                    .add_enabled(
-                        action.enabled(self),
-                        eg::Button::new(action.label()).frame(false),
-                    )
-                    .clicked()
-                {
-                    ui.close_menu();
-                    action.run(self);
-                }
+    pub(crate) fn project_actions(&mut self, ui: &mut eg::Ui) {
+        for action in Action::FILE {
+            if ui
+                .add_enabled(
+                    action.enabled(self),
+                    eg::Button::new(action.label()).frame(false),
+                )
+                .clicked()
+            {
+                action.run(self);
             }
-        });
+        }
     }
 
     pub(crate) fn modal_open(&self) -> bool {

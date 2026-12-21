@@ -4,13 +4,12 @@ use std::path::Path;
 use eframe::egui as eg;
 
 use super::{
-    Data, Source,
     tab::{Tab, Telemetry},
+    Data, Source,
 };
 use crate::{
-    App,
-    desktop_replay::{Replay, SceneView, draw_fps_overlay},
-    render3d, scene, sim_events, theme,
+    desktop_replay::{draw_fps_overlay, Replay, SceneView},
+    render3d, scene, sim_events, theme, App,
 };
 
 impl Replay {
@@ -164,19 +163,16 @@ impl App {
                 }
                 let p = theme::Palette::from_ui_context(vp_ctx);
                 eg::TopBottomPanel::top(eg::Id::new(("detached_bar", id)))
-                    .exact_height(38.0)
+                    .exact_height(48.0)
                     .frame(
                         eg::Frame::new()
                             .fill(p.panel)
                             .stroke(eg::Stroke::new(1.0_f32, p.border))
-                            .inner_margin(eg::Margin::symmetric(12, 6)),
+                            .inner_margin(eg::Margin::symmetric(12, 7)),
                     )
                     .show(vp_ctx, |ui| {
                         ui.horizontal_centered(|ui| {
-                            ui.label(eg::RichText::new(tab.title()).strong().color(p.text));
-                            if let Some(default_view) = tab.default_view() {
-                                tab.replay.scene_menu(ui, default_view);
-                            }
+                            theme::hub_mark(ui);
                             ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
                                 if theme::v2_button(
                                     ui,
@@ -187,6 +183,20 @@ impl App {
                                 {
                                     want_attach = true;
                                 }
+                                if let Some(default_view) = tab.default_view() {
+                                    tab.replay.scene_menu(ui, default_view);
+                                }
+                                ui.with_layout(
+                                    eg::Layout::left_to_right(eg::Align::Center),
+                                    |ui| {
+                                        let title = tab.title();
+                                        ui.add(
+                                            eg::Label::new(eg::RichText::new(&title).strong())
+                                                .truncate(),
+                                        )
+                                        .on_hover_text(title);
+                                    },
+                                );
                             });
                         });
                     });
@@ -220,8 +230,7 @@ impl App {
                                     }
                                 }
                                 let scene = tab.replay.current_scene(tab.default_view());
-                                tab.replay
-                                    .scene_camera_input(ui, &response, rect, scene);
+                                tab.replay.scene_camera_input(ui, &response, rect, scene);
                                 paint_tab_3d(ui, rect, tab);
                                 if tab.replay.show_statistics {
                                     draw_fps_overlay(ui, rect, tab.geometry.robot.as_deref());

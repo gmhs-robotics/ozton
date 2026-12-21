@@ -64,16 +64,14 @@ impl Replay {
         self.initialize_channels(s);
         let p = theme::Palette::from_ui(ui);
 
-        // Single-row 56 px shared transport matching Ozton Design Manual 02 Plate 02:
-        // [◉ LIVE] [▶] [1×] [⏮]   ━━━━━━━━●───────────   06.45 / 15.00 s  [Graphs]
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-
+        let compact = Self::compact_transport(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
             if is_streaming {
                 let (label, fill, fg) = if self.follow_live {
-                    ("◉ LIVE", p.red, eg::Color32::WHITE)
+                    ("LIVE", p.red, eg::Color32::WHITE)
                 } else {
-                    ("◯ LIVE", p.deep, p.red)
+                    ("Live", p.deep, p.red)
                 };
                 let live_btn = eg::Button::new(eg::RichText::new(label).size(12.5).strong().color(fg))
                     .fill(fill)
@@ -97,10 +95,10 @@ impl Replay {
                 }
             }
 
-            let play_icon = if self.play { "⏸" } else { "▶" };
+            let play_label = if self.play { "Pause" } else { "Play" };
             if ui
                 .add(
-                    eg::Button::new(eg::RichText::new(play_icon).size(15.0).color(p.text))
+                    eg::Button::new(play_label)
                         .frame(false)
                         .min_size(eg::vec2(30.0, 30.0)),
                 )
@@ -133,7 +131,7 @@ impl Replay {
 
             if ui
                 .add(
-                    eg::Button::new(eg::RichText::new("⏮").size(13.5).color(p.muted))
+                    eg::Button::new("Rewind")
                         .frame(false)
                         .min_size(eg::vec2(26.0, 28.0)),
                 )
@@ -143,88 +141,100 @@ impl Replay {
                 self.seek(0.0);
             }
 
-            let time_text = format!("{:05.2} / {:05.2} s", self.t, s.duration);
-            let right_reserve = 205.0;
-            let track_width = (ui.available_width() - right_reserve).max(80.0);
 
-            let (rect, response) =
-                ui.allocate_exact_size(eg::vec2(track_width, 28.0), eg::Sense::click_and_drag());
-            let denom = s.duration.max(0.001);
-            let frac = (self.t / denom).clamp(0.0, 1.0) as f32;
-            let mid_y = rect.center().y;
-            let track_rect = eg::Rect::from_min_max(
-                eg::pos2(rect.left(), mid_y - 2.0),
-                eg::pos2(rect.right(), mid_y + 2.0),
-            );
-            ui.painter().rect_filled(track_rect, 2.0, p.border);
-            let cursor_x = eg::lerp(rect.x_range(), frac);
-            let filled_rect = eg::Rect::from_min_max(
-                track_rect.min,
-                eg::pos2(cursor_x, track_rect.max.y),
-            );
-            ui.painter().rect_filled(filled_rect, 2.0, p.accent);
+            if !compact { self.scrubber(ui, s, is_streaming); }
+            ui.toggle_value(&mut self.show_plots, "Graphs");
+        });
+        if compact {
+            ui.horizontal(|ui| self.scrubber(ui, s, is_streaming));
+        }
+        if self.show_plots {
+            self.plots(ui, s);
+        }
+    }
 
-            // Event tick marks integrated directly along the scrubber track.
-            let hover_x = response.hover_pos().map(|pos| pos.x);
-            let mut hovered_event: Option<(f32, f64, &crate::log::Row)> = None;
-            for &idx in &s.event_indices {
-                let r = &s.rows[idx];
-                if let Some(t) = r.time {
-                    let x = eg::lerp(rect.x_range(), (t / denom) as f32);
-                    ui.painter().line_segment(
-                        [eg::pos2(x, mid_y - 6.0), eg::pos2(x, mid_y + 6.0)],
-                        eg::Stroke::new(
-                            1.5_f32,
-                            if matches!(r.kind.as_str(), "SD_GAP" | "USB_GAP") {
-                                p.red
-                            } else {
-                                p.muted
-                            },
-                        ),
-                    );
-                    if let Some(hx) = hover_x {
-                        let dist = (hx - x).abs();
-                        if dist <= 6.0 && hovered_event.is_none_or(|(best, _, _)| dist < best) {
-                            hovered_event = Some((dist, t, r));
-                        }
+    pub(crate) fn compact_transport(width: f32) -> bool {
+        width < 600.0
+    }
+
+    fn scrubber(&mut self, ui: &mut eg::Ui, s: &Session, is_streaming: bool) {
+        let p = theme::Palette::from_ui(ui);
+        let time_text = format!("{:05.2} / {:05.2} s", self.t, s.duration);
+        let time_font = eg::FontId::monospace(13.0);
+        let time_width = ui
+            .painter()
+            .layout_no_wrap(time_text.clone(), time_font.clone(), p.text)
+            .size()
+            .x;
+        let graphs = if Self::compact_transport(ui.max_rect().width()) {
+            0.0
+        } else {
+            72.0
+        };
+        let track_width =
+            (ui.available_width() - time_width - graphs - ui.spacing().item_spacing.x).max(32.0);
+        let (rect, response) =
+            ui.allocate_exact_size(eg::vec2(track_width, 28.0), eg::Sense::click_and_drag());
+        let denom = s.duration.max(0.001);
+        let frac = (self.t / denom).clamp(0.0, 1.0) as f32;
+        let mid_y = rect.center().y;
+        let track_rect = eg::Rect::from_min_max(
+            eg::pos2(rect.left(), mid_y - 2.0),
+            eg::pos2(rect.right(), mid_y + 2.0),
+        );
+        ui.painter().rect_filled(track_rect, 2.0, p.border);
+        let cursor_x = eg::lerp(rect.x_range(), frac);
+        let filled_rect =
+            eg::Rect::from_min_max(track_rect.min, eg::pos2(cursor_x, track_rect.max.y));
+        ui.painter().rect_filled(filled_rect, 2.0, p.accent);
+
+        // Event tick marks integrated directly along the scrubber track.
+        let hover_x = response.hover_pos().map(|pos| pos.x);
+        let mut hovered_event: Option<(f32, f64, &crate::log::Row)> = None;
+        for &idx in &s.event_indices {
+            let r = &s.rows[idx];
+            if let Some(t) = r.time {
+                let x = eg::lerp(rect.x_range(), (t / denom) as f32);
+                ui.painter().line_segment(
+                    [eg::pos2(x, mid_y - 6.0), eg::pos2(x, mid_y + 6.0)],
+                    eg::Stroke::new(
+                        1.5_f32,
+                        if matches!(r.kind.as_str(), "SD_GAP" | "USB_GAP") {
+                            p.red
+                        } else {
+                            p.muted
+                        },
+                    ),
+                );
+                if let Some(hx) = hover_x {
+                    let dist = (hx - x).abs();
+                    if dist <= 6.0 && hovered_event.is_none_or(|(best, _, _)| dist < best) {
+                        hovered_event = Some((dist, t, r));
                     }
                 }
             }
-            if let Some((_, t, r)) = hovered_event {
-                let title = analysis::event_title(r);
-                response.clone().on_hover_text(format!("{t:.3}s  {title}"));
-            }
-
-            // Crisp 4x20 accent playhead bar matching Plate 02.
-            let head_rect = eg::Rect::from_center_size(eg::pos2(cursor_x, mid_y), eg::vec2(4.0, 20.0));
-            ui.painter().rect_filled(head_rect, 1.0, p.accent);
-
-            if let Some(pos) = response
-                .interact_pointer_pos()
-                .filter(|_| response.clicked() || response.dragged())
-            {
-                let next_t = ((pos.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0) as f64
-                    * s.duration;
-                self.t = next_t.min(s.duration);
-                self.play = false;
-                self.follow_live = is_streaming && (s.duration - self.t).abs() < 0.02;
-            }
-
-            ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                ui.toggle_value(&mut self.show_plots, "Graphs");
-                ui.label(
-                    eg::RichText::new(time_text)
-                        .size(14.0)
-                        .monospace()
-                        .color(p.text),
-                );
-            });
-        });
-
-        if self.show_plots {
-            ui.add_space(6.0);
-            self.plots(ui, s);
         }
+        if let Some((_, t, r)) = hovered_event {
+            let title = analysis::event_title(r);
+            response.clone().on_hover_text(format!("{t:.3}s  {title}"));
+        }
+
+        // Crisp 4x20 accent playhead bar matching Plate 02.
+        let head_rect = eg::Rect::from_center_size(eg::pos2(cursor_x, mid_y), eg::vec2(4.0, 20.0));
+        ui.painter().rect_filled(head_rect, 1.0, p.accent);
+
+        if let Some(pos) = response
+            .interact_pointer_pos()
+            .filter(|_| response.clicked() || response.dragged())
+        {
+            let next_t =
+                ((pos.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0) as f64 * s.duration;
+            self.t = next_t.min(s.duration);
+            self.play = false;
+            self.follow_live = is_streaming && (s.duration - self.t).abs() < 0.02;
+        }
+
+        ui.label(eg::RichText::new(time_text).font(time_font).color(p.text));
     }
 
     fn initialize_channels(&mut self, s: &Session) {
