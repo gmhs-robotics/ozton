@@ -34,6 +34,15 @@ struct MetalPose {
     var details: SIMD4<UInt32>
 }
 
+struct MetalRobotFitInput {
+    var eye, forward, up, mount, mountYaw: SIMD4<Float>
+    var identity: SIMD4<UInt32>
+}
+
+struct MetalRobotFitOutput {
+    var pose, residual: SIMD4<Float>
+}
+
 final class FieldWorkspace {
     static let maxActiveGPSTiles = 16384
     static let maxGPSObservations = 8192
@@ -49,7 +58,7 @@ final class FieldWorkspace {
     let gpsObservations: any MTLBuffer
     let emptyTags: any MTLBuffer
     private var tagsBuffer: (any MTLBuffer)?
-    let selected, hypotheses, result: any MTLBuffer
+    let selected, hypotheses, result, robotResult: any MTLBuffer
     private let device: any MTLDevice
 
     init(device: any MTLDevice, width: Int, height: Int, count: Int) throws {
@@ -91,6 +100,10 @@ final class FieldWorkspace {
               let result = device.makeBuffer(
                   length: MemoryLayout<MetalPose>.stride,
                   options: .storageModeShared
+              ),
+              let robotResult = device.makeBuffer(
+                  length: MemoryLayout<MetalRobotFitOutput>.stride,
+                  options: .storageModeShared
               )
         else { throw MetalFieldEngine.Failure.resource }
 
@@ -102,6 +115,7 @@ final class FieldWorkspace {
         self.selected = selected
         self.hypotheses = hypotheses
         self.result = result
+        self.robotResult = robotResult
     }
 
     /// Lazily allocates the dense robot-tag candidate buffer only when robot tag scanning is requested.
@@ -122,7 +136,7 @@ final class MetalFieldEngine {
     let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let cache: CVMetalTextureCache
-    private let luma, gpsCoarse, gpsDecode, tags, select, pose, choose: any MTLComputePipelineState
+    private let luma, gpsCoarse, gpsDecode, tags, select, pose, choose, tripodRobot: any MTLComputePipelineState
 
     init(device: any MTLDevice) throws {
         self.device = device
@@ -143,6 +157,7 @@ final class MetalFieldEngine {
         select = try pipeline("fieldSelect")
         pose = try pipeline("fieldPoseCandidates")
         choose = try pipeline("fieldPoseSelect")
+        tripodRobot = try pipeline("tripodRobotPose")
     }
 
     func buffer<T>(_ values: [T]) throws -> any MTLBuffer {
@@ -167,7 +182,8 @@ final class MetalFieldEngine {
 
     func run(source: any MTLTexture, work: FieldWorkspace, frame: MetalFrame,
              strips: any MTLBuffer, tags tagMap: any MTLBuffer, cells: any MTLBuffer,
-             code: any MTLBuffer, detectRobotTags: Bool) throws -> (gpuTime: TimeInterval, commandTime: TimeInterval) {
+             code: any MTLBuffer, detectRobotTags: Bool,
+             robotFit: MetalRobotFitInput?) throws -> (gpuTime: TimeInterval, commandTime: TimeInterval) {
         let cmdStart = ContinuousClock.now
         guard let command = queue.makeCommandBuffer() else { throw Failure.command }
         command.label = "Ozton GPS detection and SE(3) pose fit"
@@ -255,6 +271,15 @@ final class MetalFieldEngine {
             $0.setBuffer(work.selected, offset: 0, index: 1)
             $0.setBuffer(work.hypotheses, offset: 0, index: 2)
             $0.setBuffer(work.result, offset: 0, index: 3)
+        }
+
+        if var robotFit {
+            try encode(tripodRobot, MTLSize(width: 1, height: 1, depth: 1)) {
+                bindFrame($0)
+                $0.setBytes(&robotFit, length: MemoryLayout<MetalRobotFitInput>.stride, index: 1)
+                $0.setBuffer(work.selected, offset: 0, index: 2)
+                $0.setBuffer(work.robotResult, offset: 0, index: 3)
+            }
         }
 
         command.commit()

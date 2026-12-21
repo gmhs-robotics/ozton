@@ -152,9 +152,9 @@ final class ScannerDiagnosticsTests: XCTestCase {
             jpeg: nil
         )
 
-        recorder.record(frame: f1, showFieldBoundary: true, isPoseFresh: true, tripodLockState: .unlocked)
-        recorder.record(frame: f2, showFieldBoundary: true, isPoseFresh: false, tripodLockState: .unlocked)
-        recorder.record(frame: f3, showFieldBoundary: true, isPoseFresh: false, tripodLockState: .unlocked)
+        recorder.record(frame: f1, showFieldBoundary: true, isPoseFresh: true, tripodState: .inactive)
+        recorder.record(frame: f2, showFieldBoundary: true, isPoseFresh: false, tripodState: .inactive)
+        recorder.record(frame: f3, showFieldBoundary: true, isPoseFresh: false, tripodState: .inactive)
         _ = recorder.stopSession()
 
         let text = try String(contentsOf: fileURL, encoding: .utf8)
@@ -226,7 +226,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
 
         _ = recorder.startSession(metalDevice: "Sim", fieldMap: nil)
         for _ in 0..<5 {
-            recorder.record(frame: dummyFrame, showFieldBoundary: true, isPoseFresh: false, tripodLockState: .unlocked)
+            recorder.record(frame: dummyFrame, showFieldBoundary: true, isPoseFresh: false, tripodState: .inactive)
         }
         let stats = recorder.currentStats()
         XCTAssertEqual(stats.frames, 2)

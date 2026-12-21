@@ -286,12 +286,14 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
         frame: LiveCameraFrame,
         showFieldBoundary: Bool,
         isPoseFresh: Bool,
-        tripodLockState: TripodLockState
+        tripodState: TripodFrameState
     ) {
         let lockLabel: String
-        switch tripodLockState {
-        case .unlocked: lockLabel = "unlocked"
-        case .locked: lockLabel = "locked"
+        switch tripodState {
+        case .inactive: lockLabel = "unlocked"
+        case .acquiring: lockLabel = "acquiring"
+        case .unverified: lockLabel = "unverified"
+        case .verified: lockLabel = "locked"
         case .invalidated: lockLabel = "invalidated"
         }
         writerQueue.async { [self] in

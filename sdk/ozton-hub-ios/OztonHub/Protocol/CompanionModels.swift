@@ -156,41 +156,6 @@ struct PoseProjection: Hashable, Codable, Sendable {
     }
 }
 
-/// Independent camera-only robot field pose measured from a locked stationary tripod camera
-/// observing a rigid chassis `tag36h11` practice marker in the same JPEG exposure.
-struct RobotReferencePayload: Hashable, Codable, Sendable {
-    let lockID: String
-    let tagID: UInt16
-    let captureUnixUs: UInt64
-    let xM: Double
-    let yM: Double
-    let headingRad: Double
-    let confidence: Double
-    let reprojectionRMSEPx: Double
-
-    enum CodingKeys: String, CodingKey {
-        case lockID = "lock_id"
-        case tagID = "tag_id"
-        case captureUnixUs = "capture_unix_us"
-        case xM = "x_m"
-        case yM = "y_m"
-        case headingRad = "heading_rad"
-        case confidence
-        case reprojectionRMSEPx = "reprojection_rmse_px"
-    }
-
-    var isValid: Bool {
-        lockID.count == 36
-            && (200...255).contains(tagID)
-            && captureUnixUs >= 1
-            && captureUnixUs <= (1 << 53)
-            && xM.isFinite && yM.isFinite
-            && headingRad.isFinite && headingRad >= -.pi && headingRad <= .pi
-            && confidence.isFinite && confidence >= 0.0 && confidence <= 1.0
-            && reprojectionRMSEPx.isFinite && reprojectionRMSEPx >= 0.0
-    }
-}
-
 /// Optional external comparison pose observation for `POST /v1/cameras/{id}/pose`.
 ///
 /// Coordinates use meters and radians with origin at field center, +x right,
@@ -201,7 +166,7 @@ struct PoseObservation: Hashable, Codable, Sendable {
     let yM: Double
     let headingRad: Double
     let projection: PoseProjection?
-    let robotReference: RobotReferencePayload?
+    let robotReference: RobotReference?
 
     init(
         sequence: UInt64,
@@ -209,7 +174,7 @@ struct PoseObservation: Hashable, Codable, Sendable {
         yM: Double,
         headingRad: Double,
         projection: PoseProjection? = nil,
-        robotReference: RobotReferencePayload? = nil
+        robotReference: RobotReference? = nil
     ) {
         self.sequence = sequence
         self.xM = xM

@@ -36,19 +36,22 @@ struct FieldAnalysis: Sendable {
     let status: Status
     let diagnosticReason: DiagnosticReason
     let diagnostics: FieldDiagnosticsSnapshot?
+    let robotFit: RobotTagFit?
 
     init(
         outlines: [FieldOutline],
         pose: GpsPoseEstimate?,
         status: Status,
         diagnosticReason: DiagnosticReason = .none,
-        diagnostics: FieldDiagnosticsSnapshot? = nil
+        diagnostics: FieldDiagnosticsSnapshot? = nil,
+        robotFit: RobotTagFit? = nil
     ) {
         self.outlines = outlines
         self.pose = pose
         self.status = status
         self.diagnosticReason = diagnosticReason
         self.diagnostics = diagnostics
+        self.robotFit = robotFit
     }
 
     static let unavailable = Self(
@@ -111,7 +114,8 @@ final class MetalFieldVision {
         orientation: CGImagePropertyOrientation,
         intrinsics: CameraIntrinsics?,
         detectRobotTags: Bool = false,
-        collectDiagnostics: Bool = false
+        collectDiagnostics: Bool = false,
+        tripod: TripodAnchor? = nil
     ) -> FieldAnalysis {
         lastGPUTime = nil
         lastCommandTime = nil
@@ -138,11 +142,24 @@ final class MetalFieldVision {
             let calibration = intrinsics.flatMap { k in
                 k.isValid && k.width == width && k.height == height ? k : nil
             }
+            let robotFit = calibration.flatMap { _ in tripod }.map { input in
+                let pose = input.pose
+                let mount = input.request.mount
+                return MetalRobotFitInput(
+                    eye: SIMD4(Float(pose.xM), Float(pose.yM), Float(pose.zM), 0),
+                    forward: SIMD4(SIMD3<Float>(pose.forwardVector), 0),
+                    up: SIMD4(SIMD3<Float>(pose.upVector), 0),
+                    mount: SIMD4(Float(mount.sizeM), Float(mount.heightM), Float(mount.rightM), Float(mount.forwardM)),
+                    mountYaw: SIMD4(Float(mount.topYawRad), 0, 0, 0),
+                    identity: SIMD4(mount.id, UInt32(work.count), 0, 0)
+                )
+            }
+            let scanTags = detectRobotTags || robotFit != nil
             let parameters = MetalFrame(
                 intrinsics: calibration.map { SIMD4(Float($0.fx), Float($0.fy), Float($0.cx), Float($0.cy)) } ?? .zero,
                 counts: SIMD4(
                     quarterTurns,
-                    detectRobotTags ? 1 : 0,
+                    scanTags ? 1 : 0,
                     UInt32(map.gps.strips.count),
                     UInt32(robotTagCount)
                 )
@@ -155,15 +172,17 @@ final class MetalFieldVision {
                 tags: tags,
                 cells: cells,
                 code: code,
-                detectRobotTags: detectRobotTags
+                detectRobotTags: scanTags,
+                robotFit: robotFit
             )
             lastGPUTime = timing.gpuTime
             lastCommandTime = timing.commandTime
             return read(
                 work: work,
                 intrinsics: calibration,
-                detectRobotTags: detectRobotTags,
-                collectDiagnostics: collectDiagnostics
+                detectRobotTags: scanTags,
+                collectDiagnostics: collectDiagnostics,
+                fittedRobot: robotFit != nil
             )
         } catch {
             return .unavailable
@@ -174,7 +193,8 @@ final class MetalFieldVision {
         work: FieldWorkspace,
         intrinsics: CameraIntrinsics?,
         detectRobotTags: Bool,
-        collectDiagnostics: Bool
+        collectDiagnostics: Bool,
+        fittedRobot: Bool
     ) -> FieldAnalysis {
         let gpsSlotCount = map.gps.strips.count * FieldWorkspace.gpsSlotsPerStrip
         let activeCount = detectRobotTags ? work.count : gpsSlotCount
@@ -273,11 +293,20 @@ final class MetalFieldVision {
             intrinsicsSource: intrinsics.source, forwardVector: vector(result.forward), upVector: vector(result.up),
             intrinsics: intrinsics, fieldMap: FieldMapIdentity(id: map.id, revision: map.revision)
         )
+        let robot = fittedRobot ? work.robotResult.contents().load(as: MetalRobotFitOutput.self) : nil
+        let fit = robot.flatMap { result -> RobotTagFit? in
+            guard result.residual.y == 1 else { return nil }
+            return RobotTagFit(
+                xM: Double(result.pose.x), yM: Double(result.pose.y), headingRad: Double(result.pose.z),
+                confidence: Double(result.pose.w), reprojectionRMSEPx: Double(result.residual.x)
+            )
+        }
         return FieldAnalysis(
             outlines: outlines,
             pose: pose,
             status: .localized,
-            diagnostics: buildDiagnostics(localized: true, mask: mask, fallbackReason: nil)
+            diagnostics: buildDiagnostics(localized: true, mask: mask, fallbackReason: nil),
+            robotFit: fit
         )
     }
 

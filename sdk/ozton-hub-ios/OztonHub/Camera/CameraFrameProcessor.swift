@@ -26,6 +26,25 @@ struct LiveCameraFrame: Sendable {
     let analysis: FieldAnalysis
     let metrics: ScannerMetrics
     let jpeg: EncodedFrame?
+    let tripod: TripodFrameState
+
+    init(
+        id: UInt64,
+        capturedAt: Date,
+        captureUnixUs: UInt64,
+        analysis: FieldAnalysis,
+        metrics: ScannerMetrics,
+        jpeg: EncodedFrame?,
+        tripod: TripodFrameState = .inactive
+    ) {
+        self.id = id
+        self.capturedAt = capturedAt
+        self.captureUnixUs = captureUnixUs
+        self.analysis = analysis
+        self.metrics = metrics
+        self.jpeg = jpeg
+        self.tripod = tripod
+    }
 }
 
 /// Runs on the serial AVFoundation output queue at full camera cadence (target 30 FPS).
@@ -33,6 +52,7 @@ struct LiveCameraFrame: Sendable {
 final class CameraFrameProcessor {
     private lazy var vision = MetalFieldVision.make()
     private let clock = ContinuousClock()
+    private var tripod = TripodTracker()
     private var nextID: UInt64 = 0
     private var lastCaptureUnixUs: UInt64 = 0
     private var nextJPEGEncodeAt: ContinuousClock.Instant?
@@ -44,6 +64,7 @@ final class CameraFrameProcessor {
     }
 
     func resetSessionMetrics() {
+        tripod.setRequest(nil)
         nextJPEGEncodeAt = nil
         recentFrameInstants.removeAll(keepingCapacity: true)
         droppedCount = 0
@@ -56,22 +77,37 @@ final class CameraFrameProcessor {
         detectRobotTags: Bool,
         encodeJPEGForStreaming: Bool,
         captureUnixUs: UInt64? = nil,
-        collectDiagnostics: Bool = false
+        collectDiagnostics: Bool = false,
+        tripodRequest: TripodRequest? = nil,
+        exposureUnixUs: Int64? = nil
     ) -> LiveCameraFrame? {
         let start = clock.now
         let capturedAt = Date()
-        let rawUnixUs = captureUnixUs ?? UInt64(max(1.0, capturedAt.timeIntervalSince1970 * 1_000_000.0))
+        let rawUnixUs: UInt64
+        if let exposureUnixUs, exposureUnixUs > 0 {
+            rawUnixUs = UInt64(exposureUnixUs)
+        } else {
+            rawUnixUs = captureUnixUs ?? UInt64(max(1.0, capturedAt.timeIntervalSince1970 * 1_000_000.0))
+        }
         let monotonicUnixUs = max(rawUnixUs, lastCaptureUnixUs &+ 1)
         lastCaptureUnixUs = monotonicUnixUs
         nextID &+= 1
 
+        tripod.setRequest(tripodRequest)
         let analysis = vision?.analyze(
             buffer,
             orientation: orientation,
             intrinsics: intrinsics,
             detectRobotTags: detectRobotTags,
-            collectDiagnostics: collectDiagnostics
+            collectDiagnostics: collectDiagnostics,
+            tripod: exposureUnixUs == nil ? nil : tripod.anchor
         ) ?? .unavailable
+        let tripodState = tripod.observe(
+            analysis: analysis,
+            intrinsics: intrinsics,
+            orientation: orientation,
+            captureUnixUs: exposureUnixUs
+        )
         let gpuMs = (vision?.lastGPUTime ?? 0) * 1000.0
         let commandMs = (vision?.lastCommandTime ?? 0) * 1000.0
 
@@ -135,7 +171,8 @@ final class CameraFrameProcessor {
             captureUnixUs: monotonicUnixUs,
             analysis: analysis,
             metrics: metrics,
-            jpeg: encodedJPEG
+            jpeg: encodedJPEG,
+            tripod: tripodState
         )
     }
 }
