@@ -31,27 +31,24 @@ struct CameraPreviewLayerView: UIViewRepresentable {
         private var lastReportedOrientation: CGImagePropertyOrientation?
         private var orientationObserver: NSObjectProtocol?
 
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            orientationObserver = NotificationCenter.default.addObserver(
-                forName: UIDevice.orientationDidChangeNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.syncOrientation()
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                if orientationObserver == nil {
+                    orientationObserver = NotificationCenter.default.addObserver(
+                        forName: UIDevice.orientationDidChangeNotification,
+                        object: nil,
+                        queue: .main
+                    ) { [weak self] _ in
+                        MainActor.assumeIsolated {
+                            self?.syncOrientation()
+                        }
+                    }
                 }
-            }
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) {
-            fatalError("init(coder:) has not been implemented")
-        }
-
-        deinit {
-            if let observer = orientationObserver {
+                syncOrientation()
+            } else if let observer = orientationObserver {
                 NotificationCenter.default.removeObserver(observer)
+                orientationObserver = nil
             }
         }
 
