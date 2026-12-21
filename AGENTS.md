@@ -1,5 +1,10 @@
 # Ozton and Override
 
+## Before investigating
+
+- For work on an existing subsystem, regression, build, or host setup, search Basic Memory before broad source inspection, remote diagnostics, or delegation. Use `bm_search` in `ozton` for project findings and `fleet` for host setup, then `bm_read` the relevant note or section. Verify its revision and assumptions against Git or the current environment.
+- Pass delegates the relevant note paths, verified revision and findings, and checks still open. Use the [memory workflow](docs/agent-workflow.md#reuse-prior-findings) for lookup, fallback, and recording verified results.
+
 ## Production-quality engineering (mandatory for Ozton and Override)
 
 - Every change must be designed as a production-quality, maintainable solution. Do not commit temporary fixes, symptom-masking workarounds, ad hoc control loops, magic constants, or calibration-only substitutes for algorithms that belong in the reusable library.

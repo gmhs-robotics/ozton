@@ -14,6 +14,13 @@ For repository rules see [AGENTS.md](../AGENTS.md). For build/test commands see 
 
 Open or resume a thread on the host that owns it. Keep instructions as a concise map and put durable guardrails in code, tests, lints, and CI rather than bloating `AGENTS.md` ([Harness Engineering](https://openai.com/index/harness-engineering/), [Claude Code best practices](https://claude.dev/blog/rethinking-claude-code-best-practices/)).
 
+## Reuse prior findings
+
+1. **Find and read the evidence.** Search with a component, symptom, error string, or known commit. Use `bm_search(project="ozton", query="recording write recovery")` for a project issue or `bm_search(project="fleet", query="fleet operating notes")` for host setup. Read the relevant result with `bm_read` using the returned path. For a long note, read the relevant section or search within it using `identifier`. If results are too broad, narrow the query before searching again.
+2. **Verify what still applies.** Check the cited commit and affected files against the current checkout. For host findings, verify the relevant live state. Carry forward confirmed findings and test evidence with their scope. Investigate changes since the cited revision and checks still open. If memory is unavailable or has no relevant result, use Git history and the applicable runbook, and mention the lookup gap in the handoff if it affects the work.
+3. **Carry the context forward.** Before delegating, give the worker the relevant note paths, verified base SHA and findings, and the specific diagnostics or validation still needed. When resuming a task or changing tracks during a long goal, use the same lookup for unfamiliar parts of the work and reuse notes already read when their assumptions still hold.
+4. **Save reusable results.** Update an existing focused note when the same finding changes. For a separate finding, use a short note titled for the component and symptom or behavior. Record the conclusion, verified revision, commands and outcomes, and what would trigger a recheck. Link related notes so agents can retrieve the finding without reading an entire integration history.
+
 ## Build and test roles
 
 - **iOS build and test** uses macOS with Xcode, the Metal Toolchain and an iPhone simulator.
