@@ -1,4 +1,5 @@
 //! GPU-resident CAD robot with Onshape occurrence bindings to Rapier rigid bodies.
+mod articulation;
 mod glb;
 
 use std::{
@@ -8,18 +9,19 @@ use std::{
     time::Instant,
 };
 
-use crate::render3d::*;
 use ozton_analysis::project::{Cad, Config};
-use ozton_sim_core::{protocol::BodyPose, SimRobotSpec};
+use ozton_sim_core::{SimRobotSpec, protocol::BodyPose};
 
-use self::glb::Assembly;
+use self::{articulation::Articulation, glb::Assembly};
 use super::gpu::GpuMesh;
+use crate::render3d::*;
 
 pub struct RobotModel {
     assembly: Assembly,
     root: Mat4,
     bounds: (Vec3, Vec3),
     bindings: Vec<Option<Binding>>,
+    articulation: Articulation,
     pub triangles: usize,
 }
 
@@ -49,6 +51,7 @@ fn resolve(base_dir: &Path, path: &Path) -> std::path::PathBuf {
 
 impl RobotModel {
     pub fn load(cad: &Cad, cfg: &Config, base_dir: &Path) -> Result<Self, String> {
+        cad.validate()?;
         cad.validate()?;
         let started = Instant::now();
         let path = resolve(base_dir, &cad.path);
@@ -94,7 +97,15 @@ impl RobotModel {
         }
         let [right, forward, up] = cad.translation_right_forward_up_m.map(|x| x as f32);
         let root = Mat4::from_translation(offset + vec3(right, up, -forward)) * transform;
-        Ok(Self::new(assembly, root, Vec::new(), &path, started))
+        let articulation = Articulation::bind(cad, &assembly)?;
+        Ok(Self::new(
+            assembly,
+            root,
+            Vec::new(),
+            articulation,
+            &path,
+            started,
+        ))
     }
 
     pub fn load_sim(spec: &SimRobotSpec, path: &Path) -> Result<Self, String> {
@@ -159,6 +170,7 @@ impl RobotModel {
             assembly,
             z_up_to_view() * rebase,
             bindings,
+            Articulation::default(),
             path,
             started,
         ))
@@ -168,6 +180,7 @@ impl RobotModel {
         assembly: Assembly,
         root: Mat4,
         bindings: Vec<Option<Binding>>,
+        articulation: Articulation,
         path: &Path,
         started: Instant,
     ) -> Self {
@@ -181,6 +194,7 @@ impl RobotModel {
             assembly,
             root,
             bindings,
+            articulation,
             triangles,
         };
         crate::desktop_journal::event(
@@ -216,6 +230,34 @@ impl RobotModel {
 
     pub fn draw(&self, world: Mat4) {
         self.draw_sim(world, None);
+    }
+
+    pub fn draw_recorded<'a>(
+        &self,
+        world: Mat4,
+        observations: impl Iterator<Item = &'a ozton_analysis::log::Row>,
+    ) {
+        let pose = self.articulation.pose(observations);
+        if pose.is_empty() {
+            self.draw(world);
+            return;
+        }
+        GpuMesh::draw_instances(
+            self.assembly
+                .instances
+                .iter()
+                .enumerate()
+                .map(|(i, instance)| {
+                    let transform = world
+                        * self.articulation.transform_instance(i, &pose)
+                        * self.root
+                        * instance.transform;
+                    (
+                        &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu,
+                        transform,
+                    )
+                }),
+        );
     }
 
     pub fn draw_sim(&self, world: Mat4, body_poses: Option<&BTreeMap<String, BodyPose>>) {

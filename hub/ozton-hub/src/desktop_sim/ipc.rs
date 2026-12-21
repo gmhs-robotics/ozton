@@ -1,5 +1,5 @@
 //! Unix-socket IPC receiver for `ozton-sim` telemetry, converting all simulator
-//! events (`SIM_TRUTH`, `SIM_PIECES`, `SIM_JOINTS`, `SIM_SCORE`) and robot
+//! events (`ROBOT_POSE`, `SIM_PIECES`, `JOINT_POSITION`, `SIM_SCORE`) and robot
 //! `MSG_SERIAL` diagnostics into ONE unified binary `.log` stream and `Session`.
 
 use std::{
@@ -8,20 +8,20 @@ use std::{
     io::{BufWriter, ErrorKind, Read, Write},
     os::unix::net::{UnixListener, UnixStream},
     path::{Path, PathBuf},
-    sync::{mpsc, Arc, Mutex},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
 
-use ozton_diagnostics::wire::{self, transport::Receiver, Decoder, Packet};
+use ozton_diagnostics::wire::{Decoder, Packet, transport::Receiver};
 use ozton_sim_core::{
-    protocol::{
-        decode_joints, decode_score, encode_frame, ControllerInput, SimSpeed, TruthSnapshot,
-        WirePiece, CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD,
-        CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES,
-        MSG_SCORE, MSG_SERIAL, MSG_TRUTH,
-    },
     PhysicsParams,
+    protocol::{
+        CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP,
+        CMD_SET_SPEED, CMD_TOUCH, ControllerInput, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES,
+        MSG_SCORE, MSG_SERIAL, MSG_TRUTH, SimSpeed, TruthSnapshot, WirePiece, decode_joints,
+        decode_score, encode_frame,
+    },
 };
 
 const VIEW_INTERVAL: Duration = Duration::from_millis(25);
@@ -375,7 +375,7 @@ impl Capture {
                 .truncate(true)
                 .open(path)?,
         );
-        file.write_all(wire::FILE_HEADER)?;
+        let bytes = ozton_sim_opt::recording::write_header(&mut file)? as u64;
         file.flush()?;
         Ok(Self {
             receiver: Receiver::default(),
@@ -384,7 +384,7 @@ impl Capture {
             registration: None,
             path_reference: Vec::new(),
             total: 0,
-            bytes: wire::FILE_HEADER.len() as u64,
+            bytes,
         })
     }
 
@@ -494,8 +494,8 @@ impl Capture {
 #[cfg(test)]
 mod tests {
     use ozton_sim_core::{
-        protocol::{encode_joints, encode_score, WireJoint},
         MatchMode, ScoreBreakdown,
+        protocol::{WireJoint, encode_joints, encode_score},
     };
 
     use super::*;

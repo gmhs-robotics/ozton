@@ -15,7 +15,6 @@ use crate::localizer::{
 };
 
 const DETAIL_INTERVAL: Duration = Duration::from_millis(50);
-const LIVE_INTERVAL: Duration = Duration::from_millis(100);
 const WHEEL_INTERVAL: Duration = Duration::from_millis(20);
 
 #[derive(Default)]
@@ -23,7 +22,6 @@ pub(super) struct Telemetry {
     sequence: u64,
     last_detail: Option<Duration>,
     last_wheels: Option<Duration>,
-    last_live: Option<Duration>,
     last_reset: Option<&'static str>,
 }
 
@@ -37,20 +35,6 @@ impl Telemetry {
         occluded: u8,
         rates: MotionObservations,
     ) {
-        let time = update.raw.time;
-        if self
-            .last_live
-            .and_then(|last| time.checked_sub(last))
-            .is_none_or(|elapsed| elapsed >= LIVE_INTERVAL)
-        {
-            self.last_live = Some(time);
-            let pose = update.pose;
-            ozton_diagnostics::serial::live_pose(
-                time,
-                [pose.position.x, pose.position.y, pose.heading.value],
-                localizer.pose_trust() == PoseTrust::Trusted,
-            );
-        }
         if !ozton_diagnostics::serial::recording_enabled() {
             return;
         }
@@ -60,6 +44,14 @@ impl Telemetry {
             sequence: self.sequence,
             time: update.raw.time,
         };
+        let pose = update.pose;
+        let trust = localizer.pose_trust();
+        ozton_diagnostics::serial::robot_pose(
+            frame,
+            [pose.position.x, pose.position.y, pose.heading.value],
+            trust != PoseTrust::Unregistered,
+            trust == PoseTrust::Trusted,
+        );
         let reset = match update.reset {
             DistanceReset::Idle => "idle",
             DistanceReset::Waiting => "waiting",
@@ -105,10 +97,9 @@ impl Telemetry {
         for (source, pose) in [
             ("odometry", Some(update.odometry)),
             ("prediction", Some(update.predicted)),
-            ("estimate", Some(update.pose)),
             ("candidate", update.candidate),
         ] {
-            if !detailed && source != "estimate" {
+            if !detailed {
                 continue;
             }
             if let Some(Pose { position, heading }) = pose {

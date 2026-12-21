@@ -1,13 +1,15 @@
 //! Agent-facing interface. One request and one JSON result; never starts a GUI.
+mod channels;
+
 use std::{fs::File, io::BufReader, path::Path};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::{analysis, calibration, coast_fit, csv, log, project, tuning};
 pub fn capabilities() -> Value {
     json!({"name":"ozton-hub","schema_version":1,"protocol":"CLI JSON or newline-delimited JSON over stdio (serve) or local MCP (mcp)",
         "commands":[
-        "capabilities","workspace-state","inspect LOG","compare LOG LOG ...",crate::pose_comparison::USAGE,"channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
+        "capabilities","workspace-state","inspect LOG","compare LOG LOG ...",crate::pose_comparison::USAGE,crate::pose_comparison::FUSION_USAGE,"channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
         "query LOG SESSION KIND START_S END_S OFFSET LIMIT","series LOG SESSION CHANNEL START_S END_S OFFSET LIMIT",
         "decode LOG SESSION OFFSET LIMIT","export LOG jsonl|text (CLI only; streaming output)","calibrate CSV [EXPERIMENT]",
         "tracking-error LOG SESSION TARGET MEASURED START_S END_S MAX_AGE_S",
@@ -84,14 +86,7 @@ pub fn dispatch_on_session(
             "source": "hub_live_memory",
             "sessions": [analysis::summary(s)]
         }),
-        "channels" => {
-            let items: Vec<_> = s
-                .series
-                .iter()
-                .map(|(k, v)| json!({"channel": k, "stats": analysis::stats(v)}))
-                .collect();
-            json!({"channels": items, "streams": s.streams.keys().collect::<Vec<_>>()})
-        }
+        "channels" => channels::describe(s),
         "events" => {
             let offset = if a.len() > 3 { num(a, 3)? } else { 0 };
             let limit = if a.len() > 4 { num(a, 4)? } else { 200 };
@@ -154,10 +149,8 @@ pub fn dispatch_on_session(
             num(a, 8)?,
         )?,
         "fit-drive-load" => {
-            let robot = ozton_robot::Robot::read(&ozton_robot::source_path(Path::new(
-                arg(a, 3)?,
-            )))
-            .map_err(|e| e.to_string())?;
+            let robot = ozton_robot::Robot::read(&ozton_robot::source_path(Path::new(arg(a, 3)?)))
+                .map_err(|e| e.to_string())?;
             crate::drivetrain_fit::load(s, &robot, num(a, 4)?, num(a, 5)?)?
         }
         "fit-pulses" => crate::drivetrain_fit::pulses(s)?,
@@ -196,16 +189,9 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             }
             json!({"runs":runs,"warning":"Compare matched experiments/builds and measured ground truth; durations alone do not establish accuracy."})
         }
-        "compare-poses" => crate::pose_comparison::dispatch(&a[1..])?,
-        "channels" => {
-            let s = session(a)?;
-            let items: Vec<_> = s
-                .series
-                .iter()
-                .map(|(k, v)| json!({"channel":k,"stats":analysis::stats(v)}))
-                .collect();
-            json!({"channels":items,"streams":s.streams.keys().collect::<Vec<_>>()})
-        }
+        "compare-poses" => crate::pose_comparison::dispatch(&a[1..], false)?,
+        "fuse-poses" => crate::pose_comparison::dispatch(&a[1..], true)?,
+        "channels" => channels::describe(&session(a)?),
         "events" => {
             let s = session(a)?;
             let offset = if a.len() > 3 { num(a, 3)? } else { 0 };
@@ -283,10 +269,8 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             num(a, 8)?,
         )?,
         "fit-drive-load" => {
-            let robot = ozton_robot::Robot::read(&ozton_robot::source_path(Path::new(
-                arg(a, 3)?,
-            )))
-            .map_err(|e| e.to_string())?;
+            let robot = ozton_robot::Robot::read(&ozton_robot::source_path(Path::new(arg(a, 3)?)))
+                .map_err(|e| e.to_string())?;
             crate::drivetrain_fit::load(&session(a)?, &robot, num(a, 4)?, num(a, 5)?)?
         }
         "fit-pulses" => crate::drivetrain_fit::pulses(&session(a)?)?,

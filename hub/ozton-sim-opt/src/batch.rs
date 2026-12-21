@@ -8,20 +8,20 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
-        atomic::{AtomicU64, Ordering},
         Mutex,
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use ozton_analysis::log;
-use ozton_diagnostics::wire::{self, transport::Receiver, Packet};
+use ozton_diagnostics::wire::{Packet, transport::Receiver};
 use ozton_sim_core::{
+    FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
     protocol::{
         CMD_QUIT, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL,
         MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score, encode_frame,
     },
-    FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -279,7 +279,10 @@ fn parse_package_info(cargo_toml: &str, project_root: &Path) -> (String, bool) {
 /// Compute the expected compiled host simulator binary path for a robot project.
 pub fn expected_host_sim_binary(project_root: &Path) -> Result<(PathBuf, bool), OptError> {
     let target = host_target_triple();
-    let target_dir = project_root.canonicalize()?.join(".ozton").join("sim-target");
+    let target_dir = project_root
+        .canonicalize()?
+        .join(".ozton")
+        .join("sim-target");
     let cargo_toml = std::fs::read_to_string(project_root.join("Cargo.toml")).map_err(|e| {
         OptError::Sim(format!(
             "Could not read {}: {e}",
@@ -287,7 +290,10 @@ pub fn expected_host_sim_binary(project_root: &Path) -> Result<(PathBuf, bool), 
         ))
     })?;
     let (bin_name, has_logging) = parse_package_info(&cargo_toml, project_root);
-    Ok((target_dir.join(target).join("debug").join(bin_name), has_logging))
+    Ok((
+        target_dir.join(target).join("debug").join(bin_name),
+        has_logging,
+    ))
 }
 
 /// Build the host robot binary ONCE, patching `vex-sdk-mock` to `hub/ozton-sim`
@@ -304,7 +310,10 @@ pub fn build_host_sim_binary(project_root: &Path, rebuild: bool) -> Result<PathB
 
     let sim_sdk = find_sim_sdk_dir(project_root)?;
     let target = host_target_triple();
-    let target_dir = project_root.canonicalize()?.join(".ozton").join("sim-target");
+    let target_dir = project_root
+        .canonicalize()?
+        .join(".ozton")
+        .join("sim-target");
 
     let lock_path = project_root.join("Cargo.lock");
     let saved_lock = std::fs::read(&lock_path).ok();
@@ -320,8 +329,7 @@ pub fn build_host_sim_binary(project_root: &Path, rebuild: bool) -> Result<PathB
             .output()
             .is_ok_and(|o| {
                 o.status.success() && String::from_utf8_lossy(&o.stdout).contains("nightly")
-            })
-    {
+            }) {
         Command::new("cargo")
     } else if project_root.join("flake.nix").is_file()
         && Command::new("nix")
@@ -458,7 +466,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                 .truncate(true)
                 .open(path)?,
         );
-        w.write_all(wire::FILE_HEADER)?;
+        crate::recording::write_header(&mut w)?;
         Some(w)
     } else {
         None
@@ -499,7 +507,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     };
 
     let mut raw_log_bytes = Vec::<u8>::with_capacity(64 * 1024);
-    raw_log_bytes.extend_from_slice(wire::FILE_HEADER);
+    crate::recording::write_header(&mut raw_log_bytes)?;
 
     let mut receiver = Receiver::default();
     let mut rx_buf = Vec::<u8>::with_capacity(16_384);
@@ -555,7 +563,9 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                     receiver.push(body, |packet: Packet| {
                         let bytes = packet.bytes();
                         raw_log_bytes.extend_from_slice(bytes);
-                        if let Some(w) = log_writer.as_mut() && capture_result.is_ok() {
+                        if let Some(w) = log_writer.as_mut()
+                            && capture_result.is_ok()
+                        {
                             capture_result = w.write_all(bytes);
                         }
                         total_rows += 1;
@@ -569,14 +579,18 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         {
                             if text.contains("Completed route") && completed_event.is_none() {
                                 completed_event = Some(text.to_owned());
-                                finish_us.get_or_insert(row.timestamp_us.unwrap_or_default().saturating_add(250_000));
+                                finish_us.get_or_insert(
+                                    row.timestamp_us.unwrap_or_default().saturating_add(250_000),
+                                );
                             } else if (text.contains("stopped (")
                                 || text.contains("Auton stopped")
                                 || text.contains("Fault"))
                                 && stopped_event.is_none()
                             {
                                 stopped_event = Some(text.to_owned());
-                                finish_us.get_or_insert(row.timestamp_us.unwrap_or_default().saturating_add(250_000));
+                                finish_us.get_or_insert(
+                                    row.timestamp_us.unwrap_or_default().saturating_add(250_000),
+                                );
                             }
                         }
                     });
@@ -591,7 +605,9 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         }
                         if let Some(w) = log_writer.as_mut() {
                             capture_result = capture_result
-                                .and_then(|()| crate::recording::encode_truth_frame(&mut frame, &snap))
+                                .and_then(|()| {
+                                    crate::recording::encode_truth_frame(&mut frame, &snap)
+                                })
                                 .and_then(|()| w.write_all(&frame));
                         }
                         truth.push(snap);
@@ -615,16 +631,26 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                                     &mut frame, time_us, body,
                                 )?,
                                 MSG_JOINTS => crate::recording::encode_joints_frame(
-                                    &mut frame, time_us, &decode_joints(body),
+                                    &mut frame,
+                                    time_us,
+                                    &decode_joints(body),
                                 )?,
-                                MSG_PIECES if last_pieces_us.is_none_or(|last| time_us.saturating_sub(last) >= 65_000) => {
+                                MSG_PIECES
+                                    if last_pieces_us.is_none_or(|last| {
+                                        time_us.saturating_sub(last) >= 65_000
+                                    }) =>
+                                {
                                     last_pieces_us = Some(time_us);
                                     crate::recording::encode_pieces_frame(
-                                        &mut frame, time_us, &WirePiece::decode_batch(body),
+                                        &mut frame,
+                                        time_us,
+                                        &WirePiece::decode_batch(body),
                                     )?;
                                 }
                                 MSG_SCORE if let Some(score) = &latest_score => {
-                                    crate::recording::encode_score_frame(&mut frame, time_us, score)?;
+                                    crate::recording::encode_score_frame(
+                                        &mut frame, time_us, score,
+                                    )?;
                                 }
                                 _ => return Ok(()),
                             }
@@ -766,7 +792,9 @@ fn analyze_rollout_capture(
         // Firmware indices follow registration order, which can differ from YAML order.
         for row in session.rows.iter().filter(|r| r.kind == "DISTANCE_PACKET") {
             if let (Some(index), Some(port)) = (row.num("index"), row.num("port"))
-                && let Some(sensor) = sensors.iter().find(|s| s.port == port as u8 && matches!(s.kind, SensorKind::Distance))
+                && let Some(sensor) = sensors
+                    .iter()
+                    .find(|s| s.port == port as u8 && matches!(s.kind, SensorKind::Distance))
             {
                 distance_mounts.insert(index as usize, sensor);
             }
@@ -786,7 +814,7 @@ fn analyze_rollout_capture(
                 });
             }
 
-            let is_est = row.kind == "LIVE_POSE"
+            let is_est = (row.kind == "ROBOT_POSE" && row.text("source") == "robot")
                 || (row.kind == "LOCALIZATION_POSE"
                     && row.fields.get("source").map(String::as_str) == Some("estimate"));
             if is_est {
@@ -812,12 +840,12 @@ fn analyze_rollout_capture(
                 }
             } else if row.kind == "LOCALIZATION_RANGE" {
                 if let (Some(idx), Some(d_m)) = (row.num("index"), row.num("distance_m")) {
-                    let st = row.num("sample_ms")
+                    let st = row
+                        .num("sample_ms")
                         .map(|ms| (ms + session.tracking_offset_ms.unwrap_or_default()) * 0.001)
                         .or_else(|| row.time.map(|t| t + origin_s));
                     if (0.02..=2.0).contains(&d_m)
-                        && let (Some(st), Some(sensor)) =
-                            (st, distance_mounts.get(&(idx as usize)))
+                        && let (Some(st), Some(sensor)) = (st, distance_mounts.get(&(idx as usize)))
                         && let Some(tr) = truth_at(st)
                     {
                         let [mr, mf, _] = sensor.mount_m;
@@ -902,7 +930,9 @@ fn build_rayon_pool(workers: usize) -> Result<rayon::ThreadPool, OptError> {
 /// Run a batch sweep across multiple seeds concurrently using Rayon.
 pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptError> {
     if cfg.seeds.is_empty() {
-        return Err(OptError::Sim("BatchRolloutConfig.seeds must not be empty".into()));
+        return Err(OptError::Sim(
+            "BatchRolloutConfig.seeds must not be empty".into(),
+        ));
     }
 
     let binary = build_host_sim_binary(&cfg.project_root, cfg.rebuild)?;
@@ -1218,6 +1248,9 @@ mod tests {
             "skills",
         );
         assert_eq!(ranked[0].candidate_index, 1);
-        assert_eq!(ranked[0].params.get("KP").map(String::as_str), Some("2.000000"));
+        assert_eq!(
+            ranked[0].params.get("KP").map(String::as_str),
+            Some("2.000000")
+        );
     }
 }

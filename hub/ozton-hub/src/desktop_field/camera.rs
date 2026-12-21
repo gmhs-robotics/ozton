@@ -5,9 +5,8 @@ use std::{sync::Arc, time::Instant};
 
 use eframe::egui as eg;
 
-use self::projection::OpticalCamera;
-use self::reference::ReferenceView;
 pub(super) use self::reference::ReplayCursor;
+use self::{projection::OpticalCamera, reference::ReferenceView};
 use crate::{
     companion::{Camera, Frame, STALE_AFTER, Sample},
     desktop_geometry::Geometry,
@@ -61,6 +60,15 @@ impl CameraView {
         } else {
             camera.frame.as_ref()
         };
+        if frame.is_none() && camera.pose.is_some() {
+            let hit = ui.interact(
+                rect,
+                ui.id().with("camera-field"),
+                eg::Sense::click_and_drag(),
+            );
+            replay.camera_input(ui, &hit, rect);
+            return (Some(rect), hit.clicked() || hit.drag_started());
+        }
         let mut focused = false;
         let mut field = None;
         let mut video = rect;
@@ -134,7 +142,16 @@ impl CameraView {
                 scene::draw_field(&geometry.cfg, assets, scene::FieldLayout::Match);
             }
         } else {
-            replay.render_live(rect, &geometry.cfg, geometry.assets.as_deref(), None, None);
+            let reference = camera
+                .current_reference()
+                .map(|reference| [reference.x_m, reference.y_m, reference.heading_rad]);
+            replay.render_live(
+                rect,
+                &geometry.cfg,
+                geometry.assets.as_deref(),
+                geometry.robot.as_deref(),
+                reference,
+            );
         }
     }
 
@@ -256,6 +273,8 @@ mod tests {
             value: AlignedFrame {
                 frame: sample_frame(sequence),
                 pose: Pose {
+                    capture_time_unix_us: None,
+                    field_map: None,
                     robot_reference: None,
                     sequence,
                     x_m: 0.0,

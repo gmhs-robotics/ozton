@@ -1,7 +1,7 @@
 //! Run reconstruction. All facts refer to recorded observations, never ground truth.
 use std::collections::BTreeMap;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::log::{Row, Session};
 pub fn event(r: &Row) -> bool {
@@ -88,14 +88,15 @@ pub fn summary(s: &Session) -> Value {
             "ERROR" => errors += 1,
             _ => {}
         }
-        if r.kind == "EVENT" && r.text("source") == "competition" {
-            if let Some(mode) = r
-                .text("message")
-                .strip_prefix("Entered ")
-                .and_then(|m| m.strip_suffix(" mode"))
-            {
-                if let Some(t) = r.time {
-                    modes.push((mode, t, r.line));
+        if r.kind == "COMPETITION_STATUS" {
+            let mode = r.text("mode");
+            if let Some(time) = r.time {
+                if !mode.is_empty()
+                    && modes
+                        .last()
+                        .is_none_or(|&(previous, _, _)| previous != mode)
+                {
+                    modes.push((mode, time, r.line));
                 }
             }
         }
@@ -165,7 +166,7 @@ pub fn summary(s: &Session) -> Value {
     let first_pose = s
         .rows
         .iter()
-        .find(|r| r.kind == "LOCALIZATION_POSE" && r.text("source") == "estimate")
+        .find(|r| r.kind == "ROBOT_POSE" && r.text("source") == "robot")
         .map(row);
     let build = s.rows.iter().find(|r| r.kind == "BUILD").map(row);
     let metrics: BTreeMap<_, _> = s

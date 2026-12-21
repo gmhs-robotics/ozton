@@ -1,13 +1,17 @@
 //! Unified binary event codec and time-indexed queries for simulation records
-//! (`SIM_TRUTH`, `SIM_JOINTS`, `SIM_PIECES`, `SIM_SCORE`) stored in the standard
+//! (`ROBOT_POSE`, `JOINT_POSITION`, `SIM_PIECES`, `SIM_SCORE`) stored in the standard
 //! `ozton-diagnostics::wire` binary `.log` format.
 //!
 //! Because USB, Replay, and Simulation all share the same binary event stream,
 //! scrubbing live simulations or replaying saved simulation `.log` files uses
 //! one identical decoding and 3D rendering pipeline.
 
-use ozton_sim_core::{protocol::{BodyPose, ScreenPlane}, ScoreBreakdown, WireJoint};
+use ozton_sim_core::{
+    ScoreBreakdown,
+    protocol::{BodyPose, ScreenPlane},
+};
 pub use ozton_sim_opt::recording::*;
+
 use crate::{
     log::{Row, Session},
     scene::{DynamicPiece, TruthPose3D},
@@ -23,8 +27,6 @@ pub struct SessionTruth {
     pub slip_right_mps: f32,
     pub colliding: bool,
     pub comp_status: u32,
-    pub lift_deg: f32,
-    pub pivot_deg: f32,
     pub battery_v: f32,
     pub battery_current_a: f32,
     pub pneumatic_psi: f32,
@@ -47,8 +49,6 @@ fn read_truth_row(r: &Row) -> Option<SessionTruth> {
         slip_right_mps: r.num("slip_right_mps").unwrap_or(0.0) as f32,
         colliding: r.text("colliding") == "true" || r.num("colliding").is_some_and(|v| v > 0.5),
         comp_status: r.num("comp_status").unwrap_or(0.0) as u32,
-        lift_deg: r.num("lift_deg").unwrap_or(0.0) as f32,
-        pivot_deg: r.num("pivot_deg").unwrap_or(0.0) as f32,
         battery_v: r.num("battery_v").unwrap_or(12.8) as f32,
         battery_current_a: r.num("battery_current_a").unwrap_or(0.0) as f32,
         pneumatic_psi: r.num("pneumatic_psi").unwrap_or(0.0) as f32,
@@ -57,17 +57,15 @@ fn read_truth_row(r: &Row) -> Option<SessionTruth> {
 
 /// Interpolated 3D simulator truth at timestamp `t` (works for both live Simulation and saved Replay!).
 pub fn sim_truth_at(s: &Session, t: f64) -> Option<SessionTruth> {
-    let indices = s.streams.get(KIND_SIM_TRUTH)?;
+    let indices = s.streams.get(SIM_POSE_STREAM)?;
     if indices.is_empty() {
         return None;
     }
     let end = indices.partition_point(|&i| s.rows[i].time.is_some_and(|v| v <= t));
-    let before = end
-        .checked_sub(1)
-        .and_then(|idx| {
-            let row = &s.rows[indices[idx]];
-            Some((row.time?, read_truth_row(row)?))
-        });
+    let before = end.checked_sub(1).and_then(|idx| {
+        let row = &s.rows[indices[idx]];
+        Some((row.time?, read_truth_row(row)?))
+    });
     let after = indices.get(end).and_then(|&i| {
         let row = &s.rows[i];
         Some((row.time?, read_truth_row(row)?))
@@ -76,7 +74,8 @@ pub fn sim_truth_at(s: &Session, t: f64) -> Option<SessionTruth> {
         (Some((t0, a)), Some((t1, b))) if t1 > t0 + 1e-6 && t1 - t0 < 0.5 => {
             let u = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32;
             let dh = (b.pose.heading - a.pose.heading + std::f32::consts::PI)
-                .rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+                .rem_euclid(std::f32::consts::TAU)
+                - std::f32::consts::PI;
             Some(SessionTruth {
                 pose: TruthPose3D {
                     x: a.pose.x + (b.pose.x - a.pose.x) * u,
@@ -97,7 +96,7 @@ pub fn sim_truth_at(s: &Session, t: f64) -> Option<SessionTruth> {
 
 pub fn screen_plane_at(s: &Session, t: f64) -> Option<ScreenPlane> {
     let plane: ScreenPlane =
-        serde_json::from_str(s.latest(KIND_SIM_TRUTH, t)?.text("screen_plane")).ok()?;
+        serde_json::from_str(s.latest(SIM_POSE_STREAM, t)?.text("screen_plane")).ok()?;
     plane.is_valid().then_some(plane)
 }
 
@@ -132,9 +131,9 @@ fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&
         .collect()
 }
 
-/// Truth trajectory polyline extracted directly from `SIM_TRUTH` rows up to `t` (or full if `future`).
+/// Truth trajectory polyline extracted directly from simulation pose rows up to `t` (or full if `future`).
 pub fn sim_trail(s: &Session, t: f64, future: bool) -> Vec<[f32; 3]> {
-    let Some(indices) = s.streams.get(KIND_SIM_TRUTH) else {
+    let Some(indices) = s.streams.get(SIM_POSE_STREAM) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -144,11 +143,9 @@ pub fn sim_trail(s: &Session, t: f64, future: bool) -> Vec<[f32; 3]> {
         if !future && row.time.is_some_and(|rt| rt > t) {
             break;
         }
-        if let (Some(x), Some(y), Some(h)) = (
-            row.num("x_m"),
-            row.num("y_m"),
-            row.num("heading_rad"),
-        ) {
+        if let (Some(x), Some(y), Some(h)) =
+            (row.num("x_m"), row.num("y_m"), row.num("heading_rad"))
+        {
             let pt = [x as f32, y as f32];
             if last.is_none_or(|[lx, ly]| (pt[0] - lx).hypot(pt[1] - ly) >= 0.012) {
                 last = Some(pt);
@@ -157,12 +154,6 @@ pub fn sim_trail(s: &Session, t: f64, future: bool) -> Vec<[f32; 3]> {
         }
     }
     out
-}
-
-pub fn sim_joints_at(s: &Session, t: f64) -> Option<Vec<WireJoint>> {
-    let row = s.latest(KIND_SIM_JOINTS, t)?;
-    let text = row.fields.get("json")?;
-    serde_json::from_str(text).ok()
 }
 
 pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
@@ -197,9 +188,10 @@ pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
 mod tests {
     use ozton_diagnostics::wire::{
         self,
-        transport::{wrap, Receiver},
+        transport::{Receiver, wrap},
     };
     use ozton_sim_core::{TruthSnapshot, WirePiece};
+
     use super::*;
 
     #[test]
@@ -294,7 +286,7 @@ mod tests {
             pneumatic_psi: 94.0,
             ..Default::default()
         };
-        let joints = vec![WireJoint {
+        let joints = vec![ozton_sim_core::WireJoint {
             id: "lift_joint".into(),
             position: 0.22,
             velocity: 0.1,
@@ -347,9 +339,10 @@ mod tests {
         assert!((tr.pose.x - 1.25).abs() < 1e-4);
         assert!((tr.pneumatic_psi - 94.0).abs() < 1e-2);
 
-        let js = sim_joints_at(session, 0.0).expect("joints decoded from .log");
-        assert_eq!(js.len(), 1);
-        assert_eq!(js[0].id, "lift_joint");
+        let sample = session
+            .latest("JOINT_POSITION [source=simulation name=lift_joint]", 0.0)
+            .expect("joint decoded from .log");
+        assert!(sample.num("position").is_some());
 
         let ps = sim_pieces_at(session, 0.0).expect("pieces decoded from .log");
         assert_eq!(ps.len(), 1);

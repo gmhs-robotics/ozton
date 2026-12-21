@@ -22,6 +22,37 @@ fn request(listener: &Listener, method: &str, path: &str, headers: &str, body: &
 }
 
 #[test]
+fn paired_iphone_diagnostics_reach_the_hub_journal() {
+    let listener = Listener::start("127.0.0.1:0".parse().unwrap()).unwrap();
+    let path = "/v1/cameras/journal-test/diagnostics";
+    let diagnostic = br#"{"events":[{"time_unix_ms":123456,"level":"INFO","component":"capture","message":"cadence fixture"}]}"#;
+    let unauthorized = request(&listener, "POST", path, "", diagnostic);
+    assert!(unauthorized.starts_with("HTTP/1.1 401"));
+
+    let headers = format!(
+        "Authorization: Bearer {}\r\nContent-Type: application/json\r\n",
+        listener.token
+    );
+    let empty = request(&listener, "POST", path, &headers, br#"{"events":[]}"#);
+    assert!(empty.starts_with("HTTP/1.1 400"));
+    let accepted = request(&listener, "POST", path, &headers, diagnostic);
+    assert!(accepted.starts_with("HTTP/1.1 204"));
+
+    let journal = std::fs::read_to_string(crate::desktop_journal::path().unwrap()).unwrap();
+    assert!(
+        journal
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .any(|event| {
+                event["source"] == "iPhone"
+                    && event["level"] == "INFO"
+                    && event["message"]
+                        == "journal-test capture captured_at_ms=123456 cadence fixture"
+            })
+    );
+}
+
+#[test]
 fn companion_contract_accepts_independent_camera_feeds() {
     let listener = Listener::start("127.0.0.1:0".parse().unwrap()).unwrap();
     let unauthorized = request(&listener, "GET", "/v1/status", "", &[]);
@@ -56,18 +87,21 @@ fn companion_contract_accepts_independent_camera_feeds() {
 
     let status: serde_json::Value =
         serde_json::from_str(include_str!("../../companion/v1/status.json")).unwrap();
-    listener.publish(vec![
-        SessionStatus {
-            id: 1,
-            title: "USB · /dev/ttyACM1".into(),
-            kind: "usb",
-        },
-        SessionStatus {
-            id: 2,
-            title: "Camera · practice-camera".into(),
-            kind: "camera",
-        },
-    ]);
+    listener.publish(
+        vec![
+            SessionStatus {
+                id: 1,
+                title: "USB · /dev/ttyACM1".into(),
+                kind: "usb",
+            },
+            SessionStatus {
+                id: 2,
+                title: "Camera · practice-camera".into(),
+                kind: "camera",
+            },
+        ],
+        None,
+    );
     let reply = request(&listener, "GET", "/v1/status", &auth, &[]);
     let payload: serde_json::Value =
         serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
@@ -172,21 +206,13 @@ fn projection_pairs_only_with_its_own_uploaded_frame() {
 }
 
 #[test]
-fn tripod_reference_requires_a_fresh_matching_frame_and_advancing_capture_clock() {
+fn pose_only_camera_records_both_streams_without_a_frame() {
     use serde_json::Value;
 
-    let listener = Listener::start("127.0.0.1:0".parse().unwrap()).unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let listener =
+        Listener::start_recording("127.0.0.1:0".parse().unwrap(), project.path()).unwrap();
     let auth = format!("Authorization: Bearer {}\r\n", listener.token);
-    let post = |route, headers, body| {
-        request(&listener, "POST", route, &format!("{auth}{headers}"), body)
-    };
-    let frame = |sequence| {
-        post(
-            "/v1/cameras/tripod/frame",
-            format!("Content-Type: image/jpeg\r\nX-Ozton-Sequence: {sequence}\r\n"),
-            JPEG,
-        )
-    };
     let pose = |payload: &Value| {
         request(
             &listener,
@@ -196,57 +222,41 @@ fn tripod_reference_requires_a_fresh_matching_frame_and_advancing_capture_clock(
             &serde_json::to_vec(payload).unwrap(),
         )
     };
-    let mut payload: Value =
-        serde_json::from_str(include_str!("../../companion/v1/projection.json")).unwrap();
     let reference: Value =
         serde_json::from_str(include_str!("../../companion/v1/robot-reference.json")).unwrap();
-    payload["robot_reference"] = reference.clone();
+    let mut payload = serde_json::json!({
+        "sequence": 1,
+        "x_m": 0.25,
+        "y_m": 0.5,
+        "heading_rad": -0.5,
+        "capture_time_unix_us": reference["capture_unix_us"],
+        "robot_reference": reference,
+    });
     assert!(pose(&payload).starts_with("HTTP/1.1 400"));
-    assert!(frame(1).starts_with("HTTP/1.1 204"));
+    payload["field_map"] = serde_json::to_value(&crate::field_map::field_map().identity).unwrap();
     payload["robot_reference"]["tag_id"] = 1.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 400"));
-    payload["robot_reference"] = reference.clone();
+    payload["robot_reference"]["tag_id"] = 200.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 204"));
-    let snapshot = || listener.cameras()["tripod"].clone();
-    assert_eq!(snapshot().current_reference().unwrap().x_m, 0.42);
-    let trace = snapshot().references;
-    assert!(frame(2).starts_with("HTTP/1.1 204"));
-    assert!(snapshot().current_reference().is_none());
+    let snapshot = listener.cameras()["tripod"].clone();
+    assert_eq!(snapshot.current_reference().unwrap().x_m, 0.42);
+    assert!(snapshot.frame.is_none());
+    assert!(snapshot.alignment.is_none());
 
     payload["sequence"] = 2.into();
-    payload["projection"]["frame_sequence"] = 2.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 409"));
-    payload["robot_reference"]["capture_unix_us"] =
-        (reference["capture_unix_us"].as_u64().unwrap() + 200_000).into();
-    payload["robot_reference"]["tag_id"] = 201.into();
-    assert!(pose(&payload).starts_with("HTTP/1.1 409"));
-    payload["robot_reference"]["tag_id"] = 200.into();
-    let map = payload["projection"]["field_map"].take();
-    assert!(pose(&payload).starts_with("HTTP/1.1 400"));
-    payload["projection"]["field_map"] = map;
+    let next = payload["capture_time_unix_us"].as_u64().unwrap() + 200_000;
+    payload["capture_time_unix_us"] = next.into();
+    payload["robot_reference"]["capture_unix_us"] = next.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 204"));
-    assert_eq!(trace.lock().unwrap().samples.len(), 2);
+    assert_eq!(snapshot.references.lock().unwrap().samples.len(), 2);
 
-    payload["sequence"] = 3.into();
-    payload["robot_reference"]["capture_unix_us"] =
-        (reference["capture_unix_us"].as_u64().unwrap() + 400_000).into();
-    assert!(pose(&payload).starts_with("HTTP/1.1 409"));
-    assert!(frame(3).starts_with("HTTP/1.1 204"));
-    payload["projection"]["frame_sequence"] = 3.into();
-    payload["robot_reference"] = Value::Null;
-    assert!(pose(&payload).starts_with("HTTP/1.1 204"));
-    assert!(snapshot().current_reference().is_none());
-    assert_eq!(trace.lock().unwrap().samples.len(), 2);
-
-    payload["sequence"] = 4.into();
-    payload["robot_reference"] = reference;
-    payload["robot_reference"]["lock_id"] = "ad051d0f-f01b-4ea1-bc2b-21be33559f60".into();
-    listener.data.lock().unwrap().cameras.get_mut("tripod").unwrap()
-        .frame.as_mut().unwrap().received = Instant::now() - super::STALE_AFTER;
-    assert!(pose(&payload).starts_with("HTTP/1.1 400"));
-    assert_eq!(trace.lock().unwrap().samples.len(), 2);
-    assert!(frame(4).starts_with("HTTP/1.1 204"));
-    payload["projection"]["frame_sequence"] = 4.into();
-    assert!(pose(&payload).starts_with("HTTP/1.1 204"));
-    assert_eq!(trace.lock().unwrap().samples.len(), 1);
+    let path = snapshot.recording_path().unwrap();
+    let recording = ozton_analysis::log::parse(std::fs::File::open(path).unwrap()).unwrap();
+    let session = &recording[0];
+    assert_eq!(session.rows[0].text("clock"), "unix_microseconds");
+    assert_eq!(session.rows[0].text("publisher"), "tripod");
+    assert_eq!(session.streams["CAMERA_POSE"].len(), 2);
+    assert_eq!(session.streams["ROBOT_POSE [source=camera]"].len(), 2);
+    assert!((session.duration - 0.2).abs() < 1e-9);
 }

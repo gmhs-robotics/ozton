@@ -81,10 +81,7 @@ impl Cache {
             return;
         }
         geometry.key = key;
-        let mut cfg = scene.cloned().unwrap_or_default();
-        if let Some((_, session)) = recording {
-            cfg = cfg.for_session(session);
-        }
+        let cfg = scene.cloned().unwrap_or_default();
         let dir = cfg
             .asset_dir
             .as_ref()

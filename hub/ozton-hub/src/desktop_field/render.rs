@@ -4,12 +4,13 @@ use std::path::Path;
 use eframe::egui as eg;
 
 use super::{
-    tab::{Tab, Telemetry},
     Data, Source,
+    tab::{Tab, Telemetry},
 };
 use crate::{
-    desktop_replay::{draw_fps_overlay, Replay},
-    render3d, scene, sim_events, theme, App,
+    App,
+    desktop_replay::{Replay, draw_fps_overlay},
+    render3d, scene, sim_events, theme,
 };
 
 impl Replay {
@@ -103,7 +104,7 @@ impl App {
             };
             let sim = data.layout.is_some()
                 || recording
-                    .is_some_and(|(_, s)| s.streams.contains_key(sim_events::KIND_SIM_TRUTH));
+                    .is_some_and(|(_, s)| s.streams.contains_key(sim_events::SIM_POSE_STREAM));
             self.geometry_cache.prepare(
                 &mut tab.geometry,
                 root,
@@ -176,8 +177,7 @@ impl App {
                         }
                         match (&mut tab.source, &tab.data) {
                             (Source::Camera(view), Some(Data::Camera(camera))) => {
-                                let (field, _) =
-                                    view.viewports(ui, rect, camera, &mut tab.replay);
+                                let (field, _) = view.viewports(ui, rect, camera, &mut tab.replay);
                                 if let Some(field_rect) = field {
                                     paint_tab_3d(ui, field_rect, tab);
                                 }

@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::log::{Row, Session};
 
@@ -68,7 +68,14 @@ pub(super) fn header<'a>(session: &'a Session, source: &str) -> Result<Option<&'
         .iter()
         .filter(|row| row.kind == "RECORDING_SOURCE" && row.text("source") == source);
     let first = headers.next();
-    if headers.any(|row| first.is_some_and(|first| first.typed_fields() != row.typed_fields())) {
+    if headers.any(|row| {
+        first.is_some_and(|first| {
+            IDENTITY_FIELDS
+                .iter()
+                .chain(CLOCK_FIELDS)
+                .any(|key| first.typed_fields().get(*key) != row.typed_fields().get(*key))
+        })
+    }) {
         return Err(format!(
             "Conflicting RECORDING_SOURCE declarations for {source}"
         ));

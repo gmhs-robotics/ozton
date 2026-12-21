@@ -2,14 +2,13 @@
 use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use ozton_diagnostics::wire::{self, Value};
+use ozton_diagnostics::wire::{self, JointPosition, JointSource, JointUnit, Value};
 use ozton_sim_core::{
     ScoreBreakdown, TruthSnapshot, WireJoint, WirePiece,
     protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH},
 };
 
-pub const KIND_SIM_TRUTH: &str = "SIM_TRUTH";
-pub const KIND_SIM_JOINTS: &str = "SIM_JOINTS";
+pub const SIM_POSE_STREAM: &str = "ROBOT_POSE [source=simulation]";
 pub const KIND_SIM_PIECES: &str = "SIM_PIECES";
 pub const KIND_SIM_SCORE: &str = "SIM_SCORE";
 pub const KIND_SIM_DISPLAY: &str = "SIM_DISPLAY";
@@ -27,7 +26,10 @@ pub fn encode_display_frames(
 ) -> std::io::Result<()> {
     if display.len().div_ceil(RECORDING_CHUNK_BYTES) > MAX_DISPLAY_CHUNKS {
         out.clear();
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid display size"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "invalid display size",
+        ));
     }
     encode_chunked_frame(out, KIND_SIM_DISPLAY, time_us, display)
 }
@@ -83,6 +85,23 @@ pub fn decode_chunks<'a>(chunks: impl IntoIterator<Item = &'a str>) -> Option<Ve
     Some(bytes)
 }
 
+/// Write the format header and the simulation's clock declaration.
+pub fn write_header(mut file: impl std::io::Write) -> std::io::Result<usize> {
+    let mut packet = Vec::new();
+    wire::encode(
+        &mut packet,
+        "RECORDING_SOURCE",
+        None,
+        [
+            ("source", Value::Text("simulation")),
+            ("clock", Value::Text("simulation_elapsed_microseconds")),
+        ],
+    )?;
+    file.write_all(wire::FILE_HEADER)?;
+    file.write_all(&packet)?;
+    Ok(wire::FILE_HEADER.len() + packet.len())
+}
+
 pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::Result<()> {
     out.clear();
     let lcd = snap
@@ -90,6 +109,7 @@ pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::R
         .and_then(|p| serde_json::to_string(&p).ok());
     let mut fields = Vec::with_capacity(20);
     fields.extend([
+        ("source", Value::Text("simulation")),
         ("x_m", Value::measurement(snap.x_m)),
         ("y_m", Value::measurement(snap.y_m)),
         ("z_m", Value::measurement(snap.z_m)),
@@ -117,7 +137,7 @@ pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::R
     }
     wire::encode(
         out,
-        KIND_SIM_TRUTH,
+        "ROBOT_POSE",
         Some(Duration::from_micros(snap.time_us)),
         fields,
     )
@@ -129,16 +149,24 @@ pub fn encode_joints_frame(
     joints: &[WireJoint],
 ) -> std::io::Result<()> {
     out.clear();
-    let json = serde_json::to_string(joints).unwrap_or_else(|_| "[]".into());
-    if json.len() > 3800 {
-        return Ok(());
+    let at = Duration::from_micros(time_us);
+    let mut packet = Vec::new();
+    for joint in joints {
+        JointPosition {
+            source: JointSource::Simulation,
+            name: &joint.id,
+            unit: if joint.is_prismatic {
+                JointUnit::Metres
+            } else {
+                JointUnit::Radians
+            },
+            position: joint.position,
+            velocity: Some(joint.velocity),
+        }
+        .encode(&mut packet, at)?;
+        out.extend_from_slice(&packet);
     }
-    wire::encode(
-        out,
-        KIND_SIM_JOINTS,
-        Some(Duration::from_micros(time_us)),
-        [("json", Value::Text(&json))],
-    )
+    Ok(())
 }
 
 pub fn encode_pieces_frame(

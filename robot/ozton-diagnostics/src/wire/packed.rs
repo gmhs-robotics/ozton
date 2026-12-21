@@ -16,7 +16,15 @@ pub(super) type Layout = &'static [(&'static str, Ty)];
 
 pub(super) fn layout(kind: u64) -> Option<Layout> {
     Some(match kind {
-        3 => &[("x_m", F), ("y_m", F), ("heading_rad", F), ("trusted", B)], // LIVE_POSE
+        3 => &[
+            ("seq", U),
+            ("source", E),
+            ("x_m", F),
+            ("y_m", F),
+            ("heading_rad", F),
+            ("registered", B),
+            ("trusted", B),
+        ], // ROBOT_POSE (robot)
         5 => &[
             ("seq", U),
             ("level", E),
@@ -37,7 +45,7 @@ pub(super) fn layout(kind: u64) -> Option<Layout> {
             ("accel_right_mps2", F),
             ("accel_forward_mps2", F),
         ], // TRACKING_INPUT
-        8 => &[("seq", U), ("level", E), ("index", U), ("travel_m", F)],    // TRACKING_WHEEL
+        8 => &[("seq", U), ("level", E), ("index", U), ("travel_m", F)], // TRACKING_WHEEL
         17 => &[
             ("level", E),
             ("command", E),
@@ -167,26 +175,29 @@ mod tests {
     use crate::wire::Decoder;
 
     #[test]
-    fn live_pose_is_24_bytes_at_ten_seconds() {
+    fn robot_pose_is_25_bytes_at_ten_seconds() {
         let fields = [
+            ("seq", Value::Unsigned(1)),
+            ("source", Value::Text("robot")),
             ("x_m", Value::measurement(1.25)),
             ("y_m", Value::measurement(-0.5)),
             ("heading_rad", Value::measurement(0.25)),
+            ("registered", Value::Bool(true)),
             ("trusted", Value::Bool(true)),
         ];
         let mut bytes = Vec::new();
         encode_typed(
             &mut bytes,
-            "LIVE_POSE",
+            "ROBOT_POSE",
             Some(Duration::from_secs(10)),
             fields,
         )
         .unwrap();
-        assert_eq!(bytes.len(), 24);
+        assert_eq!(bytes.len(), 27);
         let mut decoder = Decoder::default();
         decoder.push(&bytes);
         let packet = decoder.next().unwrap();
-        assert_eq!(packet.kind(), "LIVE_POSE");
+        assert_eq!(packet.kind(), "ROBOT_POSE");
         assert_eq!(packet.fields().collect::<Vec<_>>(), fields);
     }
 
@@ -197,7 +208,7 @@ mod tests {
             ("custom", Value::Unsigned(42)),
         ];
         let mut bytes = Vec::new();
-        encode_typed(&mut bytes, "LIVE_POSE", None, fields).unwrap();
+        encode_typed(&mut bytes, "ROBOT_POSE", None, fields).unwrap();
         let mut decoder = Decoder::default();
         decoder.push(&bytes);
         assert_eq!(decoder.next().unwrap().fields().collect::<Vec<_>>(), fields);

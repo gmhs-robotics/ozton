@@ -40,16 +40,36 @@ Each session has its own camera, playback cursor, and source connection. Turn on
 
 Inactive sessions continue to capture or play. USB captures use one port per session. Project settings are shared, and applying physics parameters from the robot editor affects all running simulations for the project. Switching projects closes the previous project's telemetry sessions and keeps companion cameras.
 
-## Private iPhone connection (Ozton Hub iOS)
+## Robot setup
 
-1. In the **Field** workspace, open **Companion** in the **Sessions** list. Use `127.0.0.1:8710` for a local smoke test. For an iPhone, put both devices on the same private Tailscale network and use the Hub computer's IPv4 address from `tailscale ip -4` with a port such as `8710`.
-2. Choose **Start private listener**. Copy the Hub URL and pairing token into the companion. The token changes every time the listener starts. Keep it private.
-3. Verify the connection in the companion and tap **Start Publishing**. Grant camera access when prompted and hold the iPhone upright in portrait. Turn on **Publish Camera Pose** to share eligible fixes with the Hub. Open the publisher from the Hub's **Companion** menu and tile its camera tab beside a robot session. To try the camera before pairing, tap **Start Camera Preview**. The preview outlines the stock VEX GPS wall strips (and any separate robot AprilTags) detected in each displayed frame. The companion can also inspect a photo locally.
-4. Stop the listener from the same menu when finished.
+Open an Override or Ozton robot project, then select **Robot setup**. **Hardware** writes the project's `robot.yaml`. Select a distance sensor or another port in the 3D preview to edit the V5 smart port, mount, and device settings. Application Rust code owns routines and mechanism behavior. Hub's simulator runs authored firmware and Field reviews captured behavior.
 
-**Compare field** starts enabled in the camera tab. The phone uses the per-frame lens intrinsics supplied by iOS, so there is no manual lens calibration step. With **Publish Camera Pose** on and a valid fix from stock GPS strips on two walls, the Hub aligns the CAD view to the matching JPEG and field map revision. Pan, orbit, or zoom the CAD view to take manual control, then use **Reset view** to resume following the camera. When fix is lost and fresh JPEGs are arriving without a pose, the camera tab displays **No fix for current frame**, then resumes following cleanly when walls reenter view. The synthetic GPS sequence fixtures and local test procedure are in `hub/ozton-hub/companion/verification.md`.
+- **Model & field → Import GLB…** copies a robot model into the project. Export separate nodes for moving assemblies. Align the model to the tracking origin in **Model alignment** and bind named signals in **Replay joints**.
+- **AprilTag** records the physical tag ID, printed black-square size, and surveyed tag center and heading in robot coordinates. The phone reads this configuration when paired. Use IDs 200–255 from tag36h11.
+- **Simulation** imports an Onshape assembly from JSON or the Onshape API. Check assembly joints, gear mates, mount geometry, mass and friction before running a simulation. A display GLB supplies visual geometry. Use an assembly spec to simulate physical joints and actuators.
 
-The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS wall strip detections locate the camera for read-only comparison across all four walls. The Hub uses the selected robot session's telemetry for robot pose. Separate robot AprilTags (IDs 200–255) can be detected on the phone without affecting field camera pose; a locked stationary tripod camera can optionally publish `robot_reference` observations paired with its matching JPEG. See [Ozton Hub (iOS)](sdk-ios.md) and `ios/README.md` for Xcode setup and simulator tests.
+## Pair an iPhone
+
+1. Open the project and go to **Field → Companion** in the Sessions list.
+2. Enter the Hub computer's address and port. On NixOS, `ip -4 -brief address show` lists the interfaces. For Wi-Fi use the laptop's address on the shared private network. For USB use the laptop's address on the iPhone tether. The examples use port `8710`.
+3. Choose **Start private listener**. Copy the Hub URL, pairing token and certificate fingerprint into the iPhone companion. Direct Wi-Fi and USB tether use pinned HTTPS. A private Tailscale connection uses the laptop address from `tailscale ip -4` and requires only the URL and token.
+4. On the iPhone open **Tools → Field scan**. Scan the installed VEX GPS wall strips and lock a stationary tripod before publishing a surveyed robot tag. The camera session appears in Hub after the first observation. **Review capture** opens the project's recording.
+
+For USB on NixOS, enable `services.usbmuxd.enable = true;` and make `pkgs.libimobiledevice` available for `idevicepair`. Turn on **Settings → Personal Hotspot → Allow Others to Join**, plug in a data-capable cable, unlock the iPhone and accept **Trust** when prompted. The Linux `ipheth` interface should appear and get a private IPv4 address. Use that laptop address in the listener. Personal Hotspot availability depends on the iPhone's plan and settings. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
+
+For a NixOS flake that uses Ozton as an input, add `inputs.ozton.nixosModules.iphoneCompanion` to the laptop's modules. The module enables USB pairing tools and opens the selected TCP port on the listed interfaces. For example, use the Wi-Fi interface name below and add the `ipheth` interface once it appears.
+
+```nix
+services.ozton-iphone-companion = {
+  enable = true;
+  interfaces = [ "wlo1" ];
+  port = 8710;
+};
+```
+
+To configure the firewall directly, set `networking.firewall.interfaces."wlo1".allowedTCPPorts = [ 8710 ];` with your interface name. For local smoke tests on one host, use `127.0.0.1:8710`. [NixOS interface-specific firewall rules](https://wiki.nixos.org/wiki/Firewall#Interface_specific_rules)
+
+The phone computes both poses on-device and publishes observations by default. Optional video is for the field-side preview. Robot USB capture remains available as its own Field session. The [recording guide](recording.md) lists the streams supplied by each source and the shared diagnostic log directory.
 
 ## Keyboard shortcuts
 
@@ -84,3 +104,13 @@ Common commands (JSON stdout with `schema_version: 1`):
 ```
 
 To expose the read, analysis, and calibration tools over stdio MCP, point your client at the absolute `ozton-cli` binary path with args `["mcp"]`.
+
+
+To compare independent recordings, identify one event visible in both timelines and enter its elapsed time on each recording. Supply a second event pair when a longer run needs drift correction.
+
+```sh
+cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- \
+  compare-poses robot.log 0 robot camera.log 0 camera 0.2 1.1 0.5 9.2 8.6
+```
+
+The MCP tools `channels`, `compare_poses`, and `fuse_poses` work with the same binary files. Compare independent estimates before fusing them. The comparison includes sample coverage and position and heading residuals. `fuse_poses` is offline analysis using diagonal covariance intersection. Supply left and right marginal variances in m², m² and rad² that include calibration, timing, and interpolation uncertainty, a left weight strictly between 0 and 1, and a page offset and limit. It rejects explicit untrusted samples and ambiguous antipodal headings. Camera geometry quality is available for filtering and has no variance units. Inspect known reference points and shared events to distinguish time, field calibration, and actual localization error.

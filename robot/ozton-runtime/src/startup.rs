@@ -156,8 +156,19 @@ impl Startup {
                     previous(panic);
                 }));
             });
+            let writer = crate::diagnostics::start_sd_logging();
+            use ozton_diagnostics::{serial, wire::Value};
+            serial::row_typed(
+                serial::Level::Info,
+                serial::now(),
+                "RECORDING_SOURCE",
+                [
+                    ("source", Value::Text("robot")),
+                    ("clock", Value::Text("tracking_monotonic_microseconds")),
+                ],
+            );
             Self {
-                _writer: crate::diagnostics::start_sd_logging(),
+                _writer: writer,
                 started,
             }
         }

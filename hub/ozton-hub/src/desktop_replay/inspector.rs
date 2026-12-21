@@ -9,9 +9,10 @@ use crate::{log::Session, scene, theme};
 impl Replay {
     pub fn inspector(&mut self, ui: &mut eg::Ui, s: &Session, report: &Value) {
         let p = theme::Palette::from_ui(ui);
+        super::joints::show(ui, s, self.t);
         if let Some(tr) = crate::sim_events::sim_truth_at(s, self.t) {
             let est = scene::estimate_at(s, self.t).map(|pos| (pos.x, pos.y, pos.h));
-            ui.collapsing("Physics truth, joints & score", |ui| {
+            ui.collapsing("Physics truth and score", |ui| {
                 let status = if tr.colliding {
                     ("Physical Contact (Wall / Goal)", p.yellow)
                 } else if (tr.comp_status & 0x01) != 0 {
@@ -93,39 +94,6 @@ impl Replay {
                             ui.end_row();
                         }
                     });
-
-                if let Some(joints) = crate::sim_events::sim_joints_at(s, self.t) {
-                    if !joints.is_empty() {
-                        ui.separator();
-                        theme::eyebrow(ui, "ARTICULATED JOINTS");
-                        eg::Grid::new("unified_sim_joints_grid")
-                            .spacing([12.0, 4.0])
-                            .show(ui, |ui| {
-                                for j in &joints {
-                                    ui.label(&j.id);
-                                    if j.is_prismatic {
-                                        ui.monospace(format!(
-                                            "{:+.1} mm · {:+.0} mm/s",
-                                            j.position * 1000.0,
-                                            j.velocity * 1000.0
-                                        ));
-                                    } else {
-                                        ui.monospace(format!(
-                                            "{:+.1}° · {:+.0}°/s",
-                                            j.position.to_degrees(),
-                                            j.velocity.to_degrees()
-                                        ));
-                                    }
-                                    ui.end_row();
-                                }
-                            });
-                    }
-                } else {
-                    ui.monospace(format!(
-                        "Mechanisms: Lift {:.0}° · Pivot {:.0}°",
-                        tr.lift_deg, tr.pivot_deg
-                    ));
-                }
 
                 if let Some(sc) = crate::sim_events::sim_score_at(s, self.t) {
                     ui.separator();

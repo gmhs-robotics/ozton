@@ -4,18 +4,20 @@
 
 use std::{io, time::Duration};
 
+mod joint;
 mod packed;
 pub mod schema;
 pub mod transport;
 
-pub const SCHEMA: u8 = 3;
-pub const FILE_HEADER: &[u8; 1] = &[SCHEMA];
+pub const SCHEMA: u8 = 4;
+pub const FILE_HEADER: &[u8; 6] = b"OZLOG\x04";
 const SYNC: [u8; 2] = [0xD3, SCHEMA];
 const PREFIX: usize = SYNC.len() + 2;
 pub const MAX_PAYLOAD: usize = 4096;
 
 mod decode;
 pub use decode::{Decoder, Packet};
+pub use joint::{JointPosition, JointSource, JointUnit};
 pub use packed::encode_typed;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

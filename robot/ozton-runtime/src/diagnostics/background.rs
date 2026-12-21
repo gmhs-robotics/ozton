@@ -58,15 +58,7 @@ pub(crate) fn start_diagnostics() -> Task<()> {
             serial::flush_usb();
             let status = competition::status();
             if previous_status != Some(status) {
-                crate::log_event!(
-                    Info,
-                    "competition_status",
-                    "VEXos flags=0x{:08x} mode={:?} connected={} system={:?}",
-                    status.bits(),
-                    status.mode(),
-                    status.is_connected(),
-                    status.system()
-                );
+                record_competition_status(status);
                 previous_status = Some(status);
             }
             #[cfg(target_os = "vexos")]
@@ -95,16 +87,6 @@ pub(crate) fn start_diagnostics() -> Task<()> {
                 frame.row("HARDWARE_SKIPPED", format_args!("pressure_polls={skipped}"));
                 skipped = 0;
             }
-            frame.row("MODE", format_args!("mode={:?}", status.mode()));
-            frame.row(
-                "COMPETITION_STATUS",
-                format_args!(
-                    "flags=0x{:08x},connected={},system={:?}",
-                    status.bits(),
-                    status.is_connected(),
-                    status.system()
-                ),
-            );
             frame.row(
                 "BATTERY",
                 format_args!(
@@ -120,4 +102,31 @@ pub(crate) fn start_diagnostics() -> Task<()> {
             sample_sources(frame);
         }
     })
+}
+
+fn record_competition_status(status: competition::CompetitionStatus) {
+    use competition::{CompetitionMode, CompetitionSystem};
+    use ozton_diagnostics::wire::Value;
+
+    let mode = match status.mode() {
+        CompetitionMode::Disabled => "disabled",
+        CompetitionMode::Autonomous => "autonomous",
+        CompetitionMode::Driver => "driver_control",
+    };
+    let system = match status.system() {
+        None => "disconnected",
+        Some(CompetitionSystem::FieldControl) => "field_control",
+        Some(CompetitionSystem::CompetitionSwitch) => "competition_switch",
+    };
+    serial::row_typed(
+        serial::Level::Info,
+        serial::now(),
+        "COMPETITION_STATUS",
+        [
+            ("mode", Value::Text(mode)),
+            ("flags", Value::Unsigned(u64::from(status.bits()))),
+            ("connected", Value::Bool(status.is_connected())),
+            ("system", Value::Text(system)),
+        ],
+    );
 }
