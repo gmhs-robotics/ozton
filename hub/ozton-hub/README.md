@@ -107,7 +107,11 @@ The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340
 
 ## Detailed model pack
 
-The checked-in models/ directory contains 11 native-ready field and scoring-object GLBs and SHA256SUMS; no robot models. The viewer bundles field.glb and override.glb. Projects can supply compatible GLBs through their scene settings. No separate download is needed. The asset redistribution permission was confirmed by the user; no Vsim runtime code is required.
+The checked-in `models/` directory contains 11 field and scoring-object GLBs and `SHA256SUMS`. The viewer bundles `field.glb` and `override.glb` for the field, goals, and fixtures.
+
+In **Robot setup**, select a numbered device marker in the 3D preview to edit the smart port and surveyed mount. Save hardware changes to `robot.yaml`. Use **Model & field** to import a robot GLB and adjust its alignment. External GLBs are copied into the project’s `cad/` directory. With no selected project model, the preview uses the simulation model if available, then the configured chassis box. The **Simulation** tab manages Onshape imports and physics in `sim_robot.json`.
+
+Use **AprilTag** to survey an optional flat tag36h11 on the robot. Enter the ID (200–255), black-square side, height above the field floor, center offset from the tracking origin, and orientation of the tag top. **Save project settings** records the tag and model configuration in `ozton.json`.
 
 The CAD field includes the four VEX GPS code strips and tagCircle21h7 targets on the Override goals. Reference data comes from the [VEX Override field drawings and assembly guide](https://manuals.vex.com/v5/override/v2.2/appendix-a/), [VEX GPS strip installation guide](https://kb.vex.com/hc/en-us/articles/4402678201620-Mounting-the-GPS-Field-Code-Strips), and [Override Fusion part library](https://github.com/VEX-CAD/VEX-CAD-Fusion-360-Library/tree/main/Field%20Elements/Override). The targets are rendered for field reference. The desktop app does not simulate GPS or camera measurements.
 

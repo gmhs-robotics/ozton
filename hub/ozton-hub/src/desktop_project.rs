@@ -109,6 +109,7 @@ impl App {
                 self.field.reset_project();
                 self.tuning = Default::default();
                 self.editor = Default::default();
+                self.sim_config = Default::default();
                 self.description
                     .open(path.parent().unwrap_or(Path::new(".")));
                 self.preview_geometry = Default::default();
@@ -144,6 +145,7 @@ impl App {
         self.field.reset_project();
         self.tuning = Default::default();
         self.editor = Default::default();
+        self.sim_config = Default::default();
         self.description = Default::default();
         self.preview_geometry = Default::default();
         self.prefs.last_project = None;
