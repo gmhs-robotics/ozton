@@ -5,7 +5,7 @@
 namespace {
 
 constant uint maxRuns = 40;
-constant uint minBits = 18;
+constant uint minBits = 22;
 
 float differential(texture2d<half, access::sample> luma, float2 p, float2 offset) {
     return lumaAt(luma, p + offset) - lumaAt(luma, p - offset);
@@ -93,13 +93,11 @@ bool matchRuns(thread const Run *runs, uint count, device const StripLandmark *s
                 else next = min(next, errors);
             }
         }
-        uint maxErrors = bitCount < 22 ? 0u : 2u;
-        uint minMargin = bitCount < 22 ? 4u : 3u;
-        if (best <= maxErrors && next < best + minMargin) {
+        if (best <= 2 && next < best + 3) {
             sawAmbiguous = true;
             continue;
         }
-        if (best > maxErrors || next < best + minMargin) continue;
+        if (best > 2 || next < best + 3) continue;
         uint quality = bitCount - 3 * best;
         if (quality <= bestQuality) continue;
         bestQuality = quality;
