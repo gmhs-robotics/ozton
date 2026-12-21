@@ -40,3 +40,7 @@ The default firmware performs no logging. The `logging` feature emits USB diagno
 - Put reusable algorithms in `ozton-math`, input and mechanism control laws in `ozton-math`, sensors and encoders in `ozton-tracking`, and pose estimation and field maps in `ozton-localization`. Keep drivetrain models in `ozton-drivetrain`, optional driver control and drive assists in `ozton-assist`, motion execution in `ozton-motion`, and application-owned routes and mechanism coordination in the application, mode dispatch in `ozton-runtime`, selector widgets in `ozton-ui`, and serial/SD formats in `ozton-diagnostics`.
 
 Public documentation lives in docs/src. Keep examples and the README aligned with API changes; run `mdbook build docs` before publishing the book. The production documentation project is ozton-docs on Vercel.
+
+## Ozton integration and Xcode handoff
+
+- Preserve local edits and Xcode signing. Follow repository protections and approval requirements; do not force-push. Report the landed SHA, checks, and any validation still needed on real hardware.
