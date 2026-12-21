@@ -14,7 +14,7 @@ bool refineCorner(texture2d<half, access::sample> luma, float2 seam, float2 tang
         float shift = float(k) * 0.5f;
         float2 base = seam + tangent * shift;
         float reference = abs(differential(luma, base + normal * (side * start), horizontal));
-        if (reference < 0.09f) continue;
+        if (reference < 0.11f) continue;
         for (float d = 2.5f; d <= limit; d += 0.5f) {
             float2 inner = base + normal * (side * (d - 0.75f));
             float2 outer = base + normal * (side * (d + 0.75f));
@@ -22,14 +22,14 @@ bool refineCorner(texture2d<half, access::sample> luma, float2 seam, float2 tang
             float a = abs(differential(luma, inner, horizontal));
             float b = abs(differential(luma, outer, horizontal));
             float response = (a - b) * min(a, reference);
-            if (a >= 0.60f * reference && response > bestScore) {
+            if (a >= 0.65f * reference && response > bestScore) {
                 bestScore = response;
                 bestDistance = d;
                 bestShift = shift;
             }
         }
     }
-    if (bestScore < 0.012f) return false;
+    if (bestScore < 0.016f) return false;
     corner = seam + tangent * bestShift + normal * (side * bestDistance);
     return true;
 }

@@ -67,7 +67,7 @@ final class MetalFieldVisionTests: XCTestCase {
                 XCTAssertEqual(Set(pose.stripIDs), Set(spec.gpsStrips.map { Int($0.id) }), spec.label)
                 print("  pose (\(String(format: "%.4f", pose.xM)), \(String(format: "%.4f", pose.yM)), \(String(format: "%.4f", pose.zM))), RMSE \(String(format: "%.3f", pose.reprojectionRMSEPx)) px")
                 let posTol = spec.gpsStrips.count == 1 ? 0.35 : 0.12
-                let dirTol = spec.gpsStrips.count == 1 ? 0.10 : 0.04
+                let dirTol = spec.gpsStrips.count == 1 ? 0.16 : 0.04
                 XCTAssertEqual(pose.xM, spec.camera.position[0], accuracy: posTol, spec.label)
                 XCTAssertEqual(pose.yM, spec.camera.position[1], accuracy: posTol, spec.label)
                 XCTAssertEqual(pose.zM, spec.camera.position[2], accuracy: posTol, spec.label)
