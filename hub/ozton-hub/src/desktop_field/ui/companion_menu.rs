@@ -1,4 +1,4 @@
-use std::net::SocketAddr;
+use std::{net::SocketAddr, time::Duration};
 
 use eframe::egui as eg;
 
@@ -10,6 +10,17 @@ impl Workspace {
         if let Some(listener) = &self.listener {
             let url = listener.url();
             ui.monospace(&url);
+            if listener.address.ip().is_loopback() {
+                ui.label("Local testing only");
+            }
+            if self.publishers.is_empty() {
+                ui.label(if listener.has_recent_status_poll() {
+                    "Companion connected. Waiting for field observations."
+                } else {
+                    "Waiting for a companion connection"
+                });
+                ui.ctx().request_repaint_after(Duration::from_secs(1));
+            }
             if ui.button("Copy Hub URL").clicked() {
                 clipboard::set_text(&url);
             }
@@ -25,12 +36,17 @@ impl Workspace {
                 self.listener = None;
             }
         } else if let Some(project) = &self.companion_project {
-            if self.listen_address.is_empty() {
-                self.listen_address = "127.0.0.1:8710".to_owned();
-            }
-            ui.label("Hub Wi-Fi, USB tether, Tailscale IPv4, or loopback address and port");
-            ui.text_edit_singleline(&mut self.listen_address);
-            if ui.button("Start private listener").clicked() {
+            address_picker(ui, &mut self.listen_address);
+            ui.add(
+                eg::TextEdit::singleline(&mut self.listen_address).hint_text("Hub address:port"),
+            );
+            if ui
+                .add_enabled(
+                    !self.listen_address.trim().is_empty(),
+                    eg::Button::new("Start private listener"),
+                )
+                .clicked()
+            {
                 let result = self
                     .listen_address
                     .trim()
@@ -51,9 +67,6 @@ impl Workspace {
         } else {
             ui.label("Open a project to record iPhone sessions.");
         }
-        if self.listener.is_some() && self.publishers.is_empty() {
-            ui.label("Waiting for an iPhone or a synthetic feed");
-        }
         let mut open = None;
         for publisher in self.publishers.keys() {
             if ui.button(format!("Open {publisher}")).clicked() {
@@ -72,4 +85,63 @@ impl Workspace {
             }
         }
     }
+}
+
+fn address_picker(ui: &mut eg::Ui, address: &mut String) {
+    const DEFAULT_PORT: u16 = 8710;
+    let port = address
+        .trim()
+        .parse::<SocketAddr>()
+        .map_or(DEFAULT_PORT, |current| current.port());
+
+    ui.menu_button("Choose network interface", |ui| {
+        #[cfg(unix)]
+        match private_interfaces() {
+            Ok(interfaces) if interfaces.is_empty() => {
+                ui.label("Connect to Wi-Fi or enable the iPhone USB tether.");
+            }
+            Ok(interfaces) => {
+                for (name, ip) in interfaces {
+                    let name = match name.as_str() {
+                        "oztoniphone" => "iPhone USB tether",
+                        _ => &name,
+                    };
+                    if ui.button(format!("{name} · {ip}")).clicked() {
+                        *address = SocketAddr::from((ip, port)).to_string();
+                        ui.close_menu();
+                    }
+                }
+            }
+            Err(_) => {
+                ui.label("Network interfaces unavailable. Enter the Hub address below.");
+            }
+        }
+        #[cfg(not(unix))]
+        ui.label("Enter the Hub address below.");
+        if ui.button("This computer only · 127.0.0.1").clicked() {
+            *address = SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port)).to_string();
+            ui.close_menu();
+        }
+        ui.ctx().request_repaint_after(Duration::from_secs(1));
+    });
+}
+
+#[cfg(unix)]
+fn private_interfaces() -> nix::Result<Vec<(String, std::net::Ipv4Addr)>> {
+    use nix::{ifaddrs::getifaddrs, net::if_::InterfaceFlags};
+
+    let mut interfaces: Vec<_> = getifaddrs()?
+        .filter_map(|interface| {
+            if !interface.flags.contains(InterfaceFlags::IFF_UP)
+                || interface.flags.contains(InterfaceFlags::IFF_LOOPBACK)
+            {
+                return None;
+            }
+            let ip = interface.address?.as_sockaddr_in()?.ip();
+            ip.is_private().then_some((interface.interface_name, ip))
+        })
+        .collect();
+    interfaces.sort_unstable_by(|a, b| (a.0 != "oztoniphone", a).cmp(&(b.0 != "oztoniphone", b)));
+    interfaces.dedup();
+    Ok(interfaces)
 }

@@ -44,4 +44,7 @@ ozton-sim-opt = { path = "../ozton-sim-opt" }
 ozton-v5 = { path = "../ozton-v5" }
 meshopt = "0.7.0"
 
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31.4", features = ["net"] }
+
 [lints]

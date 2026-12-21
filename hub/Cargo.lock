@@ -2478,6 +2478,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -3007,6 +3008,7 @@ dependencies = [
  "hyper-util",
  "image",
  "meshopt",
+ "nix 0.31.4",
  "ozton-analysis",
  "ozton-cli",
  "ozton-diagnostics",

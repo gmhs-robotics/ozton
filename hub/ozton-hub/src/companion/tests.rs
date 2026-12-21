@@ -57,9 +57,17 @@ fn paired_iphone_diagnostics_reach_the_hub_journal() {
 #[test]
 fn companion_contract_accepts_independent_camera_feeds() {
     let listener = Listener::start("127.0.0.1:0".parse().unwrap()).unwrap();
+    assert!(!listener.has_recent_status_poll());
     let unauthorized = request(&listener, "GET", "/v1/status", "", &[]);
     assert!(unauthorized.starts_with("HTTP/1.1 401"));
+    assert!(!listener.has_recent_status_poll());
     let auth = format!("Authorization: Bearer {}\r\n", listener.token);
+    let paired = request(&listener, "GET", "/v1/status", &auth, &[]);
+    assert!(paired.starts_with("HTTP/1.1 200"));
+    assert!(listener.has_recent_status_poll());
+    assert!(listener.cameras().is_empty());
+    listener.data.lock().unwrap().last_status_poll = Some(Instant::now() - super::STATUS_TTL);
+    assert!(!listener.has_recent_status_poll());
     let frame = |sequence: u64| {
         format!("{auth}Content-Type: image/jpeg\r\nX-Ozton-Sequence: {sequence}\r\n")
     };
@@ -112,6 +120,7 @@ fn companion_contract_accepts_independent_camera_feeds() {
     let payload: serde_json::Value =
         serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(payload, status);
+    assert!(listener.has_recent_status_poll());
     let cameras = listener.cameras();
     let first = &cameras["front"];
     let image = &first.frame.as_ref().unwrap().value;

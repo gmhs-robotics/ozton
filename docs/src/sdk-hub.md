@@ -51,9 +51,9 @@ Open an Override or Ozton robot project, then select **Robot setup**. **Hardware
 ## Pair an iPhone
 
 1. Open the project and go to **Field → Companion** in the Sessions list.
-2. Enter the Hub computer's address and port. On NixOS, `ip -4 -brief address show` lists the interfaces. For Wi-Fi use the laptop's address on the shared private network. For USB use the laptop's address on the iPhone tether. The examples use port `8710`.
+2. Open **Choose network interface** and select the laptop's Wi-Fi interface on the shared private network or **iPhone USB tether** after connecting the cable. The picker fills in the address with port `8710` by default. You can also enter an address and port directly. **This computer only** is for local testing.
 3. Choose **Start private listener**. Copy the Hub URL, pairing token and certificate fingerprint into the iPhone companion. Direct Wi-Fi and USB tether use pinned HTTPS. A private Tailscale connection uses the laptop address from `tailscale ip -4` and requires only the URL and token.
-4. On the iPhone open **Tools → Field scan**. Scan the installed VEX GPS wall strips and lock a stationary tripod before publishing a surveyed robot tag. The camera session appears in Hub after the first observation. **Review capture** opens the project's recording.
+4. Once the phone pairs, the Companion menu reports the connection while it waits for observations. On the iPhone open **Tools → Field scan**. Scan the installed VEX GPS wall strips and lock a stationary tripod before publishing a surveyed robot tag. The camera session appears in Hub after the first observation. **Review capture** opens the project's recording.
 
 For a NixOS flake that uses Ozton as an input, add `inputs.ozton.nixosModules.iphoneCompanion` to the laptop's modules. Configure the module before connecting the phone. It enables USB pairing tools, gives one iPhone USB tether the stable name `oztoniphone` and opens the companion port on that interface. Add the laptop's private Wi-Fi interface to enable Wi-Fi pairing too.
 
@@ -65,7 +65,7 @@ services.ozton-iphone-companion = {
 };
 ```
 
-For USB, turn on **Settings → Personal Hotspot → Allow Others to Join**, connect a data-capable cable, unlock the iPhone and accept **Trust** when prompted. Run `ip -4 -brief address show dev oztoniphone` on the laptop and use the tether's IPv4 address for the Hub listener. Personal Hotspot availability depends on the iPhone's plan and settings. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
+For USB, turn on **Settings → Personal Hotspot → Allow Others to Join**, connect a data-capable cable, unlock the iPhone and accept **Trust** when prompted. If the tether is missing from Hub's picker, run `ip -4 -brief address show dev oztoniphone` on the laptop to check whether it received an IPv4 address. Personal Hotspot availability depends on the iPhone's plan and settings. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
 
 If the laptop already manages tether interface names, set `manageUsbTether = false;` and list the site's tether interface in `interfaces`. For a manual setup without the module, enable `services.usbmuxd.enable = true;`, install `pkgs.libimobiledevice` for `idevicepair`, and open the selected TCP port on each private interface with `networking.firewall.interfaces.<name>.allowedTCPPorts`. For local smoke tests on one host, use `127.0.0.1:8710`. [NixOS interface-specific firewall rules](https://wiki.nixos.org/wiki/Firewall#Interface_specific_rules)
 
