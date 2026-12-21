@@ -15,10 +15,33 @@ kernel void fieldSelect(device const LandmarkObservation *gps [[buffer(0)]],
         ? min(atomic_load_explicit(&counters.observations, memory_order_relaxed), kMaxGPSObservations)
         : counts.y;
 
+    // For GPS strips, all real wall strips in a frame share the camera's projected gravity
+    // ("down") direction. Compute the quality-weighted dominant down vector so 180-deg
+    // reversed-scan ghost matches on real strips are rejected cleanly at any 360-deg roll.
+    float2 dominantDown = float2(0.0f);
+    if (isStrip) {
+        for (uint i = 0; i < size; ++i) {
+            uint4 id = candidates[i].identity;
+            if (id.x != 1) continue;
+            float2 d = candidates[i].image[3] - candidates[i].image[0];
+            float len = length(d);
+            if (len > 1e-3f) {
+                dominantDown += (d / len) * float(id.w);
+            }
+        }
+        float domLen = length(dominantDown);
+        dominantDown = domLen > 1e-3f ? (dominantDown / domLen) : float2(0.0f);
+    }
+
     uint bestQuality = 0, bestIndex = 0;
     for (uint i = 0; i < size; ++i) {
         uint4 id = candidates[i].identity;
         if (id.x == 0 || id.y != landmark) continue;
+        if (isStrip && length(dominantDown) > 0.5f) {
+            float2 d = candidates[i].image[3] - candidates[i].image[0];
+            float len = length(d);
+            if (len <= 1e-3f || dot(d / len, dominantDown) < 0.25f) continue;
+        }
         bool better = id.w > bestQuality;
         if (!better && id.w == bestQuality && bestQuality > 0) {
             float2 a = candidates[i].image[0];
