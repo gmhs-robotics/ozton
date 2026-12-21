@@ -8,10 +8,10 @@ use axum::{
 use serde::Deserialize;
 
 use super::{
-    AlignedFrame, Camera, Pose, RobotReference, Sample,
     cameras::store,
-    http::{Connection, body, validate_id},
+    http::{body, validate_id, Connection},
     recording::Recording,
+    AlignedFrame, Camera, Pose, RobotReference, Sample,
 };
 use crate::field_map::Identity;
 
@@ -70,8 +70,9 @@ fn store_poses(
     if let Some(frame) = &camera.frame {
         if let Some((pose, projection)) = poses.iter().rev().find_map(|pose| {
             let projection = pose.projection.as_ref()?;
-            (projection.field_map.is_some() && projection.frame_sequence == frame.value.sequence)
-                .then_some((pose, projection))
+            (projection.field_map.is_some()
+                && projection.frame_sequence == Some(frame.value.sequence))
+            .then_some((pose, projection))
         }) {
             camera.alignment = Some(Arc::new(Sample {
                 received,
@@ -118,9 +119,20 @@ fn validate<'a>(
             || pose.projection.as_ref().is_some_and(|projection| {
                 !projection.valid()
                     || projection
+                        .frame_sequence
+                        .is_none_or(|sequence| sequence == 0)
+                    || projection
                         .field_map
                         .as_ref()
                         .is_some_and(|identity| identity != map)
+            })
+            || pose.viewpoint.as_ref().is_some_and(|viewpoint| {
+                !viewpoint.valid()
+                    || viewpoint.frame_sequence.is_some()
+                    || viewpoint.field_map.as_ref() != Some(map)
+                    || viewpoint
+                        .image_aspect_ratio
+                        .is_none_or(|aspect| !aspect.is_finite() || aspect <= 0.0)
             })
         {
             return Err(StatusCode::BAD_REQUEST);

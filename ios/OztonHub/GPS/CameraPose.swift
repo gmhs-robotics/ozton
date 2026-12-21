@@ -88,6 +88,13 @@ struct GpsPoseEstimate: Equatable, Sendable {
             return nil
         }
 
+        return makeOptics(intrinsics, frameSequence: frameSequence)
+    }
+
+    private func makeOptics(
+        _ intrinsics: CameraIntrinsics,
+        frameSequence: UInt64? = nil
+    ) -> PoseProjection? {
         // Resizing the whole image scales each intrinsic and its corresponding image
         // dimension equally, so the upright frame fractions stay the same.
         let projection = PoseProjection(
@@ -99,7 +106,9 @@ struct GpsPoseEstimate: Equatable, Sendable {
             fy: intrinsics.fy / Double(intrinsics.height),
             cx: intrinsics.cx / Double(intrinsics.width),
             cy: intrinsics.cy / Double(intrinsics.height),
-            fieldMap: fieldMap
+            fieldMap: fieldMap,
+            imageAspectRatio: frameSequence == nil
+                ? Double(intrinsics.width) / Double(intrinsics.height) : nil
         )
         return projection.isValid ? projection : nil
     }
@@ -116,6 +125,8 @@ struct GpsPoseEstimate: Equatable, Sendable {
             yM: yM,
             headingRad: headingRad,
             projection: projection,
+            viewpoint: projection == nil && fieldMap != nil
+                ? intrinsics.flatMap { $0.isValid ? makeOptics($0) : nil } : nil,
             captureTimeUnixUs: captureTimeUnixUs,
             fieldMap: fieldMap,
             robotReference: fieldMap != nil && (projection == nil || projection?.fieldMap == fieldMap)

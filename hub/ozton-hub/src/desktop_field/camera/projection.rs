@@ -1,43 +1,91 @@
-//! Off-axis perspective matching the intrinsics of an upright JPEG.
-use crate::{companion::AlignedFrame, render3d::*, scene};
+//! Off-axis perspective using the calibrated field pose and upright camera intrinsics.
+use std::sync::Arc;
+
+#[cfg(test)]
+use crate::companion::AlignedFrame;
+use crate::{
+    companion::{Camera as Phone, Frame, Pose, Projection, Sample, STALE_AFTER},
+    render3d::*,
+    scene,
+};
 
 #[cfg(test)]
 mod fixture;
+#[cfg(test)]
+mod tests;
 
 pub(super) struct OpticalCamera {
     matrix: Mat4,
     eye: Vec3,
+    forward: Vec3,
+    aspect: f32,
 }
 
 impl OpticalCamera {
-    pub fn eye(frame: &AlignedFrame) -> Vec3 {
-        scene::ground(frame.pose.x_m, frame.pose.y_m, frame.projection.height_m)
-    }
-
-    pub fn forward(frame: &AlignedFrame) -> Vec3 {
-        let [x, y, z] = frame.projection.forward;
-        scene::ground(x, y, z).normalize()
-    }
-
-    pub fn new(frame: &AlignedFrame) -> Self {
+    fn new(pose: &Pose, p: &Projection, aspect: f32) -> Self {
+        let eye = scene::ground(pose.x_m, pose.y_m, p.height_m);
+        let [x, y, z] = p.forward;
+        let forward = scene::ground(x, y, z).normalize();
+        let [x, y, z] = p.up;
+        let view = Mat4::look_to_rh(eye, forward, scene::ground(x, y, z).normalize());
         Self {
-            matrix: view_projection(frame),
-            eye: Self::eye(frame),
+            matrix: pinhole(p) * view,
+            eye,
+            forward,
+            aspect,
         }
+    }
+
+    pub fn position(&self) -> Vec3 {
+        self.eye
+    }
+
+    pub fn forward(&self) -> Vec3 {
+        self.forward
+    }
+
+    pub fn aspect(&self) -> f32 {
+        self.aspect
     }
 }
 
-fn view_projection(frame: &AlignedFrame) -> Mat4 {
-    let p = &frame.projection;
-    let [x, y, z] = p.up;
-    let view = Mat4::look_to_rh(
-        OpticalCamera::eye(frame),
-        OpticalCamera::forward(frame),
-        scene::ground(x, y, z).normalize(),
-    );
+pub(super) fn live_view(camera: &Phone) -> (Option<OpticalCamera>, Option<&Sample<Arc<Frame>>>) {
+    let latest_pose = camera
+        .pose
+        .as_ref()
+        .filter(|sample| sample.received.elapsed() < STALE_AFTER);
+    // A new pose-only sample takes priority over a JPEG left behind by preview mode.
+    if let Some((pose, optics, aspect)) = latest_pose.and_then(|sample| {
+        let optics = sample.value.viewpoint.as_ref()?;
+        Some((&sample.value, optics, optics.image_aspect_ratio?))
+    }) {
+        return (Some(OpticalCamera::new(pose, optics, aspect)), None);
+    }
+    if let Some(aligned) = camera.alignment.as_ref().filter(|sample| {
+        !sample.is_stale()
+            && camera.frame.as_ref().is_some_and(|latest| {
+                latest.value.sequence <= sample.value.frame.value.sequence.saturating_add(1)
+            })
+    }) {
+        let aligned = &aligned.value;
+        let frame = &aligned.frame;
+        let aspect = frame.value.width as f32 / frame.value.height as f32;
+        return (
+            Some(OpticalCamera::new(
+                &aligned.pose,
+                &aligned.projection,
+                aspect,
+            )),
+            Some(frame),
+        );
+    }
+    (None, None)
+}
+
+fn pinhole(p: &Projection) -> Mat4 {
     let (near, far) = (0.02, 35.0);
     // Image coordinates start at the top left. GL NDC is centered and Y points up.
-    let projection = Mat4::from_cols(
+    Mat4::from_cols(
         vec4(2.0 * p.fx, 0.0, 0.0, 0.0),
         vec4(0.0, 2.0 * p.fy, 0.0, 0.0),
         vec4(
@@ -47,8 +95,7 @@ fn view_projection(frame: &AlignedFrame) -> Mat4 {
             -1.0,
         ),
         vec4(0.0, 0.0, -2.0 * near * far / (far - near), 0.0),
-    );
-    projection * view
+    )
 }
 
 impl Camera for OpticalCamera {
@@ -62,66 +109,6 @@ impl Camera for OpticalCamera {
 }
 
 #[cfg(test)]
-fn aligned_fixture() -> AlignedFrame {
-    use std::{sync::Arc, time::Instant};
-
-    use crate::companion::{Frame, Pose, Sample};
-
-    let pose: Pose =
-        serde_json::from_str(include_str!("../../../companion/v1/projection.json")).unwrap();
-    AlignedFrame {
-        frame: Sample {
-            received: Instant::now(),
-            value: Arc::new(Frame {
-                sequence: 1,
-                width: 160,
-                height: 120,
-                rgba: Vec::new(),
-            }),
-        },
-        pose: pose.clone(),
-        projection: pose.projection.unwrap(),
-    }
-}
-
-#[test]
-fn optics_respect_field_axes_roll_and_off_center_intrinsics() {
-    let mut frame = aligned_fixture();
-    frame.projection.forward = [-1.0, 0.0, 0.0];
-    frame.projection.up = [0.0, 1.0, 0.0];
-    let matrix = view_projection(&frame);
-    let pixel = |point| {
-        let ndc = matrix.project_point3(point);
-        vec2((ndc.x + 1.0) * 0.5, (1.0 - ndc.y) * 0.5)
-    };
-    let subject = scene::ground(
-        frame.pose.x_m - 2.0,
-        frame.pose.y_m,
-        frame.projection.height_m,
-    );
-    let p = &frame.projection;
-    assert!(pixel(subject).abs_diff_eq(vec2(p.cx, p.cy), 1e-6));
-    let above = subject + scene::ground(0.0, 0.2, 0.0);
-    assert!(pixel(above).abs_diff_eq(vec2(p.cx, p.cy - p.fy * 0.1), 1e-6));
-    let right = subject + scene::ground(0.0, 0.0, -0.2);
-    assert!(pixel(right).abs_diff_eq(vec2(p.cx + p.fx * 0.1, p.cy), 1e-6));
-}
-
-#[test]
-fn projected_gps_landmarks_follow_the_wire_camera_model() {
-    let frame = aligned_fixture();
-    let map = crate::field_map::field_map();
-    assert_eq!(frame.projection.field_map.as_ref(), Some(&map.identity));
-    let matrix = view_projection(&frame);
-    let pixel = |[x, y, z]: [f32; 3]| {
-        let ndc = matrix.project_point3(scene::ground(x, y, z));
-        vec2((ndc.x + 1.0) * 0.5, (1.0 - ndc.y) * 0.5)
-    };
-    // Independent pinhole projection for the stock GPS strip midpoint in the wire fixture.
-    let strip = &map.gps.strips[3];
-    let meters = 63.0 * 2.0 * map.gps.inner_wall_m / map.gps.columns_per_strip as f32;
-    let midpoint = std::array::from_fn(|axis| {
-        strip.start_top_corner_m[axis] + meters * strip.column_tangent[axis]
-    });
-    assert!(pixel(midpoint).abs_diff_eq(vec2(0.4879168, 0.2129114), 1e-6));
+fn view_projection(frame: &AlignedFrame) -> Mat4 {
+    OpticalCamera::new(&frame.pose, &frame.projection, 1.0).matrix()
 }

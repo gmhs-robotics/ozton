@@ -191,5 +191,13 @@ fn field_controls_fit_long_names_at_desktop_breakpoints() {
                 "width {width}, missing {expected} in {labels:?}"
             );
         }
+        assert!(
+            output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, eg::Shape::Text(text)
+                if text.galley.text() == "Reset view"
+                    && rect.contains_rect(text.visual_bounding_rect()))
+            }),
+            "width {width}, missing Reset view"
+        );
     }
 }

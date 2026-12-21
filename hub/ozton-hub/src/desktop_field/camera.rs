@@ -6,11 +6,9 @@ use eframe::egui as eg;
 
 use self::projection::OpticalCamera;
 use crate::{
-    companion::{Camera, Frame, STALE_AFTER, Sample},
+    companion::{Camera, Frame, Sample, STALE_AFTER},
     desktop_geometry::Geometry,
     desktop_replay::Replay,
-    render3d::set_camera,
-    scene,
 };
 
 pub(crate) struct CameraView {
@@ -18,6 +16,7 @@ pub(crate) struct CameraView {
     texture: Option<(Instant, eg::TextureHandle)>,
     compare: bool,
     following: bool,
+    optics: Option<OpticalCamera>,
 }
 
 impl CameraView {
@@ -27,16 +26,31 @@ impl CameraView {
             texture: None,
             compare: true,
             following: true,
+            optics: None,
         }
     }
 
-    pub fn controls(&mut self, ui: &mut eg::Ui, replay: &mut Replay) {
-        ui.toggle_value(&mut self.compare, "Compare field")
-            .on_hover_text("Show the field next to video when the phone sends a calibrated view");
-        if self.compare && !self.following && ui.button("Reset view").clicked() {
-            replay.reset_camera();
-            self.following = true;
+    pub fn controls(&mut self, ui: &mut eg::Ui) {
+        ui.toggle_value(&mut self.compare, "Show video")
+            .on_hover_text("Show the optional phone preview alongside the field");
+    }
+
+    pub fn reset_view(&mut self, replay: &mut Replay) {
+        replay.reset_camera();
+        self.following = !self.is_following_view();
+        self.optics = None;
+    }
+
+    pub fn reset_hint(&self) -> &'static str {
+        if self.is_following_view() {
+            "Show the field overview"
+        } else {
+            "Follow the phone camera"
         }
+    }
+
+    fn is_following_view(&self) -> bool {
+        self.following && self.optics.is_some()
     }
 
     pub fn viewports(
@@ -45,125 +59,84 @@ impl CameraView {
         rect: eg::Rect,
         camera: &Camera,
         replay: &mut Replay,
-    ) -> (Option<eg::Rect>, bool) {
-        let alignment = camera.alignment.as_deref().filter(|sample| {
-            self.compare && (!self.following || (!sample.is_stale() && !fix_lost(camera, sample)))
-        });
-        let frame = if self.following {
-            alignment
-                .map(|sample| &sample.value.frame)
-                .or(camera.frame.as_ref())
+    ) -> (eg::Rect, bool) {
+        let (optics, aligned_frame) = if self.following {
+            projection::live_view(camera)
         } else {
-            camera.frame.as_ref()
+            (None, None)
         };
-        if frame.is_none() && camera.pose.is_some() {
-            let hit = ui.interact(
-                rect,
-                ui.id().with("camera-field"),
-                eg::Sense::click_and_drag(),
-            );
-            replay.camera_input(ui, &hit, rect);
-            return (Some(rect), hit.clicked() || hit.drag_started());
-        }
+        self.optics = optics;
+        let mut model_area = rect;
         let mut focused = false;
-        let mut field = None;
-        let mut video = rect;
-        if let (Some(alignment), Some(frame)) = (alignment, frame) {
+        let frame = aligned_frame.or_else(|| {
+            camera
+                .frame
+                .as_ref()
+                .filter(|frame| frame.received.elapsed() < STALE_AFTER)
+        });
+        if let Some(frame) =
+            frame.filter(|_| self.compare && rect.width().min(rect.height()) >= 16.0)
+        {
             let native = eg::vec2(frame.value.width as f32, frame.value.height as f32);
-            let view_area = eg::Rect::from_min_max(rect.min + eg::vec2(0.0, 24.0), rect.max);
-            if view_area.width() >= 16.0 && view_area.height() >= 16.0 {
-                let [video_area, model_area] = split(view_area, native);
-                video = video_area;
-                let rect = fit(model_area, native);
-                let hit = ui.interact(
-                    rect,
-                    ui.id().with("camera-field"),
-                    eg::Sense::click_and_drag(),
-                );
-                if self.following {
-                    replay.orbit_from_camera(
-                        OpticalCamera::eye(&alignment.value),
-                        OpticalCamera::forward(&alignment.value),
-                    );
-                }
-                if replay.camera_input(ui, &hit, rect) {
-                    self.following = false;
-                }
-                focused = hit.clicked() || hit.drag_started();
-                field = Some(rect);
-                let title = if !self.following {
-                    "Manual view"
-                } else if camera.frame.as_ref().is_some_and(|latest| {
-                    latest.value.sequence != alignment.value.frame.value.sequence
-                }) {
-                    "Last aligned frame"
-                } else {
-                    "Following camera"
-                };
-                ui.painter().text(
-                    eg::pos2(model_area.center().x, view_area.top() - 12.0),
-                    eg::Align2::CENTER_CENTER,
-                    title,
-                    eg::FontId::proportional(13.0),
-                    ui.visuals().text_color(),
-                );
-            }
-        }
-        self.draw_video(ui, video, frame);
-        if self.compare && alignment.is_none() && frame.is_some() {
-            let live = frame.is_some_and(|sample| sample.received.elapsed() < STALE_AFTER);
-            if live {
+            let [video, model] = split(rect, native);
+            model_area = model;
+            self.draw_video(ui, video, frame);
+            if self.following && aligned_frame.is_none() {
                 ui.painter().text(
                     video.left_top() + eg::vec2(8.0, 8.0),
                     eg::Align2::LEFT_TOP,
-                    "No fix for current frame",
-                    eg::FontId::proportional(14.0),
+                    "Video has no matching field fix",
+                    eg::FontId::proportional(13.0),
                     eg::Color32::YELLOW,
                 );
             }
+            focused = ui
+                .interact(video, ui.id().with("video"), eg::Sense::click())
+                .clicked();
+        } else {
+            self.texture = None;
         }
-        let hit = ui.interact(video, ui.id().with("video"), eg::Sense::click());
+
+        let field = if let Some(optics) = &self.optics {
+            replay.orbit_from_camera(optics.position(), optics.forward());
+            fit(model_area, eg::vec2(optics.aspect(), 1.0))
+        } else {
+            if self.following {
+                replay.reset_camera();
+            }
+            model_area
+        };
+        let hit = ui.interact(
+            field,
+            ui.id().with("camera-field"),
+            eg::Sense::click_and_drag(),
+        );
+        if replay.camera_input(ui, &hit, field) || hit.drag_started() {
+            self.following = false;
+            self.optics = None;
+            return (model_area, true);
+        }
         (field, focused || hit.clicked())
     }
 
     pub fn render(&self, rect: eg::Rect, camera: &Camera, replay: &Replay, geometry: &Geometry) {
-        if let Some(alignment) = camera
-            .alignment
-            .as_ref()
-            .filter(|sample| self.following && !sample.is_stale() && !fix_lost(camera, sample))
-        {
-            if let Some(assets) = geometry.assets.as_deref() {
-                let camera = OpticalCamera::new(&alignment.value);
-                set_camera(&camera);
-                scene::draw_field(&geometry.cfg, assets, scene::FieldLayout::Match);
-            }
-        } else {
-            let reference = camera
-                .current_reference()
-                .map(|reference| [reference.x_m, reference.y_m, reference.heading_rad]);
-            replay.render_live(
-                rect,
-                &geometry.cfg,
-                geometry.assets.as_deref(),
-                geometry.robot(),
-                reference,
-            );
-        }
+        let reference = camera
+            .current_reference()
+            .map(|reference| [reference.x_m, reference.y_m, reference.heading_rad]);
+        replay.render_live(
+            rect,
+            &geometry.cfg,
+            geometry.assets.as_deref(),
+            geometry.robot(),
+            reference,
+            self.optics
+                .as_ref()
+                .map(|optics| optics as &dyn crate::render3d::Camera),
+        );
     }
 
-    fn draw_video(&mut self, ui: &eg::Ui, rect: eg::Rect, frame: Option<&Sample<Arc<Frame>>>) {
+    fn draw_video(&mut self, ui: &eg::Ui, rect: eg::Rect, frame: &Sample<Arc<Frame>>) {
         ui.painter().rect_filled(rect, 0.0, eg::Color32::BLACK);
-        let Some(frame) = frame else {
-            self.texture = None;
-            ui.painter().text(
-                rect.center(),
-                eg::Align2::CENTER_CENTER,
-                "Waiting for camera frames",
-                eg::FontId::proportional(15.0),
-                ui.visuals().text_color(),
-            );
-            return;
-        };
         let data = &frame.value;
         if self
             .texture
@@ -194,15 +167,6 @@ impl CameraView {
                 eg::Color32::WHITE,
             );
         }
-        if frame.received.elapsed() >= STALE_AFTER {
-            ui.painter().text(
-                rect.left_top() + eg::vec2(8.0, 8.0),
-                eg::Align2::LEFT_TOP,
-                "Stale camera frame",
-                eg::FontId::proportional(14.0),
-                eg::Color32::YELLOW,
-            );
-        }
     }
 
     pub fn inspector(&self, ui: &mut eg::Ui, camera: &Camera) {
@@ -214,12 +178,7 @@ impl CameraView {
             if pose.received.elapsed() >= STALE_AFTER {
                 ui.label("Stale pose");
             }
-            if let Some(map) = pose
-                .value
-                .projection
-                .as_ref()
-                .and_then(|p| p.field_map.as_ref())
-            {
+            if let Some(map) = &pose.value.field_map {
                 ui.label(format!("{} · revision {}", map.id, map.revision));
             }
         } else {
@@ -247,82 +206,14 @@ impl CameraView {
     }
 }
 
-fn fix_lost(camera: &Camera, alignment: &Sample<crate::companion::AlignedFrame>) -> bool {
-    camera.frame.as_ref().is_some_and(|latest| {
-        latest.value.sequence > alignment.value.frame.value.sequence.saturating_add(1)
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::companion::{AlignedFrame, Pose, Projection};
-
-    fn sample_frame(sequence: u64) -> Sample<Arc<Frame>> {
-        Sample {
-            received: Instant::now(),
-            value: Arc::new(Frame {
-                sequence,
-                width: 1280,
-                height: 720,
-                rgba: Vec::new(),
-            }),
-        }
-    }
-
-    fn aligned_at(sequence: u64) -> Sample<AlignedFrame> {
-        let projection = Projection {
-            field_map: Some(crate::field_map::field_map().identity.clone()),
-            frame_sequence: sequence,
-            height_m: 0.9,
-            forward: [0.0, 1.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            fx: 0.7,
-            fy: 1.2,
-            cx: 0.5,
-            cy: 0.5,
-        };
-        Sample {
-            received: Instant::now(),
-            value: AlignedFrame {
-                frame: sample_frame(sequence),
-                pose: Pose {
-                    capture_time_unix_us: None,
-                    field_map: None,
-                    robot_reference: None,
-                    sequence,
-                    x_m: 0.0,
-                    y_m: 0.0,
-                    heading_rad: 0.0,
-                    projection: Some(projection.clone()),
-                },
-                projection,
-            },
-        }
-    }
-
-    #[test]
-    fn fix_lost_triggers_after_unmatched_frames_and_clears_on_reacquisition() {
-        let mut camera = Camera::default();
-        let aligned = aligned_at(2);
-        camera.frame = Some(sample_frame(2));
-        assert!(!fix_lost(&camera, &aligned));
-        // One frame ahead (in-flight pose upload) does not drop alignment immediately.
-        camera.frame = Some(sample_frame(3));
-        assert!(!fix_lost(&camera, &aligned));
-        // Second consecutive unmatched frame signals loss of fix immediately.
-        camera.frame = Some(sample_frame(4));
-        assert!(fix_lost(&camera, &aligned));
-        // Reacquisition at sequence 5 clears fix_lost.
-        let reacquired = aligned_at(5);
-        camera.frame = Some(sample_frame(5));
-        assert!(!fix_lost(&camera, &reacquired));
-    }
-}
-
 fn fit(rect: eg::Rect, native: eg::Vec2) -> eg::Rect {
-    let scale = (rect.width() / native.x).min(rect.height() / native.y);
-    eg::Rect::from_center_size(rect.center(), native * scale)
+    let aspect = native.x / native.y;
+    let size = if rect.width() <= rect.height() * aspect {
+        eg::vec2(rect.width(), rect.width() / aspect)
+    } else {
+        eg::vec2(rect.height() * aspect, rect.height())
+    };
+    eg::Rect::from_center_size(rect.center(), size)
 }
 
 fn split(rect: eg::Rect, native: eg::Vec2) -> [eg::Rect; 2] {

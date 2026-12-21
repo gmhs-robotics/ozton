@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::{Listener, SessionStatus};
 
@@ -41,17 +41,14 @@ fn paired_iphone_diagnostics_reach_the_hub_journal() {
     assert!(accepted.starts_with("HTTP/1.1 204"), "{accepted}");
 
     let journal = std::fs::read_to_string(crate::desktop_journal::path().unwrap()).unwrap();
-    assert!(
-        journal
-            .lines()
-            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-            .any(|event| {
-                event["source"] == "iPhone"
-                    && event["level"] == "INFO"
-                    && event["message"]
-                        == "journal-test capture captured_at_ms=123456 cadence fixture"
-            })
-    );
+    assert!(journal
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .any(|event| {
+            event["source"] == "iPhone"
+                && event["level"] == "INFO"
+                && event["message"] == "journal-test capture captured_at_ms=123456 cadence fixture"
+        }));
 }
 
 #[test]
@@ -88,16 +85,14 @@ fn companion_contract_accepts_independent_camera_feeds() {
     assert!(
         request(&listener, "POST", front, &frame(3), b"invalid JPEG").starts_with("HTTP/1.1 422")
     );
-    assert!(
-        request(
-            &listener,
-            "POST",
-            front,
-            &frame(3),
-            &vec![0; super::http::MAX_JPEG + 1]
-        )
-        .starts_with("HTTP/1.1 413")
-    );
+    assert!(request(
+        &listener,
+        "POST",
+        front,
+        &frame(3),
+        &vec![0; super::http::MAX_JPEG + 1]
+    )
+    .starts_with("HTTP/1.1 413"));
 
     let status: serde_json::Value =
         serde_json::from_str(include_str!("../../companion/v1/status.json")).unwrap();
@@ -252,11 +247,30 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     });
     assert!(pose(&payload).starts_with("HTTP/1.1 400"));
     payload["field_map"] = serde_json::to_value(&crate::field_map::field_map().identity).unwrap();
+    payload["viewpoint"] = json!({
+        "field_map": payload["field_map"],
+        "height_m": 0.95,
+        "forward": [0.0, 1.0, 0.0],
+        "up": [0.0, 0.0, 1.0],
+        "fx": 0.7, "fy": 1.2, "cx": 0.5, "cy": 0.5,
+        "image_aspect_ratio": 0.0
+    });
+    assert!(pose(&payload).starts_with("HTTP/1.1 400"));
+    payload["viewpoint"]["image_aspect_ratio"] = json!(4.0 / 3.0);
+    payload["viewpoint"]["frame_sequence"] = 1.into();
+    assert!(pose(&payload).starts_with("HTTP/1.1 400"));
+    payload["viewpoint"]
+        .as_object_mut()
+        .unwrap()
+        .remove("frame_sequence");
     payload["robot_reference"]["tag_id"] = 1.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 400"));
     payload["robot_reference"]["tag_id"] = 200.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 204"));
     let snapshot = listener.cameras()["tripod"].clone();
+    assert!(snapshot.frame.is_none());
+    assert!(snapshot.alignment.is_none());
+    assert!(snapshot.pose.as_ref().unwrap().value.viewpoint.is_some());
     assert_eq!(snapshot.current_reference().unwrap().x_m, 0.42);
     assert!(snapshot.frame.is_none());
     assert!(snapshot.alignment.is_none());

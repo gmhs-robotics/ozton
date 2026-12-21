@@ -203,10 +203,8 @@ impl Workspace {
                     (Source::Camera(view), Some(Data::Camera(camera))) => {
                         let (field, focused) =
                             view.viewports(ui, viewport, camera, &mut tab.replay);
-                        tab.viewport = field;
-                        if let Some(field_rect) = field {
-                            paint_tab_3d(ui, field_rect, tab);
-                        }
+                        tab.viewport = Some(field);
+                        paint_tab_3d(ui, field, tab);
                         if focused {
                             focus = Some(id);
                         }
@@ -238,6 +236,7 @@ impl Workspace {
                     }
                     _ => {}
                 }
+                tab.viewport_controls(ui, viewport);
             });
         }
         if let Some(id) = focus {

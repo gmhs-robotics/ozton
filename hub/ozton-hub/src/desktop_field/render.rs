@@ -45,7 +45,7 @@ impl Replay {
                 return;
             }
         }
-        self.render_live(rect, cfg, assets, robot, data.fallback_pose);
+        self.render_live(rect, cfg, assets, robot, data.fallback_pose, None);
     }
 }
 
@@ -214,9 +214,7 @@ impl App {
                         match (&mut tab.source, &tab.data) {
                             (Source::Camera(view), Some(Data::Camera(camera))) => {
                                 let (field, _) = view.viewports(ui, rect, camera, &mut tab.replay);
-                                if let Some(field_rect) = field {
-                                    paint_tab_3d(ui, field_rect, tab);
-                                }
+                                paint_tab_3d(ui, field, tab);
                             }
                             (_, Some(Data::Telemetry(data))) => {
                                 let response = ui.interact(
@@ -242,6 +240,7 @@ impl App {
                             }
                             _ => {}
                         }
+                        tab.viewport_controls(ui, rect);
                     });
             });
             if want_attach {
