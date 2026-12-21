@@ -81,6 +81,11 @@ impl Tab {
                 if let Source::Simulation(sim) = &mut self.source {
                     sim.controls_panel(ui, data.session.is_some());
                 }
+                if let Source::Replay { run, index } = &self.source {
+                    if let Some(streams) = run.stream_timing.get(*index) {
+                        self.replay.recording_timing(ui, streams);
+                    }
+                }
                 if let (Some(session), Some(report)) = (&data.session, &data.report) {
                     let interactive = matches!(&self.source, Source::Simulation(_))
                         && data.streaming
