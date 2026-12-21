@@ -366,7 +366,7 @@ impl Capture {
     fn open(path: &Path, view: Arc<Mutex<Arc<View>>>) -> std::io::Result<Self> {
         Ok(Self {
             receiver: Receiver::default(),
-            file: Recording::open(path, view, "usb")?,
+            file: Recording::open(path, view, "usb", &[])?,
             rows: 0,
         })
     }

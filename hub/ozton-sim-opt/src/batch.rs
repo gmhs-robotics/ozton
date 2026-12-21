@@ -3,8 +3,7 @@
 
 use std::{
     collections::BTreeMap,
-    fs::OpenOptions,
-    io::{BufWriter, ErrorKind, Read, Write},
+    io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -256,9 +255,9 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let mut w = BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?);
-        clock.write_header(&mut w)?;
-        Some(w)
+        let mut metadata = Vec::new();
+        clock.encode_source(&mut metadata)?;
+        Some(log::RecordingFile::create(path, &metadata)?)
     } else {
         None
     };
@@ -358,7 +357,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         if let Some(w) = log_writer.as_mut()
                             && capture_result.is_ok()
                         {
-                            capture_result = w.write_all(bytes);
+                            capture_result = w.append(bytes);
                         }
                         total_rows += 1;
                         let row = log::Row::from_packet(&packet, total_rows);
@@ -394,7 +393,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         if let Some(w) = log_writer.as_mut() {
                             capture_result = capture_result
                                 .and_then(|()| snapshots.encode(&mut frame, &snap))
-                                .and_then(|()| w.write_all(&frame));
+                                .and_then(|()| w.append(&frame));
                         }
                         truth.push(snap);
                     }
@@ -440,7 +439,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                                 }
                                 _ => return Ok(()),
                             }
-                            w.write_all(&frame)
+                            w.append(&frame)
                         });
                     }
                 }
@@ -459,11 +458,8 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
 
     let _ = child.kill();
     let _ = child.wait();
-    capture_result?;
-    if let Some(mut w) = log_writer {
-        w.flush()?;
-        w.get_ref().sync_data()?;
-    }
+    let sync_result = log_writer.map_or(Ok(()), |mut writer| writer.sync());
+    capture_result.and(sync_result)?;
 
     let wall_elapsed_s = start.elapsed().as_secs_f64();
     let sim_duration_s = truth

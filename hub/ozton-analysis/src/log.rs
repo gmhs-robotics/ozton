@@ -8,7 +8,9 @@ use ozton_diagnostics::wire::{self, Packet};
 
 mod clock;
 mod row;
+mod writer;
 pub use row::{FieldValue, Row};
+pub use writer::RecordingFile;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct RecordingIntegrity {

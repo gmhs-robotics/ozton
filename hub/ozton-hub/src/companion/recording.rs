@@ -1,10 +1,11 @@
 use std::{
-    fs::{self, File},
-    io::{self, Seek as _, Write as _},
+    fs, io,
     path::{Path, PathBuf},
+    sync::Mutex,
     time::Duration,
 };
 
+use ozton_analysis::log::RecordingFile;
 use ozton_diagnostics::wire::{self, Value};
 
 use super::Pose;
@@ -12,14 +13,13 @@ use crate::field_map::Identity;
 
 pub(super) struct Recording {
     pub path: PathBuf,
-    file: File,
+    file: Mutex<RecordingFile>,
 }
 
 impl Recording {
     pub(super) fn create(dir: &Path, publisher: &str) -> io::Result<Self> {
         fs::create_dir_all(dir)?;
         let path = dir.join(crate::desktop_field::capture_name("camera"));
-        let mut file = File::create_new(&path)?;
         let mut metadata = Vec::new();
         wire::encode(
             &mut metadata,
@@ -31,8 +31,7 @@ impl Recording {
                 ("clock", Value::Text("unix_microseconds")),
             ],
         )?;
-        file.write_all(wire::FILE_HEADER)?;
-        file.write_all(&metadata)?;
+        let file = Mutex::new(RecordingFile::create(&path, &metadata)?);
         Ok(Self { path, file })
     }
 
@@ -43,17 +42,10 @@ impl Recording {
             Self::encode_pose(pose, map, &mut record, &mut batch)?;
         }
 
-        let mut file = &self.file;
-        let start = file.stream_position()?;
-        if let Err(error) = file.write_all(&batch) {
-            if let Err(rollback) = file.set_len(start) {
-                return Err(io::Error::other(format!(
-                    "camera recording write failed ({error}) and truncation failed ({rollback})"
-                )));
-            }
-            return Err(error);
-        }
-        Ok(())
+        self.file
+            .lock()
+            .map_err(|_| io::Error::other("camera recording writer failed"))?
+            .append_now(&batch)
     }
 
     fn encode_pose(

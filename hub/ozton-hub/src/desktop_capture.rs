@@ -1,13 +1,14 @@
 //! A recording writer and a background inspector that follows its flushed bytes.
 
 use std::{
-    fs::{File, OpenOptions},
-    io::{self, BufWriter, Read, Write},
+    fs::File,
+    io::{self, Read},
     path::Path,
     sync::{Arc, Condvar, Mutex},
     thread::{self, JoinHandle},
 };
 
+use ozton_analysis::log::RecordingFile;
 use ozton_diagnostics::wire::{self, Decoder};
 
 mod window;
@@ -37,7 +38,7 @@ struct Progress {
 type Publication = Arc<(Mutex<Progress>, Condvar)>;
 
 pub(super) struct Recording {
-    file: BufWriter<File>,
+    file: RecordingFile,
     written: Checkpoint,
     publication: Publication,
     inspector: Option<JoinHandle<()>>,
@@ -49,10 +50,9 @@ impl Recording {
         path: &Path,
         view: Arc<Mutex<Arc<View>>>,
         source: &'static str,
+        metadata_frames: &[u8],
     ) -> io::Result<Self> {
-        let mut file = BufWriter::new(OpenOptions::new().write(true).create_new(true).open(path)?);
-        file.write_all(wire::FILE_HEADER)?;
-        file.flush()?;
+        let file = RecordingFile::create(path, metadata_frames)?;
         // The inspector needs its own file offset. Cloning the writer handle shares its offset.
         let reader = File::open(path)?;
         let publication = Publication::default();
@@ -72,7 +72,7 @@ impl Recording {
         Ok(Self {
             file,
             written: Checkpoint {
-                bytes: wire::FILE_HEADER.len() as u64,
+                bytes: (wire::FILE_HEADER.len() + metadata_frames.len()) as u64,
                 rejected: 0,
             },
             publication,
@@ -82,7 +82,7 @@ impl Recording {
     }
 
     pub fn append(&mut self, frames: &[u8]) -> io::Result<()> {
-        self.file.write_all(frames)?;
+        self.file.append(frames)?;
         self.written.bytes += frames.len() as u64;
         Ok(())
     }
@@ -108,7 +108,7 @@ impl Recording {
 
     pub fn sync(&mut self) -> io::Result<()> {
         self.publish()?;
-        self.file.get_ref().sync_data()
+        self.file.sync()
     }
 
     pub fn finish(&mut self) -> io::Result<()> {
