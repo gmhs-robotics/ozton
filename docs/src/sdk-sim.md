@@ -29,7 +29,14 @@ nix run .#sim-cli -- capabilities
 
 Or launch **Ozton Hub** (`nix run .#hub`), open a project with a simulation configuration, and choose **Field → Sessions → Add → Simulation**. Simulated sessions use the exact same 3D field renderer, timeline, telemetry stream, and binary `.log` format as real USB and replay sessions.
 
-For your own robot, save its surveyed hardware in `robot.yaml` and import the Onshape assembly. The headless `sim-import-onshape SOURCE /path/to/project/sim_robot.json` command reads `robot.yaml` next to that output. Review the bindings in **Robot setup → Simulation → CAD device bindings**. A saved binding maps the CAD component to its device key in `robot.yaml`. The desktop simulator, CLI, and MCP read current hardware settings on each run. If you rename or remove a device, update its binding before starting the simulation. Keep the CAD chassis frame aligned with the surveyed chassis frame when using a distance sensor mount from `robot.yaml`.
+## Set up a new CAD model
+
+1. Open the robot project folder in Hub. Export the GLB and the assembly JSON from the same Onshape revision, keeping separate model nodes for moving assemblies. Under **Robot setup → Simulation**, import the assembly JSON or fetch the assembly and GLB from Onshape. With a local GLB, use **Model & field → Import GLB…** to attach it to the project.
+2. Review the importer’s bodies, joints, transmissions, and warnings. Under **CAD device bindings**, link each recognized component to its device in `robot.yaml` and save `sim_robot.json`. Edit the wiring and surveyed mounts in **Hardware**. Align the CAD chassis frame to the surveyed chassis frame so distance mounts use the correct axes.
+3. Use **Field → Sessions → Add → Simulation** to run the project firmware. Hub, CLI, and MCP check the current source and hardware with Cargo before starting each run. The host build uses Cargo 1.97 or newer and the project's pinned nightly toolchain. It reuses host build artifacts in `.ozton/sim-target` and resolves the SDK patch in a separate lockfile. If your project has multiple binaries, set `package.default-run` in `Cargo.toml`.
+4. For firmware recordings, use **Model & field → Replay joints** to bind recorded joint names to the moving GLB nodes. Set the model’s exported rest position and positive travel axis. Override records `lift` in metres and `pivot` in radians, both relative to their startup references. Open a recording in **Field** and scrub through a lift or pivot move to check direction and travel.
+
+The headless equivalent for a local assembly is `sim-import-onshape SOURCE /path/to/project/sim_robot.json`. The importer reads `robot.yaml` beside the output. Use `sim-run` or `sim_run` in MCP to run the firmware and record a session under `runs/`.
 
 ## Limitations
 

@@ -3,6 +3,7 @@
 
 pub mod batch;
 pub mod calibrate;
+mod host_build;
 pub mod recording;
 
 use std::path::{Path, PathBuf};
@@ -12,11 +13,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use batch::{
-    build_host_sim_binary, expected_host_sim_binary, optimize_auton, pose_jitter_for_seed,
-    run_parallel_batch, run_single_rollout, AutonCandidateEval, AutonOptConfig, AutonOptReport,
-    ParamAxis, SingleRolloutRequest,
+    optimize_auton, pose_jitter_for_seed, run_parallel_batch, run_single_rollout,
+    AutonCandidateEval, AutonOptConfig, AutonOptReport, ParamAxis, SingleRolloutRequest,
 };
 pub use calibrate::{calibrate_from_logs, calibrate_from_sessions};
+pub use host_build::build_host_sim_binary;
 
 #[derive(Debug, Error)]
 pub enum OptError {
@@ -68,7 +69,6 @@ pub struct BatchRolloutConfig {
     pub pose_jitter_m: f64,
     pub heading_jitter_rad: f64,
     pub workers: usize,
-    pub rebuild: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

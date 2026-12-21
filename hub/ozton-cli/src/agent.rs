@@ -16,7 +16,7 @@ pub fn capabilities() -> Value {
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
         "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",
         "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION","fit-drive-load LOG SESSION PROJECT START_S END_S","fit-pulses LOG SESSION","fit-coast LOG SESSION",
-        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED] [rebuild|norebuild]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS]","sim-calibrate DIRECTORY LOG [MAX_ITERS] [OUT_PARAMS_JSON]","sim-import-onshape SOURCE_JSON_OR_URL [OUT_SPEC_JSON]","sim-fields","init DIRECTORY NAME","validate DIRECTORY","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
+        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS]","sim-calibrate DIRECTORY LOG [MAX_ITERS] [OUT_PARAMS_JSON]","sim-import-onshape SOURCE_JSON_OR_URL [OUT_SPEC_JSON]","sim-fields","init DIRECTORY NAME","validate DIRECTORY","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "pose_comparison":crate::pose_comparison::help(),
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
@@ -349,11 +349,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             let field = a.get(3).map(String::as_str);
             let duration_s: f64 = if a.len() > 4 { num(a, 4)? } else { 25.0 };
             let seed: u64 = if a.len() > 5 { num(a, 5)? } else { 0 };
-            let rebuild = a
-                .get(6)
-                .map(String::as_str)
-                .is_none_or(|v| !matches!(v, "0" | "false" | "norebuild" | "no"));
-            crate::sim::run_with_options(root, &route, field, duration_s, seed, rebuild)?
+            crate::sim::run_with_options(root, &route, field, duration_s, seed)?
         }
         "sim-batch" => {
             let root = Path::new(arg(a, 1)?);

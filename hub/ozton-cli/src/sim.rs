@@ -52,7 +52,6 @@ pub fn run_with_options(
     field_opt: Option<&str>,
     duration_s: f64,
     seed: u64,
-    rebuild: bool,
 ) -> Result<Value, String> {
     if !cfg!(unix) {
         return Err("Physics simulator requires Unix sockets".into());
@@ -66,7 +65,7 @@ pub fn run_with_options(
     let field_id = resolve_field_id(&spec, route, field_opt);
     FieldRegistry::resolve(&field_id)?;
 
-    let binary = build_host_sim_binary(project_root, rebuild).map_err(|e| e.to_string())?;
+    let binary = build_host_sim_binary(project_root).map_err(|e| e.to_string())?;
 
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -173,7 +172,6 @@ pub fn batch(
         pose_jitter_m: (jitter_mm * 0.001).max(0.0),
         heading_jitter_rad: 0.0,
         workers,
-        rebuild: true,
     };
     let report = run_parallel_batch(&cfg).map_err(|e| e.to_string())?;
     Ok(json!({

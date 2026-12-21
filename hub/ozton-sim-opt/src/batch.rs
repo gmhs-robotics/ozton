@@ -7,10 +7,7 @@ use std::{
     io::{BufWriter, ErrorKind, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{
-        Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -26,10 +23,11 @@ use ozton_sim_core::{
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{BatchReport, BatchRolloutConfig, OptError, RolloutEvent, RolloutOutcome};
+use crate::{
+    BatchReport, BatchRolloutConfig, OptError, RolloutEvent, RolloutOutcome, build_host_sim_binary,
+};
 
 static UNIQUE_SEQ: AtomicU64 = AtomicU64::new(1);
-static HOST_BUILD: Mutex<()> = Mutex::new(());
 
 /// Axis specification for autonomous parameter sweeps and optimization.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -55,7 +53,6 @@ pub struct AutonOptConfig {
     pub pose_jitter_m: f64,
     pub heading_jitter_rad: f64,
     pub workers: usize,
-    pub rebuild: bool,
     #[serde(default)]
     pub physics_params: Option<PhysicsParams>,
 }
@@ -176,207 +173,6 @@ pub fn score_rollout_objective(outcome: &RolloutOutcome, field_id: &str, route: 
     let completed_bonus = if outcome.completed { 100.0 } else { 0.0 };
     let collision_penalty = outcome.collision_time_s * 20.0;
     score_pts * 10.0 + completed_bonus - outcome.duration_s - collision_penalty
-}
-
-/// Locate the `hub/ozton-sim` crate directory.
-fn find_sim_sdk_dir(project_root: &Path) -> Result<PathBuf, OptError> {
-    if let Some(dir) = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(|sdk| sdk.join("ozton-sim"))
-        .filter(|p| p.join("Cargo.toml").is_file())
-    {
-        return Ok(dir);
-    }
-    if let Ok(env_dir) = std::env::var("OZTON_SIM_SDK_PATH") {
-        let p = PathBuf::from(env_dir);
-        if p.join("Cargo.toml").is_file() {
-            return Ok(p);
-        }
-    }
-    for candidate in [
-        project_root.join("hub/ozton-sim"),
-        project_root.join("ozton/hub/ozton-sim"),
-        project_root.join("../ozton/hub/ozton-sim"),
-    ] {
-        if candidate.join("Cargo.toml").is_file() {
-            return Ok(candidate);
-        }
-    }
-    Err(OptError::Sim("Could not locate hub/ozton-sim crate".into()))
-}
-
-fn host_target_triple() -> &'static str {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        "x86_64-unknown-linux-gnu"
-    }
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    {
-        "aarch64-unknown-linux-gnu"
-    }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        "aarch64-apple-darwin"
-    }
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    {
-        "x86_64-apple-darwin"
-    }
-    #[cfg(not(any(
-        all(target_os = "linux", target_arch = "x86_64"),
-        all(target_os = "linux", target_arch = "aarch64"),
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "macos", target_arch = "x86_64"),
-    )))]
-    {
-        "x86_64-unknown-linux-gnu"
-    }
-}
-
-fn parse_package_info(cargo_toml: &str, project_root: &Path) -> (String, bool) {
-    let mut in_package = false;
-    let mut in_features = false;
-    let mut pkg_name: Option<String> = None;
-    let mut has_logging = false;
-
-    for raw in cargo_toml.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') {
-            in_package = line == "[package]";
-            in_features = line == "[features]";
-            continue;
-        }
-        if in_package
-            && pkg_name.is_none()
-            && let Some(rest) = line.strip_prefix("name")
-        {
-            let rest = rest.trim();
-            if let Some(val) = rest.strip_prefix('=') {
-                let cleaned = val.trim().trim_matches('"').trim_matches('\'');
-                if !cleaned.is_empty() {
-                    pkg_name = Some(cleaned.to_owned());
-                }
-            }
-        }
-        if in_features
-            && let Some(rest) = line.strip_prefix("logging")
-            && rest.trim_start().starts_with('=')
-        {
-            has_logging = true;
-        }
-    }
-
-    let name = pkg_name.unwrap_or_else(|| {
-        project_root
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("robot")
-            .to_owned()
-    });
-    (name, has_logging)
-}
-
-/// Compute the expected compiled host simulator binary path for a robot project.
-pub fn expected_host_sim_binary(project_root: &Path) -> Result<(PathBuf, bool), OptError> {
-    let target = host_target_triple();
-    let target_dir = project_root
-        .canonicalize()?
-        .join(".ozton")
-        .join("sim-target");
-    let cargo_toml = std::fs::read_to_string(project_root.join("Cargo.toml")).map_err(|e| {
-        OptError::Sim(format!(
-            "Could not read {}: {e}",
-            project_root.join("Cargo.toml").display()
-        ))
-    })?;
-    let (bin_name, has_logging) = parse_package_info(&cargo_toml, project_root);
-    Ok((
-        target_dir.join(target).join("debug").join(bin_name),
-        has_logging,
-    ))
-}
-
-/// Build the host robot binary ONCE, patching `vex-sdk-mock` to `hub/ozton-sim`
-/// while preserving `Cargo.lock`, using `nix develop` when available on NixOS.
-pub fn build_host_sim_binary(project_root: &Path, rebuild: bool) -> Result<PathBuf, OptError> {
-    // Host builds temporarily patch the same project lockfile.
-    let _build = HOST_BUILD
-        .lock()
-        .map_err(|_| OptError::Sim("Simulator build lock poisoned".into()))?;
-    let (expected_bin, has_logging) = expected_host_sim_binary(project_root)?;
-    if !rebuild && expected_bin.is_file() {
-        return Ok(expected_bin);
-    }
-
-    let sim_sdk = find_sim_sdk_dir(project_root)?;
-    let target = host_target_triple();
-    let target_dir = project_root
-        .canonicalize()?
-        .join(".ozton")
-        .join("sim-target");
-
-    let lock_path = project_root.join("Cargo.lock");
-    let saved_lock = std::fs::read(&lock_path).ok();
-
-    let patch_arg = format!(
-        "patch.crates-io.vex-sdk-mock.path=\"{}\"",
-        sim_sdk.display()
-    );
-
-    let mut cmd = if std::env::var_os("IN_NIX_SHELL").is_some()
-        && Command::new("cargo")
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| {
-                o.status.success() && String::from_utf8_lossy(&o.stdout).contains("nightly")
-            }) {
-        Command::new("cargo")
-    } else if project_root.join("flake.nix").is_file()
-        && Command::new("nix")
-            .arg("--version")
-            .output()
-            .is_ok_and(|o| o.status.success())
-    {
-        let mut c = Command::new("nix");
-        c.args(["develop", ".", "-c", "cargo"]);
-        c
-    } else {
-        Command::new("cargo")
-    };
-
-    cmd.current_dir(project_root)
-        .args(["build", "--target", target]);
-    if has_logging {
-        cmd.args(["--features", "logging"]);
-    }
-    cmd.arg("--target-dir")
-        .arg(&target_dir)
-        .arg("--config")
-        .arg(&patch_arg)
-        .arg("--config")
-        .arg("profile.dev.opt-level=2");
-
-    let output = cmd.output();
-
-    if let Some(bytes) = saved_lock {
-        let _ = std::fs::write(&lock_path, bytes);
-    }
-
-    let output = output.map_err(|e| OptError::Sim(format!("Failed to invoke cargo: {e}")))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let tail: Vec<&str> = stderr.lines().rev().take(16).collect();
-        let snippet = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
-        return Err(OptError::Sim(format!("Sim build failed:\n{snippet}")));
-    }
-
-    if !expected_bin.is_file() {
-        return Err(OptError::Sim(format!(
-            "Built sim binary not found at {}",
-            expected_bin.display()
-        )));
-    }
-    Ok(expected_bin)
 }
 
 #[cfg(not(unix))]
@@ -933,8 +729,9 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
         ));
     }
 
-    let spec = SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
-    let binary = build_host_sim_binary(&cfg.project_root, cfg.rebuild)?;
+    let spec =
+        SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
+    let binary = build_host_sim_binary(&cfg.project_root)?;
     let pool = build_rayon_pool(cfg.workers)?;
     let empty_env = BTreeMap::new();
 
@@ -1101,8 +898,9 @@ pub fn optimize_auton(cfg: &AutonOptConfig) -> Result<AutonOptReport, OptError> 
     }
 
     let candidates = expand_param_candidates(&cfg.axes, &cfg.candidates);
-    let spec = SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
-    let binary = build_host_sim_binary(&cfg.project_root, cfg.rebuild)?;
+    let spec =
+        SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
+    let binary = build_host_sim_binary(&cfg.project_root)?;
     let pool = build_rayon_pool(cfg.workers)?;
 
     let tasks: Vec<(usize, u64)> = (0..candidates.len())

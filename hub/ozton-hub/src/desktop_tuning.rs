@@ -49,7 +49,6 @@ pub struct Tuning {
     batch_heading_jitter_deg: f64,
     batch_duration_s: f64,
     batch_workers: usize,
-    batch_rebuild: bool,
     batch_rx: Option<mpsc::Receiver<Result<BatchReport, String>>>,
     batch_result: Option<Result<BatchReport, String>>,
 }
@@ -90,7 +89,6 @@ impl Default for Tuning {
             batch_heading_jitter_deg: 2.0,
             batch_duration_s: 15.0,
             batch_workers: default_workers,
-            batch_rebuild: false,
             batch_rx: None,
             batch_result: None,
         }
@@ -667,8 +665,6 @@ impl Tuning {
                 ui.end_row();
             });
 
-        ui.checkbox(&mut self.batch_rebuild, "Force rebuild host sim binary");
-
         let busy = self.batch_rx.is_some();
         ui.horizontal(|ui| {
             if ui
@@ -691,7 +687,6 @@ impl Tuning {
                         pose_jitter_m: self.batch_jitter_mm / 1000.0,
                         heading_jitter_rad: self.batch_heading_jitter_deg.to_radians(),
                         workers: self.batch_workers,
-                        rebuild: self.batch_rebuild,
                     };
                     let (tx, rx) = mpsc::channel();
                     self.batch_rx = Some(rx);
