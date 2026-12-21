@@ -31,6 +31,8 @@ Each record has its own timestamp. There is no file-wide sample rate. Firmware r
 
 Version 4 starts with `OZLOG` followed by byte `04`. Each record has a two-byte sync marker (`D3 04`), a little-endian payload length, a payload of up to 4,096 bytes, and a little-endian CRC-16/CCITT-FALSE over the encoded length and payload. The payload identifies the record kind and holds a varint microsecond timestamp and typed fields. The shared implementation in `robot/ozton-diagnostics/src/wire/` defines the exact encoding and symbol table. The frequently emitted robot pose uses a fixed layout with 32-bit measurements and registration/trust flags. USB adds escaped delimiters and removes that envelope before appending the validated record to disk. The binary reader recovers after damaged frames and rejects recordings with other schema headers.
 
+Replay flags recovered recordings and shows the amount of damage on hover. CLI inspection and MCP include `recording_integrity`, with separate counts for invalid frame candidates, bytes skipped during recovery, and trailing bytes from an incomplete frame. A damaged sync marker can add discarded bytes without producing a frame candidate. Transport and firmware drop reports track loss during capture, independently of these checks on the saved file.
+
 ## Controller USB
 
 Pair the V5 Controller with the Brain and plug the Controller into the computer. Start logging-enabled firmware, open **Field → Add → USB robot**, select the Controller and press **Connect**. The original capture saves automatically. Use **Stop & review** before uploading firmware so the uploader can acquire the Controller port.

@@ -32,7 +32,7 @@ const TOOLS: &[ToolDef] = &[
     ),
     (
         "inspect",
-        "Reconstruct a recorded run (defaults to the log currently open in Ozton Hub): phases, route outcomes, faults, registration, profiling and metrics.",
+        "Inspect a recorded run (defaults to the log open in Ozton Hub) for recording integrity, competition modes, route outcomes, faults, registration, profiling and metrics.",
         &[("log", "optional_string")],
     ),
     (

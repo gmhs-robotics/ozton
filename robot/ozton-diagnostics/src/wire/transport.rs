@@ -1,7 +1,7 @@
 //! Binary USB envelope. The V5 controller FIFO can append NUL padding;
 //! reserve NUL, escape it on the wire, and delimit independently of USB reads.
 //! The recovered packet is exactly the SD packet, including its CRC.
-use super::{Decoder, MAX_PAYLOAD, Packet};
+use super::{MAX_PAYLOAD, PREFIX, Packet};
 
 const DELIMITER: u8 = 0xfe;
 const ESCAPE: u8 = 0xff;
@@ -37,15 +37,11 @@ impl Receiver {
                 continue;
             } // controller FIFO padding
             if byte == DELIMITER {
-                if self.started && !self.bytes.is_empty() {
-                    let mut decoder = Decoder::default();
-                    decoder.push(&self.bytes);
-                    if !self.escaped {
-                        if let Some(frame) = decoder.next().filter(|p| p.bytes() == self.bytes) {
-                            packet(frame);
-                        } else {
-                            self.rejected = self.rejected.saturating_add(1);
-                        }
+                if self.started && (!self.bytes.is_empty() || self.escaped) {
+                    if !self.escaped
+                        && let Some(frame) = Packet::from_frame(&self.bytes)
+                    {
+                        packet(frame);
                     } else {
                         self.rejected = self.rejected.saturating_add(1);
                     }
@@ -66,7 +62,7 @@ impl Receiver {
                     3 => self.bytes.push(ESCAPE),
                     _ => {
                         self.started = false;
-                        self.rejected += 1;
+                        self.rejected = self.rejected.saturating_add(1);
                     }
                 }
             } else if byte == ESCAPE {
@@ -74,10 +70,10 @@ impl Receiver {
             } else {
                 self.bytes.push(byte);
             }
-            if self.bytes.len() > MAX_PAYLOAD + 8 {
+            if self.bytes.len() > PREFIX + MAX_PAYLOAD + 2 {
                 self.started = false;
                 self.bytes.clear();
-                self.rejected += 1;
+                self.rejected = self.rejected.saturating_add(1);
             }
         }
     }
@@ -110,5 +106,28 @@ mod tests {
         }
         assert_eq!(&capture[FILE_HEADER.len()..], frame.as_slice());
         assert_eq!(receiver.rejected, 1);
+    }
+
+    #[test]
+    fn rejects_envelopes_without_exactly_one_complete_frame() {
+        let mut frame = Vec::new();
+        encode(&mut frame, "POSE", None, [("x", Value::Number(1.0))]).unwrap();
+        let mut receiver = Receiver::default();
+        let mut envelope = Vec::new();
+        let mut two_frames = frame.clone();
+        two_frames.extend_from_slice(&frame);
+        wrap(&two_frames, &mut envelope);
+        receiver.push(&envelope, |_| panic!("accepted two frames in one envelope"));
+        receiver.push(&[DELIMITER, ESCAPE, DELIMITER], |_| {
+            panic!("accepted a dangling escape");
+        });
+        assert_eq!(receiver.rejected, 2);
+
+        wrap(&frame, &mut envelope);
+        let mut recovered = Vec::new();
+        receiver.push(&envelope, |packet| {
+            recovered.extend_from_slice(packet.bytes())
+        });
+        assert_eq!(recovered, frame);
     }
 }

@@ -189,6 +189,7 @@ pub fn summary(s: &Session) -> Value {
         .map(row)
         .collect();
     json!({"duration_s":s.duration,"decoded_rows":s.rows.len(),"invalid_or_truncated":s.skipped,
+        "recording_integrity":s.recording_integrity,
         "tracking_clock_offset_ms":s.tracking_offset_ms,"build":build,"record_counts":kinds,
         "first_pose":first_pose,"registration":registration,"mode_intervals":mode_intervals,"routes":routes,
         "warnings":warnings,"errors":errors,"paths":paths.into_values().collect::<Vec<_>>(),"recording_loss":loss,"range_status_counts":ranges,"distance_port_counts":ports,
