@@ -57,13 +57,13 @@ struct FieldScannerView: View {
             let isLandscape = geo.size.width > geo.size.height && geo.size.width >= 560
             TimelineView(.periodic(from: .now, by: 0.10)) { timeline in
                 let now = max(timeline.date, Date())
-                let isFresh = store.isCurrentPoseFresh(now: now)
+                let snapshot = store.overlay.snapshot(at: now)
                 if isLandscape {
                     HStack(spacing: 0) {
-                        cameraStage(now: now)
+                        cameraStage(snapshot: snapshot)
                             .frame(width: geo.size.width * 0.56)
                         ScrollView {
-                            summaryColumn(now: now, isFresh: isFresh)
+                            summaryColumn(now: now, snapshot: snapshot)
                                 .padding(16)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -71,11 +71,11 @@ struct FieldScannerView: View {
                     }
                 } else {
                     VStack(spacing: 0) {
-                        cameraStage(now: now)
+                        cameraStage(snapshot: snapshot)
                             .frame(maxWidth: .infinity)
                             .frame(height: max(260, geo.size.height * 0.56))
                         ScrollView {
-                            summaryColumn(now: now, isFresh: isFresh)
+                            summaryColumn(now: now, snapshot: snapshot)
                                 .padding(16)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -86,14 +86,14 @@ struct FieldScannerView: View {
         }
     }
 
-    private func cameraStage(now: Date) -> some View {
+    private func cameraStage(snapshot: ScannerOverlayState.Snapshot?) -> some View {
         ZStack {
             Color(hex: 0x0C0D10)
             CameraPreviewLayerView(session: store.captureService.session) { orientation in
                 store.updateInterfaceOrientation(orientation)
             }
             FieldOverlayCanvas(
-                snapshot: store.overlay.snapshot(at: now),
+                snapshot: snapshot,
                 fieldMap: store.fieldMap,
                 showFieldBoundary: store.showFieldBoundary,
                 accentColor: palette.accent
@@ -111,14 +111,14 @@ struct FieldScannerView: View {
         }
     }
 
-    private func summaryColumn(now: Date, isFresh: Bool) -> some View {
-        let gpsCount = store.liveFrame?.analysis.outlines.filter { $0.kind == .gps }.count ?? 0
-        let pose = isFresh ? store.liveFrame?.analysis.pose : nil
-        let displayPose = pose ?? store.overlay.snapshot(at: now)?.pose
+    private func summaryColumn(now: Date, snapshot: ScannerOverlayState.Snapshot?) -> some View {
+        let seesStrip = snapshot?.outlines.contains { $0.kind == .gps } ?? false
+        let pose = snapshot?.pose
+        let isStale = store.liveFrame?.analysis.pose != nil && !store.isCurrentPoseFresh(now: now)
 
         return VStack(alignment: .leading, spacing: 14) {
             // Headline state per v2.1 §07
-            Text(stateHeadline(pose: pose, gpsCount: gpsCount, isFresh: isFresh))
+            Text(stateHeadline(pose: pose, isStale: isStale, now: now))
                 .font(.title2.weight(.bold))
                 .foregroundStyle(palette.text)
 
@@ -126,20 +126,20 @@ struct FieldScannerView: View {
             VStack(spacing: 8) {
                 readingRow(
                     label: "Heading",
-                    value: displayPose.map { String(format: "%.1f°", $0.headingRad * 180.0 / .pi) } ?? "—",
-                    unavailable: displayPose == nil
+                    value: pose.map { String(format: "%.1f°", $0.headingRad * 180.0 / .pi) } ?? "—",
+                    unavailable: pose == nil
                 )
                 readingRow(
                     label: "Position",
-                    value: displayPose.map {
+                    value: pose.map {
                         "\(store.selectedUnits.formatLength(meters: $0.xM)), \(store.selectedUnits.formatLength(meters: $0.yM))"
                     } ?? "—",
-                    unavailable: displayPose == nil
+                    unavailable: pose == nil
                 )
             }
 
             // Actionable guidance or send status
-            Text(guidanceMessage(pose: pose, gpsCount: gpsCount, isFresh: isFresh))
+            Text(guidanceMessage(pose: pose, seesStrip: seesStrip, isStale: isStale))
                 .font(.body)
                 .foregroundStyle(palette.muted)
 
@@ -224,17 +224,19 @@ struct FieldScannerView: View {
         }
     }
 
-    private func stateHeadline(pose: GpsPoseEstimate?, gpsCount: Int, isFresh: Bool) -> String {
+    private func stateHeadline(pose: GpsPoseEstimate?, isStale: Bool, now: Date) -> String {
         if let pose {
             let wallLabel = pose.stripIDs.count == 1 ? "1 wall" : "\(pose.stripIDs.count) walls"
             return "Field located (\(wallLabel))"
         }
-        if store.liveFrame?.analysis.pose != nil && !isFresh {
+        if isStale {
             return "Pose stale"
         }
         let analysis = store.liveFrame?.analysis
         if analysis == nil && (store.isPreviewing || store.isCameraStarting) { return "Starting camera" }
-        if let last = store.lastLocalizedAt, Date().timeIntervalSince(last) < 0.5 { return "Reacquiring field pose" }
+        if let last = store.lastLocalizedAt, (0..<0.5).contains(now.timeIntervalSince(last)) {
+            return "Reacquiring field pose"
+        }
         switch analysis?.status {
         case .noCalibration:
             return "Intrinsics unavailable"
@@ -247,13 +249,13 @@ struct FieldScannerView: View {
         }
     }
 
-    private func guidanceMessage(pose: GpsPoseEstimate?, gpsCount: Int, isFresh: Bool) -> String {
+    private func guidanceMessage(pose: GpsPoseEstimate?, seesStrip: Bool, isStale: Bool) -> String {
         if let pose {
             let quality = String(format: "%.2f px RMSE", pose.reprojectionRMSEPx)
             if !store.isConnected {
                 return "Local only (\(quality)). Connect to send this pose."
             }
-            if !store.isPoseMapMatched {
+            if pose.fieldMap != store.hubFieldMap {
                 return "Phone and Hub field maps do not match."
             }
             switch store.sendPoseState {
@@ -264,16 +266,16 @@ struct FieldScannerView: View {
             case .sending:
                 return "Waiting for Hub acknowledgment…"
             case .idle:
-                return "Connected (\(quality)). Tap Send pose to share this fix."
+                return "Connected (\(quality)). Send pose shares a fresh fix."
             }
         }
-        if store.liveFrame?.analysis.pose != nil && !isFresh {
+        if isStale {
             return "Tracking paused or stale. Aim at any VEX GPS wall strip to reacquire."
         }
         let analysis = store.liveFrame?.analysis
         switch analysis?.status {
         case .noCalibration:
-            return gpsCount > 0
+            return seesStrip
                 ? "GPS strip outlined; waiting for live camera intrinsics from iOS."
                 : "Waiting for live camera intrinsics from iOS."
         case .ambiguous:
@@ -281,7 +283,7 @@ struct FieldScannerView: View {
         case .metalUnavailable:
             return "Metal vision pipeline is unavailable on this device."
         case .noSupport, .localized, .none:
-            if gpsCount > 0 {
+            if seesStrip {
                 return "GPS strip outlined — move closer or square up slightly to resolve 3D pose."
             }
             return "Point the camera at any section of a stock VEX GPS wall strip."
