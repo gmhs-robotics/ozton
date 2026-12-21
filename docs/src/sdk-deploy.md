@@ -14,7 +14,7 @@ icon = "robot"
 compress = true
 ```
 
-When a `logging` feature exists in your `Cargo.toml`, Ozton Hub exposes an **Enable logging** toggle in the **Deploy** tab.
+When a `logging` feature exists in your `Cargo.toml`, Ozton Hub exposes an **Enable logging** toggle in the **Firmware** workspace.
 
 ## Staged builds
 
@@ -27,7 +27,7 @@ Build and upload are deliberately independent: uploading transfers the exact sta
 
 ### Managing builds
 
-In the **Deploy** tab:
+In **Firmware**:
 
 - Click **Refresh** to rescan `.ozton/builds`.
 - Click **Delete selected** to remove one staged build.
@@ -53,8 +53,8 @@ ozton-cli upload /path/to/my-robot <artifact-id> 1 --confirm
 
 ## Differential uploads and cold refreshes
 
-With `upload-strategy = "differential"`, `ozton-v5` sends only a compressed binary patch relative to the base binary already cached for that slot. Check **Refresh differential base** in the **Deploy** tab (or pass `--cold`) whenever you want to replace the base image completely.
+With `upload-strategy = "differential"`, `ozton-v5` sends only a compressed binary patch relative to the base binary already cached for that slot. Check **Refresh differential base** in **Firmware** (or pass `--cold`) whenever you want to replace the base image completely.
 
 ## Controlling slots
 
-From the **Deploy** tab (when Live USB is disconnected), **Run slot** and **Stop slot** start or stop the program installed in the selected Brain slot over native CDC2.
+In **Firmware**, **Run slot** and **Stop slot** start or stop the program installed in the selected Brain slot over native CDC2 when live USB capture is disconnected.

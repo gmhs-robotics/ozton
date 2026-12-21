@@ -241,7 +241,7 @@ impl CameraView {
                 ui.label("Lock a tripod and observe the chassis tag on the phone.");
             }
             if camera.recording_path().is_some() {
-                ui.weak("Open Review capture, then choose Compare poses from the Field + menu.");
+                ui.weak("Open Review capture, then choose Layout → Compare poses in Field.");
             }
         });
     }

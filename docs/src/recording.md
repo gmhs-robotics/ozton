@@ -10,7 +10,7 @@ Enable the firmware’s `logging` feature to record VEX telemetry. Ozton writes 
 | iPhone companion | `<project>/runs/camera-*.log` | Camera pose from stock VEX GPS strips and chassis pose when a surveyed robot AprilTag is observed under a locked tripod calibration |
 | Offline pose fusion | New file supplied to CLI or MCP | Fused planar chassis pose and the inputs, alignment, and variance assumptions used to produce it |
 
-Review any of these files in **Field → Add → Replay**. **Review capture** opens the data already written by a live source. USB capture without an open project asks where to store its file.
+Review any of these files in **Field → + Source → Replay recording…**. **Review capture** opens the data already written by a live source. USB capture without an open project asks where to store its file.
 
 USB and Simulator save complete recordings while Hub indexes recent telemetry in the background. Open the saved run to inspect the entire timeline.
 
@@ -50,7 +50,7 @@ Host recorders create a run with its header in place. If a disk write fails part
 
 ## Controller USB
 
-Pair the V5 Controller with the Brain and plug the Controller into the computer. Start logging-enabled firmware, open **Field → Add → USB robot**, select the Controller and press **Connect**. The original capture saves automatically. Use **Stop & review** before uploading firmware so the uploader can acquire the Controller port.
+Pair the V5 Controller with the Brain and plug the Controller into the computer. Start logging-enabled firmware, open **Field → + Source → USB robot**, select the Controller and press **Connect**. The original capture saves automatically. Use **Stop & review** before uploading firmware so the uploader can acquire the Controller port.
 
 The SD writer batches writes and normally syncs once a second. `SD_GAP` reports dropped rows and `SD_QUEUE` reports backlog. Allow the writer to flush before removing the card. Capture over USB has its own independent loss counters.
 
