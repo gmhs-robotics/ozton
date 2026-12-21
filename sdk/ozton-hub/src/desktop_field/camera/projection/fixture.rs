@@ -83,6 +83,7 @@ impl FrameFixture {
                 }),
             },
             pose: Pose {
+                robot_reference: None,
                 sequence: self.frame_sequence,
                 x_m,
                 y_m,

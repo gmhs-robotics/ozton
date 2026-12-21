@@ -170,3 +170,83 @@ fn projection_pairs_only_with_its_own_uploaded_frame() {
     assert!(publish_pose(&pose).starts_with("HTTP/1.1 204"));
     assert_eq!(paired().value.frame.value.sequence, 2);
 }
+
+#[test]
+fn tripod_reference_requires_a_fresh_matching_frame_and_advancing_capture_clock() {
+    use serde_json::Value;
+
+    let listener = Listener::start("127.0.0.1:0".parse().unwrap()).unwrap();
+    let auth = format!("Authorization: Bearer {}\r\n", listener.token);
+    let post = |route, headers, body| {
+        request(&listener, "POST", route, &format!("{auth}{headers}"), body)
+    };
+    let frame = |sequence| {
+        post(
+            "/v1/cameras/tripod/frame",
+            format!("Content-Type: image/jpeg\r\nX-Ozton-Sequence: {sequence}\r\n"),
+            JPEG,
+        )
+    };
+    let pose = |payload: &Value| {
+        request(
+            &listener,
+            "POST",
+            "/v1/cameras/tripod/pose",
+            &format!("{auth}Content-Type: application/json\r\n"),
+            &serde_json::to_vec(payload).unwrap(),
+        )
+    };
+    let mut payload: Value =
+        serde_json::from_str(include_str!("../../companion/v1/projection.json")).unwrap();
+    let reference: Value =
+        serde_json::from_str(include_str!("../../companion/v1/robot-reference.json")).unwrap();
+    payload["robot_reference"] = reference.clone();
+    assert!(pose(&payload).starts_with("HTTP/1.1 400"));
+    assert!(frame(1).starts_with("HTTP/1.1 204"));
+    payload["robot_reference"]["tag_id"] = 1.into();
+    assert!(pose(&payload).starts_with("HTTP/1.1 400"));
+    payload["robot_reference"] = reference.clone();
+    assert!(pose(&payload).starts_with("HTTP/1.1 204"));
+    let snapshot = || listener.cameras()["tripod"].clone();
+    assert_eq!(snapshot().current_reference().unwrap().x_m, 0.42);
+    let trace = snapshot().references;
+    assert!(frame(2).starts_with("HTTP/1.1 204"));
+    assert!(snapshot().current_reference().is_none());
+
+    payload["sequence"] = 2.into();
+    payload["projection"]["frame_sequence"] = 2.into();
+    assert!(pose(&payload).starts_with("HTTP/1.1 409"));
+    payload["robot_reference"]["capture_unix_us"] =
+        (reference["capture_unix_us"].as_u64().unwrap() + 200_000).into();
+    payload["robot_reference"]["tag_id"] = 201.into();
+    assert!(pose(&payload).starts_with("HTTP/1.1 409"));
+    payload["robot_reference"]["tag_id"] = 200.into();
+    let map = payload["projection"]["field_map"].take();
+    assert!(pose(&payload).starts_with("HTTP/1.1 400"));
+    payload["projection"]["field_map"] = map;
+    assert!(pose(&payload).starts_with("HTTP/1.1 204"));
+    assert_eq!(trace.lock().unwrap().samples.len(), 2);
+
+    payload["sequence"] = 3.into();
+    payload["robot_reference"]["capture_unix_us"] =
+        (reference["capture_unix_us"].as_u64().unwrap() + 400_000).into();
+    assert!(pose(&payload).starts_with("HTTP/1.1 409"));
+    assert!(frame(3).starts_with("HTTP/1.1 204"));
+    payload["projection"]["frame_sequence"] = 3.into();
+    payload["robot_reference"] = Value::Null;
+    assert!(pose(&payload).starts_with("HTTP/1.1 204"));
+    assert!(snapshot().current_reference().is_none());
+    assert_eq!(trace.lock().unwrap().samples.len(), 2);
+
+    payload["sequence"] = 4.into();
+    payload["robot_reference"] = reference;
+    payload["robot_reference"]["lock_id"] = "ad051d0f-f01b-4ea1-bc2b-21be33559f60".into();
+    listener.data.lock().unwrap().cameras.get_mut("tripod").unwrap()
+        .frame.as_mut().unwrap().received = Instant::now() - super::STALE_AFTER;
+    assert!(pose(&payload).starts_with("HTTP/1.1 400"));
+    assert_eq!(trace.lock().unwrap().samples.len(), 2);
+    assert!(frame(4).starts_with("HTTP/1.1 204"));
+    payload["projection"]["frame_sequence"] = 4.into();
+    assert!(pose(&payload).starts_with("HTTP/1.1 204"));
+    assert_eq!(trace.lock().unwrap().samples.len(), 1);
+}

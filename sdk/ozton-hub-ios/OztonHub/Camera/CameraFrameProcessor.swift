@@ -19,6 +19,7 @@ struct ScannerMetrics: Equatable, Sendable {
 struct LiveCameraFrame: Sendable {
     let id: UInt64
     let capturedAt: Date
+    let captureUnixUs: UInt64
     let analysis: FieldAnalysis
     let metrics: ScannerMetrics
     let jpeg: EncodedFrame?
@@ -30,6 +31,7 @@ final class CameraFrameProcessor {
     private lazy var vision = MetalFieldVision.make()
     private let clock = ContinuousClock()
     private var nextID: UInt64 = 0
+    private var lastCaptureUnixUs: UInt64 = 0
     private var nextJPEGEncodeAt: ContinuousClock.Instant?
     private var recentFrameInstants: [ContinuousClock.Instant] = []
     private var droppedCount = 0
@@ -49,10 +51,14 @@ final class CameraFrameProcessor {
         orientation: CGImagePropertyOrientation,
         intrinsics: CameraIntrinsics?,
         detectRobotTags: Bool,
-        encodeJPEGForStreaming: Bool
+        encodeJPEGForStreaming: Bool,
+        captureUnixUs: UInt64? = nil
     ) -> LiveCameraFrame? {
         let start = clock.now
         let capturedAt = Date()
+        let rawUnixUs = captureUnixUs ?? UInt64(max(1.0, capturedAt.timeIntervalSince1970 * 1_000_000.0))
+        let monotonicUnixUs = max(rawUnixUs, lastCaptureUnixUs &+ 1)
+        lastCaptureUnixUs = monotonicUnixUs
         nextID &+= 1
 
         let analysis = vision?.analyze(
@@ -117,6 +123,7 @@ final class CameraFrameProcessor {
         return LiveCameraFrame(
             id: nextID,
             capturedAt: capturedAt,
+            captureUnixUs: monotonicUnixUs,
             analysis: analysis,
             metrics: metrics,
             jpeg: encodedJPEG

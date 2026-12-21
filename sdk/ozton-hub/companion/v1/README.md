@@ -21,3 +21,23 @@ Add the optional `projection` object from [projection.json](projection.json) to 
 The Hub pairs this pose with the latest JPEG from the same publisher when the sequence and field map match. It keeps the last aligned pair visible for up to two seconds while newer video arrives. Following mode then shows live video and reports no fix until the next aligned pair. Invalid projection values or an explicit field map mismatch return 400. A well-formed pose can still update the pose inspector when it omits the field map or its JPEG is unavailable.
 
 Status reports the Hub's field map ID and revision alongside current session IDs, display titles, and source kinds (`usb`, `replay`, `simulation`, `camera`). The session list may be empty. It is read-only and suitable for connection verification and a field-side session list. Poll no more than once per second.
+
+## Optional tripod robot reference
+
+A pose upload may include `robot_reference` alongside its normal camera pose and
+projection. The object describes a robot measured in that same JPEG exposure.
+The projection's current JPEG sequence and exact field map identity are required.
+Publish the reference only for a valid, explicitly locked tripod calibration and
+unique, valid chassis tag observation. Omit it on loss of tracking or lock.
+
+See [robot-reference.json](robot-reference.json) for the object.
+
+Use a new lowercase UUID for every lock. Tag IDs 200–255 use tag36h11.
+Position is the Ozton robot origin in the mapped field, in meters. Heading
+is in radians with zero along +y and positive left. Capture time is the
+phone's exposure timestamp in Unix microseconds, increasing within a lock. Send
+one reference per JPEG and express heading in `[-π, π]`.
+Confidence is a bounded geometry quality score from 0 to 1. It is not a
+probability or accuracy guarantee. Reprojection RMS is in full capture pixels.
+The Hub keeps these observations separate from robot telemetry. Replay comparison
+requires explicit clock alignment using shared events.

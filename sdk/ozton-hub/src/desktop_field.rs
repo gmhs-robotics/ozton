@@ -203,6 +203,19 @@ impl Workspace {
         }
     }
 
+    fn replay_cursor(&self) -> Option<camera::ReplayCursor> {
+        let tab = self.tabs.iter().find(|tab| Some(tab.id) == self.last_replay)?;
+        let Source::Replay { run, index } = &tab.source else {
+            return None;
+        };
+        Some(camera::ReplayCursor {
+            key: (tab.id, *index),
+            title: tab.title(),
+            session: run.sessions.get(*index)?.clone(),
+            time: tab.replay.t,
+        })
+    }
+
     pub fn usb_active(&self) -> bool {
         self.tabs
             .iter()

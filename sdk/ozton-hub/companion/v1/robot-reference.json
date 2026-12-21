@@ -1,0 +1,10 @@
+{
+  "lock_id": "c1a460f0-8693-4204-8362-e93eaaceaade",
+  "tag_id": 200,
+  "capture_unix_us": 1797789600000000,
+  "x_m": 0.42,
+  "y_m": -0.31,
+  "heading_rad": 0.6,
+  "confidence": 0.8,
+  "reprojection_rmse_px": 0.9
+}

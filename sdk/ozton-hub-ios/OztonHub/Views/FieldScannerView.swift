@@ -140,6 +140,8 @@ struct FieldScannerView: View {
                 .font(.body)
                 .foregroundStyle(palette.muted)
 
+            tripodReferenceSection
+
             if store.showTelemetryHUD, let metrics = store.liveFrame?.metrics {
                 let ageMs = max(0, now.timeIntervalSince(metrics.capturedAt) * 1000.0)
                 VStack(alignment: .leading, spacing: 4) {
@@ -189,6 +191,116 @@ struct FieldScannerView: View {
                 }
             }
         }
+    }
+
+    private var tripodReferenceSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Tripod reference")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(palette.text)
+                Spacer()
+                switch store.tripodLockState {
+                case .unlocked:
+                    Button("Lock tripod") { store.lockTripod() }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderedProminent)
+                        .tint(palette.accent)
+                        .disabled(!store.canLockTripod)
+                case .locked:
+                    Button("Unlock") { store.unlockTripod() }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                case .invalidated:
+                    Button("Re-lock") { store.lockTripod() }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderedProminent)
+                        .tint(palette.accent)
+                        .disabled(!store.canLockTripod)
+                }
+            }
+
+            switch store.tripodLockState {
+            case .unlocked:
+                Text("Lock a stationary tripod on GPS walls to measure a robot chassis tag (#\(store.tripodConfig.tagID)) independently of MCL.")
+                    .font(.caption)
+                    .foregroundStyle(palette.muted)
+                DisclosureGroup("Chassis tag setup") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Stepper("Tag ID: \(store.tripodConfig.tagID)", value: $store.tripodConfig.tagID, in: 200...255)
+                        HStack {
+                            Text("Size (mm)")
+                            Spacer()
+                            TextField(
+                                "152.4",
+                                value: Binding(
+                                    get: { store.tripodConfig.tagSizeM * 1000.0 },
+                                    set: { store.tripodConfig.tagSizeM = $0 / 1000.0 }
+                                ),
+                                format: .number.precision(.fractionLength(0...1))
+                            )
+                            .keyboardType(.decimalPad)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 72)
+                        }
+                        HStack {
+                            Text("Offset R / F (mm)")
+                            Spacer()
+                            TextField(
+                                "0",
+                                value: Binding(
+                                    get: { store.tripodConfig.mountRightM * 1000.0 },
+                                    set: { store.tripodConfig.mountRightM = $0 / 1000.0 }
+                                ),
+                                format: .number.precision(.fractionLength(0...1))
+                            )
+                            .keyboardType(.numbersAndPunctuation)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 56)
+                            TextField(
+                                "0",
+                                value: Binding(
+                                    get: { store.tripodConfig.mountForwardM * 1000.0 },
+                                    set: { store.tripodConfig.mountForwardM = $0 / 1000.0 }
+                                ),
+                                format: .number.precision(.fractionLength(0...1))
+                            )
+                            .keyboardType(.numbersAndPunctuation)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 56)
+                        }
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(palette.muted)
+                    .padding(.top, 4)
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(palette.muted)
+
+            case .locked:
+                if let ref = store.lastRobotReference {
+                    readingRow(
+                        label: "Robot #\(ref.tagID)",
+                        value: "\(store.selectedUnits.formatLength(meters: ref.xM)), \(store.selectedUnits.formatLength(meters: ref.yM)) · \(String(format: "%.1f°", ref.headingRad * 180.0 / .pi))",
+                        unavailable: false
+                    )
+                    Text(String(format: "Locked tripod · conf %.2f · %.2f px RMSE", ref.confidence, ref.reprojectionRMSEPx))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(palette.muted)
+                } else {
+                    Text("Tripod locked — waiting for unique robot tag #\(store.tripodConfig.tagID).")
+                        .font(.caption)
+                        .foregroundStyle(palette.muted)
+                }
+
+            case .invalidated(let reason):
+                Text(reason)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Color.orange)
+            }
+        }
+        .padding(10)
+        .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func readingRow(label: String, value: String, unavailable: Bool) -> some View {
