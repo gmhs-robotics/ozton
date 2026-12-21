@@ -1,11 +1,12 @@
 use std::sync::Mutex;
 
-use rustls::{pki_types::ServerName, ClientConfig, RootCertStore};
+use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
+use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_rustls::TlsConnector;
 
 use super::*;
-use crate::companion::{http, Data};
+use crate::companion::{Data, http};
 
 #[test]
 fn direct_address_requires_rfc1918_ipv4() -> Result<(), Box<dyn std::error::Error>> {
@@ -45,7 +46,12 @@ async fn serves_the_paired_leaf_and_router_over_tls() -> Result<(), Box<dyn std:
     // Exercise the TLS connection independently of the private-address policy.
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let loopback = listener.local_addr()?;
-    let router = http::router("test-only".into(), Arc::new(Mutex::new(Data::default())));
+    let project = tempfile::tempdir()?;
+    let data = Arc::new(Mutex::new(Data {
+        runs_dir: Some(project.path().join("runs")),
+        ..Data::default()
+    }));
+    let router = http::router("test-only".into(), data.clone());
     let server = async {
         let (stream, _) = listener.accept().await?;
         serve_connection(stream, identity.acceptor.clone(), router).await;
@@ -77,15 +83,25 @@ async fn serves_the_paired_leaf_and_router_over_tls() -> Result<(), Box<dyn std:
             format!("{:x}", Sha256::digest(leaf.as_ref())),
             identity.fingerprint()
         );
-        stream
-            .write_all(
-                b"GET /v1/status HTTP/1.1\r\nHost: 192.168.7.42\r\nAuthorization: Bearer test-only\r\nConnection: close\r\n\r\n",
-            )
-            .await?;
+        let mut pose: serde_json::Value =
+            serde_json::from_str(include_str!("../../../companion/v1/pose.json"))?;
+        pose["capture_time_unix_us"] = 1_000_000.into();
+        pose["field_map"] = json!(crate::field_map::field_map().identity);
+        let mut next = pose.clone();
+        next["sequence"] = 2.into();
+        next["capture_time_unix_us"] = 1_008_333.into();
+        let body = json!({"poses": [pose, next]}).to_string();
+        let request = format!(
+            "POST /v1/cameras/tls/poses HTTP/1.1\r\nHost: 192.168.7.42\r\nAuthorization: Bearer test-only\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).await?;
         let mut response = String::new();
         stream.read_to_string(&mut response).await?;
-        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"));
-        assert!(response.contains("\"schema_version\":1"));
+        assert!(
+            response.starts_with("HTTP/1.1 204 No Content\r\n"),
+            "{response}"
+        );
         Ok::<(), Box<dyn std::error::Error>>(())
     };
     let (server, client) = tokio::time::timeout(Duration::from_secs(5), async {
@@ -93,5 +109,17 @@ async fn serves_the_paired_leaf_and_router_over_tls() -> Result<(), Box<dyn std:
     })
     .await?;
     server?;
-    client
+    client?;
+    let file = {
+        let data = data.lock().unwrap();
+        std::fs::File::open(data.cameras["tls"].recording_path().unwrap())?
+    };
+    let sessions = ozton_analysis::log::parse(file)?;
+    let recording = &sessions[0];
+    let timestamps: Vec<_> = recording.streams["CAMERA_POSE"]
+        .iter()
+        .map(|&index| recording.rows[index].timestamp_us)
+        .collect();
+    assert_eq!(timestamps, [Some(1_000_000), Some(1_008_333)]);
+    Ok(())
 }
