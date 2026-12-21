@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use eframe::egui as eg;
 
 use crate::{models, render3d::*, scene};
+pub(crate) use scene_view::SceneView;
+
 const DEFAULT_CAMERA_DISTANCE: f32 = 5.2;
 const FIELD_HALF_M: f32 = 1.83;
 const FIELD_WALL_TOP_M: f32 = 0.30;
@@ -24,6 +26,7 @@ pub struct Replay {
     reference: bool,
     layers: [bool; 5],
     layout: scene::FieldLayout,
+    scene_view: Option<SceneView>,
     az: f32,
     pitch: f32,
     distance: f32,
@@ -57,6 +60,7 @@ impl Default for Replay {
             reference: true,
             layers: [true, true, true, false, false],
             layout: scene::FieldLayout::Match,
+            scene_view: None,
             az: 0.65,
             pitch: 0.88,
             distance: DEFAULT_CAMERA_DISTANCE,
@@ -145,7 +149,12 @@ impl Replay {
         self.play
     }
 
-    pub fn display_inspector_rows(&mut self, ui: &mut eg::Ui) {
+    pub fn display_inspector_rows(&mut self, ui: &mut eg::Ui, default_view: Option<SceneView>) {
+        if let Some(default_view) = default_view {
+            crate::theme::inspector_control_row(ui, "Scene", |ui| {
+                self.scene_menu(ui, default_view);
+            });
+        }
         let route_label = match (self.layers[0], self.reference) {
             (true, true) => "Both",
             (true, false) => "Traveled",
@@ -229,8 +238,12 @@ impl Replay {
             });
         });
     }
-    pub fn view_menus(&mut self, ui: &mut eg::Ui) {
+    pub fn view_menus(&mut self, ui: &mut eg::Ui, default_view: Option<SceneView>) {
         ui.menu_button("View", |ui| {
+            if let Some(default_view) = default_view {
+                self.scene_choices(ui, default_view);
+                ui.separator();
+            }
             ui.checkbox(&mut self.top, "Top view");
             if ui.checkbox(&mut self.follow, "Follow robot").changed() {
                 self.pan = Vec3::ZERO;
@@ -266,7 +279,21 @@ impl Replay {
         });
     }
     pub fn camera_input(&mut self, ui: &eg::Ui, response: &eg::Response, rect: eg::Rect) -> bool {
-        if !self.user_adjusted && rect.width() >= 2.0 && rect.height() >= 2.0 {
+        self.scene_camera_input(ui, response, rect, SceneView::Field)
+    }
+
+    pub fn scene_camera_input(
+        &mut self,
+        ui: &eg::Ui,
+        response: &eg::Response,
+        rect: eg::Rect,
+        view: SceneView,
+    ) -> bool {
+        if view == SceneView::Field
+            && !self.user_adjusted
+            && rect.width() >= 2.0
+            && rect.height() >= 2.0
+        {
             self.distance = self.fit_field_distance(rect.width() / rect.height());
         }
         let before = self.orbit();
@@ -427,6 +454,7 @@ impl Replay {
 mod inspector;
 mod joints;
 mod recording_timing;
+mod scene_view;
 mod timeline;
 mod viewport;
 

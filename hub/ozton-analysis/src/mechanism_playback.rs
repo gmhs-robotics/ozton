@@ -4,11 +4,19 @@ use ozton_diagnostics::wire::{JointPosition, JointSource, JointUnit};
 use crate::log::{Row, Session};
 
 const MAX_GAP_S: f64 = 0.25;
+const PREFIX: &str = "JOINT_POSITION [";
+
+pub fn has_joints(session: &Session) -> bool {
+    session
+        .streams
+        .range(PREFIX.to_owned()..)
+        .next()
+        .is_some_and(|(stream, _)| stream.starts_with(PREFIX))
+}
 
 /// Sample each mechanism stream independently. Interpolate between nearby
 /// measurements and otherwise hold only while the preceding sample is fresh.
 pub fn at(session: &Session, time: f64) -> impl Iterator<Item = JointPosition<'_>> {
-    const PREFIX: &str = "JOINT_POSITION [";
     session
         .streams
         .range(PREFIX.to_owned()..)

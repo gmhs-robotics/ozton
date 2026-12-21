@@ -293,9 +293,10 @@ impl App {
                         ui.label(eg::RichText::new("Field").size(13.5).strong().color(p.accent));
                         if let Some(id) = self.field.active {
                             if let Some(tab) = self.field.tab_mut(id) {
+                                let default_view = tab.default_view();
                                 ui.push_id(id, |ui| match &mut tab.source {
                                     Source::Camera(view) => view.controls(ui, &mut tab.replay),
-                                    _ => tab.replay.view_menus(ui),
+                                    _ => tab.replay.view_menus(ui, default_view),
                                 });
                             }
                         }

@@ -275,6 +275,17 @@ impl RobotModel {
     }
 
     pub fn draw_sim(&self, world: Mat4, body_poses: Option<&BTreeMap<String, BodyPose>>) {
+        self.draw_sim_in_frame(world, body_poses, Mat4::IDENTITY);
+    }
+
+    pub fn draw_sim_in_frame(
+        &self,
+        chassis_in_view: Mat4,
+        body_poses: Option<&BTreeMap<String, BodyPose>>,
+        world_to_view: Mat4,
+    ) {
+        let body_to_view = world_to_view * z_up_to_view();
+        let rest_to_view = chassis_in_view * self.root;
         GpuMesh::draw_instances(
             self.assembly
                 .instances
@@ -288,12 +299,12 @@ impl RobotModel {
                         .and_then(|binding| {
                             let body = body_poses?.get(&binding.body_id)?;
                             Some(
-                                z_up_to_view()
+                                body_to_view
                                     * rigid_transform(body.position_m, body.rotation_xyzw)
                                     * binding.local_mesh,
                             )
                         })
-                        .unwrap_or_else(|| world * self.root * instance.transform);
+                        .unwrap_or_else(|| rest_to_view * instance.transform);
                     (
                         &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu,
                         transform,
