@@ -7,7 +7,7 @@ use crate::{analysis, calibration, coast_fit, csv, log, project, tuning};
 pub fn capabilities() -> Value {
     json!({"name":"ozton-hub","schema_version":1,"protocol":"CLI JSON or newline-delimited JSON over stdio (serve) or local MCP (mcp)",
         "commands":[
-        "capabilities","workspace-state","inspect LOG","compare LOG LOG ...","channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
+        "capabilities","workspace-state","inspect LOG","compare LOG LOG ...",crate::pose_comparison::USAGE,"channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
         "query LOG SESSION KIND START_S END_S OFFSET LIMIT","series LOG SESSION CHANNEL START_S END_S OFFSET LIMIT",
         "decode LOG SESSION OFFSET LIMIT","export LOG jsonl|text (CLI only; streaming output)","calibrate CSV [EXPERIMENT]",
         "tracking-error LOG SESSION TARGET MEASURED START_S END_S MAX_AGE_S",
@@ -16,6 +16,7 @@ pub fn capabilities() -> Value {
         "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION","fit-drive-load LOG SESSION PROJECT START_S END_S","fit-pulses LOG SESSION","fit-coast LOG SESSION",
         "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","run-sim DIRECTORY [ROUTE] [DURATION_S] [rebuild|norebuild]","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED] [rebuild|norebuild]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS]","sim-calibrate DIRECTORY LOG [MAX_ITERS] [OUT_PARAMS_JSON]","sim-import-onshape SOURCE_JSON_OR_URL [OUT_SPEC_JSON]","sim-fields","init DIRECTORY NAME","validate ROBOT_JSON","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
+        "pose_comparison":crate::pose_comparison::help(),
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
         "cad":"Project manifest supports a CAD path, units, alignment and joint metadata; articulated replay pending."})
 }
@@ -195,6 +196,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             }
             json!({"runs":runs,"warning":"Compare matched experiments/builds and measured ground truth; durations alone do not establish accuracy."})
         }
+        "compare-poses" => crate::pose_comparison::dispatch(&a[1..])?,
         "channels" => {
             let s = session(a)?;
             let items: Vec<_> = s
