@@ -61,6 +61,7 @@
 		B30000000000000000000011 /* GpsPoseSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000011 /* GpsPoseSolver.swift */; };
 		B30000000000000000000012 /* MetalFieldVisionFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000012 /* MetalFieldVisionFixtures.swift */; };
 		B30000000000000000000015 /* CameraIntrinsics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000015 /* CameraIntrinsics.swift */; };
+		B30000000000000000000016 /* PoseStabilizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000016 /* PoseStabilizer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -135,6 +136,7 @@
 		F30000000000000000000013 /* FieldTagContour.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldTagContour.h; path = "OztonHub/Vision/FieldTagContour.h"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000014 /* FieldGPSDecode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldGPSDecode.h; path = "OztonHub/Vision/FieldGPSDecode.h"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000015 /* CameraIntrinsics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraIntrinsics.swift; sourceTree = "<group>"; };
+		F30000000000000000000016 /* PoseStabilizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseStabilizer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -256,6 +258,7 @@
 			children = (
 				F10000000000000000000022 /* CameraPose.swift */,
 				F30000000000000000000015 /* CameraIntrinsics.swift */,
+				F30000000000000000000016 /* PoseStabilizer.swift */,
 			);
 			path = GPS;
 			sourceTree = "<group>";
@@ -428,6 +431,7 @@
 				B40000000000000000000007 /* ToolsView.swift in Sources */,
 				B10000000000000000000021 /* CameraPose.swift in Sources */,
 				B30000000000000000000015 /* CameraIntrinsics.swift in Sources */,
+				B30000000000000000000016 /* PoseStabilizer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

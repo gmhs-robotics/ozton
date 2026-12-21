@@ -25,8 +25,7 @@ struct TagLandmark {
 
 struct ActiveGPSTile {
     float2 origin;
-    float slope;
-    uint reserved;
+    float2 tangent;
 };
 
 struct GPSCounters {

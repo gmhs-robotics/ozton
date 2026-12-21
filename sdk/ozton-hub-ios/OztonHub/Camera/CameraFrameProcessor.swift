@@ -28,6 +28,7 @@ struct LiveCameraFrame: Sendable {
 /// Keeps Metal pipelines and workspaces warm and never encodes JPEGs on the local-only path.
 final class CameraFrameProcessor {
     private lazy var vision = MetalFieldVision.make()
+    private var stabilizer = PoseStabilizer()
     private let clock = ContinuousClock()
     private var nextID: UInt64 = 0
     private var nextJPEGEncodeAt: ContinuousClock.Instant?
@@ -39,6 +40,7 @@ final class CameraFrameProcessor {
     }
 
     func resetSessionMetrics() {
+        stabilizer.reset()
         nextJPEGEncodeAt = nil
         recentFrameInstants.removeAll(keepingCapacity: true)
         droppedCount = 0
@@ -55,12 +57,13 @@ final class CameraFrameProcessor {
         let capturedAt = Date()
         nextID &+= 1
 
-        let analysis = vision?.analyze(
+        let rawAnalysis = vision?.analyze(
             buffer,
             orientation: orientation,
             intrinsics: intrinsics,
             detectRobotTags: detectRobotTags
         ) ?? .unavailable
+        let analysis = stabilizer.update(analysis: rawAnalysis, at: capturedAt)
         let gpuMs = (vision?.lastGPUTime ?? 0) * 1000.0
 
         // Only encode a network JPEG when Hub streaming is explicitly active and the
