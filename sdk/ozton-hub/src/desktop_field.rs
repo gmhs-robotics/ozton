@@ -22,16 +22,28 @@ use crate::{
     desktop_tasks::Loaded,
 };
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(crate) enum SplitMode {
+    #[default]
+    Single,
+    SplitRight,
+    SplitBelow,
+}
+
 #[derive(Default)]
 pub(crate) struct Workspace {
     pub tabs: Vec<Tab>,
     pub active: Option<u64>,
+    pub secondary: Option<u64>,
     pub last_replay: Option<u64>,
     next_id: u64,
     reveal_tab: Option<u64>,
     tiled: bool,
+    pub split_mode: SplitMode,
     hide_sidebar: bool,
     hide_timeline: bool,
+    pub show_inspector_drawer: bool,
+    pub pending_close: Option<u64>,
     listener: Option<companion::Listener>,
     listen_address: String,
     listener_error: String,
@@ -70,6 +82,69 @@ impl Workspace {
         }
     }
 
+    /// Opens an independent view sharing the same underlying replay/camera source
+    /// with its own camera viewport, selection, and overlays.
+    pub fn new_view_of(&mut self, id: u64) -> Option<u64> {
+        let source = self.tabs.iter().find(|tab| tab.id == id).and_then(|tab| {
+            match &tab.source {
+                Source::Replay { run, index } => Some(Source::Replay {
+                    run: Arc::clone(run),
+                    index: *index,
+                }),
+                Source::Camera(view) => Some(Source::Camera(camera::CameraView::new(
+                    view.publisher.clone(),
+                ))),
+                _ => None,
+            }
+        })?;
+        let new_id = self.add(source);
+        self.secondary = Some(id);
+        if self.split_mode == SplitMode::Single {
+            self.split_mode = SplitMode::SplitRight;
+        }
+        Some(new_id)
+    }
+
+    pub fn set_split(&mut self, mode: SplitMode) {
+        self.split_mode = mode;
+        if mode == SplitMode::Single {
+            self.secondary = None;
+            self.tiled = false;
+        } else {
+            self.tiled = false;
+            if self.secondary.is_none() || self.secondary == self.active {
+                self.secondary = self
+                    .tabs
+                    .iter()
+                    .find(|tab| Some(tab.id) != self.active)
+                    .map(|tab| tab.id);
+            }
+        }
+    }
+
+    pub fn reset_layout(&mut self) {
+        self.split_mode = SplitMode::Single;
+        self.secondary = None;
+        self.tiled = false;
+        self.hide_sidebar = false;
+        self.hide_timeline = false;
+        self.show_inspector_drawer = false;
+    }
+
+    /// Safe close: if closing an active live USB or running Simulation session,
+    /// ask the user whether to keep running in the navigator, stop and close, or cancel.
+    pub fn request_close(&mut self, id: u64) {
+        let needs_confirm = self.tabs.iter().find(|t| t.id == id).is_some_and(|tab| {
+            matches!(&tab.source, Source::Usb(live) if live.active())
+                || matches!(&tab.source, Source::Simulation(sim) if sim.running())
+        });
+        if needs_confirm {
+            self.pending_close = Some(id);
+        } else {
+            self.close(id);
+        }
+    }
+
     pub fn close(&mut self, id: u64) {
         if let Some(tab) = self.tab_mut(id) {
             match &mut tab.source {
@@ -93,6 +168,16 @@ impl Workspace {
                 .rev()
                 .find(|tab| matches!(tab.source, Source::Replay { .. }))
                 .map(|tab| tab.id);
+        }
+        if self.secondary == Some(id) {
+            self.secondary = self
+                .tabs
+                .iter()
+                .find(|tab| Some(tab.id) != self.active)
+                .map(|tab| tab.id);
+            if self.secondary.is_none() {
+                self.split_mode = SplitMode::Single;
+            }
         }
         if self.active == Some(id) {
             self.active = None;

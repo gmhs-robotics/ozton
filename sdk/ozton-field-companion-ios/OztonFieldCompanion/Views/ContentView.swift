@@ -4,37 +4,63 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var store: CompanionStore
 
+    private var palette: OztonPalette {
+        OztonPalette(colorScheme: colorScheme, accent: store.selectedAccent)
+    }
+
     var body: some View {
         Group {
             if #available(iOS 18.0, *) {
                 TabView {
-                    Tab("Field Scanner", systemImage: "viewfinder") {
-                        FieldScannerView(store: store)
+                    Tab("Tools", systemImage: "viewfinder") {
+                        ToolsView(store: store)
                     }
-                    Tab("Hub", systemImage: "network") {
+                    Tab("Hub", systemImage: "desktopcomputer") {
                         HubWorkspaceView(store: store)
                     }
-                    Tab("Settings", systemImage: "gearshape") {
+                    Tab("Settings", systemImage: "slider.horizontal.3") {
                         SettingsView(store: store)
                     }
                 }
             } else {
                 TabView {
-                    FieldScannerView(store: store)
+                    ToolsView(store: store)
                         .tabItem {
-                            Label("Field Scanner", systemImage: "viewfinder")
+                            Label("Tools", systemImage: "viewfinder")
                         }
                     HubWorkspaceView(store: store)
                         .tabItem {
-                            Label("Hub", systemImage: "network")
+                            Label("Hub", systemImage: "desktopcomputer")
                         }
                     SettingsView(store: store)
                         .tabItem {
-                            Label("Settings", systemImage: "gearshape")
+                            Label("Settings", systemImage: "slider.horizontal.3")
                         }
                 }
             }
         }
-        .tint(store.selectedAccent.color(for: colorScheme))
+        .tint(palette.accent)
+        .sheet(isPresented: $store.isHubSheetPresented) {
+            NavigationStack {
+                Form {
+                    ConnectionSectionView(store: store)
+                    if store.isConnected {
+                        SessionListSectionView(store: store)
+                    }
+                }
+                .scrollContentBackground(.hidden)
+                .background(palette.bg)
+                .navigationTitle("Connect to Hub")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") {
+                            store.isHubSheetPresented = false
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
     }
 }

@@ -1,8 +1,11 @@
 import SwiftUI
+import UIKit
 
-/// Ozton Hub app settings matching the desktop accent system and local scanner preferences.
+/// Settings tab per Ozton Design Contract v2.1 §07:
+/// appearance, units, permissions help, and diagnostic details.
 struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
     @Bindable var store: CompanionStore
 
     private var palette: OztonPalette {
@@ -13,7 +16,12 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Appearance") {
-                    Picker("Accent Color", selection: $store.selectedAccent) {
+                    Picker("Mode", selection: $store.selectedAppearance) {
+                        ForEach(OztonAppearance.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+                    Picker("Accent", selection: $store.selectedAccent) {
                         ForEach(OztonAccent.allCases) { accent in
                             HStack(spacing: 8) {
                                 Circle()
@@ -26,25 +34,34 @@ struct SettingsView: View {
                     }
                 }
 
-                Section {
-                    Toggle("Show 3D Field Boundary", isOn: $store.showFieldBoundary)
-                    Toggle("Show Performance HUD", isOn: $store.showTelemetryHUD)
+                Section("Units & Overlay") {
+                    Picker("Length Units", selection: $store.selectedUnits) {
+                        ForEach(OztonUnits.allCases) { unit in
+                            Text(unit.rawValue).tag(unit)
+                        }
+                    }
+                    Toggle("Show Inferred Field Boundary", isOn: $store.showFieldBoundary)
+                    Toggle("Show Performance Telemetry", isOn: $store.showTelemetryHUD)
                     Toggle("Detect Robot AprilTags (200–255)", isOn: $store.detectRobotTags)
-                } header: {
-                    Text("Field Scanner")
-                } footer: {
-                    Text("Robot AprilTag outlines are kept separate from field pose and disabled by default to maximize GPS frame rate.")
                 }
 
-                Section("Optical Field Map") {
-                    if let map = store.fieldMap {
-                        LabeledContent("Map ID", value: map.id)
-                        LabeledContent("Revision", value: "\(map.revision)")
-                        LabeledContent("Landmarks", value: "4 stock VEX GPS wall strips")
-                    } else {
-                        Text("Bundled field map unavailable")
-                            .foregroundStyle(palette.red)
+                Section("Camera Permission") {
+                    LabeledContent("Status", value: store.cameraAvailability.statusLabel)
+                    if store.cameraAvailability.shouldOfferSettingsLink {
+                        Button("Open iOS Settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                openURL(url)
+                            }
+                        }
                     }
+                }
+
+                Section("Diagnostics") {
+                    if let map = store.fieldMap {
+                        LabeledContent("Field Map", value: "\(map.id) · rev \(map.revision)")
+                        LabeledContent("Landmarks", value: "4 stock VEX GPS wall strips")
+                    }
+                    LabeledContent("Coordinates", value: "Right (+X), Forward (+Y), Up (+Z)")
                     LabeledContent("Bundle ID", value: Bundle.main.bundleIdentifier ?? "best.eli.oztonhub")
                 }
             }

@@ -28,7 +28,7 @@ impl Source {
 }
 
 impl Tab {
-    pub(super) fn title(&self) -> String {
+    pub(crate) fn title(&self) -> String {
         match &self.source {
             Source::Usb(live) => live
                 .port()

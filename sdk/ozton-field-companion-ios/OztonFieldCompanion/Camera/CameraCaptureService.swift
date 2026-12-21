@@ -32,6 +32,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         var orientation: CGImagePropertyOrientation = .right
         var detectRobotTags = false
         var encodeJPEGForStreaming = false
+        var encodeSingleFrameOnce = false
     }
 
     private struct Handlers: Sendable {
@@ -57,6 +58,11 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
 
     func setStreamingEnabled(_ enabled: Bool) {
         runtimeConfig.withLock { $0.encodeJPEGForStreaming = enabled }
+    }
+
+    /// Requests a single JPEG encode on the next analyzed frame for explicit one-shot `Send pose`.
+    func requestSingleFrameJPEG() {
+        runtimeConfig.withLock { $0.encodeSingleFrameOnce = true }
     }
 
     func start(
@@ -304,7 +310,11 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
         else {
             return
         }
-        let config = runtimeConfig.withLock { $0 }
+        let config = runtimeConfig.withLock { state -> RuntimeConfig in
+            let current = state
+            state.encodeSingleFrameOnce = false
+            return current
+        }
         let (orientation, intrinsics) = Self.extractIntrinsics(
             from: sampleBuffer,
             pixelBuffer: pixelBuffer,
@@ -316,7 +326,7 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
             orientation: orientation,
             intrinsics: intrinsics,
             detectRobotTags: config.detectRobotTags,
-            encodeJPEGForStreaming: config.encodeJPEGForStreaming
+            encodeJPEGForStreaming: config.encodeJPEGForStreaming || config.encodeSingleFrameOnce
         ) {
             handler(frame)
         }
