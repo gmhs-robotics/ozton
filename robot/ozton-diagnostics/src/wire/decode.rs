@@ -10,6 +10,29 @@ pub struct Packet {
 }
 
 impl Packet {
+    pub(super) fn from_frame(frame: &[u8]) -> Option<Self> {
+        if !frame.starts_with(&SYNC) || frame_len(frame)? != frame.len() {
+            return None;
+        }
+        Self::from_sized_frame(frame)
+    }
+
+    fn from_sized_frame(frame: &[u8]) -> Option<Self> {
+        let checksum = frame.len() - 2;
+        let expected = u16::from_le_bytes([frame[checksum], frame[checksum + 1]]);
+        if crc(&frame[SYNC.len()..checksum]) != expected {
+            return None;
+        }
+        let (micros, kind_id, kind_start, kind_end) = metadata(&frame[PREFIX..checksum])?;
+        Some(Self {
+            bytes: frame.to_vec(),
+            micros,
+            kind_start: PREFIX + kind_start,
+            kind_end: PREFIX + kind_end,
+            kind_id,
+        })
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -55,12 +78,19 @@ impl Packet {
 #[derive(Default)]
 pub struct Decoder {
     buffer: Vec<u8>,
+    offset: usize,
     corrupt: usize,
+    discarded: u64,
     eof: bool,
 }
 
 impl Decoder {
     pub fn push(&mut self, input: &[u8]) {
+        if self.offset != 0 {
+            self.buffer.copy_within(self.offset.., 0);
+            self.buffer.truncate(self.buffer.len() - self.offset);
+            self.offset = 0;
+        }
         self.buffer.extend_from_slice(input);
     }
 
@@ -69,12 +99,27 @@ impl Decoder {
     }
 
     pub fn trailing(&self) -> bool {
-        !self.buffer.is_empty()
+        self.trailing_bytes() != 0
+    }
+
+    /// Bytes skipped during resynchronization, including rejected frame candidates.
+    pub fn discarded_bytes(&self) -> u64 {
+        self.discarded
+    }
+
+    /// Bytes still buffered. After draining at EOF, this is an incomplete tail.
+    pub fn trailing_bytes(&self) -> usize {
+        self.buffer.len() - self.offset
     }
 
     /// At EOF a damaged length must not hide a complete frame later in the buffer.
     pub fn end_input(&mut self) {
         self.eof = true;
+    }
+
+    fn discard(&mut self, count: usize) {
+        self.offset += count;
+        self.discarded = self.discarded.saturating_add(count as u64);
     }
 }
 
@@ -83,56 +128,45 @@ impl Iterator for Decoder {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let Some(start) = self
-                .buffer
-                .windows(SYNC.len())
-                .position(|window| window == SYNC)
-            else {
+            let input = &self.buffer[self.offset..];
+            let Some(start) = input.windows(SYNC.len()).position(|window| window == SYNC) else {
                 let keep = (1..SYNC.len())
                     .rev()
-                    .find(|&len| self.buffer.ends_with(&SYNC[..len]))
+                    .find(|&len| input.ends_with(&SYNC[..len]))
                     .unwrap_or_default();
-                self.buffer.drain(..self.buffer.len() - keep);
+                self.discard(input.len() - keep);
                 return None;
             };
-            self.buffer.drain(..start);
-            if self.buffer.len() < PREFIX {
+            self.discard(start);
+            let input = &self.buffer[self.offset..];
+            if input.len() < PREFIX {
                 return None;
             }
-            let len = usize::from(u16::from_le_bytes([
-                self.buffer[PREFIX - 2],
-                self.buffer[PREFIX - 1],
-            ]));
-            let end = PREFIX + len + 2;
-            if (2..=MAX_PAYLOAD).contains(&len) {
-                if self.buffer.len() < end {
+            if let Some(end) = frame_len(input) {
+                if input.len() < end {
                     if !self.eof
-                        || !self.buffer[SYNC.len()..]
+                        || !input[SYNC.len()..]
                             .windows(SYNC.len())
                             .any(|next| next == SYNC)
                     {
                         return None;
                     }
-                } else {
-                    let expected = u16::from_le_bytes([self.buffer[end - 2], self.buffer[end - 1]]);
-                    if crc(&self.buffer[SYNC.len()..end - 2]) == expected
-                        && let Some((micros, kind_id, kind_start, kind_end)) =
-                            metadata(&self.buffer[PREFIX..end - 2])
-                    {
-                        return Some(Packet {
-                            bytes: self.buffer.drain(..end).collect(),
-                            micros,
-                            kind_start: PREFIX + kind_start,
-                            kind_end: PREFIX + kind_end,
-                            kind_id,
-                        });
-                    }
+                } else if let Some(packet) = Packet::from_sized_frame(&input[..end]) {
+                    self.offset += end;
+                    return Some(packet);
                 }
             }
-            self.corrupt += 1;
-            self.buffer.drain(..1);
+            self.corrupt = self.corrupt.saturating_add(1);
+            self.discard(1);
         }
     }
+}
+
+fn frame_len(input: &[u8]) -> Option<usize> {
+    let len = usize::from(u16::from_le_bytes(
+        input.get(SYNC.len()..PREFIX)?.try_into().ok()?,
+    ));
+    (2..=MAX_PAYLOAD).contains(&len).then_some(PREFIX + len + 2)
 }
 
 fn metadata(mut input: &[u8]) -> Option<(u64, u64, usize, usize)> {
@@ -269,14 +303,20 @@ mod tests {
         let mut stream = Decoder::default();
         stream.push(b"VEX user stdout\r\n");
         stream.push(&damaged);
-        stream.push(&sample[..2]);
+        stream.push(&sample[..1]);
         assert!(stream.next().is_none());
-        stream.push(&sample[2..]);
+        assert_eq!(stream.trailing_bytes(), 1);
+        stream.push(&sample[1..]);
         let packet = stream.next().unwrap();
         assert_eq!(packet.kind(), "POSE");
         assert_eq!(packet.micros(), Some(390));
         assert_eq!(packet.fields().collect::<Vec<_>>(), fields);
         assert_eq!(stream.corrupt(), 1);
+        assert_eq!(
+            stream.discarded_bytes(),
+            (b"VEX user stdout\r\n".len() + damaged.len()) as u64
+        );
+        assert_eq!(stream.trailing_bytes(), 0);
     }
 
     #[test]
@@ -296,5 +336,7 @@ mod tests {
         assert!(stream.next().is_none());
         assert_eq!(stream.corrupt(), 1);
         assert!(stream.trailing());
+        assert_eq!(stream.trailing_bytes(), PREFIX + 1);
+        assert_eq!(stream.discarded_bytes(), damaged.len() as u64);
     }
 }

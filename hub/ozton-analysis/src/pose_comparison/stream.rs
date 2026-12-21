@@ -179,6 +179,7 @@ impl<'a> Stream<'a> {
             "duplicate_pose_rows": self.duplicate_rows,
             "reported_untrusted_samples": self.untrusted_samples,
             "invalid_or_truncated_recording_frames": session.skipped,
+            "recording_integrity": session.recording_integrity,
             "usable_samples": self.samples.len(),
             "provenance": provenance.map(analysis::row).collect::<Vec<_>>()
         })

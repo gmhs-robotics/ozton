@@ -42,10 +42,25 @@ impl Row {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct RecordingIntegrity {
+    pub rejected_frame_candidates: usize,
+    pub discarded_bytes: u64,
+    pub trailing_bytes: usize,
+}
+
+impl RecordingIntegrity {
+    pub fn is_damaged(self) -> bool {
+        self.rejected_frame_candidates != 0 || self.discarded_bytes != 0 || self.trailing_bytes != 0
+    }
+}
+
 #[derive(Default)]
 pub struct Session {
     pub rows: Vec<Row>,
     pub skipped: usize,
+    /// Present for recordings read from disk.
+    pub recording_integrity: Option<RecordingIntegrity>,
     pub origin: f64,
     /// Tracking sample clock to logger clock, inferred only from paired observations.
     pub tracking_offset_ms: Option<f64>,
@@ -263,11 +278,15 @@ pub fn read(path: &Path) -> io::Result<Vec<Session>> {
 
 pub fn parse(reader: impl Read) -> io::Result<Vec<Session>> {
     let mut session = Session::default();
-    session.skipped = scan(reader, |packet| {
+    let integrity = scan(reader, |packet| {
         let ordinal = session.rows.len() + 1;
         session.rows.push(Row::from_packet(&packet, ordinal));
         Ok(())
     })?;
+    session.skipped = integrity
+        .rejected_frame_candidates
+        .saturating_add(usize::from(integrity.trailing_bytes != 0));
+    session.recording_integrity = Some(integrity);
     session.finish();
     Ok(vec![session])
 }
@@ -275,7 +294,7 @@ pub fn parse(reader: impl Read) -> io::Result<Vec<Session>> {
 fn scan(
     mut reader: impl Read,
     mut record: impl FnMut(Packet) -> io::Result<()>,
-) -> io::Result<usize> {
+) -> io::Result<RecordingIntegrity> {
     let mut header = [0; wire::FILE_HEADER.len()];
     reader.read_exact(&mut header)?;
     if &header != wire::FILE_HEADER {
@@ -287,7 +306,10 @@ fn scan(
     let mut decoder = wire::Decoder::default();
     let mut bytes = [0; 8192];
     loop {
-        let count = reader.read(&mut bytes)?;
+        let count = match reader.read(&mut bytes) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => result?,
+        };
         if count == 0 {
             break;
         }
@@ -300,7 +322,11 @@ fn scan(
     for packet in decoder.by_ref() {
         record(packet)?;
     }
-    Ok(decoder.corrupt() + usize::from(decoder.trailing()))
+    Ok(RecordingIntegrity {
+        rejected_frame_candidates: decoder.corrupt(),
+        discarded_bytes: decoder.discarded_bytes(),
+        trailing_bytes: decoder.trailing_bytes(),
+    })
 }
 
 pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), String> {
@@ -409,9 +435,46 @@ mod tests {
         let sessions = parse(recording.as_slice()).unwrap();
         assert_eq!(sessions[0].rows[0].text("serial"), "0012");
         assert_eq!(sessions[0].origin, 12.345);
+        assert_eq!(
+            sessions[0].recording_integrity,
+            Some(RecordingIntegrity::default())
+        );
         assert!(parse([wire::SCHEMA.wrapping_add(1)].as_slice()).is_err());
         assert_eq!(sessions[0].rows[0].num("trusted"), Some(1.0));
         assert_eq!(sessions[0].rows[0].num("serial"), None);
+    }
+
+    #[test]
+    fn inspection_reports_damaged_sync_and_truncated_tail() {
+        let mut recording = wire::FILE_HEADER.to_vec();
+        let mut frame = Vec::new();
+        wire::encode(
+            &mut frame,
+            "POSE",
+            Some(Duration::from_millis(20)),
+            [("x", wire::Value::Number(1.0))],
+        )
+        .unwrap();
+        let mut damaged = frame.clone();
+        damaged[0] ^= 0x20;
+        let tail = &frame[..frame.len() - 1];
+        recording.extend_from_slice(&frame);
+        recording.extend_from_slice(&damaged);
+        recording.extend_from_slice(&frame);
+        recording.extend_from_slice(tail);
+
+        let sessions = parse(recording.as_slice()).unwrap();
+        assert_eq!(sessions[0].rows.len(), 2);
+        assert!(sessions[0].recording_integrity.unwrap().is_damaged());
+        let summary = crate::analysis::summary(&sessions[0]);
+        assert_eq!(
+            summary["recording_integrity"],
+            serde_json::json!({
+                "rejected_frame_candidates": 0,
+                "discarded_bytes": damaged.len(),
+                "trailing_bytes": tail.len(),
+            })
+        );
     }
 }
 

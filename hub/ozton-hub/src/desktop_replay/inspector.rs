@@ -9,6 +9,18 @@ use crate::{log::Session, scene, theme};
 impl Replay {
     pub fn inspector(&mut self, ui: &mut eg::Ui, s: &Session, report: &Value) {
         let p = theme::Palette::from_ui(ui);
+        if let Some(integrity) = s
+            .recording_integrity
+            .filter(|integrity| integrity.is_damaged())
+        {
+            ui.colored_label(p.yellow, "Recording recovered")
+                .on_hover_text(format!(
+                    "{} discarded bytes · {} incomplete bytes at end · {} invalid frame candidates",
+                    integrity.discarded_bytes,
+                    integrity.trailing_bytes,
+                    integrity.rejected_frame_candidates
+                ));
+        }
         super::joints::show(ui, s, self.t);
         if let Some(status) = s.latest(s.competition_stream(), self.t) {
             let mode = match status.text("mode") {
