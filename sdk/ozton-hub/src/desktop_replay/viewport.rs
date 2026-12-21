@@ -135,7 +135,7 @@ impl Replay {
             let vertical = 22.5_f32.to_radians();
             let horizontal = (vertical.tan() * rect.width() / rect.height()).atan();
             let radius = (max - min).length() * 0.5;
-            let distance = radius * 1.2 / vertical.min(horizontal).sin();
+            let distance = radius * 0.88 / vertical.min(horizontal).sin();
             (
                 (min + max) * 0.5,
                 distance.max(0.1) / DEFAULT_CAMERA_DISTANCE,
@@ -144,6 +144,20 @@ impl Replay {
         if self.activate_camera(rect, center + self.pan * scale, scale, show_field) {
             if let Some(assets) = assets.filter(|_| show_field) {
                 scene::draw_field(cfg, assets, scene::FieldLayout::Match);
+            } else if !show_field {
+                // Subtle studio reference floor grid beneath the robot CAD when field is hidden.
+                let half = 0.60_f32;
+                let step = 0.10_f32;
+                let minor = Color::new(0.20, 0.22, 0.26, 1.0);
+                let axis_x = Color::new(0.45, 0.24, 0.26, 1.0);
+                let axis_z = Color::new(0.24, 0.45, 0.30, 1.0);
+                for i in -6..=6 {
+                    let v = i as f32 * step;
+                    let cx = if i == 0 { axis_x } else { minor };
+                    let cz = if i == 0 { axis_z } else { minor };
+                    draw_line_3d(vec3(-half, 0.0, v), vec3(half, 0.0, v), cx);
+                    draw_line_3d(vec3(v, 0.0, -half), vec3(v, 0.0, half), cz);
+                }
             }
             scene::draw_setup(cfg, robot);
         }

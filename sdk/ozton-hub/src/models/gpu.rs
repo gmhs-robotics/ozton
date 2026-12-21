@@ -12,7 +12,35 @@ static NEXT_MESH_ID: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GpuVertex {
     pub pos: [f32; 3],
+    pub normal: [f32; 3],
     pub color: [f32; 4],
+    pub material: [f32; 2], // [metallic, roughness]
+}
+
+impl GpuVertex {
+    pub const fn lit(
+        pos: [f32; 3],
+        normal: [f32; 3],
+        color: [f32; 4],
+        metallic: f32,
+        roughness: f32,
+    ) -> Self {
+        Self {
+            pos,
+            normal,
+            color,
+            material: [metallic, roughness],
+        }
+    }
+
+    pub const fn unlit(pos: [f32; 3], color: [f32; 4]) -> Self {
+        Self {
+            pos,
+            normal: [0.0, 0.0, 0.0],
+            color,
+            material: [0.0, 1.0],
+        }
+    }
 }
 
 pub(crate) struct GpuMeshData {
@@ -61,12 +89,14 @@ impl GpuMesh {
                 let v = &mesh.vertices[usize::from(idx)];
                 verts.push(GpuVertex {
                     pos: [v.position.x, v.position.y, v.position.z],
+                    normal: v.normal,
                     color: [
                         f32::from(v.color[0]) / 255.0,
                         f32::from(v.color[1]) / 255.0,
                         f32::from(v.color[2]) / 255.0,
                         f32::from(v.color[3]) / 255.0,
                     ],
+                    material: v.material,
                 });
             }
         }

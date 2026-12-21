@@ -17,26 +17,102 @@ const GL_TO_WGPU: Mat4 = Mat4::from_cols_array(&[
     0.0, 0.0, 0.5, 1.0,
 ]);
 
+const MSAA_SAMPLES: u32 = 4;
+
 const COLOR_SHADER: &str = r#"
-struct Uniforms { mvp: mat4x4<f32> };
+struct Uniforms {
+    mvp: mat4x4<f32>,
+    model: mat4x4<f32>,
+    normal_mat: mat4x4<f32>,
+    camera_pos: vec4<f32>,
+};
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
-    @location(0) color: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) material: vec2<f32>,
 };
 
 @vertex
-fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VsOut {
+fn vs_main(
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) material: vec2<f32>,
+) -> VsOut {
     var out: VsOut;
     out.pos = u.mvp * vec4<f32>(pos, 1.0);
+    out.world_pos = (u.model * vec4<f32>(pos, 1.0)).xyz;
+    let n_len = length(normal);
+    if (n_len > 0.05) {
+        out.world_normal = normalize((u.normal_mat * vec4<f32>(normal, 0.0)).xyz);
+    } else {
+        out.world_normal = vec3<f32>(0.0, 0.0, 0.0);
+    }
     out.color = color;
+    out.material = material;
     return out;
 }
 
 @fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    return in.color;
+fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+    let n_len = length(in.world_normal);
+    if (n_len < 0.1) {
+        return in.color;
+    }
+
+    var n = in.world_normal / n_len;
+    if (!front_facing) {
+        n = -n;
+    }
+
+    let albedo = in.color.rgb;
+    let metallic = clamp(in.material.x, 0.0, 1.0);
+    let roughness = clamp(in.material.y, 0.14, 0.95);
+    let v = normalize(u.camera_pos.xyz - in.world_pos);
+
+    // Three-point studio CAD lighting + hemisphere ambient.
+    let key_dir = normalize(vec3<f32>(0.42, 0.86, 0.52));
+    let fill_dir = normalize(vec3<f32>(-0.68, 0.44, -0.46));
+    let rim_dir = normalize(vec3<f32>(-0.25, 0.35, -0.90));
+
+    let hemi_t = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+    let hemi = mix(vec3<f32>(0.28, 0.30, 0.35), vec3<f32>(0.58, 0.61, 0.67), hemi_t);
+
+    let ndl_key = max(dot(n, key_dir), 0.0);
+    let ndl_fill = max(dot(n, fill_dir), 0.0);
+    let ndl_rim = max(dot(n, rim_dir), 0.0);
+    let diffuse_light = hemi
+        + vec3<f32>(0.72, 0.70, 0.67) * ndl_key
+        + vec3<f32>(0.28, 0.32, 0.38) * ndl_fill
+        + vec3<f32>(0.16, 0.18, 0.22) * ndl_rim;
+
+    // Specular sheen driven by roughness and metallic factor.
+    let shininess = mix(96.0, 8.0, roughness * roughness);
+    let h_key = normalize(key_dir + v);
+    let h_fill = normalize(fill_dir + v);
+    let spec_key = pow(max(dot(n, h_key), 0.0), shininess) * ndl_key;
+    let spec_fill = pow(max(dot(n, h_fill), 0.0), shininess * 0.6) * ndl_fill;
+    let f0 = mix(vec3<f32>(0.04, 0.04, 0.04), albedo, metallic);
+    let spec_strength = mix(0.28, 0.95, 1.0 - roughness);
+    let specular = f0 * (spec_key * 1.15 + spec_fill * 0.35) * spec_strength;
+
+    // Grazing Fresnel rim separates dark chassis/wheels from the dark viewport backdrop.
+    let fresnel = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    let rim = mix(vec3<f32>(0.14, 0.16, 0.20), albedo * 0.45 + vec3<f32>(0.16), metallic)
+        * fresnel * (0.45 + 0.55 * (1.0 - roughness));
+
+    // Subtle ground-plane contact depth cue (no expensive shadow map pass).
+    let height_ao = mix(0.84, 1.0, smoothstep(0.0, 0.16, max(in.world_pos.y, 0.0)));
+    let diff_weight = mix(1.0, 0.55, metallic);
+    var lit = (albedo * diffuse_light * diff_weight + specular + rim) * height_ao;
+
+    // Gentle highlight rolloff to prevent specular clipping on brushed aluminum.
+    lit = lit / (vec3<f32>(1.0) + max(lit - vec3<f32>(0.85), vec3<f32>(0.0)) * 0.55);
+    return vec4<f32>(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), in.color.a);
 }
 "#;
 
@@ -100,6 +176,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniforms {
     mvp: [[f32; 4]; 4],
+    model: [[f32; 4]; 4],
+    normal_mat: [[f32; 4]; 4],
+    camera_pos: [f32; 4],
 }
 
 struct CachedMesh {
@@ -116,7 +195,8 @@ struct CachedTexture {
 struct OffscreenTarget {
     width: u32,
     height: u32,
-    color_view: wgpu::TextureView,
+    msaa_color_view: wgpu::TextureView,
+    resolve_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
     blit_bg: wgpu::BindGroup,
 }
@@ -143,7 +223,7 @@ impl SceneRenderer {
             label: Some("ozton-3d-uniform-bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
@@ -201,7 +281,17 @@ impl SceneRenderer {
                 wgpu::VertexAttribute {
                     offset: 12,
                     shader_location: 1,
+                    format: wgpu::VertexFormat::Float32x3,
+                },
+                wgpu::VertexAttribute {
+                    offset: 24,
+                    shader_location: 2,
                     format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 40,
+                    shader_location: 3,
+                    format: wgpu::VertexFormat::Float32x2,
                 },
             ],
         };
@@ -238,7 +328,11 @@ impl SceneRenderer {
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
-                multisample: wgpu::MultisampleState::default(),
+                multisample: wgpu::MultisampleState {
+                    count: MSAA_SAMPLES,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
                 multiview: None,
                 cache: None,
             })
@@ -321,7 +415,11 @@ impl SceneRenderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: wgpu::MultisampleState::default(),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLES,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
             multiview: None,
             cache: None,
         });
@@ -385,7 +483,22 @@ impl SceneRenderer {
         if !needs_new {
             return;
         }
-        let color_tex = device.create_texture(&wgpu::TextureDescriptor {
+        let msaa_color_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ozton-3d-msaa-color-target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: MSAA_SAMPLES,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.offscreen_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let msaa_color_view = msaa_color_tex.create_view(&Default::default());
+        let resolve_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ozton-3d-color-target"),
             size: wgpu::Extent3d {
                 width,
@@ -399,7 +512,7 @@ impl SceneRenderer {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let color_view = color_tex.create_view(&Default::default());
+        let resolve_view = resolve_tex.create_view(&Default::default());
         let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("ozton-3d-depth-target"),
             size: wgpu::Extent3d {
@@ -408,7 +521,7 @@ impl SceneRenderer {
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: MSAA_SAMPLES,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -421,7 +534,7 @@ impl SceneRenderer {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&color_view),
+                    resource: wgpu::BindingResource::TextureView(&resolve_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -434,17 +547,28 @@ impl SceneRenderer {
             OffscreenTarget {
                 width,
                 height,
-                color_view,
+                msaa_color_view,
+                resolve_view,
                 depth_view,
                 blit_bg,
             },
         );
     }
 
-    fn make_uniform_bg(&self, device: &wgpu::Device, mvp: Mat4) -> wgpu::BindGroup {
+    fn make_uniform_bg(
+        &self,
+        device: &wgpu::Device,
+        mvp: Mat4,
+        model: Mat4,
+        camera_pos: glam::Vec3,
+    ) -> wgpu::BindGroup {
         use wgpu::util::DeviceExt;
+        let normal_mat = model.inverse().transpose();
         let uniforms = Uniforms {
             mvp: mvp.to_cols_array_2d(),
+            model: model.to_cols_array_2d(),
+            normal_mat: normal_mat.to_cols_array_2d(),
+            camera_pos: [camera_pos.x, camera_pos.y, camera_pos.z, 1.0],
         };
         let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ozton-3d-uniform"),
@@ -587,13 +711,14 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         }
 
         let vp_wgpu = GL_TO_WGPU * self.pass.view_proj;
+        let eye = self.pass.camera_pos;
         let static_bgs: Vec<wgpu::BindGroup> = self
             .pass
             .static_draws
             .iter()
-            .map(|(_, world)| renderer.make_uniform_bg(device, vp_wgpu * *world))
+            .map(|(_, world)| renderer.make_uniform_bg(device, vp_wgpu * *world, *world, eye))
             .collect();
-        let identity_bg = renderer.make_uniform_bg(device, vp_wgpu);
+        let identity_bg = renderer.make_uniform_bg(device, vp_wgpu, Mat4::IDENTITY, eye);
 
         let dyn_tri_buf = (!self.pass.triangles.is_empty()).then(|| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -635,8 +760,8 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ozton-3d-offscreen-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &target.color_view,
-                resolve_target: None,
+                view: &target.msaa_color_view,
+                resolve_target: Some(&target.resolve_view),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
                         r: self.bg[0],
@@ -644,7 +769,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                         b: self.bg[2],
                         a: self.bg[3],
                     }),
-                    store: wgpu::StoreOp::Store,
+                    store: wgpu::StoreOp::Discard,
                 },
             })],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {

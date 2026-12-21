@@ -61,24 +61,26 @@ impl Model {
                         )
                     })
                     .unwrap_or(part.base);
-                let light = vec3(-0.4, 1.0, 0.6).normalize();
                 let normal_transform = transform.inverse().transpose();
+                let (metallic, roughness, unlit) = match part.material.as_str() {
+                    "tagDark" | "tagLight" | "tape" | "tapeRed" | "tapeBlue" => (0.0, 1.0, true),
+                    "steel" => (0.78, 0.34, false),
+                    "perimeter" => (0.35, 0.45, false),
+                    "clear" => (0.05, 0.18, false),
+                    "pin" | "cup" | "toggle" | "alliance" => (0.04, 0.40, false),
+                    "goal" | "mount" => (0.10, 0.50, false),
+                    _ => (0.08, 0.56, false),
+                };
                 for (vertex, normal) in vertices.iter_mut().zip(&part.normals) {
                     vertex.position = transform.transform_point3(vertex.position);
-                    let n = normal_transform
-                        .transform_vector3(*normal)
-                        .normalize_or_zero();
-                    let incidence = n.dot(light);
-                    // The perimeter CAD represents the thin rails and panels
-                    // with surfaces visible from both sides.
-                    let diffuse = if name == "perimeter" {
-                        incidence.abs()
+                    if unlit {
+                        *vertex = Vertex::new2(vertex.position, Vec2::ZERO, base);
                     } else {
-                        incidence.max(0.0)
-                    };
-                    let shade = 0.65 + 0.35 * diffuse;
-                    let color = Color::new(base.r * shade, base.g * shade, base.b * shade, base.a);
-                    *vertex = Vertex::new2(vertex.position, Vec2::ZERO, color);
+                        let n = normal_transform
+                            .transform_vector3(*normal)
+                            .normalize_or_zero();
+                        *vertex = Vertex::lit(vertex.position, n, base, metallic, roughness);
+                    }
                 }
                 let mut indices = part.mesh.indices.clone();
                 if transform.determinant() < 0.0 {

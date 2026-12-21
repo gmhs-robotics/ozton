@@ -6,6 +6,7 @@ mod fixture;
 
 pub(super) struct OpticalCamera {
     matrix: Mat4,
+    eye: Vec3,
 }
 
 impl OpticalCamera {
@@ -21,6 +22,7 @@ impl OpticalCamera {
     pub fn new(frame: &AlignedFrame) -> Self {
         Self {
             matrix: view_projection(frame),
+            eye: Self::eye(frame),
         }
     }
 }
@@ -52,6 +54,10 @@ fn view_projection(frame: &AlignedFrame) -> Mat4 {
 impl Camera for OpticalCamera {
     fn matrix(&self) -> Mat4 {
         self.matrix
+    }
+
+    fn eye(&self) -> Vec3 {
+        self.eye
     }
 }
 
