@@ -234,16 +234,6 @@ const TOOLS: &[ToolDef] = &[
         &[("directory", "string"), ("log", "string")],
     ),
     (
-        "run_sim",
-        "Compile (if needed) and execute an autonomous route headlessly in the 3D physics simulator, saving a .log file and returning completion, events, pose error, DSR bounds, snaking, score, and collision metrics.",
-        &[
-            ("directory", "string"),
-            ("route", "optional_string"),
-            ("duration_s", "optional_number"),
-            ("rebuild", "optional_boolean"),
-        ],
-    ),
-    (
         "sim_run",
         "Run a single headless 3D physics simulation for any robot project, route, competition field, and deterministic RNG seed.",
         &[
@@ -331,7 +321,6 @@ fn definitions() -> Vec<Value> {
                         *name,
                         "init"
                             | "import"
-                            | "run_sim"
                             | "sim_run"
                             | "sim_batch"
                             | "sim_calibrate"
@@ -376,31 +365,6 @@ fn call(params: &Value) -> Result<Value, String> {
         }
     }
 
-    if name == "run_sim" {
-        let dir = input
-            .get("directory")
-            .and_then(Value::as_str)
-            .ok_or("Missing directory")?;
-        let route = match input.get("route") {
-            None => String::new(),
-            Some(v) => format_arg("route", "optional_string", v)?,
-        };
-        let duration_s = match input.get("duration_s") {
-            None => "25".to_owned(),
-            Some(v) => format_arg("duration_s", "optional_number", v)?,
-        };
-        let rebuild = match input.get("rebuild") {
-            None => "true".to_owned(),
-            Some(v) => format_arg("rebuild", "optional_boolean", v)?,
-        };
-        return crate::agent::dispatch(&[
-            "run-sim".into(),
-            dir.to_owned(),
-            route,
-            duration_s,
-            rebuild,
-        ]);
-    }
     if name == "sim_run" {
         let dir = input
             .get("directory")
@@ -672,7 +636,6 @@ mod tests {
             .expect("expected tools/list response");
         let tools = response["result"]["tools"].as_array().expect("tools array");
         assert!(tools.iter().any(|t| t["name"] == "workspace_state"));
-        assert!(tools.iter().any(|t| t["name"] == "run_sim"));
         assert!(tools.iter().any(|t| t["name"] == "sim_run"));
         assert!(tools.iter().any(|t| t["name"] == "sim_batch"));
         assert!(tools.iter().any(|t| t["name"] == "sim_calibrate"));

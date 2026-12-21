@@ -49,7 +49,6 @@ pub fn summary(s: &Session) -> Value {
     let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
     let mut warnings = 0;
     let mut errors = 0;
-    let mut modes = Vec::new();
     let mut routes = Vec::new();
     let mut active_route: Option<&Row> = None;
     let mut paths: BTreeMap<u64, Value> = BTreeMap::new();
@@ -87,18 +86,6 @@ pub fn summary(s: &Session) -> Value {
             "WARN" => warnings += 1,
             "ERROR" => errors += 1,
             _ => {}
-        }
-        if r.kind == "COMPETITION_STATUS" {
-            let mode = r.text("mode");
-            if let Some(time) = r.time {
-                if !mode.is_empty()
-                    && modes
-                        .last()
-                        .is_none_or(|&(previous, _, _)| previous != mode)
-                {
-                    modes.push((mode, time, r.line));
-                }
-            }
         }
         if r.kind == "EVENT" && r.text("source") == "autonomous" {
             let message = r.text("message");
@@ -153,9 +140,22 @@ pub fn summary(s: &Session) -> Value {
     if let Some(start) = active_route {
         routes.push(json!({"start":row(start),"outcome":"unknown: no terminal event recorded"}));
     }
-    let mode_intervals:Vec<_>=modes.iter().enumerate().map(|(i,(mode,start,line))|{
+    let mut modes = Vec::new();
+    for &index in s.streams.get(s.competition_stream()).into_iter().flatten() {
+        let r = &s.rows[index];
+        let mode = r.text("mode");
+        let Some(time) = r.time else { continue };
+        if !mode.is_empty()
+            && modes
+                .last()
+                .is_none_or(|&(previous, _, _, _)| previous != mode)
+        {
+            modes.push((mode, time, r.line, r.text("source")));
+        }
+    }
+    let mode_intervals:Vec<_>=modes.iter().enumerate().map(|(i,(mode,start,line,source))|{
         let end=modes.get(i+1).map(|v|v.1).unwrap_or(s.duration);
-        json!({"mode":mode,"start_s":start,"end_s":end,"duration_s":end-start,"line":line,"end_observed":i+1<modes.len()})
+        json!({"mode":mode,"source":source,"start_s":start,"end_s":end,"duration_s":end-start,"line":line,"end_observed":i+1<modes.len()})
     }).collect();
     let registration: Vec<_> = s
         .rows
