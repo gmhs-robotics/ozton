@@ -152,7 +152,7 @@ impl Listener {
         let data = Arc::new(Mutex::new(Data::default()));
         let router = http::router(token.clone(), Arc::clone(&data));
         let worker = std::thread::Builder::new()
-            .name("field-companion".into())
+            .name("ozton-hub-companion".into())
             .spawn(move || {
                 runtime.block_on(async {
                     tokio::select! {
