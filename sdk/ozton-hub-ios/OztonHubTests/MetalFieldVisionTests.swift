@@ -284,6 +284,75 @@ final class MetalFieldVisionTests: XCTestCase {
         XCTAssertNotEqual(sliverRes.status, .localized)
     }
 
+    func testSidewaysAndUpsideDownBuffersStillDetectAndLocalize() throws {
+        let root = try sequenceFixtureDirectory()
+        let data = try Data(contentsOf: root.appending(path: "gps-sequence-v1.json"))
+        let fixture = try JSONDecoder().decode(SequenceFixture.self, from: data)
+        let firstSpec = try XCTUnwrap(fixture.frames.first)
+        let vision = try makeVision()
+        let frame = try loadFrame(root.appending(path: firstSpec.image), maxSize: 1280)
+        let k = fixture.intrinsics
+        let baseK = CameraIntrinsics(fx: k.fx, fy: k.fy, cx: k.cx, cy: k.cy,
+                                     width: k.width, height: k.height, source: .synthetic)
+
+        // Simulate holding the iPhone sideways (both sides) and upside-down while the buffer
+        // stays unrotated (e.g. Portrait Orientation Lock active): strips are 90°/270°/180° in luma.
+        let cases: [(String, CGImagePropertyOrientation, CameraIntrinsics, Int, Int)] = [
+            ("sideways-90CW", .right, baseK.rotatedClockwise90(), k.height, k.width),
+            ("sideways-90CCW", .left, baseK.rotatedCounterClockwise90(), k.height, k.width),
+            ("upside-down-180", .down, baseK.rotated180(), k.width, k.height),
+        ]
+        for (label, ciOrient, rotK, w, h) in cases {
+            let rotated = try allocateFrame(width: w, height: h)
+            CIContext().render(CIImage(cvPixelBuffer: frame).oriented(ciOrient), to: rotated)
+            let analysis = vision.analyze(rotated, orientation: .up, intrinsics: rotK)
+            print("Metal \(label) (360-deg roll): GPS \(analysis.outlines.map(\.id)), status \(analysis.status)")
+            XCTAssertEqual(Set(analysis.outlines.map(\.id)), [1, 2], label)
+            XCTAssertEqual(analysis.status, .localized, label)
+            let pose = try XCTUnwrap(analysis.pose, label)
+            XCTAssertEqual(pose.xM, firstSpec.camera.position[0], accuracy: 0.12, label)
+            XCTAssertEqual(pose.yM, firstSpec.camera.position[1], accuracy: 0.12, label)
+            XCTAssertEqual(pose.zM, firstSpec.camera.position[2], accuracy: 0.12, label)
+        }
+    }
+
+    func testPoseStabilizerDampsStationaryJitterWrapsHeadingAndResetsOnStaleOrConflict() {
+        var stabilizer = PoseStabilizer()
+        let map = FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
+        func makePose(x: Double, heading: Double, walls: [Int] = [1, 2]) -> FieldAnalysis {
+            let fwd = SIMD3<Double>(-sin(heading), cos(heading), -0.15)
+            let normFwd = simd_normalize(fwd)
+            let up = simd_normalize(SIMD3<Double>(0, 0, 1) - normFwd * normFwd.z)
+            let pose = GpsPoseEstimate(
+                xM: x, yM: 0.5, zM: 0.9, headingRad: heading,
+                reprojectionRMSEPx: 0.4, inlierRatio: 1.0, pointCount: walls.count * 4,
+                stripIDs: walls, intrinsicsSource: .synthetic,
+                forwardVector: normFwd, upVector: up, intrinsics: nil, fieldMap: map
+            )
+            return FieldAnalysis(outlines: [], pose: pose, status: .localized)
+        }
+
+        let t0 = Date(timeIntervalSince1970: 1000)
+        let first = stabilizer.update(analysis: makePose(x: 0.0, heading: 3.10), at: t0)
+        XCTAssertEqual(first.pose?.xM ?? 99, 0.0, accuracy: 1e-6)
+
+        // Stationary jitter across ±π wraparound (+3.10 rad -> -3.12 rad = +0.06 rad step):
+        // must damp jitter and stay near ±π, never jump toward 0.
+        let jittered = stabilizer.update(analysis: makePose(x: 0.04, heading: -3.12), at: t0.addingTimeInterval(0.033))
+        XCTAssertLessThan(jittered.pose?.xM ?? 99, 0.025)
+        XCTAssertGreaterThan(abs(jittered.pose?.headingRad ?? 0), 3.05)
+
+        // Real large motion snaps rapidly (does not hide movement/drift).
+        let moved = stabilizer.update(analysis: makePose(x: 0.60, heading: 1.0), at: t0.addingTimeInterval(0.066))
+        XCTAssertGreaterThan(moved.pose?.xM ?? 0, 0.45)
+
+        // Ambiguous or noSupport never fabricates or carries forward a stale pose.
+        let lost = stabilizer.update(analysis: FieldAnalysis(outlines: [], pose: nil, status: .ambiguous), at: t0.addingTimeInterval(0.10))
+        XCTAssertNil(lost.pose)
+        let reacquired = stabilizer.update(analysis: makePose(x: -1.0, heading: 0.2), at: t0.addingTimeInterval(0.13))
+        XCTAssertEqual(reacquired.pose?.xM ?? 99, -1.0, accuracy: 1e-6)
+    }
+
     func testPrivatePhotosProduceGPSOutlinesWithoutPose() throws {
         guard let path = ProcessInfo.processInfo.environment["OZTON_GPS_SAMPLE_DIR"], !path.isEmpty else {
             throw XCTSkip("Set TEST_RUNNER_OZTON_GPS_SAMPLE_DIR to run private photo checks.")

@@ -20,8 +20,7 @@ struct MetalTag {
 
 struct MetalActiveGPSTile {
     var origin: SIMD2<Float>
-    var slope: Float
-    var reserved: UInt32
+    var tangent: SIMD2<Float>
 }
 
 struct MetalObservation {

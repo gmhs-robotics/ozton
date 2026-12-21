@@ -27,7 +27,7 @@ bool singleWallGeometryValid(LandmarkObservation obs, float3 center, float3 forw
 }
 
 bool refinePose(thread CameraTransform &pose, float4 K, device const LandmarkObservation *landmarks,
-                uint count, thread PoseMetrics &score) {
+                uint count, bool enforceAboveFloor, thread PoseMetrics &score) {
     float lambda = 1e-3f;
     float H[6][6] = {}, rhs[6] = {};
     score = evaluatePose(pose, K, landmarks, count, H, rhs);
@@ -42,6 +42,14 @@ bool refinePose(thread CameraTransform &pose, float4 K, device const LandmarkObs
         float change = length(float3(step[0], step[1], step[2])) + length(float3(step[3], step[4], step[5]));
         if (!isfinite(change) || change < 1e-6f) break;
         CameraTransform trial = applyUpdate(pose, step);
+        if (enforceAboveFloor) {
+            float3 trialCenter = transpose(trial.rotation) * -trial.translation;
+            if (!all(isfinite(trialCenter)) || trialCenter.z < 0.05f || trialCenter.z > 5.0f) {
+                lambda *= 8;
+                if (lambda > 1e6f) break;
+                continue;
+            }
+        }
         float trialH[6][6] = {}, trialRhs[6] = {};
         PoseMetrics proposed = evaluatePose(trial, K, landmarks, count, trialH, trialRhs);
         if (proposed.cost < score.cost) {
@@ -141,7 +149,7 @@ kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
     CameraTransform poseA;
     if (initializePose(anchor, K, poseA)) {
         PoseMetrics scoreA;
-        if (refinePose(poseA, K, landmarks, count, scoreA)) {
+        if (refinePose(poseA, K, landmarks, count, false, scoreA)) {
             PoseResult candA;
             if (buildPoseResult(poseA, scoreA, anchor, candA)) {
                 best = candA;
@@ -149,12 +157,13 @@ kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
         }
     }
 
-    // Second planar branch: resolves head-on mirror-reflection flips on single-wall chunks.
+    // Second planar branch: resolves head-on mirror-reflection flips on single-wall chunks
+    // while keeping the camera in the physical above-floor half-space.
     if (best.details.x == 0 || best.details.y <= 4) {
         CameraTransform poseB;
         if (makeAboveStripSeed(anchor, K, poseB)) {
             PoseMetrics scoreB;
-            if (refinePose(poseB, K, landmarks, count, scoreB)) {
+            if (refinePose(poseB, K, landmarks, count, true, scoreB)) {
                 PoseResult candB;
                 if (buildPoseResult(poseB, scoreB, anchor, candB)) {
                     if (best.details.x == 0 ||
