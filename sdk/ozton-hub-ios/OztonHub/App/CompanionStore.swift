@@ -56,6 +56,7 @@ final class CompanionStore {
     var pairingTokenInput = ""
     var isHubSheetPresented = false
     var isFieldScanPresented = false
+    private var pendingFieldScanLaunch = false
     var pendingRemoteDestination: RemoteToolDestination?
 
     private(set) var connectionState: ConnectionState = .disconnected
@@ -124,7 +125,8 @@ final class CompanionStore {
         client: CompanionClient = CompanionClient(),
         cameraAccess: any CameraAccessProviding = SystemCameraAccessProvider(),
         captureService: CameraCaptureService = CameraCaptureService(),
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        launchArguments: [String] = ProcessInfo.processInfo.arguments
     ) {
         self.client = client
         self.cameraAccess = cameraAccess
@@ -144,13 +146,16 @@ final class CompanionStore {
         self.cameraAvailability = cameraAccess.currentAvailability()
         self.savedDiagnosticFiles = diagnosticsRecorder.savedFiles()
 
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("--open-field-scan") {
-            self.isFieldScanPresented = true
-        }
-        if args.contains("--record-diagnostics") {
+        self.pendingFieldScanLaunch = launchArguments.contains("--open-field-scan")
+        if launchArguments.contains("--record-diagnostics") {
             self.setDiagnosticsRecordingEnabled(true)
         }
+    }
+
+    func presentPendingFieldScan(isSceneActive: Bool) {
+        guard isSceneActive, pendingFieldScanLaunch else { return }
+        pendingFieldScanLaunch = false
+        isFieldScanPresented = true
     }
 
     var latestDiagnosticFileURL: URL? {

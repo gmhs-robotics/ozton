@@ -3,6 +3,7 @@ import SwiftUI
 /// Primary landing tab per Ozton Design Contract v2.1 Plate 1 ("Tools").
 /// Local tools appear first (Field scan works 100% offline); Hub-gated tools appear below.
 struct ToolsView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Bindable var store: CompanionStore
     @State private var openLiveSessions = false
@@ -109,6 +110,9 @@ struct ToolsView: View {
                 .scrollContentBackground(.hidden)
                 .background(palette.bg)
                 .navigationTitle("Live sessions")
+            }
+            .task(id: scenePhase) {
+                store.presentPendingFieldScan(isSceneActive: scenePhase == .active)
             }
             .onChange(of: store.isConnected) { _, connected in
                 if connected && store.pendingRemoteDestination == .liveSessions {

@@ -4,6 +4,22 @@ import XCTest
 
 @MainActor
 final class CompanionStoreTests: XCTestCase {
+    func testFieldScanLaunchWaitsForActiveToolsAndOpensOnlyOnce() {
+        let store = CompanionStore(launchArguments: ["--open-field-scan"])
+        XCTAssertFalse(store.isFieldScanPresented)
+        store.presentPendingFieldScan(isSceneActive: false)
+        XCTAssertFalse(store.isFieldScanPresented)
+        store.presentPendingFieldScan(isSceneActive: true)
+        XCTAssertTrue(store.isFieldScanPresented)
+        store.isFieldScanPresented = false
+        store.presentPendingFieldScan(isSceneActive: true)
+        XCTAssertFalse(store.isFieldScanPresented)
+
+        let normalLaunch = CompanionStore(launchArguments: [])
+        normalLaunch.presentPendingFieldScan(isSceneActive: true)
+        XCTAssertFalse(normalLaunch.isFieldScanPresented)
+    }
+
     func testSetupRequiresBothFieldsAndRemembersTheLastSuccessfulHubURL() async throws {
         let suite = "CompanionStoreTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
