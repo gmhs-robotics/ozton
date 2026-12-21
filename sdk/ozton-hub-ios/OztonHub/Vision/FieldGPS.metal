@@ -89,7 +89,7 @@ kernel void fieldGPSCoarse(texture2d<half, access::sample> luma [[texture(0)]],
             float2 d = float2(lumaAt(luma, p + float2(1, 0)) - lumaAt(luma, p - float2(1, 0)),
                               lumaAt(luma, p + float2(0, 1)) - lumaAt(luma, p - float2(0, 1)));
             float mag = length(d);
-            if (mag < 0.10f) continue;
+            if (mag < 0.12f) continue;
             float2 tangent = float2(d.y, -d.x) / mag;
             if (tangent.x < 0.0f || (tangent.x == 0.0f && tangent.y < 0.0f)) {
                 tangent = -tangent;
@@ -101,11 +101,11 @@ kernel void fieldGPSCoarse(texture2d<half, access::sample> luma [[texture(0)]],
                 float2 q = p + float(step) * tangent;
                 if (!inImage(luma, q, 3)) break;
                 float right = differential(luma, q, normal);
-                if (abs(right) < 0.10f) continue;
+                if (abs(right) < 0.12f) continue;
                 flips += (left > 0) != (right > 0);
                 left = right;
             }
-            if (flips < 2) continue;
+            if (flips < 3) continue;
             float score = mag * float(flips);
             if (score > bestScore) {
                 bestScore = score;
@@ -142,8 +142,8 @@ kernel void fieldGPSDecode(texture2d<half, access::sample> luma [[texture(0)]],
     bool sawAmbiguous = false;
     for (int sign = 0; sign < 2; ++sign) {
         float2 baseDir = sign == 0 ? seed.tangent : -seed.tangent;
-        for (int i = -1; i <= 1; ++i) {
-            float2 dir = i == 0 ? baseDir : rotate2(baseDir, 0.05f * float(i));
+        for (int i = -2; i <= 2; ++i) {
+            float2 dir = i == 0 ? baseDir : rotate2(baseDir, 0.04f * float(i));
             LandmarkObservation match;
             if (stripObservation(luma, seed.origin, dir, strips, frame.counts.z, code, match, sawAmbiguous)
                 && match.identity.w > best.identity.w) {
