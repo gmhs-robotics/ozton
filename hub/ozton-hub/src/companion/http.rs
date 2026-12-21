@@ -19,7 +19,7 @@ use image::{ImageFormat, ImageReader, Limits};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
-use super::{Camera, Data, Frame, MAX_CAMERAS, Pose, Sample};
+use super::{Camera, Data, Frame, MAX_CAMERAS, Sample};
 
 pub(super) const MAX_JPEG: usize = 1024 * 1024;
 const MAX_EDGE: u32 = 1280;
@@ -29,7 +29,7 @@ const BODY_TIMEOUT: Duration = Duration::from_secs(3);
 pub(super) struct Connection {
     authorization: Arc<str>,
     pub(super) data: Arc<Mutex<Data>>,
-    uploads: Arc<Semaphore>,
+    pub(super) uploads: Arc<Semaphore>,
 }
 
 pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
@@ -41,7 +41,7 @@ pub(super) fn router(token: String, data: Arc<Mutex<Data>>) -> Router {
     Router::new()
         .route("/v1/status", get(status))
         .route("/v1/cameras/{id}/frame", post(frame))
-        .route("/v1/cameras/{id}/pose", post(pose))
+        .route("/v1/cameras/{id}/poses", post(super::poses::ingest))
         .route("/v1/cameras/{id}/diagnostics", post(super::journal::ingest))
         .route_layer(middleware::from_fn_with_state(state.clone(), authenticate))
         .with_state(state)
@@ -113,156 +113,6 @@ async fn frame(
     })
 }
 
-async fn pose(
-    State(state): State<Connection>,
-    Path(id): Path<String>,
-    request: Request,
-) -> Result<StatusCode, StatusCode> {
-    validate_id(&id)?;
-    let permit = Arc::clone(&state.uploads)
-        .try_acquire_owned()
-        .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    let bytes = body(request, "application/json", 2048).await?;
-    let pose: Pose = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let map = &crate::field_map::field_map().identity;
-    if pose.sequence == 0
-        || pose
-            .capture_time_unix_us
-            .is_some_and(|time| !(1..=(1 << 53)).contains(&time))
-        || pose
-            .field_map
-            .as_ref()
-            .is_some_and(|identity| identity != map)
-        || ![pose.x_m, pose.y_m, pose.heading_rad]
-            .iter()
-            .all(|v| v.is_finite())
-        || pose.projection.as_ref().is_some_and(|projection| {
-            !projection.valid()
-                || projection
-                    .field_map
-                    .as_ref()
-                    .is_some_and(|identity| identity != map)
-        })
-    {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        store(&state, id, |camera, runs, publisher| {
-            store_pose(camera, runs, publisher, pose)
-        })
-    })
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-}
-
-fn store_pose(
-    camera: &mut Camera,
-    runs: Option<&FsPath>,
-    publisher: &str,
-    pose: Pose,
-) -> Result<StatusCode, StatusCode> {
-    if runs.is_some() && (pose.capture_time_unix_us.is_none() || pose.field_map.is_none()) {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-    if camera.pose.as_ref().is_some_and(|previous| {
-        previous.value.sequence >= pose.sequence
-            || previous
-                .value
-                .capture_time_unix_us
-                .zip(pose.capture_time_unix_us)
-                .is_some_and(|(previous, current)| previous >= current)
-    }) {
-        return Err(StatusCode::CONFLICT);
-    }
-    let paired = pose
-        .projection
-        .as_ref()
-        .filter(|projection| projection.field_map.is_some())
-        .and_then(|projection| {
-            let frame = camera
-                .frame
-                .as_ref()
-                .filter(|frame| frame.value.sequence == projection.frame_sequence)?;
-            Some((projection, frame.clone()))
-        });
-    let map = pose.field_map.as_ref().or_else(|| {
-        paired
-            .as_ref()
-            .filter(|(_, frame)| frame.received.elapsed() < super::STALE_AFTER)
-            .and_then(|(projection, _)| projection.field_map.as_ref())
-    });
-    let references = Arc::clone(&camera.references);
-    let mut trace = references.lock().expect("reference trace lock poisoned");
-    if let Some(reference) = &pose.robot_reference {
-        if map.is_none()
-            || !reference.valid()
-            || pose
-                .capture_time_unix_us
-                .is_some_and(|time| time != reference.capture_unix_us)
-        {
-            return Err(StatusCode::BAD_REQUEST);
-        }
-        if !trace.accepts(reference, pose.sequence) {
-            return Err(StatusCode::CONFLICT);
-        }
-    }
-    if let (Some(runs), Some(map)) = (runs, map) {
-        if pose.capture_time_unix_us.is_some() || pose.robot_reference.is_some() {
-            record(camera, runs, publisher, &pose, map)?;
-        }
-    }
-    if let Some(reference) = &pose.robot_reference {
-        trace.append(reference.clone(), pose.sequence);
-    }
-    let status = replace(&mut camera.pose, pose.clone(), pose.sequence, |pose| {
-        pose.sequence
-    })?;
-    if let Some((projection, frame)) = paired {
-        camera.alignment = Some(Arc::new(Sample {
-            received: Instant::now(),
-            value: super::AlignedFrame {
-                frame,
-                pose: pose.clone(),
-                projection: projection.clone(),
-            },
-        }));
-    }
-    Ok(status)
-}
-
-fn record(
-    camera: &mut Camera,
-    runs: &FsPath,
-    publisher: &str,
-    pose: &Pose,
-    map: &crate::field_map::Identity,
-) -> Result<(), StatusCode> {
-    let disk_error = |error: std::io::Error| {
-        crate::desktop_journal::event("ERROR", "camera recording", error.to_string());
-        StatusCode::INTERNAL_SERVER_ERROR
-    };
-    if camera.recording.is_none() {
-        let recording = super::recording::Recording::create(runs, publisher).map_err(disk_error)?;
-        crate::desktop_journal::event(
-            "INFO",
-            "camera recording",
-            recording.path.display().to_string(),
-        );
-        camera.recording = Some(Arc::new(recording));
-    }
-    let result = camera
-        .recording
-        .as_ref()
-        .expect("recording opened")
-        .append(pose, map);
-    if let Err(error) = result {
-        camera.recording = None;
-        return Err(disk_error(error));
-    }
-    Ok(())
-}
-
 pub(super) fn validate_id(id: &str) -> Result<(), StatusCode> {
     ((1..=64).contains(&id.len())
         && id
@@ -290,7 +140,7 @@ pub(super) async fn body(
         .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)
 }
 
-fn store(
+pub(super) fn store(
     state: &Connection,
     id: String,
     update: impl FnOnce(&mut Camera, Option<&FsPath>, &str) -> Result<StatusCode, StatusCode>,

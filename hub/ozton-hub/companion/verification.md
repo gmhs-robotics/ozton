@@ -61,14 +61,14 @@ printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
 printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
   curl --fail --silent --show-error --config - \
     -H 'Content-Type: application/json' \
-    --data-binary @hub/ozton-hub/companion/v1/projection.json \
-    http://127.0.0.1:8710/v1/cameras/smoke/pose
+    --data-binary "$(jq -c '{poses: [. + {capture_time_unix_us: 1, field_map: .projection.field_map}]}' hub/ozton-hub/companion/v1/projection.json)" \
+    http://127.0.0.1:8710/v1/cameras/smoke/poses
 printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
   curl --fail --silent --show-error --config - http://127.0.0.1:8710/v1/status
 unset ozton_pairing_token
 ```
 
-Open **smoke** in the Companion menu within 30 seconds. The fixture uses a synthetic camera pose for the comparison. To repeat the request, increase the JPEG sequence, pose sequence, and pose's `frame_sequence`, or choose a new camera ID. Stop the listener when finished. See the [v1 contract](v1/README.md) for the pose format and expected responses.
+Open **smoke** in the Companion menu within 30 seconds. The fixture uses a synthetic camera pose for the comparison. To repeat the request, increase the JPEG sequence, pose sequence, `capture_time_unix_us`, and `frame_sequence`, or choose a new camera ID. Stop the listener when finished. See the [v1 contract](v1/README.md) for the pose format and expected responses.
 
 ## Practice field map revision 1
 

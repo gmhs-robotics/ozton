@@ -13,26 +13,31 @@ Endpoints are read-only with respect to robot hardware.
 | Method and route | Body | Success |
 | --- | --- | --- |
 | `GET /v1/status` | Empty | 200 with [status JSON](status.json) |
-| `POST /v1/cameras/{id}/pose` | JSON, up to the server's request size limit | 204 |
+| `POST /v1/cameras/{id}/poses` | JSON `poses` array of 1–16 observations, up to 32 KiB | 204 |
 | `POST /v1/cameras/{id}/frame` | Optional upright JPEG with `X-Ozton-Sequence` | 204 |
 | `POST /v1/cameras/{id}/diagnostics` | JSON diagnostic batch up to 8 KiB | 204 |
 
 Use a fresh lowercase UUID for each publisher session. IDs accept 1–64 ASCII
 letters, digits, underscores or hyphens. Sequence numbers start at 1 and strictly
-increase per endpoint and publisher. Send sequentially and drop data while an
-upload is in flight. The listener returns 409 for stale uploads and 429 at
+increase per endpoint and publisher. Keep one pose request in flight with a
+bounded queue. Drop expired observations and leave sequence gaps visible. The
+listener returns 409 for stale uploads and 429 at
 capacity. Each listener accepts up to eight publishers and expires an inactive one
 after 30 seconds. Status also reports the map, sessions and project robot tag
 configuration. Poll it at most once a second.
 
 ## Pose recording
 
-Send `sequence`, `capture_time_unix_us` (exposure time),
-the exact `field_map` ID and revision, and `x_m`, `y_m`, `heading_rad`.
+Each observation carries `sequence`, `capture_time_unix_us` (exposure time),
+the exact `field_map` ID and revision, and `x_m`, `y_m`, `heading_rad`. Send
+observations in increasing sequence and exposure order. Hub validates the whole
+batch before appending it. A stale observation rejects the entire batch with
+409. A recording write failure returns 503.
 The position is the camera optical center projected onto the mapped field plane.
 Heading is the camera's projected viewing direction. The origin is the field
 center with +x right and +y forward. Positive heading turns left from forward.
-The recording uses the exposure timestamp. Hub uses arrival time for freshness.
+The recording retains each accepted exposure timestamp. The live camera pose
+shows the latest accepted observation and uses arrival time for freshness.
 
 The optional [robot_reference](robot-reference.json) describes a chassis observed
 in the same exposure. Its `capture_unix_us` equals the outer capture timestamp.
@@ -47,7 +52,7 @@ writes `CAMERA_POSE` and camera-sourced `ROBOT_POSE` to the project's `runs/`.
 
 JPEG previews are at most 1 MiB and 1,280 pixels per side. Aim for at most five
 per second. To project the field next to the image, upload the JPEG first and
-send the optional [projection](projection.json) with the same JPEG sequence and
+send the optional [projection](projection.json) in a pose observation with the same JPEG sequence and
 map. Use the optical center's positive height in metres and perpendicular unit
 forward/up vectors in field right, forward, up order. Intrinsics are fractions
 of upright JPEG width or height with an upper-left origin and image y down.

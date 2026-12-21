@@ -4,6 +4,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde_json::{Value, json};
+
 use super::{Listener, SessionStatus};
 
 const JPEG: &[u8] = include_bytes!("../../companion/v1/frame.jpg");
@@ -62,13 +64,17 @@ fn companion_contract_accepts_independent_camera_feeds() {
         format!("{auth}Content-Type: image/jpeg\r\nX-Ozton-Sequence: {sequence}\r\n")
     };
     let pose = format!("{auth}Content-Type: application/json\r\n");
+    let mut observation: Value = serde_json::from_slice(POSE).unwrap();
+    observation["capture_time_unix_us"] = 1.into();
+    observation["field_map"] = json!(crate::field_map::field_map().identity);
+    let batch = serde_json::to_vec(&json!({"poses": [observation]})).unwrap();
     let front = "/v1/cameras/front/frame";
     let back = "/v1/cameras/back/frame";
     assert!(request(&listener, "POST", front, &frame(1), JPEG).starts_with("HTTP/1.1 204"));
     assert!(request(&listener, "POST", back, &frame(2), JPEG).starts_with("HTTP/1.1 204"));
     assert!(request(&listener, "POST", back, &frame(1), JPEG).starts_with("HTTP/1.1 409"));
     assert!(
-        request(&listener, "POST", "/v1/cameras/front/pose", &pose, POSE)
+        request(&listener, "POST", "/v1/cameras/front/poses", &pose, &batch)
             .starts_with("HTTP/1.1 204")
     );
     assert!(
@@ -149,12 +155,15 @@ fn projection_pairs_only_with_its_own_uploaded_frame() {
         )
     };
     let publish_pose = |payload: &serde_json::Value| {
+        let mut payload = payload.clone();
+        payload["capture_time_unix_us"] = payload["sequence"].clone();
+        payload["field_map"] = json!(crate::field_map::field_map().identity);
         request(
             &listener,
             "POST",
-            "/v1/cameras/front/pose",
+            "/v1/cameras/front/poses",
             &format!("{auth}Content-Type: application/json\r\n"),
-            &serde_json::to_vec(payload).unwrap(),
+            &serde_json::to_vec(&json!({"poses": [payload]})).unwrap(),
         )
     };
     let mut pose: serde_json::Value =
@@ -207,21 +216,20 @@ fn projection_pairs_only_with_its_own_uploaded_frame() {
 
 #[test]
 fn pose_only_camera_records_both_streams_without_a_frame() {
-    use serde_json::Value;
-
     let project = tempfile::tempdir().unwrap();
     let listener =
         Listener::start_recording("127.0.0.1:0".parse().unwrap(), project.path()).unwrap();
     let auth = format!("Authorization: Bearer {}\r\n", listener.token);
-    let pose = |payload: &Value| {
+    let publish = |poses: &[Value]| {
         request(
             &listener,
             "POST",
-            "/v1/cameras/tripod/pose",
+            "/v1/cameras/tripod/poses",
             &format!("{auth}Content-Type: application/json\r\n"),
-            &serde_json::to_vec(payload).unwrap(),
+            &serde_json::to_vec(&json!({"poses": poses})).unwrap(),
         )
     };
+    let pose = |payload: &Value| publish(std::slice::from_ref(payload));
     let reference: Value =
         serde_json::from_str(include_str!("../../companion/v1/robot-reference.json")).unwrap();
     let mut payload = serde_json::json!({
@@ -242,21 +250,63 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     assert_eq!(snapshot.current_reference().unwrap().x_m, 0.42);
     assert!(snapshot.frame.is_none());
     assert!(snapshot.alignment.is_none());
+    let path = snapshot.recording_path().unwrap();
+    let bytes_before = std::fs::metadata(path).unwrap().len();
 
     payload["sequence"] = 2.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 409"));
-    let next = payload["capture_time_unix_us"].as_u64().unwrap() + 200_000;
-    payload["capture_time_unix_us"] = next.into();
-    payload["robot_reference"]["capture_unix_us"] = next.into();
-    assert!(pose(&payload).starts_with("HTTP/1.1 204"));
-    assert_eq!(snapshot.references.lock().unwrap().samples.len(), 2);
+    let start = payload["capture_time_unix_us"].as_u64().unwrap();
+    let batch: Vec<_> = (1..=super::poses::MAX_POSES as u64)
+        .map(|index| {
+            let mut payload = payload.clone();
+            let stamp = start + index * 8_333;
+            payload["sequence"] = (index + 1).into();
+            payload["capture_time_unix_us"] = stamp.into();
+            payload["robot_reference"]["capture_unix_us"] = stamp.into();
+            payload
+        })
+        .collect();
+    let mut invalid = batch[1].clone();
+    invalid["robot_reference"]["capture_unix_us"] = start.into();
+    assert!(publish(&[batch[0].clone(), invalid]).starts_with("HTTP/1.1 400"));
+    assert!(publish(&[batch[0].clone(), batch[0].clone()]).starts_with("HTTP/1.1 409"));
+    assert!(publish(&[]).starts_with("HTTP/1.1 400"));
+    assert!(publish(&vec![batch[0].clone(); batch.len() + 1]).starts_with("HTTP/1.1 400"));
+    assert_eq!(std::fs::metadata(path).unwrap().len(), bytes_before);
+    assert_eq!(
+        listener.cameras()["tripod"]
+            .pose
+            .as_ref()
+            .unwrap()
+            .value
+            .sequence,
+        1
+    );
+    assert_eq!(snapshot.references.lock().unwrap().samples.len(), 1);
 
-    let path = snapshot.recording_path().unwrap();
+    assert!(publish(&batch).starts_with("HTTP/1.1 204"));
+    assert_eq!(
+        listener.cameras()["tripod"]
+            .pose
+            .as_ref()
+            .unwrap()
+            .value
+            .sequence,
+        17
+    );
+    assert_eq!(snapshot.references.lock().unwrap().samples.len(), 17);
     let recording = ozton_analysis::log::parse(std::fs::File::open(path).unwrap()).unwrap();
     let session = &recording[0];
     assert_eq!(session.rows[0].text("clock"), "unix_microseconds");
     assert_eq!(session.rows[0].text("publisher"), "tripod");
-    assert_eq!(session.streams["CAMERA_POSE"].len(), 2);
-    assert_eq!(session.streams["ROBOT_POSE [source=camera]"].len(), 2);
-    assert!((session.duration - 0.2).abs() < 1e-9);
+    for stream in ["CAMERA_POSE", "ROBOT_POSE [source=camera]"] {
+        let rows = &session.streams[stream];
+        assert_eq!(rows.len(), 17);
+        for (index, &row) in rows.iter().enumerate() {
+            assert_eq!(
+                session.rows[row].timestamp_us,
+                Some(start + index as u64 * 8_333)
+            );
+        }
+    }
 }

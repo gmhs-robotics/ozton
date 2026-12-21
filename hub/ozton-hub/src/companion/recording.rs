@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File},
-    io::{self, Write as _},
+    io::{self, Seek as _, Write as _},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -36,31 +36,55 @@ impl Recording {
         Ok(Self { path, file })
     }
 
-    pub(super) fn append(&self, pose: &Pose, map: &Identity) -> io::Result<()> {
+    pub(super) fn append(&self, poses: &[Pose], map: &Identity) -> io::Result<()> {
         let mut record = Vec::new();
         let mut batch = Vec::new();
-        if let Some(capture) = pose.capture_time_unix_us {
-            wire::encode(
-                &mut record,
-                "CAMERA_POSE",
-                Some(Duration::from_micros(capture)),
-                [
-                    ("sequence", Value::Unsigned(pose.sequence)),
-                    ("x_m", measurement(pose.x_m)),
-                    ("y_m", measurement(pose.y_m)),
-                    ("heading_rad", measurement(pose.heading_rad)),
-                    ("field_map_id", Value::Text(&map.id)),
-                    (
-                        "field_map_revision",
-                        Value::Unsigned(u64::from(map.revision)),
-                    ),
-                ],
-            )?;
-            batch.extend_from_slice(&record);
+        for pose in poses {
+            Self::encode_pose(pose, map, &mut record, &mut batch)?;
         }
+
+        let mut file = &self.file;
+        let start = file.stream_position()?;
+        if let Err(error) = file.write_all(&batch) {
+            if let Err(rollback) = file.set_len(start) {
+                return Err(io::Error::other(format!(
+                    "camera recording write failed ({error}) and truncation failed ({rollback})"
+                )));
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn encode_pose(
+        pose: &Pose,
+        map: &Identity,
+        record: &mut Vec<u8>,
+        batch: &mut Vec<u8>,
+    ) -> io::Result<()> {
+        let capture = pose.capture_time_unix_us.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "missing camera exposure time")
+        })?;
+        wire::encode(
+            record,
+            "CAMERA_POSE",
+            Some(Duration::from_micros(capture)),
+            [
+                ("sequence", Value::Unsigned(pose.sequence)),
+                ("x_m", measurement(pose.x_m)),
+                ("y_m", measurement(pose.y_m)),
+                ("heading_rad", measurement(pose.heading_rad)),
+                ("field_map_id", Value::Text(&map.id)),
+                (
+                    "field_map_revision",
+                    Value::Unsigned(u64::from(map.revision)),
+                ),
+            ],
+        )?;
+        batch.extend_from_slice(record);
         if let Some(reference) = &pose.robot_reference {
             wire::encode(
-                &mut record,
+                record,
                 "ROBOT_POSE",
                 Some(Duration::from_micros(reference.capture_unix_us)),
                 [
@@ -83,9 +107,9 @@ impl Recording {
                     ),
                 ],
             )?;
-            batch.extend_from_slice(&record);
+            batch.extend_from_slice(record);
         }
-        (&self.file).write_all(&batch)
+        Ok(())
     }
 }
 
