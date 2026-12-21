@@ -122,22 +122,51 @@ final class CameraPublisherTests: XCTestCase {
         _ = publisher.start(configuration: config)
         publisher.isPosePublishingEnabled = true
 
-        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose)
+        let reference = RobotReference(
+            lockID: UUID().uuidString.lowercased(), tagID: 200, captureUnixUs: 1_000_000_000,
+            xM: 0.42, yM: -0.31, headingRad: 0.6, confidence: 0.8, reprojectionRMSEPx: 0.9
+        )
+        @MainActor
+        final class Verification {
+            var active = true
+            var consumptionCount = 0
+        }
+        let verification = Verification()
+        let take: @MainActor () -> RobotReference? = {
+            verification.consumptionCount += 1
+            return verification.active ? reference : nil
+        }
+        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose, takeRobotReference: take)
         _ = await transport.waitForUploadStart(count: 1)
         let awaitingJPEG = await transport.uploadedPoses
         XCTAssertTrue(awaitingJPEG.isEmpty)
+        XCTAssertEqual(verification.consumptionCount, 0)
         await transport.finishNextUpload(with: .failure(CompanionError.capacityExceeded))
         try await waitUntil { publisher.stats.failedFrames == 1 }
-        let failedJPEG = await transport.uploadedPoses
-        XCTAssertTrue(failedJPEG.isEmpty)
+        XCTAssertEqual(verification.consumptionCount, 0)
 
-        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose)
+        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose, takeRobotReference: take)
         _ = await transport.waitForUploadStart(count: 2)
         await transport.finishNextUpload(with: .success(()))
         try await waitUntil { publisher.stats.uploadedPoses == 1 }
         let posts = await transport.uploadedPoses
-        XCTAssertEqual(posts.first?.projection?.frameSequence, 2)
-        XCTAssertEqual(posts.first?.projection?.fieldMap, map)
+        let paired = try XCTUnwrap(posts.first)
+        XCTAssertEqual(paired.projection?.frameSequence, 2)
+        XCTAssertEqual(paired.projection?.fieldMap, map)
+        XCTAssertEqual(paired.robotReference, reference)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(paired)) as? [String: Any])
+        let robot = try XCTUnwrap(json["robot_reference"] as? [String: Any])
+        XCTAssertEqual(robot["capture_unix_us"] as? Int64, reference.captureUnixUs)
+        XCTAssertEqual(robot["lock_id"] as? String, reference.lockID)
+
+        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose, takeRobotReference: take)
+        _ = await transport.waitForUploadStart(count: 3)
+        verification.active = false
+        await transport.finishNextUpload(with: .success(()))
+        try await waitUntil { publisher.stats.uploadedPoses == 2 }
+        let afterUnlock = await transport.uploadedPoses
+        XCTAssertEqual(afterUnlock.last?.projection?.frameSequence, 3)
+        XCTAssertNil(afterUnlock.last?.robotReference)
     }
 
     private func waitUntil(

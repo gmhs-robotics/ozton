@@ -21,6 +21,16 @@ Native SwiftUI app for **Ozton Hub** with offline Metal localization from the st
 - A uniquely decoded partial strip can contribute geometric constraints. The solver checks the available observations against a shared pose and rejects ambiguous or poorly constrained fits. A clearly outlined strip can appear before the scanner has enough evidence to report position and heading.
 - Missing or invalid intrinsics, insufficient or conflicting geometry, and Metal failures produce **No fix**. Each frame is evaluated independently. A frame without a valid pose clears the inferred boundary and provides no pose to send to the Hub.
 
+## Tripod robot reference
+
+1. Fix the iPhone on a tripod with at least two stock GPS walls in view. Open **Tools → Field scan** and choose **Set up tag**.
+2. Mount a horizontal, up-facing tag36h11 on the chassis and enter its ID (200–255), black edge length, height above the floor, and center offsets from the robot origin. Measure distances in meters. Enter the direction of the printed top edge relative to robot forward in degrees, with positive angles turning left. Keep the white margin and all four corners visible.
+3. Select **Lock tripod** and leave the camera still while GPS verifies the mount. The scanner reports robot position, heading, and full-capture reprojection RMS locally when the lock is verified and a unique configured tag fits the measured square.
+
+The lock requires a stable GPS pose for half a second. Each robot reference requires reliable GPS evidence from its own exposure. Occluded strips, a missing or duplicate tag, or uncertain camera geometry pause robot output. A verified camera move, capture orientation or calibration change, edited tag measurements, or leaving Field scan requires a new lock. Use **Unlock tripod** before moving the mount. The geometry score describes the observed fit and does not quantify field accuracy.
+
+With the Hub connected to the same field map, **Send pose** and pose-enabled streaming can include the reference with its matching JPEG and camera pose. The reference is separate from robot telemetry. A physical tripod, surveyed field, and measured test poses are still needed to validate live accuracy.
+
 ## Open in Xcode
 
 From a checkout of `main` (which includes this Xcode project, the shared protocol fixtures under `sdk/ozton-hub/companion/v1`, and the calibrated optical fixture under `sdk/ozton-hub/companion/fixtures`):

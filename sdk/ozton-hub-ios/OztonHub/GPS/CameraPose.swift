@@ -107,7 +107,7 @@ struct GpsPoseEstimate: Equatable, Sendable {
     func asPoseObservation(
         sequence: UInt64,
         projection: PoseProjection? = nil,
-        robotReference: RobotReferencePayload? = nil
+        robotReference: RobotReference? = nil
     ) -> PoseObservation {
         PoseObservation(
             sequence: sequence,
@@ -115,7 +115,8 @@ struct GpsPoseEstimate: Equatable, Sendable {
             yM: yM,
             headingRad: headingRad,
             projection: projection,
-            robotReference: robotReference
+            robotReference: projection?.isValid == true && fieldMap != nil && projection?.fieldMap == fieldMap
+                ? robotReference : nil
         )
     }
 }

@@ -34,6 +34,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         var encodeJPEGForStreaming = false
         var encodeSingleFrameOnce = false
         var collectDiagnostics = false
+        var tripod: TripodRequest?
     }
 
     private struct Handlers: Sendable {
@@ -45,6 +46,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
     private let handlers = OSAllocatedUnfairLock<Handlers?>(initialState: nil)
     private let clockOffsetUs = OSAllocatedUnfairLock<Int64?>(initialState: nil)
     private let processor = CameraFrameProcessor()
+    private var exposureClock = CameraExposureClock() // outputQueue only
 
     deinit {
         removeObservers()
@@ -60,6 +62,10 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
 
     func setCollectDiagnostics(_ enabled: Bool) {
         runtimeConfig.withLock { $0.collectDiagnostics = enabled }
+    }
+
+    func setTripod(_ request: TripodRequest?) {
+        runtimeConfig.withLock { $0.tripod = request }
     }
 
     func setStreamingEnabled(_ enabled: Bool) {
@@ -85,7 +91,10 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
                 }
                 do {
                     try self.configureIfNeeded()
-                    self.outputQueue.async { self.processor.resetSessionMetrics() }
+                    self.outputQueue.async {
+                        self.processor.resetSessionMetrics()
+                        self.exposureClock = CameraExposureClock()
+                    }
                     self.handlers.withLock { $0 = Handlers(frame: onFrame, event: onEvent) }
                     self.registerObserversIfNeeded()
                     if !self.session.isRunning {
@@ -348,6 +357,22 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
             appliedRotationAngle: connection.videoRotationAngle,
             desiredOrientation: config.orientation
         )
+        let exposureUnixUs: Int64?
+        if config.tripod != nil, let sourceClock = session.synchronizationClock {
+            let hostClock = CMClockGetHostTimeClock()
+            let exposure = CMSyncConvertTime(
+                sampleBuffer.presentationTimeStamp,
+                from: sourceClock,
+                to: hostClock
+            )
+            exposureUnixUs = exposureClock.unixMicroseconds(
+                for: exposure,
+                hostNow: CMClockGetTime(hostClock),
+                wallNow: Date()
+            )
+        } else {
+            exposureUnixUs = nil
+        }
         let captureUnixUs = Self.captureTimestampUnixUs(
             from: sampleBuffer,
             offsetLock: clockOffsetUs
@@ -359,7 +384,9 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
             detectRobotTags: config.detectRobotTags,
             encodeJPEGForStreaming: config.encodeJPEGForStreaming || config.encodeSingleFrameOnce,
             captureUnixUs: captureUnixUs,
-            collectDiagnostics: config.collectDiagnostics
+            collectDiagnostics: config.collectDiagnostics,
+            tripodRequest: config.tripod,
+            exposureUnixUs: exposureUnixUs
         ) {
             handler(frame)
         }

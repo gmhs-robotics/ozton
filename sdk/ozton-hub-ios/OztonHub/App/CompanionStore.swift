@@ -75,8 +75,9 @@ final class CompanionStore {
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
-    private(set) var tripodLockState: TripodLockState = .unlocked
-    private(set) var lastRobotReference: RobotReferencePayload?
+    private(set) var tripodMount: ChassisTagMount?
+    private(set) var tripodRequest: TripodRequest?
+    private var robotReferenceGate = TripodReferenceGate()
     private(set) var isRecordingDiagnostics = false
     private(set) var savedDiagnosticFiles: [URL] = []
     private(set) var recordedDiagnosticFrames = 0
@@ -84,12 +85,11 @@ final class CompanionStore {
 
     let diagnosticsRecorder = ScannerDiagnosticsRecorder()
 
-    var tripodConfig = TripodMountConfig()
     var showFieldBoundary = true
     var showTelemetryHUD = false
     var detectRobotTags = false {
         didSet {
-            captureService.setDetectRobotTags(detectRobotTags || tripodLockState.activeLock != nil)
+            captureService.setDetectRobotTags(detectRobotTags)
         }
     }
     var selectedAccent: OztonAccent {
@@ -299,67 +299,37 @@ final class CompanionStore {
         captureService.setOrientation(orientation)
     }
 
-    var canLockTripod: Bool {
-        guard let frame = liveFrame,
-              let pose = frame.analysis.pose,
-              isCurrentPoseFresh(),
-              pose.intrinsics?.isValid == true,
-              pose.fieldMap != nil,
-              tripodConfig.isValid
-        else {
-            return false
-        }
-        return true
+    var tripodState: TripodFrameState {
+        guard let request = tripodRequest else { return .inactive }
+        guard let frame = liveFrame, frame.tripod.id == request.id else { return .acquiring(request.id) }
+        return frame.tripod
+    }
+
+    func setTripodMount(_ mount: ChassisTagMount) {
+        guard mount.isValid, mount != tripodMount else { return }
+        invalidateTripod()
+        tripodMount = mount
     }
 
     func lockTripod() {
-        guard let frame = liveFrame,
-              let pose = frame.analysis.pose,
-              isCurrentPoseFresh(),
-              pose.intrinsics?.isValid == true,
-              pose.fieldMap != nil,
-              tripodConfig.isValid
-        else {
-            return
-        }
-        let lock = TripodCalibrationLock(cameraPose: pose)
-        tripodLockState = .locked(lock)
-        lastRobotReference = nil
-        captureService.setDetectRobotTags(true)
+        guard isPreviewing, let mount = tripodMount else { return }
+        let request = TripodRequest(id: UUID(), mount: mount)
+        tripodRequest = request
+        robotReferenceGate = TripodReferenceGate()
+        captureService.setTripod(request)
     }
 
-    func unlockTripod() {
-        tripodLockState = .unlocked
-        lastRobotReference = nil
-        captureService.setDetectRobotTags(detectRobotTags)
+    func invalidateTripod() {
+        tripodRequest = nil
+        robotReferenceGate = TripodReferenceGate()
+        captureService.setTripod(nil)
     }
 
-    private func evaluateTripodReference(for frame: LiveCameraFrame) -> RobotReferencePayload? {
-        guard let lock = tripodLockState.activeLock else {
-            lastRobotReference = nil
-            return nil
-        }
-        if let livePose = frame.analysis.pose, !lock.isConsistent(with: livePose) {
-            tripodLockState = .invalidated(reason: "Tripod or camera moved — re-lock before recording.")
-            lastRobotReference = nil
-            captureService.setDetectRobotTags(detectRobotTags)
-            return nil
-        }
-        let matchingTags = frame.analysis.outlines.filter {
-            $0.kind == .robotTag && $0.id == tripodConfig.tagID
-        }
-        guard matchingTags.count == 1, let tagOutline = matchingTags.first else {
-            lastRobotReference = nil
-            return nil
-        }
-        let resolved = TripodRobotPoseSolver.solve(
-            outline: tagOutline,
-            lock: lock,
-            config: tripodConfig,
-            captureUnixUs: frame.captureUnixUs
-        )
-        lastRobotReference = resolved
-        return resolved
+    /// Called after the matching JPEG succeeds. A reference is used at most once per lock
+    /// across both upload paths, even if a previous pose request had an uncertain outcome.
+    private func takeRobotReference(_ reference: RobotReference?) -> RobotReference? {
+        guard isConnected, isPoseMapMatched else { return nil }
+        return robotReferenceGate.take(reference, verified: tripodState.reference, now: Date())
     }
 
     // MARK: - Explicit Fresh Send Pose (Real HTTP 204 Ack)
@@ -411,18 +381,17 @@ final class CompanionStore {
             sendPoseState = .failed("Camera projection is invalid.")
             return
         }
-        let observation = pose.asPoseObservation(
-            sequence: poseSeq,
-            projection: projection,
-            robotReference: evaluateTripodReference(for: frame)
-        )
-
         do {
             try await client.uploadFrame(
                 configuration: configuration,
                 cameraID: cameraID,
                 sequence: frameSeq,
                 jpegData: jpeg.data
+            )
+            let observation = pose.asPoseObservation(
+                sequence: poseSeq,
+                projection: projection,
+                robotReference: connectionGeneration == generation ? takeRobotReference(frame.tripod.reference) : nil
             )
             try await client.uploadPose(
                 configuration: configuration,
@@ -468,7 +437,7 @@ final class CompanionStore {
         }
         guard captureGeneration == generation, isSceneActive else { return }
 
-        captureService.setDetectRobotTags(detectRobotTags || tripodLockState.activeLock != nil)
+        captureService.setDetectRobotTags(detectRobotTags)
         captureService.setCollectDiagnostics(isRecordingDiagnostics)
         captureService.setStreamingEnabled(publisher.isPublishing)
 
@@ -484,13 +453,12 @@ final class CompanionStore {
                 if frame.analysis.pose != nil {
                     self.lastLocalizedAt = frame.capturedAt
                 }
-                let robotReference = self.evaluateTripodReference(for: frame)
                 if self.isRecordingDiagnostics {
                     self.diagnosticsRecorder.record(
                         frame: frame,
                         showFieldBoundary: self.showFieldBoundary,
                         isPoseFresh: self.isCurrentPoseFresh(now: frame.capturedAt),
-                        tripodLockState: self.tripodLockState
+                        tripodState: self.tripodState
                     )
                     let stats = self.diagnosticsRecorder.currentStats()
                     self.recordedDiagnosticFrames = stats.frames
@@ -504,17 +472,15 @@ final class CompanionStore {
                    self.publisher.isPublishing,
                    let jpeg = frame.jpeg,
                    frame.capturedAt >= self.publishRequestedAt {
-                    let activeLockPose = self.tripodLockState.activeLock?.cameraPose
-                    let candidatePose = activeLockPose ?? frame.analysis.pose
-                    let pairedPose = candidatePose.flatMap { pose in
-                        (self.publisher.isPosePublishingEnabled || activeLockPose != nil)
-                            && pose.fieldMap == self.hubFieldMap ? pose : nil
+                    let pairedPose = frame.analysis.pose.flatMap { pose in
+                        self.publisher.isPosePublishingEnabled && pose.fieldMap == self.hubFieldMap ? pose : nil
                     }
+                    let reference = frame.tripod.reference
                     self.publisher.submitEncodedFrame(
                         jpeg,
                         at: frame.capturedAt,
                         poseEstimate: pairedPose,
-                        robotReference: pairedPose != nil ? robotReference : nil
+                        takeRobotReference: { [weak self] in self?.takeRobotReference(reference) }
                     )
                 }
             }
@@ -537,6 +503,7 @@ final class CompanionStore {
     }
 
     func stopCameraPreview(reason: String? = nil) {
+        invalidateTripod()
         captureGeneration &+= 1
         pendingOneShotContinuation?.resume(returning: nil)
         pendingOneShotContinuation = nil
@@ -547,13 +514,9 @@ final class CompanionStore {
         liveFrame = nil
         isPreviewing = false
         sendPoseState = .idle
-        if tripodLockState.activeLock != nil {
-            tripodLockState = .invalidated(reason: "Camera preview stopped — re-lock tripod.")
-        }
         if isRecordingDiagnostics {
             setDiagnosticsRecordingEnabled(false)
         }
-        lastRobotReference = nil
         cameraStatusNote = reason
     }
 

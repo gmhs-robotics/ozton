@@ -27,7 +27,6 @@
 		B10000000000000000000019 /* GpsStripDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000020 /* GpsStripDecoder.swift */; };
 		B10000000000000000000020 /* GpsStripDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000021 /* GpsStripDetector.swift */; };
 		B10000000000000000000021 /* CameraPose.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000022 /* CameraPose.swift */; };
-		B10000000000000000000024 /* TripodRobotReference.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000024 /* TripodRobotReference.swift */; };
 		B10000000000000000000025 /* ScannerDiagnosticsRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000025 /* ScannerDiagnosticsRecorder.swift */; };
 		B10000000000000000000022 /* OpticalLocalizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000023 /* OpticalLocalizer.swift */; };
 		B40000000000000000000001 /* OztonTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000001 /* OztonTheme.swift */; };
@@ -44,7 +43,6 @@
 		B20000000000000000000010 /* CompanionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000010 /* CompanionStoreTests.swift */; };
 		B20000000000000000000005 /* FrameEncoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000005 /* FrameEncoderTests.swift */; };
 		B20000000000000000000006 /* CameraPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000006 /* CameraPublisherTests.swift */; };
-		B20000000000000000000011 /* TripodRobotReferenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000011 /* TripodRobotReferenceTests.swift */; };
 		B20000000000000000000012 /* ScannerDiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000012 /* ScannerDiagnosticsTests.swift */; };
 		B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000007 /* GpsFieldGeometryTests.swift */; };
 		B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000008 /* GpsPoseSolverTests.swift */; };
@@ -67,6 +65,15 @@
 		B30000000000000000000015 /* CameraIntrinsics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000015 /* CameraIntrinsics.swift */; };
 		B30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift */; };
 		B30000000000000000000019 /* MetalFieldVisionSceneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000019 /* MetalFieldVisionSceneTests.swift */; };
+		B71000000000000000000001 /* TripodModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000001 /* TripodModels.swift */; };
+		B71000000000000000000002 /* TripodTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000002 /* TripodTracker.swift */; };
+		B71000000000000000000003 /* CameraExposureClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000003 /* CameraExposureClock.swift */; };
+		B71000000000000000000004 /* TripodRobotPose.metal in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000004 /* TripodRobotPose.metal */; };
+		B71000000000000000000005 /* TripodSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000005 /* TripodSetupView.swift */; };
+		B71000000000000000000006 /* TripodReferenceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000006 /* TripodReferenceView.swift */; };
+		B71000000000000000000007 /* TripodMetalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000007 /* TripodMetalTests.swift */; };
+		B71000000000000000000008 /* TripodTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000008 /* TripodTrackerTests.swift */; };
+		B71000000000000000000009 /* TripodReferenceGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000009 /* TripodReferenceGate.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -103,7 +110,6 @@
 		F10000000000000000000020 /* GpsStripDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsStripDecoder.swift; path = "GPSReference/GpsStripDecoder.swift"; sourceTree = "<group>"; };
 		F10000000000000000000021 /* GpsStripDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsStripDetector.swift; path = "GPSReference/GpsStripDetector.swift"; sourceTree = "<group>"; };
 		F10000000000000000000022 /* CameraPose.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPose.swift; sourceTree = "<group>"; };
-		F10000000000000000000024 /* TripodRobotReference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodRobotReference.swift; sourceTree = "<group>"; };
 		F10000000000000000000025 /* ScannerDiagnosticsRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ScannerDiagnosticsRecorder.swift; path = "OztonHub/Diagnostics/ScannerDiagnosticsRecorder.swift"; sourceTree = SOURCE_ROOT; };
 		F10000000000000000000023 /* OpticalLocalizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OpticalLocalizer.swift; path = "GPSReference/OpticalLocalizer.swift"; sourceTree = "<group>"; };
 		F40000000000000000000001 /* OztonTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OztonTheme.swift; path = "OztonHub/Theme/OztonTheme.swift"; sourceTree = SOURCE_ROOT; };
@@ -120,7 +126,6 @@
 		F20000000000000000000010 /* CompanionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStoreTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000005 /* FrameEncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameEncoderTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000006 /* CameraPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisherTests.swift; sourceTree = "<group>"; };
-		F20000000000000000000011 /* TripodRobotReferenceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodRobotReferenceTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000012 /* ScannerDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerDiagnosticsTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000007 /* GpsFieldGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometryTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000008 /* GpsPoseSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolverTests.swift; sourceTree = "<group>"; };
@@ -148,6 +153,15 @@
 		F30000000000000000000017 /* FieldGPSCorners.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldGPSCorners.h; path = "OztonHub/Vision/FieldGPSCorners.h"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalFieldVisionSyntheticFixtures.swift; sourceTree = "<group>"; };
 		F30000000000000000000019 /* MetalFieldVisionSceneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalFieldVisionSceneTests.swift; sourceTree = "<group>"; };
+		F71000000000000000000001 /* TripodModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodModels.swift; path = "OztonHub/Tripod/TripodModels.swift"; sourceTree = SOURCE_ROOT; };
+		F71000000000000000000002 /* TripodTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodTracker.swift; path = "OztonHub/Tripod/TripodTracker.swift"; sourceTree = SOURCE_ROOT; };
+		F71000000000000000000003 /* CameraExposureClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraExposureClock.swift; path = "OztonHub/Camera/CameraExposureClock.swift"; sourceTree = SOURCE_ROOT; };
+		F71000000000000000000004 /* TripodRobotPose.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = TripodRobotPose.metal; path = "OztonHub/Vision/TripodRobotPose.metal"; sourceTree = SOURCE_ROOT; };
+		F71000000000000000000005 /* TripodSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodSetupView.swift; path = "OztonHub/Views/TripodSetupView.swift"; sourceTree = SOURCE_ROOT; };
+		F71000000000000000000006 /* TripodReferenceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodReferenceView.swift; path = "OztonHub/Views/TripodReferenceView.swift"; sourceTree = SOURCE_ROOT; };
+		F71000000000000000000007 /* TripodMetalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodMetalTests.swift; sourceTree = "<group>"; };
+		F71000000000000000000008 /* TripodTrackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodTrackerTests.swift; sourceTree = "<group>"; };
+		F71000000000000000000009 /* TripodReferenceGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodReferenceGate.swift; path = "OztonHub/Tripod/TripodReferenceGate.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -192,6 +206,7 @@
 				F30000000000000000000006 /* FieldGPS.metal */,
 				F30000000000000000000007 /* FieldSelect.metal */,
 				F30000000000000000000008 /* FieldPose.metal */,
+				F71000000000000000000004 /* TripodRobotPose.metal */,
 				F30000000000000000000009 /* FieldVision.h */,
 				F3000000000000000000000A /* FieldPoseMath.h */,
 				F30000000000000000000017 /* FieldGPSCorners.h */,
@@ -243,6 +258,10 @@
 				F10000000000000000000008 /* CameraAuthorization.swift */,
 				F10000000000000000000009 /* CameraCaptureService.swift */,
 				F3000000000000000000000C /* CameraFrameProcessor.swift */,
+				F71000000000000000000003 /* CameraExposureClock.swift */,
+				F71000000000000000000002 /* TripodTracker.swift */,
+				F71000000000000000000009 /* TripodReferenceGate.swift */,
+				F71000000000000000000001 /* TripodModels.swift */,
 				F10000000000000000000010 /* CameraPublisher.swift */,
 			);
 			path = Camera;
@@ -258,6 +277,8 @@
 				F40000000000000000000002 /* CameraPreviewLayerView.swift */,
 				F40000000000000000000003 /* FieldOverlayCanvas.swift */,
 				F40000000000000000000004 /* FieldScannerView.swift */,
+				F71000000000000000000006 /* TripodReferenceView.swift */,
+				F71000000000000000000005 /* TripodSetupView.swift */,
 				F40000000000000000000005 /* HubWorkspaceView.swift */,
 				F40000000000000000000006 /* SettingsView.swift */,
 				F40000000000000000000007 /* ToolsView.swift */,
@@ -269,7 +290,6 @@
 			isa = PBXGroup;
 			children = (
 				F10000000000000000000022 /* CameraPose.swift */,
-				F10000000000000000000024 /* TripodRobotReference.swift */,
 				F10000000000000000000025 /* ScannerDiagnosticsRecorder.swift */,
 				F30000000000000000000015 /* CameraIntrinsics.swift */,
 			);
@@ -286,7 +306,6 @@
 				F20000000000000000000010 /* CompanionStoreTests.swift */,
 				F20000000000000000000005 /* FrameEncoderTests.swift */,
 				F20000000000000000000006 /* CameraPublisherTests.swift */,
-				F20000000000000000000011 /* TripodRobotReferenceTests.swift */,
 				F20000000000000000000012 /* ScannerDiagnosticsTests.swift */,
 				F20000000000000000000007 /* GpsFieldGeometryTests.swift */,
 				F20000000000000000000008 /* GpsPoseSolverTests.swift */,
@@ -300,6 +319,8 @@
 				F3000000000000000000000D /* MetalFieldVisionTests.swift */,
 				F30000000000000000000012 /* MetalFieldVisionFixtures.swift */,
 				F30000000000000000000019 /* MetalFieldVisionSceneTests.swift */,
+				F71000000000000000000008 /* TripodTrackerTests.swift */,
+				F71000000000000000000007 /* TripodMetalTests.swift */,
 				F30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift */,
 			);
 			path = OztonHubTests;
@@ -443,11 +464,17 @@
 				B40000000000000000000002 /* CameraPreviewLayerView.swift in Sources */,
 				B40000000000000000000003 /* FieldOverlayCanvas.swift in Sources */,
 				B40000000000000000000004 /* FieldScannerView.swift in Sources */,
+				B71000000000000000000006 /* TripodReferenceView.swift in Sources */,
+				B71000000000000000000005 /* TripodSetupView.swift in Sources */,
+				B71000000000000000000004 /* TripodRobotPose.metal in Sources */,
+				B71000000000000000000003 /* CameraExposureClock.swift in Sources */,
+				B71000000000000000000002 /* TripodTracker.swift in Sources */,
+				B71000000000000000000009 /* TripodReferenceGate.swift in Sources */,
+				B71000000000000000000001 /* TripodModels.swift in Sources */,
 				B40000000000000000000005 /* HubWorkspaceView.swift in Sources */,
 				B40000000000000000000006 /* SettingsView.swift in Sources */,
 				B40000000000000000000007 /* ToolsView.swift in Sources */,
 				B10000000000000000000021 /* CameraPose.swift in Sources */,
-				B10000000000000000000024 /* TripodRobotReference.swift in Sources */,
 				B10000000000000000000025 /* ScannerDiagnosticsRecorder.swift in Sources */,
 				B30000000000000000000015 /* CameraIntrinsics.swift in Sources */,
 			);
@@ -464,7 +491,6 @@
 				B20000000000000000000010 /* CompanionStoreTests.swift in Sources */,
 				B20000000000000000000005 /* FrameEncoderTests.swift in Sources */,
 				B20000000000000000000006 /* CameraPublisherTests.swift in Sources */,
-				B20000000000000000000011 /* TripodRobotReferenceTests.swift in Sources */,
 				B20000000000000000000012 /* ScannerDiagnosticsTests.swift in Sources */,
 				B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */,
 				B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */,
@@ -478,6 +504,8 @@
 				B3000000000000000000000D /* MetalFieldVisionTests.swift in Sources */,
 				B30000000000000000000012 /* MetalFieldVisionFixtures.swift in Sources */,
 				B30000000000000000000019 /* MetalFieldVisionSceneTests.swift in Sources */,
+				B71000000000000000000008 /* TripodTrackerTests.swift in Sources */,
+				B71000000000000000000007 /* TripodMetalTests.swift in Sources */,
 				B30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
