@@ -112,14 +112,14 @@ final class MetalFieldVisionTests: XCTestCase {
         let data = try Data(contentsOf: root.appending(path: "gps-sequence-v1.json"))
         let fixture = try JSONDecoder().decode(SequenceFixture.self, from: data)
         let firstSpec = try XCTUnwrap(fixture.frames.first)
-        let src = try loadFrame(root.appending(path: firstSpec.image), maxSize: 1280)
+        let url = root.appending(path: firstSpec.image)
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let cgImage = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
         let hdFrame = try allocateFrame(width: 1920, height: 1080)
-        let scaleX = 1920.0 / Double(CVPixelBufferGetWidth(src))
-        let scaleY = 1080.0 / Double(CVPixelBufferGetHeight(src))
-        CIContext().render(
-            CIImage(cvPixelBuffer: src).transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY)),
-            to: hdFrame
-        )
+        try draw(hdFrame) { ctx in
+            ctx.interpolationQuality = .high
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        }
         let k = fixture.intrinsics
         let hdIntrinsics = CameraIntrinsics(fx: k.fx, fy: k.fy, cx: k.cx, cy: k.cy,
                                             width: k.width, height: k.height, source: .synthetic)
@@ -128,6 +128,7 @@ final class MetalFieldVisionTests: XCTestCase {
         let vision = try makeVision()
         let cold = vision.analyze(hdFrame, orientation: .up, intrinsics: hdIntrinsics)
         let coldMs = try XCTUnwrap(vision.lastGPUTime) * 1000.0
+        print("Metal 1080p cold: GPS \(cold.outlines.map(\.id)), status \(cold.status), GPU \(String(format: "%.3f", coldMs)) ms")
         XCTAssertEqual(cold.status, .localized)
         let pose = try XCTUnwrap(cold.pose)
         XCTAssertEqual(pose.xM, firstSpec.camera.position[0], accuracy: 0.12)
