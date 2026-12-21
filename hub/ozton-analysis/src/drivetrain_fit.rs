@@ -92,7 +92,8 @@ pub fn load(s: &Session, r: &Robot, start: f64, end: f64) -> Result<Value, Strin
                 values[i][1] += request * g * wheel / ports.len() as f64;
                 values[i][2] += torque / g;
                 values[i][3] += volts * current;
-                active &= row.text("sdk_mode") == "5" && row.text("brake_mode") == "sdk_0";
+                active &= (row.num("sdk_mode") == Some(5.0) || row.text("sdk_mode") == "5")
+                    && row.text("brake_mode") == "sdk_0";
             }
         }
         if valid {

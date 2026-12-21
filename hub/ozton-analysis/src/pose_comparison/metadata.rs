@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::log::{Row, Session};
+use crate::log::{FieldValue, Row, Session, json_value};
 
 const IDENTITY_FIELDS: &[&str] = &["publisher", "tag_id", "field_map_id", "field_map_revision"];
 const CLOCK_FIELDS: &[&str] = &["clock", "clock_id"];
@@ -73,7 +73,7 @@ pub(super) fn header<'a>(session: &'a Session, source: &str) -> Result<Option<&'
             IDENTITY_FIELDS
                 .iter()
                 .chain(CLOCK_FIELDS)
-                .any(|key| first.typed_fields().get(*key) != row.typed_fields().get(*key))
+                .any(|key| first.value(key).map(json_value) != row.value(key).map(json_value))
         })
     }) {
         return Err(format!(
@@ -83,10 +83,15 @@ pub(super) fn header<'a>(session: &'a Session, source: &str) -> Result<Option<&'
     Ok(first)
 }
 
-pub(super) fn field<'a>(row: &'a Row, header: Option<&'a Row>, key: &str) -> Option<&'a Value> {
-    row.typed_fields()
-        .get(key)
-        .or_else(|| header?.typed_fields().get(key))
+fn field<'a>(row: &'a Row, header: Option<&'a Row>, key: &str) -> Option<FieldValue<'a>> {
+    row.value(key).or_else(|| header?.value(key))
+}
+
+pub(super) fn label<'a>(row: &'a Row, header: Option<&'a Row>, key: &str) -> Option<&'a str> {
+    match field(row, header, key)? {
+        FieldValue::Text(label) => Some(label),
+        _ => None,
+    }
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
@@ -96,12 +101,17 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 fn fields(row: &Row, header: Option<&Row>, keys: &[&str]) -> Value {
     Value::Object(
         keys.iter()
-            .filter_map(|&key| Some((key.to_owned(), field(row, header, key)?.clone())))
+            .filter_map(|&key| Some((key.to_owned(), json_value(field(row, header, key)?))))
             .collect(),
     )
 }
 
 fn matches(row: &Row, header: Option<&Row>, keys: &[&str], expected: &Value) -> bool {
-    keys.iter()
-        .all(|&key| field(row, header, key) == expected.get(key))
+    keys.iter().all(|&key| {
+        let expected = expected.get(key);
+        match field(row, header, key) {
+            Some(FieldValue::Text(label)) => expected.and_then(Value::as_str) == Some(label),
+            value => value.map(json_value).as_ref() == expected,
+        }
+    })
 }

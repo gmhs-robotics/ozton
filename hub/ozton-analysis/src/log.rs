@@ -6,41 +6,8 @@ use std::{
 
 use ozton_diagnostics::wire::{self, Packet};
 
-#[derive(Debug, Clone)]
-pub struct Row {
-    pub kind: String,
-    pub fields: BTreeMap<String, String>,
-    pub line: usize,
-    pub timestamp_us: Option<u64>,
-    typed: BTreeMap<String, serde_json::Value>,
-    pub time: Option<f64>,
-}
-impl Row {
-    pub fn text(&self, key: &str) -> &str {
-        self.fields.get(key).map(String::as_str).unwrap_or("")
-    }
-    pub fn num(&self, key: &str) -> Option<f64> {
-        self.typed.get(key).and_then(numeric)
-    }
-    pub fn typed_fields(&self) -> &BTreeMap<String, serde_json::Value> {
-        &self.typed
-    }
-    pub fn identity(&self) -> String {
-        let ids = ["source", "port", "index", "name", "axis", "stage"];
-        let tags: Vec<_> = ids
-            .iter()
-            .filter_map(|k| {
-                let v = self.text(k);
-                (!v.is_empty()).then(|| format!("{k}={v}"))
-            })
-            .collect();
-        if tags.is_empty() {
-            self.kind.clone()
-        } else {
-            format!("{} [{}]", self.kind, tags.join(" "))
-        }
-    }
-}
+mod row;
+pub use row::{FieldValue, Row};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
 pub struct RecordingIntegrity {
@@ -151,11 +118,7 @@ impl Session {
                 row.time = Some(time);
                 self.duration = self.duration.max(time);
                 if row.kind == "PATH_SAMPLE" {
-                    if let Some(id) = row
-                        .typed_fields()
-                        .get("path_id")
-                        .and_then(serde_json::Value::as_u64)
-                    {
+                    if let Some(id) = row.unsigned("path_id") {
                         self.planned_paths.entry(id).or_default().push(i);
                     }
                 }
@@ -167,7 +130,7 @@ impl Session {
                     }
                 }
                 self.streams.entry(id.clone()).or_default().push(i);
-                for (key, value) in &row.typed {
+                for (key, value) in row.fields() {
                     if [
                         "t_ms",
                         "sample_ms",
@@ -179,11 +142,11 @@ impl Session {
                         "path_id",
                         "sample_index",
                     ]
-                    .contains(&key.as_str())
+                    .contains(&key)
                     {
                         continue;
                     }
-                    if let Some(v) = numeric(value) {
+                    if let Some(v) = value.as_number() {
                         self.series
                             .entry(format!("{id}.{key}"))
                             .or_default()
@@ -194,26 +157,12 @@ impl Session {
         }
         // Pre-sort and deduplicate planned path samples once so per-frame reads are O(k).
         for indices in self.planned_paths.values_mut() {
-            indices.sort_by_key(|&i| {
-                self.rows[i]
-                    .typed_fields()
-                    .get("sample_index")
-                    .and_then(serde_json::Value::as_u64)
-                    .unwrap_or(u64::MAX)
-            });
-            indices.dedup_by_key(|i| {
-                self.rows[*i]
-                    .typed_fields()
-                    .get("sample_index")
-                    .and_then(serde_json::Value::as_u64)
-            });
+            indices.sort_by_key(|&i| self.rows[i].unsigned("sample_index").unwrap_or(u64::MAX));
+            indices.dedup_by_key(|i| self.rows[*i].unsigned("sample_index"));
         }
     }
     pub fn active_path_id(&self, time: f64) -> Option<u64> {
-        self.latest("PATH_PLAN", time)?
-            .typed_fields()
-            .get("path_id")?
-            .as_u64()
+        self.latest("PATH_PLAN", time)?.unsigned("path_id")
     }
 
     /// Reference preview samples, already sorted and deduplicated by firmware sample index.
@@ -263,31 +212,6 @@ impl Session {
     fn split_at_time<'a>(&self, indices: &'a [usize], time: f64) -> (&'a [usize], &'a [usize]) {
         let next = indices.partition_point(|&i| self.rows[i].time.is_some_and(|t| t <= time));
         indices.split_at(next)
-    }
-}
-
-impl Row {
-    pub fn from_packet(packet: &Packet, ordinal: usize) -> Self {
-        let timestamp_us = packet.micros();
-        let time = timestamp_us.map(|t| t as f64 / 1000.0);
-        let mut typed = BTreeMap::new();
-        let mut fields = BTreeMap::new();
-        for (key, value) in packet.fields() {
-            typed.insert(key.to_owned(), json_value(value));
-            fields.insert(key.to_owned(), value.to_string());
-        }
-        if let Some(ms) = time {
-            fields.insert("t_ms".into(), ms.to_string());
-            typed.insert("t_ms".into(), serde_json::json!(ms));
-        }
-        Self {
-            kind: packet.kind().into(),
-            fields,
-            line: ordinal,
-            time,
-            timestamp_us,
-            typed,
-        }
     }
 }
 
@@ -371,7 +295,11 @@ pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), 
                     let fields = if row.kind == "EVENT" {
                         crate::analysis::event_title(row)
                     } else {
-                        format!("{:?}", row.fields)
+                        let fields: BTreeMap<_, _> = row
+                            .fields()
+                            .map(|(key, value)| (key, value.to_string()))
+                            .collect();
+                        format!("{fields:?}")
                     };
                     writeln!(
                         out,
@@ -388,14 +316,7 @@ pub fn export(path: &Path, format: &str, mut out: impl io::Write) -> Result<(), 
     Ok(())
 }
 
-fn numeric(value: &serde_json::Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_bool().map(|v| if v { 1.0 } else { 0.0 }))
-        .filter(|v| v.is_finite())
-}
-
-fn json_value(value: wire::Value<'_>) -> serde_json::Value {
+pub(crate) fn json_value(value: wire::Value<'_>) -> serde_json::Value {
     use serde_json::json;
     match value {
         wire::Value::Text(v) => json!(v),

@@ -4,7 +4,10 @@ use ozton_analysis::analysis;
 use serde_json::Value;
 
 use super::Replay;
-use crate::{log::Session, scene, theme};
+use crate::{
+    log::{FieldValue, Session},
+    scene, theme,
+};
 
 impl Replay {
     pub fn inspector(&mut self, ui: &mut eg::Ui, s: &Session, report: &Value) {
@@ -245,7 +248,9 @@ impl Replay {
                                 });
                             let color = match row {
                                 Some(r) if self.t - r.time.unwrap_or(self.t) > 1.0 => p.dim,
-                                Some(r) if r.text("read_ok") == "false" => p.red,
+                                Some(r) if r.value("read_ok") == Some(FieldValue::Bool(false)) => {
+                                    p.red
+                                }
                                 Some(r) if r.kind == "MOTOR" => p.blue,
                                 Some(_) => p.green,
                                 None => p.dimmer,
@@ -269,7 +274,7 @@ impl Replay {
                 for kind in ["BATTERY", "LOCALIZATION", "TRACKING_UPDATE", "MCL"] {
                     ui.collapsing(kind, |ui| {
                         if let Some(r) = s.latest(kind, self.t) {
-                            for (k, v) in &r.fields {
+                            for (k, v) in r.fields() {
                                 ui.label(format!("{k}: {v}"));
                             }
                         } else {
@@ -289,7 +294,11 @@ impl Replay {
                                 (c.g * 255.0) as u8,
                                 (c.b * 255.0) as u8,
                             ),
-                            format!("{index}: {} m · {}", r.text("distance_m"), r.text("status")),
+                            format!(
+                                "{index}: {} m · {}",
+                                r.display("distance_m"),
+                                r.text("status")
+                            ),
                         );
                     }
                 }
@@ -335,7 +344,7 @@ impl Replay {
                 {
                     if let Some(r) = s.latest(key, self.t) {
                         ui.collapsing(key, |ui| {
-                            for (k, v) in &r.fields {
+                            for (k, v) in r.fields() {
                                 ui.label(format!("{k}: {v}"));
                             }
                         });

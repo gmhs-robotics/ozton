@@ -57,7 +57,7 @@ fn missing_camera_pose_sequences(session: &Session, indices: &[usize]) -> Option
     if rest.is_empty() || session.rows[*first].kind != "CAMERA_POSE" {
         return None;
     }
-    let sequence = |row: usize| session.rows[row].typed_fields().get("sequence")?.as_u64();
+    let sequence = |row: usize| session.rows[row].unsigned("sequence");
     let mut previous = sequence(*first).filter(|&value| value > 0)?;
     let mut missing = 0;
     for &row in rest {

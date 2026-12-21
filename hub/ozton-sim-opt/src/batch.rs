@@ -367,11 +367,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         total_rows += 1;
                         let row = log::Row::from_packet(&packet, total_rows);
                         if row.kind == "EVENT"
-                            && let Some(text) = row
-                                .fields
-                                .get("message")
-                                .or_else(|| row.fields.get("text"))
-                                .map(String::as_str)
+                            && let Some(text) = row.label("message").or_else(|| row.label("text"))
                         {
                             if text.contains("Completed route") && completed_event.is_none() {
                                 completed_event = Some(text.to_owned());
@@ -600,17 +596,15 @@ fn analyze_rollout_capture(
                     t_s: row.time,
                     source: row.text("source").to_owned(),
                     message: row
-                        .fields
-                        .get("message")
-                        .or_else(|| row.fields.get("text"))
-                        .cloned()
-                        .unwrap_or_default(),
+                        .label("message")
+                        .or_else(|| row.label("text"))
+                        .unwrap_or_default()
+                        .to_owned(),
                 });
             }
 
             let is_est = (row.kind == "ROBOT_POSE" && row.text("source") == "robot")
-                || (row.kind == "LOCALIZATION_POSE"
-                    && row.fields.get("source").map(String::as_str) == Some("estimate"));
+                || (row.kind == "LOCALIZATION_POSE" && row.text("source") == "estimate");
             if is_est {
                 if let (Some(t_s), Some(ex), Some(ey), Some(eh)) = (
                     row.time,

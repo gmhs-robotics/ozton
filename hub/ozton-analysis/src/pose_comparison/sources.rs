@@ -1,7 +1,5 @@
 use std::collections::BTreeSet;
 
-use serde_json::Value;
-
 use super::metadata;
 use crate::log::Session;
 
@@ -14,12 +12,9 @@ pub fn sources(session: &Session) -> Vec<String> {
         let (publisher, tag_id) = match source {
             "robot" | "simulation" | "fusion" => (None, None),
             "camera" => {
-                let publisher = metadata::field(row, camera_header, "publisher")
-                    .and_then(Value::as_str)
+                let publisher = metadata::label(row, camera_header, "publisher")
                     .filter(|id| !id.is_empty() && !id.contains(':'));
-                let tag_id = publisher
-                    .and_then(|_| row.typed_fields().get("tag_id"))
-                    .and_then(Value::as_u64);
+                let tag_id = publisher.and_then(|_| row.unsigned("tag_id"));
                 (publisher, tag_id)
             }
             _ => continue,

@@ -23,16 +23,16 @@ pub fn event_title(r: &Row) -> String {
     } else if r.kind == "LOCALIZATION_REGISTER" {
         format!(
             "Field registration ({}, {}, {} rad)",
-            r.text("start_x_m"),
-            r.text("start_y_m"),
-            r.text("start_heading_rad")
+            r.display("start_x_m"),
+            r.display("start_y_m"),
+            r.display("start_heading_rad")
         )
     } else {
-        format!("{} {}", r.kind, r.text("status"))
+        format!("{} {}", r.kind, r.display("status"))
     }
 }
 pub fn row(r: &Row) -> Value {
-    json!({"time_s":r.time,"timestamp_us":r.timestamp_us,"line":r.line,"kind":r.kind,"stream":r.identity(),"fields":r.typed_fields()})
+    json!({"time_s":r.time,"timestamp_us":r.timestamp_us,"line":r.line,"kind":r.kind,"stream":r.identity(),"fields":r.json_fields()})
 }
 pub fn stats(samples: &[[f64; 2]]) -> Value {
     if samples.is_empty() {
@@ -61,13 +61,13 @@ pub fn summary(s: &Session) -> Value {
         *kinds.entry(&r.kind).or_default() += 1;
         if matches!(r.kind.as_str(), "SD_GAP" | "USB_GAP") {
             for key in ["dropped_rows", "corrupt_frames"] {
-                if let Some(count) = r.typed_fields().get(key).and_then(Value::as_u64) {
+                if let Some(count) = r.unsigned(key) {
                     let total = loss.entry(format!("{}.{key}", r.kind)).or_default();
                     *total = total.saturating_add(count);
                 }
             }
         }
-        if let Some(id) = r.typed_fields().get("path_id").and_then(Value::as_u64) {
+        if let Some(id) = r.unsigned("path_id") {
             let path=paths.entry(id).or_insert_with(||json!({"path_id":id,"plan":null,"samples":[],"result":null,"timing":null,"end":null}));
             match r.kind.as_str() {
                 "PATH_PLAN" => path["plan"] = row(r),
@@ -104,17 +104,17 @@ pub fn summary(s: &Session) -> Value {
             }
         }
         if r.kind == "LOCALIZATION_RANGE" {
-            let key = format!("{} {}", r.text("status"), r.text("reason"));
+            let key = format!("{} {}", r.display("status"), r.text("reason"));
             *ranges
-                .entry(r.text("index").into())
+                .entry(r.display("index").to_string())
                 .or_default()
                 .entry(key)
                 .or_default() += 1;
         }
         if r.kind == "DISTANCE_PACKET" {
-            let key = format!("read_ok={}", r.text("read_ok"));
+            let key = format!("read_ok={}", r.display("read_ok"));
             *ports
-                .entry(r.text("port").into())
+                .entry(r.display("port").to_string())
                 .or_default()
                 .entry(key)
                 .or_default() += 1;
