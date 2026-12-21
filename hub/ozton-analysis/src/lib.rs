@@ -9,6 +9,7 @@ pub mod journal;
 pub mod log;
 pub mod pose_comparison;
 pub mod project;
+pub mod recording_timing;
 pub mod tuning;
 
 pub use ozton_robot as description;

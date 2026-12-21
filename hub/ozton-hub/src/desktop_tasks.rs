@@ -5,7 +5,7 @@ use std::{
     sync::{mpsc, Arc},
 };
 
-use ozton_analysis::{analysis, log, pose_comparison, project};
+use ozton_analysis::{analysis, log, pose_comparison, project, recording_timing};
 use serde_json::{json, Value};
 
 use crate::{desktop_field::Source, desktop_shell::Page, open_dialog, write_json, App};
@@ -21,6 +21,7 @@ pub struct Loaded {
     pub sessions: Vec<Arc<log::Session>>,
     pub reports: Vec<Arc<Value>>,
     pub pose_sources: Vec<Vec<String>>,
+    pub stream_timing: Vec<Vec<(String, recording_timing::StreamTiming)>>,
 }
 
 impl Loaded {
@@ -34,12 +35,21 @@ impl Loaded {
             .map(|session| Arc::new(analysis::summary(session)))
             .collect();
         let pose_sources = sessions.iter().map(pose_comparison::sources).collect();
+        let stream_timing = sessions
+            .iter()
+            .map(|session| {
+                recording_timing::streams(session)
+                    .map(|(name, timing)| (name.to_owned(), timing))
+                    .collect()
+            })
+            .collect();
         let sessions = sessions.into_iter().map(Arc::new).collect();
         Ok(Self {
             path,
             sessions,
             reports,
             pose_sources,
+            stream_timing,
         })
     }
 }

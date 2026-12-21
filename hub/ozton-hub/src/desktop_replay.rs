@@ -36,6 +36,7 @@ pub struct Replay {
     pinned: Vec<String>,
     init: bool,
     record_limit: usize,
+    recording_stream: Option<usize>,
     plot_cache_key: (usize, u64),
     plot_cache: HashMap<String, Vec<egui_plot::PlotPoint>>,
 }
@@ -68,6 +69,7 @@ impl Default for Replay {
             pinned: vec![],
             init: false,
             record_limit: 200,
+            recording_stream: None,
             plot_cache_key: (0, 0),
             plot_cache: HashMap::new(),
         }
@@ -424,6 +426,7 @@ impl Replay {
 
 mod inspector;
 pub(crate) mod joints;
+mod recording_timing;
 mod timeline;
 mod viewport;
 
