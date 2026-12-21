@@ -4,6 +4,7 @@
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -44,23 +45,6 @@ pub fn default_route_for_project(project_root: &Path) -> String {
     "default".into()
 }
 
-/// Backwards-compatible `run-sim` entrypoint.
-pub fn run(
-    project_root: &Path,
-    route: &str,
-    duration_s: f64,
-    rebuild: bool,
-) -> Result<Value, String> {
-    run_with_options(
-        project_root,
-        route,
-        None,
-        duration_s,
-        SimRng::DEFAULT_SEED,
-        rebuild,
-    )
-}
-
 /// General-purpose single headless rollout (`sim-run`).
 pub fn run_with_options(
     project_root: &Path,
@@ -91,7 +75,10 @@ pub fn run_with_options(
     let runs_dir = project_root.join("runs");
     std::fs::create_dir_all(&runs_dir)
         .map_err(|e| format!("Could not create runs directory: {e}"))?;
-    let capture_path = runs_dir.join(format!("sim-{stamp}.log"));
+    static RECORDING_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let sequence = RECORDING_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let capture_path = runs_dir.join(format!("sim-{stamp}-{pid}-{sequence}.log"));
 
     let env_overrides = BTreeMap::new();
     let req = SingleRolloutRequest {

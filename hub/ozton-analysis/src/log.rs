@@ -214,6 +214,17 @@ impl Session {
     pub fn sample_time(&self, ms: f64) -> f64 {
         (ms + self.tracking_offset_ms.unwrap_or(0.0) - self.origin) / 1000.0
     }
+
+    /// The simulator controls the field state when both producers are present.
+    pub fn competition_stream(&self) -> &'static str {
+        const SIMULATION: &str = "COMPETITION_STATUS [source=simulation]";
+        if self.streams.contains_key(SIMULATION) {
+            SIMULATION
+        } else {
+            "COMPETITION_STATUS [source=robot]"
+        }
+    }
+
     pub fn latest(&self, stream: &str, time: f64) -> Option<&Row> {
         let indices = self.streams.get(stream)?;
         let end = indices.partition_point(|&i| self.rows[i].time.is_some_and(|t| t <= time));

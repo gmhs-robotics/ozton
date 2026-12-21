@@ -462,8 +462,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         let mut w = BufWriter::new(
             OpenOptions::new()
                 .write(true)
-                .create(true)
-                .truncate(true)
+                .create_new(true)
                 .open(path)?,
         );
         crate::recording::write_header(&mut w)?;
@@ -519,6 +518,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     let mut finish_us = None;
     let mut last_pieces_us = None;
     let mut frame = Vec::new();
+    let mut snapshots = crate::recording::SnapshotEncoder::default();
     let mut capture_result = Ok(());
     let start = Instant::now();
     let deadline = start + Duration::from_secs_f64(duration_s + 5.0);
@@ -605,9 +605,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         }
                         if let Some(w) = log_writer.as_mut() {
                             capture_result = capture_result
-                                .and_then(|()| {
-                                    crate::recording::encode_truth_frame(&mut frame, &snap)
-                                })
+                                .and_then(|()| snapshots.encode(&mut frame, &snap))
                                 .and_then(|()| w.write_all(&frame));
                         }
                         truth.push(snap);

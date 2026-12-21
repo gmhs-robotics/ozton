@@ -10,19 +10,21 @@ impl Replay {
     pub fn inspector(&mut self, ui: &mut eg::Ui, s: &Session, report: &Value) {
         let p = theme::Palette::from_ui(ui);
         super::joints::show(ui, s, self.t);
+        if let Some(status) = s.latest(s.competition_stream(), self.t) {
+            let mode = match status.text("mode") {
+                "disabled" => ("Disabled", p.yellow),
+                "autonomous" => ("Autonomous", p.green),
+                "driver_control" => ("Driver Control", p.blue),
+                mode => (mode, p.muted),
+            };
+            ui.colored_label(mode.1, mode.0);
+        }
         if let Some(tr) = crate::sim_events::sim_truth_at(s, self.t) {
             let est = scene::estimate_at(s, self.t).map(|pos| (pos.x, pos.y, pos.h));
             ui.collapsing("Physics truth and score", |ui| {
-                let status = if tr.colliding {
-                    ("Physical Contact (Wall / Goal)", p.yellow)
-                } else if (tr.comp_status & 0x01) != 0 {
-                    ("Disabled (Calibrating / Ready)", p.yellow)
-                } else if (tr.comp_status & 0x02) != 0 {
-                    ("Running Autonomous", p.green)
-                } else {
-                    ("Running Driver Control", p.blue)
-                };
-                ui.colored_label(status.1, status.0);
+                if tr.colliding {
+                    ui.colored_label(p.yellow, "Physical Contact (Wall / Goal)");
+                }
 
                 let err_pos_mm =
                     est.map(|(ex, ey, _)| ((ex - tr.pose.x).hypot(ey - tr.pose.y) * 1000.0) as f64);

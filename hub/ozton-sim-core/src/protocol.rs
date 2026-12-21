@@ -34,6 +34,12 @@ pub const CMD_CONTROLLER: u8 = 0x15;
 pub const CMD_LOAD_PARAMS: u8 = 0x16;
 pub const CMD_RESET_WORLD: u8 = 0x17;
 
+// V5 competition-control flags carried by SET_COMP and TruthSnapshot.
+pub const COMP_DISABLED: u32 = 1 << 0;
+pub const COMP_AUTONOMOUS: u32 = 1 << 1;
+pub const COMP_CONNECTED: u32 = 1 << 2;
+pub const COMP_SYSTEM_FIELD: u32 = 1 << 3;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum SimSpeed {
     #[default]

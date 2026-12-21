@@ -14,17 +14,15 @@ use std::{
 use ozton_sim_core::{
     PhysicsWorld,
     field::Alliance,
-    protocol::{ControllerInput, HubCommand},
+    protocol::{
+        COMP_AUTONOMOUS, COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD, ControllerInput,
+        HubCommand,
+    },
     spec::{PhysicsParams, SensorKind, SimRobotSpec, StartPoseSpec},
 };
 use vex_sdk::{V5MotorEncoderUnits, V5_DeviceT, V5_DeviceType, V5_TouchEvent, V5_TouchStatus};
 
 use ipc::IpcClient;
-
-pub const COMP_DISABLED: u32 = 1 << 0;
-pub const COMP_AUTONOMOUS: u32 = 1 << 1;
-pub const COMP_CONNECTED: u32 = 1 << 2;
-pub const COMP_SYSTEM_FIELD: u32 = 1 << 3;
 
 const FIXED_DT_S: f64 = 0.001; // 1000 Hz physics substep
 pub const INTERNAL_ADI_PORT: usize = 22;

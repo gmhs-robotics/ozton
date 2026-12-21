@@ -105,6 +105,14 @@ Common commands (JSON stdout with `schema_version: 1`):
 
 To expose the read, analysis, and calibration tools over stdio MCP, point your client at the absolute `ozton-cli` binary path with args `["mcp"]`.
 
+Run the checked-in Clawbot assembly and its authored firmware from the Ozton checkout:
+
+```sh
+nix develop .#hub -c ./hub/target/release/ozton-cli sim-run \
+  examples/clawbot-v5 "Clawbot Demo" empty 8 321 rebuild
+```
+
+Open the returned `log_path` in Field → Replay. Expand the joint inspector to see mechanism motion, or pass the same path to `channels` to check actual sample rates. The MCP equivalent is `sim_run`.
 
 To compare independent recordings, identify one event visible in both timelines and enter its elapsed time on each recording. Supply a second event pair when a longer run needs drift correction.
 

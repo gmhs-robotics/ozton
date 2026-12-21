@@ -169,7 +169,7 @@ In the **Field** workspace's Sessions list, choose **Add → USB robot**, then s
 
 Open **Terminal** from the bottom status bar, resize the docked panel, or pop it out into a floating panel. Build and upload automatically reveal the console. Cargo's actual completed/total unit counts drive compilation progress; preparation, staging and transfers without a known total remain indeterminate. Ctrl+` toggles the terminal. Filter and Clear view affect only the visible console, not the persistent log. The terminal can run non-interactive shell commands in the active project (no PTY or interactive stdin). Do not enter secrets: commands and output are recorded locally.
 
-Hub automatically stores desktop events and connected iPhone diagnostics in a per-launch JSONL file under the settings directory's `logs/` subfolder. Set `OZTON_HUB_LOG_DIR` to choose another location. **Copy log path** copies the current file's location. The project's `runs/` directory holds structured telemetry for replay.
+Hub automatically stores desktop events and connected iPhone diagnostics in a per-launch JSONL file under the settings directory's `logs/` subfolder. Set `OZTON_HUB_LOG_DIR` to choose another location. **Copy diagnostics path** copies the current file's location. The project's `runs/` directory holds structured telemetry for replay.
 
 Adjust the saved UI scale in Settings → Appearance; the default is 125%. The 3D view uses the same effective pixel scale as the UI.
 

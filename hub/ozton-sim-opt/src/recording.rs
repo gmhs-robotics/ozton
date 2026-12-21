@@ -8,6 +8,9 @@ use ozton_sim_core::{
     protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH},
 };
 
+mod snapshot;
+pub use snapshot::SnapshotEncoder;
+
 pub const SIM_POSE_STREAM: &str = "ROBOT_POSE [source=simulation]";
 pub const KIND_SIM_PIECES: &str = "SIM_PIECES";
 pub const KIND_SIM_SCORE: &str = "SIM_SCORE";
@@ -122,9 +125,6 @@ pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::R
         ("slip_left_mps", Value::measurement(snap.slip_left_mps)),
         ("slip_right_mps", Value::measurement(snap.slip_right_mps)),
         ("colliding", Value::Bool(snap.colliding)),
-        ("comp_status", Value::Unsigned(u64::from(snap.comp_status))),
-        ("lift_deg", Value::measurement(snap.lift_deg)),
-        ("pivot_deg", Value::measurement(snap.pivot_deg)),
         ("battery_v", Value::measurement(snap.battery_v)),
         (
             "battery_current_a",

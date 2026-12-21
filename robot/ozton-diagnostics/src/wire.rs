@@ -4,6 +4,7 @@
 
 use std::{io, time::Duration};
 
+mod competition;
 mod joint;
 mod packed;
 pub mod schema;
@@ -16,6 +17,7 @@ const PREFIX: usize = SYNC.len() + 2;
 pub const MAX_PAYLOAD: usize = 4096;
 
 mod decode;
+pub use competition::{CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem};
 pub use decode::{Decoder, Packet};
 pub use joint::{JointPosition, JointSource, JointUnit};
 pub use packed::encode_typed;

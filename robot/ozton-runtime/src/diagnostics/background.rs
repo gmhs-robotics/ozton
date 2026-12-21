@@ -105,28 +105,26 @@ pub(crate) fn start_diagnostics() -> Task<()> {
 }
 
 fn record_competition_status(status: competition::CompetitionStatus) {
-    use competition::{CompetitionMode, CompetitionSystem};
-    use ozton_diagnostics::wire::Value;
+    use ozton_diagnostics::wire::{
+        CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem,
+    };
 
     let mode = match status.mode() {
-        CompetitionMode::Disabled => "disabled",
-        CompetitionMode::Autonomous => "autonomous",
-        CompetitionMode::Driver => "driver_control",
+        competition::CompetitionMode::Disabled => CompetitionMode::Disabled,
+        competition::CompetitionMode::Autonomous => CompetitionMode::Autonomous,
+        competition::CompetitionMode::Driver => CompetitionMode::DriverControl,
     };
     let system = match status.system() {
-        None => "disconnected",
-        Some(CompetitionSystem::FieldControl) => "field_control",
-        Some(CompetitionSystem::CompetitionSwitch) => "competition_switch",
+        None => CompetitionSystem::Disconnected,
+        Some(competition::CompetitionSystem::FieldControl) => CompetitionSystem::FieldControl,
+        Some(competition::CompetitionSystem::CompetitionSwitch) => {
+            CompetitionSystem::CompetitionSwitch
+        }
     };
     serial::row_typed(
         serial::Level::Info,
         serial::now(),
-        "COMPETITION_STATUS",
-        [
-            ("mode", Value::Text(mode)),
-            ("flags", Value::Unsigned(u64::from(status.bits()))),
-            ("connected", Value::Bool(status.is_connected())),
-            ("system", Value::Text(system)),
-        ],
+        CompetitionStatus::KIND,
+        CompetitionStatus { mode, system }.fields(CompetitionSource::Robot),
     );
 }

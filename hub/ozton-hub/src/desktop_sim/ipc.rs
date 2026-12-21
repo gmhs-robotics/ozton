@@ -144,6 +144,7 @@ fn run_bridge(
     let mut last_time_us: u64 = 0;
     let mut last_pieces_log_us: u64 = 0;
     let mut wire_buf = Vec::<u8>::with_capacity(4096);
+    let mut snapshots = crate::sim_events::SnapshotEncoder::default();
 
     loop {
         // 1. Forward commands from UI to sim child
@@ -231,7 +232,7 @@ fn run_bridge(
                             *st = SimStatus::from(&snap);
                         }
                         if let Some(cap) = &mut capture {
-                            if crate::sim_events::encode_truth_frame(&mut wire_buf, &snap).is_ok()
+                            if snapshots.encode(&mut wire_buf, &snap).is_ok()
                                 && !wire_buf.is_empty()
                             {
                                 let _ = cap.push_raw_frame(&wire_buf);
@@ -523,7 +524,7 @@ mod tests {
             view.clone(),
             rx,
         );
-        assert_eq!(view.lock().unwrap().rows, 1);
+        assert_eq!(view.lock().unwrap().rows, 2);
     }
 
     #[test]
@@ -532,7 +533,7 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("sim_capture.log");
 
-        let snap = TruthSnapshot {
+        let mut snap = TruthSnapshot {
             time_us: 2_500_000,
             x_m: 1.2,
             y_m: -0.4,
@@ -543,7 +544,7 @@ mod tests {
             battery_v: 12.6,
             battery_current_a: 4.5,
             pneumatic_psi: 88.0,
-            comp_status: 0x0e,
+            comp_status: 0x0f,
             ..TruthSnapshot::default()
         };
         let status = SimStatus::from(&snap);
@@ -564,7 +565,15 @@ mod tests {
 
         let mut cap = Capture::open(&path).unwrap();
         let mut buf = Vec::new();
-        crate::sim_events::encode_truth_frame(&mut buf, &snap).unwrap();
+        let mut snapshots = crate::sim_events::SnapshotEncoder::default();
+        snapshots.encode(&mut buf, &snap).unwrap();
+        cap.push_raw_frame(&buf).unwrap();
+        snap.time_us += 10_000;
+        snapshots.encode(&mut buf, &snap).unwrap();
+        cap.push_raw_frame(&buf).unwrap();
+        snap.time_us += 10_000;
+        snap.comp_status = 0x0e;
+        snapshots.encode(&mut buf, &snap).unwrap();
         cap.push_raw_frame(&buf).unwrap();
         crate::sim_events::encode_joints_frame(&mut buf, snap.time_us, &joints).unwrap();
         cap.push_raw_frame(&buf).unwrap();
@@ -573,11 +582,11 @@ mod tests {
         cap.finish().unwrap();
 
         let view = cap.snapshot();
-        assert_eq!(view.rows, 3);
+        assert_eq!(view.rows, 7);
         let tr = crate::sim_events::sim_truth_at(&view.session, 0.0).unwrap();
         assert!((tr.pose.x - 1.2).abs() < 1e-4);
         assert_eq!(
-            crate::sim_events::sim_score_at(&view.session, 0.0)
+            crate::sim_events::sim_score_at(&view.session, 0.02)
                 .unwrap()
                 .red_score,
             35
@@ -586,8 +595,13 @@ mod tests {
         // Reloading the exact file via Replay's `log::read` must yield identical state
         let replayed = crate::log::read(&path).unwrap();
         assert_eq!(replayed.len(), 1);
-        let tr2 = crate::sim_events::sim_truth_at(&replayed[0], 0.0).unwrap();
+        let replay = &replayed[0];
+        let tr2 = crate::sim_events::sim_truth_at(replay, 0.0).unwrap();
         assert!((tr2.pose.x - 1.2).abs() < 1e-4);
+        let stream = replay.competition_stream();
+        assert_eq!(replay.streams[stream].len(), 2);
+        assert_eq!(replay.latest(stream, 0.0).unwrap().text("mode"), "disabled");
+        assert_eq!(replay.latest(stream, 0.02).unwrap().text("mode"), "autonomous");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
