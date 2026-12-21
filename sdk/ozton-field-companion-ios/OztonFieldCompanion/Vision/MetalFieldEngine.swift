@@ -1,5 +1,5 @@
-import Foundation
 import CoreVideo
+import Foundation
 import Metal
 
 // Mirror FieldVision.h. The buffer ABI uses only fixed-width SIMD vectors and arrays.
@@ -18,6 +18,12 @@ struct MetalTag {
     var identity: SIMD4<UInt32>
 }
 
+struct MetalActiveGPSTile {
+    var origin: SIMD2<Float>
+    var slope: Float
+    var reserved: UInt32
+}
+
 struct MetalObservation {
     var image: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)
     var world: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
@@ -29,40 +35,82 @@ struct MetalPose {
     var details: SIMD4<UInt32>
 }
 
-struct FieldWorkspace {
+final class FieldWorkspace {
+    static let maxActiveGPSTiles = 2048
+    static let maxGPSObservations = 256
+
     let width, height, count: Int
-    let gpsGrid, tagGrid: MTLSize
+    let coarseGrid, tagGrid: MTLSize
     let luma: any MTLTexture
-    let gps, tags, selected, hypotheses, result: any MTLBuffer
+    let counters: any MTLBuffer
+    let activeTiles: any MTLBuffer
+    let gpsObservations: any MTLBuffer
+    let emptyTags: any MTLBuffer
+    private var tagsBuffer: (any MTLBuffer)?
+    let selected, hypotheses, result: any MTLBuffer
+    private let device: any MTLDevice
 
     init(device: any MTLDevice, width: Int, height: Int, count: Int) throws {
+        self.device = device
         self.width = width
         self.height = height
         self.count = count
-        gpsGrid = MTLSize(width: (width + 11) / 12, height: (height + 5) / 6, depth: 1)
+        coarseGrid = MTLSize(width: (width + 15) / 16, height: (height + 7) / 8, depth: 1)
         tagGrid = MTLSize(width: (width + 11) / 12, height: (height + 7) / 8, depth: 1)
+
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .r16Float, width: width, height: height, mipmapped: false
         )
         descriptor.storageMode = .private
         descriptor.usage = [.shaderRead, .shaderWrite]
+
         guard let luma = device.makeTexture(descriptor: descriptor),
-              let gps = device.makeBuffer(length: gpsGrid.width * gpsGrid.height * MemoryLayout<MetalObservation>.stride,
-                                         options: .storageModePrivate),
-              let tags = device.makeBuffer(length: tagGrid.width * tagGrid.height * MemoryLayout<MetalObservation>.stride,
-                                          options: .storageModePrivate),
-              let selected = device.makeBuffer(length: count * MemoryLayout<MetalObservation>.stride,
-                                              options: .storageModeShared),
-              let hypotheses = device.makeBuffer(length: count * MemoryLayout<MetalPose>.stride,
-                                                options: .storageModePrivate),
-              let result = device.makeBuffer(length: MemoryLayout<MetalPose>.stride, options: .storageModeShared)
+              let counters = device.makeBuffer(length: MemoryLayout<UInt32>.stride * 2, options: .storageModePrivate),
+              let activeTiles = device.makeBuffer(
+                  length: Self.maxActiveGPSTiles * MemoryLayout<MetalActiveGPSTile>.stride,
+                  options: .storageModePrivate
+              ),
+              let gpsObservations = device.makeBuffer(
+                  length: Self.maxGPSObservations * MemoryLayout<MetalObservation>.stride,
+                  options: .storageModePrivate
+              ),
+              let emptyTags = device.makeBuffer(
+                  length: MemoryLayout<MetalObservation>.stride,
+                  options: .storageModePrivate
+              ),
+              let selected = device.makeBuffer(
+                  length: count * MemoryLayout<MetalObservation>.stride,
+                  options: .storageModeShared
+              ),
+              let hypotheses = device.makeBuffer(
+                  length: 4 * MemoryLayout<MetalPose>.stride,
+                  options: .storageModePrivate
+              ),
+              let result = device.makeBuffer(
+                  length: MemoryLayout<MetalPose>.stride,
+                  options: .storageModeShared
+              )
         else { throw MetalFieldEngine.Failure.resource }
+
         self.luma = luma
-        self.gps = gps
-        self.tags = tags
+        self.counters = counters
+        self.activeTiles = activeTiles
+        self.gpsObservations = gpsObservations
+        self.emptyTags = emptyTags
         self.selected = selected
         self.hypotheses = hypotheses
         self.result = result
+    }
+
+    /// Lazily allocates the dense robot-tag candidate buffer only when robot tag scanning is requested.
+    func tagCandidatesBuffer() throws -> any MTLBuffer {
+        if let existing = tagsBuffer { return existing }
+        guard let buffer = device.makeBuffer(
+            length: tagGrid.width * tagGrid.height * MemoryLayout<MetalObservation>.stride,
+            options: .storageModePrivate
+        ) else { throw MetalFieldEngine.Failure.resource }
+        tagsBuffer = buffer
+        return buffer
     }
 }
 
@@ -72,7 +120,7 @@ final class MetalFieldEngine {
     let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let cache: CVMetalTextureCache
-    private let luma, gps, tags, select, pose, choose: any MTLComputePipelineState
+    private let luma, gpsCoarse, gpsDecode, tags, select, pose, choose: any MTLComputePipelineState
 
     init(device: any MTLDevice) throws {
         self.device = device
@@ -87,7 +135,8 @@ final class MetalFieldEngine {
             return try device.makeComputePipelineState(function: function)
         }
         luma = try pipeline("fieldLuma")
-        gps = try pipeline("fieldGPS")
+        gpsCoarse = try pipeline("fieldGPSCoarse")
+        gpsDecode = try pipeline("fieldGPSDecode")
         tags = try pipeline("fieldTags")
         select = try pipeline("fieldSelect")
         pose = try pipeline("fieldPoseCandidates")
@@ -116,53 +165,83 @@ final class MetalFieldEngine {
 
     func run(source: any MTLTexture, work: FieldWorkspace, frame: MetalFrame,
              strips: any MTLBuffer, tags tagMap: any MTLBuffer, cells: any MTLBuffer,
-             code: any MTLBuffer) throws -> TimeInterval {
+             code: any MTLBuffer, detectRobotTags: Bool) throws -> TimeInterval {
         guard let command = queue.makeCommandBuffer() else { throw Failure.command }
-        command.label = "Field landmark detection and SE(3) fit"
+        command.label = "Ozton GPS detection and SE(3) pose fit"
+
+        guard let blit = command.makeBlitCommandEncoder() else { throw Failure.command }
+        blit.fill(buffer: work.counters, range: 0..<work.counters.length, value: 0)
+        blit.endEncoding()
+
         var parameters = frame
         func encode(_ pipeline: any MTLComputePipelineState, _ grid: MTLSize,
                     _ body: (any MTLComputeCommandEncoder) -> Void) throws {
             guard let encoder = command.makeComputeCommandEncoder() else { throw Failure.command }
-            encoder.label = pipeline.label
             encoder.setComputePipelineState(pipeline)
             body(encoder)
             let executionWidth = min(pipeline.threadExecutionWidth, grid.width)
-            encoder.dispatchThreads(grid, threadsPerThreadgroup: MTLSize(width: executionWidth, height: 1, depth: 1))
+            let threadgroupHeight = grid.height > 1 ? min(max(1, pipeline.maxTotalThreadsPerThreadgroup / executionWidth), min(8, grid.height)) : 1
+            encoder.dispatchThreads(
+                grid,
+                threadsPerThreadgroup: MTLSize(width: executionWidth, height: threadgroupHeight, depth: 1)
+            )
             encoder.endEncoding()
         }
         func bindFrame(_ encoder: any MTLComputeCommandEncoder) {
             encoder.setBytes(&parameters, length: MemoryLayout<MetalFrame>.stride, index: 0)
         }
+
         try encode(luma, MTLSize(width: work.width, height: work.height, depth: 1)) {
             bindFrame($0)
             $0.setTexture(source, index: 0)
             $0.setTexture(work.luma, index: 1)
         }
-        try encode(gps, work.gpsGrid) {
+        try encode(gpsCoarse, work.coarseGrid) {
+            $0.setTexture(work.luma, index: 0)
+            $0.setBuffer(work.activeTiles, offset: 0, index: 0)
+            $0.setBuffer(work.counters, offset: 0, index: 1)
+        }
+        try encode(gpsDecode, MTLSize(width: FieldWorkspace.maxActiveGPSTiles, height: 1, depth: 1)) {
             bindFrame($0)
             $0.setTexture(work.luma, index: 0)
             $0.setBuffer(strips, offset: 0, index: 1)
             $0.setBuffer(code, offset: 0, index: 2)
-            $0.setBuffer(work.gps, offset: 0, index: 3)
+            $0.setBuffer(work.activeTiles, offset: 0, index: 3)
+            $0.setBuffer(work.counters, offset: 0, index: 4)
+            $0.setBuffer(work.gpsObservations, offset: 0, index: 5)
         }
-        try encode(tags, work.tagGrid) {
-            bindFrame($0)
-            $0.setTexture(work.luma, index: 0)
-            $0.setBuffer(tagMap, offset: 0, index: 1)
-            $0.setBuffer(cells, offset: 0, index: 2)
-            $0.setBuffer(work.tags, offset: 0, index: 3)
+
+        let tagBuffer: any MTLBuffer
+        if detectRobotTags {
+            let allocated = try work.tagCandidatesBuffer()
+            try encode(tags, work.tagGrid) {
+                bindFrame($0)
+                $0.setTexture(work.luma, index: 0)
+                $0.setBuffer(tagMap, offset: 0, index: 1)
+                $0.setBuffer(cells, offset: 0, index: 2)
+                $0.setBuffer(allocated, offset: 0, index: 3)
+            }
+            tagBuffer = allocated
+        } else {
+            tagBuffer = work.emptyTags
         }
-        let landmarkGrid = MTLSize(width: work.count, height: 1, depth: 1)
-        try encode(select, landmarkGrid) {
-            var counts = SIMD4(UInt32(work.gpsGrid.width * work.gpsGrid.height),
-                               UInt32(work.tagGrid.width * work.tagGrid.height), frame.counts.z, 0)
-            $0.setBuffer(work.gps, offset: 0, index: 0)
-            $0.setBuffer(work.tags, offset: 0, index: 1)
-            $0.setBytes(&counts, length: MemoryLayout.size(ofValue: counts), index: 2)
-            $0.setBuffer(work.selected, offset: 0, index: 3)
+
+        let selectWidth = detectRobotTags ? work.count : Int(frame.counts.z)
+        try encode(select, MTLSize(width: selectWidth, height: 1, depth: 1)) {
+            var counts = SIMD4<UInt32>(
+                0,
+                detectRobotTags ? UInt32(work.tagGrid.width * work.tagGrid.height) : 0,
+                frame.counts.z,
+                detectRobotTags ? 1 : 0
+            )
+            $0.setBuffer(work.gpsObservations, offset: 0, index: 0)
+            $0.setBuffer(tagBuffer, offset: 0, index: 1)
+            $0.setBuffer(work.counters, offset: 0, index: 2)
+            $0.setBytes(&counts, length: MemoryLayout.size(ofValue: counts), index: 3)
+            $0.setBuffer(work.selected, offset: 0, index: 4)
         }
-        let fixedGrid = MTLSize(width: Int(frame.counts.y + frame.counts.z), height: 1, depth: 1)
-        try encode(pose, fixedGrid) {
+
+        try encode(pose, MTLSize(width: Int(frame.counts.z), height: 1, depth: 1)) {
             bindFrame($0)
             $0.setBuffer(work.selected, offset: 0, index: 1)
             $0.setBuffer(work.hypotheses, offset: 0, index: 2)
@@ -173,6 +252,7 @@ final class MetalFieldEngine {
             $0.setBuffer(work.hypotheses, offset: 0, index: 2)
             $0.setBuffer(work.result, offset: 0, index: 3)
         }
+
         command.commit()
         command.waitUntilCompleted()
         guard command.status == .completed else { throw command.error ?? Failure.command }

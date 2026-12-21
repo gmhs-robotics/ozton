@@ -1,26 +1,125 @@
+import CoreGraphics
 import CoreVideo
 import Foundation
 import ImageIO
 
-/// Called on the capture delegate's serial queue. AVFoundation discards queued frames
-/// when GPU processing exceeds the sampling budget.
+/// Real measured per-frame performance metrics from the Metal vision pipeline.
+struct ScannerMetrics: Equatable, Sendable {
+    let gpuTimeMs: Double
+    let totalTimeMs: Double
+    let analyzedFPS: Double
+    let droppedFrames: Int
+    let frameWidth: Int
+    let frameHeight: Int
+    let capturedAt: Date
+}
+
+/// A single analyzed camera capture. `jpeg` is only populated when live Hub streaming
+/// is actively enabled and the transport cadence allows an upload.
+struct LiveCameraFrame: Sendable {
+    let id: UInt64
+    let capturedAt: Date
+    let analysis: FieldAnalysis
+    let metrics: ScannerMetrics
+    let jpeg: EncodedFrame?
+}
+
+/// Runs on the serial AVFoundation output queue at full camera cadence (target 30 FPS).
+/// Keeps Metal pipelines and workspaces warm and never encodes JPEGs on the local-only path.
 final class CameraFrameProcessor {
     private lazy var vision = MetalFieldVision.make()
     private let clock = ContinuousClock()
-    private var nextFrameAt: ContinuousClock.Instant?
     private var nextID: UInt64 = 0
+    private var nextJPEGEncodeAt: ContinuousClock.Instant?
+    private var recentFrameInstants: [ContinuousClock.Instant] = []
+    private var droppedCount = 0
 
-    func process(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation,
-                 intrinsics: CameraIntrinsics?) -> LiveCameraFrame? {
-        let now = clock.now
-        if let nextFrameAt, now < nextFrameAt { return nil }
-        nextFrameAt = now + .milliseconds(125)
-        nextID &+= 1
+    func recordDroppedFrame() {
+        droppedCount &+= 1
+    }
+
+    func resetSessionMetrics() {
+        nextJPEGEncodeAt = nil
+        recentFrameInstants.removeAll(keepingCapacity: true)
+        droppedCount = 0
+    }
+
+    func process(
+        _ buffer: CVPixelBuffer,
+        orientation: CGImagePropertyOrientation,
+        intrinsics: CameraIntrinsics?,
+        detectRobotTags: Bool,
+        encodeJPEGForStreaming: Bool
+    ) -> LiveCameraFrame? {
+        let start = clock.now
         let capturedAt = Date()
-        guard let jpeg = try? FrameEncoder.encode(pixelBuffer: buffer, orientation: orientation) else {
-            return nil
+        nextID &+= 1
+
+        let analysis = vision?.analyze(
+            buffer,
+            orientation: orientation,
+            intrinsics: intrinsics,
+            detectRobotTags: detectRobotTags
+        ) ?? .unavailable
+        let gpuMs = (vision?.lastGPUTime ?? 0) * 1000.0
+
+        // Only encode a network JPEG when Hub streaming is explicitly active and the
+        // 5 FPS transport interval has elapsed, keeping local scanning zero-JPEG.
+        var encodedJPEG: EncodedFrame?
+        if encodeJPEGForStreaming {
+            let now = clock.now
+            if nextJPEGEncodeAt == nil || now >= nextJPEGEncodeAt! {
+                nextJPEGEncodeAt = now + .milliseconds(200)
+                encodedJPEG = try? FrameEncoder.encode(pixelBuffer: buffer, orientation: orientation)
+            }
+        } else {
+            nextJPEGEncodeAt = nil
         }
-        let analysis = vision?.analyze(buffer, orientation: orientation, intrinsics: intrinsics) ?? .unavailable
-        return LiveCameraFrame(id: nextID, capturedAt: capturedAt, image: AnalyzedFieldImage(jpeg: jpeg, analysis: analysis))
+
+        let end = clock.now
+        let totalDuration = start.duration(to: end)
+        let totalMs = Double(totalDuration.components.seconds) * 1000.0
+            + Double(totalDuration.components.attoseconds) / 1e15
+
+        // Rolling 1-second analyzed FPS window.
+        recentFrameInstants.append(end)
+        let cutoff = end - .seconds(1)
+        if let firstValid = recentFrameInstants.firstIndex(where: { $0 >= cutoff }) {
+            if firstValid > 0 {
+                recentFrameInstants.removeFirst(firstValid)
+            }
+        } else {
+            recentFrameInstants.removeAll(keepingCapacity: true)
+        }
+        let fps: Double
+        if recentFrameInstants.count >= 2,
+           let first = recentFrameInstants.first,
+           let last = recentFrameInstants.last {
+            let span = first.duration(to: last)
+            let spanSeconds = Double(span.components.seconds) + Double(span.components.attoseconds) / 1e18
+            fps = spanSeconds > 0.05 ? Double(recentFrameInstants.count - 1) / spanSeconds : Double(recentFrameInstants.count)
+        } else {
+            fps = Double(recentFrameInstants.count)
+        }
+
+        let rawW = CVPixelBufferGetWidth(buffer)
+        let rawH = CVPixelBufferGetHeight(buffer)
+        let swaps = orientation == .right || orientation == .left
+        let metrics = ScannerMetrics(
+            gpuTimeMs: gpuMs,
+            totalTimeMs: totalMs,
+            analyzedFPS: fps,
+            droppedFrames: droppedCount,
+            frameWidth: swaps ? rawH : rawW,
+            frameHeight: swaps ? rawW : rawH,
+            capturedAt: capturedAt
+        )
+        return LiveCameraFrame(
+            id: nextID,
+            capturedAt: capturedAt,
+            analysis: analysis,
+            metrics: metrics,
+            jpeg: encodedJPEG
+        )
     }
 }

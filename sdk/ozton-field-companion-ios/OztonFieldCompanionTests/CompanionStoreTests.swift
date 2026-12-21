@@ -63,4 +63,26 @@ final class CompanionStoreTests: XCTestCase {
         XCTAssertEqual(reopened.pairingTokenInput, "")
         XCTAssertFalse(reopened.canConnect)
     }
+
+    func testOfflineScannerAndStreamingSeparation() async throws {
+        let suite = "CompanionStoreTests.offline.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = CompanionStore(defaults: defaults)
+        defer { store.disconnect() }
+
+        XCTAssertFalse(store.isConnected)
+        XCTAssertFalse(store.canStreamToHub)
+        XCTAssertFalse(store.publisher.isPublishing)
+        XCTAssertFalse(store.detectRobotTags)
+        XCTAssertEqual(store.selectedAccent, .overrideGold)
+        XCTAssertNotNil(store.fieldMap)
+        XCTAssertEqual(store.fieldMap?.id, "ozton-vex-gps")
+        XCTAssertEqual(store.fieldMap?.revision, 1)
+
+        // Calling startCameraPublishing while offline must never start publishing.
+        await store.startCameraPublishing()
+        XCTAssertFalse(store.publisher.isPublishing)
+    }
 }

@@ -3,8 +3,8 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import ImageIO
-import simd
 import os
+import simd
 
 /// Lifecycle and error events reported by `CameraCaptureService`.
 enum CameraCaptureEvent: Sendable {
@@ -13,38 +13,50 @@ enum CameraCaptureEvent: Sendable {
     case runtimeError(String)
 }
 
-/// A single admitted capture owns both the upright JPEG and all of its analysis.
-struct LiveCameraFrame: Sendable {
-    let id: UInt64
-    let capturedAt: Date
-    let image: AnalyzedFieldImage
-}
-
-/// Owns the `AVCaptureSession` for opt-in preview, frame delivery, and live camera intrinsics.
-///
-/// All session mutation runs on `sessionQueue`. Sample buffers are delivered
-/// on `outputQueue`. Only that queue accesses the processor and its Metal workspace.
+/// Owns the `AVCaptureSession` for live Field Scanner preview, 30 FPS Metal analysis,
+/// and live calibrated camera intrinsics across portrait and landscape orientations.
 final class CameraCaptureService: NSObject, @unchecked Sendable {
-    private let session = AVCaptureSession()
+    let session = AVCaptureSession()
 
-    private let sessionQueue = DispatchQueue(label: "dev.ozton.fieldcompanion.camera.session")
+    private let sessionQueue = DispatchQueue(label: "best.eli.oztonhub.camera.session")
     private let outputQueue = DispatchQueue(
-        label: "dev.ozton.fieldcompanion.camera.output",
-        qos: .userInitiated
+        label: "best.eli.oztonhub.camera.output",
+        qos: .userInteractive
     )
     private let videoOutput = AVCaptureVideoDataOutput()
 
     private var isConfigured = false
     private var notificationTokens: [NSObjectProtocol] = []
+
+    private struct RuntimeConfig: Sendable {
+        var orientation: CGImagePropertyOrientation = .right
+        var detectRobotTags = false
+        var encodeJPEGForStreaming = false
+    }
+
     private struct Handlers: Sendable {
         var frame: @Sendable (LiveCameraFrame) -> Void
         var event: @Sendable (CameraCaptureEvent) -> Void
     }
+
+    private let runtimeConfig = OSAllocatedUnfairLock(initialState: RuntimeConfig())
     private let handlers = OSAllocatedUnfairLock<Handlers?>(initialState: nil)
     private let processor = CameraFrameProcessor()
 
     deinit {
         removeObservers()
+    }
+
+    func setOrientation(_ orientation: CGImagePropertyOrientation) {
+        runtimeConfig.withLock { $0.orientation = orientation }
+    }
+
+    func setDetectRobotTags(_ enabled: Bool) {
+        runtimeConfig.withLock { $0.detectRobotTags = enabled }
+    }
+
+    func setStreamingEnabled(_ enabled: Bool) {
+        runtimeConfig.withLock { $0.encodeJPEGForStreaming = enabled }
     }
 
     func start(
@@ -61,6 +73,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
                 }
                 do {
                     try self.configureIfNeeded()
+                    self.outputQueue.async { self.processor.resetSessionMetrics() }
                     self.handlers.withLock { $0 = Handlers(frame: onFrame, event: onEvent) }
                     self.registerObserversIfNeeded()
                     if !self.session.isRunning {
@@ -78,6 +91,7 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         sessionQueue.async { [weak self] in
             guard let self else { return }
             self.handlers.withLock { $0 = nil }
+            self.runtimeConfig.withLock { $0.encodeJPEGForStreaming = false }
             self.removeObservers()
             if self.session.isRunning {
                 self.session.stopRunning()
@@ -99,9 +113,9 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
-        if session.canSetSessionPreset(.hd4K3840x2160) {
-            session.sessionPreset = .hd4K3840x2160
-        } else if session.canSetSessionPreset(.hd1920x1080) {
+        // 1080p delivers crisp full-field GPS strip resolution at sustained 30 FPS on iPhone 16 Pro
+        // while keeping native Apple per-frame intrinsics active.
+        if session.canSetSessionPreset(.hd1920x1080) {
             session.sessionPreset = .hd1920x1080
         } else if session.canSetSessionPreset(.hd1280x720) {
             session.sessionPreset = .hd1280x720
@@ -113,6 +127,18 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
             throw CaptureError.configurationFailed("Unable to attach camera input.")
         }
         session.addInput(input)
+
+        // Target 30 FPS steady cadence when supported by the active format.
+        let targetDuration = CMTime(value: 1, timescale: 30)
+        let supports30FPS = device.activeFormat.videoSupportedFrameRateRanges.contains {
+            $0.minFrameRate <= 30 && $0.maxFrameRate >= 30
+        }
+        if supports30FPS {
+            try? device.lockForConfiguration()
+            device.activeVideoMinFrameDuration = targetDuration
+            device.activeVideoMaxFrameDuration = targetDuration
+            device.unlockForConfiguration()
+        }
 
         videoOutput.alwaysDiscardsLateVideoFrames = true
         videoOutput.videoSettings = [
@@ -127,13 +153,11 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         session.addOutput(videoOutput)
 
         if let connection = videoOutput.connection(with: .video) {
-            // Request unrotated sensor buffers (angle 0) so the attached intrinsic matrix K
-            // matches raw pixel dimensions unambiguously. One shared `.right` transform is then
-            // applied consistently to grayscale analysis, K, and the upright JPEG.
+            // Keep raw unrotated sensor buffers (angle 0) so Apple's attached intrinsic matrix K
+            // unambiguously matches raw pixel dimensions. Metal applies the exact quarter-turn
+            // orientation matching the current interface orientation.
             if connection.isVideoRotationAngleSupported(0) {
                 connection.videoRotationAngle = 0
-            } else if connection.isVideoRotationAngleSupported(90) {
-                connection.videoRotationAngle = 90
             }
             if connection.isCameraIntrinsicMatrixDeliverySupported {
                 connection.isCameraIntrinsicMatrixDeliveryEnabled = true
@@ -183,16 +207,13 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         notificationTokens.removeAll()
     }
 
-    /// Extracts camera intrinsics and applies the single shared portrait orientation transform.
-    ///
-    /// When `videoRotationAngle == 0`, both the pixel buffer and `K` are unrotated raw sensor
-    /// frames, so we apply `.right` (90° CW) to pixels and `rotatedClockwise90()` to `K` once.
     private static func extractIntrinsics(
         from sampleBuffer: CMSampleBuffer,
         pixelBuffer: CVPixelBuffer,
-        appliedRotationAngle: CGFloat
+        appliedRotationAngle: CGFloat,
+        desiredOrientation: CGImagePropertyOrientation
     ) -> (orientation: CGImagePropertyOrientation, intrinsics: CameraIntrinsics?) {
-        let outputOrientation: CGImagePropertyOrientation = (appliedRotationAngle == 0) ? .right : .up
+        let effectiveOrientation: CGImagePropertyOrientation = (appliedRotationAngle == 0) ? desiredOrientation : .up
 
         guard let attachment = CMGetAttachment(
             sampleBuffer,
@@ -201,44 +222,40 @@ final class CameraCaptureService: NSObject, @unchecked Sendable {
         ) as? Data,
             attachment.count == MemoryLayout<matrix_float3x3>.size
         else {
-            return (outputOrientation, nil)
+            return (effectiveOrientation, nil)
         }
 
         let matrix = attachment.withUnsafeBytes { rawBuffer in
             rawBuffer.loadUnaligned(as: matrix_float3x3.self)
         }
 
-        let rawWidth = CVPixelBufferGetWidth(pixelBuffer)
-        let rawHeight = CVPixelBufferGetHeight(pixelBuffer)
         return resolveCaptureIntrinsics(
             rawMatrix: matrix,
-            rawWidth: rawWidth,
-            rawHeight: rawHeight,
-            appliedRotationAngle: appliedRotationAngle
+            rawWidth: CVPixelBufferGetWidth(pixelBuffer),
+            rawHeight: CVPixelBufferGetHeight(pixelBuffer),
+            appliedRotationAngle: appliedRotationAngle,
+            desiredOrientation: desiredOrientation
         )
     }
 
-    /// Resolves output image orientation and `CameraIntrinsics` without guessing from dimensions
-    /// or double-rotating hardware-rotated buffers.
+    /// Resolves output image orientation and `CameraIntrinsics` consistently across
+    /// portrait and landscape orientations without double-rotating hardware-rotated buffers.
     static func resolveCaptureIntrinsics(
         rawMatrix: simd_float3x3,
         rawWidth: Int,
         rawHeight: Int,
-        appliedRotationAngle: CGFloat
+        appliedRotationAngle: CGFloat,
+        desiredOrientation: CGImagePropertyOrientation = .right
     ) -> (orientation: CGImagePropertyOrientation, intrinsics: CameraIntrinsics?) {
-        let outputOrientation: CGImagePropertyOrientation = (appliedRotationAngle == 0) ? .right : .up
+        let effectiveOrientation: CGImagePropertyOrientation = (appliedRotationAngle == 0) ? desiredOrientation : .up
         guard let rawIntrinsics = CameraIntrinsics.fromSampleBufferMatrix(
             rawMatrix,
             width: rawWidth,
             height: rawHeight
         ) else {
-            return (outputOrientation, nil)
+            return (effectiveOrientation, nil)
         }
-
-        if appliedRotationAngle == 0 {
-            return (.right, rawIntrinsics.rotatedClockwise90())
-        }
-        return (.up, rawIntrinsics)
+        return (effectiveOrientation, rawIntrinsics.oriented(effectiveOrientation))
     }
 
     private static func interruptionReason(from notification: Notification) -> String {
@@ -287,13 +304,29 @@ extension CameraCaptureService: AVCaptureVideoDataOutputSampleBufferDelegate {
         else {
             return
         }
+        let config = runtimeConfig.withLock { $0 }
         let (orientation, intrinsics) = Self.extractIntrinsics(
             from: sampleBuffer,
             pixelBuffer: pixelBuffer,
-            appliedRotationAngle: connection.videoRotationAngle
+            appliedRotationAngle: connection.videoRotationAngle,
+            desiredOrientation: config.orientation
         )
-        if let frame = processor.process(pixelBuffer, orientation: orientation, intrinsics: intrinsics) {
+        if let frame = processor.process(
+            pixelBuffer,
+            orientation: orientation,
+            intrinsics: intrinsics,
+            detectRobotTags: config.detectRobotTags,
+            encodeJPEGForStreaming: config.encodeJPEGForStreaming
+        ) {
             handler(frame)
         }
+    }
+
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didDrop sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        processor.recordDroppedFrame()
     }
 }

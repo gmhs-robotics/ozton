@@ -64,43 +64,80 @@ bool stripObservation(texture2d<half, access::sample> luma, float2 start, float2
 
 } // namespace
 
-kernel void fieldGPS(texture2d<half, access::sample> luma [[texture(0)]],
-                     constant FrameParameters &frame [[buffer(0)]],
-                     device const StripLandmark *strips [[buffer(1)]],
-                     device const uchar *code [[buffer(2)]],
-                     device LandmarkObservation *candidates [[buffer(3)]],
-                     uint2 tile [[thread_position_in_grid]],
-                     uint2 grid [[threads_per_grid]]) {
-    uint index = tile.y * grid.x + tile.x;
-    candidates[index].identity = 0;
-    float2 base = float2(tile * uint2(12, 6));
-    LandmarkObservation best;
-    best.identity = 0;
-    for (uint y = 0; y < 6; ++y) {
-        float2 p = base + float2(0, y);
+// Coarse GPU pass: screen 16x8 tiles for horizontal-edge alternating contrast flips
+// and compact passing tiles into a bounded active list for fine Manchester decoding.
+kernel void fieldGPSCoarse(texture2d<half, access::sample> luma [[texture(0)]],
+                           device ActiveGPSTile *activeTiles [[buffer(0)]],
+                           device GPSCounters &counters [[buffer(1)]],
+                           uint2 tile [[thread_position_in_grid]]) {
+    float2 base = float2(tile * uint2(16, 8));
+    float bestScore = 0;
+    float2 bestOrigin = 0;
+    float bestSlope = 0;
+
+    for (uint y = 1; y < 8; y += 2) {
+        float2 p = base + float2(0, float(y));
         if (!inImage(luma, p, 3)) continue;
         float2 d = float2(lumaAt(luma, p + float2(1, 0)) - lumaAt(luma, p - float2(1, 0)),
                           lumaAt(luma, p + float2(0, 1)) - lumaAt(luma, p - float2(0, 1)));
-        if (abs(d.y) < 0.15f || abs(d.x) > abs(d.y)) continue;
+        float magY = abs(d.y);
+        if (magY < 0.14f || abs(d.x) > magY) continue;
         float slope = -d.x / d.y;
-        for (int i = -2; i <= 2; ++i) {
-            float dy = slope + 0.06f * float(i);
-            // Screen long content edges before tracing Manchester runs.
-            float left = differential(luma, p, float2(0, 2));
-            uint flips = 0;
-            for (uint x = 4; x <= 24; x += 4) {
-                float2 q = p + float(x) * float2(1, dy);
-                if (!inImage(luma, q, 3)) break;
-                float right = differential(luma, q, float2(0, 2));
-                if (abs(right) < 0.14f) continue;
-                flips += (left > 0) != (right > 0);
-                left = right;
-            }
-            if (flips < 2) continue;
-            LandmarkObservation match;
-            if (stripObservation(luma, p, normalize(float2(1, dy)), strips, frame.counts.z, code, match)
-                && match.identity.w > best.identity.w) best = match;
+        float left = differential(luma, p, float2(0, 2));
+        uint flips = 0;
+        for (uint x = 4; x <= 28; x += 4) {
+            float2 q = p + float(x) * float2(1, slope);
+            if (!inImage(luma, q, 3)) break;
+            float right = differential(luma, q, float2(0, 2));
+            if (abs(right) < 0.13f) continue;
+            flips += (left > 0) != (right > 0);
+            left = right;
+        }
+        if (flips < 2) continue;
+        float score = magY * float(flips);
+        if (score > bestScore) {
+            bestScore = score;
+            bestOrigin = p;
+            bestSlope = slope;
         }
     }
-    if (best.identity.x) candidates[index] = best;
+
+    if (bestScore > 0) {
+        uint slot = atomic_fetch_add_explicit(&counters.activeTiles, 1u, memory_order_relaxed);
+        if (slot < kMaxActiveGPSTiles) {
+            activeTiles[slot] = {bestOrigin, bestSlope, 0u};
+        }
+    }
+}
+
+// Fine GPU pass: decode Manchester runs, match LFSR strip phase, and refine corners
+// exclusively on the compact list of coarse-passing tiles.
+kernel void fieldGPSDecode(texture2d<half, access::sample> luma [[texture(0)]],
+                           constant FrameParameters &frame [[buffer(0)]],
+                           device const StripLandmark *strips [[buffer(1)]],
+                           device const uchar *code [[buffer(2)]],
+                           device const ActiveGPSTile *activeTiles [[buffer(3)]],
+                           device GPSCounters &counters [[buffer(4)]],
+                           device LandmarkObservation *observations [[buffer(5)]],
+                           uint index [[thread_position_in_grid]]) {
+    uint activeCount = min(atomic_load_explicit(&counters.activeTiles, memory_order_relaxed), kMaxActiveGPSTiles);
+    if (index >= activeCount) return;
+
+    ActiveGPSTile seed = activeTiles[index];
+    LandmarkObservation best;
+    best.identity = 0;
+    for (int i = -2; i <= 2; ++i) {
+        float dy = seed.slope + 0.06f * float(i);
+        LandmarkObservation match;
+        if (stripObservation(luma, seed.origin, normalize(float2(1, dy)), strips, frame.counts.z, code, match)
+            && match.identity.w > best.identity.w) {
+            best = match;
+        }
+    }
+    if (best.identity.x) {
+        uint slot = atomic_fetch_add_explicit(&counters.observations, 1u, memory_order_relaxed);
+        if (slot < kMaxGPSObservations) {
+            observations[slot] = best;
+        }
+    }
 }

@@ -3,9 +3,12 @@
 #include <metal_stdlib>
 using namespace metal;
 
+constant uint kMaxActiveGPSTiles = 2048;
+constant uint kMaxGPSObservations = 256;
+
 struct FrameParameters {
     float4 intrinsics; // fx, fy, cx, cy in upright pixel coordinates. Zero focal length means no calibration.
-    uint4 counts;      // clockwise quarter-turn, number of fixed tags, number of GPS strips, number of robot tag codes
+    uint4 counts;      // quarter-turns CW (0..3), detectRobotTags (0/1), number of GPS strips, number of robot tag codes
 };
 
 struct StripLandmark {
@@ -20,10 +23,21 @@ struct TagLandmark {
     uint4 identity;    // id, low 32 code bits, high 4 code bits, reserved
 };
 
+struct ActiveGPSTile {
+    float2 origin;
+    float slope;
+    uint reserved;
+};
+
+struct GPSCounters {
+    atomic_uint activeTiles;
+    atomic_uint observations;
+};
+
 struct LandmarkObservation {
     float2 image[4];   // corresponding to the same order as world
     float4 world[4];
-    uint4 identity;    // kind (1 strip, 2 wall tag, 4 robot tag), map index, id, quality
+    uint4 identity;    // kind (1 strip, 4 robot tag), map index, id, quality
 };
 
 struct PoseResult {

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import simd
 
 /// Source provenance for pinhole camera intrinsics.
@@ -53,6 +54,42 @@ struct CameraIntrinsics: Equatable, Sendable {
             height: width,
             source: source
         )
+    }
+
+    /// Transforms intrinsics after rotating a buffer 180° (`u' = W - 1 - u`, `v' = H - 1 - v`).
+    func rotated180() -> CameraIntrinsics {
+        CameraIntrinsics(
+            fx: fx,
+            fy: fy,
+            cx: Double(width - 1) - cx,
+            cy: Double(height - 1) - cy,
+            width: width,
+            height: height,
+            source: source
+        )
+    }
+
+    /// Transforms intrinsics after rotating a buffer 270° clockwise / 90° CCW (`u' = v`, `v' = W - 1 - u`).
+    func rotatedCounterClockwise90() -> CameraIntrinsics {
+        CameraIntrinsics(
+            fx: fy,
+            fy: fx,
+            cx: cy,
+            cy: Double(width - 1) - cx,
+            width: height,
+            height: width,
+            source: source
+        )
+    }
+
+    /// Applies the upright orientation transform matching `fieldLuma`.
+    func oriented(_ orientation: CGImagePropertyOrientation) -> CameraIntrinsics {
+        switch orientation {
+        case .right: rotatedClockwise90()
+        case .down: rotated180()
+        case .left: rotatedCounterClockwise90()
+        default: self
+        }
     }
 
     /// Builds `CameraIntrinsics` from a column-major 3×3 `matrix_float3x3` attached to `CMSampleBuffer`.

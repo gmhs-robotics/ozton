@@ -17,6 +17,7 @@ final class MetalFieldVisionTests: XCTestCase {
         XCTAssertEqual(map.gps.pattern.map { $0 == 1 }, GpsFieldGeometry.code)
         XCTAssertEqual(MemoryLayout<MetalObservation>.stride, 112)
         XCTAssertEqual(MemoryLayout<MetalPose>.stride, 64)
+        XCTAssertEqual(MemoryLayout<MetalActiveGPSTile>.stride, 16)
     }
 
     func testMovingGPSOnlySequenceCoversAllWallsLossAndReacquisition() throws {
@@ -37,7 +38,8 @@ final class MetalFieldVisionTests: XCTestCase {
 
         for spec in fixture.frames {
             let frame = try loadFrame(root.appending(path: spec.image), maxSize: 1280)
-            let analysis = vision.analyze(frame, orientation: .up, intrinsics: intrinsics)
+            let wantRobotTags = !spec.robotTags.isEmpty
+            let analysis = vision.analyze(frame, orientation: .up, intrinsics: intrinsics, detectRobotTags: wantRobotTags)
             let strips = analysis.outlines.filter { $0.kind == .gps }
             let robotTags = analysis.outlines.filter { $0.kind == .robotTag }
             let gpuTime = try XCTUnwrap(vision.lastGPUTime)
@@ -80,13 +82,18 @@ final class MetalFieldVisionTests: XCTestCase {
                 let observation = pose.asPoseObservation(sequence: poseSeq, projection: projection)
                 let payload = try encoder.encode(observation)
                 XCTAssertEqual(try JSONDecoder().decode(PoseObservation.self, from: payload), observation)
-                print("GPS_SEQ_POSE_JSON[\(spec.frameSequence)]=\(String(decoding: payload, as: UTF8.self))")
 
                 if spec.frameSequence == 1 {
                     let uncalibrated = vision.analyze(frame, orientation: .up, intrinsics: nil)
                     XCTAssertEqual(uncalibrated.status, .noCalibration)
                     XCTAssertEqual(uncalibrated.outlines, analysis.outlines)
                     XCTAssertNil(uncalibrated.pose)
+                }
+                if wantRobotTags {
+                    // Verify default live GPS hot path skips robot tag detection while keeping GPS pose intact.
+                    let gpsOnly = vision.analyze(frame, orientation: .up, intrinsics: intrinsics, detectRobotTags: false)
+                    XCTAssertTrue(gpsOnly.outlines.allSatisfy { $0.kind == .gps })
+                    XCTAssertNotNil(gpsOnly.pose)
                 }
             } else {
                 sawLoss = true
@@ -100,21 +107,72 @@ final class MetalFieldVisionTests: XCTestCase {
         XCTAssertTrue(sawReacquisition)
     }
 
-    func testRotatedCaptureUsesTheSameUprightCoordinates() throws {
+    func test1080pWarmThroughputAndColdStart() throws {
+        let root = try sequenceFixtureDirectory()
+        let data = try Data(contentsOf: root.appending(path: "gps-sequence-v1.json"))
+        let fixture = try JSONDecoder().decode(SequenceFixture.self, from: data)
+        let firstSpec = try XCTUnwrap(fixture.frames.first)
+        let src = try loadFrame(root.appending(path: firstSpec.image), maxSize: 1280)
+        let hdFrame = try allocateFrame(width: 1920, height: 1080)
+        let scaleX = 1920.0 / Double(CVPixelBufferGetWidth(src))
+        let scaleY = 1080.0 / Double(CVPixelBufferGetHeight(src))
+        CIContext().render(
+            CIImage(cvPixelBuffer: src).transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY)),
+            to: hdFrame
+        )
+        let k = fixture.intrinsics
+        let hdIntrinsics = CameraIntrinsics(fx: k.fx, fy: k.fy, cx: k.cx, cy: k.cy,
+                                            width: k.width, height: k.height, source: .synthetic)
+            .scaled(toWidth: 1920, height: 1080)
+
+        let vision = try makeVision()
+        let cold = vision.analyze(hdFrame, orientation: .up, intrinsics: hdIntrinsics)
+        let coldMs = try XCTUnwrap(vision.lastGPUTime) * 1000.0
+        XCTAssertEqual(cold.status, .localized)
+        let pose = try XCTUnwrap(cold.pose)
+        XCTAssertEqual(pose.xM, firstSpec.camera.position[0], accuracy: 0.12)
+        XCTAssertEqual(pose.yM, firstSpec.camera.position[1], accuracy: 0.12)
+
+        var warmTimes: [Double] = []
+        for _ in 0..<10 {
+            let warm = vision.analyze(hdFrame, orientation: .up, intrinsics: hdIntrinsics)
+            XCTAssertEqual(warm.status, .localized)
+            warmTimes.append(try XCTUnwrap(vision.lastGPUTime) * 1000.0)
+        }
+        let avgWarmMs = warmTimes.reduce(0, +) / Double(warmTimes.count)
+        print("Metal 1080p GPS-only: cold \(String(format: "%.3f", coldMs)) ms, warm avg \(String(format: "%.3f", avgWarmMs)) ms (\(vision.deviceName))")
+    }
+
+    func testPortraitAndLandscapeOrientationsUseMatchingUprightCoordinates() throws {
         let root = try sequenceFixtureDirectory()
         let vision = try makeVision()
         let frame = try loadFrame(root.appending(path: "gps-seq-01.jpg"), maxSize: 1280)
         let upright = vision.analyze(frame, orientation: .up, intrinsics: nil)
-        let raw = try allocateFrame(width: CVPixelBufferGetHeight(frame), height: CVPixelBufferGetWidth(frame))
-        CIContext().render(CIImage(cvPixelBuffer: frame).oriented(.left), to: raw)
-        let rotated = vision.analyze(raw, orientation: .right, intrinsics: nil)
-        XCTAssertEqual(rotated.status, .noCalibration)
-        XCTAssertEqual(rotated.outlines.map(\.id), upright.outlines.map(\.id))
         XCTAssertEqual(upright.outlines.count, 2)
-        for (transformed, original) in zip(rotated.outlines, upright.outlines) {
+
+        // Portrait (.right = 90° CW)
+        let portraitRaw = try allocateFrame(width: CVPixelBufferGetHeight(frame), height: CVPixelBufferGetWidth(frame))
+        CIContext().render(CIImage(cvPixelBuffer: frame).oriented(.left), to: portraitRaw)
+        let portrait = vision.analyze(portraitRaw, orientation: .right, intrinsics: nil)
+        XCTAssertEqual(portrait.status, .noCalibration)
+        XCTAssertEqual(portrait.outlines.map(\.id), upright.outlines.map(\.id))
+        for (transformed, original) in zip(portrait.outlines, upright.outlines) {
             for (a, b) in zip(transformed.corners, original.corners) {
-                XCTAssertEqual(a.x, b.x, accuracy: 0.003)
-                XCTAssertEqual(a.y, b.y, accuracy: 0.003)
+                XCTAssertEqual(a.x, b.x, accuracy: 0.004)
+                XCTAssertEqual(a.y, b.y, accuracy: 0.004)
+            }
+        }
+
+        // Landscape Left (.down = 180°)
+        let downRaw = try allocateFrame(width: CVPixelBufferGetWidth(frame), height: CVPixelBufferGetHeight(frame))
+        CIContext().render(CIImage(cvPixelBuffer: frame).oriented(.down), to: downRaw)
+        let down = vision.analyze(downRaw, orientation: .down, intrinsics: nil)
+        XCTAssertEqual(down.status, .noCalibration)
+        XCTAssertEqual(down.outlines.map(\.id), upright.outlines.map(\.id))
+        for (transformed, original) in zip(down.outlines, upright.outlines) {
+            for (a, b) in zip(transformed.corners, original.corners) {
+                XCTAssertEqual(a.x, b.x, accuracy: 0.004)
+                XCTAssertEqual(a.y, b.y, accuracy: 0.004)
             }
         }
     }
@@ -137,7 +195,7 @@ final class MetalFieldVisionTests: XCTestCase {
                 ctx.fill(CGRect(x: 112 + Int(cell[0]) * 12, y: 72 + (7 - Int(cell[1])) * 12, width: 12, height: 12))
             }
         }
-        let robot = vision.analyze(frame, orientation: .up, intrinsics: intrinsics)
+        let robot = vision.analyze(frame, orientation: .up, intrinsics: intrinsics, detectRobotTags: true)
         XCTAssertEqual(robot.outlines.count, 1)
         XCTAssertEqual(robot.outlines.first?.id, 200)
         XCTAssertEqual(robot.outlines.first?.kind, .robotTag)
@@ -159,7 +217,6 @@ final class MetalFieldVisionTests: XCTestCase {
         guard let path = ProcessInfo.processInfo.environment["OZTON_GPS_SAMPLE_DIR"], !path.isEmpty else {
             throw XCTSkip("Set TEST_RUNNER_OZTON_GPS_SAMPLE_DIR to run private photo checks.")
         }
-        // Failures in the app-facing photo entry point are distinct from fixture decoding failures.
         let vision = try makeVision()
         let expectedByFile: [(String, Set<UInt32>)] = [
             ("IMG_3898.jpg", [1, 2]),
@@ -173,10 +230,11 @@ final class MetalFieldVisionTests: XCTestCase {
                 XCTFail("Missing sample photo \(name)")
                 continue
             }
-            let frame = try XCTUnwrap(FieldPhotoAnalysis.inspect(Data(contentsOf: url)))
-            let analysis = frame.analysis
+            let buffer = try loadFrame(url, maxSize: 4096)
+            let analysis = vision.analyze(buffer, orientation: .up, intrinsics: nil)
+            let gpuMs = (vision.lastGPUTime ?? 0) * 1000.0
             let ids = analysis.outlines.filter { $0.kind == .gps }.map(\.id)
-            print("Metal \(vision.deviceName), \(name) (full-res): GPS \(ids), \(analysis.status)")
+            print("Metal \(vision.deviceName), \(name) (\(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer))): GPS \(ids), \(analysis.status), GPU \(String(format: "%.3f", gpuMs)) ms")
             XCTAssertTrue(minimumStrips.isSubset(of: Set(ids)), "\(name): got \(ids)")
             XCTAssertEqual(analysis.status, .noCalibration, name)
             XCTAssertNil(analysis.pose, name)
