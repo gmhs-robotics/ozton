@@ -233,7 +233,7 @@ impl Workspace {
                             .scene_camera_input(ui, &response, viewport, scene);
                         paint_tab_3d(ui, viewport, tab);
                         if tab.replay.show_statistics {
-                            draw_fps_overlay(ui, viewport, tab.geometry.robot.as_deref());
+                            draw_fps_overlay(ui, viewport, tab.geometry.robot());
                         }
                     }
                     _ => {}

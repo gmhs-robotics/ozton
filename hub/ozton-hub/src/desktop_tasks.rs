@@ -283,6 +283,7 @@ impl App {
     }
 
     pub(crate) fn poll(&mut self, dt: f64) {
+        self.geometry_cache.poll(&mut self.feedback);
         let root = self.root().map(Path::to_path_buf);
         for result in self.field.poll(root.as_deref(), dt) {
             self.refresh_runs();
