@@ -41,9 +41,11 @@ struct FieldScannerView: View {
             }
         }
         .task {
+            UIApplication.shared.isIdleTimerDisabled = true
             await store.startCameraPreview()
         }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
             store.stopCameraPreview()
         }
     }
