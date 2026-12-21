@@ -5,6 +5,7 @@ pub mod coast_fit;
 pub mod csv;
 pub mod deploy;
 pub mod drivetrain_fit;
+pub mod journal;
 pub mod log;
 pub mod pose_comparison;
 pub mod project;

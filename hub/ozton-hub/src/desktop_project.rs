@@ -6,7 +6,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{desktop_tasks::Runs, project, theme, App, Page};
+use crate::{App, Page, desktop_tasks::Runs, project, theme};
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -28,12 +28,7 @@ impl Preferences {
 }
 
 pub(crate) fn prefs_path() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("ozton-hub/settings.json")
+    ozton_analysis::journal::settings_dir().join("settings.json")
 }
 
 pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {

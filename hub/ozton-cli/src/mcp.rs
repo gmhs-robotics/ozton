@@ -31,6 +31,11 @@ const TOOLS: &[ToolDef] = &[
         &[],
     ),
     (
+        "diagnostics_path",
+        "Locate the shared Ozton diagnostics directory and this MCP process's journal.",
+        &[],
+    ),
+    (
         "inspect",
         "Inspect a recorded run (defaults to the log open in Ozton Hub) for recording integrity, competition modes, route outcomes, faults, registration, profiling and metrics.",
         &[("log", "optional_string")],
@@ -577,6 +582,7 @@ pub fn message(line: &str) -> Option<Value> {
     let v: Value = match serde_json::from_str(line) {
         Ok(v) => v,
         Err(_) => {
+            crate::diagnostics::event("WARN", "invalid JSON-RPC request");
             return Some(json!({
                 "jsonrpc": "2.0",
                 "id": null,
@@ -604,13 +610,21 @@ pub fn message(line: &str) -> Option<Value> {
         }
         Some("ping") => json!({}),
         Some("tools/list") => json!({"tools": definitions()}),
-        Some("tools/call") => match call(&v["params"]) {
-            Ok(r) => {
-                json!({"content": [{"type": "text", "text": r.to_string()}], "isError": false})
+        Some("tools/call") => {
+            let params = &v["params"];
+            let name = params["name"]
+                .as_str()
+                .filter(|name| TOOLS.iter().any(|(tool, _, _)| tool == name))
+                .unwrap_or("unknown-tool");
+            match crate::diagnostics::operation(name, || call(params)) {
+                Ok(r) => {
+                    json!({"content": [{"type": "text", "text": r.to_string()}], "isError": false})
+                }
+                Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
             }
-            Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
-        },
+        }
         _ => {
+            crate::diagnostics::event("WARN", "unknown JSON-RPC method");
             return Some(json!({
                 "jsonrpc": "2.0",
                 "id": id,

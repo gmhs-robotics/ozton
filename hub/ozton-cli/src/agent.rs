@@ -1,7 +1,7 @@
 //! Agent-facing interface. One request and one JSON result; never starts a GUI.
 mod channels;
 
-use std::{fs::File, io::BufReader, path::Path};
+use std::{collections::HashSet, fs::File, io::BufReader, path::Path, sync::OnceLock};
 
 use serde_json::{Value, json};
 
@@ -9,7 +9,7 @@ use crate::{analysis, calibration, coast_fit, csv, log, project, tuning};
 pub fn capabilities() -> Value {
     json!({"name":"ozton-hub","schema_version":1,"protocol":"CLI JSON or newline-delimited JSON over stdio (serve) or local MCP (mcp)",
         "commands":[
-        "capabilities","workspace-state","inspect LOG","compare LOG LOG ...",crate::pose_comparison::USAGE,crate::pose_comparison::FUSION_USAGE,"channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
+        "capabilities","workspace-state","diagnostics-path","inspect LOG","compare LOG LOG ...",crate::pose_comparison::USAGE,crate::pose_comparison::FUSION_USAGE,"channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
         "query LOG SESSION KIND START_S END_S OFFSET LIMIT","series LOG SESSION CHANNEL START_S END_S OFFSET LIMIT",
         "decode LOG SESSION OFFSET LIMIT","export LOG jsonl|text (CLI only; streaming output)","calibrate CSV [EXPERIMENT]",
         "tracking-error LOG SESSION TARGET MEASURED START_S END_S MAX_AGE_S",
@@ -21,6 +21,29 @@ pub fn capabilities() -> Value {
         "pose_comparison":crate::pose_comparison::help(),
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
         "cad":"Robot configuration defines CAD units and alignment, device mounts, and joint bindings for articulated replay."})
+}
+
+pub fn command_name(args: &[String]) -> &str {
+    static COMMANDS: OnceLock<HashSet<String>> = OnceLock::new();
+    let names = COMMANDS.get_or_init(|| {
+        capabilities()["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|value| {
+                value
+                    .as_str()?
+                    .split_ascii_whitespace()
+                    .next()
+                    .map(str::to_owned)
+            })
+            .collect()
+    });
+    match args.first().map(String::as_str) {
+        None | Some("--help" | "-h") => "capabilities",
+        Some(command) if names.contains(command) => command,
+        _ => "unknown-command",
+    }
 }
 fn arg(a: &[String], i: usize) -> Result<&str, String> {
     a.get(i)
@@ -176,6 +199,10 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
         "workspace-state" => {
             crate::instance::query_state().unwrap_or_else(|| json!({"running":false}))
         }
+        "diagnostics-path" => json!({
+            "directory": ozton_analysis::journal::directory(),
+            "journal": crate::diagnostics::path(),
+        }),
         "inspect" => {
             json!({"path":arg(a,1)?,"sessions":sessions(arg(a,1)?)?.iter().map(analysis::summary).collect::<Vec<_>>()})
         }
@@ -370,15 +397,21 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
 pub fn request(line: &str) -> Value {
     let v: Value = match serde_json::from_str(line) {
         Ok(v) => v,
-        Err(e) => return json!({"schema_version":1,"id":null,"error":e.to_string()}),
+        Err(e) => {
+            crate::diagnostics::event("WARN", "invalid JSON request");
+            return json!({"schema_version":1,"id":null,"error":e.to_string()});
+        }
     };
     let id = v.get("id").cloned().unwrap_or(Value::Null);
     let args: Vec<String> =
         match serde_json::from_value(v.get("args").cloned().unwrap_or(Value::Null)) {
             Ok(a) => a,
-            Err(e) => return json!({"schema_version":1,"id":id,"error":e.to_string()}),
+            Err(e) => {
+                crate::diagnostics::event("WARN", "invalid request arguments");
+                return json!({"schema_version":1,"id":id,"error":e.to_string()});
+            }
         };
-    match dispatch(&args) {
+    match crate::diagnostics::operation(command_name(&args), || dispatch(&args)) {
         Ok(v) => json!({"schema_version":1,"id":id,"result":v}),
         Err(e) => json!({"schema_version":1,"id":id,"error":e}),
     }
