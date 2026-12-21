@@ -1,19 +1,138 @@
-/* Keep mdBook's native themes, navigation and accessibility. */
+/* Ozton Design Contract v2.1 tokens applied over mdBook's native accessible themes. */
 :root {
-    --content-max-width: 850px;
+    --content-max-width: 880px;
+    --ozton-control-radius: 6px;
 }
+
+.light,
+.rust {
+    --bg: #FBFCFD;
+    --fg: #12151A;
+    --sidebar-bg: #E5E8ED;
+    --sidebar-fg: #12151A;
+    --sidebar-non-existant: #727A87;
+    --sidebar-active: #7C6100;
+    --sidebar-spacer: #BDC4CE;
+    --links: #7C6100;
+    --quote-bg: #EDF0F4;
+    --quote-border: #7C6100;
+    --table-border-color: #BDC4CE;
+    --table-header-bg: #E5E8ED;
+    --table-alternate-bg: #F3F5F8;
+    --inline-code-color: #12151A;
+    --ozton-brand: #7C6100;
+    --ozton-border: #BDC4CE;
+    --ozton-muted: #515864;
+    --ozton-panel: #EDF0F4;
+}
+
+.navy,
+.coal,
+.ayu {
+    --bg: #121317;
+    --fg: #ECECEE;
+    --sidebar-bg: #1B1D22;
+    --sidebar-fg: #ECECEE;
+    --sidebar-non-existant: #62646B;
+    --sidebar-active: #F5C518;
+    --sidebar-spacer: #3A3C43;
+    --links: #F5C518;
+    --quote-bg: #22242A;
+    --quote-border: #F5C518;
+    --table-border-color: #3A3C43;
+    --table-header-bg: #1B1D22;
+    --table-alternate-bg: #181A1F;
+    --inline-code-color: #F5C518;
+    --ozton-brand: #F5C518;
+    --ozton-border: #3A3C43;
+    --ozton-muted: #B7BAC4;
+    --ozton-panel: #1B1D22;
+}
+
 .content main {
     line-height: 1.7;
 }
+
 .content main > h1:first-child {
     letter-spacing: -0.035em;
 }
+
 .content main h2 {
     letter-spacing: -0.02em;
+    border-bottom: 1px solid var(--ozton-border);
+    padding-bottom: 0.25rem;
 }
-.content main pre {
-    border-radius: 6px;
+
+.content main pre,
+.content main blockquote {
+    border-radius: var(--ozton-control-radius);
 }
+
 .content main a {
-    text-underline-offset: 0.15em;
+    text-underline-offset: 0.16em;
+}
+
+.content main table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.94em;
+}
+
+.content main th,
+.content main td {
+    border: 1px solid var(--ozton-border);
+    padding: 0.55rem 0.75rem;
+}
+
+/* Theme-aware Ozton lockup SVG */
+.ozton-lockup-dark { display: none; }
+.ozton-lockup-light { display: inline-block; }
+
+.navy .ozton-lockup-dark,
+.coal .ozton-lockup-dark,
+.ayu .ozton-lockup-dark {
+    display: inline-block;
+}
+
+.navy .ozton-lockup-light,
+.coal .ozton-lockup-light,
+.ayu .ozton-lockup-light {
+    display: none;
+}
+
+.ozton-hero {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin: 0.25rem 0 1.25rem;
+}
+
+.ozton-swatches {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 0.75rem;
+    margin: 1rem 0 1.5rem;
+}
+
+.ozton-swatch {
+    border: 1px solid var(--ozton-border);
+    border-radius: var(--ozton-control-radius);
+    background: var(--ozton-panel);
+    overflow: hidden;
+    font-size: 0.85em;
+}
+
+.ozton-swatch-chip {
+    height: 44px;
+    width: 100%;
+    border-bottom: 1px solid var(--ozton-border);
+}
+
+.ozton-swatch-meta {
+    padding: 0.45rem 0.6rem;
+    line-height: 1.35;
+}
+
+.ozton-swatch-meta code {
+    font-size: 0.9em;
 }

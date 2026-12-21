@@ -1,6 +1,6 @@
 # Building and deploying (`ozton-v5`)
 
-`sdk/ozton-v5` is Ozton's native host deployment crate. It handles building `thumbv7a-vex-v5` release binaries, ELF-to-BIN conversion, differential patching, radio channel switching, slot control, and CDC2 uploads over USB or a paired V5 Controller.
+`hub/ozton-v5` is Ozton's native host deployment crate. It handles building `thumbv7a-vex-v5` release binaries, ELF-to-BIN conversion, differential patching, radio channel switching, slot control, and CDC2 uploads over USB or a paired V5 Controller.
 
 ## Project configuration
 

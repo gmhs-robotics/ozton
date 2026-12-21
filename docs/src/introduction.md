@@ -1,24 +1,32 @@
+<div class="ozton-hero">
+  <img class="ozton-lockup-dark" src="assets/lockup.svg" alt="Ozton" width="220">
+  <img class="ozton-lockup-light" src="assets/lockup-light.svg" alt="Ozton" width="220">
+</div>
+
 # The Ozton Book
 
-Ozton is a event robotics framework and desktop SDK for building VEX V5 robots in Rust on top of [vexide](https://vexide.dev/).
+Ozton is a event robotics framework, native desktop engineering workspace, 3D simulator, and offline iOS companion for building VEX V5 robots in Rust on top of [vexide](https://vexide.dev/).
 
-It combines two complementary halves in one repository:
+One repository organizes every piece cleanly:
 
-1. **The Ozton Framework (`packages/`)** — `no_std`-friendly VEX V5 firmware crates providing drivetrain models, sensor tracking, localization (odometry, IMU, distance sensors, MCL, stationary DSR), motion controllers, profiled paths, field geometry, binary telemetry, a Brain selector UI, and a event runtime.
-2. **The Ozton SDK (`sdk/`)** — host-side engineering workspace:
-   - **Ozton Hub** (`sdk/ozton-hub`) — native 3D desktop app (`ozton-hub`) for robot setup, live USB telemetry, 3D field replay, diagnostics, calibration/tuning, and one-click firmware deployment.
-   - **Ozton CLI** (`sdk/ozton-cli`) — headless CLI, JSON-line server (`serve`), live IPC, and local stdio MCP server (`ozton-cli mcp`).
-   - **Ozton Analysis** (`sdk/ozton-analysis`) — core log decoding, analysis, calibration/response fitting, project management, and build staging.
-   - **Ozton Robot** (`sdk/ozton-robot`) — lean `robot.yaml` hardware schema for chassis footprint, smart ports, motor gearsets, and sensor mounts.
-   - **Ozton V5** (`sdk/ozton-v5`) — V5 serial/CDC2 connection, wireless radio channel switching, ELF-to-BIN conversion, differential patching, upload, and slot control.
+| Area | Path | What it provides |
+| --- | --- | --- |
+| **Robot framework** | `robot/` | `no_std`-friendly VEX V5 crates for drivetrains, sensor tracking, localization (odometry, IMU, distance sensors, MCL, DSR), motion controllers, profiled paths, field geometry, binary telemetry, Brain selector UI, and mode dispatch. |
+| **Ozton Hub & SDK** | `hub/` | Native 3D desktop IDE (`ozton-hub`), headless CLI/IPC/MCP (`ozton-cli`), log analysis & calibration (`ozton-analysis`), shared `robot.yaml` schema (`ozton-robot`), and V5 deployment (`ozton-v5`). |
+| **3D Simulator** | `hub/ozton-sim*` | Rapier 3D mechanical physics (`ozton-sim-core`), Onshape CAD importer (`ozton-sim-onshape`), parameter optimizer (`ozton-sim-opt`), and `vex-sdk-mock` host bridge (`ozton-sim`). |
+| **Ozton Hub (iOS)** | `ios/` | SwiftUI + Metal companion for offline VEX GPS wall-strip scanning, stationary tripod robot references, private Tailscale pairing, and JSONL diagnostics export. |
+| **Design contract** | `design/` | Ozton Design Contract v2.1 vector masters (`mark.svg`, `lockup.svg`), machine-readable `tokens.json`, and interactive spec HTML. |
 
 ## Start fast
 
-- Want to drive a robot in five minutes? Go straight to [Your first robot](getting-started.md).
-- Want to understand how every crate fits together? Read [Philosophy and architecture](architecture.md).
-- Ready to configure devices, view live telemetry, and deploy from your laptop? Jump to [Ozton Hub](sdk-hub.md).
-- Tuning odometry, distance resets, or PID loops? See [Tracking and localization](localization.md), [Calibration](calibration.md), and [Logging and profiling](recording.md).
+- **Build your first robot** → [Your first robot](getting-started.md) and [Coordinates and units](coordinates.md).
+- **Understand crate boundaries** → [Philosophy and architecture](architecture.md) and [API map](api.md).
+- **Launch the desktop Hub** → [Ozton Hub (desktop)](sdk-hub.md).
+- **Scan GPS strips on iPhone** → [Ozton Hub (iOS)](sdk-ios.md).
+- **Simulate from CAD** → [3D simulator and Onshape](sdk-sim.md).
+- **Tune odometry & PIDs** → [Tracking and localization](localization.md), [Calibration](calibration.md), and [Logging and profiling](recording.md).
+- **Match brand icons & tokens** → [Design system (v2.1)](design-system.md).
 
 ## What stays yours
 
-Ozton owns reusable math, hardware conversions, estimation, motion execution, telemetry framing, and mode dispatch. Your robot repository owns its physical measurements, port assignments, mechanism logic, driver controls, and autonomous routines. You keep full access to vexide's native `Motor`, `Controller`, `DistanceSensor`, `InertialSensor`, and `RotationSensor` types.
+Ozton owns reusable math, hardware conversions, pose estimation, motion execution, telemetry framing, and mode dispatch. Your robot repository owns its physical measurements, port assignments, mechanism logic, driver controls, and autonomous routines. You keep full access to vexide's native `Motor`, `Controller`, `DistanceSensor`, `InertialSensor`, and `RotationSensor` types.

@@ -4,7 +4,7 @@ Start with the `ozton` facade crate. It re-exports the framework modules, macros
 
 Use `use ozton::prelude::*;` alongside `use vexide::prelude::*;` to bring common drivetrain, tracking, localization, motion, field, and runtime APIs into scope.
 
-## Framework crates (`packages/`)
+## Framework crates (`robot/`)
 
 | Crate / module | Key types & purpose |
 | --- | --- |
@@ -20,15 +20,26 @@ Use `use ozton::prelude::*;` alongside `use vexide::prelude::*;` to bring common
 | `ozton::diagnostics` | Canonical binary wire/SD/USB log formats and `PROFILE` stage timing |
 | `ozton::main` | `#[ozton::main]` entrypoint macro wrapping vexide startup and build metadata |
 
-## Ozton SDK crates (`sdk/`)
+## Ozton SDK crates (`hub/`)
 
 | Crate | Binary / API | Purpose |
 | --- | --- | --- |
-| `sdk/ozton-hub` | `ozton-hub` | Native 3D desktop IDE for robot setup, live USB telemetry, 3D field replay, diagnostics, tuning, and deploy |
-| `sdk/ozton-cli` | `ozton-cli` | Headless CLI, JSON-line `serve`, live IPC, and stdio MCP server (`ozton-cli mcp`) |
-| `sdk/ozton-analysis` | `ozton_analysis` | Log reader, analysis summaries, calibration/coast/drivetrain fitting, project and staged build management |
-| `sdk/ozton-robot` | `ozton_robot` | Lean `robot.yaml` parser, validator, and SI unit types (`Length`, `Angle`, `Device`, `Geometry`) |
-| `sdk/ozton-v5` | `ozton_v5` | VEX V5 serial/CDC2 connection, radio switching, build, differential patching, slot control, and upload |
+| `hub/ozton-hub` | `ozton-hub` | Native 3D desktop IDE (`eframe` + `wgpu`) for robot setup, live USB telemetry, 3D field replay, diagnostics, tuning, and deploy |
+| `hub/ozton-cli` | `ozton-cli` | Headless CLI, JSON-line `serve`, live IPC, and stdio MCP server (`ozton-cli mcp`) |
+| `hub/ozton-analysis` | `ozton_analysis` | Log reader, analysis summaries, calibration/coast/drivetrain fitting, project and staged build management |
+| `hub/ozton-robot` | `ozton_robot` | Lean `robot.yaml` parser, validator, and SI unit types (`Length`, `Angle`, `Device`, `Geometry`) |
+| `hub/ozton-v5` | `ozton_v5` | VEX V5 serial/CDC2 connection, radio switching, build, differential patching, slot control, and upload |
+| `hub/ozton-sim-core` | `ozton_sim_core` | Rapier 3D physics world, mechanisms, sensors, contacts, and field/game layouts |
+| `hub/ozton-sim-onshape` | `ozton_sim_onshape` | Onshape REST/JSON importer, VEX recognizer, and mass/inertia derivation |
+| `hub/ozton-sim-opt` | `ozton_sim_opt` | Real-log physics calibration, batch runner, and unified recording codec |
+| `hub/ozton-sim` | `vex_sdk_mock` | Host C ABI bridge exporting VEX V5 SDK symbols for running robot binaries in simulation |
+
+## Companion app & design system
+
+| Path | Contents |
+| --- | --- |
+| `ios/` | Native SwiftUI + Metal iOS app (`Ozton Hub.xcodeproj`), offline GPS scanner, tripod reference, and diagnostics export |
+| `design/` | Ozton Design Contract v2.1 (`mark.svg`, `lockup.svg`, `lockup-light.svg`, `tokens.json`, `ozton-design-v2.1.html`) |
 
 ## Direction helper
 

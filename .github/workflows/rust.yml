@@ -38,7 +38,7 @@ jobs:
       - name: Verify platform-independent dependency boundaries
         run: |
           # ozton-motion uses vexide::time::sleep_until and competition::mode()
-          # directly (backed by sdk/ozton-sim on host), so keep the SDK-free
+          # directly (backed by hub/ozton-sim on host), so keep the SDK-free
           # check on the pure core and telemetry crates.
           for package in ozton-field ozton-math ozton-localization ozton-diagnostics; do
             tree="$(cargo tree --locked -p "$package" --all-features --target x86_64-unknown-linux-gnu -e normal)"

@@ -1,6 +1,8 @@
 # Ozton Hub
 
-**Ozton Hub** is the native desktop engineering workspace for Ozton robots, living in `sdk/ozton-hub`. Its headless counterpart, **`ozton-cli`**, lives in `sdk/ozton-cli` and provides the CLI, JSON-line server (`serve`), live IPC, and stdio MCP server (`mcp`).
+**Ozton Hub** is the native desktop engineering workspace for Ozton robots (`eframe` + `wgpu`), living in `hub/ozton-hub`. Its headless counterpart, **`ozton-cli`**, lives in `hub/ozton-cli` and provides the CLI, JSON-line server (`serve`), live IPC, and stdio MCP server (`mcp`).
+
+For the mobile companion app see [Ozton Hub (iOS)](sdk-ios.md). For CAD-backed physics simulation see [3D simulator and Onshape](sdk-sim.md). For visual tokens and accents see [Design system (v2.1)](design-system.md).
 
 ## Launching the GUI
 
@@ -13,7 +15,7 @@ nix run .#hub
 Or run directly inside the Nix hub shell:
 
 ```sh
-nix develop .#hub -c cargo run --release --manifest-path sdk/Cargo.toml -p ozton-hub
+nix develop .#hub -c cargo run --release --manifest-path hub/Cargo.toml -p ozton-hub
 ```
 
 ## Workspaces
@@ -46,7 +48,7 @@ Inactive sessions continue to capture or play. USB captures use one port per ses
 4. Stop the listener from the same menu when finished.
 
 
-The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS wall strip detections locate the camera for read-only comparison across all four walls. The Hub uses the selected robot session's telemetry for robot pose. Separate robot AprilTags (IDs 200–255) can be outlined on the phone without affecting field camera pose; CAD mount authoring and robot alignment from those tags remain pending. See `sdk/ozton-hub-ios/README.md` for the integrated Xcode checkout and simulator setup.
+The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over the private network. Its optical GPS wall strip detections locate the camera for read-only comparison across all four walls. The Hub uses the selected robot session's telemetry for robot pose. Separate robot AprilTags (IDs 200–255) can be detected on the phone without affecting field camera pose; a locked stationary tripod camera can optionally publish `robot_reference` observations paired with its matching JPEG. See [Ozton Hub (iOS)](sdk-ios.md) and `ios/README.md` for Xcode setup and simulator tests.
 
 ## Keyboard shortcuts
 
@@ -66,7 +68,7 @@ The Hub's **USB** source reads VEX V5 robot telemetry. The iPhone publishes over
 Build `ozton-cli` once for fast scripting or agent workflows:
 
 ```sh
-nix develop .#hub -c cargo build --release --manifest-path sdk/Cargo.toml -p ozton-cli
+nix develop .#hub -c cargo build --release --manifest-path hub/Cargo.toml -p ozton-cli
 ```
 
 Common commands (JSON stdout with `schema_version: 1`):

@@ -1,51 +1,116 @@
-# Ozton
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/lockup.svg">
+    <source media="(prefers-color-scheme: light)" srcset="design/lockup-light.svg">
+    <img alt="Ozton" src="design/lockup.svg" width="292">
+  </picture>
+</p>
 
-Ozton is a Rust library for VEX V5 robots built on vexide. Start with ordinary driver control, then add sensors and autonomous movement as your robot grows. You can use the motion algorithms without adopting a particular robot layout.
+<p align="center">
+  <strong>Event robotics framework, native 3D desktop Hub, 3D simulator, and offline Metal iOS companion for VEX V5 in Rust.</strong>
+</p>
 
-[Read the documentation](https://ozton.eli.best) · [First robot example](https://github.com/gmhs-robotics/ozton/blob/main/packages/ozton/examples/first_robot.rs)
+<p align="center">
+  <a href="https://ozton.eli.best">Documentation</a> ·
+  <a href="docs/src/getting-started.md">First Robot</a> ·
+  <a href="docs/src/sdk-hub.md">Ozton Hub</a> ·
+  <a href="docs/src/sdk-ios.md">iOS App</a> ·
+  <a href="docs/src/sdk-sim.md">Simulator</a> ·
+  <a href="docs/src/design-system.md">Design System</a>
+</p>
 
-## Get started
+---
 
-Create a working vexide project first. The development branch uses vexide 0.9.0-beta.1 and the nightly toolchain pinned in this repository. Add Ozton to your project's dependencies:
+Ozton unifies robot-facing VEX V5 firmware, desktop telemetry/tuning, CAD-driven 3D simulation, and an offline iOS GPS wall-strip scanner in one repository built on [vexide](https://vexide.dev/).
+
+## Repository layout
+
+| Path | Role | Tech |
+| --- | --- | --- |
+| [`robot/`](robot/) | Robot-facing VEX V5 framework crates (`ozton` facade, drivetrain, tracking, localization, motion, field, diagnostics, UI, runtime) | Rust (`no_std`-friendly, `thumbv7a-vex-v5`) |
+| [`hub/ozton-hub/`](hub/ozton-hub/) | **Ozton Hub** desktop app: robot setup, live USB telemetry, 3D field replay, diagnostics, tuning, deploy, and private companion listener | Rust (`eframe` + `wgpu`) |
+| [`hub/ozton-cli/`](hub/ozton-cli/) | Headless CLI, JSON-line `serve`, live IPC, and local stdio MCP server (`ozton-cli mcp`) | Rust |
+| [`hub/ozton-analysis/`](hub/ozton-analysis/), [`hub/ozton-robot/`](hub/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Binary log decoding & calibration, shared `robot.yaml` schema, and native V5 build/differential upload/slot control | Rust |
+| [`hub/ozton-sim*`](hub/) | Rapier 3D physics simulator (`ozton-sim-core`), Onshape CAD importer (`ozton-sim-onshape`), parameter optimizer (`ozton-sim-opt`), and `vex-sdk-mock` bridge (`ozton-sim`) | Rust |
+| [`ios/`](ios/) | **Ozton Hub (iOS)**: offline Metal VEX GPS wall-strip scanner, stationary tripod robot reference, private Hub pairing, and JSONL diagnostics | SwiftUI + Metal (Xcode) |
+| [`design/`](design/) | **Ozton Design Contract v2.1**: brand SVG masters (`mark.svg`, `lockup.svg`, `lockup-light.svg`), `tokens.json`, and interactive spec HTML | SVG / JSON / HTML |
+| [`examples/`](examples/) | Standalone example projects (`examples/clawbot-v5` simulation; `robot/ozton/examples/first_robot.rs` firmware) | Rust |
+| [`docs/`](docs/) | Public mdBook (`docs/src/`, `docs/theme/`) | mdBook |
+
+## Quick start
+
+### 1. VEX V5 robot firmware
+
+Create a vexide project using the pinned nightly in [`rust-toolchain.toml`](rust-toolchain.toml) (`vexide 0.9.0-beta.1`), then add Ozton:
 
 ```toml
+[dependencies]
 ozton = { git = "https://github.com/gmhs-robotics/ozton", branch = "main" }
 ```
 
-This is the development API. Pin a tested commit for robot firmware. The repository includes a toolchain file and V5 build configuration; follow the [getting started guide](docs/src/getting-started.md) to build the examples.
-
-Driver control needs only a drive model. Add calibrated wheel travel and an IMU when you want reliable autonomous movement. For position-based movement, register a known starting pose before issuing commands:
+Pin a tested commit for robot firmware.
 
 ```rust
 use ozton::prelude::*;
 
-// drivetrain is an assembled, localized differential drive.
-// Run inside an enabled autonomous route.
+// drivetrain is an assembled, localized differential drive inside an enabled autonomous route.
 let motion = Basic::new()
-    .with_limits(MotionLimits::new()
-        .with_wheel_speed(qty!(1.2 m/s))
-        .with_angular_acceleration(qty!(12 rad/s^2)))
-    .with_settling(SettlingConfig::new()
-        .with_position_tolerance(qty!(0.75 in))
-        .with_heading_tolerance(qty!(2 deg)));
+    .with_limits(
+        MotionLimits::new()
+            .with_wheel_speed(qty!(1.2 m/s))
+            .with_angular_acceleration(qty!(12 rad/s^2)),
+    )
+    .with_settling(
+        SettlingConfig::new()
+            .with_position_tolerance(qty!(0.75 in))
+            .with_heading_tolerance(qty!(2 deg)),
+    );
 
-motion.move_to_pose(&mut drivetrain, position_xyh!(0 in, 24 in, 0 deg)).await?;
+motion
+    .move_to_pose(&mut drivetrain, position_xyh!(0 in, 24 in, 0 deg))
+    .await?;
 ```
 
-## What to learn next
+See [Your first robot](docs/src/getting-started.md) and [`robot/ozton/examples/first_robot.rs`](robot/ozton/examples/first_robot.rs).
 
-- [Your first robot](docs/src/getting-started.md): motor setup, controller and robot modes.
-- [Coordinates and units](docs/src/coordinates.md): how Ozton describes positions, headings and mounts.
-- [Tracking and localization](docs/src/localization.md): wheel encoders, IMU, odometry, MCL and DSR.
-- [Motion commands](docs/src/motion.md): physical closed-loop motion and profiled path following.
-- [Autonomous routes](docs/src/routes.md): register autonomous and driver callbacks.
-- [Calibration and logs](docs/src/calibration.md): tune the robot from measured results.
-- [API map](docs/src/api.md): find types, modules and examples.
+### 2. Ozton Hub (desktop) & CLI
 
-Enable the `logging` feature to record detailed telemetry and profiling to a new numbered log (`1.log`, `2.log`, …) on a writable SD card. Inspect and tune it using [Ozton Hub](sdk/ozton-hub/README.md) or the CLI: `cargo run --manifest-path sdk/Cargo.toml -p ozton-cli -- inspect 1.log`. See [logging and profiling](docs/src/recording.md) for the record format and interpretation.
+```sh
+nix run .#hub
+```
 
-Build the documentation locally with `mdbook build docs`, or preview changes with `mdbook serve docs --open`.
+Build the headless CLI once for fast log inspection, calibration, or agent MCP access:
 
-Ozton is developed in the open. Hardware validation is still necessary: CI checks the Rust workspace and V5 compilation, not how accurately your specific robot moves.
+```sh
+nix develop .#hub -c cargo build --release --manifest-path hub/Cargo.toml -p ozton-cli
+./sdk/target/release/ozton-cli inspect 1.log
+```
+
+Enable the `logging` feature in firmware to write compact binary logs (`1.log`, `2.log`, …) to an SD card or live USB stream. See [Ozton Hub](docs/src/sdk-hub.md) and [Logging and profiling](docs/src/recording.md).
+
+### 3. Ozton Hub (iOS)
+
+On macOS with Xcode 27.2+:
+
+```sh
+open "ios/Ozton Hub.xcodeproj"
+```
+
+Select the **Ozton Hub** scheme and run on an iPhone simulator (UI/protocol/Metal fixture tests) or physical iPhone (live camera intrinsics and GPS wall-strip scanning). See [Ozton Hub (iOS)](docs/src/sdk-ios.md) and [`ios/README.md`](ios/README.md).
+
+## Documentation map
+
+| Topic | Guide |
+| --- | --- |
+| Start here | [Introduction](docs/src/introduction.md) · [Architecture](docs/src/architecture.md) · [Your first robot](docs/src/getting-started.md) · [Coordinates & units](docs/src/coordinates.md) |
+| Robot framework | [Drivetrains & assists](docs/src/drivetrain.md) · [Tracking & localization](docs/src/localization.md) · [Surface maps](docs/src/surface-maps.md) · [Motion commands](docs/src/motion.md) · [Routes](docs/src/routes.md) · [Programmed autonomous](docs/src/programmed.md) · [Mechanisms](docs/src/mechanisms.md) |
+| Hub, iOS & Simulator | [Ozton Hub](docs/src/sdk-hub.md) · [Ozton Hub (iOS)](docs/src/sdk-ios.md) · [3D Simulator](docs/src/sdk-sim.md) · [`robot.yaml`](docs/src/sdk-description.md) · [Building & deploying](docs/src/sdk-deploy.md) |
+| Testing & design | [Calibration](docs/src/calibration.md) · [Logging & profiling](docs/src/recording.md) · [Design system](docs/src/design-system.md) · [API map](docs/src/api.md) · [Development](docs/src/development.md) |
+
+Build the book locally with `mdbook build docs` or preview with `mdbook serve docs --open` (or `sh docs/install-mdbook.sh && docs/.bin/mdbook build docs` on Linux x86_64).
+
+## Status and licensing
+
+CI verifies the Rust host/V5 builds, `ozton-hub`, `ozton-cli`, and documentation builds. Physical robot accuracy, live iPhone camera intrinsics/tripod lock, and V5 USB deployment still require validation on real hardware.
 
 Licensed under [MIT](LICENSE-MIT.md) or [Apache 2.0](LICENSE-APACHE.md).
