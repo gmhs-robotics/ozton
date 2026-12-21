@@ -23,6 +23,8 @@ use tokio::sync::oneshot;
 
 pub(crate) const STALE_AFTER: Duration = Duration::from_secs(2);
 const CAMERA_TTL: Duration = Duration::from_secs(30);
+// Allow for the iPhone's 1.5-second poll interval and 3-second request timeout.
+const STATUS_TTL: Duration = Duration::from_secs(6);
 const MAX_CAMERAS: usize = 8;
 
 #[derive(Clone)]
@@ -144,6 +146,7 @@ struct Data {
     runs_dir: Option<PathBuf>,
     robot_tag: Option<ozton_analysis::project::RobotTag>,
     last_diagnostic_batch: Option<Instant>,
+    last_status_poll: Option<Instant>,
 }
 
 pub(crate) struct Listener {
@@ -242,6 +245,14 @@ impl Listener {
         let mut data = self.data.lock().expect("companion data lock poisoned");
         data.cameras.retain(|_, camera| camera.active());
         data.cameras.clone()
+    }
+
+    pub fn has_recent_status_poll(&self) -> bool {
+        self.data
+            .lock()
+            .expect("companion data lock poisoned")
+            .last_status_poll
+            .is_some_and(|received| received.elapsed() < STATUS_TTL)
     }
 
     pub fn url(&self) -> String {

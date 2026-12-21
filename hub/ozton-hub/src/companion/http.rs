@@ -63,7 +63,8 @@ async fn authenticate(
 }
 
 async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
-    let data = state.data.lock().expect("companion data lock poisoned");
+    let mut data = state.data.lock().expect("companion data lock poisoned");
+    data.last_status_poll = Some(Instant::now());
     Json(serde_json::json!({
         "schema_version": 1,
         "field_map": crate::field_map::field_map().identity,
