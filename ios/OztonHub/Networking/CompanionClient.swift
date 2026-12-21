@@ -9,10 +9,10 @@ protocol CompanionTransport: Sendable {
         sequence: UInt64,
         jpegData: Data
     ) async throws
-    func uploadPose(
+    func uploadPoses(
         configuration: CompanionConfiguration,
         cameraID: String,
-        pose: PoseObservation
+        poses: [PoseObservation]
     ) async throws
 }
 
@@ -119,16 +119,18 @@ actor CompanionClient: CompanionTransport {
         try validateHTTPStatus(response: response, expected: 204)
     }
 
-    func uploadPose(
+    func uploadPoses(
         configuration: CompanionConfiguration,
         cameraID: String,
-        pose: PoseObservation
+        poses: [PoseObservation]
     ) async throws {
-        guard pose.sequence >= 1 else {
-            throw CompanionError.invalidSequence
-        }
+        try Task.checkCancellation()
+        let batch = PoseBatch(poses: poses)
+        guard batch.isValid else { throw CompanionError.invalidPoseBatch }
+        let body = try JSONEncoder().encode(batch)
+        guard body.count <= CompanionProtocol.maxPoseBatchBytes else { throw CompanionError.invalidPoseBatch }
 
-        let url = try CompanionProtocol.poseURL(baseURL: configuration.baseURL, cameraID: cameraID)
+        let url = try CompanionProtocol.posesURL(baseURL: configuration.baseURL, cameraID: cameraID)
         var request = makeAuthorizedRequest(
             url: url,
             method: "POST",
@@ -136,7 +138,7 @@ actor CompanionClient: CompanionTransport {
             timeout: CompanionProtocol.poseRequestTimeout
         )
         request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
-        request.httpBody = try JSONEncoder().encode(pose)
+        request.httpBody = body
 
         let (_, response) = try await perform(request: request, configuration: configuration)
         try validateHTTPStatus(response: response, expected: 204)
@@ -174,6 +176,7 @@ actor CompanionClient: CompanionTransport {
     private func perform(
         request: URLRequest, configuration: CompanionConfiguration
     ) async throws -> (Data, HTTPURLResponse) {
+        try Task.checkCancellation()
         let (requestSession, delegate) = session(for: configuration)
         let data: Data
         let response: URLResponse

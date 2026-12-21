@@ -11,6 +11,8 @@ enum CompanionProtocol {
     static let jpegContentType = "image/jpeg"
     static let jsonContentType = "application/json"
 
+    static let maxPosesPerBatch = 16
+    static let maxPoseBatchBytes = 32 * 1024
     static let maxDiagnosticEvents = 16
     static let maxDiagnosticBatchBytes = 8 * 1024
     static let maxFrameBytes = 1_048_576
@@ -100,9 +102,9 @@ enum CompanionProtocol {
         return baseURL.appending(path: "v1/cameras/\(validID)/frame")
     }
 
-    static func poseURL(baseURL: URL, cameraID: String) throws(CompanionError) -> URL {
+    static func posesURL(baseURL: URL, cameraID: String) throws(CompanionError) -> URL {
         let validID = try validateCameraID(cameraID)
-        return baseURL.appending(path: "v1/cameras/\(validID)/pose")
+        return baseURL.appending(path: "v1/cameras/\(validID)/poses")
     }
 
     /// Returns true if the URL host is loopback (`localhost`, `127.0.0.0/8`, `::1`).

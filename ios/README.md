@@ -10,7 +10,7 @@ Native SwiftUI app for **Ozton Hub** with offline Metal localization from the st
   - All HTTP redirects are blocked (`CompanionSessionDelegate`) so pairing tokens and JPEG/pose payloads are never forwarded.
   - Pairing token is ephemeral in memory only (never saved to `UserDefaults`, Keychain, caches, or logs) and redacted from errors and descriptions.
 - **Read-only status & sessions**: Calls `GET /v1/status` with `Authorization: Bearer <token>`, polls at most once per second while active, tolerates additive JSON fields and unknown session kinds, and exposes no robot controls.
-- **Pose sharing**. **Send pose** posts a fresh calibrated fix. **Share live pose** posts up to five observations per second. Each may include an on-device tripod robot reference. Enable **Upload camera previews** under Live Data Transmission to send matching upright JPEGs at up to five frames per second (1280 pixels and 1 MiB per frame). The publisher uses a new camera ID per session and drops work while an upload is in flight.
+- **Pose sharing**. **Send pose** posts a fresh calibrated fix. **Share live pose** sends timestamped fixes in ordered batches of up to 16 via `POST /v1/cameras/{id}/poses`. The sender collects poses for up to 50 ms, buffers at most 32 pending poses, and sheds the oldest on pressure. Only one pose request is in flight. Each pose may include a verified robot reference from the same exposure. Enable **Upload camera previews** to send upright JPEGs and their matching poses at up to five frames per second (1280 pixels and 1 MiB per frame). A new sharing session gets a new camera ID.
 - **Offline field scan**. Open **Tools → Field scan** and grant camera access. Solid outlines mark observed GPS strips. Dashed lines show the field boundary inferred from a valid camera pose. Optional robot AprilTag outlines are mint.
 - **Diagnostics**. The paired app sends scanner lifecycle and capture rate summaries automatically to the Hub journal. Developer builds can collect bounded local per-frame data. See [DIAGNOSTICS.md](DIAGNOSTICS.md).
 - **Metal field localization**. Xcode bundles the Hub’s [stock GPS field map](../hub/ozton-hub/companion/field-map/README.md) (`ozton-vex-gps` revision 1). Metal reads the camera surface, computes upright luminance, detects and refines the four stock VEX GPS wall strips, and matches them against the map. Robot AprilTag IDs 200–255 produce separate outlines and are excluded from field pose. Their codewords come from AprilRobotics tag36h11 v3.4.5 and use the bundled upstream license.
@@ -74,7 +74,7 @@ To include `IMG_3898.jpg` and `IMG_3899.jpg` in the test run, prefix the test co
 ## FAQ
 
 - **How does the publisher pair a projection with a JPEG?**
-  With **Upload camera previews** enabled and matching field maps, the app uploads the JPEG first. The projection records its `X-Ozton-Sequence` and the field map. The upload slot stays held until the pose request finishes.
+  With **Upload camera previews** enabled and matching field maps, the app uploads the JPEG first. The projection records its `X-Ozton-Sequence` and the field map. The upload slot stays held until the one-pose batch finishes.
 
 ## Notes & Limitations
 

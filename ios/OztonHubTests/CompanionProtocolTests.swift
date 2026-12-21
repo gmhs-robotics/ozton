@@ -36,8 +36,8 @@ final class CompanionProtocolTests: XCTestCase {
             "http://127.0.0.1:8080/v1/cameras/cam_1-a/frame"
         )
         XCTAssertEqual(
-            try CompanionProtocol.poseURL(baseURL: loopback, cameraID: "cam_1-a").absoluteString,
-            "http://127.0.0.1:8080/v1/cameras/cam_1-a/pose"
+            try CompanionProtocol.posesURL(baseURL: loopback, cameraID: "cam_1-a").absoluteString,
+            "http://127.0.0.1:8080/v1/cameras/cam_1-a/poses"
         )
     }
 

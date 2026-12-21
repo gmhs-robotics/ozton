@@ -20,6 +20,8 @@
 		B10000000000000000000008 /* CameraAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008 /* CameraAuthorization.swift */; };
 		B10000000000000000000009 /* CameraCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000009 /* CameraCaptureService.swift */; };
 		B10000000000000000000010 /* CameraPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000010 /* CameraPublisher.swift */; };
+		B10000000000000000000029 /* FrameUploadGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000029 /* FrameUploadGate.swift */; };
+		B1000000000000000000002A /* PoseBatchQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000002A /* PoseBatchQueue.swift */; };
 		B10000000000000000000011 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000011 /* ContentView.swift */; };
 		B10000000000000000000012 /* ConnectionSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000012 /* ConnectionSectionView.swift */; };
 		B10000000000000000000013 /* SessionListSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* SessionListSectionView.swift */; };
@@ -47,6 +49,7 @@
 		B20000000000000000000010 /* CompanionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000010 /* CompanionStoreTests.swift */; };
 		B20000000000000000000005 /* FrameEncoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000005 /* FrameEncoderTests.swift */; };
 		B20000000000000000000006 /* CameraPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000006 /* CameraPublisherTests.swift */; };
+		B20000000000000000000014 /* PoseBatchPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000014 /* PoseBatchPublisherTests.swift */; };
 		B20000000000000000000012 /* ScannerDiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000012 /* ScannerDiagnosticsTests.swift */; };
 		B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000007 /* GpsFieldGeometryTests.swift */; };
 		B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000008 /* GpsPoseSolverTests.swift */; };
@@ -108,6 +111,8 @@
 		F10000000000000000000008 /* CameraAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraAuthorization.swift; sourceTree = "<group>"; };
 		F10000000000000000000009 /* CameraCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureService.swift; sourceTree = "<group>"; };
 		F10000000000000000000010 /* CameraPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisher.swift; sourceTree = "<group>"; };
+		F10000000000000000000029 /* FrameUploadGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameUploadGate.swift; sourceTree = "<group>"; };
+		F1000000000000000000002A /* PoseBatchQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseBatchQueue.swift; sourceTree = "<group>"; };
 		F10000000000000000000011 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		F10000000000000000000012 /* ConnectionSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSectionView.swift; sourceTree = "<group>"; };
 		F10000000000000000000013 /* SessionListSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionListSectionView.swift; sourceTree = "<group>"; };
@@ -136,6 +141,7 @@
 		F20000000000000000000010 /* CompanionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStoreTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000005 /* FrameEncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameEncoderTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000006 /* CameraPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisherTests.swift; sourceTree = "<group>"; };
+		F20000000000000000000014 /* PoseBatchPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseBatchPublisherTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000012 /* ScannerDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerDiagnosticsTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000007 /* GpsFieldGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometryTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000008 /* GpsPoseSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolverTests.swift; sourceTree = "<group>"; };
@@ -280,6 +286,8 @@
 				F71000000000000000000009 /* TripodReferenceGate.swift */,
 				F71000000000000000000001 /* TripodModels.swift */,
 				F10000000000000000000010 /* CameraPublisher.swift */,
+				F10000000000000000000029 /* FrameUploadGate.swift */,
+				F1000000000000000000002A /* PoseBatchQueue.swift */,
 			);
 			path = Camera;
 			sourceTree = "<group>";
@@ -324,6 +332,7 @@
 				F20000000000000000000010 /* CompanionStoreTests.swift */,
 				F20000000000000000000005 /* FrameEncoderTests.swift */,
 				F20000000000000000000006 /* CameraPublisherTests.swift */,
+				F20000000000000000000014 /* PoseBatchPublisherTests.swift */,
 				F20000000000000000000012 /* ScannerDiagnosticsTests.swift */,
 				F20000000000000000000007 /* GpsFieldGeometryTests.swift */,
 				F20000000000000000000008 /* GpsPoseSolverTests.swift */,
@@ -479,6 +488,8 @@
 				B3000000000000000000001A /* CameraCaptureFormat.swift in Sources */,
 				B3000000000000000000001B /* CameraFrameDelivery.swift in Sources */,
 				B10000000000000000000010 /* CameraPublisher.swift in Sources */,
+				B10000000000000000000029 /* FrameUploadGate.swift in Sources */,
+				B1000000000000000000002A /* PoseBatchQueue.swift in Sources */,
 				B10000000000000000000011 /* ContentView.swift in Sources */,
 				B10000000000000000000012 /* ConnectionSectionView.swift in Sources */,
 				B10000000000000000000013 /* SessionListSectionView.swift in Sources */,
@@ -515,6 +526,7 @@
 				B20000000000000000000010 /* CompanionStoreTests.swift in Sources */,
 				B20000000000000000000005 /* FrameEncoderTests.swift in Sources */,
 				B20000000000000000000006 /* CameraPublisherTests.swift in Sources */,
+				B20000000000000000000014 /* PoseBatchPublisherTests.swift in Sources */,
 				B20000000000000000000012 /* ScannerDiagnosticsTests.swift in Sources */,
 				B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */,
 				B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */,

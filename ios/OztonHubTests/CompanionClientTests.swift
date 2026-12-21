@@ -58,9 +58,12 @@ final class CompanionClientTests: XCTestCase {
         let client = CompanionClient()
         let status = try await client.fetchStatus(configuration: config)
         XCTAssertEqual(status.schemaVersion, 1)
-        try await client.uploadPose(
+        try await client.uploadPoses(
             configuration: config, cameraID: "tls-fixture",
-            pose: PoseObservation(sequence: 1, xM: 0.2, yM: 0.1, headingRad: 0)
+            poses: [PoseObservation(
+                sequence: 1, xM: 0.2, yM: 0.1, headingRad: 0, captureTimeUnixUs: 1_000_000,
+                fieldMap: FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
+            )]
         )
         try await client.uploadDiagnostics(
             configuration: config, cameraID: "tls-fixture",
@@ -186,42 +189,74 @@ final class CompanionClientTests: XCTestCase {
 
     func testUploadPoseMatchesProtocolAndSharedFixture() async throws {
         let poseData = try FixtureLoader.loadData(named: "pose.json")
-        let pose = try JSONDecoder().decode(PoseObservation.self, from: poseData)
+        let fixture = try JSONDecoder().decode(PoseObservation.self, from: poseData)
+        let pose = timestampedFixture(fixture)
         let (host, config, client) = makeFixtureClient()
         let cameraID = CompanionProtocol.newCameraID()
         defer { MockURLProtocol.unregister(host: host) }
 
         MockURLProtocol.register(host: host) { request in
             XCTAssertEqual(request.httpMethod, "POST")
-            XCTAssertEqual(request.url?.path(), "/v1/cameras/\(cameraID)/pose")
+            XCTAssertEqual(request.url?.path(), "/v1/cameras/\(cameraID)/poses")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token-xyz")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
-            let sent = try JSONDecoder().decode(PoseObservation.self, from: MockURLProtocol.readBody(from: request))
-            XCTAssertEqual(sent, pose)
+            let sent = try JSONDecoder().decode(PoseBatch.self, from: MockURLProtocol.readBody(from: request))
+            XCTAssertEqual(sent.poses, [pose])
             let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
             return (response, Data())
         }
 
-        try await client.uploadPose(configuration: config, cameraID: cameraID, pose: pose)
+        try await client.uploadPoses(configuration: config, cameraID: cameraID, poses: [pose])
     }
 
     func testUploadPoseWithSharedProjectionFixture() async throws {
         let poseData = try FixtureLoader.loadData(named: "projection.json")
-        let pose = try JSONDecoder().decode(PoseObservation.self, from: poseData)
+        let fixture = try JSONDecoder().decode(PoseObservation.self, from: poseData)
+        let pose = timestampedFixture(fixture)
         let (host, config, client) = makeFixtureClient()
         let cameraID = CompanionProtocol.newCameraID()
         defer { MockURLProtocol.unregister(host: host) }
 
         MockURLProtocol.register(host: host) { request in
             XCTAssertEqual(request.httpMethod, "POST")
-            XCTAssertEqual(request.url?.path(), "/v1/cameras/\(cameraID)/pose")
-            let sent = try JSONDecoder().decode(PoseObservation.self, from: MockURLProtocol.readBody(from: request))
-            XCTAssertEqual(sent, pose)
+            XCTAssertEqual(request.url?.path(), "/v1/cameras/\(cameraID)/poses")
+            let sent = try JSONDecoder().decode(PoseBatch.self, from: MockURLProtocol.readBody(from: request))
+            XCTAssertEqual(sent.poses, [pose])
             let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
             return (response, Data())
         }
 
-        try await client.uploadPose(configuration: config, cameraID: cameraID, pose: pose)
+        try await client.uploadPoses(configuration: config, cameraID: cameraID, poses: [pose])
+    }
+
+    private func timestampedFixture(_ fixture: PoseObservation) -> PoseObservation {
+        PoseObservation(
+            sequence: fixture.sequence, xM: fixture.xM, yM: fixture.yM, headingRad: fixture.headingRad,
+            projection: fixture.projection, captureTimeUnixUs: 1_000_000,
+            fieldMap: fixture.fieldMap ?? fixture.projection?.fieldMap ?? FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
+        )
+    }
+
+    func testPoseBatchCountSequenceAndBodyLimits() async throws {
+        let (_, config, client) = makeFixtureClient()
+        let missingExposure = PoseObservation(sequence: 1, xM: 0, yM: 0, headingRad: 0)
+        let pose = timestampedFixture(missingExposure)
+        let duplicateExposure = PoseObservation(
+            sequence: 2, xM: 0, yM: 0, headingRad: 0,
+            captureTimeUnixUs: pose.captureTimeUnixUs, fieldMap: pose.fieldMap
+        )
+        let oversized = PoseObservation(
+            sequence: 1, xM: 0, yM: 0, headingRad: 0,
+            captureTimeUnixUs: 1_000_000, fieldMap: FieldMapIdentity(id: String(repeating: "a", count: 32 * 1024), revision: 1)
+        )
+        for poses in [[], Array(repeating: pose, count: 17), [pose, pose], [pose, duplicateExposure], [oversized], [missingExposure]] {
+            do {
+                try await client.uploadPoses(configuration: config, cameraID: "test", poses: poses)
+                XCTFail("Invalid batches must be rejected before sending.")
+            } catch let error as CompanionError {
+                XCTAssertEqual(error, .invalidPoseBatch)
+            }
+        }
     }
 
     func testBlocksRedirectsWithoutForwardingCredentialsOrJPEG() async throws {

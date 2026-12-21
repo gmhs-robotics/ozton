@@ -160,7 +160,7 @@ struct PoseProjection: Hashable, Codable, Sendable {
     }
 }
 
-/// Optional external comparison pose observation for `POST /v1/cameras/{id}/pose`.
+/// External comparison pose observation inside `POST /v1/cameras/{id}/poses`.
 ///
 /// Coordinates use meters and radians with origin at field center, +x right,
 /// +y forward, and zero heading facing forward (positive turns left).
@@ -172,7 +172,7 @@ struct PoseObservation: Hashable, Codable, Sendable {
     let projection: PoseProjection?
     let captureTimeUnixUs: Int64?
     let fieldMap: FieldMapIdentity?
-    let robotReference: RobotReference?
+    var robotReference: RobotReference?
 
     init(
         sequence: UInt64,
@@ -206,6 +206,26 @@ struct PoseObservation: Hashable, Codable, Sendable {
     }
 }
 
+struct PoseBatch: Codable, Sendable {
+    let poses: [PoseObservation]
+
+    var isValid: Bool {
+        guard (1...CompanionProtocol.maxPosesPerBatch).contains(poses.count),
+              let map = poses.first?.fieldMap else { return false }
+        var previousSequence: UInt64 = 0
+        var previousExposure: Int64 = 0
+        for pose in poses {
+            guard pose.sequence > previousSequence, pose.fieldMap == map,
+                  let exposure = pose.captureTimeUnixUs, exposure > previousExposure, exposure <= (1 << 53),
+                  pose.projection.map({ $0.isValid && $0.fieldMap == map }) ?? true,
+                  pose.robotReference.map({ $0.captureUnixUs == exposure }) ?? true else { return false }
+            previousSequence = pose.sequence
+            previousExposure = exposure
+        }
+        return true
+    }
+}
+
 /// Sanitized client and validation errors. None of these cases contain the pairing token.
 enum CompanionError: Error, LocalizedError, Equatable, Sendable {
     case invalidBaseURL(String)
@@ -214,6 +234,8 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
     case untrustedHubCertificate
     case invalidCameraID
     case invalidDiagnosticBatch
+    case invalidPoseBatch
+    case expiredPose
     case invalidSequence
     case invalidFrameSize(Int)
     case frameEncodingFailed
@@ -241,6 +263,10 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
             "Camera ID must be 1–64 ASCII letters, digits, underscores, or hyphens."
         case .invalidDiagnosticBatch:
             "Diagnostic batches require 1–16 events and must fit within 8 KiB."
+        case .invalidPoseBatch:
+            "Pose batches require 1–16 ordered, timestamped poses with a field map and must fit within 32 KiB."
+        case .expiredPose:
+            "The pose expired before it could be sent."
         case .invalidSequence:
             "Sequence number must start at 1."
         case .invalidFrameSize(let byteCount):

@@ -19,7 +19,7 @@ final class CameraPublisherTests: XCTestCase {
         let transport = FakeCompanionTransport()
         let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0.2)
 
-        let id1 = publisher.start(configuration: config)
+        let id1 = publisher.start(configuration: config, previewEnabled: true)
         let t0 = Date(timeIntervalSince1970: 1_000)
 
         publisher.submitEncodedFrame(frame, at: t0)
@@ -50,7 +50,7 @@ final class CameraPublisherTests: XCTestCase {
         XCTAssertEqual(publisher.stats.droppedFrames, 3)
 
         // Restarting assigns a fresh lowercased UUID and resets sequence to 1.
-        let id2 = publisher.start(configuration: config)
+        let id2 = publisher.start(configuration: config, previewEnabled: true)
         XCTAssertNotEqual(id1, id2)
         XCTAssertEqual(id2, id2.lowercased())
 
@@ -72,9 +72,9 @@ final class CameraPublisherTests: XCTestCase {
         let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0.0)
 
         var authCallbackCalled = false
-        _ = publisher.start(configuration: config) { _ in
+        _ = publisher.start(configuration: config, previewEnabled: true, onAuthorizationFailure: { _ in
             authCallbackCalled = true
-        }
+        })
         publisher.submitEncodedFrame(frame, at: Date(timeIntervalSince1970: 1_000))
         _ = await transport.waitForUploadStart(count: 1)
         await transport.finishNextUpload(with: .failure(CompanionError.unauthorized(statusCode: 401)))
@@ -82,7 +82,7 @@ final class CameraPublisherTests: XCTestCase {
         XCTAssertTrue(authCallbackCalled)
         XCTAssertEqual(publisher.stats.failedFrames, 1)
 
-        _ = publisher.start(configuration: config)
+        _ = publisher.start(configuration: config, previewEnabled: true)
         publisher.submitEncodedFrame(frame, at: Date(timeIntervalSince1970: 1_001))
         _ = await transport.waitForUploadStart(count: 2)
         await transport.finishNextUpload(with: .failure(CompanionError.staleSequence))
@@ -96,7 +96,7 @@ final class CameraPublisherTests: XCTestCase {
         let transport = FakeCompanionTransport()
         let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0.0)
 
-        _ = publisher.start(configuration: config)
+        _ = publisher.start(configuration: config, previewEnabled: true)
         publisher.submitEncodedFrame(frame, at: Date(timeIntervalSince1970: 1_000))
         _ = await transport.waitForUploadStart(count: 1)
         await transport.finishNextUpload(with: .failure(CompanionError.capacityExceeded))
@@ -119,7 +119,7 @@ final class CameraPublisherTests: XCTestCase {
                                    reprojectionRMSEPx: 0.3, inlierRatio: 1,
                                    pointCount: 16, stripIDs: [1, 2], intrinsicsSource: .captureDevice,
                                    intrinsics: intrinsics, fieldMap: map)
-        _ = publisher.start(configuration: config)
+        _ = publisher.start(configuration: config, previewEnabled: true)
 
         let reference = RobotReference(
             lockID: UUID().uuidString.lowercased(), tagID: 200, captureUnixUs: 1_000_000_000,
@@ -135,7 +135,9 @@ final class CameraPublisherTests: XCTestCase {
             verification.consumptionCount += 1
             return verification.active ? reference : nil
         }
-        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose, takeRobotReference: take)
+        publisher.submitEncodedFrame(
+            frame, at: now, poseEstimate: pose, captureTimeUnixUs: reference.captureUnixUs, takeRobotReference: take
+        )
         _ = await transport.waitForUploadStart(count: 1)
         let awaitingJPEG = await transport.uploadedPoses
         XCTAssertTrue(awaitingJPEG.isEmpty)
@@ -144,7 +146,9 @@ final class CameraPublisherTests: XCTestCase {
         try await waitUntil { publisher.stats.failedFrames == 1 }
         XCTAssertEqual(verification.consumptionCount, 0)
 
-        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose, takeRobotReference: take)
+        publisher.submitEncodedFrame(
+            frame, at: now, poseEstimate: pose, captureTimeUnixUs: reference.captureUnixUs, takeRobotReference: take
+        )
         _ = await transport.waitForUploadStart(count: 2)
         await transport.finishNextUpload(with: .success(()))
         try await waitUntil { publisher.stats.uploadedPoses == 1 }
@@ -158,7 +162,9 @@ final class CameraPublisherTests: XCTestCase {
         XCTAssertEqual(robot["capture_unix_us"] as? Int64, reference.captureUnixUs)
         XCTAssertEqual(robot["lock_id"] as? String, reference.lockID)
 
-        publisher.submitEncodedFrame(frame, at: now, poseEstimate: pose, takeRobotReference: take)
+        publisher.submitEncodedFrame(
+            frame, at: now, poseEstimate: pose, captureTimeUnixUs: reference.captureUnixUs + 1, takeRobotReference: take
+        )
         _ = await transport.waitForUploadStart(count: 3)
         verification.active = false
         await transport.finishNextUpload(with: .success(()))
@@ -253,12 +259,12 @@ private actor FakeCompanionTransport: CompanionTransport {
         }
     }
 
-    func uploadPose(
+    func uploadPoses(
         configuration: CompanionConfiguration,
         cameraID: String,
-        pose: PoseObservation
+        poses: [PoseObservation]
     ) async throws {
-        uploadedPoses.append(pose)
+        uploadedPoses.append(contentsOf: poses)
     }
 
     func waitForUploadStart(count: Int) async -> Bool {

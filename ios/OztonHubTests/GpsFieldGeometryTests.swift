@@ -111,7 +111,7 @@ final class GpsFieldGeometryTests: XCTestCase {
             intrinsicsSource: .synthetic
         )
         // Must NOT transmit non-device/non-manual intrinsics guesses.
-        publisher.submitPoseObservation(syntheticPose, capturedAt: now)
+        publisher.submitPoseObservation(syntheticPose, capturedAt: now, captureTimeUnixUs: 1)
         XCTAssertEqual(publisher.stats.lastPoseSequence, 0)
 
         let livePose = GpsPoseEstimate(
@@ -123,17 +123,17 @@ final class GpsFieldGeometryTests: XCTestCase {
             inlierRatio: 1.0,
             pointCount: 40,
             stripIDs: [1, 2],
-            intrinsicsSource: .captureDevice
+            intrinsicsSource: .captureDevice,
+            fieldMap: FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
         )
         // Stale pose must be discarded without incrementing sequence.
-        publisher.submitPoseObservation(livePose, capturedAt: now.addingTimeInterval(-5.0))
+        publisher.submitPoseObservation(livePose, capturedAt: now.addingTimeInterval(-5.0), captureTimeUnixUs: 1)
         XCTAssertEqual(publisher.stats.lastPoseSequence, 0)
         XCTAssertEqual(publisher.stats.droppedPoses, 1)
 
-        publisher.submitPoseObservation(livePose, capturedAt: now)
-        try await Task.sleep(nanoseconds: 50_000_000)
-        publisher.submitPoseObservation(livePose, capturedAt: now)
-        try await Task.sleep(nanoseconds: 50_000_000)
+        publisher.submitPoseObservation(livePose, capturedAt: now, captureTimeUnixUs: 2)
+        publisher.submitPoseObservation(livePose, capturedAt: now, captureTimeUnixUs: 3)
+        try await Task.sleep(for: .milliseconds(100))
 
         let recorded1 = await transport.poses
         XCTAssertEqual(recorded1.count, 2)
@@ -144,8 +144,8 @@ final class GpsFieldGeometryTests: XCTestCase {
         // Restart resets pose sequence to 1 under a new UUID.
         let id2 = publisher.start(configuration: config)
         XCTAssertNotEqual(id1, id2)
-        publisher.submitPoseObservation(livePose, capturedAt: Date())
-        try await Task.sleep(nanoseconds: 50_000_000)
+        publisher.submitPoseObservation(livePose, capturedAt: Date(), captureTimeUnixUs: 4)
+        try await Task.sleep(for: .milliseconds(100))
 
         let recorded2 = await transport.poses
         XCTAssertEqual(recorded2.last?.0, id2)
@@ -158,7 +158,7 @@ final class GpsFieldGeometryTests: XCTestCase {
         let config = try CompanionConfiguration(rawBaseURL: "http://127.0.0.1:8080", rawToken: "tok")
         let transport = PoseRecordingTransport()
         let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0.0)
-        _ = publisher.start(configuration: config)
+        _ = publisher.start(configuration: config, previewEnabled: true)
 
         let intrinsics = CameraIntrinsics(
             fx: 920, fy: 1140, cx: 310, cy: 540, width: 720, height: 1280, source: .captureDevice
@@ -168,12 +168,12 @@ final class GpsFieldGeometryTests: XCTestCase {
             reprojectionRMSEPx: 0.3, inlierRatio: 1.0, pointCount: 36,
             stripIDs: [1, 2], intrinsicsSource: .captureDevice,
             forwardVector: SIMD3(0, 0.8, -0.6), upVector: SIMD3(0, 0.6, 0.8),
-            intrinsics: intrinsics
+            intrinsics: intrinsics, fieldMap: FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
         )
         let frame = EncodedFrame(data: Data([0xFF, 0xD8, 0xFF, 0xD9]), width: 720, height: 1280)
 
         // Frame 1 succeeds -> pose 1 uploaded AFTER frame 1 with projection.frameSequence == 1.
-        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: estimate)
+        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: estimate, captureTimeUnixUs: 1)
         try await Task.sleep(nanoseconds: 80_000_000)
 
         let events1 = await transport.events
@@ -181,7 +181,7 @@ final class GpsFieldGeometryTests: XCTestCase {
 
         // Frame 2 fails -> no pose uploaded for frame 2!
         await transport.setFailNextFrame(true)
-        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: estimate)
+        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: estimate, captureTimeUnixUs: 2)
         try await Task.sleep(nanoseconds: 80_000_000)
 
         let events2 = await transport.events
@@ -194,7 +194,7 @@ final class GpsFieldGeometryTests: XCTestCase {
         let config = try CompanionConfiguration(rawBaseURL: "http://127.0.0.1:8080", rawToken: "tok")
         let transport = PoseRecordingTransport()
         let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0.0)
-        _ = publisher.start(configuration: config)
+        _ = publisher.start(configuration: config, previewEnabled: true)
 
         let intrinsics = CameraIntrinsics(
             fx: 920, fy: 1140, cx: 310, cy: 540, width: 720, height: 1280, source: .captureDevice
@@ -204,12 +204,12 @@ final class GpsFieldGeometryTests: XCTestCase {
             reprojectionRMSEPx: 0.3, inlierRatio: 1.0, pointCount: 36,
             stripIDs: [1, 2], intrinsicsSource: .captureDevice,
             forwardVector: SIMD3(0, 0.8, -0.6), upVector: SIMD3(0, 0.6, 0.8),
-            intrinsics: intrinsics
+            intrinsics: intrinsics, fieldMap: FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
         )
         let frame = EncodedFrame(data: Data([0xFF, 0xD8, 0xFF, 0xD9]), width: 720, height: 1280)
 
         await transport.setHoldNextPose(true)
-        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: estimate)
+        publisher.submitEncodedFrame(frame, at: Date(), poseEstimate: estimate, captureTimeUnixUs: 1)
 
         let poseStarted = await transport.waitForPoseStart()
         XCTAssertTrue(poseStarted)
@@ -283,24 +283,26 @@ private actor PoseRecordingTransport: CompanionTransport {
         events.append("frame:\(sequence)")
     }
 
-    func uploadPose(
+    func uploadPoses(
         configuration: CompanionConfiguration,
         cameraID: String,
-        pose: PoseObservation
+        poses batch: [PoseObservation]
     ) async throws {
-        let projTag = pose.projection.map { ":frame=\($0.frameSequence)" } ?? ":no-proj"
-        if holdNextPose {
-            holdNextPose = false
-            poseStarted = true
-            events.append("pose-start:\(pose.sequence)\(projTag)")
-            let waiter = poseStartWaiter
-            poseStartWaiter = nil
-            waiter?.resume(returning: true)
-            await withCheckedContinuation { continuation in
-                heldPoseContinuation = continuation
+        for pose in batch {
+            let projTag = pose.projection.map { ":frame=\($0.frameSequence)" } ?? ":no-proj"
+            if holdNextPose {
+                holdNextPose = false
+                poseStarted = true
+                events.append("pose-start:\(pose.sequence)\(projTag)")
+                let waiter = poseStartWaiter
+                poseStartWaiter = nil
+                waiter?.resume(returning: true)
+                await withCheckedContinuation { continuation in
+                    heldPoseContinuation = continuation
+                }
             }
+            events.append("pose:\(pose.sequence)\(projTag)")
+            poses.append((cameraID, pose))
         }
-        events.append("pose:\(pose.sequence)\(projTag)")
-        poses.append((cameraID, pose))
     }
 }
