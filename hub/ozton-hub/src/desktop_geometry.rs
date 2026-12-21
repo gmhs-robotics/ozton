@@ -1,4 +1,6 @@
 //! Shared CAD assets and per-session field geometry.
+mod robot;
+
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -7,6 +9,7 @@ use std::{
 
 use ozton_analysis::project::{Config, Project};
 use ozton_sim_core::SimRobotSpec;
+use robot::{RobotAsset, RobotCache, RobotLoad};
 
 use crate::{desktop_feedback::Feedback, log, models};
 
@@ -15,19 +18,32 @@ pub(crate) struct Geometry {
     key: String,
     pub cfg: Config,
     pub assets: Option<Rc<models::Assets>>,
-    pub robot: Option<Rc<models::RobotModel>>,
+    robot: Option<Rc<RobotAsset>>,
+}
+
+impl Geometry {
+    pub fn robot(&self) -> Option<&models::RobotModel> {
+        self.robot.as_deref()?.model()
+    }
+
+    pub fn robot_loading(&self) -> bool {
+        self.robot.as_deref().is_some_and(RobotAsset::loading)
+    }
 }
 
 #[derive(Default)]
 pub(crate) struct Cache {
     fields: HashMap<String, Weak<models::Assets>>,
-    robots: HashMap<String, Weak<models::RobotModel>>,
+    robots: RobotCache,
 }
 
 impl Cache {
     pub fn prune(&mut self) {
         self.fields.retain(|_, asset| asset.strong_count() > 0);
-        self.robots.retain(|_, asset| asset.strong_count() > 0);
+    }
+
+    pub fn poll(&mut self, feedback: &mut Feedback) {
+        self.robots.poll(feedback);
     }
 
     pub fn prepare_camera_field(&mut self, geometry: &mut Geometry, feedback: &mut Feedback) {
@@ -101,16 +117,17 @@ impl Cache {
             "{root:?}|{spec_revision}|{sim_path:?}|{cad:?}|{simulation_joints:?}|{}|{}",
             cfg.robot_center_right_m, cfg.robot_center_forward_m,
         );
-        geometry.robot = cached(&mut self.robots, robot_key, || {
-            let loaded = match (spec, sim_path) {
-                (Some(spec), Some(path)) => {
-                    models::RobotModel::load_sim(spec, &path, simulation_joints)
-                }
-                _ => cad.map(|cad| models::RobotModel::load(cad, &cfg, root))?,
-            };
-            loaded
-                .map_err(|error| feedback.error(format!("Could not load robot GLB: {error}")))
-                .ok()
+        geometry.robot = self.robots.get(robot_key, || match (spec, sim_path) {
+            (Some(spec), Some(path)) => Some(RobotLoad::Simulation {
+                spec: Box::new(spec.clone()),
+                path,
+                joints: simulation_joints.cloned(),
+            }),
+            _ => Some(RobotLoad::Project {
+                cad: cad?.clone(),
+                cfg: Box::new(cfg.clone()),
+                root: root.to_path_buf(),
+            }),
         });
         geometry.cfg = cfg;
     }

@@ -145,7 +145,7 @@ impl CameraView {
                 rect,
                 &geometry.cfg,
                 geometry.assets.as_deref(),
-                geometry.robot.as_deref(),
+                geometry.robot(),
                 reference,
             );
         }

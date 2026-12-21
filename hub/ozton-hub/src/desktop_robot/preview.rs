@@ -78,7 +78,7 @@ impl App {
                 rect,
                 &cfg,
                 self.preview_geometry.assets.as_deref(),
-                self.preview_geometry.robot.as_deref(),
+                self.preview_geometry.robot(),
                 self.preview_field,
             );
         });

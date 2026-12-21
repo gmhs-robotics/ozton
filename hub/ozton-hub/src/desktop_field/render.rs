@@ -21,7 +21,7 @@ impl Replay {
     ) {
         let cfg = &geometry.cfg;
         let assets = geometry.assets.as_deref();
-        let robot = geometry.robot.as_deref();
+        let robot = geometry.robot();
         if let Some(session) = &data.session {
             if let Some(truth) = sim_events::sim_truth_at(session, self.t) {
                 self.render_sim(
@@ -59,7 +59,7 @@ pub(crate) fn paint_tab_3d(ui: &eg::Ui, rect: eg::Rect, tab: &Tab) {
         }
         (_, Some(Data::Telemetry(data))) => {
             if tab.replay.current_scene(tab.default_view()) == SceneView::Robot {
-                if let (Some(session), Some(robot)) = (&data.session, &tab.geometry.robot) {
+                if let (Some(session), Some(robot)) = (&data.session, tab.geometry.robot()) {
                     render3d::paint_viewport(ui, rect, bg, || {
                         tab.replay
                             .render_robot(rect, session, &tab.geometry.cfg, robot);
@@ -69,7 +69,11 @@ pub(crate) fn paint_tab_3d(ui: &eg::Ui, rect: eg::Rect, tab: &Tab) {
                     ui.painter_at(rect).text(
                         rect.center(),
                         eg::Align2::CENTER_CENTER,
-                        "Import a model in Robot → Model & field.",
+                        if tab.geometry.robot_loading() {
+                            "Loading robot model…"
+                        } else {
+                            "Import a model in Robot → Model & field."
+                        },
                         eg::TextStyle::Body.resolve(ui.style()),
                         theme::Palette::from_ui(ui).text,
                     );
@@ -233,7 +237,7 @@ impl App {
                                 tab.replay.scene_camera_input(ui, &response, rect, scene);
                                 paint_tab_3d(ui, rect, tab);
                                 if tab.replay.show_statistics {
-                                    draw_fps_overlay(ui, rect, tab.geometry.robot.as_deref());
+                                    draw_fps_overlay(ui, rect, tab.geometry.robot());
                                 }
                             }
                             _ => {}
