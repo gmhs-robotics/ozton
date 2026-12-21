@@ -2,14 +2,20 @@
 
 kernel void fieldSelect(device const LandmarkObservation *gps [[buffer(0)]],
                         device const LandmarkObservation *tags [[buffer(1)]],
-                        constant uint4 &counts [[buffer(2)]],
-                        device LandmarkObservation *selected [[buffer(3)]],
+                        device const GPSCounters &counters [[buffer(2)]],
+                        constant uint4 &counts [[buffer(3)]], // reserved, tagGridCount, gpsStripCount, detectRobotTags
+                        device LandmarkObservation *selected [[buffer(4)]],
                         uint landmark [[thread_position_in_grid]]) {
-    bool isStrip = landmark < counts.z;
-    device const LandmarkObservation *candidates = isStrip ? gps : tags;
-    uint size = isStrip ? counts.x : counts.y;
-    uint bestQuality = 0, bestIndex = 0;
     selected[landmark].identity = 0;
+    bool isStrip = landmark < counts.z;
+    if (!isStrip && counts.w == 0) return;
+
+    device const LandmarkObservation *candidates = isStrip ? gps : tags;
+    uint size = isStrip
+        ? min(atomic_load_explicit(&counters.observations, memory_order_relaxed), kMaxGPSObservations)
+        : counts.y;
+
+    uint bestQuality = 0, bestIndex = 0;
     for (uint i = 0; i < size; ++i) {
         uint4 id = candidates[i].identity;
         if (id.x == 0 || id.y != landmark || id.w <= bestQuality) continue;
@@ -19,8 +25,6 @@ kernel void fieldSelect(device const LandmarkObservation *gps [[buffer(0)]],
     if (!bestQuality) return;
 
     LandmarkObservation winner = candidates[bestIndex];
-    // An identical wall tag cannot occupy two disjoint image quads. Duplicate
-    // nearby candidates are normal because different contour seeds trace it.
     if (!isStrip) {
         float tolerance = 0.3f * length(winner.image[2] - winner.image[0]);
         for (uint i = 0; i < size; ++i) {

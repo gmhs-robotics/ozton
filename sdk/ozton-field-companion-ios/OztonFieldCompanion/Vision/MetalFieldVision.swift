@@ -32,7 +32,7 @@ struct FieldAnalysis: Sendable {
 /// All per-frame localization and correspondence selection run in the Metal command buffer.
 final class MetalFieldVision {
     private let engine: MetalFieldEngine
-    private let map: FieldLandmarkMap
+    let map: FieldLandmarkMap
     private let strips: any MTLBuffer
     private let tags: any MTLBuffer
     private let cells: any MTLBuffer
@@ -74,16 +74,27 @@ final class MetalFieldVision {
         return try? MetalFieldVision(device: device, map: map)
     }
 
-    func analyze(_ buffer: CVPixelBuffer, orientation: CGImagePropertyOrientation,
-                 intrinsics: CameraIntrinsics?) -> FieldAnalysis {
+    func analyze(
+        _ buffer: CVPixelBuffer,
+        orientation: CGImagePropertyOrientation,
+        intrinsics: CameraIntrinsics?,
+        detectRobotTags: Bool = false
+    ) -> FieldAnalysis {
         lastGPUTime = nil
         do {
-            let rotated = orientation == .right
-            guard rotated || orientation == .up else { return .unavailable }
+            let quarterTurns: UInt32
+            switch orientation {
+            case .up: quarterTurns = 0
+            case .right: quarterTurns = 1
+            case .down: quarterTurns = 2
+            case .left: quarterTurns = 3
+            default: return .unavailable
+            }
+            let swapsAxes = quarterTurns == 1 || quarterTurns == 3
             let (source, retained) = try engine.texture(from: buffer)
             defer { withExtendedLifetime(retained) {} }
-            let width = rotated ? source.height : source.width
-            let height = rotated ? source.width : source.height
+            let width = swapsAxes ? source.height : source.width
+            let height = swapsAxes ? source.width : source.height
             let count = map.gps.strips.count + robotTagCount
             if workspace?.width != width || workspace?.height != height {
                 workspace = try FieldWorkspace(device: engine.device, width: width, height: height, count: count)
@@ -94,20 +105,38 @@ final class MetalFieldVision {
             }
             let parameters = MetalFrame(
                 intrinsics: calibration.map { SIMD4(Float($0.fx), Float($0.fy), Float($0.cx), Float($0.cy)) } ?? .zero,
-                counts: SIMD4(rotated ? 1 : 0, 0, UInt32(map.gps.strips.count), UInt32(robotTagCount))
+                counts: SIMD4(
+                    quarterTurns,
+                    detectRobotTags ? 1 : 0,
+                    UInt32(map.gps.strips.count),
+                    UInt32(robotTagCount)
+                )
             )
-            lastGPUTime = try engine.run(source: source, work: work, frame: parameters, strips: strips,
-                           tags: tags, cells: cells, code: code)
-            return read(work: work, intrinsics: calibration)
+            lastGPUTime = try engine.run(
+                source: source,
+                work: work,
+                frame: parameters,
+                strips: strips,
+                tags: tags,
+                cells: cells,
+                code: code,
+                detectRobotTags: detectRobotTags
+            )
+            return read(work: work, intrinsics: calibration, detectRobotTags: detectRobotTags)
         } catch {
             return .unavailable
         }
     }
 
-    private func read(work: FieldWorkspace, intrinsics: CameraIntrinsics?) -> FieldAnalysis {
+    private func read(
+        work: FieldWorkspace,
+        intrinsics: CameraIntrinsics?,
+        detectRobotTags: Bool
+    ) -> FieldAnalysis {
+        let activeCount = detectRobotTags ? work.count : map.gps.strips.count
         let observations = work.selected.contents().bindMemory(to: MetalObservation.self, capacity: work.count)
         let result = work.result.contents().load(as: MetalPose.self)
-        let valid = (0..<work.count).filter { FieldOutline.Kind(rawValue: observations[$0].identity.x) != nil }
+        let valid = (0..<activeCount).filter { FieldOutline.Kind(rawValue: observations[$0].identity.x) != nil }
         let outlines = valid.compactMap { i -> FieldOutline? in
             let obs = observations[i]
             guard let kind = FieldOutline.Kind(rawValue: obs.identity.x) else { return nil }

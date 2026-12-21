@@ -5,7 +5,21 @@ kernel void fieldLuma(texture2d<half, access::read> camera [[texture(0)]],
                       constant FrameParameters &frame [[buffer(0)]],
                       uint2 p [[thread_position_in_grid]]) {
     if (p.x >= luma.get_width() || p.y >= luma.get_height()) return;
-    uint2 raw = frame.counts.x == 1 ? uint2(p.y, camera.get_height() - 1 - p.x) : p;
+    uint2 raw;
+    switch (frame.counts.x) {
+        case 1: // 90 deg CW (.right)
+            raw = uint2(p.y, camera.get_height() - 1 - p.x);
+            break;
+        case 2: // 180 deg (.down)
+            raw = uint2(camera.get_width() - 1 - p.x, camera.get_height() - 1 - p.y);
+            break;
+        case 3: // 270 deg CW (.left)
+            raw = uint2(camera.get_width() - 1 - p.y, p.x);
+            break;
+        default: // 0 deg (.up)
+            raw = p;
+            break;
+    }
     half value = dot(camera.read(raw).rgb, half3(0.2126h, 0.7152h, 0.0722h));
     luma.write(half4(value), p);
 }

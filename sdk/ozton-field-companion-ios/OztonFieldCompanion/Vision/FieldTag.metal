@@ -95,15 +95,15 @@ kernel void fieldTags(texture2d<half, access::sample> luma [[texture(0)]],
         float3x3 H;
         uint tag = 0, rotation = 0, quality = 0;
         if (!homography(vertices, H) ||
-            !readTag(luma, H, cells, tags, frame.counts.y + frame.counts.w, tag, rotation, quality) ||
+            !readTag(luma, H, cells, tags, frame.counts.w, tag, rotation, quality) ||
             !refineQuad(luma, vertices) || !homography(vertices, H) ||
-            !readTag(luma, H, cells, tags, frame.counts.y + frame.counts.w, tag, rotation, quality)) continue;
+            !readTag(luma, H, cells, tags, frame.counts.w, tag, rotation, quality)) continue;
         LandmarkObservation match;
         for (uint k = 0; k < 4; ++k) {
             match.image[k] = vertices[(k + rotation) & 3];
             match.world[k] = tags[tag].world[k];
         }
-        match.identity = uint4(tag < frame.counts.y ? 2 : 4, frame.counts.z + tag, tags[tag].identity.x, quality);
+        match.identity = uint4(4, frame.counts.z + tag, tags[tag].identity.x, quality);
         candidates[index] = match;
         return;
     }
