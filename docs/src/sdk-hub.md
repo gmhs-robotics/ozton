@@ -65,6 +65,8 @@ services.ozton-iphone-companion = {
 };
 ```
 
+Use the same TCP port in the Hub listener and the module. If the phone times out and Hub still shows **Waiting for a companion connection**, check that both devices are on the same reachable private network, the listener uses the laptop's address on that network, and the active firewall allows the listener port on that interface. If the phone reports an untrusted certificate after the listener restarts, copy the new pairing token and certificate fingerprint from Hub.
+
 For USB, turn on **Settings → Personal Hotspot → Allow Others to Join**, connect a data-capable cable, unlock the iPhone and accept **Trust** when prompted. If the tether is missing from Hub's picker, run `ip -4 -brief address show dev oztoniphone` on the laptop to check whether it received an IPv4 address. Personal Hotspot availability depends on the iPhone's plan and settings. [Apple USB Personal Hotspot setup](https://support.apple.com/en-us/111785#usb)
 
 If the laptop already manages tether interface names, set `manageUsbTether = false;` and list the site's tether interface in `interfaces`. For a manual setup without the module, enable `services.usbmuxd.enable = true;`, install `pkgs.libimobiledevice` for `idevicepair`, and open the selected TCP port on each private interface with `networking.firewall.interfaces.<name>.allowedTCPPorts`. For local smoke tests on one host, use `127.0.0.1:8710`. [NixOS interface-specific firewall rules](https://wiki.nixos.org/wiki/Firewall#Interface_specific_rules)

@@ -1,5 +1,13 @@
 # Field sessions verification
 
+## NixOS laptop and iPhone Simulator pairing
+
+At `7a09faab91af605cb8939992c965383b330dc3ae`, the laptop built the release Hub and CLI with locked dependencies. An isolated listener using the production Rust TLS and HTTP implementation presented the expected certificate fingerprint and returned HTTP 401 for a local status request without a bearer token.
+
+The Xcode 27.2 iPhone 18 Pro Simulator ran the targeted Swift pairing test on the same private subnet. Its first status request timed out. The laptop's active firewall had no rule allowing the fixture's test port on Wi-Fi. A follow-up using SSH forwarding ended on the laptop's forwarding policy before reaching the listener. Both attempts ran without skips and produced no pose recordings or diagnostic journal entries. The fixtures stopped after verification.
+
+Direct pairing still needs a run with the laptop's scoped Wi-Fi rule active at the chosen Hub port. USB tethering, camera cadence and temperature, and surveyed field and robot pose accuracy need a physical iPhone.
+
 ## Pose-only recording throughput
 
 The NixOS Hub development build recorded 2,400 synthetic exposures with a robot reference per exposure. Exposure timestamps were spaced at 120 Hz. A persistent, authenticated loopback HTTP connection sent each run at full speed with one request in flight. The table reports medians of three runs. Request bytes include HTTP headers and JSON.
