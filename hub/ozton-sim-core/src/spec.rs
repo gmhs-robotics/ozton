@@ -8,6 +8,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -24,7 +25,7 @@ pub const SIM_SPEC_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Error)]
 pub enum SpecError {
-    #[error("failed to read simulation spec at {path}: {source}")]
+    #[error("failed to access simulation spec at {path}: {source}")]
     Io {
         path: PathBuf,
         #[source]
@@ -765,11 +766,20 @@ impl SimRobotSpec {
 
     pub fn write_json(&self, path: &Path) -> Result<(), SpecError> {
         self.validate()?;
-        let data = serde_json::to_string_pretty(self)?;
-        fs::write(path, data).map_err(|source| SpecError::Io {
+        let data = serde_json::to_vec_pretty(self)?;
+        let directory = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let io = |source| SpecError::Io {
             path: path.to_path_buf(),
             source,
-        })
+        };
+        let mut file = tempfile::NamedTempFile::new_in(directory).map_err(io)?;
+        file.write_all(&data).map_err(io)?;
+        file.as_file().sync_all().map_err(io)?;
+        file.persist(path).map_err(|error| io(error.error))?;
+        Ok(())
     }
 
     pub fn validate(&self) -> Result<(), SpecError> {

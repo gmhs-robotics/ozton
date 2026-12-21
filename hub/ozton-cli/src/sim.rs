@@ -210,32 +210,35 @@ pub fn calibrate(
 
 /// Import an Onshape assembly (local JSON snapshot or live Onshape URL via `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY`)
 /// into a `SimRobotSpec` (`sim-import-onshape`).
-pub fn import_onshape(source: &str, out_spec_json: Option<&Path>) -> Result<Value, String> {
-    let path = Path::new(source);
-    let out_dir = out_spec_json.and_then(Path::parent);
-    let robot_yaml = out_dir
+pub fn import_onshape(
+    source: &str,
+    out_spec_json: Option<&Path>,
+    glb: Option<&Path>,
+) -> Result<Value, String> {
+    use ozton_sim_onshape::{OnshapeConfig, OnshapeRef, PreparedImport};
+
+    if glb.is_some() && out_spec_json.is_none() {
+        return Err("Provide an output spec path when importing a GLB".into());
+    }
+    let robot_yaml = out_spec_json
+        .and_then(Path::parent)
         .map(ozton_robot::source_path)
         .filter(|path| path.is_file());
-    let res = if path.is_file() {
-        ozton_sim_onshape::import_assembly_json_with_robot_yaml(path, robot_yaml.as_deref(), None)
-            .map_err(|e| e.to_string())?
-    } else if source.starts_with("http://") || source.starts_with("https://") {
-        let cfg = ozton_sim_onshape::OnshapeConfig::from_env().map_err(|e| e.to_string())?;
-        let onshape_ref =
-            ozton_sim_onshape::OnshapeRef::parse_url(source).map_err(|e| e.to_string())?;
-        ozton_sim_onshape::import_from_onshape(&cfg, &onshape_ref, robot_yaml.as_deref(), out_dir)
-            .map_err(|e| e.to_string())?
-    } else {
-        return Err(format!("Onshape assembly JSON file not found: {source}"));
-    };
-    if let Some(out_path) = out_spec_json {
-        if let Some(parent) = out_path.parent() {
-            if !parent.as_os_str().is_empty() {
-                let _ = std::fs::create_dir_all(parent);
-            }
+    let prepared = if source.starts_with("http://") || source.starts_with("https://") {
+        if glb.is_some() {
+            return Err("Use --glb with a local assembly JSON file".into());
         }
-        res.spec.write_json(out_path).map_err(|e| e.to_string())?;
+        let reference = OnshapeRef::parse_url(source).map_err(|error| error.to_string())?;
+        let config = OnshapeConfig::from_env().map_err(|error| error.to_string())?;
+        PreparedImport::from_onshape(&config, &reference, robot_yaml.as_deref())
+    } else {
+        PreparedImport::from_files(Path::new(source), glb, robot_yaml.as_deref())
     }
+    .map_err(|error| error.to_string())?;
+    let res = match out_spec_json {
+        Some(path) => prepared.save(path).map_err(|error| error.to_string())?,
+        None => prepared.into_result(),
+    };
     Ok(json!({
         "source": source,
         "written_spec_path": out_spec_json.map(PathBuf::from),

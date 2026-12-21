@@ -65,11 +65,7 @@ impl Assembly {
             if !visited.insert(node.index()) {
                 return Err("GLB scene contains a cycle or shared node".into());
             }
-            if let Some(ids) = node
-                .extension_value("PTC_onshape_metadata")
-                .and_then(|data| data.get("id"))
-                .and_then(|id| serde_json::from_value::<Vec<String>>(id.clone()).ok())
-            {
+            if let Some(ids) = ozton_sim_onshape::onshape_occurrence(&node) {
                 path = ids;
             }
             nodes.push(node.index());

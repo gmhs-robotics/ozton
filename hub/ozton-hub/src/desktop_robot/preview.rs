@@ -53,24 +53,15 @@ impl App {
             Some(project)
         });
         let (spec, revision) = self.sim_config.robot_spec(root);
-        let spec = spec.filter(|spec| {
-            project
-                .and_then(|project| project.cad.as_ref())
-                .is_none_or(|visual| {
-                    spec.cad.as_ref().is_some_and(|sim| {
-                        root.join(&visual.path) == root.join(&sim.glb_path)
-                            && visual.metres_per_unit == sim.metres_per_unit
-                            && visual.rotation_xyzw == sim.rotation_xyzw
-                            && visual.translation_right_forward_up_m == sim.translation_m
-                    })
-                })
-        });
+        let spec =
+            spec.filter(|spec| crate::desktop_geometry::visual_model_uses_sim(root, project, spec));
         self.geometry_cache.prepare(
             &mut self.preview_geometry,
             root,
             draft_project.as_ref().or(project),
             spec,
             revision,
+            false,
             None,
             &mut self.feedback,
         );

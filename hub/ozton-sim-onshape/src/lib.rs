@@ -11,10 +11,11 @@ mod mass;
 mod math;
 mod mechanisms;
 pub mod placeholder;
+mod project_import;
 mod traversal;
 pub mod vex_catalog;
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 use ozton_robot::Robot;
 use ozton_sim_core::{CadModelSpec, SimRobotSpec, SpecSource};
@@ -27,8 +28,9 @@ pub use assembly::{
     RootAssembly, SubAssembly,
 };
 pub use client::{sign_request, OnshapeClient, OnshapeConfig};
-pub use geometry::{load_gltf, load_stl, parse_stl, Bounds, TriangleMesh};
+pub use geometry::{load_gltf, load_stl, onshape_occurrence, parse_stl, Bounds, TriangleMesh};
 pub use placeholder::synthetic_onshape_fixture;
+pub use project_import::PreparedImport;
 
 #[derive(Debug, Error)]
 pub enum ImportError {
@@ -40,6 +42,8 @@ pub enum ImportError {
     Api(String),
     #[error("Invalid assembly input: {0}")]
     Invalid(String),
+    #[error(transparent)]
+    Spec(#[from] ozton_sim_core::SpecError),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,79 +74,9 @@ pub struct ImportResult {
     pub report: ImportReport,
 }
 
-/// Import an Onshape assembly directly via the Onshape REST API (with optional local cache,
-/// `robot.yaml` port merge, and GLB export saved into `out_dir`).
-pub fn import_from_onshape(
-    cfg: &OnshapeConfig,
-    r: &OnshapeRef,
-    robot_yaml: Option<&Path>,
-    out_dir: Option<&Path>,
-) -> Result<ImportResult, ImportError> {
-    let client = OnshapeClient::new(cfg);
-    let mut doc = client.get_assembly(r)?;
-    if let Ok(mp) = client.get_mass_properties(r) {
-        doc.mass_properties = mp;
-    }
-    let mut meshes = Vec::new();
-    let mut saved_glb = None;
-    if let Ok(gltf_bytes) = client.export_gltf_bytes(r) {
-        if let Ok(decoded) = geometry::decode_gltf(&gltf_bytes, None) {
-            meshes = decoded;
-        }
-        if let Some(dir) = out_dir {
-            fs::create_dir_all(dir)?;
-            let glb_path = dir.join(format!("{}.glb", r.element_id));
-            fs::write(&glb_path, &gltf_bytes)?;
-            saved_glb = Some(glb_path);
-        }
-    }
-    let ry = match robot_yaml {
-        Some(p) => Some(Robot::read(p).map_err(|e| ImportError::Invalid(e.to_string()))?),
-        None => None,
-    };
-    let mut res = import_assembly_inner(&doc, &meshes, ry.as_ref(), saved_glb.as_deref())?;
-    res.spec.source = SpecSource::Onshape {
-        document_id: r.document_id.clone(),
-        wvm_type: r.wvm_type.clone(),
-        wvm_id: r.wvm_id.clone(),
-        element_id: r.element_id.clone(),
-    };
-    Ok(res)
-}
-
-/// Import an offline Onshape assembly JSON snapshot (from Onshape REST `/assemblies/...` export).
+/// Read an offline Onshape assembly JSON snapshot.
 pub fn import_assembly_json(path: &Path) -> Result<ImportResult, ImportError> {
-    import_assembly_json_with_robot_yaml(path, None, None)
-}
-
-/// Import an offline Onshape assembly JSON snapshot with optional `robot.yaml` port bindings
-/// and optional companion GLB/STL geometry file.
-pub fn import_assembly_json_with_robot_yaml(
-    path: &Path,
-    robot_yaml: Option<&Path>,
-    mesh_path: Option<&Path>,
-) -> Result<ImportResult, ImportError> {
-    let text = fs::read_to_string(path)?;
-    let doc: OnshapeAssembly = serde_json::from_str(&text)?;
-    let meshes = match mesh_path {
-        Some(mp) => {
-            if mp
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("stl"))
-            {
-                vec![load_stl(mp, 0.001)?]
-            } else {
-                load_gltf(mp)?
-            }
-        }
-        None => Vec::new(),
-    };
-    let ry = match robot_yaml {
-        Some(p) => Some(Robot::read(p).map_err(|e| ImportError::Invalid(e.to_string()))?),
-        None => None,
-    };
-    import_assembly_inner(&doc, &meshes, ry.as_ref(), mesh_path)
+    Ok(PreparedImport::from_files(path, None, None)?.into_result())
 }
 
 /// Convert an in-memory [`OnshapeAssembly`] + optional meshes & `robot.yaml` into a [`SimRobotSpec`].
@@ -150,15 +84,6 @@ pub fn import_assembly(
     doc: &OnshapeAssembly,
     meshes: &[TriangleMesh],
     robot_yaml: Option<&Robot>,
-) -> Result<ImportResult, ImportError> {
-    import_assembly_inner(doc, meshes, robot_yaml, None)
-}
-
-fn import_assembly_inner(
-    doc: &OnshapeAssembly,
-    meshes: &[TriangleMesh],
-    robot_yaml: Option<&Robot>,
-    glb_path: Option<&Path>,
 ) -> Result<ImportResult, ImportError> {
     let mut scene = traversal::traverse(doc, meshes)?;
     let name = if !doc.name.trim().is_empty() {
@@ -205,21 +130,14 @@ fn import_assembly_inner(
         occurrences.push(part.path.clone());
     }
     spec.cad = Some(CadModelSpec {
-        glb_path: glb_path
-            .filter(|p| {
-                p.extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("glb"))
-            })
-            .map(Path::to_path_buf)
-            .unwrap_or_default(),
+        glb_path: Default::default(),
         metres_per_unit: 1.0,
         translation_m: math::pos(rebase),
         rotation_xyzw: math::quat(rebase),
         body_occurrences,
     });
 
-    spec.validate()
-        .map_err(|e| ImportError::Invalid(e.to_string()))?;
+    spec.validate()?;
     Ok(ImportResult { spec, report })
 }
 

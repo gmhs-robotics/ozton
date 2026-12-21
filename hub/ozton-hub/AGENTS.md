@@ -35,7 +35,7 @@ ozton-cli import ./robots/mybot /path/to/run.log
 ozton-cli runs ./robots/mybot
 ```
 
-The project directory contains the Rust application, `robot.yaml` hardware and survey, optional `ozton.json` Hub settings, and optional `sim_robot.json` CAD physics and device bindings. Edit hardware through **Robot setup → Hardware**. Import CAD in **Model & field** for GLB replay and **Simulation** for articulated physics. Bind recognized CAD components to hardware device keys, then restart the simulation after wiring changes. The application owns its routines and mechanism logic.
+The project directory contains the Rust application, `robot.yaml` hardware and survey, optional `ozton.json` Hub settings, and optional `sim_robot.json` CAD physics and device bindings. Edit hardware through **Robot setup → Hardware**. Import the matching assembly and GLB under **Simulation** for articulated physics. Use the simulation model in **Model & field** to bind recorded joints for replay. Bind recognized CAD components to hardware device keys, then restart the simulation after wiring changes. The application owns its routines and mechanism logic.
 
 Launch the desktop with `nix run .#hub`. Open project geometry from the launcher. Open binary recordings from Field, or pass recording paths after `nix run .#hub --`. The GUI and CLI use the shared log reader and analysis types. Keep camera pose as a comparison observation, independent of robot localization and simulation controls. The opt-in companion listener supports pinned HTTPS on private Wi-Fi and USB tethering, plus private Tailscale connections. The versioned contract and fixtures are in `companion/v1`.
 
