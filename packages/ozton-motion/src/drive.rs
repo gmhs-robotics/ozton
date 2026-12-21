@@ -185,12 +185,16 @@ impl LiftSlowdown {
         } else {
             0.5
         };
-        Self { minimum_scale, scale: minimum_scale }
+        Self {
+            minimum_scale,
+            scale: minimum_scale,
+        }
     }
 
     /// Set normalized extension; missing feedback conservatively uses full extension.
     pub fn update(&mut self, extension: Option<f64>) {
-        let fraction = extension.filter(|x| x.is_finite())
+        let fraction = extension
+            .filter(|x| x.is_finite())
             .map_or(1.0, |x| x.clamp(0.0, 1.0));
         self.scale = 1.0 - (1.0 - self.minimum_scale) * fraction;
     }
@@ -214,8 +218,14 @@ mod lift_slowdown_tests {
     #[test]
     fn scales_with_extension_and_recovers_after_missing_feedback() {
         let mut assist = LiftSlowdown::new(0.5);
-        for (height, expected) in [(Some(0.0), 1.0), (Some(0.5), 0.75),
-            (Some(1.0), 0.5), (None, 0.5), (Some(f64::NAN), 0.5), (Some(0.0), 1.0)] {
+        for (height, expected) in [
+            (Some(0.0), 1.0),
+            (Some(0.5), 0.75),
+            (Some(1.0), 0.5),
+            (None, 0.5),
+            (Some(f64::NAN), 0.5),
+            (Some(0.0), 1.0),
+        ] {
             assist.update(height);
             assert_eq!(assist.scale(), expected);
         }

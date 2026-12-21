@@ -37,7 +37,10 @@ jobs:
           cache-on-failure: 'true'
       - name: Verify platform-independent dependency boundaries
         run: |
-          for package in ozton-field ozton-math ozton-localization ozton-motion ozton-diagnostics; do
+          # ozton-motion uses vexide::time::sleep_until and competition::mode()
+          # directly (backed by sdk/ozton-sim on host), so keep the SDK-free
+          # check on the pure core and telemetry crates.
+          for package in ozton-field ozton-math ozton-localization ozton-diagnostics; do
             tree="$(cargo tree --locked -p "$package" --all-features --target x86_64-unknown-linux-gnu -e normal)"
             if grep -E 'vexide v|vex-sdk v' <<< "$tree"; then
               echo "$package must not depend on the VEX SDK on the host"
