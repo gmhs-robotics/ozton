@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     analysis,
-    log::{Row, Session},
+    log::{FieldValue, Row, Session},
 };
 
 /// An independently selected canonical pose stream from a decoded recording.
@@ -54,13 +54,9 @@ impl<'a> Stream<'a> {
             .filter(|row| {
                 row.kind == "ROBOT_POSE"
                     && row.text("source") == source
-                    && publisher.is_none_or(|id| {
-                        metadata::field(row, header, "publisher").and_then(Value::as_str)
-                            == Some(id)
-                    })
-                    && tag_id.is_none_or(|id| {
-                        row.typed_fields().get("tag_id").and_then(Value::as_u64) == Some(id)
-                    })
+                    && publisher
+                        .is_none_or(|id| metadata::label(row, header, "publisher") == Some(id))
+                    && tag_id.is_none_or(|id| row.unsigned("tag_id") == Some(id))
             })
             .collect();
         selected.sort_unstable_by_key(|row| row.line);
@@ -74,7 +70,7 @@ impl<'a> Stream<'a> {
         let metadata = Metadata::read(first, header);
         let mut samples: Vec<Sample> = Vec::new();
         let (mut invalid_rows, mut duplicate_rows, mut untrusted_samples) = (0, 0, 0);
-        let mut previous_segment = (first.text("lock_id"), first.text("segment"));
+        let mut previous_segment = (first.value("lock_id"), first.value("segment"));
         let mut segment = 0;
         let mut registration_lines: Vec<_> = recording
             .session
@@ -93,7 +89,7 @@ impl<'a> Stream<'a> {
             {
                 segment += 1;
             }
-            let row_segment = (row.text("lock_id"), row.text("segment"));
+            let row_segment = (row.value("lock_id"), row.value("segment"));
             if row_segment != previous_segment {
                 segment += 1;
                 previous_segment = row_segment;
@@ -116,8 +112,7 @@ impl<'a> Stream<'a> {
                     row.line
                 ));
             }
-            untrusted_samples +=
-                usize::from(row.typed_fields().get("trusted") == Some(&Value::Bool(false)));
+            untrusted_samples += usize::from(row.value("trusted") == Some(FieldValue::Bool(false)));
             samples.push(sample);
         }
         if samples.is_empty() {
@@ -210,19 +205,17 @@ fn selector(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'static s
 }
 
 fn sample(row: &Row, segment: usize) -> Option<Sample> {
-    let field = |key| {
-        row.typed_fields()
-            .get(key)?
-            .as_f64()
-            .filter(|v| v.is_finite())
+    let field = |key| match row.value(key)? {
+        FieldValue::Bool(_) => None,
+        value => value.as_number(),
     };
-    if row.typed_fields().get("registered") == Some(&Value::Bool(false)) {
+    if row.value("registered") == Some(FieldValue::Bool(false)) {
         return None;
     }
     Some(Sample {
         time_us: i128::from(row.timestamp_us?),
         segment,
-        trusted: row.typed_fields().get("trusted") != Some(&Value::Bool(false)),
+        trusted: row.value("trusted") != Some(FieldValue::Bool(false)),
         pose: Pose {
             x: field("x_m")?,
             y: field("y_m")?,

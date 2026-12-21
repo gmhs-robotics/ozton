@@ -74,7 +74,11 @@ impl Source {
                 previous = None;
                 continue;
             };
-            let identity = (row.text("lock_id"), row.text("tag_id"), row.text("segment"));
+            let identity = (
+                row.value("lock_id"),
+                row.value("tag_id"),
+                row.value("segment"),
+            );
             if let Some((prior_time, prior_identity, other)) = previous {
                 let other: Pose = other;
                 if at - prior_time <= MAX_AGE_S && identity == prior_identity {

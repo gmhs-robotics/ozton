@@ -156,7 +156,7 @@ pub fn sim_trail(s: &Session, t: f64, future: bool) -> Vec<[f32; 3]> {
 
 pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
     let row = s.latest(KIND_SIM_PIECES, t)?;
-    let b64 = row.fields.get("b64")?;
+    let b64 = row.label("b64")?;
     let list = decode_pieces(b64)?;
     if list.is_empty() {
         return None;
@@ -178,7 +178,7 @@ pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
 
 pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
     let row = s.latest(KIND_SIM_SCORE, t)?;
-    let text = row.fields.get("json")?;
+    let text = row.label("json")?;
     serde_json::from_str(text).ok()
 }
 
