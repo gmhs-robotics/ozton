@@ -7,7 +7,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ozton_robot::{DeviceKind, Robot};
 use ozton_sim_core::{
     BrainScreenSpec, ConnectionKind, JointKind, JointSpec, MechanicalConnectionSpec,
     MechanicalNode, MotorGearset, MotorSpec, PneumaticCylinderSpec, PneumaticSystemSpec,
@@ -15,54 +14,22 @@ use ozton_sim_core::{
 };
 
 use crate::{
-    assembly::{MateEntity, OnshapeAssembly},
+    assembly::MateEntity,
     math::*,
     traversal::{Feature, Part, Scene},
     vex_catalog::{Component, Sensor as VexSensor, PITCH_RADIUS_PER_TOOTH},
+    wiring::DevicePorts,
     ImportReport,
 };
 
 pub(crate) fn synthesize(
     scene: &mut Scene<'_>,
-    _doc: &OnshapeAssembly,
     body_frames: &[Matrix],
     rebase: Matrix,
     spec: &mut SimRobotSpec,
-    robot_yaml: Option<&Robot>,
+    wiring: &mut DevicePorts<'_>,
 ) -> Result<ImportReport, crate::ImportError> {
     let mut mate_to_joint: BTreeMap<String, String> = BTreeMap::new();
-    let mut next_port: u8 = 1;
-    let mut reserved_ports: BTreeSet<u8> = BTreeSet::new();
-    let mut allocated_ports: BTreeSet<u8> = BTreeSet::new();
-
-    if let Some(ry) = robot_yaml {
-        for dev in ry.devices.values() {
-            reserved_ports.insert(dev.port);
-        }
-    }
-
-    let mut alloc_port = |preferred: Option<u8>| -> Result<u8, crate::ImportError> {
-        if let Some(p) = preferred
-            && (1..=21).contains(&p)
-            && allocated_ports.insert(p)
-        {
-            return Ok(p);
-        }
-        while next_port <= 21
-            && (allocated_ports.contains(&next_port) || reserved_ports.contains(&next_port))
-        {
-            next_port += 1;
-        }
-        if next_port > 21 {
-            return Err(crate::ImportError::Invalid(
-                "no free V5 smart ports remaining".into(),
-            ));
-        }
-        let p = next_port;
-        allocated_ports.insert(p);
-        next_port = next_port.saturating_add(1);
-        Ok(p)
-    };
 
     // 1. Convert non-fastened Onshape mates between distinct rigid bodies into JointSpec.
     let mut joined_body_pairs: BTreeSet<(usize, usize)> = BTreeSet::new();
@@ -706,13 +673,8 @@ pub(crate) fn synthesize(
             MechanicalNode::Shaft { id: sid }
         };
 
-        let binding = match_robot_yaml_device(robot_yaml, DeviceKind::Motor, &mp.name);
-        let preferred_port = binding.map(|(_, device)| device.port);
-        let port = alloc_port(preferred_port)?;
         let id = sanitize_ident(&format!("motor_{mi}_{}", mp.name));
-        if let Some((name, _)) = binding.filter(|(_, device)| device.port == port) {
-            spec.device_bindings.insert(id.clone(), name.to_owned());
-        }
+        let port = wiring.assign(mp, &id, &mut spec.device_bindings)?;
 
         spec.motors.push(MotorSpec {
             id,
@@ -767,19 +729,15 @@ pub(crate) fn synthesize(
         let Component::Sensor(sk) = sp.component else {
             continue;
         };
-        let device_kind = match sk {
-            VexSensor::Imu => Some(DeviceKind::Inertial),
-            VexSensor::Distance => Some(DeviceKind::Distance),
-            VexSensor::Rotation => Some(DeviceKind::Rotation),
-            VexSensor::Radio => Some(DeviceKind::Radio),
-            _ => None,
+        let id = sanitize_ident(&format!("sensor_{idx}_{}", sp.name));
+        let (port, adi_port) = match sk {
+            VexSensor::Bumper | VexSensor::Limit => (0, Some(((idx % 8) + 1) as u8)),
+            _ => (wiring.assign(sp, &id, &mut spec.device_bindings)?, None),
         };
-        let binding = device_kind.and_then(|kind| match_robot_yaml_device(robot_yaml, kind, &sp.name));
-        let preferred_port = binding.map(|(_, device)| device.port);
         let mount_in_body = mul(inverse(body_frames[sp.body]), sp.pose);
-        let (port, adi_port, kind) = match sk {
-            VexSensor::Imu => (alloc_port(preferred_port)?, None, SensorKind::Imu),
-            VexSensor::Distance => (alloc_port(preferred_port)?, None, SensorKind::Distance),
+        let kind = match sk {
+            VexSensor::Imu => SensorKind::Imu,
+            VexSensor::Distance => SensorKind::Distance,
             VexSensor::Rotation => {
                 let target = if let Some(sg) =
                     find_coaxial_shaft(&shaft_graph, &scene.parts, sp.position(), sp.direction(), 0.012, 0.20)
@@ -815,26 +773,18 @@ pub(crate) fn synthesize(
                         revs_per_unit: 1.0 / core::f64::consts::TAU,
                     }
                 };
-                (alloc_port(preferred_port)?, None, SensorKind::Rotation { target })
+                SensorKind::Rotation { target }
             }
-            VexSensor::Optical => (alloc_port(preferred_port)?, None, SensorKind::Optical),
-            VexSensor::Gps => (alloc_port(preferred_port)?, None, SensorKind::Gps),
-            VexSensor::Vision => (alloc_port(preferred_port)?, None, SensorKind::Vision),
-            VexSensor::Radio => (alloc_port(preferred_port)?, None, SensorKind::Radio),
-            VexSensor::Bumper => (0, Some(((idx % 8) + 1) as u8), SensorKind::AdiBumper),
-            VexSensor::Limit => (
-                0,
-                Some(((idx % 8) + 1) as u8),
-                SensorKind::AdiLimit {
-                    joint_id: None,
-                    trigger_position: 0.0,
-                },
-            ),
+            VexSensor::Optical => SensorKind::Optical,
+            VexSensor::Gps => SensorKind::Gps,
+            VexSensor::Vision => SensorKind::Vision,
+            VexSensor::Radio => SensorKind::Radio,
+            VexSensor::Bumper => SensorKind::AdiBumper,
+            VexSensor::Limit => SensorKind::AdiLimit {
+                joint_id: None,
+                trigger_position: 0.0,
+            },
         };
-        let id = sanitize_ident(&format!("sensor_{idx}_{}", sp.name));
-        if let Some((name, _)) = binding.filter(|(_, device)| device.port == port) {
-            spec.device_bindings.insert(id.clone(), name.to_owned());
-        }
         spec.sensors.push(SensorSpec {
             id,
             name: sp.name.clone(),
@@ -1100,45 +1050,7 @@ fn mate_anchor_and_axis(
     }
 }
 
-fn match_robot_yaml_device<'a>(
-    robot: Option<&'a Robot>,
-    kind: DeviceKind,
-    part_name: &str,
-) -> Option<(&'a str, &'a ozton_robot::Device)> {
-    let robot = robot?;
-    let part = format!("_{}_", sanitize_ident(part_name));
-    let mut best = None;
-    let mut best_score = 0;
-    for (name, device) in robot.devices.iter().filter(|(_, device)| device.kind == kind) {
-        let label = sanitize_ident(name);
-        let matches_full_name = part.contains(&format!("_{label}_"));
-        let matches_sensor_name = kind != DeviceKind::Motor
-            && label
-                .split('_')
-                .filter(|word| word.len() >= 3 && !matches!(*word, "range" | "sensor" | "rot" | "enc"))
-                .any(|word| part.split('_').any(|component| word == component));
-        let score = if matches_full_name {
-            3
-        } else if matches_sensor_name {
-            2
-        } else if matches!(kind, DeviceKind::Inertial | DeviceKind::Radio) {
-            1
-        } else {
-            continue;
-        };
-        match score.cmp(&best_score) {
-            std::cmp::Ordering::Greater => {
-                best = Some((name.as_str(), device));
-                best_score = score;
-            }
-            std::cmp::Ordering::Equal => best = None,
-            std::cmp::Ordering::Less => {}
-        }
-    }
-    best
-}
-
-fn sanitize_ident(s: &str) -> String {
+pub(crate) fn sanitize_ident(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if c.is_ascii_alphanumeric() || c == '_' {

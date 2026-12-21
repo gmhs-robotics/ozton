@@ -91,7 +91,7 @@ impl SimConfigPanel {
         };
         self.import_rx = None;
         let path = root.join("sim_robot.json");
-        match prepared.and_then(|import| import.save(&path).map_err(|error| error.to_string())) {
+        match prepared.and_then(|import| import.save().map_err(|error| error.to_string())) {
             Ok(result) => {
                 self.revision += 1;
                 self.has_saved_file = true;

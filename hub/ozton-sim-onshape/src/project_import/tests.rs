@@ -1,8 +1,10 @@
-use ozton_sim_core::{ColliderShape, SimRobotSpec};
+use ozton_sim_core::ColliderShape;
 use serde_json::json;
 
 use super::*;
 use crate::synthetic_onshape_fixture;
+
+mod wiring;
 
 #[test]
 fn imports_occurrence_geometry_and_preserves_the_saved_model() {
@@ -23,9 +25,9 @@ fn imports_occurrence_geometry_and_preserves_the_saved_model() {
     assert_eq!(meshes[0].vertices.len(), 8);
     assert!((meshes[0].aabb().unwrap().max[0] - 0.24).abs() < 1e-6);
     fs::write(&glb, &model).unwrap();
-    let saved = PreparedImport::from_files(&assembly, Some(&glb), None)
+    let saved = PreparedImport::from_files(&assembly, Some(&glb), Some(&spec_path))
         .unwrap()
-        .save(&spec_path)
+        .save()
         .unwrap();
     let saved_spec = SimRobotSpec::read(&spec_path).unwrap();
     let cad = saved_spec.cad.as_ref().unwrap();
@@ -44,9 +46,9 @@ fn imports_occurrence_geometry_and_preserves_the_saved_model() {
         matches!(&collider.shape, ColliderShape::ConvexPoints { points_m } if points_m.iter().any(|p| (p[0] - 0.24).abs() < 1e-6))
     }));
 
-    let same = PreparedImport::from_files(&assembly, Some(&glb), None)
+    let same = PreparedImport::from_files(&assembly, Some(&glb), Some(&spec_path))
         .unwrap()
-        .save(&spec_path)
+        .save()
         .unwrap();
     assert_eq!(
         saved.spec.cad.unwrap().glb_path,

@@ -220,23 +220,19 @@ pub fn import_onshape(
     if glb.is_some() && out_spec_json.is_none() {
         return Err("Provide an output spec path when importing a GLB".into());
     }
-    let robot_yaml = out_spec_json
-        .and_then(Path::parent)
-        .map(ozton_robot::source_path)
-        .filter(|path| path.is_file());
     let prepared = if source.starts_with("http://") || source.starts_with("https://") {
         if glb.is_some() {
             return Err("Use --glb with a local assembly JSON file".into());
         }
         let reference = OnshapeRef::parse_url(source).map_err(|error| error.to_string())?;
         let config = OnshapeConfig::from_env().map_err(|error| error.to_string())?;
-        PreparedImport::from_onshape(&config, &reference, robot_yaml.as_deref())
+        PreparedImport::from_onshape(&config, &reference, out_spec_json)
     } else {
-        PreparedImport::from_files(Path::new(source), glb, robot_yaml.as_deref())
+        PreparedImport::from_files(Path::new(source), glb, out_spec_json)
     }
     .map_err(|error| error.to_string())?;
     let res = match out_spec_json {
-        Some(path) => prepared.save(path).map_err(|error| error.to_string())?,
+        Some(_) => prepared.save().map_err(|error| error.to_string())?,
         None => prepared.into_result(),
     };
     Ok(json!({
