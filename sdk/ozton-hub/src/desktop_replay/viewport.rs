@@ -22,7 +22,7 @@ impl Replay {
         } else {
             Vec3::ZERO
         } + self.pan;
-        if !self.activate_camera(rect, target, 1.0) {
+        if !self.activate_camera(rect, target, 1.0, true) {
             return;
         }
         scene::draw(
@@ -47,7 +47,7 @@ impl Replay {
         robot_model: Option<&models::RobotModel>,
         pose: Option<[f32; 3]>,
     ) {
-        if self.activate_camera(rect, self.pan, 1.0) {
+        if self.activate_camera(rect, self.pan, 1.0, true) {
             if let Some(assets) = assets {
                 scene::draw_field(cfg, assets, scene::FieldLayout::Match);
             }
@@ -79,7 +79,7 @@ impl Replay {
         } else {
             Vec3::ZERO
         } + self.pan;
-        if !self.activate_camera(rect, target, 1.0) {
+        if !self.activate_camera(rect, target, 1.0, true) {
             return;
         }
         scene::draw_sim(
@@ -141,7 +141,7 @@ impl Replay {
                 distance.max(0.1) / DEFAULT_CAMERA_DISTANCE,
             )
         };
-        if self.activate_camera(rect, center + self.pan * scale, scale) {
+        if self.activate_camera(rect, center + self.pan * scale, scale, show_field) {
             if let Some(assets) = assets.filter(|_| show_field) {
                 scene::draw_field(cfg, assets, scene::FieldLayout::Match);
             }
@@ -149,11 +149,20 @@ impl Replay {
         }
     }
 
-    fn activate_camera(&self, rect: eg::Rect, target: Vec3, scale: f32) -> bool {
-        if rect.width() < 2.0 || rect.height() < 2.0 {
-            return false;
-        }
-        let distance = self.distance * scale;
+    pub(crate) fn build_camera(
+        &self,
+        rect: eg::Rect,
+        target: Vec3,
+        scale: f32,
+        auto_fit_field: bool,
+    ) -> Camera3D {
+        let aspect = (rect.width() / rect.height()).max(0.1);
+        let base_distance = if auto_fit_field && !self.user_adjusted {
+            self.fit_field_distance(aspect)
+        } else {
+            self.distance
+        };
+        let distance = base_distance * scale;
         let position = if self.top {
             target + vec3(0.0, distance, 0.0)
         } else {
@@ -164,8 +173,7 @@ impl Replay {
                     distance * self.pitch.cos() * self.az.cos(),
                 )
         };
-        scene::set_camera_scale(position, self.top.then_some(distance));
-        set_camera(&Camera3D {
+        Camera3D {
             position,
             target,
             up: if self.top {
@@ -185,8 +193,89 @@ impl Replay {
             },
             z_near: 0.08 * scale.min(1.0),
             z_far: 35.0 * scale.max(1.0),
-            aspect: Some(rect.width() / rect.height()),
-        });
+            aspect: Some(aspect),
+        }
+    }
+
+    fn activate_camera(
+        &self,
+        rect: eg::Rect,
+        target: Vec3,
+        scale: f32,
+        auto_fit_field: bool,
+    ) -> bool {
+        if rect.width() < 2.0 || rect.height() < 2.0 {
+            return false;
+        }
+        let camera = self.build_camera(rect, target, scale, auto_fit_field);
+        scene::set_camera_scale(camera.position, self.top.then_some(camera.fovy));
+        set_camera(&camera);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desktop_replay::{FIELD_HALF_M, FIELD_WALL_TOP_M};
+
+    fn assert_field_fits(replay: &Replay, width: f32, height: f32, label: &str) {
+        let rect = eg::Rect::from_min_size(eg::Pos2::ZERO, eg::vec2(width, height));
+        let cam = replay.build_camera(rect, Vec3::ZERO, 1.0, true);
+        let vp = cam.matrix();
+        for sx in [-FIELD_HALF_M, FIELD_HALF_M] {
+            for sy in [0.0, FIELD_WALL_TOP_M] {
+                for sz in [-FIELD_HALF_M, FIELD_HALF_M] {
+                    let clip = vp * vec4(sx, sy, sz, 1.0);
+                    assert!(clip.w > 0.0, "{label}: corner behind camera");
+                    let ndc_x = (clip.x / clip.w).abs();
+                    let ndc_y = (clip.y / clip.w).abs();
+                    assert!(
+                        ndc_x <= 0.87 && ndc_y <= 0.87,
+                        "{label}: field clipped at ({sx},{sy},{sz}) -> ndc=({ndc_x:.3},{ndc_y:.3})"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn default_and_reset_camera_fit_complete_field_across_aspects_and_preserve_user_control() {
+        let mut replay = Replay::default();
+        for (w, h, label) in [
+            (912.0, 750.0, "1440x900 center pane"),
+            (450.0, 750.0, "narrow split-right pane"),
+            (912.0, 360.0, "short split-below pane"),
+            (360.0, 780.0, "portrait narrow pane"),
+        ] {
+            assert_field_fits(&replay, w, h, label);
+        }
+
+        // Top-down orthographic view also fits across aspects.
+        replay.top = true;
+        for (w, h, label) in [
+            (912.0, 750.0, "top 1440x900"),
+            (450.0, 750.0, "top split-right"),
+            (912.0, 360.0, "top split-below"),
+        ] {
+            assert_field_fits(&replay, w, h, label);
+        }
+
+        // Once user adjusts camera, resizing does not overwrite their chosen distance.
+        replay.top = false;
+        replay.user_adjusted = true;
+        replay.distance = 3.2;
+        let cam_narrow = replay.build_camera(
+            eg::Rect::from_min_size(eg::Pos2::ZERO, eg::vec2(400.0, 800.0)),
+            Vec3::ZERO,
+            1.0,
+            true,
+        );
+        assert!((cam_narrow.position.length() - 3.2).abs() < 1e-4);
+
+        // Reset camera restores aspect-aware auto-fit.
+        replay.reset_camera();
+        assert!(!replay.user_adjusted);
+        assert_field_fits(&replay, 450.0, 750.0, "after reset in narrow split");
     }
 }
