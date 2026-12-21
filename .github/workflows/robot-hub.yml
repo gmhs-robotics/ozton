@@ -46,6 +46,7 @@ jobs:
       - run: cargo check -p ozton-cli
       - run: cargo check --locked -p ozton-hub
       - run: cargo test -p ozton-analysis --lib
+      - run: cargo test --locked -p ozton-sim-onshape
       - run: cargo test --locked -p ozton-hub --bin ozton-hub
       - run: cargo run --quiet -p ozton-cli -- capabilities
       - run: |

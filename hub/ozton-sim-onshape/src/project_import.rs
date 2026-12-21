@@ -81,22 +81,30 @@ impl PreparedImport {
     ) -> Result<Self, ImportError> {
         let client = OnshapeClient::new(config);
         let mut doc = client.get_assembly(reference)?;
+        let revision = reference.pin_workspace(&doc.root_assembly.document_microversion)?;
         doc.root_assembly
             .document_id
             .clone_from(&reference.document_id);
         doc.root_assembly
             .element_id
             .clone_from(&reference.element_id);
-        if let Ok(properties) = client.get_mass_properties(reference) {
-            doc.mass_properties = properties;
-        }
-        let bytes = client.export_glb(reference)?;
+        let mass_warning = match client.get_mass_properties(&revision) {
+            Ok(properties) => {
+                doc.mass_properties = properties;
+                None
+            }
+            Err(error) => Some(format!(
+                "Onshape assembly mass properties are unavailable ({error}). Review estimated masses and moments of inertia before using the simulation."
+            )),
+        };
+        let bytes = client.export_glb(&revision)?;
         let mut import = Self::prepare(&doc, Some(bytes), output_spec)?;
+        import.result.report.warnings.extend(mass_warning);
         import.result.spec.source = SpecSource::Onshape {
-            document_id: reference.document_id.clone(),
-            wvm_type: reference.wvm_type.clone(),
-            wvm_id: reference.wvm_id.clone(),
-            element_id: reference.element_id.clone(),
+            document_id: revision.document_id,
+            wvm_type: revision.wvm_type,
+            wvm_id: revision.wvm_id,
+            element_id: revision.element_id,
         };
         Ok(import)
     }

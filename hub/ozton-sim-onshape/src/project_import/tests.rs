@@ -4,6 +4,7 @@ use serde_json::json;
 use super::*;
 use crate::synthetic_onshape_fixture;
 
+mod onshape;
 mod wiring;
 
 #[test]
