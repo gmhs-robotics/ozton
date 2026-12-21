@@ -53,3 +53,72 @@ fn replay_sessions_keep_independent_cursors_and_selection() {
         PathBuf::from("second.log")
     );
 }
+
+#[test]
+fn design_v21_concurrent_multi_instance_sessions_and_split_views() {
+    use super::SplitMode;
+    use crate::desktop_field::camera::CameraView;
+
+    let mut field = Workspace::default();
+    // Two instances of every source kind concurrently (8 independent sessions).
+    let usb_a = field.add(Source::Usb(Default::default()));
+    let usb_b = field.add(Source::Usb(Default::default()));
+    let cam_a = field.add(Source::Camera(CameraView::new("overhead".into())));
+    let cam_b = field.add(Source::Camera(CameraView::new("side".into())));
+    let rep_a = field.add(recording("west-04.log", &[15.0]));
+    let rep_b = field.add(recording("west-04.log", &[15.0]));
+    let sim_a = field.add(Source::Simulation(Default::default()));
+    let sim_b = field.add(Source::Simulation(Default::default()));
+
+    assert_eq!(field.tabs.len(), 8);
+    assert_ne!(usb_a, usb_b);
+    assert_ne!(cam_a, cam_b);
+    assert_ne!(rep_a, rep_b);
+    assert_ne!(sim_a, sim_b);
+
+    // Independent clocks on two replays of the same file.
+    field.tab_mut(rep_a).unwrap().replay.t = 6.45;
+    field.tab_mut(rep_b).unwrap().replay.t = 1.25;
+    assert_eq!(field.tab_mut(rep_a).unwrap().replay.t, 6.45);
+    assert_eq!(field.tab_mut(rep_b).unwrap().replay.t, 1.25);
+
+    // New view of session splits right and preserves original session.
+    let dup = field.new_view_of(rep_a).unwrap();
+    assert_eq!(field.split_mode, SplitMode::SplitRight);
+    assert_eq!(field.active, Some(dup));
+    assert_eq!(field.secondary, Some(rep_a));
+
+    // Split below and reset layout.
+    field.set_split(SplitMode::SplitBelow);
+    assert_eq!(field.split_mode, SplitMode::SplitBelow);
+    field.reset_layout();
+    assert_eq!(field.split_mode, SplitMode::Single);
+    assert!(field.secondary.is_none());
+}
+
+#[test]
+fn design_v21_responsive_breakpoints_match_spec() {
+    use crate::theme::responsive_layout;
+
+    // 1280 and 1010 show default nav + field + inspector.
+    for w in [1920.0, 1440.0, 1280.0, 1010.0] {
+        let r = responsive_layout(w);
+        assert!(r.show_nav, "w={w}");
+        assert!(r.show_inspector, "w={w}");
+        assert!(!r.inspector_overlay, "w={w}");
+    }
+    // Below 1010 collapses nav while keeping inspector.
+    for w in [1009.0, 800.0, 769.0] {
+        let r = responsive_layout(w);
+        assert!(!r.show_nav, "w={w}");
+        assert!(r.show_inspector, "w={w}");
+        assert!(!r.inspector_overlay, "w={w}");
+    }
+    // Below 769 moves inspector into dismissible overlay too.
+    for w in [768.0, 480.0] {
+        let r = responsive_layout(w);
+        assert!(!r.show_nav, "w={w}");
+        assert!(!r.show_inspector, "w={w}");
+        assert!(r.inspector_overlay, "w={w}");
+    }
+}

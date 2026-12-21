@@ -1,6 +1,6 @@
 use egui_macroquad::egui as eg;
 
-use super::super::{Data, Source, Tab, Workspace};
+use super::super::{Data, Source, SplitMode, Tab, Workspace};
 use crate::{desktop_replay::draw_fps_overlay, theme};
 
 impl Tab {
@@ -63,15 +63,27 @@ impl Tab {
 
 impl Workspace {
     pub(super) fn viewports(&mut self, ui: &mut eg::Ui) {
-        let visible: Vec<_> = self
-            .tabs
-            .iter()
-            .filter(|tab| Some(tab.id) == self.active || (self.tiled && tab.pinned))
-            .map(|tab| tab.id)
-            .collect();
+        let visible: Vec<u64> = match self.split_mode {
+            SplitMode::SplitRight | SplitMode::SplitBelow => {
+                let mut ids = Vec::new();
+                if let Some(a) = self.active {
+                    ids.push(a);
+                }
+                if let Some(b) = self.secondary.filter(|b| Some(*b) != self.active) {
+                    ids.push(b);
+                }
+                ids
+            }
+            SplitMode::Single => self
+                .tabs
+                .iter()
+                .filter(|tab| Some(tab.id) == self.active || (self.tiled && tab.pinned))
+                .map(|tab| tab.id)
+                .collect(),
+        };
         if visible.is_empty() {
             ui.centered_and_justified(|ui| {
-                ui.label("Open a USB, replay, simulation, or companion session.")
+                ui.label("Open a USB, Camera, Replay, or Simulation session from + Source.")
             });
             return;
         }
@@ -79,11 +91,24 @@ impl Workspace {
         let mut focus = None;
         let active = self.active;
         let show_titles = visible.len() > 1 || self.hide_sidebar;
-        for (id, rect) in visible
-            .iter()
-            .copied()
-            .zip(tile_rects(available, visible.len()))
-        {
+        let rects: Vec<eg::Rect> = match (self.split_mode, visible.len()) {
+            (SplitMode::SplitRight, 2) => {
+                let mid = available.center().x;
+                vec![
+                    eg::Rect::from_min_max(available.min, eg::pos2(mid - 1.0, available.max.y)),
+                    eg::Rect::from_min_max(eg::pos2(mid + 1.0, available.min.y), available.max),
+                ]
+            }
+            (SplitMode::SplitBelow, 2) => {
+                let mid = available.center().y;
+                vec![
+                    eg::Rect::from_min_max(available.min, eg::pos2(available.max.x, mid - 1.0)),
+                    eg::Rect::from_min_max(eg::pos2(available.min.x, mid + 1.0), available.max),
+                ]
+            }
+            _ => tile_rects(available, visible.len()).collect(),
+        };
+        for (id, rect) in visible.iter().copied().zip(rects) {
             let Some(tab) = self.tab_mut(id) else {
                 continue;
             };

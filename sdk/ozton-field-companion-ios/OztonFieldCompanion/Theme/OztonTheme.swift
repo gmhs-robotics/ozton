@@ -1,20 +1,20 @@
 import SwiftUI
 
-/// Matches the desktop Ozton Hub accent choices in `sdk/ozton-hub/src/desktop_theme.rs`.
+/// Matches the Ozton Design Contract v2.1 `#tokens` accent choices.
 enum OztonAccent: String, CaseIterable, Identifiable, Sendable {
-    case overrideGold = "override"
-    case classicCyan = "cyan"
-    case pushBackOrange = "push_back"
-    case highStakesLime = "high_stakes"
+    case overrideGold = "Override"
+    case classicCyan = "Cyan"
+    case pushBackOrange = "PushBack"
+    case highStakesLime = "HighStakes"
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .overrideGold: "Override Gold"
-        case .classicCyan: "Classic Cyan"
-        case .pushBackOrange: "Push Back Orange"
-        case .highStakesLime: "High Stakes Lime"
+        case .overrideGold: "Override"
+        case .classicCyan: "Cyan"
+        case .pushBackOrange: "Push Back"
+        case .highStakesLime: "High Stakes"
         }
     }
 
@@ -32,8 +32,41 @@ enum OztonAccent: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Exact desktop Ozton Hub surface & semantic color tokens.
+enum OztonAppearance: String, CaseIterable, Identifiable, Sendable {
+    case dark = "Dark"
+    case light = "Light"
+    case system = "System"
+
+    var id: String { rawValue }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .dark: .dark
+        case .light: .light
+        case .system: nil
+        }
+    }
+}
+
+enum OztonUnits: String, CaseIterable, Identifiable, Sendable {
+    case inches = "Inches"
+    case meters = "Meters"
+
+    var id: String { rawValue }
+
+    func formatLength(meters: Double) -> String {
+        switch self {
+        case .inches:
+            String(format: "%.1f in", meters / 0.0254)
+        case .meters:
+            String(format: "%.2f m", meters)
+        }
+    }
+}
+
+/// Exact Ozton Design Contract v2.1 `#tokens` surface & semantic color tokens.
 struct OztonPalette: Sendable {
+    let brand: Color
     let bg: Color
     let panel: Color
     let raised: Color
@@ -47,8 +80,15 @@ struct OztonPalette: Sendable {
     let red: Color
     let blue: Color
     let green: Color
+    let onAction: Color
+    let muted: Color
+    let outline: Color
+    let danger: Color
+    let dangerPressed: Color
+    let onDanger: Color
 
     init(colorScheme: ColorScheme, accent: OztonAccent = .overrideGold) {
+        self.brand = Color(hex: 0xF5C518)
         self.accent = accent.color(for: colorScheme)
         if colorScheme == .light {
             bg = Color(hex: 0xE5E8ED)
@@ -63,6 +103,12 @@ struct OztonPalette: Sendable {
             red = Color(hex: 0xC8111C)
             blue = Color(hex: 0x0D50FB)
             green = Color(hex: 0x1E732C)
+            onAction = .white
+            muted = Color(hex: 0x515864)
+            outline = Color(hex: 0x6E737E)
+            danger = Color(hex: 0xA81924)
+            dangerPressed = Color(hex: 0x791020)
+            onDanger = Color(hex: 0xFBFCFD)
         } else {
             bg = Color(hex: 0x121317)
             panel = Color(hex: 0x1B1D22)
@@ -76,7 +122,95 @@ struct OztonPalette: Sendable {
             red = Color(hex: 0xE0414A)
             blue = Color(hex: 0x4D7BF0)
             green = Color(hex: 0x4FBF62)
+            onAction = Color(hex: 0x121317)
+            muted = Color(hex: 0xB7BAC4)
+            outline = Color(hex: 0x848894)
+            danger = Color(hex: 0xFF969A)
+            dangerPressed = Color(hex: 0xFFCBCF)
+            onDanger = Color(hex: 0x1B1D22)
         }
+    }
+}
+
+/// Exact Ozton Design Contract v2.1 `#mark` (64×64 viewBox) vector shape.
+struct OztonMarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 64.0
+        let sy = rect.height / 64.0
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        path.move(to: p(16, 2))
+        path.addLine(to: p(48, 2))
+        path.addLine(to: p(59, 13))
+        path.addLine(to: p(22, 50))
+        path.addLine(to: p(43, 50))
+        path.addLine(to: p(50, 43))
+        path.addLine(to: p(50, 31))
+        path.addLine(to: p(62, 19))
+        path.addLine(to: p(62, 48))
+        path.addLine(to: p(48, 62))
+        path.addLine(to: p(16, 62))
+        path.addLine(to: p(5, 51))
+        path.addLine(to: p(42, 14))
+        path.addLine(to: p(21, 14))
+        path.addLine(to: p(14, 21))
+        path.addLine(to: p(14, 33))
+        path.addLine(to: p(2, 45))
+        path.addLine(to: p(2, 16))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// v2.1 iOS prominent primary button (50 pt min height, 16 pt inset, 12 pt radius).
+struct OztonPrimaryButtonStyle: ButtonStyle {
+    let palette: OztonPalette
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, 16)
+            .foregroundStyle(isEnabled ? palette.onAction : palette.muted)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(isEnabled ? palette.accent.opacity(configuration.isPressed ? 0.86 : 1.0) : palette.panel)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(
+                        isEnabled ? Color.clear : palette.outline,
+                        style: StrokeStyle(lineWidth: 1, dash: isEnabled ? [] : [5, 4])
+                    )
+            )
+    }
+}
+
+/// v2.1 iOS secondary button (50 pt min height, 16 pt inset, 12 pt radius, 1 pt outline).
+struct OztonSecondaryButtonStyle: ButtonStyle {
+    let palette: OztonPalette
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, 16)
+            .foregroundStyle(isEnabled ? palette.text : palette.muted)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(palette.raised.opacity(configuration.isPressed ? 0.78 : 1.0))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(
+                        palette.outline,
+                        style: StrokeStyle(lineWidth: 1, dash: isEnabled ? [] : [5, 4])
+                    )
+            )
     }
 }
 
@@ -91,44 +225,30 @@ extension Color {
     }
 }
 
-struct OztonEyebrow: View {
-    let text: String
+struct OztonBrandBar: View {
     let palette: OztonPalette
+    let statusTitle: String
+    let isConnected: Bool
+    let onTapStatus: () -> Void
 
     var body: some View {
-        Text(text.uppercased())
-            .font(.caption2.weight(.bold).monospaced())
-            .tracking(1.1)
-            .foregroundStyle(palette.accent)
-    }
-}
-
-struct OztonMetricTile: View {
-    let label: String
-    let value: String
-    let valueColor: Color
-    let palette: OztonPalette
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .font(.caption2)
-                .foregroundStyle(palette.dim)
-            Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(valueColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+        HStack(spacing: 10) {
+            OztonMarkShape()
+                .fill(palette.text)
+                .frame(width: 24, height: 24)
+                .accessibilityHidden(true)
+            Text("Ozton Hub")
+                .font(.headline)
+                .foregroundStyle(palette.text)
+            Spacer()
+            Button(action: onTapStatus) {
+                Text(statusTitle)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(isConnected ? palette.green : palette.accent)
+                    .frame(minHeight: 44)
+            }
+            .accessibilityLabel("Hub connection: \(statusTitle)")
+            .accessibilityHint("Opens Hub connection controls")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(palette.raised, in: RoundedRectangle(cornerRadius: 6))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(palette.border, lineWidth: 1)
-        )
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label): \(value)")
     }
 }

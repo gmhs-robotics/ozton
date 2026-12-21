@@ -1,10 +1,12 @@
 import SwiftUI
 import UIKit
 
-/// Primary Field Scanner workspace. Runs 100% offline with zero Hub dependency,
-/// requesting camera permission only when the user opens/starts scanning.
+/// Pushed live Field scan screen per Ozton Design Contract v2.1 Plate 2 & §07.
+/// Hides the tab bar, retains Back + global Hub status, requests camera access on entry,
+/// works 100% offline, and gates explicit fresh `Send pose` on connected + valid + fresh + idle.
 struct FieldScannerView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Bindable var store: CompanionStore
 
@@ -13,361 +15,273 @@ struct FieldScannerView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                palette.bg.ignoresSafeArea()
+        ZStack {
+            palette.bg.ignoresSafeArea()
 
-                if store.isPreviewing {
-                    activeScannerLayout
-                } else {
-                    readyOrPermissionLayout
-                }
-            }
-            .navigationTitle("Field Scanner")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    connectionPill
-                }
-            }
-            .onAppear {
-                store.refreshCameraAvailability()
-            }
-        }
-    }
-
-    // MARK: - Active Full-Screen Scanner
-
-    private var activeScannerLayout: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
-            let isFresh = store.isCurrentPoseFresh(now: timeline.date)
-            VStack(spacing: 0) {
-                ZStack {
-                    Color.black
-                    CameraPreviewLayerView(session: store.captureService.session) { orientation in
-                        store.updateInterfaceOrientation(orientation)
-                    }
-                    FieldOverlayCanvas(
-                        frame: store.liveFrame,
-                        fieldMap: store.fieldMap,
-                        showFieldBoundary: store.showFieldBoundary,
-                        isPoseFresh: isFresh,
-                        accentColor: palette.accent
-                    )
-                }
-                .overlay(alignment: .top) {
-                    topStatusStrip(now: timeline.date, isFresh: isFresh)
-                        .padding(10)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                bottomHUDPanel(now: timeline.date, isFresh: isFresh)
-            }
-        }
-    }
-
-    private func topStatusStrip(now: Date, isFresh: Bool) -> some View {
-        HStack(spacing: 8) {
-            poseStatusBadge(isFresh: isFresh)
-
-            if let outlines = store.liveFrame?.analysis.outlines {
-                let gpsIDs = outlines.filter { $0.kind == .gps }.map(\.id).sorted()
-                ForEach(gpsIDs, id: \.self) { id in
-                    Text("GPS \(id)")
-                        .font(.caption2.bold().monospaced())
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .foregroundStyle(palette.bg)
-                        .background(palette.accent, in: Capsule())
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            if store.publisher.isPublishing {
-                Label("LIVE", systemImage: "dot.radiowaves.left.and.right")
-                    .font(.caption2.bold().monospaced())
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .foregroundStyle(.white)
-                    .background(palette.red, in: Capsule())
-                    .accessibilityLabel("Streaming live to Ozton Hub")
-            }
-        }
-    }
-
-    private func poseStatusBadge(isFresh: Bool) -> some View {
-        let (title, icon, tint): (String, String, Color) = {
-            guard let frame = store.liveFrame else {
-                return ("Starting…", "camera.metering.center.weighted", palette.dim)
-            }
-            if frame.analysis.pose != nil {
-                return isFresh
-                    ? ("Localized", "checkmark.circle.fill", palette.green)
-                    : ("Stale Pose", "clock.badge.exclamationmark", palette.red)
-            }
-            switch frame.analysis.status {
-            case .noCalibration:
-                return ("No Intrinsics", "camera.aperture", palette.yellow)
-            case .metalUnavailable:
-                return ("GPU Unavailable", "exclamationmark.triangle.fill", palette.red)
-            default:
-                return ("No Fix", "scope", palette.yellow)
-            }
-        }()
-
-        return Label(title, systemImage: icon)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .foregroundStyle(tint)
-            .background(palette.deep.opacity(0.86), in: Capsule())
-            .overlay(Capsule().strokeBorder(tint.opacity(0.6), lineWidth: 1))
-    }
-
-    private func bottomHUDPanel(now: Date, isFresh: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let pose = store.liveFrame?.analysis.pose, isFresh {
-                let headingDeg = pose.headingRad * 180.0 / .pi
-                HStack(spacing: 6) {
-                    OztonMetricTile(
-                        label: "Right (X)",
-                        value: String(format: "%+.2f m", pose.xM),
-                        valueColor: palette.text,
-                        palette: palette
-                    )
-                    OztonMetricTile(
-                        label: "Fwd (Y)",
-                        value: String(format: "%+.2f m", pose.yM),
-                        valueColor: palette.text,
-                        palette: palette
-                    )
-                    OztonMetricTile(
-                        label: "Height (Z)",
-                        value: String(format: "%.2f m", pose.zM),
-                        valueColor: palette.text,
-                        palette: palette
-                    )
-                    OztonMetricTile(
-                        label: "Heading",
-                        value: String(format: "%+.1f°", headingDeg),
-                        valueColor: palette.accent,
-                        palette: palette
-                    )
-                }
+            if store.cameraAvailability == .denied || store.cameraAvailability == .restricted {
+                permissionDeniedView
+            } else if store.cameraAvailability == .unavailable {
+                cameraUnavailableView
             } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "viewfinder")
-                        .foregroundStyle(palette.yellow)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(store.liveFrame?.analysis.pose != nil ? "Pose Stale" : "No Fix")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(palette.text)
-                        Text(noFixExplanation)
-                            .font(.caption)
-                            .foregroundStyle(palette.dim)
-                            .lineLimit(2)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(palette.raised, in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border, lineWidth: 1))
+                scannerWorkspace
             }
+        }
+        .navigationTitle("Field scan")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(store.connectionState.badgeTitle) {
+                    store.isHubSheetPresented = true
+                }
+                .font(.subheadline)
+                .foregroundStyle(store.isConnected ? palette.green : palette.muted)
+                .accessibilityLabel("Hub status: \(store.connectionState.badgeTitle)")
+            }
+        }
+        .task {
+            await store.startCameraPreview()
+        }
+        .onDisappear {
+            store.stopCameraPreview()
+        }
+    }
+
+    // MARK: - Live Scanner Workspace (Portrait & Landscape Adaptive)
+
+    private var scannerWorkspace: some View {
+        GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height && geo.size.width >= 560
+            TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
+                let isFresh = store.isCurrentPoseFresh(now: timeline.date)
+                if isLandscape {
+                    HStack(spacing: 0) {
+                        cameraStage(isFresh: isFresh)
+                            .frame(width: geo.size.width * 0.56)
+                        ScrollView {
+                            summaryColumn(now: timeline.date, isFresh: isFresh)
+                                .padding(16)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(palette.bg)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        cameraStage(isFresh: isFresh)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: max(260, geo.size.height * 0.56))
+                        ScrollView {
+                            summaryColumn(now: timeline.date, isFresh: isFresh)
+                                .padding(16)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(palette.bg)
+                    }
+                }
+            }
+        }
+    }
+
+    private func cameraStage(isFresh: Bool) -> some View {
+        ZStack {
+            Color(hex: 0x0C0D10)
+            CameraPreviewLayerView(session: store.captureService.session) { orientation in
+                store.updateInterfaceOrientation(orientation)
+            }
+            FieldOverlayCanvas(
+                frame: store.liveFrame,
+                fieldMap: store.fieldMap,
+                showFieldBoundary: store.showFieldBoundary,
+                isPoseFresh: isFresh,
+                accentColor: palette.accent
+            )
+        }
+        .overlay(alignment: .top) {
+            Text("Observed  ━━     Inferred  ┄┄")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Color(hex: 0xECECEE))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color(hex: 0x0C0D10, alpha: 0.72), in: Capsule())
+                .padding(.top, 10)
+                .accessibilityLabel("Solid lines show observed GPS strips. Dashed lines show inferred field edges.")
+        }
+    }
+
+    private func summaryColumn(now: Date, isFresh: Bool) -> some View {
+        let gpsCount = store.liveFrame?.analysis.outlines.filter { $0.kind == .gps }.count ?? 0
+        let pose = isFresh ? store.liveFrame?.analysis.pose : nil
+
+        return VStack(alignment: .leading, spacing: 14) {
+            // Headline state per v2.1 §07
+            Text(stateHeadline(pose: pose, gpsCount: gpsCount, isFresh: isFresh))
+                .font(.title2.weight(.bold))
+                .foregroundStyle(palette.text)
+
+            // Key readings (Heading + X/Y in chosen units, or "—" with Accessible "Unavailable")
+            VStack(spacing: 8) {
+                readingRow(
+                    label: "Heading",
+                    value: pose.map { String(format: "%.1f°", $0.headingRad * 180.0 / .pi) } ?? "—",
+                    unavailable: pose == nil
+                )
+                readingRow(
+                    label: "Position",
+                    value: pose.map {
+                        "\(store.selectedUnits.formatLength(meters: $0.xM)), \(store.selectedUnits.formatLength(meters: $0.yM))"
+                    } ?? "—",
+                    unavailable: pose == nil
+                )
+            }
+
+            // Actionable guidance or send status
+            Text(guidanceMessage(pose: pose, gpsCount: gpsCount, isFresh: isFresh))
+                .font(.body)
+                .foregroundStyle(palette.muted)
 
             if store.showTelemetryHUD, let metrics = store.liveFrame?.metrics {
                 let ageMs = max(0, now.timeIntervalSince(metrics.capturedAt) * 1000.0)
                 HStack(spacing: 12) {
-                    telemetryItem("FPS", String(format: "%.1f", metrics.analyzedFPS))
-                    telemetryItem("GPU", String(format: "%.1f ms", metrics.gpuTimeMs))
-                    telemetryItem("Age", String(format: "%.0f ms", ageMs))
-                    telemetryItem("Drops", "\(metrics.droppedFrames)")
-                    if let pose = store.liveFrame?.analysis.pose, isFresh {
-                        telemetryItem("RMSE", String(format: "%.2f px", pose.reprojectionRMSEPx))
-                    }
-                    Spacer()
+                    Text(String(format: "%.1f FPS", metrics.analyzedFPS))
+                    Text(String(format: "GPU %.1f ms", metrics.gpuTimeMs))
+                    Text(String(format: "Age %.0f ms", ageMs))
+                    Text("Drops \(metrics.droppedFrames)")
                 }
-                .font(.caption2.monospacedDigit())
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(palette.dim)
             }
 
-            HStack(spacing: 8) {
-                Button("Stop", systemImage: "stop.fill", role: .destructive) {
-                    store.stopCameraPreview()
+            // Bottom action group per v2.1 Plate 2 & §07
+            if !store.isConnected {
+                Button("Connect to Hub") {
+                    store.isHubSheetPresented = true
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Toggle("Boundary", isOn: $store.showFieldBoundary)
-                    .toggleStyle(.button)
-                    .controlSize(.small)
-                    .tint(palette.accent)
-
-                Spacer()
-
-                if store.isConnected {
-                    if store.publisher.isPublishing {
-                        Button("Stop Stream", systemImage: "antenna.radiowaves.left.and.right.slash") {
+                .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
+            } else {
+                HStack(spacing: 8) {
+                    Button(store.publisher.isPublishing ? "Stop stream" : "Stream") {
+                        if store.publisher.isPublishing {
                             store.stopStreamingToHub()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(palette.red)
-                        .controlSize(.small)
-                    } else {
-                        Button("Stream to Hub", systemImage: "antenna.radiowaves.left.and.right") {
+                        } else {
                             Task { await store.startCameraPublishing() }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(palette.accent)
-                        .foregroundStyle(palette.bg)
-                        .controlSize(.small)
                     }
-                } else {
-                    Label("Local Only", systemImage: "lock.shield")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(palette.dim)
-                        .accessibilityLabel("Local scanning only. Connect a Hub in the Hub tab to stream.")
+                    .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
+
+                    Button {
+                        Task { await store.sendCurrentPose() }
+                    } label: {
+                        if store.sendPoseState == .sending {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text("Sending…")
+                            }
+                        } else {
+                            Text("Send pose")
+                        }
+                    }
+                    .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
+                    .disabled(!store.canSendPose(now: now))
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(palette.panel)
-        .overlay(alignment: .top) {
-            Rectangle().fill(palette.border).frame(height: 1)
-        }
     }
 
-    private func telemetryItem(_ label: String, _ value: String) -> some View {
-        HStack(spacing: 3) {
+    private func readingRow(label: String, value: String, unavailable: Bool) -> some View {
+        HStack {
             Text(label)
-                .foregroundStyle(palette.dimmer)
+                .font(.body)
+                .foregroundStyle(palette.muted)
+            Spacer()
             Text(value)
-                .foregroundStyle(palette.text)
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(unavailable ? palette.dim : palette.text)
+                .accessibilityLabel(unavailable ? "\(label) unavailable" : "\(label) \(value)")
         }
     }
 
-    private var noFixExplanation: String {
-        guard let frame = store.liveFrame else {
-            return "Aim at two adjacent VEX GPS field walls."
+    private func stateHeadline(pose: GpsPoseEstimate?, gpsCount: Int, isFresh: Bool) -> String {
+        if pose != nil {
+            return "Field located"
         }
-        if frame.analysis.pose != nil {
-            return "Last localized pose is older than 0.5 s."
+        if store.liveFrame?.analysis.pose != nil && !isFresh {
+            return "Pose stale"
         }
-        switch frame.analysis.status {
-        case .noCalibration:
-            return "Waiting for live calibrated camera intrinsics from iOS."
-        case .ambiguous:
-            return "Multiple conflicting pose hypotheses; reposition to see two clear walls."
-        case .metalUnavailable:
-            return "Metal GPU vision pipeline is unavailable on this device."
-        default:
-            return "Aim at two adjacent VEX GPS walls for a calibrated 3D pose."
+        if gpsCount == 1 {
+            return "1 GPS strip observed"
         }
+        if store.liveFrame?.analysis.status == .noCalibration {
+            return "Intrinsics unavailable"
+        }
+        return "Searching for field"
     }
 
-    // MARK: - Pre-Launch / Permission Layout
-
-    private var readyOrPermissionLayout: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    OztonEyebrow(text: "Ozton Hub · Optical GPS", palette: palette)
-                    Text("Field Scanner")
-                        .font(.largeTitle.weight(.bold))
-                        .foregroundStyle(palette.text)
-                    Text("Point the rear camera at the VEX field walls to detect stock GPS strips, project the field boundary, and solve live calibrated camera pose on Metal. Works completely offline.")
-                        .font(.subheadline)
-                        .foregroundStyle(palette.dim)
-                }
-
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Label(store.cameraAvailability.statusLabel, systemImage: "camera.viewfinder")
-                            .font(.headline)
-                            .foregroundStyle(palette.text)
-                        Spacer()
-                        Text(store.isConnected ? "Hub Connected" : "Offline Ready")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .foregroundStyle(store.isConnected ? palette.green : palette.accent)
-                            .background(palette.raised, in: Capsule())
-                    }
-
-                    Text(store.cameraAvailability.detailMessage)
-                        .font(.footnote)
-                        .foregroundStyle(palette.dim)
-
-                    if let note = store.cameraStatusNote {
-                        Text(note)
-                            .font(.footnote)
-                            .foregroundStyle(palette.yellow)
-                    }
-
-                    if store.cameraAvailability.shouldOfferSettingsLink {
-                        Button("Open iOS Settings", systemImage: "gear") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                openURL(url)
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(palette.accent)
-                        .foregroundStyle(palette.bg)
-                    } else {
-                        Button {
-                            Task { await store.startCameraPreview() }
-                        } label: {
-                            HStack {
-                                if store.isCameraStarting {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Image(systemName: "viewfinder")
-                                }
-                                Text(store.isCameraStarting ? "Starting Camera…" : "Start Field Scanner")
-                                    .fontWeight(.semibold)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(palette.accent)
-                        .foregroundStyle(palette.bg)
-                        .disabled(!store.canStartCamera)
-                    }
-                }
-                .padding(16)
-                .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(palette.border, lineWidth: 1)
-                )
-
-                VStack(alignment: .leading, spacing: 8) {
-                    OztonEyebrow(text: "Privacy & Transmission", palette: palette)
-                    Label("Local GPU scanning never sends video or pose data.", systemImage: "cpu")
-                        .font(.footnote)
-                        .foregroundStyle(palette.dim)
-                    Label("Live streaming requires both a connected Hub and tapping Stream to Hub.", systemImage: "network")
-                        .font(.footnote)
-                        .foregroundStyle(palette.dim)
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(palette.border, lineWidth: 1)
-                )
+    private func guidanceMessage(pose: GpsPoseEstimate?, gpsCount: Int, isFresh: Bool) -> String {
+        if let pose {
+            if !store.isConnected {
+                return "Local only. Connect to send this pose."
             }
-            .padding(16)
+            if !store.isPoseMapMatched {
+                return "Phone and Hub field maps do not match."
+            }
+            switch store.sendPoseState {
+            case .acknowledged:
+                return "Pose acknowledged by Hub (\(String(format: "%.2f px", pose.reprojectionRMSEPx)) RMSE)."
+            case .failed(let reason):
+                return reason
+            case .sending:
+                return "Waiting for Hub acknowledgment…"
+            case .idle:
+                return "Connected. Tap Send pose to share this calibrated frame."
+            }
         }
+        if store.liveFrame?.analysis.pose != nil && !isFresh {
+            return "Tracking paused or stale. Aim at two adjacent walls to reacquire."
+        }
+        if gpsCount == 1 {
+            return "Aim at an adjacent VEX GPS wall to complete 3D pose."
+        }
+        if store.liveFrame?.analysis.status == .noCalibration {
+            return "Waiting for live camera intrinsics from iOS."
+        }
+        return "Aim at two adjacent VEX GPS walls."
     }
 
-    private var connectionPill: some View {
-        Label(store.connectionState.badgeTitle, systemImage: store.isConnected ? "checkmark.circle.fill" : "bolt.slash")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(store.isConnected ? palette.green : palette.dim)
+    // MARK: - Permission Denied / Unavailable
+
+    private var permissionDeniedView: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Camera access required")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(palette.text)
+            Text("Ozton Hub uses the rear camera in Field scan to read stock VEX GPS wall strips locally on this iPhone. Nothing is sent unless you connect to a Hub and choose to send.")
+                .font(.body)
+                .foregroundStyle(palette.muted)
+            HStack(spacing: 8) {
+                Button("Back") { dismiss() }
+                    .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        openURL(url)
+                    }
+                }
+                .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
+            }
+        }
+        .padding(24)
+    }
+
+    private var cameraUnavailableView: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Camera unavailable")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(palette.text)
+            Text(store.cameraAvailability.detailMessage)
+                .font(.body)
+                .foregroundStyle(palette.muted)
+            Button("Back") { dismiss() }
+                .buttonStyle(OztonSecondaryButtonStyle(palette: palette))
+        }
+        .padding(24)
     }
 }

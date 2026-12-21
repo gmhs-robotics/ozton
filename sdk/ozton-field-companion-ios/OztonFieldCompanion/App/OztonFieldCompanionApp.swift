@@ -8,7 +8,7 @@ struct OztonFieldCompanionApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(store: store)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(store.selectedAppearance.colorScheme)
         }
         .onChange(of: scenePhase) { _, newPhase in
             store.handleScenePhaseChange(isActive: newPhase == .active)

@@ -34,6 +34,7 @@
 		B40000000000000000000004 /* FieldScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000004 /* FieldScannerView.swift */; };
 		B40000000000000000000005 /* HubWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000005 /* HubWorkspaceView.swift */; };
 		B40000000000000000000006 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000006 /* SettingsView.swift */; };
+		B40000000000000000000007 /* ToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000007 /* ToolsView.swift */; };
 		B20000000000000000000001 /* FixtureLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000001 /* FixtureLoader.swift */; };
 		B20000000000000000000002 /* MockURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000002 /* MockURLProtocol.swift */; };
 		B20000000000000000000003 /* CompanionProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000003 /* CompanionProtocolTests.swift */; };
@@ -103,6 +104,7 @@
 		F40000000000000000000004 /* FieldScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldScannerView.swift; sourceTree = "<group>"; };
 		F40000000000000000000005 /* HubWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubWorkspaceView.swift; sourceTree = "<group>"; };
 		F40000000000000000000006 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		F40000000000000000000007 /* ToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolsView.swift; sourceTree = "<group>"; };
 		F20000000000000000000001 /* FixtureLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FixtureLoader.swift; sourceTree = "<group>"; };
 		F20000000000000000000002 /* MockURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockURLProtocol.swift; sourceTree = "<group>"; };
 		F20000000000000000000003 /* CompanionProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionProtocolTests.swift; sourceTree = "<group>"; };
@@ -244,6 +246,7 @@
 				F40000000000000000000004 /* FieldScannerView.swift */,
 				F40000000000000000000005 /* HubWorkspaceView.swift */,
 				F40000000000000000000006 /* SettingsView.swift */,
+				F40000000000000000000007 /* ToolsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -422,6 +425,7 @@
 				B40000000000000000000004 /* FieldScannerView.swift in Sources */,
 				B40000000000000000000005 /* HubWorkspaceView.swift in Sources */,
 				B40000000000000000000006 /* SettingsView.swift in Sources */,
+				B40000000000000000000007 /* ToolsView.swift in Sources */,
 				B10000000000000000000021 /* CameraPose.swift in Sources */,
 				B30000000000000000000015 /* CameraIntrinsics.swift in Sources */,
 			);

@@ -1,8 +1,9 @@
 import simd
 import SwiftUI
 
-/// Renders same-frame VEX GPS strip outlines, optional robot tag outlines, and the
-/// calibrated 3D VEX field boundary & orientation directly over the live camera preview.
+/// Renders same-frame VEX GPS strip outlines and projected 3D field edges per
+/// Ozton Design Contract v2.1: dark halo (#0C0D10) beneath bright gold (#F5C518) strokes,
+/// solid lines for observed GPS strips, dashed lines for inferred perimeter edges.
 struct FieldOverlayCanvas: View {
     let frame: LiveCameraFrame?
     let fieldMap: FieldLandmarkMap?
@@ -20,12 +21,25 @@ struct FieldOverlayCanvas: View {
             )
             guard imageRect.width > 1, imageRect.height > 1 else { return }
 
-            // 1. Projected 3D VEX field perimeter & +Y orientation when pose is valid & fresh.
+            let haloColor = Color(hex: 0x0C0D10, alpha: 0.92)
+            let observedStroke = StrokeStyle(lineWidth: 3.0, lineCap: .round, lineJoin: .round)
+            let haloStroke = StrokeStyle(lineWidth: 7.0, lineCap: .round, lineJoin: .round)
+            let inferredStroke = StrokeStyle(lineWidth: 3.0, lineCap: .round, lineJoin: .round, dash: [8, 6])
+
+            // 1. Inferred 3D VEX field boundary & orientation arrow when pose is valid & fresh.
             if showFieldBoundary, isPoseFresh, let pose = frame.analysis.pose, let map = fieldMap {
-                drawFieldBoundary(context: &context, imageRect: imageRect, pose: pose, map: map)
+                drawInferredField(
+                    context: &context,
+                    imageRect: imageRect,
+                    pose: pose,
+                    map: map,
+                    haloColor: haloColor,
+                    haloStroke: haloStroke,
+                    inferredStroke: inferredStroke
+                )
             }
 
-            // 2. Same-frame detected GPS strip outlines (and optional separate robot tags).
+            // 2. Observed GPS strip outlines (solid bright stroke over dark halo) + optional robot tags.
             for outline in frame.analysis.outlines {
                 let points = outline.corners.map {
                     CGPoint(
@@ -42,9 +56,11 @@ struct FieldOverlayCanvas: View {
                 case .gps: accentColor
                 case .robotTag: .mint
                 }
-                context.stroke(path, with: .color(color), lineWidth: 2.5)
+                context.stroke(path, with: .color(haloColor), style: haloStroke)
+                context.stroke(path, with: .color(color), style: observedStroke)
+
                 let tagText = outline.kind == .gps ? "GPS \(outline.id)" : "R\(outline.id)"
-                let labelPos = CGPoint(x: first.x, y: max(imageRect.minY + 12, first.y - 11))
+                let labelPos = CGPoint(x: first.x, y: max(imageRect.minY + 14, first.y - 12))
                 context.draw(
                     Text(tagText)
                         .font(.caption2.bold().monospaced())
@@ -58,11 +74,14 @@ struct FieldOverlayCanvas: View {
         .accessibilityHidden(true)
     }
 
-    private func drawFieldBoundary(
+    private func drawInferredField(
         context: inout GraphicsContext,
         imageRect: CGRect,
         pose: GpsPoseEstimate,
-        map: FieldLandmarkMap
+        map: FieldLandmarkMap,
+        haloColor: Color,
+        haloStroke: StrokeStyle,
+        inferredStroke: StrokeStyle
     ) {
         guard let k = pose.intrinsics, k.isValid else { return }
         let eye = SIMD3<Double>(pose.xM, pose.yM, pose.zM)
@@ -111,55 +130,45 @@ struct FieldOverlayCanvas: View {
         ]
         let topCorners = floorCorners.map { SIMD3($0.x, $0.y, wallTop) }
 
-        var perimeterPath = Path()
+        var inferredPath = Path()
         for i in 0..<4 {
             let next = (i + 1) % 4
             if let (a, b) = projectClipped(floorCorners[i], floorCorners[next]) {
-                perimeterPath.move(to: a)
-                perimeterPath.addLine(to: b)
+                inferredPath.move(to: a)
+                inferredPath.addLine(to: b)
             }
             if let (a, b) = projectClipped(topCorners[i], topCorners[next]) {
-                perimeterPath.move(to: a)
-                perimeterPath.addLine(to: b)
+                inferredPath.move(to: a)
+                inferredPath.addLine(to: b)
             }
             if let (a, b) = projectClipped(floorCorners[i], topCorners[i]) {
-                perimeterPath.move(to: a)
-                perimeterPath.addLine(to: b)
+                inferredPath.move(to: a)
+                inferredPath.addLine(to: b)
             }
         }
-        context.stroke(perimeterPath, with: .color(Color(hex: 0x53CCE9, alpha: 0.72)), lineWidth: 1.5)
+        context.stroke(inferredPath, with: .color(haloColor), style: haloStroke)
+        context.stroke(inferredPath, with: .color(accentColor), style: inferredStroke)
 
-        // Field center axes & +Y (0° heading) forward arrow
-        var axisPath = Path()
-        let origin = SIMD3<Double>(0, 0, 0.005)
-        let fwdTip = SIMD3<Double>(0, 0.75, 0.005)
-        let rightTip = SIMD3<Double>(0.45, 0, 0.005)
-        if let (a, b) = projectClipped(origin, fwdTip) {
-            axisPath.move(to: a)
-            axisPath.addLine(to: b)
-            context.draw(
-                Text("+Y 0°")
-                    .font(.caption2.bold().monospaced())
-                    .foregroundStyle(Color(hex: 0x4FBF62)),
-                at: CGPoint(x: b.x, y: b.y - 10),
-                anchor: .center
-            )
+        // Center field +Y (0° forward) orientation arrow
+        let origin = SIMD3<Double>(0, 0, 0.01)
+        let tip = SIMD3<Double>(0, 0.72, 0.01)
+        let wingL = SIMD3<Double>(-0.16, 0.52, 0.01)
+        let wingR = SIMD3<Double>(0.16, 0.52, 0.01)
+        var arrow = Path()
+        if let (a, b) = projectClipped(origin, tip) {
+            arrow.move(to: a)
+            arrow.addLine(to: b)
+            if let (_, wl) = projectClipped(tip, wingL) {
+                arrow.move(to: b)
+                arrow.addLine(to: wl)
+            }
+            if let (_, wr) = projectClipped(tip, wingR) {
+                arrow.move(to: b)
+                arrow.addLine(to: wr)
+            }
+            context.stroke(arrow, with: .color(haloColor), style: haloStroke)
+            context.stroke(arrow, with: .color(Color(hex: 0xECECEE)), style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
         }
-        context.stroke(axisPath, with: .color(Color(hex: 0x4FBF62, alpha: 0.9)), lineWidth: 2.5)
-
-        var xAxisPath = Path()
-        if let (a, b) = projectClipped(origin, rightTip) {
-            xAxisPath.move(to: a)
-            xAxisPath.addLine(to: b)
-            context.draw(
-                Text("+X")
-                    .font(.caption2.bold().monospaced())
-                    .foregroundStyle(Color(hex: 0xE0414A)),
-                at: CGPoint(x: b.x + 10, y: b.y),
-                anchor: .leading
-            )
-        }
-        context.stroke(xAxisPath, with: .color(Color(hex: 0xE0414A, alpha: 0.85)), lineWidth: 2.0)
     }
 
     private func fittedRect(container: CGSize, frameWidth: CGFloat, frameHeight: CGFloat) -> CGRect {

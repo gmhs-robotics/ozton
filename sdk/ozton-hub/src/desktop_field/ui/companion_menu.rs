@@ -6,7 +6,7 @@ use super::super::{Source, Workspace, camera::CameraView};
 use crate::{clipboard, companion, theme};
 
 impl Workspace {
-    pub(super) fn companion_menu(&mut self, ui: &mut eg::Ui) {
+    pub(crate) fn companion_menu(&mut self, ui: &mut eg::Ui) {
         if let Some(listener) = &self.listener {
             let url = format!("http://{}", listener.address);
             ui.monospace(&url);

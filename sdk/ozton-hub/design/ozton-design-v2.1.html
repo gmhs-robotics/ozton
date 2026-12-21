@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ozton • Design manual 02</title>
+<!-- AGENTS: Read #rules as Markdown. Parse #tokens as JSON. Extract #mark and #lockup as standalone SVG. No script execution required. -->
+<style>
+*{box-sizing:border-box}body{background:#121317;color:#ececee;font:16px/1.55 system-ui,sans-serif;margin:auto;width:min(1060px,91%);padding:30px 0 72px}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer,small,button,summary,.meter{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase}
+header,footer{border-block:1px solid #3a3c43;padding:14px 0}b,small,summary{color:#f5c518}
+.hero{padding:clamp(52px,9vw,110px) 0}.hero svg{width:min(76%,550px);display:block}
+h1{font-size:clamp(24px,4vw,46px);letter-spacing:-.045em;margin:32px 0 4px;line-height:1.14}p{color:#bdc0ca;margin:8px 0 18px;max-width:68ch}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:2px;background:#3a3c43}
+.tile{display:grid;place-items:center;min-height:190px;background:#f5c518;color:#121317}
+.tile svg{width:60%;max-width:320px}.tile:first-child path,.tile:first-child g{fill:currentColor}
+.tile:last-child{background:#1b1d22;color:#ececee;display:flex;justify-content:center;gap:18px;align-items:center}
+section{padding:38px 0;border-top:1px solid #3a3c43}
+button{background:#22242a;color:#ececee;border:1px solid #777b84;padding:12px;cursor:pointer;border-radius:4px}
+button:hover,button:focus-visible{color:#121317;background:#f5c518}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.6 ui-monospace,monospace;margin:20px 0 0}
+#rules{font:16px/1.6 system-ui,sans-serif;max-width:78ch}
+#rules strong{color:#f5c518;font:600 14px/1.6 monospace;letter-spacing:.04em}
+summary{cursor:pointer}details{margin-top:20px}
+.demo{background:var(--panel);color:var(--text);border:1px solid var(--border);margin:20px 0}
+.demo .row{padding:14px 18px}.meter{color:var(--accent)}.stage{display:grid;grid-template-columns:2fr 1fr;background:var(--deep)}
+.stage svg{width:100%;height:260px;color:var(--accent)}aside{background:var(--bg);padding:24px;font-variant-numeric:tabular-nums}
+aside div{border-bottom:1px solid var(--border);padding:8px 0;display:flex;justify-content:space-between;gap:8px}
+.track{height:4px;background:var(--border)}.track i{display:block;width:43%;height:100%;background:var(--accent)}
+@media(max-width:650px){.grid,.stage{grid-template-columns:1fr}.tile{min-height:136px}.stage svg{height:200px}aside{padding:16px}}
+a{color:#ececee;text-underline-offset:4px}nav{display:flex;gap:12px 24px;flex-wrap:wrap;font-size:14px;padding:14px 0}a:hover{color:#f5c518}
+h2{font-size:clamp(24px,3vw,34px);letter-spacing:-.04em;margin:12px 0 8px}
+.plate svg,.phones svg{display:block;width:100%;height:auto}.plate{border:1px solid #3a3c43;overflow:auto}.plate svg{min-width:850px}
+.phones{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;background:#292c34;padding:24px}
+.kit{background:#1b1d22;padding:24px;margin:16px 0}.samples{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin:18px 0}
+.samples span{display:inline-flex;justify-content:center;align-items:center;gap:8px;font:600 14px/20px system-ui;min-height:32px;min-width:72px;padding:5px 12px;border:1px solid transparent;border-radius:6px;background:#f5c518;color:#121317}
+.samples .secondary,.samples .field{background:#22242a;border-color:#848894;color:#ececee}.samples .quiet{background:transparent;color:#ececee}.samples .danger{background:transparent;color:#ff969a;border-color:#ff969a}
+.samples .focus{outline:2px solid #f5c518;outline-offset:2px}.samples .off{background:#1b1d22;color:#b7bac4;border:1px dashed #848894}.samples .hovered{background:#e3b718}.samples .pressed{background:#d5ac18}
+.touch span{min-height:50px;font-size:17px;padding:12px 16px;border-radius:12px;flex:auto}
+.samples .field{min-width:140px;justify-content:space-between;font-weight:400}.field i{color:#b7bac4;font-style:normal}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;border-bottom:1px solid #3a3c43;padding:12px 8px;vertical-align:top}th{color:#f5c518}.refs a{display:inline-block;margin:8px 16px 8px 0}
+@media(max-width:740px){.phones{grid-template-columns:1fr;padding:16px}.phones svg{max-width:390px;margin:auto}.kit{padding:14px}td,th{padding:8px 4px}table{font-size:13px}}
+</style></head><body>
+<header><b>OZ / 02 &nbsp; Design manual</b><span>Identity &nbsp; + &nbsp; Interface &nbsp; / &nbsp; v2.1</span></header><nav><a href="#identity">Identity</a><a href="#linux">Linux</a><a href="#ios">iOS</a><a href="#kit">Components</a><a href="#theme">Themes</a><a href="#agent">Agent rules</a><a href="#data">JSON</a></nav>
+<div id="identity" class="hero"><svg xmlns="http://www.w3.org/2000/svg" id="lockup" viewBox="0 0 292 64" role="img" aria-label="Ozton"><path fill="#F5C518" d="M16 2H48L59 13L22 50H43L50 43V31L62 19V48L48 62H16L5 51L42 14H21L14 21V33L2 45V16Z"/><g transform="translate(0 -4)" fill="#ECECEE" fill-rule="evenodd"><path transform="translate(82 0)" d="M0 38Q0 20 18 20H23Q41 20 41 38V44Q41 62 23 62H18Q0 62 0 44ZM12 38V44Q12 52 19 52H22Q29 52 29 44V38Q29 30 22 30H19Q12 30 12 38Z"/><path transform="translate(128 0)" d="M0 21H37V30L17 51H37V61H0V52L20 31H0Z"/><path transform="translate(169 0)" d="M6 10H18V21H30V31H18V46Q18 51 23 51H30V61H21Q6 61 6 47V31H0V21H6Z"/><path transform="translate(203 0)" d="M0 38Q0 20 18 20H23Q41 20 41 38V44Q41 62 23 62H18Q0 62 0 44ZM12 38V44Q12 52 19 52H22Q29 52 29 44V38Q29 30 22 30H19Q12 30 12 38Z"/><path transform="translate(250 0)" d="M0 21H12V25Q16 20 25 20Q40 20 40 37V61H28V38Q28 30 21 30Q12 30 12 39V61H0Z"/></g></svg>
+<h1>Keep the field in focus.</h1>
+<p>One cut through an O traces a Z. That same diagonal belongs on the robot. Inside the software, the brightest line belongs to the route you’re working on.</p></div>
+<div class="grid"><div class="tile"><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 292 64" role="img" aria-label="Ozton"><path fill="#121317" d="M16 2H48L59 13L22 50H43L50 43V31L62 19V48L48 62H16L5 51L42 14H21L14 21V33L2 45V16Z"/><g transform="translate(0 -4)" fill="#121317" fill-rule="evenodd"><path transform="translate(82 0)" d="M0 38Q0 20 18 20H23Q41 20 41 38V44Q41 62 23 62H18Q0 62 0 44ZM12 38V44Q12 52 19 52H22Q29 52 29 44V38Q29 30 22 30H19Q12 30 12 38Z"/><path transform="translate(128 0)" d="M0 21H37V30L17 51H37V61H0V52L20 31H0Z"/><path transform="translate(169 0)" d="M6 10H18V21H30V31H18V46Q18 51 23 51H30V61H21Q6 61 6 47V31H0V21H6Z"/><path transform="translate(203 0)" d="M0 38Q0 20 18 20H23Q41 20 41 38V44Q41 62 23 62H18Q0 62 0 44ZM12 38V44Q12 52 19 52H22Q29 52 29 44V38Q29 30 22 30H19Q12 30 12 38Z"/><path transform="translate(250 0)" d="M0 21H12V25Q16 20 25 20Q40 20 40 37V61H28V38Q28 30 21 30Q12 30 12 39V61H0Z"/></g></svg></div>
+<div class="tile"><div style="width:64px;display:flex"><svg xmlns="http://www.w3.org/2000/svg" id="mark" viewBox="0 0 64 64" role="img" aria-label="Ozton"><path fill="#F5C518" d="M16 2H48L59 13L22 50H43L50 43V31L62 19V48L48 62H16L5 51L42 14H21L14 21V33L2 45V16Z"/></svg></div><svg style="width:32px" viewBox="0 0 64 64"><use href="#mark"/></svg><svg style="width:16px" viewBox="0 0 64 64"><use href="#mark"/></svg></div></div>
+<section><div class="row"><small>01 / Vector masters</small><div class="row"><button data-get="mark">Save mark.svg</button><button data-get="lockup">Save lockup.svg</button></div></div>
+<p>The masters use transparent backgrounds and outlined lettering. The gold panel shows the one-ink version. Use the symbol alone in compact spaces.</p>
+</section><section id="linux"><small>02 / Linux · 1280 × 720</small><h2>Four sources. One viewer.</h2>
+<p>Open USB, Camera, Replay or Simulation as a session. Use tabs by default, split the workspace for comparison or move a tab to another window. Every view uses the same field, inspector and timeline.</p>
+<div class="plate"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-label="Linux shared session workspace with navigator, timeline and robot inspector" font-family="DejaVu Sans,sans-serif"><rect x="0" y="0" width="1280" height="720" rx="0" fill="#0C0D10"/><rect x="0" y="0" width="1280" height="48" rx="0" fill="#1B1D22"/><path transform="translate(16 12) scale(.38)" fill="#ECECEE" d="M16 2H48L59 13L22 50H43L50 43V31L62 19V48L48 62H16L5 51L42 14H21L14 21V33L2 45V16Z"/><text x="52" y="30" font-size="16" font-weight="700" text-anchor="start" fill="#ECECEE">Ozton Hub</text><text x="166" y="30" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">/   28002A</text><rect x="486" y="8" width="96" height="32" rx="6" fill="#292C34"/><text x="534" y="29" font-size="14" font-weight="600" text-anchor="middle" fill="#ECECEE">Build</text><rect x="590" y="8" width="96" height="32" rx="6" fill="#292C34"/><text x="638" y="29" font-size="14" font-weight="600" text-anchor="middle" fill="#ECECEE">Upload</text><rect x="694" y="8" width="96" height="32" rx="6" fill="#292C34"/><text x="742" y="29" font-size="14" font-weight="600" text-anchor="middle" fill="#ECECEE">+ Source</text><text x="1010" y="29" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Slot 3    /    practice</text><text x="1260" y="29" font-size="14" font-weight="500" text-anchor="end" fill="#ECECEE">F1   Actions</text><rect x="0" y="49" width="240" height="671" rx="0" fill="#121317"/><rect x="992" y="49" width="288" height="671" rx="0" fill="#121317"/><text x="16" y="84" font-size="12" font-weight="600" text-anchor="start" fill="#B7BAC4">PROJECT</text><text x="28" y="120" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">Robot setup</text><text x="28" y="156" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">Path planner</text><text x="28" y="192" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">Build &amp; deploy</text><text x="28" y="228" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">Viewer</text><text x="28" y="264" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE"></text><text x="16" y="300" font-size="12" font-weight="600" text-anchor="start" fill="#B7BAC4">OPEN SESSIONS</text><rect x="8" y="313" width="224" height="36" rx="6" fill="#292C34"/><rect x="8" y="317" width="3" height="28" rx="0" fill="#F5C518"/><text x="28" y="336" font-size="15" font-weight="600" text-anchor="start" fill="#ECECEE">Replay · West 04</text><text x="28" y="372" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">Replay · West 03</text><text x="28" y="408" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">Camera · Overhead</text><text x="28" y="444" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">USB · Brain A</text><text x="28" y="480" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">Simulation · Test A</text><text x="28" y="516" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">Simulation · Test B</text><text x="20" y="694" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Settings</text><rect x="241" y="49" width="750" height="44" rx="0" fill="#1B1D22"/><rect x="241" y="49" width="116" height="44" rx="0" fill="#292C34"/><rect x="241" y="91" width="116" height="2" rx="0" fill="#F5C518"/><text x="251" y="76" font-size="14" font-weight="600" text-anchor="start" fill="#ECECEE">West 04</text><text x="339" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">×</text><text x="367" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">West 03</text><text x="455" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">×</text><text x="483" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Overhead</text><text x="571" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">×</text><text x="599" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Brain A</text><text x="687" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">×</text><text x="715" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Test A</text><text x="803" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">×</text><text x="831" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Test B</text><text x="919" y="76" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">×</text><text x="965" y="77" font-size="20" font-weight="600" text-anchor="middle" fill="#ECECEE">+</text><text x="257" y="127" font-size="14" font-weight="600" text-anchor="start" fill="#F5C518">Field</text><text x="257" y="163" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Events</text><text x="257" y="199" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Diagnostics</text><text x="974" y="126" font-size="14" font-weight="400" text-anchor="end" fill="#ECECEE">Top view ▾</text><text x="974" y="163" font-size="14" font-weight="400" text-anchor="end" fill="#B7BAC4">Split ▾</text><rect x="376" y="116" width="480" height="480" rx="0" fill="#191B21"/><path d="M376 116v480M376 116h480" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M456 116v480M376 196h480" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M536 116v480M376 276h480" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M616 116v480M376 356h480" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M696 116v480M376 436h480" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M776 116v480M376 516h480" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M856 116v480M376 596h480" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M376 116h480v480H376Z" fill="none" stroke="#797D89" stroke-width="3" stroke-dasharray="none" stroke-linejoin="round"/><rect x="400" y="139" width="32" height="32" rx="5" fill="#E0414A"/><rect x="800" y="540" width="32" height="32" rx="5" fill="#4D7BF0"/><rect x="400" y="540" width="32" height="32" rx="5" fill="#4D7BF0"/><rect x="800" y="139" width="32" height="32" rx="5" fill="#E0414A"/><path d="M468 530V419Q468 356 530 356H616" fill="none" stroke="#F5C518" stroke-width="4" stroke-dasharray="none" stroke-linejoin="round"/><path d="M616 356H677Q747 356 747 290V185" fill="none" stroke="#F5C518" stroke-width="4" stroke-dasharray="10 7" stroke-linejoin="round"/><circle cx="468" cy="530" r="8" fill="#0C0D10" stroke="#F5C518" stroke-width="3"/><circle cx="747" cy="185" r="8" fill="#0C0D10" stroke="#F5C518" stroke-width="3"/><rect x="590" y="331" width="52" height="50" rx="6" fill="#ECECEE"/><path d="M608 344l15 12-15 12" fill="none" stroke="#121317" stroke-width="5" stroke-dasharray="none" stroke-linejoin="round"/><text x="258" y="637" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">━━  Traveled      ┄┄  Planned</text><text x="972" y="637" font-size="14" font-weight="600" text-anchor="end" fill="#F5C518">Paused</text><rect x="241" y="664" width="750" height="56" rx="0" fill="#1B1D22"/><text x="259" y="697" font-size="15" font-weight="400" text-anchor="start" fill="#ECECEE">▶     1×</text><rect x="342" y="690" width="470" height="4" rx="0" fill="#3A3C43"/><rect x="342" y="690" width="202" height="4" rx="0" fill="#F5C518"/><rect x="542" y="682" width="4" height="20" rx="0" fill="#F5C518"/><text x="975" y="697" font-size="15" font-weight="400" text-anchor="end" fill="#ECECEE">06.45 / 15.00 s</text><text x="1008" y="83" font-size="18" font-weight="700" text-anchor="start" fill="#ECECEE">Inspector</text><text x="1008" y="132" font-size="12" font-weight="400" text-anchor="start" fill="#B7BAC4">ROBOT POSE</text><text x="1264" y="132" font-size="15" font-weight="500" text-anchor="end" fill="#ECECEE"></text><text x="1008" y="168" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">X</text><text x="1264" y="168" font-size="15" font-weight="500" text-anchor="end" fill="#ECECEE">38.2 in</text><rect x="1008" y="180" width="256" height="1" rx="0" fill="#3A3C43"/><text x="1008" y="204" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Y</text><text x="1264" y="204" font-size="15" font-weight="500" text-anchor="end" fill="#ECECEE">24.6 in</text><rect x="1008" y="216" width="256" height="1" rx="0" fill="#3A3C43"/><text x="1008" y="240" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Heading</text><text x="1264" y="240" font-size="15" font-weight="500" text-anchor="end" fill="#ECECEE">90.0°</text><rect x="1008" y="252" width="256" height="1" rx="0" fill="#3A3C43"/><text x="1008" y="276" font-size="12" font-weight="400" text-anchor="start" fill="#B7BAC4"></text><text x="1264" y="276" font-size="15" font-weight="500" text-anchor="end" fill="#ECECEE"></text><text x="1008" y="312" font-size="12" font-weight="400" text-anchor="start" fill="#B7BAC4">DISPLAY</text><text x="1264" y="312" font-size="15" font-weight="500" text-anchor="end" fill="#ECECEE"></text><text x="1008" y="348" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Route</text><text x="1264" y="348" font-size="15" font-weight="500" text-anchor="end" fill="#ECECEE">Both   ▾</text><rect x="1008" y="360" width="256" height="1" rx="0" fill="#3A3C43"/><text x="1008" y="384" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">Units</text><text x="1264" y="384" font-size="15" font-weight="500" text-anchor="end" fill="#ECECEE">Inches   ▾</text><rect x="1008" y="396" width="256" height="1" rx="0" fill="#3A3C43"/><text x="1008" y="420" font-size="14" font-weight="400" text-anchor="start" fill="#B7BAC4">View</text><text x="1264" y="420" font-size="15" font-weight="500" text-anchor="end" fill="#ECECEE">Top   ▾</text><rect x="1008" y="432" width="256" height="1" rx="0" fill="#3A3C43"/></svg></div><p>Six open sessions · West 04 is focused. Sample data and schematic field. Scroll horizontally on narrow screens.</p></section>
+<section id="sessions"><small>02B / Session model</small><h2>Tabs by default. Windows when useful.</h2>
+<table><thead><tr><th>Intent</th><th>Action</th><th>Result</th></tr></thead><tbody>
+<tr><td>Open another</td><td>+ Source → USB, Camera, Replay or Simulation</td><td>New independent session in the focused group. Existing tabs stay open.</td></tr>
+<tr><td>Compare</td><td>Split right or Split below</td><td>Tile two tab groups. Move a tab between them or open another view of the same session.</td></tr>
+<tr><td>Use another display</td><td>Move to new window</td><td>Detach the tab with its playhead, viewport and connection intact. Move it back from the tab menu.</td></tr>
+<tr><td>Repeat a run</td><td>Open the same file again</td><td>Two playback clocks. Pause one replay and scrub the other.</td></tr>
+<tr><td>Inspect one feed twice</td><td>New view of session</td><td>One clock and connection. Independent zoom, angle, selection and overlays.</td></tr>
+</tbody></table><p>Example layout · Compare West 04 and West 03 in the main window. Keep Overhead visible in a detached window. Brain A and both simulations remain open behind their tabs.</p></section><section id="ios"><small>03 / iPhone · 390 pt study</small><h2>Scan first. Connect when needed.</h2><p>Tools opens the camera in one tap. A local result stays visible while you connect. The Hub tab separates the workstation connection from the robot link.</p>
+<div class="phones"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 730" role="img" aria-label="Tools with offline scan" font-family="DejaVu Sans,sans-serif"><rect x="0" y="0" width="390" height="730" rx="28" fill="#121317"/><text x="24" y="32" font-size="14" font-weight="700" text-anchor="start" fill="#ECECEE">9:41</text><text x="366" y="32" font-size="14" font-weight="600" text-anchor="end" fill="#ECECEE">5G   ▰</text><path transform="translate(16 61) scale(.38)" fill="#ECECEE" d="M16 2H48L59 13L22 50H43L50 43V31L62 19V48L48 62H16L5 51L42 14H21L14 21V33L2 45V16Z"/><text x="52" y="80" font-size="17" font-weight="600" text-anchor="start" fill="#ECECEE">Ozton Hub</text><text x="374" y="80" font-size="15" font-weight="500" text-anchor="end" fill="#F5C518">Offline</text><text x="16" y="148" font-size="34" font-weight="700" text-anchor="start" fill="#ECECEE">Tools</text><text x="16" y="202" font-size="13" font-weight="600" text-anchor="start" fill="#B7BAC4">ON THIS IPHONE</text><rect x="16" y="218" width="358" height="84" rx="16" fill="#1B1D22"/><text x="32" y="252" font-size="18" font-weight="600" text-anchor="start" fill="#ECECEE">Field scan</text><text x="32" y="278" font-size="15" font-weight="400" text-anchor="start" fill="#B7BAC4">Find the field with your camera</text><text x="350" y="267" font-size="24" font-weight="400" text-anchor="start" fill="#B7BAC4">›</text><text x="16" y="350" font-size="13" font-weight="600" text-anchor="start" fill="#B7BAC4">REQUIRES HUB</text><rect x="16" y="366" width="358" height="104" rx="16" fill="#1B1D22"/><text x="32" y="399" font-size="17" font-weight="400" text-anchor="start" fill="#ECECEE">Live telemetry</text><text x="356" y="399" font-size="15" font-weight="400" text-anchor="end" fill="#B7BAC4">Connect  ›</text><text x="32" y="451" font-size="17" font-weight="400" text-anchor="start" fill="#ECECEE">Recordings</text><text x="356" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#B7BAC4">Connect  ›</text><rect x="32" y="418" width="326" height="1" rx="0" fill="#3A3C43"/><rect x="0" y="622" width="390" height="1" rx="0" fill="#3A3C43"/><path d="M55 651v-9h8m4 0h8v9m0 3v8h-8m-4 0h-8v-8" fill="none" stroke="#F5C518" stroke-width="2" stroke-dasharray="none" stroke-linejoin="round"/><text x="65" y="683" font-size="13" font-weight="600" text-anchor="middle" fill="#F5C518">Tools</text><path d="M185 642h20v15h-20zM195 657v5m-6 0h12" fill="none" stroke="#B7BAC4" stroke-width="2" stroke-dasharray="none" stroke-linejoin="round"/><text x="195" y="683" font-size="13" font-weight="600" text-anchor="middle" fill="#B7BAC4">Hub</text><path d="M315 646h20m-20 11h20m-14-15v8m9 3v8" fill="none" stroke="#B7BAC4" stroke-width="2" stroke-dasharray="none" stroke-linejoin="round"/><text x="325" y="683" font-size="13" font-weight="600" text-anchor="middle" fill="#B7BAC4">Settings</text><rect x="132" y="712" width="126" height="5" rx="3" fill="#ECECEE"/></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 730" role="img" aria-label="Field scan with a local pose" font-family="DejaVu Sans,sans-serif"><rect x="0" y="0" width="390" height="730" rx="28" fill="#121317"/><text x="24" y="32" font-size="14" font-weight="700" text-anchor="start" fill="#ECECEE">9:41</text><text x="366" y="32" font-size="14" font-weight="600" text-anchor="end" fill="#ECECEE">5G   ▰</text><text x="16" y="78" font-size="17" font-weight="400" text-anchor="start" fill="#F5C518">‹  Tools</text><text x="195" y="78" font-size="17" font-weight="700" text-anchor="middle" fill="#ECECEE">Field scan</text><text x="374" y="78" font-size="14" font-weight="400" text-anchor="end" fill="#B7BAC4">Offline</text><rect x="0" y="102" width="390" height="368" rx="0" fill="#303339"/><path d="M50 182H340L389 414H1Z" fill="#53575E"/><path d="M50.0 182L1.0 414M50 182.0h290" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M98.3 182L65.6 414M42 220.6h306" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M146.6 182L130.2 414M34 259.2h322" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M194.89999999999998 182L194.79999999999998 414M26 297.8h338" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M243.2 182L259.4 414M18 336.4h354" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M291.5 182L324.0 414M10 375.0h370" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><path d="M339.79999999999995 182L388.59999999999997 414M2 413.6h386" fill="none" stroke="#3A3C43" stroke-width="1" stroke-dasharray="none" stroke-linejoin="round"/><rect x="50" y="166" width="4" height="12" rx="0" fill="#0C0D10"/><rect x="59" y="166" width="5" height="12" rx="0" fill="#ECECEE"/><rect x="68" y="166" width="6" height="12" rx="0" fill="#ECECEE"/><rect x="77" y="166" width="7" height="12" rx="0" fill="#0C0D10"/><rect x="86" y="166" width="4" height="12" rx="0" fill="#ECECEE"/><rect x="95" y="166" width="5" height="12" rx="0" fill="#ECECEE"/><rect x="104" y="166" width="6" height="12" rx="0" fill="#0C0D10"/><rect x="113" y="166" width="7" height="12" rx="0" fill="#ECECEE"/><rect x="122" y="166" width="4" height="12" rx="0" fill="#ECECEE"/><rect x="131" y="166" width="5" height="12" rx="0" fill="#0C0D10"/><rect x="140" y="166" width="6" height="12" rx="0" fill="#ECECEE"/><rect x="149" y="166" width="7" height="12" rx="0" fill="#ECECEE"/><rect x="158" y="166" width="4" height="12" rx="0" fill="#0C0D10"/><rect x="167" y="166" width="5" height="12" rx="0" fill="#ECECEE"/><rect x="176" y="166" width="6" height="12" rx="0" fill="#ECECEE"/><rect x="185" y="166" width="7" height="12" rx="0" fill="#0C0D10"/><rect x="194" y="166" width="4" height="12" rx="0" fill="#ECECEE"/><rect x="203" y="166" width="5" height="12" rx="0" fill="#ECECEE"/><rect x="212" y="166" width="6" height="12" rx="0" fill="#0C0D10"/><rect x="221" y="166" width="7" height="12" rx="0" fill="#ECECEE"/><rect x="230" y="166" width="4" height="12" rx="0" fill="#ECECEE"/><rect x="239" y="166" width="5" height="12" rx="0" fill="#0C0D10"/><rect x="248" y="166" width="6" height="12" rx="0" fill="#ECECEE"/><rect x="257" y="166" width="7" height="12" rx="0" fill="#ECECEE"/><rect x="266" y="166" width="4" height="12" rx="0" fill="#0C0D10"/><rect x="275" y="166" width="5" height="12" rx="0" fill="#ECECEE"/><rect x="284" y="166" width="6" height="12" rx="0" fill="#ECECEE"/><rect x="293" y="166" width="7" height="12" rx="0" fill="#0C0D10"/><rect x="302" y="166" width="4" height="12" rx="0" fill="#ECECEE"/><rect x="311" y="166" width="5" height="12" rx="0" fill="#ECECEE"/><rect x="320" y="166" width="6" height="12" rx="0" fill="#0C0D10"/><rect x="329" y="166" width="7" height="12" rx="0" fill="#ECECEE"/><path d="M1 414L50 182H340L389 414" fill="none" stroke="#0C0D10" stroke-width="7" stroke-dasharray="none" stroke-linejoin="round"/><path d="M1 414L50 182H340L389 414" fill="none" stroke="#F5C518" stroke-width="3" stroke-dasharray="none" stroke-linejoin="round"/><path d="M1 414H389" fill="none" stroke="#F5C518" stroke-width="3" stroke-dasharray="8 6" stroke-linejoin="round"/><text x="195" y="298" font-size="44" font-weight="700" text-anchor="middle" fill="#ECECEE">→</text><text x="195" y="135" font-size="14" font-weight="600" text-anchor="middle" fill="#ECECEE">Observed  ━━     Inferred  ┄┄</text><text x="16" y="508" font-size="22" font-weight="700" text-anchor="start" fill="#ECECEE">Field located</text><text x="16" y="540" font-size="16" font-weight="400" text-anchor="start" fill="#B7BAC4">Heading</text><text x="374" y="540" font-size="18" font-weight="600" text-anchor="end" fill="#ECECEE">90.0°</text><text x="16" y="580" font-size="16" font-weight="400" text-anchor="start" fill="#B7BAC4">Local only. Connect to send this pose.</text><rect x="16" y="612" width="358" height="50" rx="12" fill="#F5C518"/><text x="195" y="643" font-size="17" font-weight="700" text-anchor="middle" fill="#121317">Connect to Hub</text><rect x="132" y="712" width="126" height="5" rx="3" fill="#ECECEE"/></svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 730" role="img" aria-label="Connected Hub details" font-family="DejaVu Sans,sans-serif"><rect x="0" y="0" width="390" height="730" rx="28" fill="#121317"/><text x="24" y="32" font-size="14" font-weight="700" text-anchor="start" fill="#ECECEE">9:41</text><text x="366" y="32" font-size="14" font-weight="600" text-anchor="end" fill="#ECECEE">5G   ▰</text><path transform="translate(16 61) scale(.38)" fill="#ECECEE" d="M16 2H48L59 13L22 50H43L50 43V31L62 19V48L48 62H16L5 51L42 14H21L14 21V33L2 45V16Z"/><text x="52" y="80" font-size="17" font-weight="600" text-anchor="start" fill="#ECECEE">Ozton Hub</text><text x="374" y="80" font-size="15" font-weight="500" text-anchor="end" fill="#F5C518">Connected</text><text x="16" y="148" font-size="34" font-weight="700" text-anchor="start" fill="#ECECEE">Hub</text><text x="16" y="202" font-size="13" font-weight="600" text-anchor="start" fill="#B7BAC4">CONNECTION</text><rect x="16" y="218" width="358" height="84" rx="16" fill="#1B1D22"/><text x="32" y="252" font-size="18" font-weight="600" text-anchor="start" fill="#ECECEE">Garage workstation</text><text x="32" y="278" font-size="15" font-weight="400" text-anchor="start" fill="#B7BAC4">Connected  ·  Local network</text><text x="350" y="267" font-size="24" font-weight="400" text-anchor="start" fill="#B7BAC4">›</text><text x="16" y="350" font-size="13" font-weight="600" text-anchor="start" fill="#B7BAC4">SESSION</text><rect x="16" y="366" width="358" height="104" rx="16" fill="#1B1D22"/><text x="32" y="399" font-size="17" font-weight="400" text-anchor="start" fill="#ECECEE">Project</text><text x="356" y="399" font-size="15" font-weight="400" text-anchor="end" fill="#B7BAC4">28002A</text><text x="32" y="451" font-size="17" font-weight="400" text-anchor="start" fill="#ECECEE">Robot</text><text x="356" y="451" font-size="15" font-weight="400" text-anchor="end" fill="#B7BAC4">No USB link</text><rect x="32" y="418" width="326" height="1" rx="0" fill="#3A3C43"/><text x="16" y="526" font-size="17" font-weight="600" text-anchor="start" fill="#FF969A">Disconnect</text><rect x="0" y="622" width="390" height="1" rx="0" fill="#3A3C43"/><path d="M55 651v-9h8m4 0h8v9m0 3v8h-8m-4 0h-8v-8" fill="none" stroke="#B7BAC4" stroke-width="2" stroke-dasharray="none" stroke-linejoin="round"/><text x="65" y="683" font-size="13" font-weight="600" text-anchor="middle" fill="#B7BAC4">Tools</text><path d="M185 642h20v15h-20zM195 657v5m-6 0h12" fill="none" stroke="#F5C518" stroke-width="2" stroke-dasharray="none" stroke-linejoin="round"/><text x="195" y="683" font-size="13" font-weight="600" text-anchor="middle" fill="#F5C518">Hub</text><path d="M315 646h20m-20 11h20m-14-15v8m9 3v8" fill="none" stroke="#B7BAC4" stroke-width="2" stroke-dasharray="none" stroke-linejoin="round"/><text x="325" y="683" font-size="13" font-weight="600" text-anchor="middle" fill="#B7BAC4">Settings</text><rect x="132" y="712" width="126" height="5" rx="3" fill="#ECECEE"/></svg></div><p>Proposed screens · Tools, local field scan and Hub status. The camera diagram illustrates overlay behavior.</p></section>
+<section id="kit"><small>04 / Component library</small><h2>One action hierarchy, two densities.</h2>
+<p>These are static component samples. Reserve the filled style for the action that moves the task forward.</p>
+<div class="kit"><small>Desktop · Primary / Secondary / Quiet / Destructive</small>
+<div class="samples"><span>▶ &nbsp; Replay</span><span class="secondary">Open recording</span><span class="quiet">Cancel</span><span class="danger">Remove</span></div>
+<small>Hover / Press / Focus / Busy / Disabled</small>
+<div class="samples"><span class="hovered">Build</span><span class="pressed">Build</span><span class="focus">Build</span><span>◌ &nbsp; Building</span><span class="off">Upload</span></div>
+<p>Stop Live USB capture to upload.</p>
+<small>Numeric fields · Rest / Editing / Error</small>
+<div class="samples"><span class="field">38.2 <i>in</i></span><span class="field focus">90.0│ <i>°</i></span><span class="field" style="border-color:#ff969a">−1 <i>in</i></span></div>
+<p>Wheel diameter must be greater than zero.</p>
+<small>iOS · Bottom action group</small><div class="samples touch" style="gap:8px;max-width:430px"><span class="secondary">Cancel</span><span>Send pose</span></div></div>
+<table><thead><tr><th>Measurement</th><th>Linux · logical px</th><th>iOS · pt</th></tr></thead><tbody>
+<tr><td>Button height / side padding</td><td>32 / 12</td><td>50 / 16</td></tr>
+<tr><td>Icon / gap / corner</td><td>16 / 8 / 6</td><td>20 / 8 / 12</td></tr>
+<tr><td>Icon target</td><td>32 × 32</td><td>44 × 44</td></tr>
+<tr><td>Row / input minimum</td><td>36 / 32</td><td>52 / 44</td></tr>
+<tr><td>Inset / section gap</td><td>16 / 24</td><td>16 / 24</td></tr>
+<tr><td>Title / body / detail</td><td>22 / 15 / 13</td><td>Title 2 / Body / Footnote</td></tr>
+<tr><td>Selection</td><td>Leading rail or tab underline</td><td>Checkmark or native tab</td></tr>
+<tr><td>Secondary detail</td><td>Resizable inspector</td><td>Push or sheet</td></tr></tbody></table>
+</section><section id="theme"><small>05 / Shared viewer specimen &nbsp; · &nbsp; illustrative data</small>
+<div class="demo" id="demo" style="--panel:#1b1d22;--text:#ececee;--bg:#121317;--deep:#0c0d10;--border:#3a3c43;--accent:#f5c518">
+<div class="row"><strong>Ozton Hub &nbsp; / &nbsp; West 04</strong><span class="meter">Ⅱ &nbsp; Paused</span></div>
+<div class="stage">
+<svg viewBox="0 0 420 260" role="img" aria-label="Schematic route with a robot heading toward a waypoint">
+<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="var(--border)"/></pattern></defs>
+<rect width="420" height="260" fill="url(#grid)"/>
+<g fill="none" stroke="currentColor" stroke-width="3"><path d="M48 213H102C155 213 139 143 205 143"/><path d="M205 143C300 143 227 53 337 53" stroke-dasharray="7 7"/>
+<circle cx="48" cy="213" r="6" fill="var(--deep)"/><circle cx="337" cy="53" r="9"/><path d="M337 36V70M320 53H354" stroke-width="1"/></g>
+<path d="M181 123H222L232 133V153L222 163H181Z" fill="var(--text)"/><path d="M201 133L221 143L201 153Z" fill="var(--deep)"/>
+</svg><aside><span class="meter">Robot pose</span><div>X <strong>38.2 in</strong></div><div>Y <strong>24.6 in</strong></div><div>Heading <strong>90.0°</strong></div></aside></div>
+<div class="track"><i></i></div><div class="row"><span>06.45 / 15.00 s</span><span>Solid · traveled &nbsp; / &nbsp; Dashed · planned</span></div></div>
+<div class="row"><button id="mode">Switch to light</button><button id="hue">Accent · Override ↻</button></div></section>
+<section id="agent"><div class="row"><small>06 / Agent instructions</small><button data-get="rules">Save rules.md</button></div>
+<pre id="rules"># Ozton design contract · v2.1
+Read this before changing any Ozton surface. Inspect local AGENTS.md, the current theme, components and the requested workflow. Keep unrelated behavior intact. Apply these defaults within scope. Report conflicts with explicit user requirements or platform conventions.
+
+<strong>## 01  Identity</strong>
+Write Ozton and Ozton Hub in prose. Keep lowercase ozton in the supplied artwork and preserve literal crate, binary and API names. Use one family mark. Set product names as live labels beside it. Reserve team and school attribution for a byline such as “Garces Memorial · 28002A” on team materials.
+
+Extract the SVG nodes with IDs #mark and #lockup verbatim from this file. Both visible bounds center on y=32 in the lockup. Keep the viewBox, proportions and cuts. No font files required. Use gold on carbon. On light or gold, set every fill to #121317. For monochrome reproduction, use one contrasting ink. Leave one quarter of the symbol height clear around the artwork. Minimum symbol 16 px, lockup 128 px wide. For an app icon, center a 64% width symbol on a solid #121317 square and let the platform mask it. Test the smallest physical cut before producing decals.
+
+<strong>## 02  Visual priority</strong>
+Start with the operator’s next decision. Give the field, editor or recording the largest uninterrupted area. Use one accent for the active task. A selected trajectory can take that role while surrounding commands stay neutral. Keep the fixed brand gold in identity artwork. When a game accent is active, use a monochrome header mark.
+
+Rust informs explicit states and units. Garces contributes the gold connection. VEX informs the field geometry and mechanical cuts. Borrow VSIM2’s camera, timeline and inspector relationships. Draw original assets. Skip gears, mascots, decorative grids, glows, stacked cards and oversized dashboard greetings.
+
+<strong>## 03  Tokens and type</strong>
+Parse the JSON in #tokens. Use [mode][role] for surfaces and accent[choice][mode] for interaction. Default to dark and Override on a new desktop install. Respect saved choices and native appearance settings. Keep the existing desktop palette implementation as the runtime source. Reuse semantic aliases in other clients.
+
+deep = viewport, bg = shell, panel = inspector, raised = menu, border = divider, text = readable content. Use dim only after checking contrast. Reserve dimmer for decoration. Pair dark-mode accent fills with #121317 ink and light-mode accent fills with white. Keep alliance colors independent of UI state. Add a label and shape to every status. Use text for error descriptions with a red indicator.
+
+Use the existing Override Pixel face for short desktop display labels where available. Prefer the platform sans for new reading surfaces and native monospaced digits for live values. Preserve existing font preferences. Desktop targets in logical px are 22/28 title, 15/22 body, 13/18 metadata and 18/24 key value. Use semantic Dynamic Type styles on iOS. Right-align values, reserve digit width and show units. Display missing readings as “—” with an accessible “Unavailable” label.
+
+<strong>## 04  Workspaces</strong>
+Desktop • Reuse egui theme helpers and Macroquad field rendering. Start with a 48 px command bar, 240 px navigation, flexible field, 288 px inspector and 56 px transport on replay. Use 16 px panel padding, 8 px control gaps and a 2 px active underline. Collapse navigation then move the inspector into a drawer before the field shrinks below 480 px. Keep playback controls visible. Use square panels and restrained control corners.
+
+Build &amp; deploy • Keep Build, Upload and Replay distinct. Build stages an artifact. Upload transfers that artifact to the chosen slot. Name the artifact and slot before the action. Explain disabled states inline, for example “Stop Live USB capture to upload.” Preserve the current upload behavior.
+
+iOS • Use native navigation, sheets, safe areas and 44 pt touch targets. Put Field scan under Tools. Show Hub connection globally. Request camera access on entry to the live scanner. Keep scanning available offline. Gate sending on connection and a valid result. On disconnect keep the preview and local estimate, then offer Reconnect. Never open a photo picker for this flow.
+
+Vision • Draw the full field outline only when a pose is valid. Use a dark halo beneath bright strokes over video. Distinguish observed strips from inferred edges with solid and dashed lines plus a legend. Show measured progress when available. Replace an indefinite “Scanning” with guidance like “Aim at two adjacent walls” when supported by the detector. If tracking drops, label the last pose stale and stop sending it. Keep capture independent of view refresh and avoid queuing old frames.
+
+CLI and docs • Preserve machine-readable stdout and exit codes. Keep branding out of JSON, generated Rust and logs. Use the lockup once on a documentation landing page and lead task pages with the command or outcome.
+
+<strong>## 05  Shared component contract</strong>
+Keep one vocabulary for action, label, state, unit and error recovery. Resolve role → palette key → active value. Resolve accent through the selected game and mode. Brand assets stay fixed. Treat #tokens as a versioned interchange format. In Rust map the roles onto Palette and theme helpers. In SwiftUI use a shared theme in the environment, semantic text styles and native ButtonStyle. Never embed a second palette in a feature. Keep app state separate from view state.
+
+Dimensions use logical px on desktop and pt on iOS. They are minima when labels grow. Use 4 for label-to-hint, 8 between related controls, 12 between rows of fields, 16 inside groups, 24 between sections, 32 between major regions and 48 around empty states when space permits. One owner supplies each inset. A full-width list supplies its own row padding. A nested label adds none. Align headings, first glyphs and values to consistent edges. Desktop panels meet at a 1 px divider. iOS uses 16 pt outer margins inside safe areas and 16 pt inside grouped lists. Keep the native list defaults when the system supplies larger accessible margins.
+
+Button anatomy • Center icon and label as one unit. Desktop uses minimum 72 × 32, 12 horizontal padding, 16 icon, 8 gap, 6 radius, 14/20 semibold. Toolbar icon only uses 32 square. iOS prominent actions use available width, minimum 50 height, 16 horizontal padding, 20 icon, 8 gap, 12 radius and headline type. Native toolbar items use at least 44 square hit areas. Use one verb plus an object where needed. One primary per active task. Never use the destructive action as the default Return key.
+
+Primary • action fill and onAction label. Secondary • raised fill, 1 outline and label. Quiet • clear fill with label. Danger • danger text and outline on clear for removal. In a destructive confirmation use danger fill with onDanger. Icon • quiet styling, accessible name and desktop tooltip with the actual shortcut. Use one consistent stroke family per client. Match icon meaning across clients. Use native iOS symbols and bundled desktop vectors.
+
+States • On desktop hover, blend 8% label color into the background of the button. On press use 14% instead. For primary blend #121317 into action in both modes. For danger text use dangerPressed on press. Use sRGB channel interpolation. Focus-visible adds a 2 action ring with 2 clear gap, independent of selection. Disabled replaces the fill with panel, uses muted text and a dashed outline, cancels activation and provides an adjacent reason. Busy retains width, shows progress and blocks repeat requests. Announce completion once. Keep the label if changing it would resize the row. State priority is disabled, busy, pressed, hover, rest. Keep keyboard focus on a pending command. Touch has no hover dependency.
+
+Input • Label above, gap 4, 32 desktop / 44 iOS minimum height, 12 side inset, 1 outline. Keep units separate and visible. Permit partial numeric edits. Validate on commit, retain invalid text and show an inline error with the supported range. Enter commits, Escape restores the previous value. On iOS provide Done for a numeric keypad. Use switches for immediate binary settings and one-of-many segments for two to four short modes. Switch to a menu when labels no longer fit.
+
+List • Desktop rows 36 high with 16 inset. iOS minimum 52, 16 inset and 12 between icon and text. Two-line rows grow with content. Show selection using a 3 leading rail and raised surface on desktop or a checkmark on iOS. Use a chevron only for navigation. Distinguish selected, focused and hovered. Sortable tables keep headers visible, align numbers right and expose sort direction. A chart has units, time range, legend and a text readout at the cursor.
+
+Feedback • Preserve content during refresh. Show a spinner only for unknown duration, determinate progress only for real totals. Put validation beside its field, connection loss in a persistent banner and noncritical completion in a status line. A desktop dialog is at most 440 wide, 24 inset and 8 action gap. Restore focus to its opener. Use a native sheet for a short iOS task. Keep Cancel available until the operation commits. Use 100 ms for local feedback and 160 ms for custom panel transitions, with no delay before input is accepted.
+
+<strong>## 06  Linux workspace</strong>
+The 1280 × 720 reference uses a 48 top bar, 240 navigator, 752 center including separators and 288 inspector. The center owns its 44 session tab strip and 56 shared transport. Put air inside groups. Keep connected editors flush. Use the system window frame and familiar Linux key labels. Never draw macOS window buttons.
+
+For client width W, reserve 480 for field content and 1 per visible divider. At 1010 and above show the default panes. Below 1010 collapse navigation into a toolbar menu. Below 769 put the inspector in a dismissible overlay too. Below 480 let the field shrink to the available width. On manual resize clamp navigation to 200–320 and inspector to 256–400 while preserving field space. Use an 8 hit band on dividers. Double-click restores the default. Remember widths per workspace, separately from automatic collapse. At low heights collapse log detail before playback controls. Move overflow commands to a labeled menu with shortcuts. Never hide the active upload destination.
+
+Project • Start with New project, Open project, Open recording and recent items. Open a project into its last workspace. Robot setup pairs geometry with editable properties. Plan pairs waypoints with a top view and selected waypoint inspector. Build pairs artifact and slot with logs. Viewer presents every session through the same field, events, diagnostics and inspector. Open recording and any legacy Replay command route to a Replay session. Keep selection, playhead and camera through pane changes. A maximized editor restores to its previous layout. Expose Reset layout in View.
+
+Keyboard • Preserve F1 Quick Actions and Ctrl+Shift+B Build. Read other shortcuts from the actual command map. Tab traverses controls, arrows move within lists, Space toggles playback when the timeline has focus. Escape dismisses the top layer. Never steal text-editing keys. Offer Fit field, Zoom and Reset view for trackpad users. Scope wheel zoom to the viewport. Provide a menu or visible alternative to every gesture. Use the Linux file portal where available. Exercise input, clipboard, scaling and dialogs on Wayland and X11. Scale once, then snap fine strokes to physical pixels.
+
+<strong>## 06A  Viewer architecture · required for desktop</strong>
+USB, Camera, Replay and Simulation are peer data producers. Each adapter emits the same typed, time-indexed scene data. Reuse the repository’s existing model where possible. Normalize clocks, coordinates, units, pose, paths, entities, events and validity before the viewer. Retain source timestamps and provenance separately. Missing channels remain unavailable. Identical normalized frames and view settings must yield identical field geometry, layers, inspector readings, charts and event rows. No renderer branches on source kind. A raw camera preview can be an auxiliary setup tool.
+
+Expose a single Viewer destination. + Source lists the four kinds, then selects a device, stream, recording or simulation configuration. Successful opens create a fresh sessionId and focused tab. Never key a session by kind, path or device label. Allow many simultaneous instances of every kind, including two USB devices, two cameras, two replays of one file and two independent simulations. No singleton active recording, simulator, capture writer or global playhead. An exclusive device already in use offers New view of session or Select another device. Never silently seize or disconnect it.
+
+Each session owns its adapter, timebase, bounded history, capture destination, diagnostics and run state. Each viewId references one sessionId and owns viewport, selection and overlays. A window contains a tree of resizable tab groups. Each group tracks its selected view. A window tracks its focused group. The inspector and shortcuts follow focus, with the target name visible. Global project commands retain a separately explicit deployment target. Focusing a tab must never retarget hardware.
+
+Default Open → new independent tab. New view of session → shared clock and controls, independent presentation. Split right or below moves the chosen tab into an adjacent group. For a lone tab offer a second view or source picker. Drag to reorder, move between groups or detach. Provide equivalent tab menu and Quick Actions for keyboard users, including Move to new window and Move to existing window. Detach and reattach move a view without restarting, cloning, seeking or reconnecting its session. Use native top-level Linux windows. Support compositor-managed positioning and per-window scaling. Persist the group tree and restore windows onto available displays. Never auto-start hardware or resume physical writes on restore.
+
+Use the same transport footprint throughout. Show source identity, instance name, state and elapsed time. Capability flags govern connect, record, pause, seek, step, speed and reset. Separate pausing display from pausing acquisition. Never imply a live device paused when only the view froze. Keep independent clocks by default. Only synchronize compatible timebases on explicit request. Disambiguate duplicate titles with stable suffixes and show full device or path details in the tooltip and accessible name.
+
+Hidden tabs keep their session running according to its explicit state. Skip hidden drawing, bound per-session queues, isolate simulation workers and keep durable recording independent of display frame drops. A failed source can retry in its own tab. Closing one of several views leaves its session alive. Closing the final view of an active session offers Keep running in navigator, Stop and close, or Cancel. Finalize recordings before release. For window or application exit, resolve affected sessions together and never silently discard data.
+
+Acceptance • Feed one fixture through all four adapters and compare the rendered content excluding source controls. Open two instances per kind concurrently using virtual devices where needed. Scrub one replay, reset one simulation and disconnect one camera. Other sessions must retain their own clocks and data. Split, detach, reattach and close a shared USB view while recording. Verify continuous capture, one device handle, preserved viewport, correct shortcut target and no orphan workers after explicit shutdown.
+
+<strong>## 07  iPhone flow</strong>
+Start on Tools. Tabs are Tools, Hub and Settings, each retaining its own navigation stack. Put local tools first. Show supported remote tools below with a Connect affordance when offline. Selecting a gated tool opens connection and returns to that tool after success. Never add unavailable destinations just to fill space. Hub owns discovery, manual connection when supported, active host and Disconnect. Settings owns appearance, units, permissions help and diagnostic details. The global status opens the same Hub controls from any root.
+
+Field scan • One tap from Tools. Push the scanner, hide the tab bar, retain Back and Hub status. Live camera only. Keep controls clear of cutouts. In landscape move the summary beside the preview if space allows. At accessibility sizes stack values and scroll the summary. Keep the primary action above the home indicator. Use native navigation gestures and announce meaningful state changes once. On background suspend capture, invalidate stale poses and recheck permission on return.
+
+Permission denied → Explain why camera access is needed and offer Open Settings or Back.
+Searching → Show live preview and one actionable hint. Never invent progress.
+Partial → Show observed edges, real counts where available and a specific recovery cue.
+Valid + offline → Show orientation locally. Connect to Hub opens a sheet. Never auto-send after pairing.
+Valid + connected → Enable Send pose only if fresh and idle. Recheck destination and validity at dispatch. Confirm success only after acknowledgment.
+Lost or disconnected → Stop sending, mark old readings as stale, retain local capture if authorized and allow retry. Never replay queued stale samples.
+
+Keep one connection model for the entire app. Track host, robot link, camera authorization, tracking and send state independently. Show the source frame, orientation convention and units in details. Derive overlay transforms from the same crop, rotation and mirrored state as the preview. Keep the latest frame under load. Measure sustained decode rate, preview rate, stale frames and capture-to-overlay latency on device. Target 30 decoded frames/s on the intended phone and report the actual result separately.
+
+<strong>## 08  Agent handoff</strong>
+Read #rules as text and #tokens as JSON. Extract #mark and #lockup from the source without running scripts. Visual plates show example data. Numbers in tokens govern dimensions. Rules govern behavior. Implement shared roles and standard controls first, then one representative end-to-end flow per requested client. Preserve existing services, protocols and user preferences. Keep speculative capabilities out of production until backed by real data.
+
+Test Linux at 1280 × 720, 1440 × 900, 1920 × 1080, 768 and 1010 wide, with 100%, 125% and 200% scale where available. Test iPhone at 320, 390 and 430 pt widths, landscape, largest Dynamic Type and VoiceOver. Include offline launch, denied camera, valid local pose, connect, send, dropout, retry and background return. Include keyboard-only project open, pane resize, replay seek and failed build. Use fixture data or mocks for external actions during visual tests. Attach before/after captures, token changes and test outcomes. Mark any untested hardware or OS explicitly.
+
+<strong>## 09  Acceptance</strong>
+Check both modes and every available accent. Target 4.5:1 for ordinary text and 3:1 for controls and focus indicators against adjacent surfaces. Verify keyboard focus, screen reader labels, enlarged text and reduced motion. Snap live values directly to data. Disable cosmetic movement under reduced motion.
+
+Inspect changed screens at compact and wide sizes. Exercise relevant empty, working, success, denied, stale, disconnected and failure states. Test long project names and values crossing digit boundaries. Compare frame times on the same device and input before and after rendering changes. Report the tested sizes, evidence, performance change and any unverified cases. Never infer live performance from a mockup.</pre></section>
+<section id="data"><div class="row"><small>07 / Machine-readable palette &amp; dimensions</small><button data-get="tokens">Save tokens.json</button></div>
+<details><summary>Inspect JSON</summary><pre id="tokens">{
+  "brand": "#F5C518",
+  "dark": {
+    "bg": "#121317",
+    "panel": "#1B1D22",
+    "raised": "#22242A",
+    "border": "#3A3C43",
+    "text": "#ECECEE",
+    "dim": "#8B8D95",
+    "dimmer": "#62646B",
+    "yellow": "#EBC328",
+    "red": "#E0414A",
+    "blue": "#4D7BF0",
+    "green": "#4FBF62",
+    "deep": "#0C0D10",
+    "onAction": "#121317",
+    "muted": "#B7BAC4",
+    "outline": "#848894",
+    "danger": "#FF969A",
+    "dangerPressed": "#FFCBCF",
+    "onDanger": "#1B1D22"
+  },
+  "light": {
+    "bg": "#E5E8ED",
+    "panel": "#FBFCFD",
+    "raised": "#EDF0F4",
+    "border": "#BDC4CE",
+    "text": "#12151A",
+    "dim": "#515864",
+    "dimmer": "#727A87",
+    "yellow": "#796103",
+    "red": "#C8111C",
+    "blue": "#0D50FB",
+    "green": "#1E732C",
+    "deep": "#D3D8E0",
+    "onAction": "#FFFFFF",
+    "muted": "#515864",
+    "outline": "#6E737E",
+    "danger": "#A81924",
+    "dangerPressed": "#791020",
+    "onDanger": "#FBFCFD"
+  },
+  "accent": {
+    "Override": {
+      "dark": "#F5C518",
+      "light": "#7C6100"
+    },
+    "Cyan": {
+      "dark": "#53CCE9",
+      "light": "#076C85"
+    },
+    "PushBack": {
+      "dark": "#F39A3B",
+      "light": "#9D5100"
+    },
+    "HighStakes": {
+      "dark": "#BFF03C",
+      "light": "#506E01"
+    }
+  },
+  "space": [
+    4,
+    8,
+    12,
+    16,
+    24,
+    32,
+    48
+  ],
+  "radius": {
+    "panel": 0,
+    "control": 6
+  },
+  "motionMs": {
+    "feedback": 100,
+    "panel": 160
+  },
+  "version": "2.1",
+  "role": {
+    "canvas": "deep",
+    "window": "bg",
+    "group": "panel",
+    "popup": "raised",
+    "label": "text",
+    "separator": "border",
+    "action": "accent",
+    "focus": "accent",
+    "selection": "accent",
+    "disabled": "muted",
+    "error": "danger"
+  },
+  "desktop": {
+    "unit": "logical px",
+    "bar": 48,
+    "nav": [
+      200,
+      240,
+      320
+    ],
+    "inspector": [
+      256,
+      288,
+      400
+    ],
+    "canvasMin": 480,
+    "transport": 56,
+    "splitHit": 8,
+    "groupInset": 16,
+    "row": 36,
+    "sectionGap": 24,
+    "button": {
+      "height": 32,
+      "insetX": 12,
+      "gap": 8,
+      "icon": 16,
+      "radius": 6,
+      "minWidth": 72
+    },
+    "fieldHeight": 32,
+    "viewer": {
+      "sources": [
+        "USB",
+        "Camera",
+        "Replay",
+        "Simulation"
+      ],
+      "instancesPerKind": "many",
+      "defaultOpen": "newSessionInTab",
+      "layout": [
+        "tab",
+        "splitRight",
+        "splitBelow",
+        "detach",
+        "reattach"
+      ],
+      "identity": [
+        "sessionId",
+        "viewId",
+        "groupId",
+        "windowId"
+      ],
+      "sessionOwns": [
+        "source",
+        "clock",
+        "buffer",
+        "capture",
+        "runState"
+      ],
+      "viewOwns": [
+        "viewport",
+        "selection",
+        "overlays"
+      ],
+      "rendererCountPerSchema": 1
+    }
+  },
+  "ios": {
+    "unit": "pt",
+    "margin": 16,
+    "groupInset": 16,
+    "groupRadius": 16,
+    "sectionGap": 24,
+    "rowMin": 52,
+    "targetMin": 44,
+    "button": {
+      "height": 50,
+      "insetX": 16,
+      "gap": 8,
+      "icon": 20,
+      "radius": 12
+    },
+    "fieldHeight": 44
+  },
+  "controls": {
+    "variants": [
+      "primary",
+      "secondary",
+      "quiet",
+      "danger",
+      "icon"
+    ],
+    "states": [
+      "rest",
+      "hover",
+      "press",
+      "focus",
+      "busy",
+      "disabled"
+    ],
+    "ringWidth": 2,
+    "ringOffset": 2,
+    "stroke": 1
+  },
+  "sendRequires": [
+    "connected",
+    "valid",
+    "fresh",
+    "idle"
+  ]
+}</pre></details>
+<p>Palette reference · gmhs-robotics/ozton at e7e2212, sdk/ozton-hub/src/desktop_theme.rs and sdk/ozton-hub/README.md. The mark, layout dimensions, spacing, motion and mobile patterns are design proposals.</p></section>
+<section class="refs"><small>08 / Design references</small><p>Shared semantic roles follow Fluent’s token model. The editor layout draws from Xcode and Blender. Keyboard and touch behavior follow the host platform. Ozton defines the measurements above.</p>
+<a href="https://fluent2.microsoft.design/design-tokens">Fluent tokens</a>
+<a href="https://developer.apple.com/documentation/xcode/configuring-the-xcode-project-window">Xcode window</a>
+<a href="https://docs.blender.org/manual/en/latest/interface/window_system/areas.html">Blender areas</a>
+<a href="https://developer.gnome.org/hig/reference/keyboard">GNOME shortcuts</a>
+<a href="https://developer.apple.com/design/human-interface-guidelines/typography">Apple typography</a>
+<a href="https://developer.apple.com/videos/play/wwdc2024/10085/?time=845">Apple touch targets</a></section><footer>Ozton &nbsp; / &nbsp; 02 <span>Vector · Offline · 2026</span></footer>
+<script>
+const el=id=>document.getElementById(id),t=JSON.parse(el('tokens').textContent),choices=Object.keys(t.accent);
+let mode='dark',n=0;
+function paint(){
+ for(const [k,v] of Object.entries({...t[mode],accent:t.accent[choices[n]][mode]}))el('demo').style.setProperty('--'+k,v);
+ el('mode').textContent='Switch to '+(mode==='dark'?'light':'dark');
+ el('hue').textContent='Accent · '+choices[n]+' ↻';
+}
+el('mode').onclick=()=>{mode=mode==='dark'?'light':'dark';paint()};
+el('hue').onclick=()=>{n=(n+1)%choices.length;paint()};
+document.querySelectorAll('[data-get]').forEach(b=>b.onclick=()=>{
+ const k=b.dataset.get,ext=({rules:'md',tokens:'json'})[k]||'svg';
+ const data=ext==='svg'?new XMLSerializer().serializeToString(el(k)):el(k).textContent;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:ext==='svg'?'image/svg+xml':'text/plain'}));a.download=k+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+});
+</script></body></html>

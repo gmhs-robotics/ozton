@@ -26,22 +26,35 @@ enum ConnectionState: Equatable, Sendable {
     }
 }
 
+enum RemoteToolDestination: Equatable, Sendable {
+    case liveSessions
+}
+
+enum SendPoseState: Equatable, Sendable {
+    case idle
+    case sending
+    case acknowledged(Date)
+    case failed(String)
+}
+
 /// Shared app-level state for Ozton Hub (iOS).
 ///
-/// Explicitly separates local offline Field Scanner operation from optional
-/// Hub connection and user-initiated live data transmission.
-/// Only the non-secret Hub URL and theme preferences are stored in `UserDefaults`;
-/// the pairing token stays strictly in memory.
+/// Explicitly separates local offline Field scan operation from optional
+/// Hub connection and explicit user-initiated transmission.
 @MainActor
 @Observable
 final class CompanionStore {
     private static let savedHubURLKey = "ozton.companion.hubURL"
     private static let savedAccentKey = "ozton.hub.accent"
+    private static let savedUnitsKey = "ozton.hub.units"
+    private static let savedAppearanceKey = "ozton.hub.appearance"
 
     // MARK: - Hub Connection (App-Level Shared State)
 
     var hubURLInput: String
     var pairingTokenInput = ""
+    var isHubSheetPresented = false
+    var pendingRemoteDestination: RemoteToolDestination?
 
     private(set) var connectionState: ConnectionState = .disconnected
     private(set) var sessions: [HubSession] = []
@@ -50,7 +63,7 @@ final class CompanionStore {
     private(set) var lastStatusUpdatedAt: Date?
     private(set) var statusErrorMessage: String?
 
-    // MARK: - Local Field Scanner State (Works 100% Offline)
+    // MARK: - Local Field Scan State (Works 100% Offline)
 
     private(set) var cameraAvailability: CameraAvailability = .availableNotDetermined
     private(set) var isCameraStarting = false
@@ -58,14 +71,21 @@ final class CompanionStore {
     private(set) var liveFrame: LiveCameraFrame?
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
+    private(set) var sendPoseState: SendPoseState = .idle
 
     var showFieldBoundary = true
-    var showTelemetryHUD = true
+    var showTelemetryHUD = false
     var detectRobotTags = false {
         didSet { captureService.setDetectRobotTags(detectRobotTags) }
     }
     var selectedAccent: OztonAccent {
         didSet { defaults.set(selectedAccent.rawValue, forKey: Self.savedAccentKey) }
+    }
+    var selectedUnits: OztonUnits {
+        didSet { defaults.set(selectedUnits.rawValue, forKey: Self.savedUnitsKey) }
+    }
+    var selectedAppearance: OztonAppearance {
+        didSet { defaults.set(selectedAppearance.rawValue, forKey: Self.savedAppearanceKey) }
     }
 
     let fieldMap: FieldLandmarkMap?
@@ -82,6 +102,10 @@ final class CompanionStore {
     private var frameTask: Task<Void, Never>?
     private var publishRequestedAt = Date.distantFuture
     private var isSceneActive = true
+    private var oneShotCameraID: String?
+    private var oneShotFrameSeq: UInt64 = 0
+    private var oneShotPoseSeq: UInt64 = 0
+    private var pendingOneShotContinuation: CheckedContinuation<LiveCameraFrame?, Never>?
 
     init(
         client: CompanionClient = CompanionClient(),
@@ -99,11 +123,23 @@ final class CompanionStore {
         self.hubURLInput = defaults.string(forKey: Self.savedHubURLKey) ?? ""
         self.selectedAccent = defaults.string(forKey: Self.savedAccentKey)
             .flatMap(OztonAccent.init(rawValue:)) ?? .overrideGold
-        // Query current authorization status without prompting at startup.
+        self.selectedUnits = defaults.string(forKey: Self.savedUnitsKey)
+            .flatMap(OztonUnits.init(rawValue:)) ?? .inches
+        self.selectedAppearance = defaults.string(forKey: Self.savedAppearanceKey)
+            .flatMap(OztonAppearance.init(rawValue:)) ?? .dark
+        // Query authorization status without prompting at startup.
         self.cameraAvailability = cameraAccess.currentAvailability()
     }
 
     var isConnected: Bool { connectionState.isConnected }
+
+    var connectedHostDisplay: String {
+        activeConfiguration?.baseURL.host() ?? hubURLInput
+    }
+
+    var hasUsbRobotLink: Bool {
+        sessions.contains { $0.kind == .usb }
+    }
 
     var isPoseMapMatched: Bool {
         guard let map = liveFrame?.analysis.pose?.fieldMap else { return true }
@@ -124,10 +160,18 @@ final class CompanionStore {
         isConnected && isPreviewing
     }
 
-    /// Marks pose stale if the current frame is older than 500 ms.
+    /// Marks pose stale if older than 500 ms.
     func isCurrentPoseFresh(now: Date = Date()) -> Bool {
         guard let frame = liveFrame, frame.analysis.pose != nil else { return false }
         return now.timeIntervalSince(frame.capturedAt) <= 0.5
+    }
+
+    /// Ozton Design Contract v2.1 `sendRequires`: ["connected", "valid", "fresh", "idle"].
+    func canSendPose(now: Date = Date()) -> Bool {
+        isConnected
+            && isCurrentPoseFresh(now: now)
+            && isPoseMapMatched
+            && sendPoseState != .sending
     }
 
     // MARK: - Hub Connection
@@ -151,17 +195,21 @@ final class CompanionStore {
         connectionGeneration &+= 1
         activeConfiguration = configuration
         hubFieldMap = nil
+        oneShotCameraID = nil
+        oneShotFrameSeq = 0
+        oneShotPoseSeq = 0
+        sendPoseState = .idle
         connectionState = .connecting
         statusErrorMessage = nil
 
         let succeeded = await refreshStatusOnce()
         if succeeded && isSceneActive && activeConfiguration != nil {
             startPolling()
+            isHubSheetPresented = false
         }
     }
 
     func disconnect(clearToken: Bool = false) {
-        // Stopping Hub transmission never interrupts local offline Field Scanner.
         stopStreamingToHub()
         poller.stop()
         connectionGeneration &+= 1
@@ -171,6 +219,8 @@ final class CompanionStore {
         hubFieldMap = nil
         lastStatusUpdatedAt = nil
         statusErrorMessage = nil
+        oneShotCameraID = nil
+        sendPoseState = .idle
         connectionState = .disconnected
         if clearToken {
             pairingTokenInput = ""
@@ -190,7 +240,90 @@ final class CompanionStore {
         captureService.setOrientation(orientation)
     }
 
-    // MARK: - Local Field Scanner & Optional Hub Streaming
+    // MARK: - Explicit Fresh Send Pose (Real HTTP 204 Ack)
+
+    /// Sends one fresh calibrated frame + pose to the connected Hub over `/v1/cameras/{id}/frame`
+    /// and `/v1/cameras/{id}/pose`. Confirms success ONLY after real HTTP 204 acknowledgment.
+    func sendCurrentPose() async {
+        guard let configuration = activeConfiguration, canSendPose() else { return }
+        let generation = connectionGeneration
+        sendPoseState = .sending
+
+        // Acquire a fresh JPEG paired with its own pose (never replay queued stale samples).
+        let candidate: LiveCameraFrame?
+        if let current = liveFrame, current.jpeg != nil, isCurrentPoseFresh() {
+            candidate = current
+        } else {
+            captureService.requestSingleFrameJPEG()
+            candidate = await withCheckedContinuation { continuation in
+                pendingOneShotContinuation?.resume(returning: nil)
+                pendingOneShotContinuation = continuation
+            }
+        }
+
+        // Recheck destination, freshness, and validity at dispatch.
+        guard connectionGeneration == generation,
+              isConnected,
+              let frame = candidate,
+              let jpeg = frame.jpeg,
+              let pose = frame.analysis.pose,
+              Date().timeIntervalSince(frame.capturedAt) <= 0.5,
+              pose.fieldMap == hubFieldMap
+        else {
+            sendPoseState = .failed("Pose became stale or Hub disconnected before send.")
+            return
+        }
+
+        let cameraID = oneShotCameraID ?? UUID().uuidString.lowercased()
+        oneShotCameraID = cameraID
+        oneShotFrameSeq &+= 1
+        oneShotPoseSeq &+= 1
+        let frameSeq = oneShotFrameSeq
+        let poseSeq = oneShotPoseSeq
+
+        guard let projection = pose.makeProjection(
+            frameSequence: frameSeq,
+            jpegWidth: jpeg.width,
+            jpegHeight: jpeg.height
+        ) else {
+            sendPoseState = .failed("Camera projection is invalid.")
+            return
+        }
+        let observation = pose.asPoseObservation(sequence: poseSeq, projection: projection)
+
+        do {
+            try await client.uploadFrame(
+                jpegData: jpeg.data,
+                sequence: frameSeq,
+                cameraID: cameraID,
+                configuration: configuration
+            )
+            try await client.uploadPose(
+                observation,
+                cameraID: cameraID,
+                configuration: configuration
+            )
+            guard connectionGeneration == generation else {
+                sendPoseState = .idle
+                return
+            }
+            sendPoseState = .acknowledged(Date())
+        } catch let error as CompanionError {
+            guard connectionGeneration == generation else { return }
+            let message = error.errorDescription ?? "Hub rejected pose upload."
+            if error.isAuthorizationFailure {
+                stopStreamingToHub(reason: message)
+                poller.stop()
+                connectionState = .authorizationFailed(message)
+            }
+            sendPoseState = .failed(message)
+        } catch {
+            guard connectionGeneration == generation else { return }
+            sendPoseState = .failed("Unable to deliver pose to Hub.")
+        }
+    }
+
+    // MARK: - Local Field Scan & Optional Continuous Streaming
 
     func startCameraPreview() async {
         guard !isPreviewing, canStartCamera else { return }
@@ -200,7 +333,7 @@ final class CompanionStore {
         let generation = captureGeneration
         defer { isCameraStarting = false }
 
-        // Request camera permission only when opening/starting the Field Scanner.
+        // Request camera permission only on entry to Field scan.
         let availability = await cameraAccess.requestAccess()
         cameraAvailability = availability
         guard availability == .availableAuthorized else {
@@ -224,7 +357,10 @@ final class CompanionStore {
                 if frame.analysis.pose != nil {
                     self.lastLocalizedAt = frame.capturedAt
                 }
-                // Never transmit anything unless Hub is connected AND user explicitly started streaming.
+                if let waiting = self.pendingOneShotContinuation, frame.jpeg != nil {
+                    self.pendingOneShotContinuation = nil
+                    waiting.resume(returning: frame)
+                }
                 if self.isConnected,
                    self.publisher.isPublishing,
                    let jpeg = frame.jpeg,
@@ -255,12 +391,15 @@ final class CompanionStore {
 
     func stopCameraPreview(reason: String? = nil) {
         captureGeneration &+= 1
+        pendingOneShotContinuation?.resume(returning: nil)
+        pendingOneShotContinuation = nil
         stopStreamingToHub(reason: reason)
         captureService.stop()
         frameTask?.cancel()
         frameTask = nil
         liveFrame = nil
         isPreviewing = false
+        sendPoseState = .idle
         cameraStatusNote = reason
     }
 

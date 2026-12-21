@@ -74,15 +74,23 @@ final class CompanionStoreTests: XCTestCase {
 
         XCTAssertFalse(store.isConnected)
         XCTAssertFalse(store.canStreamToHub)
+        XCTAssertFalse(store.canSendPose())
+        XCTAssertEqual(store.sendPoseState, .idle)
         XCTAssertFalse(store.publisher.isPublishing)
         XCTAssertFalse(store.detectRobotTags)
         XCTAssertEqual(store.selectedAccent, .overrideGold)
+        XCTAssertEqual(store.selectedUnits, .inches)
+        XCTAssertEqual(store.selectedAppearance, .dark)
+        XCTAssertEqual(OztonUnits.inches.formatLength(meters: 0.97028), "38.2 in")
+        XCTAssertEqual(OztonUnits.meters.formatLength(meters: 0.97028), "0.97 m")
         XCTAssertNotNil(store.fieldMap)
         XCTAssertEqual(store.fieldMap?.id, "ozton-vex-gps")
         XCTAssertEqual(store.fieldMap?.revision, 1)
 
-        // Calling startCameraPublishing while offline must never start publishing.
+        // Calling startCameraPublishing or sendCurrentPose while offline must never transmit.
         await store.startCameraPublishing()
         XCTAssertFalse(store.publisher.isPublishing)
+        await store.sendCurrentPose()
+        XCTAssertEqual(store.sendPoseState, .idle)
     }
 }

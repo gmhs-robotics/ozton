@@ -83,6 +83,10 @@ impl App {
         self.project_header(ctx);
         self.status_bar(ctx);
         self.terminal_ui(ctx);
+        let layout = theme::responsive_layout(ctx.screen_rect().width());
+        if layout.show_nav {
+            self.navigator_sidebar(ctx);
+        }
         match self.page {
             Page::Field => self.field_workspace_ui(ctx),
             Page::Robot if ctx.screen_rect().width() >= 760.0 => {
@@ -117,14 +121,19 @@ impl App {
     fn launcher_header(&mut self, ctx: &eg::Context) {
         let p = Palette::from_ui_context(ctx);
         eg::TopBottomPanel::top("launcher_header")
+            .exact_height(48.0)
             .frame(
                 Frame::new()
-                    .fill(p.deep)
-                    .inner_margin(eg::Margin::symmetric(17, 10)),
+                    .fill(p.panel)
+                    .stroke(eg::Stroke::new(1.0_f32, p.border))
+                    .inner_margin(eg::Margin::symmetric(16, 8)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.label(RichText::new("OZTON HUB").font(theme::display_font(17.0)));
+                    let (mark_rect, _) = ui.allocate_exact_size(eg::vec2(24.0, 24.0), eg::Sense::hover());
+                    theme::draw_mark(ui.painter(), mark_rect, p.accent);
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Ozton Hub").size(16.0).strong().color(p.text));
                     if self.page == Page::Field && ui.button("Projects").clicked() {
                         self.page = Page::Robot;
                     }
@@ -229,32 +238,115 @@ impl App {
 
     fn project_header(&mut self, ctx: &eg::Context) {
         let p = Palette::from_ui_context(ctx);
+        let layout = theme::responsive_layout(ctx.screen_rect().width());
         eg::TopBottomPanel::top("hub_header")
+            .exact_height(48.0)
             .frame(
                 Frame::new()
-                    .fill(p.deep)
+                    .fill(p.panel)
                     .stroke(eg::Stroke::new(1.0_f32, p.border))
-                    .inner_margin(eg::Margin::symmetric(10, 5)),
+                    .inner_margin(eg::Margin::symmetric(16, 8)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
+                    let (mark_rect, _) =
+                        ui.allocate_exact_size(eg::vec2(24.0, 24.0), eg::Sense::hover());
+                    theme::draw_mark(ui.painter(), mark_rect, p.text);
+                    ui.add_space(4.0);
                     if ui.available_width() >= 680.0 {
-                        ui.label(RichText::new("OZTON HUB").font(theme::display_font(15.0)));
+                        ui.label(RichText::new("Ozton Hub").size(16.0).strong().color(p.text));
+                    }
+                    if let Some(project) = &self.project {
+                        let name = &project.name;
+                        ui.label(RichText::new(format!("/  {name}")).size(14.0).color(p.muted))
+                            .on_hover_text(name);
                     }
                     self.file_menu(ui);
-                    ui.separator();
-                    ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                        self.firmware_menu(ui);
-                        if ui.available_width() >= 730.0 {
-                            if let Some(project) = &self.project {
-                                let name = &project.name;
-                                ui.add_sized(
-                                    [120.0, 20.0],
-                                    eg::Label::new(RichText::new(name).color(p.dim)).truncate(),
-                                )
-                                .on_hover_text(name);
+                    if !layout.show_nav {
+                        ui.menu_button("Navigate ▾", |ui| {
+                            for page in Page::ALL {
+                                if ui.selectable_label(self.page == page, page.label()).clicked() {
+                                    self.page = page;
+                                    ui.close_menu();
+                                }
                             }
+                        });
+                    }
+                    ui.separator();
+
+                    // Primary command cluster: Build, Upload, + Source
+                    if self.deployment.busy() {
+                        if theme::v2_button(ui, "Cancel", theme::ButtonVariant::Danger).clicked() {
+                            self.deployment.cancel();
                         }
+                    } else {
+                        let build_blocked = self.build_blocked();
+                        if ui
+                            .add_enabled_ui(build_blocked.is_none(), |ui| {
+                                theme::v2_button(ui, "Build", theme::ButtonVariant::Secondary)
+                            })
+                            .inner
+                            .on_hover_text("Ctrl+Shift+B")
+                            .on_disabled_hover_text(build_blocked.unwrap_or_default())
+                            .clicked()
+                        {
+                            self.start_build();
+                        }
+                        let upload_blocked = self.pipeline_blocked();
+                        if ui
+                            .add_enabled_ui(upload_blocked.is_none(), |ui| {
+                                theme::v2_button(ui, "Upload", theme::ButtonVariant::Secondary)
+                            })
+                            .inner
+                            .on_hover_text(self.upload_tooltip())
+                            .on_disabled_hover_text(upload_blocked.unwrap_or_default())
+                            .clicked()
+                        {
+                            self.start_upload();
+                        }
+                    }
+                    ui.menu_button("+ Source", |ui| {
+                        if ui.button("USB robot").clicked() {
+                            self.field.add(crate::desktop_field::Source::Usb(Default::default()));
+                            self.page = Page::Field;
+                            ui.close_menu();
+                        }
+                        if ui
+                            .add_enabled(!self.recordings.busy(), eg::Button::new("Replay…"))
+                            .clicked()
+                        {
+                            self.page = Page::Field;
+                            self.open_recording();
+                            ui.close_menu();
+                        }
+                        if ui
+                            .add_enabled(self.project.is_some(), eg::Button::new("Simulation"))
+                            .clicked()
+                        {
+                            self.field
+                                .add(crate::desktop_field::Source::Simulation(Default::default()));
+                            self.page = Page::Field;
+                            ui.close_menu();
+                        }
+                        ui.separator();
+                        ui.menu_button("Camera (Companion)", |ui| {
+                            self.field.companion_menu(ui);
+                        });
+                    });
+
+                    ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                eg::Button::new(
+                                    RichText::new("F1  Actions").size(14.0).color(p.text),
+                                )
+                                .frame(false),
+                            )
+                            .clicked()
+                        {
+                            self.open_quick_actions();
+                        }
+                        self.firmware_menu(ui);
                         if let Some(id) = self.field.tabs.iter().find_map(|tab| match &tab.source {
                             crate::desktop_field::Source::Usb(live) if live.active() => {
                                 Some(tab.id)
@@ -271,22 +363,73 @@ impl App {
                                 self.page = Page::Field;
                             }
                         }
-                        ui.with_layout(eg::Layout::left_to_right(eg::Align::Center), |ui| {
-                            eg::ScrollArea::horizontal().show(ui, |ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                ui.spacing_mut().button_padding = eg::vec2(9.0, 4.0);
-                                for page in Page::ALL {
-                                    if ui
-                                        .selectable_label(self.page == page, page.label())
-                                        .on_hover_text(page.help())
-                                        .clicked()
-                                    {
-                                        self.page = page;
-                                    }
-                                }
-                            });
-                        });
                     });
+                });
+            });
+    }
+
+    fn navigator_sidebar(&mut self, ctx: &eg::Context) {
+        let p = Palette::from_ui_context(ctx);
+        eg::SidePanel::left("ozton_navigator")
+            .resizable(true)
+            .default_width(240.0)
+            .width_range(200.0..=320.0)
+            .frame(
+                Frame::new()
+                    .fill(p.bg)
+                    .stroke(eg::Stroke::new(1.0_f32, p.border))
+                    .inner_margin(eg::Margin::symmetric(8, 12)),
+            )
+            .show(ctx, |ui| {
+                ui.label(RichText::new("PROJECT").size(12.0).strong().color(p.muted));
+                ui.add_space(6.0);
+                for (page, label) in [
+                    (Page::Robot, "Robot setup"),
+                    (Page::Deploy, "Build & deploy"),
+                    (Page::Runs, "Recordings"),
+                    (Page::Analysis, "Diagnostics"),
+                    (Page::Tuning, "Tuning"),
+                    (Page::Field, "Viewer"),
+                ] {
+                    if theme::nav_row(ui, label, self.page == page)
+                        .on_hover_text(page.help())
+                        .clicked()
+                    {
+                        self.page = page;
+                    }
+                }
+                ui.add_space(20.0);
+                ui.label(
+                    RichText::new("OPEN SESSIONS")
+                        .size(12.0)
+                        .strong()
+                        .color(p.muted),
+                );
+                ui.add_space(6.0);
+                let mut clicked_session = None;
+                eg::ScrollArea::vertical()
+                    .id_salt("nav_open_sessions")
+                    .max_height((ui.available_height() - 48.0).max(60.0))
+                    .show(ui, |ui| {
+                        if self.field.tabs.is_empty() {
+                            ui.label(RichText::new("No open sessions").size(13.0).color(p.dim));
+                        }
+                        for tab in &self.field.tabs {
+                            let selected =
+                                self.page == Page::Field && self.field.active == Some(tab.id);
+                            if theme::nav_row(ui, &tab.title(), selected).clicked() {
+                                clicked_session = Some(tab.id);
+                            }
+                        }
+                    });
+                if let Some(id) = clicked_session {
+                    self.field.focus(id);
+                    self.page = Page::Field;
+                }
+                ui.with_layout(eg::Layout::bottom_up(eg::Align::LEFT), |ui| {
+                    if theme::nav_row(ui, "Settings", self.page == Page::Settings).clicked() {
+                        self.page = Page::Settings;
+                    }
                 });
             });
     }
