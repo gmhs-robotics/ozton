@@ -251,28 +251,18 @@ final class CameraPublisher {
     }
 
     private func upload(_ poses: [PoseObservation], session: Session, generation: Int) async {
-        // Recheck reference freshness and tripod verification right before sending. Loss of a lock
-        // strips references from buffered poses without discarding the camera fixes.
-        let sentAt = now()
-        let batch = poses.map { pose -> PoseObservation in
-            var pose = pose
-            if let reference = pose.robotReference,
-               !reference.isFresh(at: sentAt) || !session.isRobotReferenceVerified(reference.lockID) {
-                pose.robotReference = nil
-            }
-            return pose
-        }
         do {
-            try Task.checkCancellation()
-            try await transport.uploadPoses(
-                configuration: session.configuration, cameraID: session.cameraID, poses: batch
+            try await PoseBatchDelivery.send(
+                poses, configuration: session.configuration, cameraID: session.cameraID, transport: transport,
+                now: now, isCurrent: { self.isCurrent(generation) },
+                isRobotReferenceVerified: session.isRobotReferenceVerified
             )
             guard isCurrent(generation) else { return }
-            stats.uploadedPoses &+= UInt64(batch.count)
+            stats.uploadedPoses &+= UInt64(poses.count)
             stats.lastPosePublishedAt = now()
             lastPoseErrorMessage = nil
         } catch {
-            recordDeliveryError(error, poseCount: batch.count, generation: generation)
+            recordDeliveryError(error, poseCount: poses.count, generation: generation)
         }
     }
 

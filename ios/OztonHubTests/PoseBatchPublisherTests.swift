@@ -168,6 +168,73 @@ final class PoseBatchPublisherTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    func testTransientFailureRetriesTheSameBatchBeforeNewSamples() async throws {
+        let transport = PoseBatchTransport(holdFirst: true, firstError: .networkFailure("connection lost"))
+        let time = self.time
+        let publisher = CameraPublisher(transport: transport, now: { time })
+        _ = publisher.start(configuration: try config())
+        defer { publisher.stop() }
+        let captureStart = time.addingTimeInterval(-0.1)
+
+        offer(0, from: captureStart, to: publisher)
+        try await until { await transport.firstIsHeld }
+        offer(1, from: captureStart, to: publisher)
+        await transport.release()
+        try await until { publisher.stats.uploadedPoses == 2 }
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map { $0.poses.map(\.sequence) }, [[1], [1], [2]])
+        XCTAssertEqual(requests.first?.poses, requests.dropFirst().first?.poses)
+        XCTAssertEqual(publisher.stats.failedPoses, 0)
+        let inFlight = await transport.maxInFlight
+        XCTAssertEqual(inFlight, 1)
+    }
+
+    func testExpiredBatchYieldsToTheNextSample() async throws {
+        let transport = PoseBatchTransport(holdFirst: true, firstError: .serverError(statusCode: 503))
+        let clock = LockedClock(initial: time)
+        let publisher = CameraPublisher(transport: transport, now: clock.now)
+        _ = publisher.start(configuration: try config())
+        defer { publisher.stop() }
+
+        offer(0, from: time.addingTimeInterval(-0.1), to: publisher)
+        try await until { await transport.firstIsHeld }
+        clock.advance(by: 3)
+        offer(0, from: clock.now().addingTimeInterval(-0.1), to: publisher)
+        await transport.release()
+        try await until { publisher.stats.uploadedPoses == 1 }
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map { $0.poses.map(\.sequence) }, [[1], [2]])
+        XCTAssertEqual(publisher.stats.failedPoses, 1)
+    }
+
+    func testRetrySkipsAPayloadAfterItsTripodLockIsLost() async throws {
+        let transport = PoseBatchTransport(holdFirst: true, firstError: .networkFailure("connection lost"))
+        let time = self.time
+        let publisher = CameraPublisher(transport: transport, now: { time })
+        var verified = true
+        _ = publisher.start(configuration: try config(), isRobotReferenceVerified: { _ in verified })
+        defer { publisher.stop() }
+        let captureStart = time.addingTimeInterval(-0.1)
+        let reference = RobotReference(
+            lockID: UUID().uuidString.lowercased(), tagID: 200, captureUnixUs: stamp(captureStart, index: 0),
+            xM: 0, yM: 0, headingRad: 0, confidence: 0.9, reprojectionRMSEPx: 0.1
+        )
+
+        offer(0, from: captureStart, to: publisher, take: { reference })
+        try await until { await transport.firstIsHeld }
+        verified = false
+        offer(1, from: captureStart, to: publisher)
+        await transport.release()
+        try await until { publisher.stats.uploadedPoses == 1 }
+
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map { $0.poses.map(\.sequence) }, [[1], [2]])
+        XCTAssertEqual(requests.first?.poses.first?.robotReference, reference)
+        XCTAssertEqual(publisher.stats.failedPoses, 1)
+    }
+
     private func config(port: Int = 8080) throws -> CompanionConfiguration {
         try CompanionConfiguration(rawBaseURL: "http://127.0.0.1:\(port)", rawToken: "fixture")
     }
@@ -204,14 +271,16 @@ private actor PoseBatchTransport: CompanionTransport {
 
     private let holdFirst: Bool
     private let latency: Duration
+    private let firstError: CompanionError?
     private var continuation: CheckedContinuation<Void, Never>?
     private var inFlight = 0
     private(set) var maxInFlight = 0
     private(set) var requests: [Request] = []
 
-    init(holdFirst: Bool = false, latency: Duration = .zero) {
+    init(holdFirst: Bool = false, latency: Duration = .zero, firstError: CompanionError? = nil) {
         self.holdFirst = holdFirst
         self.latency = latency
+        self.firstError = firstError
     }
 
     var firstIsHeld: Bool { continuation != nil }
@@ -227,10 +296,12 @@ private actor PoseBatchTransport: CompanionTransport {
         maxInFlight = max(maxInFlight, inFlight)
         defer { inFlight -= 1 }
         requests.append(Request(cameraID: cameraID, port: configuration.baseURL.port ?? 0, poses: poses))
-        if holdFirst, requests.count == 1 {
+        let first = requests.count == 1
+        if holdFirst, first {
             await withCheckedContinuation { continuation = $0 }
         }
         try await Task.sleep(for: latency)
+        if first, let firstError { throw firstError }
     }
 
     func release() {
