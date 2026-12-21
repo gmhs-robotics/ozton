@@ -37,7 +37,7 @@ struct MetalPose {
 
 final class FieldWorkspace {
     static let maxActiveGPSTiles = 2048
-    static let maxGPSObservations = 256
+    static let maxGPSObservations = 2048
 
     let width, height, count: Int
     let coarseGrid, tagGrid: MTLSize

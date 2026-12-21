@@ -75,7 +75,7 @@ kernel void fieldGPSCoarse(texture2d<half, access::sample> luma [[texture(0)]],
     float2 bestOrigin = 0;
     float bestSlope = 0;
 
-    for (uint y = 1; y < 8; y += 2) {
+    for (uint y = 0; y < 8; ++y) {
         float2 p = base + float2(0, float(y));
         if (!inImage(luma, p, 3)) continue;
         float2 d = float2(lumaAt(luma, p + float2(1, 0)) - lumaAt(luma, p - float2(1, 0)),
