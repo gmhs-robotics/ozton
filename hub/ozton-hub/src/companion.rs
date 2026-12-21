@@ -33,7 +33,7 @@ pub(crate) struct Frame {
     pub rgba: Vec<u8>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub(crate) struct Pose {
     pub sequence: u64,
     pub x_m: f32,
@@ -45,7 +45,7 @@ pub(crate) struct Pose {
     pub robot_reference: Option<RobotReference>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq)]
 pub(crate) struct Projection {
     pub field_map: Option<crate::field_map::Identity>,
     pub frame_sequence: u64,
@@ -101,6 +101,7 @@ pub(crate) struct Camera {
     pub frame: Option<Sample<Arc<Frame>>>,
     pub pose: Option<Sample<Pose>>,
     pub alignment: Option<Arc<Sample<AlignedFrame>>>,
+    last_pose_batch: Option<Arc<Vec<Pose>>>,
     last_reference: Option<RobotReference>,
     recording: Option<Arc<recording::Recording>>,
 }

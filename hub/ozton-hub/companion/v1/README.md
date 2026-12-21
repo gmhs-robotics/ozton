@@ -31,8 +31,10 @@ configuration. Poll it at most once a second.
 Each observation carries `sequence`, `capture_time_unix_us` (exposure time),
 the exact `field_map` ID and revision, and `x_m`, `y_m`, `heading_rad`. Send
 observations in increasing sequence and exposure order. Hub validates the whole
-batch before appending it. A stale observation rejects the entire batch with
-409. A recording write failure returns 503.
+batch before appending it. A resend with the same observation values as the
+most recently accepted batch returns 204 without appending rows or refreshing
+the live pose. Any other batch with a stale observation returns 409. A recording
+write failure returns 503.
 The position is the camera optical center projected onto the mapped field plane.
 Heading is the camera's projected viewing direction. The origin is the field
 center with +x right and +y forward. Positive heading turns left from forward.

@@ -292,6 +292,17 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     );
 
     assert!(publish(&batch).starts_with("HTTP/1.1 204"));
+    let accepted = listener.cameras()["tripod"].pose.clone().unwrap();
+    let bytes_after = std::fs::metadata(path).unwrap().len();
+    assert!(publish(&batch).starts_with("HTTP/1.1 204"));
+    let mut changed = batch.clone();
+    changed[0]["x_m"] = 0.75.into();
+    assert!(publish(&changed).starts_with("HTTP/1.1 409"));
+    assert_eq!(std::fs::metadata(path).unwrap().len(), bytes_after);
+    assert_eq!(
+        listener.cameras()["tripod"].pose.as_ref().unwrap().received,
+        accepted.received
+    );
     assert_eq!(
         listener.cameras()["tripod"]
             .pose

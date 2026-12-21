@@ -22,6 +22,7 @@
 		B10000000000000000000010 /* CameraPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000010 /* CameraPublisher.swift */; };
 		B10000000000000000000029 /* FrameUploadGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000029 /* FrameUploadGate.swift */; };
 		B1000000000000000000002A /* PoseBatchQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000002A /* PoseBatchQueue.swift */; };
+		B1000000000000000000002B /* PoseBatchDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000002B /* PoseBatchDelivery.swift */; };
 		B10000000000000000000011 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000011 /* ContentView.swift */; };
 		B10000000000000000000012 /* ConnectionSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000012 /* ConnectionSectionView.swift */; };
 		B10000000000000000000013 /* SessionListSectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000013 /* SessionListSectionView.swift */; };
@@ -113,6 +114,7 @@
 		F10000000000000000000010 /* CameraPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisher.swift; sourceTree = "<group>"; };
 		F10000000000000000000029 /* FrameUploadGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameUploadGate.swift; sourceTree = "<group>"; };
 		F1000000000000000000002A /* PoseBatchQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseBatchQueue.swift; sourceTree = "<group>"; };
+		F1000000000000000000002B /* PoseBatchDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseBatchDelivery.swift; sourceTree = "<group>"; };
 		F10000000000000000000011 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		F10000000000000000000012 /* ConnectionSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSectionView.swift; sourceTree = "<group>"; };
 		F10000000000000000000013 /* SessionListSectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionListSectionView.swift; sourceTree = "<group>"; };
@@ -288,6 +290,7 @@
 				F10000000000000000000010 /* CameraPublisher.swift */,
 				F10000000000000000000029 /* FrameUploadGate.swift */,
 				F1000000000000000000002A /* PoseBatchQueue.swift */,
+				F1000000000000000000002B /* PoseBatchDelivery.swift */,
 			);
 			path = Camera;
 			sourceTree = "<group>";
@@ -490,6 +493,7 @@
 				B10000000000000000000010 /* CameraPublisher.swift in Sources */,
 				B10000000000000000000029 /* FrameUploadGate.swift in Sources */,
 				B1000000000000000000002A /* PoseBatchQueue.swift in Sources */,
+				B1000000000000000000002B /* PoseBatchDelivery.swift in Sources */,
 				B10000000000000000000011 /* ContentView.swift in Sources */,
 				B10000000000000000000012 /* ConnectionSectionView.swift in Sources */,
 				B10000000000000000000013 /* SessionListSectionView.swift in Sources */,

@@ -51,8 +51,13 @@ fn store_poses(
     camera: &mut Camera,
     runs: Option<&Path>,
     publisher: &str,
-    mut poses: Vec<Pose>,
+    poses: Vec<Pose>,
 ) -> Result<StatusCode, StatusCode> {
+    // A lost HTTP response can leave the sender unsure whether Hub wrote the batch.
+    // Acknowledge an exact resend without extending the live sample's lifetime.
+    if camera.last_pose_batch.as_deref() == Some(&poses) {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     let map = &crate::field_map::field_map().identity;
     validate(camera, &poses, camera.last_reference.as_ref(), map)?;
 
@@ -84,7 +89,11 @@ fn store_poses(
     {
         camera.last_reference = Some(reference.clone());
     }
-    camera.pose = poses.pop().map(|value| Sample { received, value });
+    camera.pose = poses
+        .last()
+        .cloned()
+        .map(|value| Sample { received, value });
+    camera.last_pose_batch = Some(Arc::new(poses));
     Ok(StatusCode::NO_CONTENT)
 }
 
