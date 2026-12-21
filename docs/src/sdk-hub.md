@@ -16,6 +16,19 @@ nix run .#hub
 
 The flake builds and launches Hub from that checkout. Use a tested Git commit when you want a repeatable setup. To try a newer build, update the checkout and run the same command. If you also build the iPhone app from source, use the same commit for both apps.
 
+On NixOS, add Ozton as a flake input and install the package in your host configuration. The package provides the app-menu entry and `ozton-cli`.
+
+```nix
+{ inputs, pkgs, ... }:
+{
+  environment.systemPackages = [
+    inputs.ozton.packages.${pkgs.stdenv.hostPlatform.system}.hub
+  ];
+}
+```
+
+The system rebuild compiles the installed revision. Opening **Ozton Hub** from the app menu starts the built application directly. Hub uses the desktop's display scale by default. Use **Settings → Reset scale** to restore it after making an adjustment.
+
 To run Cargo directly inside the Nix Hub shell:
 
 ```sh

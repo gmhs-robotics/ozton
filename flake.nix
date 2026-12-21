@@ -90,17 +90,23 @@
             export LD_LIBRARY_PATH="/run/opengl-driver/lib:$LD_LIBRARY_PATH"
           fi
         '';
+        hubPackage = import ./nix/ozton-hub.nix {
+          inherit pkgs rustToolchain replayLibraries replayDevLibraries replayPkgConfigPath;
+        };
+        hubApp = {
+          type = "app";
+          program = "${if isLinux then hubPackage else hubLauncher}/bin/ozton-hub";
+        };
       in
       {
-        apps.hub = {
-          type = "app";
-          program = "${hubLauncher}/bin/ozton-hub";
-        };
+        packages = pkgs.lib.optionalAttrs isLinux { hub = hubPackage; };
+
+        apps.hub = hubApp;
         apps.sim-cli = {
           type = "app";
           program = "${simCliLauncher}/bin/ozton-cli";
         };
-        apps.default = { type = "app"; program = "${hubLauncher}/bin/ozton-hub"; };
+        apps.default = hubApp;
 
         devShells.default = pkgs.mkShell {
           nativeBuildInputs = [ pkgs.pkg-config ];
