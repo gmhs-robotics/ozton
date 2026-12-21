@@ -5,7 +5,7 @@ use eframe::egui as eg;
 use crate::render3d::*;
 
 use crate::{models, scene};
-const DEFAULT_CAMERA_DISTANCE: f32 = 6.9;
+const DEFAULT_CAMERA_DISTANCE: f32 = 5.2;
 pub struct Replay {
     pub t: f64,
     pub follow_live: bool,
@@ -52,8 +52,8 @@ impl Default for Replay {
             reference: true,
             layers: [true, true, true, false, false],
             layout: scene::FieldLayout::Match,
-            az: 0.7,
-            pitch: 0.95,
+            az: 0.65,
+            pitch: 0.88,
             distance: DEFAULT_CAMERA_DISTANCE,
             pan: Vec3::ZERO,
             mouse: None,
@@ -89,12 +89,89 @@ impl Replay {
         *self = Self::default();
     }
     pub fn reset_camera(&mut self) {
-        self.az = 0.7;
-        self.pitch = 0.95;
+        self.az = 0.65;
+        self.pitch = 0.88;
         self.distance = DEFAULT_CAMERA_DISTANCE;
         self.pan = Vec3::ZERO;
         self.top = false;
         self.follow = false;
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.play
+    }
+
+    pub fn display_inspector_rows(&mut self, ui: &mut eg::Ui) {
+        let route_label = match (self.layers[0], self.reference) {
+            (true, true) => "Both",
+            (true, false) => "Traveled",
+            (false, true) => "Planned",
+            (false, false) => "Off",
+        };
+        crate::theme::inspector_control_row(ui, "Route", |ui| {
+            ui.menu_button(route_label, |ui| {
+                if ui.selectable_label(self.layers[0] && self.reference, "Both").clicked() {
+                    self.layers[0] = true;
+                    self.reference = true;
+                    ui.close_menu();
+                }
+                if ui.selectable_label(self.layers[0] && !self.reference, "Traveled").clicked() {
+                    self.layers[0] = true;
+                    self.reference = false;
+                    ui.close_menu();
+                }
+                if ui.selectable_label(!self.layers[0] && self.reference, "Planned").clicked() {
+                    self.layers[0] = false;
+                    self.reference = true;
+                    ui.close_menu();
+                }
+                if ui.selectable_label(!self.layers[0] && !self.reference, "Off").clicked() {
+                    self.layers[0] = false;
+                    self.reference = false;
+                    ui.close_menu();
+                }
+                ui.separator();
+                ui.checkbox(&mut self.future, "Future trail");
+                ui.checkbox(&mut self.ranges, "Measured ranges");
+            });
+        });
+        let view_label = if self.top { "Top" } else { "3D Orbit" };
+        crate::theme::inspector_control_row(ui, "View", |ui| {
+            ui.menu_button(view_label, |ui| {
+                if ui.selectable_label(self.top, "Top").clicked() {
+                    self.top = true;
+                    ui.close_menu();
+                }
+                if ui.selectable_label(!self.top, "3D Orbit").clicked() {
+                    self.top = false;
+                    ui.close_menu();
+                }
+                ui.separator();
+                if ui.checkbox(&mut self.follow, "Follow robot").changed() {
+                    self.pan = Vec3::ZERO;
+                }
+                if ui.button("Reset camera").clicked() {
+                    self.reset_camera();
+                    ui.close_menu();
+                }
+            });
+        });
+        crate::theme::inspector_control_row(ui, "Field", |ui| {
+            ui.menu_button(self.layout.label(), |ui| {
+                for mode in [
+                    scene::FieldLayout::Match,
+                    scene::FieldLayout::Skills,
+                    scene::FieldLayout::Empty,
+                ] {
+                    if ui
+                        .selectable_value(&mut self.layout, mode, mode.label())
+                        .clicked()
+                    {
+                        ui.close_menu();
+                    }
+                }
+            });
+        });
     }
     pub fn view_menus(&mut self, ui: &mut eg::Ui) {
         ui.menu_button("View", |ui| {

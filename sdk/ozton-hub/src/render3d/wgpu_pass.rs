@@ -488,8 +488,9 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             return Vec::new();
         };
         let ppp = screen_descriptor.pixels_per_point.max(1.0);
-        let width = ((self.rect.width() * ppp).round() as u32).max(1);
-        let height = ((self.rect.height() * ppp).round() as u32).max(1);
+        let max_dim = device.limits().max_texture_dimension_2d.max(1);
+        let width = ((self.rect.width() * ppp).round() as u32).clamp(1, max_dim);
+        let height = ((self.rect.height() * ppp).round() as u32).clamp(1, max_dim);
         renderer.ensure_target(device, self.target_key, width, height);
 
         // Upload any new static meshes once into immutable VRAM buffers.
