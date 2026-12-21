@@ -82,36 +82,37 @@ kernel void fieldGPSCoarse(texture2d<half, access::sample> luma [[texture(0)]],
     float2 bestOrigin = 0;
     float2 bestTangent = float2(1, 0);
 
-    for (uint y = 0; y < 8; ++y) {
-        for (uint xOff = 0; xOff < 16; xOff += 8) {
-            float2 p = base + float2(float(xOff), float(y));
-            if (!inImage(luma, p, 3)) continue;
-            float2 d = float2(lumaAt(luma, p + float2(1, 0)) - lumaAt(luma, p - float2(1, 0)),
-                              lumaAt(luma, p + float2(0, 1)) - lumaAt(luma, p - float2(0, 1)));
-            float mag = length(d);
-            if (mag < 0.12f) continue;
-            float2 tangent = float2(d.y, -d.x) / mag;
-            if (tangent.x < 0.0f || (tangent.x == 0.0f && tangent.y < 0.0f)) {
-                tangent = -tangent;
-            }
-            float2 normal = float2(-tangent.y, tangent.x) * 2.0f;
-            float left = differential(luma, p, normal);
-            uint flips = 0;
-            for (uint step = 4; step <= 64; step += 4) {
-                float2 q = p + float(step) * tangent;
-                if (!inImage(luma, q, 3)) break;
-                float right = differential(luma, q, normal);
-                if (abs(right) < 0.12f) continue;
-                flips += (left > 0) != (right > 0);
-                left = right;
-            }
-            if (flips < 3) continue;
-            float score = mag * float(flips);
-            if (score > bestScore) {
-                bestScore = score;
-                bestOrigin = p;
-                bestTangent = tangent;
-            }
+    // Sample the left edge (0, 0..7) and top edge (1..15, 0) of each 16x8 tile so every
+    // horizontal, vertical, and oblique strip seam intersects at least one sample pixel.
+    for (uint s = 0; s < 23; ++s) {
+        float2 p = s < 8 ? (base + float2(0.0f, float(s)))
+                         : (base + float2(float(s - 7), 0.0f));
+        if (!inImage(luma, p, 3)) continue;
+        float2 d = float2(lumaAt(luma, p + float2(1, 0)) - lumaAt(luma, p - float2(1, 0)),
+                          lumaAt(luma, p + float2(0, 1)) - lumaAt(luma, p - float2(0, 1)));
+        float mag = length(d);
+        if (mag < 0.12f) continue;
+        float2 tangent = float2(d.y, -d.x) / mag;
+        if (tangent.x < 0.0f || (tangent.x == 0.0f && tangent.y < 0.0f)) {
+            tangent = -tangent;
+        }
+        float2 normal = float2(-tangent.y, tangent.x) * 2.0f;
+        float left = differential(luma, p, normal);
+        uint flips = 0;
+        for (uint step = 4; step <= 64; step += 4) {
+            float2 q = p + float(step) * tangent;
+            if (!inImage(luma, q, 3)) break;
+            float right = differential(luma, q, normal);
+            if (abs(right) < 0.12f) continue;
+            flips += (left > 0) != (right > 0);
+            left = right;
+        }
+        if (flips < 3) continue;
+        float score = mag * float(flips);
+        if (score > bestScore) {
+            bestScore = score;
+            bestOrigin = p;
+            bestTangent = tangent;
         }
     }
 
