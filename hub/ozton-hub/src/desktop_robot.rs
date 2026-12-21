@@ -2,112 +2,112 @@
 use std::path::Path;
 
 use eframe::egui as eg;
+use ozton_sim_core::SimRobotSpec;
 
 use crate::{project, theme, App};
 
+mod preview;
+mod tag;
+
 impl App {
+    pub(crate) fn poll_robot_sim_config(&mut self) {
+        if let Some(root) = self.root().map(Path::to_path_buf) {
+            if let Some(spec) = self.sim_config.poll(&root) {
+                let sim_running = self.field.sims().any(|sim| sim.running());
+                self.refresh_robot_sim(&root, spec, sim_running);
+            }
+        }
+    }
+
     pub(crate) fn robot_ui(&mut self, ui: &mut eg::Ui) {
+        let Some(root) = self.root().map(Path::to_path_buf) else {
+            return;
+        };
         theme::section(
             ui,
             "Robot setup",
-            "Survey your robot and configure its hardware.",
+            "Configure the chassis, devices, and model.",
         );
-        if self.project.is_none() {
-            theme::panel(ui).show(ui, |ui| {
-                ui.heading("Open a robot project");
-                ui.label("Robot dimensions, drive configuration, and sensor mounts are stored with the project.");
-                ui.horizontal_wrapped(|ui| {
-                    if theme::primary(ui, "Open project…").clicked() { self.pick_project(); }
-                    if ui.button("New project…").clicked() { self.new_project(); }
-                });
-            });
-            return;
-        }
         if self.deployment.busy() {
             ui.label("Finish the active build or transfer before editing hardware configuration.");
             return;
         }
-        ui.horizontal(|ui| {
-            let p = theme::Palette::from_ui(ui);
-            if self.dirty {
-                if theme::primary(ui, "Save project")
-                    .on_hover_text("Save project settings (Ctrl+S)")
-                    .clicked()
-                {
-                    self.save();
-                }
-            } else if self.description.has_changes() {
-                ui.colored_label(p.yellow, "Unsaved robot description");
-            } else {
-                ui.colored_label(p.green, "All changes saved");
-            }
+
+        ui.add_enabled_ui(!self.description.editing_device(), |ui| {
+            theme::tabs(
+                ui,
+                &mut self.editor.section,
+                &["Hardware", "Model & field", "AprilTag", "Simulation"],
+            );
         });
+        match self.editor.section {
+            0 => self.robot_hardware_ui(ui, &root),
+            1 => {
+                let (spec, _) = self.sim_config.robot_spec(&root);
+                let sim_cad = spec
+                    .and_then(|spec| spec.cad.as_ref())
+                    .map(|cad| cad.glb_path.as_path())
+                    .filter(|path| root.join(path).is_file());
+                if let Some(project) = &mut self.project {
+                    self.dirty |= self.editor.cad_ui(ui, project, &root, sim_cad);
+                    ui.separator();
+                    eg::CollapsingHeader::new("Field settings").show(ui, |ui| {
+                        self.dirty |= self.editor.metadata_ui(ui, project);
+                    });
+                }
+                self.robot_settings_save(ui);
+            }
+            2 => {
+                if let Some(project) = &mut self.project {
+                    self.dirty |= tag::ui(ui, &mut project.robot_tag);
+                }
+                self.robot_settings_save(ui);
+            }
+            _ => {
+                let sim_running = self.field.sims().any(|sim| sim.running());
+                if let Some((spec, hot_push)) = self.sim_config.ui(ui, &root, sim_running) {
+                    self.refresh_robot_sim(&root, spec, hot_push);
+                }
+            }
+        }
+    }
+
+    fn robot_settings_save(&mut self, ui: &mut eg::Ui) {
+        if ui
+            .add_enabled(self.dirty, eg::Button::new("Save project settings"))
+            .clicked()
+        {
+            self.save();
+        }
+    }
+
+    fn robot_hardware_ui(&mut self, ui: &mut eg::Ui, root: &Path) {
         if self.description.active() {
             if let Some(robot) = self.description.ui(ui) {
                 if let Some(project) = &mut self.project {
-                    if let Err(e) = project::apply_description(project, &robot) {
-                        self.fail(e);
+                    if let Err(error) = project::apply_description(project, &robot) {
+                        self.fail(error);
                     } else {
                         self.preview_geometry = Default::default();
+                        self.sim_config.reload(root);
                         self.succeed("Robot description saved");
                     }
                 }
             }
-            if let Some(p) = &mut self.project {
-                if self.editor.cad_ui(ui, p) {
-                    self.dirty = true;
-                }
-                ui.collapsing("Field and visualization metadata", |ui| {
-                    if self.editor.metadata_ui(ui, p) {
-                        self.dirty = true;
-                    }
-                });
-            }
-        } else if self.project.is_some() {
-            if ui.button("Create robot.yaml").clicked() {
-                if let (Some(root), Some(p)) =
-                    (self.root().map(Path::to_path_buf), self.project.as_ref())
-                {
-                    self.description.create(&root, p.name.clone());
-                }
-            }
-            ui.small(
-                "Create a lean robot.yaml description for chassis geometry, ports, and mounts.",
-            );
-            if let Some(project) = &mut self.project {
-                if self.editor.cad_ui(ui, project) {
-                    self.dirty = true;
-                }
-                if self.editor.metadata_ui(ui, project) {
-                    self.dirty = true;
-                }
+        } else if let Some(project) = &self.project {
+            ui.label("Create robot.yaml to configure smart ports and mount positions.");
+            if theme::primary(ui, "Create robot.yaml").clicked() {
+                self.description.create(root, project.name.clone());
             }
         }
-        if let Some(root) = self.root().map(Path::to_path_buf) {
-            let sim_running = self.field.sims().any(|sim| sim.running());
-            if let Some((spec, hot_push)) = self.sim_config.ui(ui, &root, sim_running) {
-                for sim in self.field.sims() {
-                    sim.force_refresh_routes(Some(&root));
-                }
-                if let (Some(cad), Some(project)) = (&spec.cad, &mut self.project) {
-                    if !cad.glb_path.as_os_str().is_empty() && root.join(&cad.glb_path).is_file() {
-                        project.cad = Some(ozton_analysis::project::Cad {
-                            path: cad.glb_path.clone(),
-                            metres_per_unit: cad.metres_per_unit,
-                            translation_right_forward_up_m: cad.translation_m,
-                            rotation_xyzw: cad.rotation_xyzw,
-                            joints: Default::default(),
-                        });
-                        self.preview_geometry = Default::default();
-                        self.dirty = true;
-                    }
-                }
-                if hot_push {
-                    #[cfg(unix)]
-                    for sim in self.field.sims() {
-                        sim.load_params(spec.physics);
-                    }
-                }
+    }
+
+    fn refresh_robot_sim(&mut self, root: &Path, spec: SimRobotSpec, hot_push: bool) {
+        for sim in self.field.sims() {
+            sim.force_refresh_routes(Some(root));
+            #[cfg(unix)]
+            if hot_push {
+                sim.load_params(spec.physics);
             }
         }
     }

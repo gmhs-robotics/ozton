@@ -49,6 +49,7 @@ fn resolve(base_dir: &Path, path: &Path) -> std::path::PathBuf {
 
 impl RobotModel {
     pub fn load(cad: &Cad, cfg: &Config, base_dir: &Path) -> Result<Self, String> {
+        cad.validate()?;
         let started = Instant::now();
         let path = resolve(base_dir, &cad.path);
         let assembly = Assembly::load(&path)?;

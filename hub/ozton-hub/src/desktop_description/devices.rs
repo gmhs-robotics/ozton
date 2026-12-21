@@ -38,6 +38,17 @@ pub(super) enum Wizard {
     },
 }
 
+impl Wizard {
+    pub(super) fn edit(key: &str, device: &Device) -> Self {
+        Self::Configure {
+            editing_key: Some(key.to_owned()),
+            port: device.port,
+            device: device.clone(),
+            label_input: device.display_label(key),
+        }
+    }
+}
+
 fn port_badge(ui: &mut eg::Ui, text: &str, clickable: bool) -> eg::Response {
     let p = Palette::from_ui(ui);
     let size = Vec2::new(34.0, 34.0);
@@ -151,6 +162,9 @@ pub(super) fn devices_ui(ui: &mut eg::Ui, r: &mut Robot, wizard: &mut Option<Wiz
         return changed;
     }
 
+    if r.devices.values().any(|device| device.mount.is_some()) {
+        ui.small("Select a port in the preview to edit its device and mount.");
+    }
     let mut entries: Vec<(String, Device)> = r
         .devices
         .iter()
@@ -241,13 +255,7 @@ pub(super) fn devices_ui(ui: &mut eg::Ui, r: &mut Robot, wizard: &mut Option<Wiz
         r.devices.remove(&name);
         changed = true;
     } else if let Some((key, device)) = edit_target {
-        let label_input = device.display_label(&key);
-        *wizard = Some(Wizard::Configure {
-            editing_key: Some(key),
-            port: device.port,
-            device,
-            label_input,
-        });
+        *wizard = Some(Wizard::edit(&key, &device));
     }
 
     ui.add_space(4.0);

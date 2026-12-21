@@ -138,6 +138,33 @@ impl DescriptionEditor {
         self.draft.is_some()
     }
 
+    pub fn draft(&self) -> Option<&Robot> {
+        self.draft.as_ref()
+    }
+
+    pub fn editing_device(&self) -> bool {
+        self.wizard.is_some()
+    }
+
+    pub fn select_device(&mut self, key: &str) {
+        if let Some(device) = self.draft.as_ref().and_then(|robot| robot.devices.get(key)) {
+            self.tab = 1;
+            self.wizard = Some(devices::Wizard::edit(key, device));
+        }
+    }
+
+    pub fn device_draft(&self) -> Option<(&str, &d::Device, u8)> {
+        match &self.wizard {
+            Some(devices::Wizard::Configure {
+                editing_key,
+                device,
+                port,
+                ..
+            }) => Some((editing_key.as_deref().unwrap_or(""), device, *port)),
+            _ => None,
+        }
+    }
+
     pub fn has_changes(&self) -> bool {
         self.dirty
     }
@@ -169,7 +196,13 @@ impl DescriptionEditor {
     pub fn ui(&mut self, ui: &mut eg::Ui) -> Option<Robot> {
         let mut saved = None;
         ui.horizontal(|ui| {
-            if crate::theme::primary(ui, "Save robot.yaml").clicked() {
+            if ui
+                .add_enabled_ui(!self.editing_device(), |ui| {
+                    crate::theme::primary(ui, "Save robot.yaml")
+                })
+                .inner
+                .clicked()
+            {
                 match self.save() {
                     Ok(r) => saved = Some(r),
                     Err(e) => self.message = e,
@@ -188,8 +221,9 @@ impl DescriptionEditor {
                 }
             }
         });
-        ui.label("robot.yaml defines physical chassis geometry, smart ports, and sensor mounts. Motion and controller settings stay in Rust.");
-        crate::theme::tabs(ui, &mut self.tab, &["Geometry", "Devices"]);
+        ui.add_enabled_ui(!self.editing_device(), |ui| {
+            crate::theme::tabs(ui, &mut self.tab, &["Geometry", "Devices"]);
+        });
         let Some(r) = &mut self.draft else {
             return saved;
         };

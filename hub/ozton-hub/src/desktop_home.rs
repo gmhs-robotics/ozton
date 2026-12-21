@@ -125,8 +125,8 @@ impl App {
                 let visible_rect = rect.intersect(ui.clip_rect());
                 if visible_rect.is_positive() {
                     self.viewport = Some(visible_rect);
-                    self.preview.camera_input(ui, &response, visible_rect);
-                    self.paint_robot_preview(ui, visible_rect);
+                    self.preview.camera_input(ui, &response, rect);
+                    self.paint_robot_preview(ui, &response, rect);
                 }
             });
     }

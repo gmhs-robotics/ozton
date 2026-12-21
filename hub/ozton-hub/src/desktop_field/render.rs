@@ -68,35 +68,6 @@ pub(crate) fn paint_tab_3d(ui: &eg::Ui, rect: eg::Rect, tab: &Tab) {
 }
 
 impl App {
-    pub(crate) fn paint_robot_preview(&mut self, ui: &eg::Ui, rect: eg::Rect) {
-        let root = self
-            .manifest
-            .as_deref()
-            .and_then(Path::parent)
-            .unwrap_or(Path::new("."));
-        let project = self.project.as_ref();
-        let (spec, revision) = self.sim_config.robot_spec(root);
-        self.geometry_cache.prepare(
-            &mut self.preview_geometry,
-            root,
-            project,
-            spec,
-            revision,
-            None,
-            &mut self.feedback,
-        );
-        let bg = theme::Palette::from_ui(ui).deep;
-        render3d::paint_viewport(ui, rect, bg, || {
-            self.preview.render_setup(
-                rect,
-                &self.preview_geometry.cfg,
-                self.preview_geometry.assets.as_deref(),
-                self.preview_geometry.robot.as_deref(),
-                self.preview_field,
-            );
-        });
-    }
-
     pub(crate) fn prepare_field_geometry(&mut self) {
         let root = self
             .manifest

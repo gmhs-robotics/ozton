@@ -101,11 +101,8 @@ impl Cache {
             cfg.robot_center_right_m, cfg.robot_center_forward_m,
         );
         geometry.robot = cached(&mut self.robots, robot_key, || {
-            let custom_path = cad.map(|cad| root.join(&cad.path));
-            let loaded = match (spec, custom_path.or(sim_path)) {
-                (Some(spec), Some(path)) if spec.cad.is_some() => {
-                    models::RobotModel::load_sim(spec, &path)
-                }
+            let loaded = match (spec, sim_path) {
+                (Some(spec), Some(path)) => models::RobotModel::load_sim(spec, &path),
                 _ => cad.map(|cad| models::RobotModel::load(cad, &cfg, root))?,
             };
             loaded

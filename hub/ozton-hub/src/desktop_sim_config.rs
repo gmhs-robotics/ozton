@@ -44,16 +44,14 @@ impl Default for SimConfigPanel {
 
 impl SimConfigPanel {
     pub fn ensure_loaded(&mut self, root: &Path) {
-        if self.loaded_root.as_deref() == Some(root) && self.spec.is_some() {
+        if self.loaded_root.as_deref() == Some(root) {
             return;
         }
         self.reload(root);
     }
 
     pub fn robot_spec(&mut self, root: &Path) -> (Option<&SimRobotSpec>, u64) {
-        if self.loaded_root.as_deref() != Some(root) {
-            self.reload(root);
-        }
+        self.ensure_loaded(root);
         (self.spec.as_ref(), self.revision)
     }
 
@@ -75,20 +73,12 @@ impl SimConfigPanel {
         }
     }
 
-    pub fn poll(&mut self, root: Option<&Path>) -> Option<SimRobotSpec> {
+    pub fn poll(&mut self, root: &Path) -> Option<SimRobotSpec> {
         let rx = self.fetch_rx.as_ref()?;
         match rx.try_recv() {
             Ok(Ok(res)) => {
                 self.fetch_rx = None;
-                let spec = res.spec.clone();
-                if let Some(r) = root {
-                    self.save_spec(r, res);
-                } else {
-                    self.last_report = Some(res.report);
-                    self.spec = Some(spec.clone());
-                    self.revision += 1;
-                }
-                return Some(spec);
+                return self.save_spec(root, res);
             }
             Ok(Err(err)) => {
                 self.fetch_rx = None;
@@ -103,20 +93,20 @@ impl SimConfigPanel {
         None
     }
 
-    fn save_spec(&mut self, root: &Path, res: ImportResult) {
-        self.revision += 1;
+    fn save_spec(&mut self, root: &Path, res: ImportResult) -> Option<SimRobotSpec> {
         let out_path = root.join("sim_robot.json");
         match res.spec.write_json(&out_path) {
             Ok(()) => {
+                self.revision += 1;
                 self.has_saved_file = true;
                 self.spec = Some(res.spec);
                 self.last_report = Some(res.report);
                 self.status_msg = Some((true, format!("Saved {}", out_path.display())));
+                self.spec.clone()
             }
             Err(e) => {
-                self.spec = Some(res.spec);
-                self.last_report = Some(res.report);
                 self.status_msg = Some((false, format!("Failed to write sim_robot.json: {e}")));
+                None
             }
         }
     }
@@ -131,9 +121,6 @@ impl SimConfigPanel {
     ) -> Option<(SimRobotSpec, bool)> {
         self.ensure_loaded(root);
         let mut updated: Option<(SimRobotSpec, bool)> = None;
-        if let Some(fetched_spec) = self.poll(Some(root)) {
-            updated = Some((fetched_spec, sim_running));
-        }
 
         let p = Palette::from_ui(ui);
         ui.separator();
@@ -166,9 +153,7 @@ impl SimConfigPanel {
                         let ry = ry_path.is_file().then_some(ry_path.as_path());
                         match import_assembly_json_with_robot_yaml(&json_path, ry, None) {
                             Ok(res) => {
-                                let spec_out = res.spec.clone();
-                                self.save_spec(root, res);
-                                updated = Some((spec_out, sim_running));
+                                updated = self.save_spec(root, res).map(|spec| (spec, sim_running));
                             }
                             Err(e) => {
                                 self.status_msg =

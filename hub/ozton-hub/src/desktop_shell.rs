@@ -58,6 +58,7 @@ impl Page {
 
 impl App {
     pub(crate) fn ui(&mut self, ctx: &eg::Context) {
+        self.poll_robot_sim_config();
         self.viewport = None;
         let modal = self.modal_open();
         if !modal {
@@ -180,7 +181,15 @@ impl App {
                 eg::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| match self.page {
-                        Page::Robot => self.robot_ui(ui),
+                        Page::Robot => {
+                            self.robot_view(
+                                ui,
+                                "Robot preview",
+                                "Orbit with right drag · Pan with middle drag · Scroll to zoom",
+                                310.0,
+                            );
+                            self.robot_ui(ui);
+                        }
                         Page::Deploy => {
                             let blocked = self.build_blocked();
                             if self.deployment.ui(
