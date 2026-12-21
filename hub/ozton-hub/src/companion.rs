@@ -1,4 +1,5 @@
 //! Opt-in private connection used by the field companion.
+mod cameras;
 mod http;
 mod journal;
 mod poses;
@@ -141,7 +142,7 @@ pub(crate) struct SessionStatus {
 
 #[derive(Default)]
 struct Data {
-    cameras: BTreeMap<String, Camera>,
+    cameras: BTreeMap<String, cameras::CameraSlot>,
     sessions: Vec<SessionStatus>,
     runs_dir: Option<PathBuf>,
     robot_tag: Option<ozton_analysis::project::RobotTag>,
@@ -242,9 +243,10 @@ impl Listener {
     }
 
     pub fn cameras(&self) -> BTreeMap<String, Camera> {
-        let mut data = self.data.lock().expect("companion data lock poisoned");
-        data.cameras.retain(|_, camera| camera.active());
-        data.cameras.clone()
+        self.data
+            .lock()
+            .expect("companion data lock poisoned")
+            .camera_snapshots()
     }
 
     pub fn has_recent_status_poll(&self) -> bool {

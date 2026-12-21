@@ -1,7 +1,6 @@
 //! HTTP adapter for companion/v1.
 use std::{
     io::Cursor,
-    path::Path as FsPath,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -19,7 +18,7 @@ use image::{ImageFormat, ImageReader, Limits};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
-use super::{Camera, Data, Frame, MAX_CAMERAS, Sample};
+use super::{Data, Frame, Sample, cameras::store};
 
 pub(super) const MAX_JPEG: usize = 1024 * 1024;
 const MAX_EDGE: u32 = 1280;
@@ -90,7 +89,7 @@ async fn frame(
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
     let bytes = body(request, "image/jpeg", MAX_JPEG).await?;
-    let image = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Jpeg);
         let mut limits = Limits::default();
@@ -98,20 +97,22 @@ async fn frame(
         limits.max_image_height = Some(MAX_EDGE);
         limits.max_alloc = Some(u64::from(MAX_EDGE).pow(2) * 8);
         reader.limits(limits);
-        reader.decode().map(image::DynamicImage::into_rgba8)
+        let image = reader
+            .decode()
+            .map(image::DynamicImage::into_rgba8)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+        let frame = Arc::new(Frame {
+            sequence,
+            width: image.width() as usize,
+            height: image.height() as usize,
+            rgba: image.into_raw(),
+        });
+        store(&state.data, id, |camera, _, _| {
+            replace(&mut camera.frame, frame, sequence, |frame| frame.sequence)
+        })
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-    let frame = Arc::new(Frame {
-        sequence,
-        width: image.width() as usize,
-        height: image.height() as usize,
-        rgba: image.into_raw(),
-    });
-    store(&state, id, |camera, _, _| {
-        replace(&mut camera.frame, frame, sequence, |frame| frame.sequence)
-    })
 }
 
 pub(super) fn validate_id(id: &str) -> Result<(), StatusCode> {
@@ -139,26 +140,6 @@ pub(super) async fn body(
         .await
         .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
         .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)
-}
-
-pub(super) fn store(
-    state: &Connection,
-    id: String,
-    update: impl FnOnce(&mut Camera, Option<&FsPath>, &str) -> Result<StatusCode, StatusCode>,
-) -> Result<StatusCode, StatusCode> {
-    let mut data = state.data.lock().expect("companion data lock poisoned");
-    data.cameras.retain(|_, camera| camera.active());
-    if data.cameras.len() >= MAX_CAMERAS && !data.cameras.contains_key(&id) {
-        return Err(StatusCode::TOO_MANY_REQUESTS);
-    }
-    let Data {
-        cameras, runs_dir, ..
-    } = &mut *data;
-    update(
-        cameras.entry(id.clone()).or_default(),
-        runs_dir.as_deref(),
-        &id,
-    )
 }
 
 fn replace<T>(
