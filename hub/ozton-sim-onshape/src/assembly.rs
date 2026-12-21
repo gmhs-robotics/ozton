@@ -20,6 +20,7 @@ pub struct OnshapeAssembly {
 pub struct RootAssembly {
     pub name:String,
     pub document_id:String,
+    pub document_microversion: String,
     pub element_id:String,
     pub configuration:String,
     pub is_rigid:bool,

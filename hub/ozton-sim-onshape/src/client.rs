@@ -1,5 +1,4 @@
-//! Minimal signed, read-only Onshape client. Cache entries are immutable snapshots.
-//! Remove a workspace's cached entries to refresh it.
+//! Minimal signed, read-only Onshape client. Only immutable revisions are cached.
 use std::{env,fs,path::PathBuf,time::{Duration,SystemTime, UNIX_EPOCH}};
 use base64::{Engine,engine::general_purpose::STANDARD};
 use hmac::{Hmac,Mac};
@@ -39,6 +38,24 @@ impl OnshapeRef {
         r.validate()?;
         Ok(r)
     }
+
+    pub(crate) fn pin_workspace(&self, microversion: &str) -> Result<Self, ImportError> {
+        if self.wvm_type != "w" {
+            return Ok(self.clone());
+        }
+        let pinned = Self {
+            wvm_type: "m".into(),
+            wvm_id: microversion.into(),
+            ..self.clone()
+        };
+        pinned.validate().map_err(|_| {
+            ImportError::Api(
+                "Onshape assembly response is missing a valid document microversion".into(),
+            )
+        })?;
+        Ok(pinned)
+    }
+
     fn validate(&self)->Result<(),ImportError>{
         if !matches!(self.wvm_type.as_str(),"w"|"v"|"m") || [&self.document_id,&self.wvm_id,&self.element_id].iter().any(|s| s.is_empty() || !s.bytes().all(|c|c.is_ascii_alphanumeric() || matches!(c,b'-'|b'_'))){
             return Err(ImportError::Invalid("invalid document, revision, or element ID".into()))
@@ -102,7 +119,15 @@ impl OnshapeClient {
         if !(local || uri.scheme_str()==Some("https")) || uri.authority().is_none_or(|a|a.as_str().contains('@')) || uri.path()!="/" || uri.query().is_some(){return Err(invalid())}
         let path=format!("/api/v10/assemblies/d/{}/{}/{}/e/{}{endpoint}",r.document_id,r.wvm_type,r.wvm_id,r.element_id);
         let url=if query.is_empty(){format!("{base}{path}")}else{format!("{base}{path}?{query}")};
-        let cache=self.cfg.cache_dir.as_ref().map(|dir|dir.join(format!("{:x}.{}",Sha256::digest(&url),if endpoint=="/gltf"{"glb"}else{"json"})));
+        let cache = self
+            .cfg
+            .cache_dir
+            .as_ref()
+            .filter(|_| r.wvm_type != "w")
+            .map(|dir| {
+                let extension = if endpoint == "/gltf" { "glb" } else { "json" };
+                dir.join(format!("{:x}.{extension}", Sha256::digest(&url)))
+            });
         if let Some(file)=&cache && let Ok(bytes)=fs::read(file) {return decode(&bytes)}
         let now=SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_|ImportError::Api("invalid system clock".into()))?;
         let date=http_date(now.as_secs());

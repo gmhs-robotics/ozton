@@ -40,6 +40,8 @@ The headless equivalent for a local assembly is `sim-import-onshape assembly.jso
 
 Reimport into the same `sim_robot.json` to carry forward saved device bindings. Hub, CLI, and MCP match the assembly's Onshape document and element IDs and each component's instance path, so renaming parts or moving ports in `robot.yaml` preserves the mapping. Review the import warnings and bind any replaced components or renamed hardware keys in **CAD device bindings**.
 
+When fetching an editable Onshape workspace, Ozton uses the assembly's document microversion to fetch mass properties and the GLB from the same revision. The saved simulator specification identifies that revision. Fetch the workspace URL again to import newer CAD. If Onshape cannot supply mass properties, the import report flags the estimates for review.
+
 ## Limitations
 
 Simulated physics, friction, motor response, and game-piece contacts help catch logic, geometry, and control-law bugs early, but they do not replace calibration or validation on a physical robot.
