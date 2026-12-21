@@ -1,0 +1,246 @@
+import CoreGraphics
+import CoreVideo
+import ImageIO
+import Metal
+import XCTest
+@testable import OztonHub
+
+final class ScannerDiagnosticsTests: XCTestCase {
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "ozton-diag-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return dir
+    }
+
+    private func loadFixtureBuffer(_ url: URL) throws -> CVPixelBuffer {
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+        let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        var buffer: CVPixelBuffer?
+        let attrs: [CFString: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
+            kCVPixelBufferMetalCompatibilityKey: true,
+        ]
+        XCTAssertEqual(
+            CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA,
+                                attrs as CFDictionary, &buffer),
+            kCVReturnSuccess
+        )
+        let unwrapped = try XCTUnwrap(buffer)
+        CVPixelBufferLockBaseAddress(unwrapped, [])
+        defer { CVPixelBufferUnlockBaseAddress(unwrapped, []) }
+        let ctx = try XCTUnwrap(CGContext(
+            data: CVPixelBufferGetBaseAddress(unwrapped),
+            width: image.width,
+            height: image.height,
+            bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(unwrapped),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        ))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return unwrapped
+    }
+
+    func testAcceptedAndRejectedFramesAreDistinguishableInExportedJSONL() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("No Metal device available")
+        }
+        let map = try FieldLandmarkMap.load()
+        let vision = try MetalFieldVision(device: device, map: map)
+        let fixturesDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "ozton-hub/companion/fixtures")
+        let cornerBuf = try loadFixtureBuffer(fixturesDir.appending(path: "gps-seq-01.jpg"))
+        let floorBuf = try loadFixtureBuffer(fixturesDir.appending(path: "gps-seq-04.jpg"))
+        let intrinsics = CameraIntrinsics(
+            fx: 860, fy: 875, cx: 646, cy: 341,
+            width: 1280, height: 720, source: .synthetic
+        )
+
+        // Default off: collectDiagnostics = false returns nil diagnostics snapshot.
+        let defaultAnalysis = vision.analyze(cornerBuf, orientation: .up, intrinsics: intrinsics)
+        XCTAssertNil(defaultAnalysis.diagnostics)
+
+        // 1. Accepted localized frame
+        let accepted = vision.analyze(
+            cornerBuf, orientation: .up, intrinsics: intrinsics, collectDiagnostics: true
+        )
+        let acceptedGpuMs = (vision.lastGPUTime ?? 0) * 1000.0
+        let acceptedCmdMs = (vision.lastCommandTime ?? 0) * 1000.0
+        XCTAssertEqual(accepted.status, .localized)
+        XCTAssertNotNil(accepted.diagnostics)
+
+        // 2. Rejected frame with decoded strips but missing intrinsics
+        let rejectedNoCal = vision.analyze(
+            cornerBuf, orientation: .up, intrinsics: nil, collectDiagnostics: true
+        )
+        XCTAssertEqual(rejectedNoCal.status, .noCalibration)
+        XCTAssertNotNil(rejectedNoCal.diagnostics)
+
+        // 3. Rejected frame with no decoded strips (floor only)
+        let rejectedNoDecode = vision.analyze(
+            floorBuf, orientation: .up, intrinsics: intrinsics, collectDiagnostics: true
+        )
+        XCTAssertEqual(rejectedNoDecode.status, .noSupport)
+        XCTAssertEqual(rejectedNoDecode.diagnosticReason, .noDecode)
+
+        let dir = try makeTempDir()
+        let recorder = ScannerDiagnosticsRecorder(directoryURL: dir)
+        let fileURL = try XCTUnwrap(recorder.startSession(
+            metalDevice: vision.deviceName,
+            fieldMap: FieldMapIdentity(id: map.id, revision: map.revision)
+        ))
+
+        let t0 = Date(timeIntervalSince1970: 1_797_789_600)
+        let f1 = LiveCameraFrame(
+            id: 1,
+            capturedAt: t0,
+            captureUnixUs: 1_797_789_600_000_000,
+            analysis: accepted,
+            metrics: ScannerMetrics(
+                gpuTimeMs: acceptedGpuMs,
+                commandTimeMs: acceptedCmdMs,
+                totalTimeMs: acceptedCmdMs + 0.5,
+                analyzedFPS: 30.0,
+                droppedFrames: 0,
+                frameWidth: 1280,
+                frameHeight: 720,
+                orientation: .up,
+                intrinsics: intrinsics,
+                capturedAt: t0
+            ),
+            jpeg: nil
+        )
+        let f2 = LiveCameraFrame(
+            id: 2,
+            capturedAt: t0.addingTimeInterval(0.033),
+            captureUnixUs: 1_797_789_600_033_333,
+            analysis: rejectedNoCal,
+            metrics: ScannerMetrics(
+                gpuTimeMs: 0.4,
+                commandTimeMs: 1.2,
+                totalTimeMs: 1.4,
+                analyzedFPS: 30.0,
+                droppedFrames: 1,
+                frameWidth: 1280,
+                frameHeight: 720,
+                orientation: .up,
+                intrinsics: nil,
+                capturedAt: t0.addingTimeInterval(0.033)
+            ),
+            jpeg: nil
+        )
+        let f3 = LiveCameraFrame(
+            id: 3,
+            capturedAt: t0.addingTimeInterval(0.066),
+            captureUnixUs: 1_797_789_600_066_666,
+            analysis: rejectedNoDecode,
+            metrics: ScannerMetrics(
+                gpuTimeMs: 0.3,
+                commandTimeMs: 1.0,
+                totalTimeMs: 1.2,
+                analyzedFPS: 30.0,
+                droppedFrames: 1,
+                frameWidth: 1280,
+                frameHeight: 720,
+                orientation: .up,
+                intrinsics: intrinsics,
+                capturedAt: t0.addingTimeInterval(0.066)
+            ),
+            jpeg: nil
+        )
+
+        recorder.record(frame: f1, showFieldBoundary: true, isPoseFresh: true, tripodLockState: .unlocked)
+        recorder.record(frame: f2, showFieldBoundary: true, isPoseFresh: false, tripodLockState: .unlocked)
+        recorder.record(frame: f3, showFieldBoundary: true, isPoseFresh: false, tripodLockState: .unlocked)
+        _ = recorder.stopSession()
+
+        let text = try String(contentsOf: fileURL, encoding: .utf8)
+        XCTAssertFalse(text.contains("Bearer"))
+        XCTAssertFalse(text.contains("Authorization"))
+        XCTAssertFalse(text.contains("http://"))
+
+        let lines = text.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.count, 5) // header + 3 frames + summary
+
+        let decoder = JSONDecoder()
+        let header = try decoder.decode(DiagnosticSessionHeader.self, from: Data(lines[0].utf8))
+        XCTAssertEqual(header.schemaVersion, 1)
+        XCTAssertEqual(header.activeTileCap, UInt32(FieldWorkspace.maxActiveGPSTiles))
+
+        let rec1 = try decoder.decode(DiagnosticFrameRecord.self, from: Data(lines[1].utf8))
+        XCTAssertEqual(rec1.frameID, 1)
+        XCTAssertTrue(rec1.intrinsicsValid)
+        XCTAssertEqual(rec1.poseStatus, FieldAnalysis.Status.localized.rawValue)
+        XCTAssertEqual(rec1.poseInlierStrips, [1, 2])
+        XCTAssertTrue(rec1.drawnFieldBoundary)
+        XCTAssertTrue(rec1.gpsSlots.contains { $0.acceptedInlier && $0.rejectionReason == nil })
+        XCTAssertGreaterThan(rec1.activeTiles ?? 0, 0)
+        XCTAssertGreaterThanOrEqual(rec1.commandMs, 0)
+
+        let rec2 = try decoder.decode(DiagnosticFrameRecord.self, from: Data(lines[2].utf8))
+        XCTAssertEqual(rec2.frameID, 2)
+        XCTAssertEqual(rec2.frameGapMs ?? 0, 33.333, accuracy: 0.1)
+        XCTAssertFalse(rec2.intrinsicsValid)
+        XCTAssertEqual(rec2.droppedFramesDelta, 1)
+        XCTAssertFalse(rec2.drawnFieldBoundary)
+        XCTAssertFalse(rec2.gpsSlots.isEmpty)
+        XCTAssertTrue(rec2.gpsSlots.allSatisfy { !$0.acceptedInlier && $0.rejectionReason == "No intrinsics" })
+
+        let rec3 = try decoder.decode(DiagnosticFrameRecord.self, from: Data(lines[3].utf8))
+        XCTAssertEqual(rec3.frameID, 3)
+        XCTAssertEqual(rec3.diagnosticReason, FieldAnalysis.DiagnosticReason.noDecode.rawValue)
+        XCTAssertTrue(rec3.gpsSlots.isEmpty)
+        XCTAssertFalse(rec3.drawnFieldBoundary)
+
+        let summary = try decoder.decode(DiagnosticSessionSummary.self, from: Data(lines[4].utf8))
+        XCTAssertEqual(summary.recordedFrames, 3)
+        XCTAssertEqual(summary.localizedFrames, 1)
+        XCTAssertEqual(summary.rejectedFrames, 2)
+        XCTAssertFalse(summary.capped)
+    }
+
+    func testRecorderRespectsFrameCapAndRetentionLimit() throws {
+        let dir = try makeTempDir()
+        let recorder = ScannerDiagnosticsRecorder(
+            directoryURL: dir,
+            maxFrames: 2,
+            maxBytes: 1_000_000,
+            maxRetainedFiles: 2
+        )
+
+        let dummyFrame = LiveCameraFrame(
+            id: 1,
+            capturedAt: Date(),
+            captureUnixUs: 1_000_000,
+            analysis: FieldAnalysis(outlines: [], pose: nil, status: .noSupport, diagnosticReason: .noDecode),
+            metrics: ScannerMetrics(
+                gpuTimeMs: 0.2, commandTimeMs: 0.5, totalTimeMs: 0.6,
+                analyzedFPS: 30, droppedFrames: 0, frameWidth: 1920, frameHeight: 1080,
+                orientation: .right, intrinsics: nil, capturedAt: Date()
+            ),
+            jpeg: nil
+        )
+
+        _ = recorder.startSession(metalDevice: "Sim", fieldMap: nil)
+        for _ in 0..<5 {
+            recorder.record(frame: dummyFrame, showFieldBoundary: true, isPoseFresh: false, tripodLockState: .unlocked)
+        }
+        let stats = recorder.currentStats()
+        XCTAssertEqual(stats.frames, 2)
+        XCTAssertTrue(stats.capped)
+        _ = recorder.stopSession()
+
+        // Start 2 more sessions -> retention keeps at most 2 files.
+        Thread.sleep(forTimeInterval: 1.05)
+        _ = recorder.startSession(metalDevice: "Sim", fieldMap: nil)
+        _ = recorder.stopSession()
+        Thread.sleep(forTimeInterval: 1.05)
+        _ = recorder.startSession(metalDevice: "Sim", fieldMap: nil)
+        _ = recorder.stopSession()
+
+        XCTAssertLessThanOrEqual(recorder.savedFiles().count, 2)
+    }
+}

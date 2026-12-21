@@ -57,6 +57,33 @@ struct SettingsView: View {
                 }
 
                 Section("Diagnostics") {
+                    Toggle(
+                        "Record Scan Diagnostics (Offline JSONL)",
+                        isOn: Binding(
+                            get: { store.isRecordingDiagnostics },
+                            set: { store.setDiagnosticsRecordingEnabled($0) }
+                        )
+                    )
+                    if store.isRecordingDiagnostics {
+                        LabeledContent(
+                            "Active Recording",
+                            value: store.diagnosticsCapped
+                                ? "\(store.recordedDiagnosticFrames) frames (capped)"
+                                : "\(store.recordedDiagnosticFrames) frames"
+                        )
+                    }
+                    if let latestURL = store.latestDiagnosticFileURL {
+                        ShareLink(item: latestURL) {
+                            Label("Export Latest Diagnostics (\(latestURL.lastPathComponent))", systemImage: "square.and.arrow.up")
+                        }
+                        Button("Clear Saved Diagnostics (\(store.savedDiagnosticFiles.count))", role: .destructive) {
+                            store.clearDiagnosticsFiles()
+                        }
+                    } else {
+                        Text("Off by default. Records per-frame timing, counters, and pose status locally without images, audio, URLs, or tokens.")
+                            .font(.footnote)
+                            .foregroundStyle(palette.muted)
+                    }
                     if let map = store.fieldMap {
                         LabeledContent("Field Map", value: "\(map.id) · rev \(map.revision)")
                         LabeledContent("Landmarks", value: "4 stock VEX GPS wall strips")

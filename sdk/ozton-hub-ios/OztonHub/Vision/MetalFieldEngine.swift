@@ -167,7 +167,8 @@ final class MetalFieldEngine {
 
     func run(source: any MTLTexture, work: FieldWorkspace, frame: MetalFrame,
              strips: any MTLBuffer, tags tagMap: any MTLBuffer, cells: any MTLBuffer,
-             code: any MTLBuffer, detectRobotTags: Bool) throws -> TimeInterval {
+             code: any MTLBuffer, detectRobotTags: Bool) throws -> (gpuTime: TimeInterval, commandTime: TimeInterval) {
+        let cmdStart = ContinuousClock.now
         guard let command = queue.makeCommandBuffer() else { throw Failure.command }
         command.label = "Ozton GPS detection and SE(3) pose fit"
 
@@ -258,7 +259,10 @@ final class MetalFieldEngine {
 
         command.commit()
         command.waitUntilCompleted()
+        let cmdDuration = cmdStart.duration(to: ContinuousClock.now)
+        let commandTime = Double(cmdDuration.components.seconds)
+            + Double(cmdDuration.components.attoseconds) / 1e18
         guard command.status == .completed else { throw command.error ?? Failure.command }
-        return command.gpuEndTime - command.gpuStartTime
+        return (command.gpuEndTime - command.gpuStartTime, commandTime)
     }
 }
