@@ -4,6 +4,8 @@
 
 Once paired, the scanner sends lifecycle events and an aggregate of localization, capture, and analysis rates about every five seconds. On the Hub, these events appear in the companion journal. Each authenticated batch contains up to 16 events. The app holds up to 128 pending events for 15 minutes and removes them after the Hub acknowledges their batch. Temporary network and server failures trigger bounded retries. After an app restart, delivery resumes once the same Hub URL, token, and fingerprint have successfully paired again. The local spool contains an opaque pairing identifier and the event data. Events contain no images, credentials, or per-frame data. If an acknowledgment is lost after the Hub writes a batch, retrying can produce duplicate journal entries.
 
+For GPS tracking, `field_fixes` counts accepted fixes used by Field and `field_fixes_rejected` counts visual solves withheld while tracking checks their consistency. Frames with no visual solve contribute to neither count. A fix loss marks a transition from an accepted fix to a frame without one. The scanner uses capture timestamps to confirm that fixes agree over multiple frames before acquiring or regaining lock. It smooths accepted poses and adapts to phone motion. Tripod verification uses the per-frame visual solves to detect camera motion.
+
 ## Developer recording
 
 Launch a Debug build through Xcode with `--record-diagnostics` and open **Tools → Field scan**. Add `--open-field-scan` to enter the scanner automatically. Leaving the scanner flushes the recording. Files stay in `Documents/Diagnostics` in the app container. Each session is capped at 10,000 frames or 8 MiB, and the app retains at most five files. The recorder excludes camera pixels, audio, Hub URLs, and pairing tokens.
@@ -40,6 +42,7 @@ Each `.jsonl` file contains one JSON object per line:
    - **Metal budget saturation**: `active_tiles` vs `active_tile_cap`, `raw_observations` vs `observation_cap`, `ambiguous_count`, `geometry_rejected_count`.
    - **Per-wall decode vs pose acceptance (`gps_slots`)**: array of `{ slot, strip_id, column, bits, quality, accepted_inlier, rejection_reason }`. Decoded strips that were rejected from the pose fit appear with `accepted_inlier: false` and a concrete `rejection_reason` (`"excluded_outlier_from_pose_fit"`, `"No intrinsics"`, `"Ambiguous strip or camera pose"`, `"Strip geometry disagrees with the fit"`, or `"Insufficient geometry"`).
    - **Pose & overlay**: `pose_status`, `diagnostic_reason`, `pose_status_code`, `pose_inlier_strips`, `pose_point_count`, `pose_rmse_px`, `pose_inlier_ratio`, `pose_x_m`, `pose_y_m`, `pose_z_m`, `pose_heading_rad`, `drawn_gps_outline_ids`, `drawn_robot_tag_ids`, `drawn_field_boundary`, `tripod_lock_state`.
+   - **Tracked pose**: `tracked_x_m`, `tracked_y_m`, `tracked_z_m`, `tracked_heading_rad` when a fix is accepted. Compare these with the per-frame visual solve in `pose_*` to measure how tracking affects pose jitter and response to camera movement.
 3. **`session_summary`**: `recorded_frames`, `localized_frames`, `rejected_frames`, `capped`, `ended_at_iso8601`.
 
 ### Quick Agent Triage Queries (`jq`)

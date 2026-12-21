@@ -58,10 +58,12 @@ final class TripodMetalTests: MetalFieldVisionTestCase {
                     let capture = begin + Int64(index) * 100_000
                     let live = try XCTUnwrap(processor.process(
                         frame, orientation: .up, intrinsics: liveK, detectRobotTags: false,
-                        encodeJPEGForStreaming: false, tripodRequest: anchor.request, exposureUnixUs: capture
+                        encodeJPEGForStreaming: false, tripodRequest: anchor.request, exposureUnixUs: capture,
+                        trackingTimeUs: UInt64(index) * 100_000
                     ))
                     XCTAssertNil(live.jpeg)
-                    XCTAssertNotNil(live.analysis.pose)
+                    XCTAssertNotNil(live.rawAnalysis.pose)
+                    XCTAssertEqual(live.analysis.pose != nil, index >= 2)
                     if index < 6 {
                         XCTAssertNil(live.tripod.reference)
                     } else {
@@ -74,7 +76,7 @@ final class TripodMetalTests: MetalFieldVisionTestCase {
                 }
                 let missingTimestamp = try XCTUnwrap(processor.process(
                     frame, orientation: .up, intrinsics: liveK, detectRobotTags: false,
-                    encodeJPEGForStreaming: false, tripodRequest: anchor.request
+                    encodeJPEGForStreaming: false, tripodRequest: anchor.request, trackingTimeUs: 700_000
                 ))
                 XCTAssertNil(missingTimestamp.tripod.reference)
                 XCTAssertNotNil(missingTimestamp.analysis.pose)
