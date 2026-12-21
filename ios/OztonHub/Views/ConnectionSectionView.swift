@@ -21,6 +21,11 @@ struct ConnectionSectionView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
 
+            TextField("Certificate fingerprint (optional)", text: $store.certificateFingerprintInput)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .font(.body.monospaced())
+
             HStack {
                 Button {
                     Task { await store.connect() }
@@ -60,7 +65,7 @@ struct ConnectionSectionView: View {
             Text("Hub Connection")
         } footer: {
             Text(
-                "In Hub’s Field workspace, open Companion from Sessions. Start the listener on the desktop’s Tailscale address, then copy the Hub URL and pairing token into these fields."
+                "Copy the URL and pairing token from Companion in Hub. For direct Wi-Fi or USB pairing, also paste the fingerprint shown for that HTTPS listener."
             )
         }
     }

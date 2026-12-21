@@ -22,7 +22,7 @@ bool contourExtreme(texture2d<half, access::sample> image, Contour contour, uint
     int2 first = p;
     int back = 2;
     float minimum = INFINITY, maximum = -INFINITY;
-    for (uint step = 0; step < 2048; ++step) {
+    for (int step = 0; step < max(2048, contour.maxRadius * 8); ++step) {
         int found = -1;
         int2 next = p;
         for (int j = 1; j <= 8; ++j) {

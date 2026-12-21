@@ -66,6 +66,9 @@ kernel void fieldTags(texture2d<half, access::sample> luma [[texture(0)]],
     uint index = tile.y * grid.x + tile.x;
     candidates[index].identity = 0;
     float2 seed = float2(tile * uint2(12, 8) + uint2(6, 0));
+    // Preserve the 1080p angular search extent at higher capture resolutions.
+    int longEdge = int(max(luma.get_width(), luma.get_height()));
+    int contourRadius = max(280, 280 * longEdge / 1920);
     for (uint j = 0; j < 8; ++j, seed.y += 1) {
         if (!inImage(luma, seed, 4)) continue;
         float inside = lumaAt(luma, seed);
@@ -73,7 +76,7 @@ kernel void fieldTags(texture2d<half, access::sample> luma [[texture(0)]],
         if (outside - inside < 0.12f) continue;
         float threshold = 0.5f * (inside + outside);
         if (lumaAt(luma, seed + float2(0, 2)) > threshold) continue;
-        Contour contour = {int2(seed), threshold, 280};
+        Contour contour = {int2(seed), threshold, contourRadius};
         float2 vertices[4];
         if (!quadFromContour(luma, contour, vertices)) continue;
         float3x3 H;

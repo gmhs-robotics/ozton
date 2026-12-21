@@ -155,11 +155,16 @@ final class MetalFieldVision {
                 )
             }
             let scanTags = detectRobotTags || robotFit != nil
+            let lumaFormat: UInt32 = switch CVPixelBufferGetPixelFormatType(buffer) {
+            case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange: 1
+            case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange: 2
+            default: 0
+            }
             let parameters = MetalFrame(
                 intrinsics: calibration.map { SIMD4(Float($0.fx), Float($0.fy), Float($0.cx), Float($0.cy)) } ?? .zero,
                 counts: SIMD4(
                     quarterTurns,
-                    scanTags ? 1 : 0,
+                    lumaFormat,
                     UInt32(map.gps.strips.count),
                     UInt32(robotTagCount)
                 )

@@ -1,13 +1,22 @@
 import Foundation
 
 /// Measured relative to the robot origin with Ozton's right, forward, up axes.
-struct ChassisTagMount: Equatable, Sendable {
+struct ChassisTagMount: Hashable, Codable, Sendable {
     let id: UInt32
     let sizeM: Double
     let heightM: Double
     let rightM: Double
     let forwardM: Double
     let topYawRad: Double
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case sizeM = "size_m"
+        case heightM = "height_m"
+        case rightM = "right_m"
+        case forwardM = "forward_m"
+        case topYawRad = "top_yaw_rad"
+    }
 
     var isValid: Bool {
         (200...255).contains(id) &&

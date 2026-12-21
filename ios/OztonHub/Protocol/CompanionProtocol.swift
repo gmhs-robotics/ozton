@@ -11,6 +11,7 @@ enum CompanionProtocol {
     static let jpegContentType = "image/jpeg"
     static let jsonContentType = "application/json"
 
+    static let maxDiagnosticEvents = 16
     static let maxFrameBytes = 1_048_576
     static let maxFrameDimension = 1280
     static let targetFramesPerSecond: Double = 5.0
@@ -150,6 +151,15 @@ enum CompanionProtocol {
                 && ipv6[5] == 0xE0
         }
         return false
+    }
+
+    static func isPrivateIPv4Host(_ host: String) -> Bool {
+        guard let octets = parseIPv4(host), octets.map(String.init).joined(separator: ".") == host else {
+            return false
+        }
+        return octets[0] == 10 ||
+            (octets[0] == 172 && (16...31).contains(octets[1])) ||
+            (octets[0] == 192 && octets[1] == 168)
     }
 
     private static func parseIPv4(_ host: String) -> [UInt8]? {

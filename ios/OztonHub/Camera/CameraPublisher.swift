@@ -127,16 +127,16 @@ final class CameraPublisher {
     private(set) var lastErrorMessage: String?
     private(set) var lastPoseErrorMessage: String?
 
-    /// Opt in to uploading valid, paired optical poses.
-    var isPosePublishingEnabled = false
 
     let gate: FrameUploadGate
 
+    private let minimumPoseInterval: TimeInterval
     private let transport: any CompanionTransport
     private let now: @Sendable () -> Date
     private var configuration: CompanionConfiguration?
     private var activeGeneration: UInt64?
     private var nextPoseSequence: UInt64 = 1
+    private var lastPoseOffer: Date?
     private var isPoseUploading = false
     private var uploadTask: Task<Void, Never>?
     private var poseUploadTask: Task<Void, Never>?
@@ -149,6 +149,7 @@ final class CameraPublisher {
     ) {
         self.transport = transport
         self.gate = FrameUploadGate(minimumInterval: minimumFrameInterval)
+        self.minimumPoseInterval = minimumFrameInterval
         self.now = now
     }
 
@@ -163,6 +164,7 @@ final class CameraPublisher {
         self.cameraID = newID
         self.activeGeneration = generation
         self.nextPoseSequence = 1
+        self.lastPoseOffer = nil
         self.isPoseUploading = false
         self.onAuthorizationFailure = onAuthorizationFailure
         self.stats = PublisherStats()
@@ -192,6 +194,7 @@ final class CameraPublisher {
         _ frame: EncodedFrame,
         at timestamp: Date? = nil,
         poseEstimate: GpsPoseEstimate? = nil,
+        captureTimeUnixUs: Int64? = nil,
         takeRobotReference: (@MainActor () -> RobotReference?)? = nil
     ) {
         let captureTime = timestamp ?? now()
@@ -209,6 +212,7 @@ final class CameraPublisher {
                 sequence: sequence,
                 poseEstimate: poseEstimate,
                 capturedAt: captureTime,
+                captureTimeUnixUs: captureTimeUnixUs,
                 takeRobotReference: takeRobotReference
             )
         }
@@ -222,6 +226,7 @@ final class CameraPublisher {
         droppedCount: UInt64,
         poseEstimate: GpsPoseEstimate? = nil,
         capturedAt: Date? = nil,
+        captureTimeUnixUs: Int64? = nil,
         takeRobotReference: (@MainActor () -> RobotReference?)? = nil
     ) {
         stats.droppedFrames &+= droppedCount
@@ -231,6 +236,7 @@ final class CameraPublisher {
             sequence: sequence,
             poseEstimate: poseEstimate,
             capturedAt: capturedAt,
+            captureTimeUnixUs: captureTimeUnixUs,
             takeRobotReference: takeRobotReference
         )
     }
@@ -244,6 +250,7 @@ final class CameraPublisher {
     func submitPoseObservation(
         _ estimate: GpsPoseEstimate,
         capturedAt: Date,
+        captureTimeUnixUs: Int64? = nil,
         projection: PoseProjection? = nil,
         generation: UInt64? = nil,
         takeRobotReference: (@MainActor () -> RobotReference?)? = nil
@@ -251,6 +258,7 @@ final class CameraPublisher {
         guard let task = startPoseUploadTask(
             estimate,
             capturedAt: capturedAt,
+            captureTimeUnixUs: captureTimeUnixUs,
             projection: projection,
             generation: generation,
             takeRobotReference: takeRobotReference
@@ -263,12 +271,12 @@ final class CameraPublisher {
     private func startPoseUploadTask(
         _ estimate: GpsPoseEstimate,
         capturedAt: Date,
+        captureTimeUnixUs: Int64?,
         projection: PoseProjection?,
         generation: UInt64?,
         takeRobotReference: (@MainActor () -> RobotReference?)? = nil
     ) -> Task<Void, Never>? {
-        guard isPosePublishingEnabled,
-              isPublishing,
+        guard isPublishing,
               let activeGeneration,
               generation == nil || generation == activeGeneration,
               let configuration,
@@ -293,6 +301,11 @@ final class CameraPublisher {
             return nil
         }
 
+        if projection == nil, let lastPoseOffer,
+           capturedAt.timeIntervalSince(lastPoseOffer) < minimumPoseInterval {
+            return nil
+        }
+        lastPoseOffer = capturedAt
         let validatedProjection = (projection?.isValid == true) ? projection : nil
         let sequence = nextPoseSequence
         nextPoseSequence &+= 1
@@ -311,10 +324,11 @@ final class CameraPublisher {
             }
             do {
                 guard !Task.isCancelled, self?.activeGeneration == sessionGen else { return }
-                let reference = validatedProjection?.fieldMap == nil ? nil : takeRobotReference?()
+                let reference = estimate.fieldMap == nil ? nil : takeRobotReference?()
                 let observation = estimate.asPoseObservation(
                     sequence: sequence,
                     projection: validatedProjection,
+                    captureTimeUnixUs: captureTimeUnixUs,
                     robotReference: reference.flatMap { $0.isFresh(at: now()) ? $0 : nil }
                 )
                 try await transport.uploadPose(
@@ -368,6 +382,7 @@ final class CameraPublisher {
         sequence: UInt64,
         poseEstimate: GpsPoseEstimate?,
         capturedAt: Date?,
+        captureTimeUnixUs: Int64?,
         takeRobotReference: (@MainActor () -> RobotReference?)? = nil
     ) {
         guard isPublishing,
@@ -414,6 +429,7 @@ final class CameraPublisher {
                        let poseTask = self.startPoseUploadTask(
                         poseEstimate,
                         capturedAt: capturedAt,
+                        captureTimeUnixUs: captureTimeUnixUs,
                         projection: projection,
                         generation: generation,
                         takeRobotReference: takeRobotReference

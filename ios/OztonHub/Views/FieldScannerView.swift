@@ -55,14 +55,15 @@ struct FieldScannerView: View {
     private var scannerWorkspace: some View {
         GeometryReader { geo in
             let isLandscape = geo.size.width > geo.size.height && geo.size.width >= 560
-            TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
-                let isFresh = store.isCurrentPoseFresh(now: timeline.date)
+            TimelineView(.periodic(from: .now, by: 0.10)) { timeline in
+                let now = max(timeline.date, Date())
+                let isFresh = store.isCurrentPoseFresh(now: now)
                 if isLandscape {
                     HStack(spacing: 0) {
-                        cameraStage(isFresh: isFresh)
+                        cameraStage(now: now)
                             .frame(width: geo.size.width * 0.56)
                         ScrollView {
-                            summaryColumn(now: timeline.date, isFresh: isFresh)
+                            summaryColumn(now: now, isFresh: isFresh)
                                 .padding(16)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -70,11 +71,11 @@ struct FieldScannerView: View {
                     }
                 } else {
                     VStack(spacing: 0) {
-                        cameraStage(isFresh: isFresh)
+                        cameraStage(now: now)
                             .frame(maxWidth: .infinity)
                             .frame(height: max(260, geo.size.height * 0.56))
                         ScrollView {
-                            summaryColumn(now: timeline.date, isFresh: isFresh)
+                            summaryColumn(now: now, isFresh: isFresh)
                                 .padding(16)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -85,17 +86,16 @@ struct FieldScannerView: View {
         }
     }
 
-    private func cameraStage(isFresh: Bool) -> some View {
+    private func cameraStage(now: Date) -> some View {
         ZStack {
             Color(hex: 0x0C0D10)
             CameraPreviewLayerView(session: store.captureService.session) { orientation in
                 store.updateInterfaceOrientation(orientation)
             }
             FieldOverlayCanvas(
-                frame: store.liveFrame,
+                snapshot: store.overlay.snapshot(at: now),
                 fieldMap: store.fieldMap,
                 showFieldBoundary: store.showFieldBoundary,
-                isPoseFresh: isFresh,
                 accentColor: palette.accent
             )
         }
@@ -114,6 +114,7 @@ struct FieldScannerView: View {
     private func summaryColumn(now: Date, isFresh: Bool) -> some View {
         let gpsCount = store.liveFrame?.analysis.outlines.filter { $0.kind == .gps }.count ?? 0
         let pose = isFresh ? store.liveFrame?.analysis.pose : nil
+        let displayPose = pose ?? store.overlay.snapshot(at: now)?.pose
 
         return VStack(alignment: .leading, spacing: 14) {
             // Headline state per v2.1 §07
@@ -125,15 +126,15 @@ struct FieldScannerView: View {
             VStack(spacing: 8) {
                 readingRow(
                     label: "Heading",
-                    value: pose.map { String(format: "%.1f°", $0.headingRad * 180.0 / .pi) } ?? "—",
-                    unavailable: pose == nil
+                    value: displayPose.map { String(format: "%.1f°", $0.headingRad * 180.0 / .pi) } ?? "—",
+                    unavailable: displayPose == nil
                 )
                 readingRow(
                     label: "Position",
-                    value: pose.map {
+                    value: displayPose.map {
                         "\(store.selectedUnits.formatLength(meters: $0.xM)), \(store.selectedUnits.formatLength(meters: $0.yM))"
                     } ?? "—",
-                    unavailable: pose == nil
+                    unavailable: displayPose == nil
                 )
             }
 
@@ -147,38 +148,28 @@ struct FieldScannerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
 
-            if store.isRecordingDiagnostics {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 8, height: 8)
-                    Text(
-                        store.diagnosticsCapped
-                            ? "Diagnostics capped (\(store.recordedDiagnosticFrames) frames)"
-                            : "Recording diagnostics (\(store.recordedDiagnosticFrames) frames)"
-                    )
+            if let profile = store.captureProfile {
+                Text(profile.label)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(palette.muted)
-                    Spacer()
-                    Button("Stop") {
-                        store.setDiagnosticsRecordingEnabled(false)
-                    }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.bordered)
-                }
+            }
+            if let note = store.cameraStatusNote {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(palette.muted)
             }
 
             if store.showTelemetryHUD, let metrics = store.liveFrame?.metrics {
                 let ageMs = max(0, now.timeIntervalSince(metrics.capturedAt) * 1000.0)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 12) {
-                        Text(String(format: "%.1f FPS", metrics.analyzedFPS))
-                        Text(String(format: "GPU %.1f ms", metrics.gpuTimeMs))
-                        Text(String(format: "Cmd %.1f ms", metrics.commandTimeMs))
-                        Text(String(format: "Age %.0f ms", ageMs))
-                        Text("Drops \(metrics.droppedFrames)")
+                    if let delivered = metrics.delivery?.deliveredFPS {
+                        Text(String(format: "Capture %.1f fps • Analysis %.1f fps", delivered, metrics.analyzedFPS))
+                    } else {
+                        Text(String(format: "Analysis %.1f fps", metrics.analyzedFPS))
                     }
-                    Text("\(metrics.frameWidth)×\(metrics.frameHeight)")
+                    Text(String(format: "GPU %.1f ms • Total %.1f ms • Age %.0f ms", metrics.gpuTimeMs, metrics.totalTimeMs, ageMs))
+                    Text("Drops \(metrics.droppedFrames) • Busy skips \(metrics.delivery?.skippedFrames ?? 0)")
+                    Text("Analyzing \(metrics.frameWidth)×\(metrics.frameHeight)")
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(palette.dim)
@@ -192,7 +183,7 @@ struct FieldScannerView: View {
                 .buttonStyle(OztonPrimaryButtonStyle(palette: palette))
             } else {
                 HStack(spacing: 8) {
-                    Button(store.publisher.isPublishing ? "Stop stream" : "Stream") {
+                    Button(store.publisher.isPublishing ? "Stop sharing" : "Share live pose") {
                         if store.publisher.isPublishing {
                             store.stopStreamingToHub()
                         } else {
@@ -242,6 +233,8 @@ struct FieldScannerView: View {
             return "Pose stale"
         }
         let analysis = store.liveFrame?.analysis
+        if analysis == nil && (store.isPreviewing || store.isCameraStarting) { return "Starting camera" }
+        if let last = store.lastLocalizedAt, Date().timeIntervalSince(last) < 0.5 { return "Reacquiring field pose" }
         switch analysis?.status {
         case .noCalibration:
             return "Intrinsics unavailable"
@@ -271,7 +264,7 @@ struct FieldScannerView: View {
             case .sending:
                 return "Waiting for Hub acknowledgment…"
             case .idle:
-                return "Connected (\(quality)). Tap Send pose to share this calibrated frame."
+                return "Connected (\(quality)). Tap Send pose to share this fix."
             }
         }
         if store.liveFrame?.analysis.pose != nil && !isFresh {

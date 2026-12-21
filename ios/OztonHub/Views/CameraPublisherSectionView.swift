@@ -31,10 +31,10 @@ struct CameraPublisherSectionView: View {
                 .disabled(!store.isConnected || !store.canStartCamera)
             }
 
-            Toggle("Include Calibrated Pose", isOn: Bindable(store.publisher).isPosePublishingEnabled)
+            Toggle("Upload camera previews", isOn: $store.includeCameraPreview)
                 .disabled(!store.isConnected)
 
-            if store.publisher.isPublishing && store.publisher.isPosePublishingEnabled && !store.isPoseMapMatched {
+            if store.publisher.isPublishing && !store.isPoseMapMatched {
                 Text("Phone and Hub field maps must match to send calibrated camera pose.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -49,7 +49,7 @@ struct CameraPublisherSectionView: View {
                 }
             }
 
-            if store.publisher.isPublishing || store.publisher.stats.lastSequence > 0 {
+            if store.includeCameraPreview || store.publisher.stats.lastSequence > 0 {
                 LabeledContent("Frames Uploaded", value: "\(store.publisher.stats.uploadedFrames)")
                 LabeledContent("Frames Dropped", value: "\(store.publisher.stats.droppedFrames)")
                 LabeledContent("Frames Failed", value: "\(store.publisher.stats.failedFrames)")
@@ -60,7 +60,7 @@ struct CameraPublisherSectionView: View {
                 }
             }
 
-            if store.publisher.isPosePublishingEnabled || store.publisher.stats.lastPoseSequence > 0 {
+            if store.publisher.isPublishing || store.publisher.stats.lastPoseSequence > 0 {
                 LabeledContent("Poses Uploaded", value: "\(store.publisher.stats.uploadedPoses)")
                 LabeledContent("Poses Dropped", value: "\(store.publisher.stats.droppedPoses)")
                 LabeledContent("Poses Failed", value: "\(store.publisher.stats.failedPoses)")
@@ -80,7 +80,7 @@ struct CameraPublisherSectionView: View {
         } header: {
             Text("Live Data Transmission")
         } footer: {
-            Text("Nothing is transmitted unless connected to a Hub and streaming is explicitly started. Video uploads are capped at 1280 px, 1 MiB, and 5 fps independently of local 30 fps Metal scanning.")
+            Text("Nothing is transmitted unless connected to a Hub and streaming is explicitly started. Live sharing uploads calibrated poses by default. Optional previews are limited to 1280 pixels, 1 MiB, and 5 fps.")
         }
     }
 }

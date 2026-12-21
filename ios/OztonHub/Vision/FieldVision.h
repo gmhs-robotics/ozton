@@ -9,7 +9,7 @@ constant uint kGPSSlotsPerStrip = 2;
 
 struct FrameParameters {
     float4 intrinsics; // fx, fy, cx, cy in upright pixel coordinates. Zero focal length means no calibration.
-    uint4 counts;      // quarter-turns CW (0..3), detectRobotTags (0/1), number of GPS strips, number of robot tag codes
+    uint4 counts;      // quarter-turns CW (0..3), luma input (0 RGB, 1 video range, 2 full range), number of GPS strips, number of robot tag codes
 };
 
 struct StripLandmark {

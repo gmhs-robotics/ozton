@@ -1,0 +1,231 @@
+import AVFoundation
+import CoreMedia
+import CoreVideo
+import Foundation
+import ImageIO
+import os
+import simd
+
+/// Keeps AVFoundation callbacks short and drops analysis work before retaining a second
+/// camera buffer. Session lifecycle controls begin/end, while metrics and Metal live on
+/// their own serial queues.
+final class CameraFrameDelivery: NSObject, @unchecked Sendable {
+    private let session: AVCaptureSession
+    private let outputQueue = DispatchQueue(
+        label: "best.eli.oztonhub.camera.output",
+        qos: .userInitiated
+    )
+    private let analysisQueue = DispatchQueue(
+        label: "best.eli.oztonhub.camera.analysis", qos: .userInitiated
+    )
+    private let analysisSlot = DispatchSemaphore(value: 1)
+    private struct ActiveCapture: Sendable {
+        let generation: UInt64
+        let profile: CameraCaptureProfile
+        let onFrame: @Sendable (LiveCameraFrame) -> Void
+        let onFallback: @Sendable (CameraFallbackReason, UInt64) -> Void
+    }
+
+    // Format changes advance this token while stopped. An old in-flight result cannot
+    // be published after a restart, even if its GPU command could not be cancelled.
+    private let active = OSAllocatedUnfairLock<ActiveCapture?>(initialState: nil)
+    private var cadence = CameraCadence() // outputQueue
+    private var dropped = 0 // outputQueue
+    private var skipped = 0 // outputQueue
+    private var requestedFallback = false // outputQueue
+
+    private struct RuntimeConfig: Sendable {
+        var orientation: CGImagePropertyOrientation = .right
+        var detectRobotTags = false
+        var encodeJPEGForStreaming = false
+        var collectDiagnostics = false
+        var tripod: TripodRequest?
+    }
+
+    private let runtimeConfig = OSAllocatedUnfairLock(initialState: RuntimeConfig())
+    private let processor = CameraFrameProcessor()
+    private var exposureClock = CameraExposureClock() // outputQueue only
+
+    init(session: AVCaptureSession) {
+        self.session = session
+    }
+
+    func attach(to output: AVCaptureVideoDataOutput) {
+        output.setSampleBufferDelegate(self, queue: outputQueue)
+    }
+
+    var activeGeneration: UInt64? { active.withLock { $0?.generation } }
+
+    func begin(
+        generation: UInt64, profile: CameraCaptureProfile, resetCounters: Bool,
+        allowFallback: Bool, onFrame: @escaping @Sendable (LiveCameraFrame) -> Void,
+        onFallback: @escaping @Sendable (CameraFallbackReason, UInt64) -> Void
+    ) {
+        outputQueue.sync {
+            cadence = CameraCadence()
+            exposureClock = CameraExposureClock()
+            requestedFallback = !allowFallback
+            if resetCounters {
+                dropped = 0
+                skipped = 0
+            }
+        }
+        analysisQueue.async { self.processor.resetSessionMetrics() }
+        active.withLock { $0 = ActiveCapture(
+            generation: generation, profile: profile, onFrame: onFrame, onFallback: onFallback
+        ) }
+    }
+
+    func end() { active.withLock { $0 = nil } }
+
+    func setOrientation(_ orientation: CGImagePropertyOrientation) {
+        runtimeConfig.withLock { $0.orientation = orientation }
+    }
+
+    func setDetectRobotTags(_ enabled: Bool) {
+        runtimeConfig.withLock { $0.detectRobotTags = enabled }
+    }
+
+    func setCollectDiagnostics(_ enabled: Bool) {
+        runtimeConfig.withLock { $0.collectDiagnostics = enabled }
+    }
+
+    func setTripod(_ request: TripodRequest?) {
+        runtimeConfig.withLock { $0.tripod = request }
+    }
+
+    func setStreamingEnabled(_ enabled: Bool) {
+        runtimeConfig.withLock { $0.encodeJPEGForStreaming = enabled }
+    }
+
+    private static func extractIntrinsics(
+        from sampleBuffer: CMSampleBuffer,
+        pixelBuffer: CVPixelBuffer,
+        appliedRotationAngle: CGFloat,
+        desiredOrientation: CGImagePropertyOrientation
+    ) -> (orientation: CGImagePropertyOrientation, intrinsics: CameraIntrinsics?) {
+        let effectiveOrientation: CGImagePropertyOrientation = (appliedRotationAngle == 0) ? desiredOrientation : .up
+
+        guard let attachment = CMGetAttachment(
+            sampleBuffer,
+            key: kCMSampleBufferAttachmentKey_CameraIntrinsicMatrix,
+            attachmentModeOut: nil
+        ) as? Data,
+            attachment.count == MemoryLayout<matrix_float3x3>.size
+        else {
+            return (effectiveOrientation, nil)
+        }
+
+        let matrix = attachment.withUnsafeBytes { rawBuffer in
+            rawBuffer.loadUnaligned(as: matrix_float3x3.self)
+        }
+
+        return resolveCaptureIntrinsics(
+            rawMatrix: matrix,
+            rawWidth: CVPixelBufferGetWidth(pixelBuffer),
+            rawHeight: CVPixelBufferGetHeight(pixelBuffer),
+            appliedRotationAngle: appliedRotationAngle,
+            desiredOrientation: desiredOrientation
+        )
+    }
+
+    /// Resolves output image orientation and `CameraIntrinsics` consistently across
+    /// portrait and landscape orientations without double-rotating hardware-rotated buffers.
+    static func resolveCaptureIntrinsics(
+        rawMatrix: simd_float3x3,
+        rawWidth: Int,
+        rawHeight: Int,
+        appliedRotationAngle: CGFloat,
+        desiredOrientation: CGImagePropertyOrientation = .right
+    ) -> (orientation: CGImagePropertyOrientation, intrinsics: CameraIntrinsics?) {
+        let effectiveOrientation: CGImagePropertyOrientation = (appliedRotationAngle == 0) ? desiredOrientation : .up
+        guard let rawIntrinsics = CameraIntrinsics.fromSampleBufferMatrix(
+            rawMatrix,
+            width: rawWidth,
+            height: rawHeight
+        ) else {
+            return (effectiveOrientation, nil)
+        }
+        return (effectiveOrientation, rawIntrinsics.oriented(effectiveOrientation))
+    }
+}
+
+extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        guard let capture = active.withLock({ $0 }),
+              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let pts = sampleBuffer.presentationTimeStamp
+        let accepted = analysisSlot.wait(timeout: .now()) == .success
+        if !accepted {
+            skipped += 1
+            observeCadence(pts: pts, capture: capture, accepted: false, calibrated: false)
+            return
+        }
+
+        let config = runtimeConfig.withLock { $0 }
+        let (orientation, intrinsics) = Self.extractIntrinsics(
+            from: sampleBuffer, pixelBuffer: pixelBuffer,
+            appliedRotationAngle: connection.videoRotationAngle,
+            desiredOrientation: config.orientation
+        )
+        observeCadence(pts: pts, capture: capture, accepted: true, calibrated: intrinsics != nil)
+        let wallNow = Date()
+        var exposureUnixUs: Int64?
+        if let sourceClock = session.synchronizationClock {
+            let hostClock = CMClockGetHostTimeClock()
+            let exposure = CMSyncConvertTime(pts, from: sourceClock, to: hostClock)
+            exposureUnixUs = exposureClock.unixMicroseconds(
+                for: exposure, hostNow: CMClockGetTime(hostClock), wallNow: wallNow
+            )
+        }
+        let timestamp = exposureUnixUs
+        let timing = CameraDeliveryMetrics(
+            profile: capture.profile, deliveredFPS: cadence.fps,
+            droppedFrames: dropped, skippedFrames: skipped
+        )
+        let frameBuffer = ReadOnlyCaptureBuffer(value: pixelBuffer)
+        analysisQueue.async { [self] in
+            defer { analysisSlot.signal() }
+            guard active.withLock({ $0?.generation }) == capture.generation else { return }
+            let frame = processor.process(
+                frameBuffer.value, orientation: orientation, intrinsics: intrinsics,
+                detectRobotTags: config.detectRobotTags, encodeJPEGForStreaming: config.encodeJPEGForStreaming,
+                capturedAt: wallNow, collectDiagnostics: config.collectDiagnostics,
+                tripodRequest: config.tripod, exposureUnixUs: timestamp, delivery: timing
+            )
+            guard runtimeConfig.withLock({ $0.orientation }) == config.orientation,
+                  let frame else { return }
+            active.withLock { current in
+                guard current?.generation == capture.generation else { return }
+                capture.onFrame(frame)
+            }
+        }
+    }
+
+    private func observeCadence(pts: CMTime, capture: ActiveCapture, accepted: Bool, calibrated: Bool) {
+        if let issue = cadence.record(
+            pts: pts.seconds, accepted: accepted, calibrated: calibrated, targetFPS: capture.profile.fps
+        ), !requestedFallback {
+            requestedFallback = true
+            capture.onFallback(issue, capture.generation)
+        }
+    }
+
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didDrop sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        if active.withLock({ $0 != nil }) { dropped += 1 }
+    }
+}
+
+/// Retains an immutable AVFoundation buffer for one analysis dispatch. Neither queue
+/// writes its pixels, and the capture callback never waits on GPU or JPEG work.
+private struct ReadOnlyCaptureBuffer: @unchecked Sendable {
+    let value: CVPixelBuffer
+}

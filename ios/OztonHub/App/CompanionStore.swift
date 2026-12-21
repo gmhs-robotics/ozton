@@ -54,6 +54,7 @@ final class CompanionStore {
 
     var hubURLInput: String
     var pairingTokenInput = ""
+    var certificateFingerprintInput = ""
     var isHubSheetPresented = false
     var isFieldScanPresented = false
     private var pendingFieldScanLaunch = false
@@ -63,6 +64,7 @@ final class CompanionStore {
     private(set) var sessions: [HubSession] = []
     private(set) var schemaVersion: Int?
     private(set) var hubFieldMap: FieldMapIdentity?
+    private(set) var projectTag: ChassisTagMount?
     private(set) var lastStatusUpdatedAt: Date?
     private(set) var statusErrorMessage: String?
 
@@ -72,18 +74,21 @@ final class CompanionStore {
     private(set) var isCameraStarting = false
     private(set) var cameraStatusNote: String?
     private(set) var liveFrame: LiveCameraFrame?
+    private(set) var captureProfile: CameraCaptureProfile?
+    private(set) var overlay = ScannerOverlayState()
+    var includeCameraPreview = false {
+        didSet { captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview) }
+    }
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
     private(set) var tripodMount: ChassisTagMount?
     private(set) var tripodRequest: TripodRequest?
     private var robotReferenceGate = TripodReferenceGate()
-    private(set) var isRecordingDiagnostics = false
-    private(set) var savedDiagnosticFiles: [URL] = []
-    private(set) var recordedDiagnosticFrames = 0
-    private(set) var diagnosticsCapped = false
-
-    let diagnosticsRecorder = ScannerDiagnosticsRecorder()
+    private var isRecordingDiagnostics = false
+    private let diagnosticsRecorder = ScannerDiagnosticsRecorder()
+    private let companionDiagnostics: CompanionDiagnostics
+    private var diagnosticWindow = ScannerDiagnosticWindow()
 
     var showFieldBoundary = true
     var showTelemetryHUD = false
@@ -117,9 +122,7 @@ final class CompanionStore {
     private var publishRequestedAt = Date.distantFuture
     private var isSceneActive = true
     private var oneShotCameraID: String?
-    private var oneShotFrameSeq: UInt64 = 0
     private var oneShotPoseSeq: UInt64 = 0
-    private var pendingOneShotContinuation: CheckedContinuation<LiveCameraFrame?, Never>?
 
     init(
         client: CompanionClient = CompanionClient(),
@@ -134,6 +137,7 @@ final class CompanionStore {
         self.defaults = defaults
         self.poller = StatusPoller()
         self.publisher = CameraPublisher(transport: client)
+        self.companionDiagnostics = CompanionDiagnostics(client: client)
         self.fieldMap = try? FieldLandmarkMap.load()
         self.hubURLInput = defaults.string(forKey: Self.savedHubURLKey) ?? ""
         self.selectedAccent = defaults.string(forKey: Self.savedAccentKey)
@@ -144,12 +148,12 @@ final class CompanionStore {
             .flatMap(OztonAppearance.init(rawValue:)) ?? .dark
         // Query authorization status without prompting at startup.
         self.cameraAvailability = cameraAccess.currentAvailability()
-        self.savedDiagnosticFiles = diagnosticsRecorder.savedFiles()
-
         self.pendingFieldScanLaunch = launchArguments.contains("--open-field-scan")
+        #if DEBUG
         if launchArguments.contains("--record-diagnostics") {
             self.setDiagnosticsRecordingEnabled(true)
         }
+        #endif
     }
 
     func presentPendingFieldScan(isSceneActive: Bool) {
@@ -158,36 +162,19 @@ final class CompanionStore {
         isFieldScanPresented = true
     }
 
-    var latestDiagnosticFileURL: URL? {
-        savedDiagnosticFiles.first
-    }
-
-    func setDiagnosticsRecordingEnabled(_ enabled: Bool) {
+    private func setDiagnosticsRecordingEnabled(_ enabled: Bool) {
         guard enabled != isRecordingDiagnostics else { return }
         if enabled {
             let mapID = fieldMap.map { FieldMapIdentity(id: $0.id, revision: $0.revision) }
             let metalName = MTLCreateSystemDefaultDevice()?.name ?? "Unknown"
             _ = diagnosticsRecorder.startSession(metalDevice: metalName, fieldMap: mapID)
             isRecordingDiagnostics = true
-            recordedDiagnosticFrames = 0
-            diagnosticsCapped = false
             captureService.setCollectDiagnostics(true)
         } else {
             captureService.setCollectDiagnostics(false)
             _ = diagnosticsRecorder.stopSession()
             isRecordingDiagnostics = false
-            savedDiagnosticFiles = diagnosticsRecorder.savedFiles()
         }
-    }
-
-    func clearDiagnosticsFiles() {
-        if isRecordingDiagnostics {
-            setDiagnosticsRecordingEnabled(false)
-        }
-        diagnosticsRecorder.clearSavedFiles()
-        savedDiagnosticFiles = []
-        recordedDiagnosticFrames = 0
-        diagnosticsCapped = false
     }
 
     var isConnected: Bool { connectionState.isConnected }
@@ -222,7 +209,7 @@ final class CompanionStore {
     /// Marks pose stale if older than 500 ms.
     func isCurrentPoseFresh(now: Date = Date()) -> Bool {
         guard let frame = liveFrame, frame.analysis.pose != nil else { return false }
-        return now.timeIntervalSince(frame.capturedAt) <= 0.5
+        return (0...0.5).contains(now.timeIntervalSince(frame.capturedAt))
     }
 
     /// Ozton Design Contract v2.1 `sendRequires`: ["connected", "valid", "fresh", "idle"].
@@ -238,12 +225,14 @@ final class CompanionStore {
     func connect() async {
         stopStreamingToHub()
         poller.stop()
+        companionDiagnostics.stop()
 
         let configuration: CompanionConfiguration
         do {
             configuration = try CompanionConfiguration(
                 rawBaseURL: hubURLInput,
-                rawToken: pairingTokenInput
+                rawToken: pairingTokenInput,
+                rawFingerprint: certificateFingerprintInput
             )
         } catch {
             connectionState = .error(error.errorDescription ?? "Invalid Hub settings.")
@@ -254,8 +243,8 @@ final class CompanionStore {
         connectionGeneration &+= 1
         activeConfiguration = configuration
         hubFieldMap = nil
+        projectTag = nil
         oneShotCameraID = nil
-        oneShotFrameSeq = 0
         oneShotPoseSeq = 0
         sendPoseState = .idle
         connectionState = .connecting
@@ -271,11 +260,13 @@ final class CompanionStore {
     func disconnect(clearToken: Bool = false) {
         stopStreamingToHub()
         poller.stop()
+        companionDiagnostics.stop()
         connectionGeneration &+= 1
         activeConfiguration = nil
         sessions = []
         schemaVersion = nil
         hubFieldMap = nil
+        projectTag = nil
         lastStatusUpdatedAt = nil
         statusErrorMessage = nil
         oneShotCameraID = nil
@@ -283,6 +274,7 @@ final class CompanionStore {
         connectionState = .disconnected
         if clearToken {
             pairingTokenInput = ""
+            certificateFingerprintInput = ""
         }
     }
 
@@ -296,6 +288,7 @@ final class CompanionStore {
     }
 
     func updateInterfaceOrientation(_ orientation: CGImagePropertyOrientation) {
+        if overlay.orientation != orientation { overlay = ScannerOverlayState(orientation: orientation) }
         captureService.setOrientation(orientation)
     }
 
@@ -341,58 +334,19 @@ final class CompanionStore {
         let generation = connectionGeneration
         sendPoseState = .sending
 
-        // Acquire a fresh JPEG paired with its own pose (never replay queued stale samples).
-        let candidate: LiveCameraFrame?
-        if let current = liveFrame, current.jpeg != nil, isCurrentPoseFresh() {
-            candidate = current
-        } else {
-            captureService.requestSingleFrameJPEG()
-            candidate = await withCheckedContinuation { continuation in
-                pendingOneShotContinuation?.resume(returning: nil)
-                pendingOneShotContinuation = continuation
-            }
-        }
-
-        // Recheck destination, freshness, and validity at dispatch.
-        guard connectionGeneration == generation,
-              isConnected,
-              let frame = candidate,
-              let jpeg = frame.jpeg,
-              let pose = frame.analysis.pose,
-              Date().timeIntervalSince(frame.capturedAt) <= 0.5,
-              pose.fieldMap == hubFieldMap
-        else {
-            sendPoseState = .failed("Pose became stale or Hub disconnected before send.")
+        guard let frame = liveFrame, let pose = frame.analysis.pose else {
+            sendPoseState = .failed("Wait for a fresh calibrated fix.")
             return
         }
-
-        let cameraID = oneShotCameraID ?? UUID().uuidString.lowercased()
+        let cameraID = oneShotCameraID ?? CompanionProtocol.newCameraID()
         oneShotCameraID = cameraID
-        oneShotFrameSeq &+= 1
         oneShotPoseSeq &+= 1
-        let frameSeq = oneShotFrameSeq
-        let poseSeq = oneShotPoseSeq
-
-        guard let projection = pose.makeProjection(
-            frameSequence: frameSeq,
-            jpegWidth: jpeg.width,
-            jpegHeight: jpeg.height
-        ) else {
-            sendPoseState = .failed("Camera projection is invalid.")
-            return
-        }
+        let observation = pose.asPoseObservation(
+            sequence: oneShotPoseSeq,
+            captureTimeUnixUs: frame.exposureUnixUs,
+            robotReference: takeRobotReference(frame.tripod.reference)
+        )
         do {
-            try await client.uploadFrame(
-                configuration: configuration,
-                cameraID: cameraID,
-                sequence: frameSeq,
-                jpegData: jpeg.data
-            )
-            let observation = pose.asPoseObservation(
-                sequence: poseSeq,
-                projection: projection,
-                robotReference: connectionGeneration == generation ? takeRobotReference(frame.tripod.reference) : nil
-            )
             try await client.uploadPose(
                 configuration: configuration,
                 cameraID: cameraID,
@@ -437,9 +391,10 @@ final class CompanionStore {
         }
         guard captureGeneration == generation, isSceneActive else { return }
 
+        diagnosticWindow = ScannerDiagnosticWindow()
         captureService.setDetectRobotTags(detectRobotTags)
         captureService.setCollectDiagnostics(isRecordingDiagnostics)
-        captureService.setStreamingEnabled(publisher.isPublishing)
+        captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview)
 
         let (frames, continuation) = AsyncStream.makeStream(
             of: LiveCameraFrame.self,
@@ -450,6 +405,7 @@ final class CompanionStore {
                 guard let self, self.captureGeneration == generation, !Task.isCancelled else { return }
                 guard frame.id > (self.liveFrame?.id ?? 0) else { continue }
                 self.liveFrame = frame
+                self.overlay.observe(frame)
                 if frame.analysis.pose != nil {
                     self.lastLocalizedAt = frame.capturedAt
                 }
@@ -460,28 +416,29 @@ final class CompanionStore {
                         isPoseFresh: self.isCurrentPoseFresh(now: frame.capturedAt),
                         tripodState: self.tripodState
                     )
-                    let stats = self.diagnosticsRecorder.currentStats()
-                    self.recordedDiagnosticFrames = stats.frames
-                    self.diagnosticsCapped = stats.capped
                 }
-                if let waiting = self.pendingOneShotContinuation, frame.jpeg != nil {
-                    self.pendingOneShotContinuation = nil
-                    waiting.resume(returning: frame)
+                if self.isConnected, let summary = self.diagnosticWindow.observe(frame) {
+                    self.companionDiagnostics.record(.info, .scanner, summary)
                 }
-                if self.isConnected,
-                   self.publisher.isPublishing,
-                   let jpeg = frame.jpeg,
-                   frame.capturedAt >= self.publishRequestedAt {
-                    let pairedPose = frame.analysis.pose.flatMap { pose in
-                        self.publisher.isPosePublishingEnabled && pose.fieldMap == self.hubFieldMap ? pose : nil
-                    }
+                if self.isConnected, self.publisher.isPublishing, frame.capturedAt >= self.publishRequestedAt {
+                    let pose = frame.analysis.pose.flatMap { $0.fieldMap == self.hubFieldMap ? $0 : nil }
                     let reference = frame.tripod.reference
-                    self.publisher.submitEncodedFrame(
-                        jpeg,
-                        at: frame.capturedAt,
-                        poseEstimate: pairedPose,
-                        takeRobotReference: { [weak self] in self?.takeRobotReference(reference) }
-                    )
+                    let takeReference: @MainActor () -> RobotReference? = { [weak self] in
+                        self?.takeRobotReference(reference)
+                    }
+                    if self.includeCameraPreview {
+                        if let jpeg = frame.jpeg {
+                            self.publisher.submitEncodedFrame(
+                                jpeg, at: frame.capturedAt, poseEstimate: pose,
+                                captureTimeUnixUs: frame.exposureUnixUs, takeRobotReference: takeReference
+                            )
+                        }
+                    } else if let pose {
+                        self.publisher.submitPoseObservation(
+                            pose, capturedAt: frame.capturedAt, captureTimeUnixUs: frame.exposureUnixUs,
+                            takeRobotReference: takeReference
+                        )
+                    }
                 }
             }
         }
@@ -497,21 +454,24 @@ final class CompanionStore {
             )
             guard captureGeneration == generation, isSceneActive else { return }
             isPreviewing = true
+            companionDiagnostics.record(.info, .scanner, "Field scan started")
         } catch {
             stopCameraPreview(reason: error.localizedDescription)
         }
     }
 
     func stopCameraPreview(reason: String? = nil) {
+        if isPreviewing { companionDiagnostics.record(.info, .scanner, "Field scan stopped") }
         invalidateTripod()
         captureGeneration &+= 1
-        pendingOneShotContinuation?.resume(returning: nil)
-        pendingOneShotContinuation = nil
         stopStreamingToHub(reason: reason)
         captureService.stop()
         frameTask?.cancel()
         frameTask = nil
         liveFrame = nil
+        captureProfile = nil
+        overlay.clear()
+        lastLocalizedAt = nil
         isPreviewing = false
         sendPoseState = .idle
         if isRecordingDiagnostics {
@@ -536,7 +496,7 @@ final class CompanionStore {
                 error.errorDescription ?? "Hub rejected the pairing token."
             )
         }
-        captureService.setStreamingEnabled(publisher.isPublishing)
+        captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview)
     }
 
     func stopStreamingToHub(reason: String? = nil) {
@@ -576,11 +536,17 @@ final class CompanionStore {
             guard connectionGeneration == generation else { return false }
             schemaVersion = status.schemaVersion
             hubFieldMap = status.fieldMap
+            projectTag = status.robotTag.flatMap { $0.isValid ? $0 : nil }
             sessions = status.sessions
             lastStatusUpdatedAt = Date()
             statusErrorMessage = nil
             if !isConnected {
                 defaults.set(configuration.baseURL.absoluteString, forKey: Self.savedHubURLKey)
+            }
+            if !companionDiagnostics.isPaired {
+                diagnosticWindow = ScannerDiagnosticWindow()
+                companionDiagnostics.start(configuration: configuration)
+                companionDiagnostics.record(.info, .connection, "Hub paired")
             }
             connectionState = .connected
             return true
@@ -613,10 +579,22 @@ final class CompanionStore {
     private func handleCaptureEvent(_ event: CameraCaptureEvent) {
         switch event {
         case .interrupted(let reason):
+            companionDiagnostics.record(.warning, .capture, "Capture interrupted")
             stopCameraPreview(reason: reason)
         case .interruptionEnded:
             break
+        case .formatChanged(let profile, let reason):
+            if reason != nil { invalidateTripod() }
+            diagnosticWindow = ScannerDiagnosticWindow()
+            captureProfile = profile
+            cameraStatusNote = reason?.rawValue
+            let detail = reason.map { " (\($0.rawValue))" } ?? ""
+            companionDiagnostics.record(reason == nil ? .info : .warning, .capture, "\(profile.label)\(detail)")
+            liveFrame = nil
+            overlay.clear()
+            lastLocalizedAt = nil
         case .runtimeError(let message):
+            companionDiagnostics.record(.error, .capture, "Capture failed")
             stopCameraPreview(reason: message)
         }
     }

@@ -113,7 +113,7 @@ final class GpsPoseSolverTests: XCTestCase {
                 SIMD3<Float>(540, 410, 1)
             )
         )
-        let (orientation, resolved) = CameraCaptureService.resolveCaptureIntrinsics(
+        let (orientation, resolved) = CameraFrameDelivery.resolveCaptureIntrinsics(
             rawMatrix: rawMatrix,
             rawWidth: 1280,
             rawHeight: 720,
@@ -129,7 +129,7 @@ final class GpsPoseSolverTests: XCTestCase {
         XCTAssertEqual(k.cy, 540, accuracy: 1e-4)
 
         // Hardware-rotated frame (angle 90) must keep .up and NOT rotate K a second time.
-        let (hwOrientation, hwResolved) = CameraCaptureService.resolveCaptureIntrinsics(
+        let (hwOrientation, hwResolved) = CameraFrameDelivery.resolveCaptureIntrinsics(
             rawMatrix: rawMatrix,
             rawWidth: 720,
             rawHeight: 1280,

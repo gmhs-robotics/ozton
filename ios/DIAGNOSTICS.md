@@ -1,21 +1,12 @@
-# Ozton Hub (iOS) Offline Scanner Diagnostics
+# Ozton Hub iOS scanner diagnostics
 
-Ozton Hub includes an **opt-in, bounded, offline NDJSON (`.jsonl`) diagnostics recorder** for diagnosing physical iPhone detection, pose acceptance, and cadence without collecting images, audio, URLs, or pairing tokens.
+## Hub journal
 
-## Recording on iPhone
+Once paired, the scanner sends lifecycle events and an aggregate of localization, capture, and analysis rates about every five seconds. On the Hub, these events appear in the companion journal. Each authenticated batch contains up to 16 events. The app drops failed batches and bounds pending work. Events contain no images, credentials, or per-frame data.
 
-1. Open **Ozton Hub → Settings → Diagnostics**.
-2. Toggle **Record Scan Diagnostics (Offline JSONL)** ON (off by default).
-3. Open **Tools → Field scan** and aim at the VEX field. A compact `Recording diagnostics (N frames)` indicator appears while active.
-4. Tap **Stop** (or leave Field scan / toggle off in Settings) to flush and write the session summary.
-5. Export directly in-app via **Export Latest Diagnostics** (`ShareLink`), or pull from the paired Mac below.
+## Developer recording
 
-### Safety & Bounds
-
-- Default OFF: zero extra allocations or file I/O during normal scanning.
-- Local app container only (`Documents/Diagnostics/ozton-scan-<timestamp>.jsonl`), no cloud upload.
-- Bounded to **10,000 frames** or **8 MiB** per session, retaining at most the **5** most recent `.jsonl` files.
-- Never records camera pixels, JPEGs, audio, Hub URLs, or pairing tokens.
+Launch a Debug build through Xcode with `--record-diagnostics` and open **Tools → Field scan**. Add `--open-field-scan` to enter the scanner automatically. Leaving the scanner flushes the recording. Files stay in `Documents/Diagnostics` in the app container. Each session is capped at 10,000 frames or 8 MiB, and the app retains at most five files. The recorder excludes camera pixels, audio, Hub URLs, and pairing tokens.
 
 ## Pulling Diagnostics from a Paired iPhone (macOS / Agent Workflow)
 
@@ -44,6 +35,7 @@ Each `.jsonl` file contains one JSON object per line:
      - `gpu_ms`: Metal GPU execution time (`command.gpuEndTime - command.gpuStartTime`).
      - `command_ms`: CPU command creation-to-completion wall time (includes Metal scheduling & synchronization).
      - `total_ms`: Full `CameraFrameProcessor.process` wall time.
+   - **Capture rates**: `capture_target_fps`, `capture_delivered_fps`, `capture_pixel_format`, `analysis_skipped_total`. Capture drops are reported by AVFoundation. Busy skips occur when the previous analysis is still running.
    - **Capture & intrinsics**: `orientation` (`up|right|down|left`), `width`, `height`, `intrinsics_valid`, `intrinsics_source`, `fx`, `fy`, `cx`, `cy`.
    - **Metal budget saturation**: `active_tiles` vs `active_tile_cap`, `raw_observations` vs `observation_cap`, `ambiguous_count`, `geometry_rejected_count`.
    - **Per-wall decode vs pose acceptance (`gps_slots`)**: array of `{ slot, strip_id, column, bits, quality, accepted_inlier, rejection_reason }`. Decoded strips that were rejected from the pose fit appear with `accepted_inlier: false` and a concrete `rejection_reason` (`"excluded_outlier_from_pose_fit"`, `"No intrinsics"`, `"Ambiguous strip or camera pose"`, `"Strip geometry disagrees with the fit"`, or `"Insufficient geometry"`).

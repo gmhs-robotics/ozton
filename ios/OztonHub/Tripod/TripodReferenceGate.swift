@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shared by one-shot and streaming sends. Consume a capture only after its JPEG succeeds.
+/// Shared by one-shot and streaming sends. Each fresh, verified exposure can be sent once.
 struct TripodReferenceGate {
     private var lastCaptureUs: Int64?
 

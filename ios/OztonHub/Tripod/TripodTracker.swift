@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 import simd
 
-/// Confined to the capture output queue. Stationary checks select an unchanged GPS pose
+/// Confined to the camera analysis queue. Stationary checks select an unchanged GPS pose
 /// as the anchor. They never filter the raw scanner or average robot measurements.
 struct TripodTracker {
     private var request: TripodRequest?

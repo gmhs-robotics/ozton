@@ -93,6 +93,10 @@ struct DiagnosticFrameRecord: Codable, Sendable {
     let gpuMs: Double
     let commandMs: Double
     let totalMs: Double
+    var captureTargetFPS: Double? = nil
+    var captureDeliveredFPS: Double? = nil
+    var capturePixelFormat: UInt32? = nil
+    var analysisSkippedTotal: Int? = nil
     let droppedFramesTotal: Int
     let droppedFramesDelta: Int
     let activeTiles: UInt32?
@@ -133,6 +137,10 @@ struct DiagnosticFrameRecord: Codable, Sendable {
         case gpuMs = "gpu_ms"
         case commandMs = "command_ms"
         case totalMs = "total_ms"
+        case captureTargetFPS = "capture_target_fps"
+        case captureDeliveredFPS = "capture_delivered_fps"
+        case capturePixelFormat = "capture_pixel_format"
+        case analysisSkippedTotal = "analysis_skipped_total"
         case droppedFramesTotal = "dropped_frames_total"
         case droppedFramesDelta = "dropped_frames_delta"
         case activeTiles = "active_tiles"
@@ -332,6 +340,10 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
                 gpuMs: frame.metrics.gpuTimeMs,
                 commandMs: frame.metrics.commandTimeMs,
                 totalMs: frame.metrics.totalTimeMs,
+                captureTargetFPS: frame.metrics.delivery?.profile.fps,
+                captureDeliveredFPS: frame.metrics.delivery?.deliveredFPS,
+                capturePixelFormat: frame.metrics.delivery?.profile.pixelFormat,
+                analysisSkippedTotal: frame.metrics.delivery?.skippedFrames,
                 droppedFramesTotal: frame.metrics.droppedFrames,
                 droppedFramesDelta: dropDelta,
                 activeTiles: diag?.activeTiles,

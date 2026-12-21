@@ -20,6 +20,13 @@ kernel void fieldLuma(texture2d<half, access::read> camera [[texture(0)]],
             raw = p;
             break;
     }
-    half value = dot(camera.read(raw).rgb, half3(0.2126h, 0.7152h, 0.0722h));
+    half4 sample = camera.read(raw);
+    half value = dot(sample.rgb, half3(0.2126h, 0.7152h, 0.0722h));
+    if (frame.counts.y == 1) {
+        // Native 420v luma uses studio-range levels 16…235.
+        value = saturate((sample.r * 255.0h - 16.0h) / 219.0h);
+    } else if (frame.counts.y == 2) {
+        value = sample.r;
+    }
     luma.write(half4(value), p);
 }

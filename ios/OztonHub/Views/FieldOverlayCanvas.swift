@@ -1,23 +1,76 @@
+import ImageIO
 import simd
 import SwiftUI
 
-/// Renders same-frame VEX GPS strip outlines and projected 3D field edges per
+/// A short presentation hold bridges isolated detector misses. LiveFrame remains the
+/// sole source for measurement, tripod verification, logging, and upload decisions.
+struct ScannerOverlayState {
+    struct Snapshot {
+        let width: Int
+        let height: Int
+        let outlines: [FieldOutline]
+        let pose: GpsPoseEstimate?
+    }
+
+    private static let holdSeconds: TimeInterval = 0.10
+    private(set) var orientation: CGImagePropertyOrientation = .right
+    private var width = 0
+    private var height = 0
+    private var outlines: (value: [FieldOutline], capturedAt: Date)?
+    private var localized: (value: GpsPoseEstimate, capturedAt: Date)?
+
+    init(orientation: CGImagePropertyOrientation = .right) {
+        self.orientation = orientation
+    }
+
+    mutating func clear() { self = Self(orientation: orientation) }
+
+    mutating func observe(_ frame: LiveCameraFrame) {
+        let metrics = frame.metrics
+        guard orientation == metrics.orientation else { return }
+        if width != metrics.frameWidth || height != metrics.frameHeight {
+            clear()
+            width = metrics.frameWidth
+            height = metrics.frameHeight
+        }
+        if !frame.analysis.outlines.isEmpty {
+            outlines = (frame.analysis.outlines, frame.capturedAt)
+        }
+        if let pose = frame.analysis.pose {
+            localized = (pose, frame.capturedAt)
+        }
+    }
+
+    func snapshot(at now: Date) -> Snapshot? {
+        func fresh<T>(_ sample: (value: T, capturedAt: Date)?) -> T? {
+            guard let sample, (0...Self.holdSeconds).contains(now.timeIntervalSince(sample.capturedAt)) else {
+                return nil
+            }
+            return sample.value
+        }
+        let outlines = fresh(outlines) ?? []
+        let pose = fresh(localized)
+        guard !outlines.isEmpty || pose != nil else { return nil }
+        return Snapshot(width: width, height: height, outlines: outlines, pose: pose)
+    }
+}
+
+/// Renders VEX GPS strip outlines and projected 3D field edges per
 /// Ozton Design Contract v2.1: dark halo (#0C0D10) beneath bright gold (#F5C518) strokes,
 /// solid lines for observed GPS strips, dashed lines for inferred perimeter edges.
 struct FieldOverlayCanvas: View {
-    let frame: LiveCameraFrame?
+    let snapshot: ScannerOverlayState.Snapshot?
     let fieldMap: FieldLandmarkMap?
     let showFieldBoundary: Bool
-    let isPoseFresh: Bool
     let accentColor: Color
 
     var body: some View {
         Canvas { context, size in
-            guard let frame else { return }
+            guard let snapshot else { return }
             let imageRect = fittedRect(
                 container: size,
-                frameWidth: CGFloat(frame.metrics.frameWidth),
-                frameHeight: CGFloat(frame.metrics.frameHeight)
+                frameWidth: CGFloat(snapshot.width),
+                frameHeight: CGFloat(snapshot.height)
             )
             guard imageRect.width > 1, imageRect.height > 1 else { return }
 
@@ -27,7 +80,7 @@ struct FieldOverlayCanvas: View {
             let inferredStroke = StrokeStyle(lineWidth: 3.0, lineCap: .round, lineJoin: .round, dash: [8, 6])
 
             // 1. Inferred 3D VEX field boundary & orientation arrow when pose is valid & fresh.
-            if showFieldBoundary, isPoseFresh, let pose = frame.analysis.pose, let map = fieldMap {
+            if showFieldBoundary, let pose = snapshot.pose, let map = fieldMap {
                 drawInferredField(
                     context: &context,
                     imageRect: imageRect,
@@ -40,7 +93,7 @@ struct FieldOverlayCanvas: View {
             }
 
             // 2. Observed GPS strip outlines (solid bright stroke over dark halo) + optional robot tags.
-            for outline in frame.analysis.outlines {
+            for outline in snapshot.outlines {
                 let points = outline.corners.map {
                     CGPoint(
                         x: imageRect.minX + $0.x * imageRect.width,
