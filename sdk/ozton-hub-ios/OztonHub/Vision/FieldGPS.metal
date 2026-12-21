@@ -1,65 +1,56 @@
-#include "FieldGPSDecode.h"
+#include "FieldGPSCorners.h"
 
 namespace {
 
-// Find the observed termination of a column transition along the strip normal.
-// Contrast across a transition cancels uniform wall intensity and works at any roll angle.
-bool refineCorner(texture2d<half, access::sample> luma, float2 seam, float2 tangent,
-                  float pitch, float side, thread float2 &corner) {
-    float2 normal = float2(-tangent.y, tangent.x);
-    float2 horizontal = tangent * clamp(pitch * 0.25f, 0.9f, 2.5f);
-    float start = 1.5f, limit = clamp(2.7f * pitch, 6.0f, 85.0f);
-    float bestScore = 0, bestDistance = 0, bestShift = 0;
-    for (int k = -2; k <= 2; ++k) {
-        float shift = float(k) * 0.5f;
-        float2 base = seam + tangent * shift;
-        float reference = abs(differential(luma, base + normal * (side * start), horizontal));
-        if (reference < 0.11f) continue;
-        for (float d = 2.5f; d <= limit; d += 0.5f) {
-            float2 inner = base + normal * (side * (d - 0.75f));
-            float2 outer = base + normal * (side * (d + 0.75f));
-            if (!inImage(luma, outer, length(horizontal))) break;
-            float a = abs(differential(luma, inner, horizontal));
-            float b = abs(differential(luma, outer, horizontal));
-            float response = (a - b) * min(a, reference);
-            if (a >= 0.65f * reference && response > bestScore) {
-                bestScore = response;
-                bestDistance = d;
-                bestShift = shift;
-            }
-        }
-    }
-    if (bestScore < 0.016f) return false;
-    corner = seam + tangent * bestShift + normal * (side * bestDistance);
-    return true;
-}
-
 bool stripObservation(texture2d<half, access::sample> luma, float2 start, float2 direction,
                       device const StripLandmark *strips, uint count, device const uchar *code,
-                      thread LandmarkObservation &observation, thread bool &sawAmbiguous) {
+                      thread LandmarkObservation &observation, thread bool &sawAmbiguous, thread bool &decoded) {
     Run runs[maxRuns];
     uint runCount = extractRuns(luma, start, direction, runs);
     if (runCount < 12) return false;
     StripMatch match;
     if (!matchRuns(runs, runCount, strips, count, code, match, sawAmbiguous)) return false;
 
+    decoded = true;
+    StripLandmark strip = strips[match.strip];
+    uint phase = strip.identity.y;
+    uint end = match.column + match.bits;
+    float firstPolarity = code[(phase + match.column) % 510] ? -1 : 1;
+    float lastPolarity = code[(phase + end - 1) % 510] ? 1 : -1;
     float2 first = start + match.start * direction;
     float2 last = start + match.end * direction;
     float leftPitch = length(last - first) / float(match.bits);
-    if (!refineCorner(luma, first, direction, leftPitch, -1, observation.image[0]) ||
-        !refineCorner(luma, last, direction, match.pitch, -1, observation.image[1]) ||
-        !refineCorner(luma, last, direction, match.pitch, 1, observation.image[2]) ||
-        !refineCorner(luma, first, direction, leftPitch, 1, observation.image[3])) return false;
+    if (!refineCorner(luma, first, direction, leftPitch, -1, firstPolarity, observation.image[0]) ||
+        !refineCorner(luma, last, direction, match.pitch, -1, lastPolarity, observation.image[1]) ||
+        !refineCorner(luma, last, direction, match.pitch, 1, -lastPolarity, observation.image[2]) ||
+        !refineCorner(luma, first, direction, leftPitch, 1, -firstPolarity, observation.image[3])) return false;
 
-    StripLandmark strip = strips[match.strip];
+    // Validate physical strip quad geometry before emitting an observation so sheared
+    // floor/rail false positives are rejected at the source.
+    float leftH = length(observation.image[3] - observation.image[0]);
+    float rightH = length(observation.image[2] - observation.image[1]);
+    float topW = length(observation.image[1] - observation.image[0]);
+    float botW = length(observation.image[2] - observation.image[3]);
+    float minH = min(leftH, rightH);
+    if (minH < 4.0f || min(topW, botW) < 16.0f) return false;
+
+    float area1 = cross2(observation.image[1] - observation.image[0],
+                         observation.image[2] - observation.image[0]);
+    float area2 = cross2(observation.image[2] - observation.image[0],
+                         observation.image[3] - observation.image[0]);
+    if (area1 <= 0.0f || area2 <= 0.0f) return false;
+
+    float contrast;
+    if (!validateStripRows(luma, observation.image, match, phase, code, contrast)) return false;
+
     float4 a = strip.origin + float(match.column) * strip.column;
     float4 b = a + float(match.bits) * strip.column;
-    observation.world[0] = float4(a.xyz, float(match.bits));
-    observation.world[1] = b;
+    observation.world[0] = float4(a.xyz, float(match.column));
+    observation.world[1] = float4(b.xyz, float(match.bits));
     observation.world[2] = b + 2 * strip.downward;
     observation.world[3] = a + 2 * strip.downward;
     observation.identity = uint4(1, match.strip, strip.identity.x,
-                                 100 * (match.bits - 3 * match.errors) + match.margin);
+                                 100 * (match.bits - 3 * match.errors) + uint(contrast * 64) + match.margin);
     return true;
 }
 
@@ -171,17 +162,22 @@ kernel void fieldGPSDecode(texture2d<half, access::sample> luma [[texture(0)]],
     LandmarkObservation best;
     best.identity = 0;
     bool sawAmbiguous = false;
+    bool decoded = false;
     for (int sign = 0; sign < 2; ++sign) {
         float2 baseDir = sign == 0 ? seed.tangent : -seed.tangent;
-        for (int i = -2; i <= 2; ++i) {
-            float2 dir = i == 0 ? baseDir : rotate2(baseDir, 0.04f * float(i));
+        // Search seam direction at both fine and coarse offsets. Wide projected
+        // strips lose their two-row contrast sooner for the same angular error.
+        const float angles[] = {0.0f, -0.01f, 0.01f, -0.02f, 0.02f, -0.04f, 0.04f, -0.08f, 0.08f};
+        for (float angle : angles) {
+            float2 dir = rotate2(baseDir, angle);
             LandmarkObservation match;
-            if (stripObservation(luma, seed.origin, dir, strips, frame.counts.z, code, match, sawAmbiguous)
+            if (stripObservation(luma, seed.origin, dir, strips, frame.counts.z, code, match, sawAmbiguous, decoded)
                 && match.identity.w > best.identity.w) {
                 best = match;
             }
         }
     }
+    if (decoded) atomic_fetch_add_explicit(&counters.decoded, 1u, memory_order_relaxed);
     if (best.identity.x) {
         uint slot = atomic_fetch_add_explicit(&counters.observations, 1u, memory_order_relaxed);
         if (slot < kMaxGPSObservations) {

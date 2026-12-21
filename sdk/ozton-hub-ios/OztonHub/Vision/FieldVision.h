@@ -5,6 +5,7 @@ using namespace metal;
 
 constant uint kMaxActiveGPSTiles = 16384;
 constant uint kMaxGPSObservations = 8192;
+constant uint kGPSSlotsPerStrip = 2;
 
 struct FrameParameters {
     float4 intrinsics; // fx, fy, cx, cy in upright pixel coordinates. Zero focal length means no calibration.
@@ -32,7 +33,7 @@ struct GPSCounters {
     atomic_uint activeTiles;
     atomic_uint observations;
     atomic_uint ambiguous;
-    atomic_uint reserved;
+    atomic_uint decoded;
 };
 
 struct LandmarkObservation {
@@ -60,6 +61,22 @@ inline bool inImage(texture2d<half, access::sample> luma, float2 p, float margin
 
 inline float cross2(float2 a, float2 b) {
     return a.x * b.y - a.y * b.x;
+}
+
+inline bool quadHomography(thread const float2 p[4], thread float3x3 &H) {
+    float2 a = p[1] - p[2], b = p[3] - p[2];
+    float2 c = p[0] - p[1] + p[2] - p[3];
+    float d = cross2(a, b);
+    if (abs(d) < 40) return false;
+    float g = cross2(c, b) / d, h = cross2(a, c) / d;
+    H = float3x3(float3(p[1] * (1 + g) - p[0], g),
+                 float3(p[3] * (1 + h) - p[0], h), float3(p[0], 1));
+    return true;
+}
+
+inline float2 warpQuad(float3x3 H, float2 p) {
+    float3 q = H * float3(p, 1);
+    return q.xy / q.z;
 }
 
 #endif

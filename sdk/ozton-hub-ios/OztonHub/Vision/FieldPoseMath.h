@@ -36,6 +36,40 @@ inline bool initializePose(LandmarkObservation observation, float4 K, thread Cam
     return all(isfinite(pose.translation));
 }
 
+// The second planar hypothesis reflects the plane's tangent directions through the
+// image-center ray's orthogonal plane. Both branches have the same local image Jacobian
+// under weak perspective. Test them with the full perspective reprojection objective.
+inline bool reflectPlanarSeed(LandmarkObservation obs, float4 K, thread CameraTransform &pose) {
+    float3 center = (obs.world[0].xyz + obs.world[2].xyz) * 0.5f;
+    float3 ray = normalize(pose.rotation * center + pose.translation);
+    float3 wx = normalize(obs.world[1].xyz - obs.world[0].xyz);
+    float3 wy = normalize(obs.world[3].xyz - obs.world[0].xyz);
+    float3 rx = pose.rotation * wx, ry = pose.rotation * wy;
+    rx -= 2 * dot(rx, ray) * ray;
+    ry -= 2 * dot(ry, ray) * ray;
+    pose.rotation = float3x3(rx, ry, cross(rx, ry)) * transpose(float3x3(wx, wy, cross(wx, wy)));
+
+    // Least-squares translation for the reflected rotation in calibrated image coordinates.
+    float2 rays[4], rhs[4], meanRay = 0, meanRhs = 0;
+    for (uint i = 0; i < 4; ++i) {
+        rays[i] = normalizedPixel(obs.image[i], K).xy;
+        float3 p = pose.rotation * (obs.world[i].xyz - center);
+        rhs[i] = rays[i] * p.z - p.xy;
+        meanRay += rays[i] * 0.25f;
+        meanRhs += rhs[i] * 0.25f;
+    }
+    float numerator = 0, denominator = 0;
+    for (uint i = 0; i < 4; ++i) {
+        float2 delta = rays[i] - meanRay;
+        numerator += dot(delta, rhs[i] - meanRhs);
+        denominator += length_squared(delta);
+    }
+    if (denominator < 1e-8f) return false;
+    float z = -numerator / denominator;
+    pose.translation = float3(meanRhs + z * meanRay, z) - pose.rotation * center;
+    return all(isfinite(pose.translation)) && z > 0;
+}
+
 inline bool solveNormal(thread float (&H)[6][6], thread float (&rhs)[6]) {
     for (uint i = 0; i < 6; ++i) {
         float D = H[i][i];
@@ -73,37 +107,44 @@ inline CameraTransform applyUpdate(CameraTransform pose, thread const float (&st
 
 struct PoseMetrics {
     float cost, squaredError;
-    uint points, inliers, support;
+    uint points, inliers, wallMask;
     ulong mask;
-    bool spansWalls;
 };
 
-// Huber objective and analytic left-increment SE(3) Jacobian. An entire landmark must
-// agree before contributing to the reported support, even if a bad corner is downweighted.
 inline PoseMetrics evaluatePose(CameraTransform pose, float4 K, device const LandmarkObservation *landmarks,
-                                uint count, thread float (&H)[6][6], thread float (&rhs)[6]) {
+                                uint count, ulong allowedMask, thread float (&H)[6][6],
+                                thread float (&rhs)[6], bool derivatives = true) {
     constexpr float huber = 2.5f;
     constexpr float inlierPx = 4.0f;
     PoseMetrics metrics = {};
-    float3 normal = 0;
+    float3 eye = transpose(pose.rotation) * -pose.translation;
     for (uint i = 0; i < count; ++i) {
-        if (landmarks[i].identity.x != 1) continue;
+        if (landmarks[i].identity.x != 1 || (allowedMask & (1ul << i)) == 0) continue;
+        uint wall = landmarks[i].identity.y;
+        uint wallPatches = 0;
+        for (uint j = 0; j < count; ++j) {
+            if (landmarks[j].identity.x == 1 && landmarks[j].identity.y == wall &&
+                (allowedMask & (1ul << j))) ++wallPatches;
+        }
+        // Give each independent wall equal total weight when more than one patch is visible.
+        float patchWeight = 1.0f / float(wallPatches);
         uint inliers = 0;
         float squaredError = 0;
         metrics.points += 4;
         for (uint k = 0; k < 4; ++k) {
             float3 pc = pose.rotation * landmarks[i].world[k].xyz + pose.translation;
             if (!all(isfinite(pc)) || pc.z <= 0.03f) {
-                metrics.cost += 10000;
+                metrics.cost += 10000 * patchWeight;
                 continue;
             }
             float invZ = 1 / pc.z;
             float2 projected = K.xy * (pc.xy * invZ) + K.zw;
             float2 residual = landmarks[i].image[k] - projected;
             float error = length(residual);
-            float weight = error <= huber ? 1 : huber / error;
-            metrics.cost += error <= huber ? 0.5f * error * error : huber * (error - 0.5f * huber);
             if (error <= inlierPx) { squaredError += error * error; ++inliers; }
+            if (!derivatives) continue;
+            float weight = patchWeight * (error <= huber ? 1 : huber / error);
+            metrics.cost += patchWeight * (error <= huber ? 0.5f * error * error : huber * (error - 0.5f * huber));
             float3 du(K.x * invZ, 0, -K.x * pc.x * invZ * invZ);
             float3 dv(0, K.y * invZ, -K.y * pc.y * invZ * invZ);
             float3 ru = cross(pc, du), rv = cross(pc, dv);
@@ -115,18 +156,22 @@ inline PoseMetrics evaluatePose(CameraTransform pose, float4 K, device const Lan
                     H[row][col] += weight * (u[row] * u[col] + v[row] * v[col]);
             }
         }
-        if (inliers == 4) {
-            float3 a = landmarks[i].world[1].xyz - landmarks[i].world[0].xyz;
-            float3 b = landmarks[i].world[3].xyz - landmarks[i].world[0].xyz;
-            float3 n = normalize(cross(a, b));
-            if (metrics.support == 0) normal = n;
-            else if (abs(dot(normal, n)) < 0.9f) metrics.spansWalls = true;
+        // Printed strips have one visible face. Check its half-space using mapped corners.
+        float3 origin = landmarks[i].world[0].xyz;
+        float3 inward = cross(landmarks[i].world[3].xyz - origin, landmarks[i].world[1].xyz - origin);
+        if (inliers == 4 && dot(inward, eye - origin) > 0) {
             metrics.squaredError += squaredError;
             metrics.inliers += inliers;
             metrics.mask |= 1ul << i;
-            ++metrics.support;
+            metrics.wallMask |= 1u << wall;
         }
     }
     return metrics;
+}
+
+inline PoseMetrics scorePose(CameraTransform pose, float4 K,
+                             device const LandmarkObservation *landmarks, uint count) {
+    float unusedH[6][6], unusedRhs[6];
+    return evaluatePose(pose, K, landmarks, count, ~0ul, unusedH, unusedRhs, false);
 }
 #endif

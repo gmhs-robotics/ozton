@@ -37,6 +37,9 @@ struct MetalPose {
 final class FieldWorkspace {
     static let maxActiveGPSTiles = 16384
     static let maxGPSObservations = 8192
+    static let gpsSlotsPerStrip = 2
+
+    static func poseHypothesisCount(gpsSlots: Int) -> Int { 2 * gpsSlots * gpsSlots }
 
     let width, height, count: Int
     let coarseGrid, tagGrid: MTLSize
@@ -82,7 +85,7 @@ final class FieldWorkspace {
                   options: .storageModeShared
               ),
               let hypotheses = device.makeBuffer(
-                  length: 4 * MemoryLayout<MetalPose>.stride,
+                  length: Self.poseHypothesisCount(gpsSlots: 4 * Self.gpsSlotsPerStrip) * MemoryLayout<MetalPose>.stride,
                   options: .storageModePrivate
               ),
               let result = device.makeBuffer(
@@ -225,7 +228,8 @@ final class MetalFieldEngine {
             tagBuffer = work.emptyTags
         }
 
-        let selectWidth = detectRobotTags ? work.count : Int(frame.counts.z)
+        let gpsSlotCount = Int(frame.counts.z) * FieldWorkspace.gpsSlotsPerStrip
+        let selectWidth = detectRobotTags ? work.count : gpsSlotCount
         try encode(select, MTLSize(width: selectWidth, height: 1, depth: 1)) {
             var counts = SIMD4<UInt32>(
                 0,
@@ -240,7 +244,7 @@ final class MetalFieldEngine {
             $0.setBuffer(work.selected, offset: 0, index: 4)
         }
 
-        try encode(pose, MTLSize(width: Int(frame.counts.z), height: 1, depth: 1)) {
+        try encode(pose, MTLSize(width: FieldWorkspace.poseHypothesisCount(gpsSlots: gpsSlotCount), height: 1, depth: 1)) {
             bindFrame($0)
             $0.setBuffer(work.selected, offset: 0, index: 1)
             $0.setBuffer(work.hypotheses, offset: 0, index: 2)

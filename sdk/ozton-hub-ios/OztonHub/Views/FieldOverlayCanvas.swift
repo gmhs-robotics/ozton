@@ -112,12 +112,12 @@ struct FieldOverlayCanvas: View {
             }
             guard let qa = k.project(cameraPoint: pa), let qb = k.project(cameraPoint: pb) else { return nil }
             let sa = CGPoint(
-                x: imageRect.minX + (qa.x / Double(k.width)) * imageRect.width,
-                y: imageRect.minY + (qa.y / Double(k.height)) * imageRect.height
+                x: imageRect.minX + ((qa.x + 0.5) / Double(k.width)) * imageRect.width,
+                y: imageRect.minY + ((qa.y + 0.5) / Double(k.height)) * imageRect.height
             )
             let sb = CGPoint(
-                x: imageRect.minX + (qb.x / Double(k.width)) * imageRect.width,
-                y: imageRect.minY + (qb.y / Double(k.height)) * imageRect.height
+                x: imageRect.minX + ((qb.x + 0.5) / Double(k.width)) * imageRect.width,
+                y: imageRect.minY + ((qb.y + 0.5) / Double(k.height)) * imageRect.height
             )
             return (sa, sb)
         }

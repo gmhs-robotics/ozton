@@ -2,10 +2,13 @@ import CoreGraphics
 import CoreVideo
 import ImageIO
 import Metal
+import simd
 import XCTest
 @testable import OztonHub
 
-extension MetalFieldVisionTests {
+class MetalFieldVisionTestCase: XCTestCase {}
+
+extension MetalFieldVisionTestCase {
     func makeVision() throws -> MetalFieldVision {
         guard let device = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("No Metal device is visible to this test runner.")

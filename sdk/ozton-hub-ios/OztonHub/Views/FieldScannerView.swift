@@ -142,11 +142,14 @@ struct FieldScannerView: View {
 
             if store.showTelemetryHUD, let metrics = store.liveFrame?.metrics {
                 let ageMs = max(0, now.timeIntervalSince(metrics.capturedAt) * 1000.0)
-                HStack(spacing: 12) {
-                    Text(String(format: "%.1f FPS", metrics.analyzedFPS))
-                    Text(String(format: "GPU %.1f ms", metrics.gpuTimeMs))
-                    Text(String(format: "Age %.0f ms", ageMs))
-                    Text("Drops \(metrics.droppedFrames)")
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 12) {
+                        Text(String(format: "%.1f FPS", metrics.analyzedFPS))
+                        Text(String(format: "GPU %.1f ms", metrics.gpuTimeMs))
+                        Text(String(format: "Age %.0f ms", ageMs))
+                        Text("Drops \(metrics.droppedFrames)")
+                    }
+                    Text("\(metrics.frameWidth)×\(metrics.frameHeight)")
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(palette.dim)
@@ -209,15 +212,16 @@ struct FieldScannerView: View {
         if store.liveFrame?.analysis.pose != nil && !isFresh {
             return "Pose stale"
         }
-        switch store.liveFrame?.analysis.status {
+        let analysis = store.liveFrame?.analysis
+        switch analysis?.status {
         case .noCalibration:
             return "Intrinsics unavailable"
         case .ambiguous:
-            return "Ambiguous GPS strip"
+            return "Ambiguous strip or camera pose"
         case .metalUnavailable:
             return "Metal unavailable"
         case .noSupport, .localized, .none:
-            return gpsCount > 0 ? "Insufficient geometry" : "No GPS strip decoded"
+            return analysis?.diagnosticReason.rawValue ?? "No GPS strip decoded"
         }
     }
 
@@ -244,7 +248,8 @@ struct FieldScannerView: View {
         if store.liveFrame?.analysis.pose != nil && !isFresh {
             return "Tracking paused or stale. Aim at any VEX GPS wall strip to reacquire."
         }
-        switch store.liveFrame?.analysis.status {
+        let analysis = store.liveFrame?.analysis
+        switch analysis?.status {
         case .noCalibration:
             return gpsCount > 0
                 ? "GPS strip outlined; waiting for live camera intrinsics from iOS."

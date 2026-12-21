@@ -21,11 +21,39 @@ struct FieldAnalysis: Sendable {
         case metalUnavailable = "Metal analysis unavailable"
     }
 
+    enum DiagnosticReason: String, Sendable {
+        case none = "OK"
+        case noDecode = "No strip decoded"
+        case geometryRejected = "Insufficient geometry"
+        case residualRejected = "Strip geometry disagrees with the fit"
+        case ambiguous = "Ambiguous strip or camera pose"
+        case missingIntrinsics = "No intrinsics"
+        case metalUnavailable = "Metal unavailable"
+    }
+
     let outlines: [FieldOutline]
     let pose: GpsPoseEstimate?
     let status: Status
+    let diagnosticReason: DiagnosticReason
 
-    static let unavailable = Self(outlines: [], pose: nil, status: .metalUnavailable)
+    init(
+        outlines: [FieldOutline],
+        pose: GpsPoseEstimate?,
+        status: Status,
+        diagnosticReason: DiagnosticReason = .none
+    ) {
+        self.outlines = outlines
+        self.pose = pose
+        self.status = status
+        self.diagnosticReason = diagnosticReason
+    }
+
+    static let unavailable = Self(
+        outlines: [],
+        pose: nil,
+        status: .metalUnavailable,
+        diagnosticReason: .metalUnavailable
+    )
 }
 
 /// Lives exclusively on the serial AVFoundation output queue for the duration of a capture session.
@@ -95,7 +123,8 @@ final class MetalFieldVision {
             defer { withExtendedLifetime(retained) {} }
             let width = swapsAxes ? source.height : source.width
             let height = swapsAxes ? source.width : source.height
-            let count = map.gps.strips.count + robotTagCount
+            let gpsSlotCount = map.gps.strips.count * FieldWorkspace.gpsSlotsPerStrip
+            let count = gpsSlotCount + robotTagCount
             if workspace?.width != width || workspace?.height != height {
                 workspace = try FieldWorkspace(device: engine.device, width: width, height: height, count: count)
             }
@@ -133,11 +162,13 @@ final class MetalFieldVision {
         intrinsics: CameraIntrinsics?,
         detectRobotTags: Bool
     ) -> FieldAnalysis {
-        let activeCount = detectRobotTags ? work.count : map.gps.strips.count
+        let gpsSlotCount = map.gps.strips.count * FieldWorkspace.gpsSlotsPerStrip
+        let activeCount = detectRobotTags ? work.count : gpsSlotCount
         let observations = work.selected.contents().bindMemory(to: MetalObservation.self, capacity: work.count)
         let result = work.result.contents().load(as: MetalPose.self)
         let valid = (0..<activeCount).filter { FieldOutline.Kind(rawValue: observations[$0].identity.x) != nil }
-        let outlines = valid.compactMap { i -> FieldOutline? in
+
+        func makeOutline(_ i: Int) -> FieldOutline? {
             let obs = observations[i]
             guard let kind = FieldOutline.Kind(rawValue: obs.identity.x) else { return nil }
             let points = [obs.image.0, obs.image.1, obs.image.2, obs.image.3].map {
@@ -146,23 +177,42 @@ final class MetalFieldVision {
             }
             return FieldOutline(kind: kind, id: obs.identity.z, corners: points)
         }
+
         guard result.details.x == 1, let intrinsics else {
+            let outlines = valid.compactMap(makeOutline)
             let counters = work.counters.contents().bindMemory(to: UInt32.self, capacity: 4)
             let sawAmbiguous = counters[2] > 0
             let hasGPSOutline = outlines.contains { $0.kind == .gps }
             let status: FieldAnalysis.Status
+            let reason: FieldAnalysis.DiagnosticReason
             if intrinsics == nil {
                 status = .noCalibration
+                reason = .missingIntrinsics
             } else if result.details.x == 3 || (!hasGPSOutline && sawAmbiguous) {
                 status = .ambiguous
+                reason = .ambiguous
             } else {
                 status = .noSupport
+                if result.details.x == 5 {
+                    reason = .residualRejected
+                } else if hasGPSOutline || counters[3] > 0 {
+                    reason = .geometryRejected
+                } else {
+                    reason = .noDecode
+                }
             }
-            return FieldAnalysis(outlines: outlines, pose: nil, status: status)
+            return FieldAnalysis(outlines: outlines, pose: nil, status: status, diagnosticReason: reason)
         }
         let mask = UInt64(result.details.z) | (UInt64(result.details.w) << 32)
-        let strips = valid.filter { mask & (1 << $0) != 0 && observations[$0].identity.x == 1 }
-            .map { Int(observations[$0].identity.z) }
+        // When localized, emit only geometrically consistent inlier GPS outlines (plus any robot
+        // tags) so rejected stray partials do not flicker onto the live overlay.
+        let outlines = valid.compactMap { i -> FieldOutline? in
+            let obs = observations[i]
+            if obs.identity.x == 1 && (mask & (1 << i)) == 0 { return nil }
+            return makeOutline(i)
+        }
+        let strips = Array(Set(valid.filter { mask & (1 << $0) != 0 && observations[$0].identity.x == 1 }
+            .map { Int(observations[$0].identity.z) })).sorted()
         let pose = GpsPoseEstimate(
             xM: Double(result.center.x), yM: Double(result.center.y), zM: Double(result.center.z),
             headingRad: Double(result.center.w), reprojectionRMSEPx: Double(result.forward.w),
