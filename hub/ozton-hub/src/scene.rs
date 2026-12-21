@@ -1023,7 +1023,7 @@ fn draw_inner(
             if let Some(model) = robot_model {
                 model.draw_recorded(
                     p.world_transform(cfg),
-                    crate::desktop_replay::joints::observations(s, t),
+                    ozton_analysis::mechanism_playback::at(s, t),
                 );
                 center_markers(p, cfg);
             } else {

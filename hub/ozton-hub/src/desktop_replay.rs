@@ -425,7 +425,7 @@ impl Replay {
 }
 
 mod inspector;
-pub(crate) mod joints;
+mod joints;
 mod recording_timing;
 mod timeline;
 mod viewport;
