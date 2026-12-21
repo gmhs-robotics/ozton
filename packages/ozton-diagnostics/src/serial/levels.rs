@@ -229,8 +229,17 @@ mod usb {
         if let Ok(mut queue) = QUEUE.try_lock() {
             let bytes = queue.bytes.as_slices().0;
             // Respect FIFO capacity. Never wait for a host or for buffer space.
+            #[cfg(target_os = "vexos")]
             // SAFETY: querying channel 1 USB FIFO capacity has no memory safety preconditions.
             let free = unsafe { vex_sdk::vexSerialWriteFree(1) }.max(0) as usize;
+            #[cfg(not(target_os = "vexos"))]
+            // SAFETY: host simulator (`vex-sdk-mock`) exports this C ABI symbol.
+            let free = {
+                unsafe extern "C" {
+                    fn vexSerialWriteFree(channel: u32) -> i32;
+                }
+                unsafe { vexSerialWriteFree(1) }.max(0) as usize
+            };
             let len = bytes.len().min(free).min(4096);
             if len == 0 {
                 return;
@@ -242,10 +251,13 @@ mod usb {
             };
             #[cfg(not(target_os = "vexos"))]
             let written = {
+                unsafe extern "C" {
+                    fn vexSerialWriteChar(channel: u32, c: u8) -> i32;
+                }
                 let mut count = 0i32;
                 for &byte in &bytes[..len] {
                     // SAFETY: writing one byte to USB channel 1 has no pointer preconditions.
-                    if unsafe { vex_sdk::vexSerialWriteChar(1, byte) } < 0 {
+                    if unsafe { vexSerialWriteChar(1, byte) } < 0 {
                         break;
                     }
                     count += 1;
