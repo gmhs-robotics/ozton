@@ -26,22 +26,11 @@ bool singleWallGeometryValid(LandmarkObservation obs, float3 center, float3 forw
     return true;
 }
 
-} // namespace
-
-kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
-                                device const LandmarkObservation *landmarks [[buffer(1)]],
-                                device PoseResult *results [[buffer(2)]],
-                                uint index [[thread_position_in_grid]]) {
-    results[index].details = 0;
-    float4 K = frame.intrinsics;
-    if (min(K.x, K.y) <= 0 || landmarks[index].identity.x != 1) return;
-    const uint count = frame.counts.z;
-    CameraTransform pose;
-    if (!initializePose(landmarks[index], K, pose)) return;
-
+bool refinePose(thread CameraTransform &pose, float4 K, device const LandmarkObservation *landmarks,
+                uint count, thread PoseMetrics &score) {
     float lambda = 1e-3f;
     float H[6][6] = {}, rhs[6] = {};
-    PoseMetrics score = evaluatePose(pose, K, landmarks, count, H, rhs);
+    score = evaluatePose(pose, K, landmarks, count, H, rhs);
     for (uint iteration = 0; iteration < 35; ++iteration) {
         float factor[6][6], step[6];
         for (uint i = 0; i < 6; ++i) {
@@ -68,43 +57,117 @@ kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
             if (lambda > 1e6f) break;
         }
     }
+    return score.support >= 1;
+}
 
-    if (score.support < 1) return;
+bool makeAboveStripSeed(LandmarkObservation obs, float4 K, thread CameraTransform &pose) {
+    float2 p0 = normalizedPixel(obs.image[0], K).xy;
+    float2 p1 = normalizedPixel(obs.image[1], K).xy;
+    float2 p2 = normalizedPixel(obs.image[2], K).xy;
+    float2 p3 = normalizedPixel(obs.image[3], K).xy;
+    float hNorm = 0.5f * (length(p3 - p0) + length(p2 - p1));
+    float3 w0 = obs.world[0].xyz;
+    float3 wx = obs.world[1].xyz - w0;
+    float3 wy = obs.world[3].xyz - w0;
+    float stripH = length(wy);
+    if (hNorm < 1e-4f || stripH < 0.01f) return false;
+    float dist = clamp(stripH / hNorm, 0.25f, 5.5f);
+    float3 inward = normalize(cross(wy, wx));
+    float3 wMid = 0.25f * (obs.world[0].xyz + obs.world[1].xyz + obs.world[2].xyz + obs.world[3].xyz);
+    float3 eye = wMid + dist * normalize(inward + float3(0, 0, 0.35f));
+    float3 fwd = normalize(wMid - eye);
+    float3 worldUp = float3(0, 0, 1);
+    float3 right = normalize(cross(fwd, worldUp));
+    float3 down = cross(fwd, right);
+    pose.rotation = transpose(float3x3(right, down, fwd));
+    pose.translation = -(pose.rotation * eye);
+    return all(isfinite(pose.translation));
+}
+
+bool buildPoseResult(CameraTransform pose, PoseMetrics score, LandmarkObservation anchor,
+                     thread PoseResult &out) {
+    if (score.support < 1) return false;
     bool multiWall = score.support >= 2 && score.spansWalls;
     if (multiWall) {
-        if (score.inliers * 4 < score.points * 3) return;
+        if (score.inliers * 4 < score.points * 3) return false;
     } else {
-        if (score.inliers < score.points) return;
+        if (score.inliers < score.points) return false;
     }
 
     float rms = sqrt(score.squaredError / float(score.inliers));
     float maxRms = multiWall ? 2.5f : 1.5f;
-    if (!isfinite(rms) || rms > maxRms) return;
+    if (!isfinite(rms) || rms > maxRms) return false;
 
     float3x3 inv = transpose(pose.rotation);
     float3 center = inv * -pose.translation;
     float3 forward = inv[2];
     float forwardLengthSquared = length_squared(forward);
     if (!all(isfinite(center)) || center.z <= 0.03f || center.z > 5.0f ||
-        !isfinite(forwardLengthSquared) || forwardLengthSquared < 1e-8f) return;
+        !isfinite(forwardLengthSquared) || forwardLengthSquared < 1e-8f) return false;
     forward *= rsqrt(forwardLengthSquared);
 
-    if (!multiWall && !singleWallGeometryValid(landmarks[index], center, forward)) return;
+    if (!multiWall && !singleWallGeometryValid(anchor, center, forward)) return false;
 
     // Remove rotation drift from the basis that will be sent to the Hub.
     float3 up = -inv[1];
     up -= dot(up, forward) * forward;
     float upLengthSquared = length_squared(up);
     if (!isfinite(upLengthSquared) || upLengthSquared < 1e-8f ||
-        length_squared(forward.xy) < 1e-4f) return;
+        length_squared(forward.xy) < 1e-4f) return false;
     up *= rsqrt(upLengthSquared);
 
-    PoseResult result;
-    result.centerHeading = float4(center, atan2(-forward.x, forward.y));
-    result.forwardRMSE = float4(forward, rms);
-    result.upInlierRatio = float4(up, float(score.inliers) / float(score.points));
-    result.details = uint4(1, score.inliers, uint(score.mask), uint(score.mask >> 32));
-    results[index] = result;
+    out.centerHeading = float4(center, atan2(-forward.x, forward.y));
+    out.forwardRMSE = float4(forward, rms);
+    out.upInlierRatio = float4(up, float(score.inliers) / float(score.points));
+    out.details = uint4(1, score.inliers, uint(score.mask), uint(score.mask >> 32));
+    return true;
+}
+
+} // namespace
+
+kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
+                                device const LandmarkObservation *landmarks [[buffer(1)]],
+                                device PoseResult *results [[buffer(2)]],
+                                uint index [[thread_position_in_grid]]) {
+    results[index].details = 0;
+    float4 K = frame.intrinsics;
+    if (min(K.x, K.y) <= 0 || landmarks[index].identity.x != 1) return;
+    const uint count = frame.counts.z;
+    LandmarkObservation anchor = landmarks[index];
+
+    PoseResult best;
+    best.details = 0;
+
+    CameraTransform poseA;
+    if (initializePose(anchor, K, poseA)) {
+        PoseMetrics scoreA;
+        if (refinePose(poseA, K, landmarks, count, scoreA)) {
+            PoseResult candA;
+            if (buildPoseResult(poseA, scoreA, anchor, candA)) {
+                best = candA;
+            }
+        }
+    }
+
+    // Second planar branch: resolves head-on mirror-reflection flips on single-wall chunks.
+    if (best.details.x == 0 || best.details.y <= 4) {
+        CameraTransform poseB;
+        if (makeAboveStripSeed(anchor, K, poseB)) {
+            PoseMetrics scoreB;
+            if (refinePose(poseB, K, landmarks, count, scoreB)) {
+                PoseResult candB;
+                if (buildPoseResult(poseB, scoreB, anchor, candB)) {
+                    if (best.details.x == 0 ||
+                        candB.details.y > best.details.y ||
+                        (candB.details.y == best.details.y && candB.forwardRMSE.w < best.forwardRMSE.w)) {
+                        best = candB;
+                    }
+                }
+            }
+        }
+    }
+
+    results[index] = best;
 }
 
 kernel void fieldPoseSelect(constant FrameParameters &frame [[buffer(0)]],
