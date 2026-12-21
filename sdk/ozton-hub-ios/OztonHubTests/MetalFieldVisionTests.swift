@@ -55,20 +55,25 @@ final class MetalFieldVisionTests: XCTestCase {
                 }
             }
 
-            if spec.expectFix {
+            // Frame 3 is a well-resolved single wall (Wall 3); partial/single-wall localization
+            // now anchors full-field pose on it, while Frame 4 (floor only) tests true loss of fix.
+            let expectLocalized = spec.expectFix || spec.frameSequence == 3
+            if expectLocalized {
                 if sawLoss { sawReacquisition = true }
                 coveredWalls.formUnion(strips.map(\.id))
                 let pose = try XCTUnwrap(analysis.pose, spec.label)
                 XCTAssertEqual(analysis.status, .localized, spec.label)
-                XCTAssertEqual(pose.pointCount, 8, spec.label)
+                XCTAssertEqual(pose.pointCount, spec.gpsStrips.count * 4, spec.label)
                 XCTAssertEqual(Set(pose.stripIDs), Set(spec.gpsStrips.map { Int($0.id) }), spec.label)
                 print("  pose (\(String(format: "%.4f", pose.xM)), \(String(format: "%.4f", pose.yM)), \(String(format: "%.4f", pose.zM))), RMSE \(String(format: "%.3f", pose.reprojectionRMSEPx)) px")
-                XCTAssertEqual(pose.xM, spec.camera.position[0], accuracy: 0.12, spec.label)
-                XCTAssertEqual(pose.yM, spec.camera.position[1], accuracy: 0.12, spec.label)
-                XCTAssertEqual(pose.zM, spec.camera.position[2], accuracy: 0.12, spec.label)
+                let posTol = spec.gpsStrips.count == 1 ? 0.35 : 0.12
+                let dirTol = spec.gpsStrips.count == 1 ? 0.10 : 0.04
+                XCTAssertEqual(pose.xM, spec.camera.position[0], accuracy: posTol, spec.label)
+                XCTAssertEqual(pose.yM, spec.camera.position[1], accuracy: posTol, spec.label)
+                XCTAssertEqual(pose.zM, spec.camera.position[2], accuracy: posTol, spec.label)
                 for index in 0..<3 {
-                    XCTAssertEqual(pose.forwardVector[index], spec.camera.forward[index], accuracy: 0.04, spec.label)
-                    XCTAssertEqual(pose.upVector[index], spec.camera.up[index], accuracy: 0.04, spec.label)
+                    XCTAssertEqual(pose.forwardVector[index], spec.camera.forward[index], accuracy: dirTol, spec.label)
+                    XCTAssertEqual(pose.upVector[index], spec.camera.up[index], accuracy: dirTol, spec.label)
                 }
                 let projection = try XCTUnwrap(pose.makeProjection(frameSequence: spec.frameSequence,
                                                                    jpegWidth: k.width, jpegHeight: k.height))
@@ -214,6 +219,71 @@ final class MetalFieldVisionTests: XCTestCase {
         XCTAssertEqual(empty.status, .noSupport)
     }
 
+    func testPartialSingleWallChunkObliqueAngleAndAmbiguousRejection() throws {
+        let root = try sequenceFixtureDirectory()
+        let data = try Data(contentsOf: root.appending(path: "gps-sequence-v1.json"))
+        let fixture = try JSONDecoder().decode(SequenceFixture.self, from: data)
+        let vision = try makeVision()
+        let k = fixture.intrinsics
+        let intrinsics = CameraIntrinsics(fx: k.fx, fy: k.fy, cx: k.cx, cy: k.cy,
+                                          width: k.width, height: k.height, source: .synthetic)
+
+        // 1. Partial chunk of Wall 3 (~35% of the strip visible, rest occluded).
+        let seq3Spec = try XCTUnwrap(fixture.frames.first { $0.frameSequence == 3 })
+        let seq3URL = root.appending(path: seq3Spec.image)
+        let seq3Img = try XCTUnwrap(CGImageSourceCreateWithURL(seq3URL as CFURL, nil)
+            .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        let partialWall3 = try allocateFrame(width: k.width, height: k.height)
+        try draw(partialWall3) { ctx in
+            ctx.draw(seq3Img, in: CGRect(x: 0, y: 0, width: k.width, height: k.height))
+            ctx.setFillColor(gray: 0.15, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 420, height: k.height))
+            ctx.fill(CGRect(x: 860, y: 0, width: k.width - 860, height: k.height))
+        }
+        let partialRes = vision.analyze(partialWall3, orientation: .up, intrinsics: intrinsics)
+        print("Metal partial Wall 3 chunk: GPS \(partialRes.outlines.map(\.id)), status \(partialRes.status), pose \(partialRes.pose != nil)")
+        XCTAssertEqual(partialRes.outlines.map(\.id), [3])
+        XCTAssertEqual(partialRes.status, .localized)
+        let partialPose = try XCTUnwrap(partialRes.pose)
+        XCTAssertEqual(partialPose.stripIDs, [3])
+        XCTAssertEqual(partialPose.xM, seq3Spec.camera.position[0], accuracy: 0.35)
+        XCTAssertEqual(partialPose.yM, seq3Spec.camera.position[1], accuracy: 0.35)
+        XCTAssertEqual(partialPose.zM, seq3Spec.camera.position[2], accuracy: 0.35)
+
+        // 2. Oblique single wall (Wall 1 alone from Corner 1+2 with Wall 2 masked out).
+        let seq1Spec = try XCTUnwrap(fixture.frames.first { $0.frameSequence == 1 })
+        let seq1URL = root.appending(path: seq1Spec.image)
+        let seq1Img = try XCTUnwrap(CGImageSourceCreateWithURL(seq1URL as CFURL, nil)
+            .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        let obliqueWall1 = try allocateFrame(width: k.width, height: k.height)
+        try draw(obliqueWall1) { ctx in
+            ctx.draw(seq1Img, in: CGRect(x: 0, y: 0, width: k.width, height: k.height))
+            ctx.setFillColor(gray: 0.15, alpha: 1)
+            ctx.fill(CGRect(x: 640, y: 0, width: k.width - 640, height: k.height))
+        }
+        let obliqueRes = vision.analyze(obliqueWall1, orientation: .up, intrinsics: intrinsics)
+        print("Metal oblique Wall 1 alone: GPS \(obliqueRes.outlines.map(\.id)), status \(obliqueRes.status), pose \(obliqueRes.pose != nil)")
+        XCTAssertEqual(obliqueRes.outlines.map(\.id), [1])
+        XCTAssertEqual(obliqueRes.status, .localized)
+        let obliquePose = try XCTUnwrap(obliqueRes.pose)
+        XCTAssertEqual(obliquePose.stripIDs, [1])
+        XCTAssertEqual(obliquePose.xM, seq1Spec.camera.position[0], accuracy: 0.45)
+        XCTAssertEqual(obliquePose.yM, seq1Spec.camera.position[1], accuracy: 0.45)
+
+        // 3. Tiny unidentifiable sliver (~70 px wide, < 8 columns) must NEVER invent a pose.
+        let tinySliver = try allocateFrame(width: k.width, height: k.height)
+        try draw(tinySliver) { ctx in
+            ctx.draw(seq3Img, in: CGRect(x: 0, y: 0, width: k.width, height: k.height))
+            ctx.setFillColor(gray: 0.15, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 600, height: k.height))
+            ctx.fill(CGRect(x: 670, y: 0, width: k.width - 670, height: k.height))
+        }
+        let sliverRes = vision.analyze(tinySliver, orientation: .up, intrinsics: intrinsics)
+        XCTAssertTrue(sliverRes.outlines.isEmpty)
+        XCTAssertNil(sliverRes.pose)
+        XCTAssertNotEqual(sliverRes.status, .localized)
+    }
+
     func testPrivatePhotosProduceGPSOutlinesWithoutPose() throws {
         guard let path = ProcessInfo.processInfo.environment["OZTON_GPS_SAMPLE_DIR"], !path.isEmpty else {
             throw XCTSkip("Set TEST_RUNNER_OZTON_GPS_SAMPLE_DIR to run private photo checks.")
@@ -239,6 +309,35 @@ final class MetalFieldVisionTests: XCTestCase {
             XCTAssertTrue(minimumStrips.isSubset(of: Set(ids)), "\(name): got \(ids)")
             XCTAssertEqual(analysis.status, .noCalibration, name)
             XCTAssertNil(analysis.pose, name)
+        }
+
+        // Single-wall partial crops of real photo IMG_3898.jpg (left half = Strip 1, right half = Strip 2).
+        let img3898 = URL(fileURLWithPath: path, isDirectory: true).appending(path: "IMG_3898.jpg")
+        if FileManager.default.fileExists(atPath: img3898.path()),
+           let src = CGImageSourceCreateWithURL(img3898 as CFURL, nil),
+           let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+            let w = cg.width, h = cg.height
+            let leftHalf = try allocateFrame(width: w, height: h)
+            try draw(leftHalf) { ctx in
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                ctx.setFillColor(gray: 0.1, alpha: 1)
+                ctx.fill(CGRect(x: w / 2, y: 0, width: w - w / 2, height: h))
+            }
+            let leftRes = vision.analyze(leftHalf, orientation: .up, intrinsics: nil)
+            print("Metal IMG_3898 left-half crop: GPS \(leftRes.outlines.map(\.id)), \(leftRes.status)")
+            XCTAssertEqual(leftRes.outlines.map(\.id), [1])
+            XCTAssertEqual(leftRes.status, .noCalibration)
+
+            let rightHalf = try allocateFrame(width: w, height: h)
+            try draw(rightHalf) { ctx in
+                ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                ctx.setFillColor(gray: 0.1, alpha: 1)
+                ctx.fill(CGRect(x: 0, y: 0, width: w / 2, height: h))
+            }
+            let rightRes = vision.analyze(rightHalf, orientation: .up, intrinsics: nil)
+            print("Metal IMG_3898 right-half crop: GPS \(rightRes.outlines.map(\.id)), \(rightRes.status)")
+            XCTAssertEqual(rightRes.outlines.map(\.id), [2])
+            XCTAssertEqual(rightRes.status, .noCalibration)
         }
     }
 }

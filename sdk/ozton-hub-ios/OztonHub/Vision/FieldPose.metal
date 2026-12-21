@@ -1,5 +1,33 @@
 #include "FieldPoseMath.h"
 
+namespace {
+
+// Validate that a single-wall strip patch has enough resolved pixel height, horizontal
+// span, and convex image area to anchor a trustworthy planar homography without guessing.
+bool singleWallGeometryValid(LandmarkObservation obs, float3 center, float3 forward) {
+    float leftH = length(obs.image[3] - obs.image[0]);
+    float rightH = length(obs.image[2] - obs.image[1]);
+    float topW = length(obs.image[1] - obs.image[0]);
+    float botW = length(obs.image[2] - obs.image[3]);
+    if (min(leftH, rightH) < 5.5f || min(topW, botW) < 40.0f) return false;
+
+    float area1 = cross2(obs.image[1] - obs.image[0], obs.image[2] - obs.image[0]);
+    float area2 = cross2(obs.image[2] - obs.image[0], obs.image[3] - obs.image[0]);
+    if (area1 <= 0.0f || area2 <= 0.0f || 0.5f * (area1 + area2) < 260.0f) return false;
+
+    // Require camera to lie on the field-facing side of the strip and not at a grazing angle.
+    float3 w0 = obs.world[0].xyz;
+    float3 wx = obs.world[1].xyz - w0;
+    float3 wy = obs.world[3].xyz - w0;
+    float3 inwardNormal = normalize(cross(wy, wx));
+    if (dot(inwardNormal, center - w0) < 0.08f) return false;
+    if (dot(forward, inwardNormal) > -0.15f) return false;
+    if (abs(center.x) > 6.0f || abs(center.y) > 6.0f) return false;
+    return true;
+}
+
+} // namespace
+
 kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
                                 device const LandmarkObservation *landmarks [[buffer(1)]],
                                 device PoseResult *results [[buffer(2)]],
@@ -40,11 +68,19 @@ kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
             if (lambda > 1e6f) break;
         }
     }
-    // Reject planar-only evidence because two substantially different camera poses can
-    // explain a small or distant planar target under image noise.
-    if (score.support < 2 || !score.spansWalls || score.inliers * 4 < score.points * 3) return;
+
+    if (score.support < 1) return;
+    bool multiWall = score.support >= 2 && score.spansWalls;
+    if (multiWall) {
+        if (score.inliers * 4 < score.points * 3) return;
+    } else {
+        if (score.inliers < score.points) return;
+    }
+
     float rms = sqrt(score.squaredError / float(score.inliers));
-    if (!isfinite(rms) || rms > 2.5f) return;
+    float maxRms = multiWall ? 2.5f : 1.5f;
+    if (!isfinite(rms) || rms > maxRms) return;
+
     float3x3 inv = transpose(pose.rotation);
     float3 center = inv * -pose.translation;
     float3 forward = inv[2];
@@ -52,6 +88,8 @@ kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
     if (!all(isfinite(center)) || center.z <= 0.03f || center.z > 5.0f ||
         !isfinite(forwardLengthSquared) || forwardLengthSquared < 1e-8f) return;
     forward *= rsqrt(forwardLengthSquared);
+
+    if (!multiWall && !singleWallGeometryValid(landmarks[index], center, forward)) return;
 
     // Remove rotation drift from the basis that will be sent to the Hub.
     float3 up = -inv[1];

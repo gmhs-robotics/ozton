@@ -147,8 +147,17 @@ final class MetalFieldVision {
             return FieldOutline(kind: kind, id: obs.identity.z, corners: points)
         }
         guard result.details.x == 1, let intrinsics else {
-            let status: FieldAnalysis.Status = intrinsics == nil ? .noCalibration :
-                result.details.x == 3 ? .ambiguous : .noSupport
+            let counters = work.counters.contents().bindMemory(to: UInt32.self, capacity: 4)
+            let sawAmbiguous = counters[2] > 0
+            let hasGPSOutline = outlines.contains { $0.kind == .gps }
+            let status: FieldAnalysis.Status
+            if intrinsics == nil {
+                status = .noCalibration
+            } else if result.details.x == 3 || (!hasGPSOutline && sawAmbiguous) {
+                status = .ambiguous
+            } else {
+                status = .noSupport
+            }
             return FieldAnalysis(outlines: outlines, pose: nil, status: status)
         }
         let mask = UInt64(result.details.z) | (UInt64(result.details.w) << 32)
