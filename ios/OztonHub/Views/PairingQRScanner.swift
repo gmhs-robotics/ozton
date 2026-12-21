@@ -4,19 +4,19 @@ import VisionKit
 struct PairingQRScanner: View {
     @Environment(\.dismiss) private var dismiss
     @State private var error: String?
-    @State private var unavailable = false
+    @State private var scannerAvailable: Bool?
     let onScan: (CompanionPairingCode) -> Void
 
     var body: some View {
         NavigationStack {
             Group {
-                if unavailable || !DataScannerViewController.isSupported || !DataScannerViewController.isAvailable {
+                if scannerAvailable == false {
                     ContentUnavailableView(
                         "QR scanner unavailable",
                         systemImage: "camera.fill",
                         description: Text("Allow camera access in Settings or use Manual pairing.")
                     )
-                } else {
+                } else if scannerAvailable == true {
                     ScannerView(
                         onScan: { value in
                             guard let code = CompanionPairingCode(scanned: value) else {
@@ -26,7 +26,7 @@ struct PairingQRScanner: View {
                             onScan(code)
                             return true
                         },
-                        onUnavailable: { unavailable = true }
+                        onUnavailable: { scannerAvailable = false }
                     )
                     .safeAreaInset(edge: .bottom) {
                         Text(error ?? "Point the camera at the pairing QR on your computer.")
@@ -34,6 +34,8 @@ struct PairingQRScanner: View {
                             .padding()
                             .background(.regularMaterial)
                     }
+                } else {
+                    ProgressView("Opening camera…")
                 }
             }
             .navigationTitle("Scan pairing QR")
@@ -43,6 +45,14 @@ struct PairingQRScanner: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+        }
+        .task {
+            guard DataScannerViewController.isSupported else {
+                scannerAvailable = false
+                return
+            }
+            let access = await SystemCameraAccessProvider().requestAccess()
+            scannerAvailable = access == .availableAuthorized && DataScannerViewController.isAvailable
         }
     }
 }
