@@ -402,31 +402,91 @@ pub enum ButtonVariant {
     Danger,
 }
 
-/// v2.1 36 px navigation / session list row with 3 px leading accent rail when selected.
+/// v2.1 36 px navigation / session list row with 3 px leading accent rail when selected
+/// and crisp left-aligned label matching Plate 02.
 pub fn nav_row(ui: &mut eg::Ui, label: &str, selected: bool) -> eg::Response {
     let p = Palette::from_ui(ui);
-    let fill = if selected { rgb(0x292C34) } else { Color32::TRANSPARENT };
-    let text_color = if selected { p.text } else { p.muted };
-    let response = ui.add_sized(
-        [ui.available_width(), 36.0],
-        eg::Button::new(
-            RichText::new(label)
-                .size(14.5)
-                .color(text_color),
-        )
-        .fill(fill)
-        .stroke(Stroke::NONE)
-        .corner_radius(eg::CornerRadius::same(6))
-        .truncate(),
-    );
+    let desired = Vec2::new(ui.available_width(), 36.0);
+    let (rect, response) = ui.allocate_exact_size(desired, eg::Sense::click());
+    let fill = if selected {
+        rgb(0x292C34)
+    } else if response.hovered() {
+        blend_srgb(p.bg, p.text, 0.06)
+    } else {
+        Color32::TRANSPARENT
+    };
+    if fill != Color32::TRANSPARENT {
+        ui.painter().rect_filled(rect, 6.0, fill);
+    }
     if selected {
         let rail = eg::Rect::from_min_size(
-            eg::pos2(response.rect.min.x, response.rect.min.y + 4.0),
-            Vec2::new(3.0, (response.rect.height() - 8.0).max(4.0)),
+            eg::pos2(rect.min.x, rect.min.y + 4.0),
+            Vec2::new(3.0, (rect.height() - 8.0).max(4.0)),
         );
         ui.painter().rect_filled(rail, 0.0, p.accent);
     }
+    let text_color = if selected || response.hovered() {
+        p.text
+    } else {
+        p.muted
+    };
+    let galley = ui.painter().layout(
+        label.to_owned(),
+        eg::FontId::proportional(14.5),
+        text_color,
+        (rect.width() - 28.0).max(16.0),
+    );
+    let text_pos = eg::pos2(rect.min.x + 18.0, rect.center().y - galley.size().y * 0.5);
+    ui.painter().galley(text_pos, galley, text_color);
     response
+}
+
+/// v2.1 Inspector section eyebrow (`12 px` semibold muted) + key/value row with 1 px divider.
+pub fn inspector_eyebrow(ui: &mut eg::Ui, text: &str) {
+    let p = Palette::from_ui(ui);
+    ui.label(RichText::new(text).size(11.5).strong().color(p.muted));
+    ui.add_space(4.0);
+}
+
+pub fn inspector_row(ui: &mut eg::Ui, label: &str, value: &str, available: bool) {
+    let p = Palette::from_ui(ui);
+    ui.horizontal(|ui| {
+        ui.set_min_height(30.0);
+        ui.label(RichText::new(label).size(14.0).color(p.muted));
+        ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
+            ui.label(
+                RichText::new(value)
+                    .size(14.5)
+                    .monospace()
+                    .color(if available { p.text } else { p.dim }),
+            );
+        });
+    });
+    let rect = ui.available_rect_before_wrap();
+    let y = rect.min.y;
+    ui.painter().line_segment(
+        [eg::pos2(rect.min.x, y), eg::pos2(rect.max.x, y)],
+        Stroke::new(1.0_f32, p.border),
+    );
+    ui.add_space(4.0);
+}
+
+pub fn inspector_control_row(ui: &mut eg::Ui, label: &str, add_control: impl FnOnce(&mut eg::Ui)) {
+    let p = Palette::from_ui(ui);
+    ui.horizontal(|ui| {
+        ui.set_min_height(30.0);
+        ui.label(RichText::new(label).size(14.0).color(p.muted));
+        ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
+            add_control(ui);
+        });
+    });
+    let rect = ui.available_rect_before_wrap();
+    let y = rect.min.y;
+    ui.painter().line_segment(
+        [eg::pos2(rect.min.x, y), eg::pos2(rect.max.x, y)],
+        Stroke::new(1.0_f32, p.border),
+    );
+    ui.add_space(4.0);
 }
 
 /// Responsive breakpoint rules from Ozton Design Contract v2.1 §06.

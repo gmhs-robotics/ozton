@@ -18,17 +18,61 @@ impl Tab {
         if hidden {
             return;
         }
-        let min = if self.replay.show_plots { 180.0 } else { 112.0 };
+        let p = theme::Palette::from_ui_context(ctx);
+        let min = if self.replay.show_plots { 196.0 } else { 56.0 };
         let max = (ctx.screen_rect().height() * 0.42).max(min);
         eg::TopBottomPanel::bottom("field_timeline")
-            .resizable(true)
+            .resizable(self.replay.show_plots)
             .height_range(min..=max)
             .default_height(min)
+            .frame(
+                eg::Frame::new()
+                    .fill(p.panel)
+                    .stroke(eg::Stroke::new(1.0_f32, p.border))
+                    .inner_margin(eg::Margin::symmetric(16, 10)),
+            )
             .show(ctx, |ui| {
                 ui.push_id(self.id, |ui| {
                     self.replay.timeline(ui, session, data.streaming)
                 });
             });
+    }
+
+    /// Plate 02 structured top summary in the Inspector: ROBOT POSE (X, Y, Heading) + DISPLAY.
+    pub(super) fn summary_inspector(&mut self, ui: &mut eg::Ui) {
+        if let Some(Data::Telemetry(data)) = &self.data {
+            let pose = data.session.as_ref().and_then(|s| {
+                crate::sim_events::sim_truth_at(s, self.replay.t)
+                    .map(|tr| (tr.pose.x, tr.pose.y, tr.pose.heading))
+                    .or_else(|| {
+                        crate::scene::estimate_at(s, self.replay.t)
+                            .map(|p| (p.x, p.y, p.h))
+                    })
+            });
+            theme::inspector_eyebrow(ui, "ROBOT POSE");
+            match pose {
+                Some((x, y, h)) => {
+                    theme::inspector_row(ui, "X", &format!("{:.1} in", x * 39.3701), true);
+                    theme::inspector_row(ui, "Y", &format!("{:.1} in", y * 39.3701), true);
+                    theme::inspector_row(
+                        ui,
+                        "Heading",
+                        &format!("{:.1}°", h.to_degrees()),
+                        true,
+                    );
+                }
+                None => {
+                    theme::inspector_row(ui, "X", "—", false);
+                    theme::inspector_row(ui, "Y", "—", false);
+                    theme::inspector_row(ui, "Heading", "—", false);
+                }
+            }
+            ui.add_space(16.0);
+            theme::inspector_eyebrow(ui, "DISPLAY");
+            self.replay.display_inspector_rows(ui);
+            ui.add_space(14.0);
+            theme::inspector_eyebrow(ui, "SESSION");
+        }
     }
 
     pub(super) fn properties(&mut self, ui: &mut eg::Ui, cursor: Option<&ReplayCursor>) {
@@ -93,7 +137,7 @@ impl Workspace {
             });
             return;
         }
-        let available = ui.available_rect_before_wrap();
+        let available = ui.available_rect_before_wrap().intersect(ui.clip_rect());
         let mut focus = None;
         let active = self.active;
         let show_titles = visible.len() > 1 || self.hide_sidebar;

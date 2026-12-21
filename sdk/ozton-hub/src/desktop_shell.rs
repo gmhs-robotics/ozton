@@ -67,6 +67,10 @@ impl App {
         if self.project.is_none() {
             self.launcher_header(ctx);
             if self.page == Page::Field {
+                let layout = theme::responsive_layout(ctx.screen_rect().width());
+                if layout.show_nav {
+                    self.navigator_sidebar(ctx);
+                }
                 self.field_workspace_ui(ctx);
             } else {
                 self.launcher(ctx);
@@ -81,7 +85,9 @@ impl App {
         }
 
         self.project_header(ctx);
-        self.status_bar(ctx);
+        if self.page != Page::Field || self.busy() || self.has_changes() {
+            self.status_bar(ctx);
+        }
         self.terminal_ui(ctx);
         let layout = theme::responsive_layout(ctx.screen_rect().width());
         if layout.show_nav {
@@ -131,11 +137,37 @@ impl App {
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     let (mark_rect, _) = ui.allocate_exact_size(eg::vec2(24.0, 24.0), eg::Sense::hover());
-                    theme::draw_mark(ui.painter(), mark_rect, p.accent);
+                    theme::draw_mark(ui.painter(), mark_rect, p.text);
                     ui.add_space(6.0);
                     ui.label(RichText::new("Ozton Hub").size(16.0).strong().color(p.text));
-                    if self.page == Page::Field && ui.button("Projects").clicked() {
-                        self.page = Page::Robot;
+                    if self.page == Page::Field {
+                        ui.add_space(12.0);
+                        if theme::v2_button(ui, "Projects", theme::ButtonVariant::Secondary)
+                            .clicked()
+                        {
+                            self.page = Page::Robot;
+                        }
+                        ui.menu_button(
+                            RichText::new("+ Source").size(14.0).strong().color(p.text),
+                            |ui| {
+                                if ui.button("USB robot").clicked() {
+                                    self.field
+                                        .add(crate::desktop_field::Source::Usb(Default::default()));
+                                    ui.close_menu();
+                                }
+                                if ui
+                                    .add_enabled(!self.recordings.busy(), eg::Button::new("Replay…"))
+                                    .clicked()
+                                {
+                                    self.open_recording();
+                                    ui.close_menu();
+                                }
+                                ui.separator();
+                                ui.menu_button("Camera (Companion)", |ui| {
+                                    self.field.companion_menu(ui);
+                                });
+                            },
+                        );
                     }
                 });
             });
@@ -263,7 +295,7 @@ impl App {
                     }
                     self.file_menu(ui);
                     if !layout.show_nav {
-                        ui.menu_button("Navigate ▾", |ui| {
+                        ui.menu_button("Navigate", |ui| {
                             for page in Page::ALL {
                                 if ui.selectable_label(self.page == page, page.label()).clicked() {
                                     self.page = page;
@@ -383,19 +415,28 @@ impl App {
             .show(ctx, |ui| {
                 ui.label(RichText::new("PROJECT").size(12.0).strong().color(p.muted));
                 ui.add_space(6.0);
-                for (page, label) in [
-                    (Page::Robot, "Robot setup"),
-                    (Page::Deploy, "Build & deploy"),
-                    (Page::Runs, "Recordings"),
-                    (Page::Analysis, "Diagnostics"),
-                    (Page::Tuning, "Tuning"),
-                    (Page::Field, "Viewer"),
-                ] {
-                    if theme::nav_row(ui, label, self.page == page)
-                        .on_hover_text(page.help())
-                        .clicked()
-                    {
-                        self.page = page;
+                if self.project.is_some() {
+                    for (page, label) in [
+                        (Page::Robot, "Robot setup"),
+                        (Page::Deploy, "Build & deploy"),
+                        (Page::Runs, "Recordings"),
+                        (Page::Analysis, "Diagnostics"),
+                        (Page::Tuning, "Tuning"),
+                        (Page::Field, "Viewer"),
+                    ] {
+                        if theme::nav_row(ui, label, self.page == page)
+                            .on_hover_text(page.help())
+                            .clicked()
+                        {
+                            self.page = page;
+                        }
+                    }
+                } else {
+                    if theme::nav_row(ui, "Projects", self.page != Page::Field).clicked() {
+                        self.page = Page::Robot;
+                    }
+                    if theme::nav_row(ui, "Viewer", self.page == Page::Field).clicked() {
+                        self.page = Page::Field;
                     }
                 }
                 ui.add_space(20.0);
@@ -417,7 +458,14 @@ impl App {
                         for tab in &self.field.tabs {
                             let selected =
                                 self.page == Page::Field && self.field.active == Some(tab.id);
-                            if theme::nav_row(ui, &tab.title(), selected).clicked() {
+                            let kind_label = match &tab.source {
+                                crate::desktop_field::Source::Replay { .. } => "Replay",
+                                crate::desktop_field::Source::Camera(_) => "Camera",
+                                crate::desktop_field::Source::Usb(_) => "USB",
+                                crate::desktop_field::Source::Simulation(_) => "Simulation",
+                            };
+                            let row_label = format!("{kind_label} · {}", tab.title());
+                            if theme::nav_row(ui, &row_label, selected).clicked() {
                                 clicked_session = Some(tab.id);
                             }
                         }
@@ -426,11 +474,13 @@ impl App {
                     self.field.focus(id);
                     self.page = Page::Field;
                 }
-                ui.with_layout(eg::Layout::bottom_up(eg::Align::LEFT), |ui| {
-                    if theme::nav_row(ui, "Settings", self.page == Page::Settings).clicked() {
-                        self.page = Page::Settings;
-                    }
-                });
+                if self.project.is_some() {
+                    ui.with_layout(eg::Layout::bottom_up(eg::Align::LEFT), |ui| {
+                        if theme::nav_row(ui, "Settings", self.page == Page::Settings).clicked() {
+                            self.page = Page::Settings;
+                        }
+                    });
+                }
             });
     }
 
