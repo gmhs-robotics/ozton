@@ -1,4 +1,4 @@
-use macroquad::prelude::*;
+use crate::render3d::*;
 pub use ozton_analysis::project::Config;
 
 use crate::log::{Row, Session};
@@ -210,7 +210,7 @@ pub fn range_color(index: &str) -> Color {
         _ => MAGENTA,
     }
 }
-/// Convert egui-macroquad's fractional wheel points to a cursor-centered zoom.
+/// Convert egui's fractional wheel points to a cursor-centered zoom.
 pub fn wheel_zoom(scroll: f32) -> f32 {
     (scroll * 0.35).clamp(-0.55, 0.55).exp()
 }
@@ -315,15 +315,8 @@ fn range_mount_for_index_resolves_by_distance_packet_port_and_estimate_interpola
     );
 }
 
-// Map the actual egui screen rectangle to the framebuffer on every frame.
-static UI_SCREEN: std::sync::Mutex<Option<egui_macroquad::egui::Rect>> =
-    std::sync::Mutex::new(None);
 static CAMERA_SCALE: std::sync::Mutex<(Vec3, Option<f32>)> =
     std::sync::Mutex::new((Vec3::ZERO, None));
-
-pub fn set_ui_screen(rect: egui_macroquad::egui::Rect) {
-    *UI_SCREEN.lock().unwrap() = Some(rect);
-}
 
 pub fn set_camera_scale(position: Vec3, ortho_distance: Option<f32>) {
     *CAMERA_SCALE.lock().unwrap() = (position, ortho_distance);
@@ -334,9 +327,11 @@ fn screen_radius(point: Vec3, scale: f32, min_r: f32, max_r: f32) -> f32 {
     let dist = ortho.unwrap_or_else(|| cam_pos.distance(point));
     (dist * scale).clamp(min_r, max_r)
 }
+
+#[cfg(test)]
 fn framebuffer_viewport(
-    rect: egui_macroquad::egui::Rect,
-    screen: egui_macroquad::egui::Rect,
+    rect: eframe::egui::Rect,
+    screen: eframe::egui::Rect,
     width: f32,
     height: f32,
 ) -> (i32, i32, i32, i32) {
@@ -348,99 +343,33 @@ fn framebuffer_viewport(
     let top = (height - (rect.min.y - screen.min.y) * sy).round() as i32;
     (left, bottom, right - left, top - bottom)
 }
-pub fn viewport(rect: egui_macroquad::egui::Rect) -> (i32, i32, i32, i32) {
-    let native = screen_dpi_scale();
-    let screen = UI_SCREEN.lock().unwrap().unwrap_or_else(|| {
-        egui_macroquad::egui::Rect::from_min_size(
-            egui_macroquad::egui::Pos2::ZERO,
-            egui_macroquad::egui::vec2(screen_width(), screen_height()),
-        )
-    });
-    framebuffer_viewport(
-        rect,
-        screen,
-        screen_width() * native,
-        screen_height() * native,
-    )
-}
 
-/// Convert Macroquad screen-space coordinates to egui logical coordinates.
-pub fn mq_to_egui(pos: Vec2) -> egui_macroquad::egui::Pos2 {
-    let screen = UI_SCREEN.lock().unwrap().unwrap_or_else(|| {
-        egui_macroquad::egui::Rect::from_min_size(
-            egui_macroquad::egui::Pos2::ZERO,
-            egui_macroquad::egui::vec2(screen_width(), screen_height()),
-        )
-    });
-    let sx = screen.width() / screen_width().max(1.0);
-    let sy = screen.height() / screen_height().max(1.0);
-    egui_macroquad::egui::pos2(screen.min.x + pos.x * sx, screen.min.y + pos.y * sy)
-}
-
-/// Reusable multi-touch tracker for touchscreen pinch-to-zoom and two-finger pan.
+/// Reusable multi-touch tracker placeholder (egui handles native multi-touch directly).
 #[derive(Default)]
-pub struct TouchTracker {
-    prev_two: Option<(egui_macroquad::egui::Pos2, f32)>,
-    prev_one: Option<(u64, egui_macroquad::egui::Pos2)>,
-}
+pub struct TouchTracker;
 
 pub struct TouchFrame {
     pub active_count: usize,
-    pub one_delta: egui_macroquad::egui::Vec2,
-    pub pan_delta: egui_macroquad::egui::Vec2,
+    pub one_delta: eframe::egui::Vec2,
+    pub pan_delta: eframe::egui::Vec2,
     pub zoom_ratio: f32,
-    pub center: Option<egui_macroquad::egui::Pos2>,
+    pub center: Option<eframe::egui::Pos2>,
 }
 
 impl TouchTracker {
-    pub fn sample(&mut self, rect: egui_macroquad::egui::Rect) -> TouchFrame {
-        use macroquad::input::{touches, TouchPhase};
-        let mut active: Vec<(u64, egui_macroquad::egui::Pos2)> = touches()
-            .into_iter()
-            .filter(|t| !matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled))
-            .map(|t| (t.id, mq_to_egui(t.position)))
-            .filter(|(_, p)| rect.contains(*p))
-            .collect();
-        active.sort_by_key(|(id, _)| *id);
-        let mut frame = TouchFrame {
-            active_count: active.len(),
-            one_delta: egui_macroquad::egui::Vec2::ZERO,
-            pan_delta: egui_macroquad::egui::Vec2::ZERO,
+    pub fn sample(&mut self, _rect: eframe::egui::Rect) -> TouchFrame {
+        TouchFrame {
+            active_count: 0,
+            one_delta: eframe::egui::Vec2::ZERO,
+            pan_delta: eframe::egui::Vec2::ZERO,
             zoom_ratio: 1.0,
             center: None,
-        };
-        if active.len() >= 2 {
-            let a = active[0].1;
-            let b = active[1].1;
-            let center = egui_macroquad::egui::pos2((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
-            let dist = a.distance(b).max(1.0);
-            if let Some((prev_center, prev_dist)) = self.prev_two {
-                frame.pan_delta = center - prev_center;
-                frame.zoom_ratio = (dist / prev_dist.max(1.0)).clamp(0.5, 2.0);
-            }
-            frame.center = Some(center);
-            self.prev_two = Some((center, dist));
-            self.prev_one = None;
-        } else if active.len() == 1 {
-            let (id, pos) = active[0];
-            if let Some((prev_id, prev_pos)) = self.prev_one {
-                if prev_id == id {
-                    frame.one_delta = pos - prev_pos;
-                }
-            }
-            frame.center = Some(pos);
-            self.prev_one = Some((id, pos));
-            self.prev_two = None;
-        } else {
-            self.prev_one = None;
-            self.prev_two = None;
         }
-        frame
     }
 }
 #[test]
 fn viewport_tracks_resize_and_ui_scale() {
-    use egui_macroquad::egui::{pos2, Rect};
+    use eframe::egui::{pos2, Rect};
     let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0));
     let rect = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 450.0));
     assert_eq!(

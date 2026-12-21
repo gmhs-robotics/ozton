@@ -59,6 +59,7 @@ pub fn set_text(text: &str) -> bool {
 }
 
 /// Reads plain text from the OS clipboard using `arboard`, falling back to `wl-paste` / `xclip`.
+#[allow(dead_code)]
 pub fn get_text() -> Option<String> {
     if let Some(text) =
         with_clipboard(|clipboard| clipboard.get_text().ok().filter(|text| !text.is_empty()))

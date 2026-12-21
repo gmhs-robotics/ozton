@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 #[cfg(unix)]
 pub use ipc::{SimStatus, SimView};
 use ozton_sim_core::{
@@ -368,7 +368,7 @@ impl Sim {
             return;
         }
         let kb = if active_sim_source && !ctx.wants_keyboard_input() {
-            poll_keyboard_controller()
+            poll_keyboard_controller(ctx)
         } else {
             ControllerInput::default()
         };
@@ -854,58 +854,52 @@ fn route_display_name(route: &str) -> String {
     }
 }
 
-fn poll_keyboard_controller() -> ControllerInput {
-    use macroquad::input::{is_key_down, KeyCode};
+fn poll_keyboard_controller(ctx: &eg::Context) -> ControllerInput {
+    ctx.input(|i| {
+        let axis = |pos: eg::Key, neg: eg::Key| -> i8 {
+            match (i.key_down(pos), i.key_down(neg)) {
+                (true, false) => 127,
+                (false, true) => -127,
+                _ => 0,
+            }
+        };
 
-    let axis = |pos: KeyCode, neg: KeyCode| -> i8 {
-        match (is_key_down(pos), is_key_down(neg)) {
-            (true, false) => 127,
-            (false, true) => -127,
-            _ => 0,
+        let mut buttons = 0u16;
+        if i.key_down(eg::Key::Q) {
+            buttons |= btn::L1;
         }
-    };
+        if i.key_down(eg::Key::E) {
+            buttons |= btn::L2;
+        }
+        if i.key_down(eg::Key::U) || i.modifiers.shift {
+            buttons |= btn::R1;
+        }
+        if i.key_down(eg::Key::O) || i.modifiers.ctrl {
+            buttons |= btn::R2;
+        }
+        if i.key_down(eg::Key::Space) || i.key_down(eg::Key::B) {
+            buttons |= btn::B;
+        }
+        if i.key_down(eg::Key::X) {
+            buttons |= btn::X;
+        }
+        if i.key_down(eg::Key::Y) {
+            buttons |= btn::Y;
+        }
+        if i.key_down(eg::Key::Z) {
+            buttons |= btn::A;
+        }
 
-    let mut buttons = 0u16;
-    if is_key_down(KeyCode::Q) {
-        buttons |= btn::L1;
-    }
-    if is_key_down(KeyCode::E) {
-        buttons |= btn::L2;
-    }
-    if is_key_down(KeyCode::U)
-        || is_key_down(KeyCode::LeftShift)
-        || is_key_down(KeyCode::RightShift)
-    {
-        buttons |= btn::R1;
-    }
-    if is_key_down(KeyCode::O)
-        || is_key_down(KeyCode::LeftControl)
-        || is_key_down(KeyCode::RightControl)
-    {
-        buttons |= btn::R2;
-    }
-    if is_key_down(KeyCode::Space) || is_key_down(KeyCode::B) {
-        buttons |= btn::B;
-    }
-    if is_key_down(KeyCode::X) {
-        buttons |= btn::X;
-    }
-    if is_key_down(KeyCode::Y) {
-        buttons |= btn::Y;
-    }
-    if is_key_down(KeyCode::Z) {
-        buttons |= btn::A;
-    }
-
-    ControllerInput {
-        id: 0,
-        connected: true,
-        left_x: axis(KeyCode::D, KeyCode::A),
-        left_y: axis(KeyCode::W, KeyCode::S),
-        right_x: axis(KeyCode::Right, KeyCode::Left),
-        right_y: axis(KeyCode::Up, KeyCode::Down),
-        buttons,
-    }
+        ControllerInput {
+            id: 0,
+            connected: true,
+            left_x: axis(eg::Key::D, eg::Key::A),
+            left_y: axis(eg::Key::W, eg::Key::S),
+            right_x: axis(eg::Key::ArrowRight, eg::Key::ArrowLeft),
+            right_y: axis(eg::Key::ArrowUp, eg::Key::ArrowDown),
+            buttons,
+        }
+    })
 }
 
 fn combine_controller(kb: ControllerInput, ui: ControllerInput) -> ControllerInput {

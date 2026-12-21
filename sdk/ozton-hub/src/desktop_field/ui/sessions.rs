@@ -1,4 +1,4 @@
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use super::super::{Source, Workspace};
 use crate::{App, theme::Palette};

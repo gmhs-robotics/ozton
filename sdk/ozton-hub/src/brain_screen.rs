@@ -1,6 +1,6 @@
 //! Simulator LCD at the shared timeline cursor.
-use egui_macroquad::egui as eg;
-use macroquad::prelude::*;
+use eframe::egui as eg;
+use crate::render3d::*;
 use ozton_sim_core::protocol::{ScreenPlane, DISPLAY_HEIGHT, DISPLAY_WIDTH};
 
 use crate::{log::Session, scene, sim_events};

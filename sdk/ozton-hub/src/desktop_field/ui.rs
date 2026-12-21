@@ -4,7 +4,7 @@ mod panes;
 mod sessions;
 mod source_controls;
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use super::{Source, SplitMode};
 use crate::{
@@ -18,6 +18,7 @@ impl App {
         for tab in &mut self.field.tabs {
             tab.viewport = None;
         }
+        self.prepare_field_geometry();
 
         let layout = theme::responsive_layout(ctx.screen_rect().width());
         if layout.show_inspector && !self.field.hide_sidebar {
@@ -40,6 +41,7 @@ impl App {
                 self.field.viewports(ui);
             });
 
+        self.detached_windows_ui(ctx);
         self.safe_close_dialog(ctx);
     }
 
@@ -48,6 +50,7 @@ impl App {
         let mut focus = None;
         let mut close = None;
         let mut duplicate = None;
+        let mut toggle_detach = None;
         eg::Frame::new()
             .fill(p.panel)
             .stroke(eg::Stroke::new(1.0_f32, p.border))
@@ -92,6 +95,15 @@ impl App {
                                                     ) && ui.button("New view of session").clicked()
                                                     {
                                                         duplicate = Some(tab.id);
+                                                        ui.close_menu();
+                                                    }
+                                                    let detach_label = if tab.detached {
+                                                        "Attach to main window"
+                                                    } else {
+                                                        "Detach into OS window"
+                                                    };
+                                                    if ui.button(detach_label).clicked() {
+                                                        toggle_detach = Some(tab.id);
                                                         ui.close_menu();
                                                     }
                                                     if ui.button("Close view").clicked() {
@@ -168,6 +180,11 @@ impl App {
         }
         if let Some(id) = duplicate {
             self.field.new_view_of(id);
+        }
+        if let Some(id) = toggle_detach {
+            if let Some(tab) = self.field.tab_mut(id) {
+                tab.detached = !tab.detached;
+            }
         }
         if let Some(id) = close {
             self.field.request_close(id);

@@ -13,7 +13,7 @@ impl Workspace {
             .collect()
     }
 
-    pub fn poll(&mut self, root: Option<&Path>) -> Vec<Result<&'static str, String>> {
+    pub fn poll(&mut self, root: Option<&Path>, dt: f64) -> Vec<Result<&'static str, String>> {
         let mut notices = Vec::new();
         let mut closed = Vec::new();
         let mut ports = self.occupied_ports(0);
@@ -58,7 +58,7 @@ impl Workspace {
             };
             if let Some(Data::Telemetry(data)) = &tab.data {
                 if let Some(session) = &data.session {
-                    tab.replay.advance(session.duration, data.streaming);
+                    tab.replay.advance(session.duration, data.streaming, dt);
                 }
             }
         }

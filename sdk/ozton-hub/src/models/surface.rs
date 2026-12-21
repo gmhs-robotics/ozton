@@ -1,7 +1,7 @@
 //! Reconstruct shading across CAD triangle boundaries without rounding the mesh.
 use std::collections::HashMap;
 
-use macroquad::prelude::*;
+use crate::render3d::*;
 
 #[derive(Clone, Copy)]
 pub(super) struct Face {

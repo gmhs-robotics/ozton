@@ -1,14 +1,13 @@
 //! Unified playback transport, live tail follow (`◉ LIVE`), event markers, and pinned plots
 //! shared identically across USB, Replay, and Simulation modes.
-use egui_macroquad::egui as eg;
-use macroquad::time::get_frame_time;
+use eframe::egui as eg;
 use ozton_analysis::analysis;
 
 use super::Replay;
 use crate::{log::Session, theme};
 
 impl Replay {
-    pub fn advance(&mut self, duration: f64, is_streaming: bool) {
+    pub fn advance(&mut self, duration: f64, is_streaming: bool, dt: f64) {
         if is_streaming && self.follow_live {
             self.t = duration;
             self.play = false;
@@ -17,7 +16,7 @@ impl Replay {
         }
 
         if self.play {
-            self.t = (self.t + get_frame_time() as f64 * self.speed).min(duration);
+            self.t = (self.t + dt * self.speed).min(duration);
             if self.t >= duration {
                 self.play = false;
                 if is_streaming {

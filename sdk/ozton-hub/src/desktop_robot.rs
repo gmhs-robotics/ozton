@@ -1,7 +1,7 @@
 //! Project hardware configuration and metadata.
 use std::path::Path;
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use crate::{project, theme, App};
 

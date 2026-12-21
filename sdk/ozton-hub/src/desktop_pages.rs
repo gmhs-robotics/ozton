@@ -1,5 +1,5 @@
 //! Run library and desktop preferences.
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use crate::{prefs_path, theme, App};
 

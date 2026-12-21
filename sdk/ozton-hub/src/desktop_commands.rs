@@ -1,5 +1,5 @@
 //! Workspace actions and dialogs, shared by the menus and the command palette.
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use crate::{desktop_shell::Page, project, theme, App};
 

@@ -1,0 +1,747 @@
+//! Offscreen WebGPU 3D pass + blit into egui_wgpu viewports (main & detached windows).
+use std::{collections::HashMap, sync::atomic::Ordering};
+
+use eframe::{
+    egui as eg,
+    egui_wgpu::{self, wgpu},
+};
+use glam::Mat4;
+
+use super::{ScenePass, TexturedVertex};
+use crate::models::gpu::GpuVertex;
+
+const GL_TO_WGPU: Mat4 = Mat4::from_cols_array(&[
+    1.0, 0.0, 0.0, 0.0, //
+    0.0, 1.0, 0.0, 0.0, //
+    0.0, 0.0, 0.5, 0.0, //
+    0.0, 0.0, 0.5, 1.0,
+]);
+
+const COLOR_SHADER: &str = r#"
+struct Uniforms { mvp: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VsOut {
+    var out: VsOut;
+    out.pos = u.mvp * vec4<f32>(pos, 1.0);
+    out.color = color;
+    return out;
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    return in.color;
+}
+"#;
+
+const TEXTURED_SHADER: &str = r#"
+struct Uniforms { mvp: mat4x4<f32> };
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(1) @binding(0) var t_tex: texture_2d<f32>;
+@group(1) @binding(1) var s_tex: sampler;
+
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) color: vec4<f32>,
+};
+
+@vertex
+fn vs_main(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>) -> VsOut {
+    var out: VsOut;
+    out.pos = u.mvp * vec4<f32>(pos, 1.0);
+    out.uv = uv;
+    out.color = color;
+    return out;
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    return textureSample(t_tex, s_tex, in.uv) * in.color;
+}
+"#;
+
+const BLIT_SHADER: &str = r#"
+@group(0) @binding(0) var t_src: texture_2d<f32>;
+@group(0) @binding(1) var s_src: sampler;
+
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) idx: u32) -> VsOut {
+    var pts = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0),
+    );
+    var out: VsOut;
+    let p = pts[idx];
+    out.pos = vec4<f32>(p, 0.0, 1.0);
+    out.uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+    return out;
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    return textureSample(t_src, s_src, in.uv);
+}
+"#;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Uniforms {
+    mvp: [[f32; 4]; 4],
+}
+
+struct CachedMesh {
+    vbuf: wgpu::Buffer,
+    ibuf: wgpu::Buffer,
+    index_count: u32,
+}
+
+struct CachedTexture {
+    version: u64,
+    bind_group: wgpu::BindGroup,
+}
+
+struct OffscreenTarget {
+    width: u32,
+    height: u32,
+    color_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
+    blit_bg: wgpu::BindGroup,
+}
+
+pub(crate) struct SceneRenderer {
+    offscreen_format: wgpu::TextureFormat,
+    uniform_bgl: wgpu::BindGroupLayout,
+    tex_bgl: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    tri_double: wgpu::RenderPipeline,
+    tri_cull: wgpu::RenderPipeline,
+    lines_pipe: wgpu::RenderPipeline,
+    textured_pipe: wgpu::RenderPipeline,
+    blit_pipe: wgpu::RenderPipeline,
+    meshes: HashMap<u64, CachedMesh>,
+    textures: HashMap<u64, CachedTexture>,
+    targets: HashMap<u64, OffscreenTarget>,
+}
+
+impl SceneRenderer {
+    fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
+        let offscreen_format = wgpu::TextureFormat::Rgba8Unorm;
+        let uniform_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ozton-3d-uniform-bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let tex_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ozton-3d-tex-bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("ozton-3d-sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        let color_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ozton-3d-color"),
+            source: wgpu::ShaderSource::Wgsl(COLOR_SHADER.into()),
+        });
+        let color_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ozton-3d-color-layout"),
+            bind_group_layouts: &[&uniform_bgl],
+            push_constant_ranges: &[],
+        });
+        let vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<GpuVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute {
+                    offset: 0,
+                    shader_location: 0,
+                    format: wgpu::VertexFormat::Float32x3,
+                },
+                wgpu::VertexAttribute {
+                    offset: 12,
+                    shader_location: 1,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+            ],
+        };
+        let make_color_pipe = |label, topology, cull_mode| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&color_layout),
+                vertex: wgpu::VertexState {
+                    module: &color_shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &[vertex_layout.clone()],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &color_shader,
+                    entry_point: Some("fs_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: offscreen_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: true,
+                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+
+        let tri_double = make_color_pipe(
+            "ozton-3d-tri-double",
+            wgpu::PrimitiveTopology::TriangleList,
+            None,
+        );
+        let tri_cull = make_color_pipe(
+            "ozton-3d-tri-cull",
+            wgpu::PrimitiveTopology::TriangleList,
+            Some(wgpu::Face::Back),
+        );
+        let lines_pipe = make_color_pipe(
+            "ozton-3d-lines",
+            wgpu::PrimitiveTopology::LineList,
+            None,
+        );
+
+        let tex_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ozton-3d-textured"),
+            source: wgpu::ShaderSource::Wgsl(TEXTURED_SHADER.into()),
+        });
+        let tex_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ozton-3d-tex-layout"),
+            bind_group_layouts: &[&uniform_bgl, &tex_bgl],
+            push_constant_ranges: &[],
+        });
+        let textured_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ozton-3d-tex-pipe"),
+            layout: Some(&tex_layout),
+            vertex: wgpu::VertexState {
+                module: &tex_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<TexturedVertex>() as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &[
+                        wgpu::VertexAttribute {
+                            offset: 0,
+                            shader_location: 0,
+                            format: wgpu::VertexFormat::Float32x3,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 12,
+                            shader_location: 1,
+                            format: wgpu::VertexFormat::Float32x2,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 20,
+                            shader_location: 2,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                    ],
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &tex_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: offscreen_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ozton-3d-blit"),
+            source: wgpu::ShaderSource::Wgsl(BLIT_SHADER.into()),
+        });
+        let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ozton-3d-blit-layout"),
+            bind_group_layouts: &[&tex_bgl],
+            push_constant_ranges: &[],
+        });
+        let blit_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ozton-3d-blit-pipe"),
+            layout: Some(&blit_layout),
+            vertex: wgpu::VertexState {
+                module: &blit_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &blit_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        Self {
+            offscreen_format,
+            uniform_bgl,
+            tex_bgl,
+            sampler,
+            tri_double,
+            tri_cull,
+            lines_pipe,
+            textured_pipe,
+            blit_pipe,
+            meshes: HashMap::new(),
+            textures: HashMap::new(),
+            targets: HashMap::new(),
+        }
+    }
+
+    fn ensure_target(&mut self, device: &wgpu::Device, key: u64, width: u32, height: u32) {
+        let needs_new = self
+            .targets
+            .get(&key)
+            .is_none_or(|t| t.width != width || t.height != height);
+        if !needs_new {
+            return;
+        }
+        let color_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ozton-3d-color-target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.offscreen_format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let color_view = color_tex.create_view(&Default::default());
+        let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ozton-3d-depth-target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let depth_view = depth_tex.create_view(&Default::default());
+        let blit_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ozton-3d-blit-bg"),
+            layout: &self.tex_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&color_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        self.targets.insert(
+            key,
+            OffscreenTarget {
+                width,
+                height,
+                color_view,
+                depth_view,
+                blit_bg,
+            },
+        );
+    }
+
+    fn make_uniform_bg(&self, device: &wgpu::Device, mvp: Mat4) -> wgpu::BindGroup {
+        use wgpu::util::DeviceExt;
+        let uniforms = Uniforms {
+            mvp: mvp.to_cols_array_2d(),
+        };
+        let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ozton-3d-uniform"),
+            contents: bytemuck::bytes_of(&uniforms),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ozton-3d-uniform-bg"),
+            layout: &self.uniform_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buf.as_entire_binding(),
+            }],
+        })
+    }
+}
+
+pub fn init_renderer(render_state: &egui_wgpu::RenderState) {
+    let renderer = SceneRenderer::new(&render_state.device, render_state.target_format);
+    render_state.renderer.write().callback_resources.insert(renderer);
+}
+
+struct SceneCallback {
+    target_key: u64,
+    rect: eg::Rect,
+    bg: [f64; 4],
+    pass: ScenePass,
+}
+
+impl egui_wgpu::CallbackTrait for SceneCallback {
+    fn prepare(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        screen_descriptor: &egui_wgpu::ScreenDescriptor,
+        encoder: &mut wgpu::CommandEncoder,
+        callback_resources: &mut egui_wgpu::CallbackResources,
+    ) -> Vec<wgpu::CommandBuffer> {
+        use wgpu::util::DeviceExt;
+        let Some(renderer) = callback_resources.get_mut::<SceneRenderer>() else {
+            return Vec::new();
+        };
+        let ppp = screen_descriptor.pixels_per_point.max(1.0);
+        let width = ((self.rect.width() * ppp).round() as u32).max(1);
+        let height = ((self.rect.height() * ppp).round() as u32).max(1);
+        renderer.ensure_target(device, self.target_key, width, height);
+
+        // Upload any new static meshes once into immutable VRAM buffers.
+        for (mesh, _) in &self.pass.static_draws {
+            renderer.meshes.entry(mesh.id).or_insert_with(|| {
+                let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("ozton-static-vbuf"),
+                    contents: bytemuck::cast_slice(&mesh.vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+                let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("ozton-static-ibuf"),
+                    contents: bytemuck::cast_slice(&mesh.indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+                CachedMesh {
+                    vbuf,
+                    ibuf,
+                    index_count: mesh.indices.len() as u32,
+                }
+            });
+        }
+
+        // Upload any updated textures (e.g., V5 Brain LCD).
+        for draw in &self.pass.textured {
+            let ver = draw.texture.inner.version.load(Ordering::Acquire);
+            let needs_upload = renderer
+                .textures
+                .get(&draw.texture.inner.id)
+                .is_none_or(|c| c.version != ver);
+            if needs_upload {
+                if let Ok(guard) = draw.texture.inner.state.read() {
+                    let (tw, th, ref bytes) = *guard;
+                    if tw > 0 && th > 0 && bytes.len() == (tw * th * 4) as usize {
+                        let tex = device.create_texture(&wgpu::TextureDescriptor {
+                            label: Some("ozton-3d-user-tex"),
+                            size: wgpu::Extent3d {
+                                width: tw,
+                                height: th,
+                                depth_or_array_layers: 1,
+                            },
+                            mip_level_count: 1,
+                            sample_count: 1,
+                            dimension: wgpu::TextureDimension::D2,
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                                | wgpu::TextureUsages::COPY_DST,
+                            view_formats: &[],
+                        });
+                        queue.write_texture(
+                            wgpu::TexelCopyTextureInfo {
+                                texture: &tex,
+                                mip_level: 0,
+                                origin: wgpu::Origin3d::ZERO,
+                                aspect: wgpu::TextureAspect::All,
+                            },
+                            bytes,
+                            wgpu::TexelCopyBufferLayout {
+                                offset: 0,
+                                bytes_per_row: Some(tw * 4),
+                                rows_per_image: Some(th),
+                            },
+                            wgpu::Extent3d {
+                                width: tw,
+                                height: th,
+                                depth_or_array_layers: 1,
+                            },
+                        );
+                        let view = tex.create_view(&Default::default());
+                        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                            label: Some("ozton-3d-user-tex-bg"),
+                            layout: &renderer.tex_bgl,
+                            entries: &[
+                                wgpu::BindGroupEntry {
+                                    binding: 0,
+                                    resource: wgpu::BindingResource::TextureView(&view),
+                                },
+                                wgpu::BindGroupEntry {
+                                    binding: 1,
+                                    resource: wgpu::BindingResource::Sampler(&renderer.sampler),
+                                },
+                            ],
+                        });
+                        renderer.textures.insert(
+                            draw.texture.inner.id,
+                            CachedTexture {
+                                version: ver,
+                                bind_group: bg,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+
+        let vp_wgpu = GL_TO_WGPU * self.pass.view_proj;
+        let static_bgs: Vec<wgpu::BindGroup> = self
+            .pass
+            .static_draws
+            .iter()
+            .map(|(_, world)| renderer.make_uniform_bg(device, vp_wgpu * *world))
+            .collect();
+        let identity_bg = renderer.make_uniform_bg(device, vp_wgpu);
+
+        let dyn_tri_buf = (!self.pass.triangles.is_empty()).then(|| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("ozton-dyn-tris"),
+                contents: bytemuck::cast_slice(&self.pass.triangles),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        });
+        let dyn_line_buf = (!self.pass.lines.is_empty()).then(|| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("ozton-dyn-lines"),
+                contents: bytemuck::cast_slice(&self.pass.lines),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        });
+        let tex_bufs: Vec<(u64, wgpu::Buffer, wgpu::Buffer, u32)> = self
+            .pass
+            .textured
+            .iter()
+            .filter(|d| !d.vertices.is_empty() && !d.indices.is_empty())
+            .map(|d| {
+                let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("ozton-tex-vb"),
+                    contents: bytemuck::cast_slice(&d.vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+                let ib = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("ozton-tex-ib"),
+                    contents: bytemuck::cast_slice(&d.indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+                (d.texture.inner.id, vb, ib, d.indices.len() as u32)
+            })
+            .collect();
+
+        let Some(target) = renderer.targets.get(&self.target_key) else {
+            return Vec::new();
+        };
+        let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ozton-3d-offscreen-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.color_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: self.bg[0],
+                        g: self.bg[1],
+                        b: self.bg[2],
+                        a: self.bg[3],
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            occlusion_query_set: None,
+            timestamp_writes: None,
+        });
+
+        for ((mesh, _), bg) in self.pass.static_draws.iter().zip(&static_bgs) {
+            let Some(cached) = renderer.meshes.get(&mesh.id) else {
+                continue;
+            };
+            rpass.set_pipeline(if mesh.cull_back {
+                &renderer.tri_cull
+            } else {
+                &renderer.tri_double
+            });
+            rpass.set_bind_group(0, bg, &[]);
+            rpass.set_vertex_buffer(0, cached.vbuf.slice(..));
+            rpass.set_index_buffer(cached.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+            rpass.draw_indexed(0..cached.index_count, 0, 0..1);
+        }
+
+        if let Some(vb) = &dyn_tri_buf {
+            rpass.set_pipeline(&renderer.tri_double);
+            rpass.set_bind_group(0, &identity_bg, &[]);
+            rpass.set_vertex_buffer(0, vb.slice(..));
+            rpass.draw(0..self.pass.triangles.len() as u32, 0..1);
+        }
+
+        if let Some(vb) = &dyn_line_buf {
+            rpass.set_pipeline(&renderer.lines_pipe);
+            rpass.set_bind_group(0, &identity_bg, &[]);
+            rpass.set_vertex_buffer(0, vb.slice(..));
+            rpass.draw(0..self.pass.lines.len() as u32, 0..1);
+        }
+
+        for (tex_id, vb, ib, count) in &tex_bufs {
+            let Some(cached_tex) = renderer.textures.get(tex_id) else {
+                continue;
+            };
+            rpass.set_pipeline(&renderer.textured_pipe);
+            rpass.set_bind_group(0, &identity_bg, &[]);
+            rpass.set_bind_group(1, &cached_tex.bind_group, &[]);
+            rpass.set_vertex_buffer(0, vb.slice(..));
+            rpass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);
+            rpass.draw_indexed(0..*count, 0, 0..1);
+        }
+
+        Vec::new()
+    }
+
+    fn paint(
+        &self,
+        _info: eg::PaintCallbackInfo,
+        render_pass: &mut wgpu::RenderPass<'static>,
+        callback_resources: &egui_wgpu::CallbackResources,
+    ) {
+        let Some(renderer) = callback_resources.get::<SceneRenderer>() else {
+            return;
+        };
+        let Some(target) = renderer.targets.get(&self.target_key) else {
+            return;
+        };
+        render_pass.set_pipeline(&renderer.blit_pipe);
+        render_pass.set_bind_group(0, &target.blit_bg, &[]);
+        render_pass.draw(0..3, 0..1);
+    }
+}
+
+pub(super) fn paint_pass(ui: &eg::Ui, rect: eg::Rect, bg: eg::Color32, pass: ScenePass) {
+    let target_key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        ui.ctx().viewport_id().hash(&mut h);
+        rect.min.x.to_bits().hash(&mut h);
+        rect.min.y.to_bits().hash(&mut h);
+        rect.width().to_bits().hash(&mut h);
+        rect.height().to_bits().hash(&mut h);
+        h.finish()
+    };
+    let cb = SceneCallback {
+        target_key,
+        rect,
+        bg: [
+            f64::from(bg.r()) / 255.0,
+            f64::from(bg.g()) / 255.0,
+            f64::from(bg.b()) / 255.0,
+            1.0,
+        ],
+        pass,
+    };
+    ui.painter()
+        .add(egui_wgpu::Callback::new_paint_callback(rect, cb));
+}

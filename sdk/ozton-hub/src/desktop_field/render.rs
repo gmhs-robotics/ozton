@@ -1,13 +1,19 @@
-//! Common field viewport for streamed and recorded telemetry.
+//! Common field viewport for streamed and recorded telemetry, plus native detached OS windows.
 use std::path::Path;
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
-use super::{tab::Telemetry, Data, Source};
-use crate::{desktop_replay::Replay, desktop_shell::Page, scene, sim_events, App};
+use super::{
+    tab::{Tab, Telemetry},
+    Data, Source,
+};
+use crate::{
+    desktop_replay::{draw_fps_overlay, Replay},
+    render3d, scene, sim_events, theme, App,
+};
 
 impl Replay {
-    fn render_data(
+    pub(crate) fn render_data(
         &self,
         rect: eg::Rect,
         data: &Telemetry,
@@ -44,76 +50,201 @@ impl Replay {
     }
 }
 
+pub(crate) fn paint_tab_3d(ui: &eg::Ui, rect: eg::Rect, tab: &Tab) {
+    let bg = theme::Palette::from_ui(ui).deep;
+    match (&tab.source, &tab.data) {
+        (Source::Camera(view), Some(Data::Camera(data))) => {
+            render3d::paint_viewport(ui, rect, bg, || {
+                view.render(rect, data, &tab.replay, &tab.geometry);
+            });
+        }
+        (_, Some(Data::Telemetry(data))) => {
+            render3d::paint_viewport(ui, rect, bg, || {
+                tab.replay.render_data(rect, data, &tab.geometry);
+            });
+        }
+        _ => {}
+    }
+}
+
 impl App {
-    pub(crate) fn render(&mut self) {
+    pub(crate) fn paint_robot_preview(&mut self, ui: &eg::Ui, rect: eg::Rect) {
         let root = self
             .manifest
             .as_deref()
             .and_then(Path::parent)
             .unwrap_or(Path::new("."));
         let project = self.project.as_ref();
-        if self.page == Page::Robot {
-            if let Some(rect) = self.viewport {
-                let (spec, revision) = self.sim_config.robot_spec(root);
-                self.geometry_cache.prepare(
-                    &mut self.preview_geometry,
-                    root,
-                    project,
-                    spec,
-                    revision,
-                    None,
-                    &mut self.feedback,
-                );
-                self.preview.render_setup(
-                    rect,
-                    &self.preview_geometry.cfg,
-                    self.preview_geometry.assets.as_deref(),
-                    self.preview_geometry.robot.as_deref(),
-                    self.preview_field,
-                );
+        let (spec, revision) = self.sim_config.robot_spec(root);
+        self.geometry_cache.prepare(
+            &mut self.preview_geometry,
+            root,
+            project,
+            spec,
+            revision,
+            None,
+            &mut self.feedback,
+        );
+        let bg = theme::Palette::from_ui(ui).deep;
+        render3d::paint_viewport(ui, rect, bg, || {
+            self.preview.render_setup(
+                rect,
+                &self.preview_geometry.cfg,
+                self.preview_geometry.assets.as_deref(),
+                self.preview_geometry.robot.as_deref(),
+                self.preview_field,
+            );
+        });
+    }
+
+    pub(crate) fn prepare_field_geometry(&mut self) {
+        let root = self
+            .manifest
+            .as_deref()
+            .and_then(Path::parent)
+            .unwrap_or(Path::new("."));
+        let project = self.project.as_ref();
+        let (spec, revision) = if project.is_some()
+            && self
+                .field
+                .tabs
+                .iter()
+                .any(|tab| matches!(tab.data, Some(Data::Telemetry(_))))
+        {
+            self.sim_config.robot_spec(root)
+        } else {
+            (None, 0)
+        };
+        for tab in &mut self.field.tabs {
+            if matches!(tab.source, Source::Camera(_)) {
+                self.geometry_cache
+                    .prepare_camera_field(&mut tab.geometry, &mut self.feedback);
+                continue;
             }
-        }
-        if self.page == Page::Field {
-            let (spec, revision) = if project.is_some()
-                && self.field.tabs.iter().any(|tab| {
-                    tab.viewport.is_some() && matches!(tab.data, Some(Data::Telemetry(_)))
-                }) {
-                self.sim_config.robot_spec(root)
-            } else {
-                (None, 0)
+            let Some(Data::Telemetry(data)) = &tab.data else {
+                continue;
             };
-            for tab in &mut self.field.tabs {
-                let Some(rect) = tab.viewport else { continue };
-                if let (Source::Camera(view), Some(Data::Camera(data))) = (&tab.source, &tab.data) {
-                    self.geometry_cache
-                        .prepare_camera_field(&mut tab.geometry, &mut self.feedback);
-                    view.render(rect, data, &tab.replay, &tab.geometry);
-                    continue;
+            let recording = match &tab.source {
+                Source::Replay { run, index } => {
+                    run.sessions.get(*index).map(|s| (*index, s.as_ref()))
                 }
-                let Some(Data::Telemetry(data)) = &tab.data else {
-                    continue;
-                };
-                let recording = match &tab.source {
-                    Source::Replay { run, index } => {
-                        run.sessions.get(*index).map(|s| (*index, s.as_ref()))
-                    }
-                    _ => None,
-                };
-                let sim = data.layout.is_some()
-                    || recording
-                        .is_some_and(|(_, s)| s.streams.contains_key(sim_events::KIND_SIM_TRUTH));
-                self.geometry_cache.prepare(
-                    &mut tab.geometry,
-                    root,
-                    project,
-                    if sim { spec } else { None },
-                    if sim { revision } else { 0 },
-                    recording,
-                    &mut self.feedback,
-                );
-                tab.replay.render_data(rect, data, &tab.geometry);
-            }
+                _ => None,
+            };
+            let sim = data.layout.is_some()
+                || recording
+                    .is_some_and(|(_, s)| s.streams.contains_key(sim_events::KIND_SIM_TRUTH));
+            self.geometry_cache.prepare(
+                &mut tab.geometry,
+                root,
+                project,
+                if sim { spec } else { None },
+                if sim { revision } else { 0 },
+                recording,
+                &mut self.feedback,
+            );
         }
         self.geometry_cache.prune();
+    }
+
+    /// Renders any detached field session tabs in their own native OS windows via eframe viewports.
+    pub(crate) fn detached_windows_ui(&mut self, ctx: &eg::Context) {
+        let detached_ids: Vec<u64> = self
+            .field
+            .tabs
+            .iter()
+            .filter(|t| t.detached)
+            .map(|t| t.id)
+            .collect();
+        let mut reattach = Vec::new();
+        for id in detached_ids {
+            let Some(tab) = self.field.tabs.iter_mut().find(|t| t.id == id) else {
+                continue;
+            };
+            let title = format!("{} — Ozton Hub", tab.title());
+            let vp_id = eg::ViewportId::from_hash_of(("ozton-detached-session", id));
+            let builder = eg::ViewportBuilder::default()
+                .with_title(title)
+                .with_inner_size([960.0, 640.0])
+                .with_min_inner_size([480.0, 320.0]);
+            let mut want_attach = false;
+            ctx.show_viewport_immediate(vp_id, builder, |vp_ctx, _class| {
+                if vp_ctx.input(|i| i.viewport().close_requested()) {
+                    want_attach = true;
+                }
+                let p = theme::Palette::from_ui_context(vp_ctx);
+                eg::TopBottomPanel::top(eg::Id::new(("detached_bar", id)))
+                    .exact_height(38.0)
+                    .frame(
+                        eg::Frame::new()
+                            .fill(p.panel)
+                            .stroke(eg::Stroke::new(1.0_f32, p.border))
+                            .inner_margin(eg::Margin::symmetric(12, 6)),
+                    )
+                    .show(vp_ctx, |ui| {
+                        ui.horizontal_centered(|ui| {
+                            ui.label(eg::RichText::new(tab.title()).strong().color(p.text));
+                            ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
+                                if theme::v2_button(
+                                    ui,
+                                    "Attach to main",
+                                    theme::ButtonVariant::Secondary,
+                                )
+                                .clicked()
+                                {
+                                    want_attach = true;
+                                }
+                            });
+                        });
+                    });
+                eg::CentralPanel::default()
+                    .frame(eg::Frame::NONE.fill(p.deep))
+                    .show(vp_ctx, |ui| {
+                        let rect = ui.max_rect();
+                        if rect.width() < 2.0 || rect.height() < 2.0 {
+                            return;
+                        }
+                        match (&mut tab.source, &tab.data) {
+                            (Source::Camera(view), Some(Data::Camera(camera))) => {
+                                let (field, _) =
+                                    view.viewports(ui, rect, camera, &mut tab.replay);
+                                if let Some(field_rect) = field {
+                                    paint_tab_3d(ui, field_rect, tab);
+                                }
+                            }
+                            (_, Some(Data::Telemetry(data))) => {
+                                let response = ui.interact(
+                                    rect,
+                                    ui.id().with(("detached_vp", id)),
+                                    eg::Sense::click_and_drag(),
+                                );
+                                if matches!(tab.source, Source::Simulation(_)) {
+                                    if let Some(session) = &data.session {
+                                        tab.replay.brain_screen.update(
+                                            ui.ctx(),
+                                            session,
+                                            tab.replay.t,
+                                        );
+                                    }
+                                }
+                                tab.replay.camera_input(ui, &response, rect);
+                                paint_tab_3d(ui, rect, tab);
+                                if tab.replay.show_statistics {
+                                    draw_fps_overlay(ui, rect, tab.geometry.robot.as_deref());
+                                }
+                            }
+                            _ => {}
+                        }
+                    });
+            });
+            if want_attach {
+                reattach.push(id);
+            }
+        }
+        for id in reattach {
+            if let Some(tab) = self.field.tab_mut(id) {
+                tab.detached = false;
+            }
+            self.field.focus(id);
+        }
     }
 }

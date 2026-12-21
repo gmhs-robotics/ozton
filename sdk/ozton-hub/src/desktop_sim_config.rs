@@ -7,7 +7,7 @@ use std::{
     thread,
 };
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use ozton_sim_core::{PhysicsParams, SimRobotSpec};
 use ozton_sim_onshape::{
     import_assembly_json_with_robot_yaml, import_from_onshape, ImportReport, ImportResult,

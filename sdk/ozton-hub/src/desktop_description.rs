@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use ozton_robot::{self as d, Angle, Length, Robot};
 
 mod devices;

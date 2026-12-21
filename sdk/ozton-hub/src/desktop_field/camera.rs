@@ -2,14 +2,14 @@ mod projection;
 
 use std::{sync::Arc, time::Instant};
 
-use egui_macroquad::egui as eg;
-use macroquad::prelude::{set_camera, set_default_camera};
+use eframe::egui as eg;
 
 use self::projection::OpticalCamera;
 use crate::{
     companion::{Camera, Frame, STALE_AFTER, Sample},
     desktop_geometry::Geometry,
     desktop_replay::Replay,
+    render3d::set_camera,
     scene,
 };
 
@@ -124,10 +124,9 @@ impl CameraView {
             .filter(|sample| self.following && !sample.is_stale() && !fix_lost(camera, sample))
         {
             if let Some(assets) = geometry.assets.as_deref() {
-                let camera = OpticalCamera::new(rect, &alignment.value);
+                let camera = OpticalCamera::new(&alignment.value);
                 set_camera(&camera);
                 scene::draw_field(&geometry.cfg, assets, scene::FieldLayout::Match);
-                set_default_camera();
             }
         } else {
             replay.render_live(rect, &geometry.cfg, geometry.assets.as_deref(), None, None);

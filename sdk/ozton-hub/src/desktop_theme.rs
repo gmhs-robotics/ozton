@@ -1,6 +1,6 @@
 //! Native desktop styling based on the existing Vsim 2 visual language.
 use eg::{Color32, RichText, Stroke, Vec2};
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -318,9 +318,6 @@ pub fn compact_metric(ui: &mut eg::Ui, label: &str, value: &str, color: Color32)
         });
 }
 
-pub fn scene_color(c: Color32) -> macroquad::prelude::Color {
-    macroquad::prelude::Color::from_rgba(c.r(), c.g(), c.b(), 255)
-}
 
 /// Exact Ozton Design Contract v2.1 `#mark` (64×64 viewBox) rendered as 8 convex quads.
 pub fn draw_mark(painter: &eg::Painter, rect: eg::Rect, color: Color32) {

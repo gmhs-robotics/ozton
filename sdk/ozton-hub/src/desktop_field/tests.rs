@@ -36,7 +36,7 @@ fn replay_sessions_keep_independent_cursors_and_selection() {
     field.tab_mut(second).unwrap().pinned = false;
     field.focus(first);
     field.tab_mut(first).unwrap().select_recording_session(1);
-    field.poll(None);
+    field.poll(None, 0.0);
     let first_tab = field.tab_mut(first).unwrap();
     assert_eq!(first_tab.replay.t, 0.0);
     let Some(Data::Telemetry(data)) = &first_tab.data else {
@@ -88,9 +88,12 @@ fn design_v21_concurrent_multi_instance_sessions_and_split_views() {
     assert_eq!(field.active, Some(dup));
     assert_eq!(field.secondary, Some(rep_a));
 
-    // Split below and reset layout.
+    // Split below, detach into native OS window, and reset layout.
     field.set_split(SplitMode::SplitBelow);
     assert_eq!(field.split_mode, SplitMode::SplitBelow);
+    field.tab_mut(dup).unwrap().detached = true;
+    assert!(field.tab_mut(dup).unwrap().detached);
+    field.tab_mut(dup).unwrap().detached = false;
     field.reset_layout();
     assert_eq!(field.split_mode, SplitMode::Single);
     assert!(field.secondary.is_none());

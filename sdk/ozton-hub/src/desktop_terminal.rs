@@ -6,7 +6,7 @@ use std::{
     sync::mpsc,
 };
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use crate::{desktop_journal as journal, App};
 

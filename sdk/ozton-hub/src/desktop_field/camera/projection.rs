@@ -1,15 +1,11 @@
 //! Off-axis perspective matching the intrinsics of an upright JPEG.
-use egui_macroquad::egui as eg;
-use macroquad::prelude::*;
-
-use crate::{companion::AlignedFrame, scene};
+use crate::{companion::AlignedFrame, render3d::*, scene};
 
 #[cfg(test)]
 mod fixture;
 
 pub(super) struct OpticalCamera {
     matrix: Mat4,
-    viewport: (i32, i32, i32, i32),
 }
 
 impl OpticalCamera {
@@ -22,10 +18,9 @@ impl OpticalCamera {
         scene::ground(x, y, z).normalize()
     }
 
-    pub fn new(rect: eg::Rect, frame: &AlignedFrame) -> Self {
+    pub fn new(frame: &AlignedFrame) -> Self {
         Self {
             matrix: view_projection(frame),
-            viewport: scene::viewport(rect),
         }
     }
 }
@@ -57,18 +52,6 @@ fn view_projection(frame: &AlignedFrame) -> Mat4 {
 impl Camera for OpticalCamera {
     fn matrix(&self) -> Mat4 {
         self.matrix
-    }
-
-    fn depth_enabled(&self) -> bool {
-        true
-    }
-
-    fn render_pass(&self) -> Option<RenderPass> {
-        None
-    }
-
-    fn viewport(&self) -> Option<(i32, i32, i32, i32)> {
-        Some(self.viewport)
     }
 }
 

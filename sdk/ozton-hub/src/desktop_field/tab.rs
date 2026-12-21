@@ -1,6 +1,6 @@
 use std::{path::Path, sync::Arc};
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use serde_json::Value;
 
 use super::camera;
@@ -54,6 +54,7 @@ pub(crate) struct Tab {
     pub data: Option<Data>,
     pub(super) pinned: bool,
     pub(super) closing: bool,
+    pub(crate) detached: bool,
 }
 
 /// Every producer supplies a snapshot for the frame. The 3D renderer, playback and

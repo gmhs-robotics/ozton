@@ -1,7 +1,7 @@
 //! Diagnostics and recorded-run comparisons.
 use std::path::Path;
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use ozton_analysis::analysis;
 
 use crate::{theme, value_ui, write_json, App, Page};

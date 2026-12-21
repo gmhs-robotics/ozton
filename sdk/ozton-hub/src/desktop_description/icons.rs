@@ -1,6 +1,6 @@
 //! Crisp vector icons for VEX V5 devices painted with egui.
 use eg::{Color32, Pos2, Rect, Stroke, Vec2};
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use ozton_robot::{DeviceKind, MotorKind};
 
 use crate::theme::Palette;

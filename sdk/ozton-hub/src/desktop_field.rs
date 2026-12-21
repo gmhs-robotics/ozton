@@ -67,6 +67,7 @@ impl Workspace {
             data: None,
             pinned: true,
             closing: false,
+            detached: false,
         });
         self.focus(id);
         self.reveal_tab = Some(id);

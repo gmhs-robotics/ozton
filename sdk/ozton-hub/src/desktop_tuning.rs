@@ -7,7 +7,7 @@ use std::{
     thread,
 };
 
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use ozton_analysis::{calibration, coast_fit, csv, description, drivetrain_fit, tuning};
 use ozton_sim_core::{FieldRegistry, PhysicsParams, SimRobotSpec};
 use ozton_sim_opt::{

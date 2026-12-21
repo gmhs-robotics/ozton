@@ -51,8 +51,8 @@ pub(crate) struct Projection {
 impl Projection {
     fn valid(&self) -> bool {
         const BASIS_TOLERANCE: f32 = 0.01;
-        let forward = macroquad::prelude::Vec3::from_array(self.forward);
-        let up = macroquad::prelude::Vec3::from_array(self.up);
+        let forward = crate::render3d::Vec3::from_array(self.forward);
+        let up = crate::render3d::Vec3::from_array(self.up);
         self.frame_sequence != 0
             && self.height_m.is_finite()
             && self.height_m > 0.0

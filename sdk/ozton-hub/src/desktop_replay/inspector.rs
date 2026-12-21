@@ -1,5 +1,5 @@
 //! Recorded port telemetry, series and event inspection.
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 use ozton_analysis::analysis;
 use serde_json::Value;
 

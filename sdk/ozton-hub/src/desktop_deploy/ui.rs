@@ -1,5 +1,5 @@
 //! Staged firmware controls, streaming output, and transfer review.
-use egui_macroquad::egui as eg;
+use eframe::egui as eg;
 
 use super::{Deployment, Operation};
 use crate::{desktop_feedback, theme};
