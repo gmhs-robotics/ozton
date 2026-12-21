@@ -3,8 +3,8 @@
 #include <metal_stdlib>
 using namespace metal;
 
-constant uint kMaxActiveGPSTiles = 8192;
-constant uint kMaxGPSObservations = 2048;
+constant uint kMaxActiveGPSTiles = 16384;
+constant uint kMaxGPSObservations = 8192;
 
 struct FrameParameters {
     float4 intrinsics; // fx, fy, cx, cy in upright pixel coordinates. Zero focal length means no calibration.

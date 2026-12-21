@@ -97,7 +97,7 @@ bool buildPoseResult(CameraTransform pose, PoseMetrics score, LandmarkObservatio
     if (score.support < 1) return false;
     bool multiWall = score.support >= 2 && score.spansWalls;
     if (multiWall) {
-        if (score.inliers * 4 < score.points * 3) return false;
+        if (score.inliers * 2 < score.points) return false;
     } else {
         if (score.inliers < score.points) return false;
     }
