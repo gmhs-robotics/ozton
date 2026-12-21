@@ -169,10 +169,25 @@ final class MetalFieldEngine {
     }
 
     func texture(from buffer: CVPixelBuffer) throws -> (any MTLTexture, CVMetalTexture) {
-        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { throw Failure.pixelBuffer }
+        let pixelFormat: MTLPixelFormat
+        let width: Int
+        let height: Int
+        switch CVPixelBufferGetPixelFormatType(buffer) {
+        case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
+            guard CVPixelBufferGetPlaneCount(buffer) == 2 else { throw Failure.pixelBuffer }
+            pixelFormat = .r8Unorm
+            width = CVPixelBufferGetWidthOfPlane(buffer, 0)
+            height = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        case kCVPixelFormatType_32BGRA:
+            pixelFormat = .bgra8Unorm
+            width = CVPixelBufferGetWidth(buffer)
+            height = CVPixelBufferGetHeight(buffer)
+        default:
+            throw Failure.pixelBuffer
+        }
         var image: CVMetalTexture?
         let code = CVMetalTextureCacheCreateTextureFromImage(
-            nil, cache, buffer, nil, .bgra8Unorm, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), 0, &image
+            nil, cache, buffer, nil, pixelFormat, width, height, 0, &image
         )
         guard code == kCVReturnSuccess, let image, let texture = CVMetalTextureGetTexture(image) else {
             throw Failure.pixelBuffer

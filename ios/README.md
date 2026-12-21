@@ -1,25 +1,26 @@
 # Ozton Hub (iOS)
 
-Native SwiftUI app for **Ozton Hub** with offline Metal localization from the stock VEX GPS wall strips. Pair with the desktop Hub over the [private connection protocol](../../hub/ozton-hub/companion/v1/) to see sessions or share a camera view.
+Native SwiftUI app for **Ozton Hub** with offline Metal localization from the stock VEX GPS wall strips. Pair with the desktop Hub over the [private connection protocol](../hub/ozton-hub/companion/v1/) to see sessions or share a camera view.
 
 ## Features
 
 - **Private Hub connection (hardened)**:
   - Plaintext `http://` is restricted strictly to loopback (`localhost`, `127.0.0.0/8`, `::1`) or numeric Tailscale ranges (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`). `https://` remains permitted under normal TLS validation.
-  - All HTTP redirects are blocked (`RedirectBlockingDelegate`) so pairing tokens and JPEG/pose payloads are never forwarded.
+  - For direct Wi-Fi or USB tethering, paste the private HTTPS URL, pairing token, and 64-character certificate fingerprint from the running Hub listener. The fingerprint is scoped to that exact origin.
+  - All HTTP redirects are blocked (`CompanionSessionDelegate`) so pairing tokens and JPEG/pose payloads are never forwarded.
   - Pairing token is ephemeral in memory only (never saved to `UserDefaults`, Keychain, caches, or logs) and redacted from errors and descriptions.
 - **Read-only status & sessions**: Calls `GET /v1/status` with `Authorization: Bearer <token>`, polls at most once per second while active, tolerates additive JSON fields and unknown session kinds, and exposes no robot controls.
-- **Opt-in camera publisher**: Allocates a fresh lowercased UUID per start, renders upright orientation-corrected JPEGs (`<= 1280` px, `<= 1 MiB`), publishes sequentially to `POST /v1/cameras/{id}/frame` at up to 5 fps (discards frames while an upload is in flight, never retries old frames), and stops on Stop, Disconnect, backgrounding, capture interruption, `401`/`403`, `409`, or blocked redirects.
+- **Pose sharing**. **Send pose** posts a fresh calibrated fix. **Share live pose** posts up to five observations per second. Each may include an on-device tripod robot reference. Enable **Upload camera previews** under Live Data Transmission to send matching upright JPEGs at up to five frames per second (1280 pixels and 1 MiB per frame). The publisher uses a new camera ID per session and drops work while an upload is in flight.
 - **Offline field scan**. Open **Tools → Field scan** and grant camera access. Solid outlines mark observed GPS strips. Dashed lines show the field boundary inferred from a valid camera pose. Optional robot AprilTag outlines are mint.
-- **Offline diagnostics export**. Opt-in bounded JSONL per-frame diagnostics (timing, Metal counters, per-wall decode/rejection reasons, and overlay state — zero images/tokens) can be toggled in **Settings → Diagnostics**, shared in-app, or pulled from the app container via `xcrun devicectl`. See [DIAGNOSTICS.md](DIAGNOSTICS.md).
-- **Metal field localization**. Xcode bundles the Hub’s [stock GPS field map](../../hub/ozton-hub/companion/field-map/README.md) (`ozton-vex-gps` revision 1). Metal reads the camera surface, computes upright luminance, detects and refines the four stock VEX GPS wall strips, and matches them against the map. Robot AprilTag IDs 200–255 produce separate outlines and are excluded from field pose. Their codewords come from AprilRobotics tag36h11 v3.4.5 and use the bundled upstream license.
-- **Camera pose**. Metal uses the AVFoundation intrinsics attached to each sample. The image and its calibration use the same upright pixel coordinates for portrait and landscape. The hardware preview runs separately from frame analysis, so overlays may lag the preview during motion. Frame encoding scales the entire upright image to the JPEG dimensions for the Hub.
+- **Diagnostics**. The paired app sends scanner lifecycle and capture rate summaries automatically to the Hub journal. Developer builds can collect bounded local per-frame data. See [DIAGNOSTICS.md](DIAGNOSTICS.md).
+- **Metal field localization**. Xcode bundles the Hub’s [stock GPS field map](../hub/ozton-hub/companion/field-map/README.md) (`ozton-vex-gps` revision 1). Metal reads the camera surface, computes upright luminance, detects and refines the four stock VEX GPS wall strips, and matches them against the map. Robot AprilTag IDs 200–255 produce separate outlines and are excluded from field pose. Their codewords come from AprilRobotics tag36h11 v3.4.5 and use the bundled upstream license.
+- **Camera capture**. AVFoundation negotiates a calibrated wide-angle camera format up to 3840×2160 at 120 fps. Sustained low capture or analysis cadence, missing intrinsics, or system pressure can move the session to a lower mode. The hardware preview and frame analysis have independent cadences. Settings can show negotiated and measured rates, processing latency, and dropped frames. The solver rotates native camera luminance and its per-frame intrinsics together.
 
 ## Pose acceptance
 
 - GPS candidates require at least 22 decoded Manchester columns, at most two disagreements, and a three-bit margin over the next map match.
 - A uniquely decoded partial strip can contribute geometric constraints. The solver checks the available observations against a shared pose and rejects ambiguous or poorly constrained fits. A clearly outlined strip can appear before the scanner has enough evidence to report position and heading.
-- Missing or invalid intrinsics, insufficient or conflicting geometry, and Metal failures produce **No fix**. Each frame is evaluated independently. A frame without a valid pose clears the inferred boundary and provides no pose to send to the Hub.
+- Missing or invalid intrinsics, insufficient or conflicting geometry, and Metal failures produce **No fix**. Each frame is evaluated independently. The overlay can hold the previous result for up to 100 ms during a detector miss. Upload and robot verification still require a valid current exposure.
 
 ## Tripod robot reference
 
@@ -29,7 +30,7 @@ Native SwiftUI app for **Ozton Hub** with offline Metal localization from the st
 
 The lock requires a stable GPS pose for half a second. Each robot reference requires reliable GPS evidence from its own exposure. Occluded strips, a missing or duplicate tag, or uncertain camera geometry pause robot output. A verified camera move, capture orientation or calibration change, edited tag measurements, or leaving Field scan requires a new lock. Use **Unlock tripod** before moving the mount. The geometry score describes the observed fit and does not quantify field accuracy.
 
-With the Hub connected to the same field map, **Send pose** and pose-enabled streaming can include the reference with its matching JPEG and camera pose. The reference is separate from robot telemetry. A physical tripod, surveyed field, and measured test poses are still needed to validate live accuracy.
+When Hub provides a project tag, **Use project tag** copies its measured mount into the scanner. With a matching field map, **Send pose** and **Share live pose** send the robot reference alongside its camera pose. A physical tripod, surveyed field, and measured test poses are still needed to validate live accuracy.
 
 ## Open in Xcode
 
@@ -73,11 +74,10 @@ To include `IMG_3898.jpg` and `IMG_3899.jpg` in the test run, prefix the test co
 ## FAQ
 
 - **How does the publisher pair a projection with a JPEG?**
-  With Publish Camera Pose enabled and matching field-map identities, the app uploads the JPEG first. The projection records its `X-Ozton-Sequence` and the map identity. The upload slot stays held until the pose request finishes. Rejected JPEGs and excessively old fixes do not produce pose uploads.
+  With **Upload camera previews** enabled and matching field maps, the app uploads the JPEG first. The projection records its `X-Ozton-Sequence` and the field map. The upload slot stays held until the pose request finishes.
 
 ## Notes & Limitations
 
 - `Info.plist` sets `NSAllowsArbitraryLoads = true` because ATS has no CIDR exception for Tailscale `100.64.0.0/10` plaintext HTTP links; `CompanionProtocol.normalizeBaseURL` enforces the exact loopback/numeric-Tailscale plaintext restriction before any request is issued.
 - Sample field photos are kept outside Git and skipped when `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` is unset. They carry no calibrated intrinsics or surveyed pose. They verify strip recognition and the **No fix** state.
-- Robot outlines identify markers in the image. CAD tag mounts and robot pose alignment remain pending. Robot pose in the Hub still comes from robot telemetry.
-- Simulator fixtures verify synthetic calibration and projection. Live iPhone capture latency, thermal behavior, lens distortion, and accuracy against a surveyed field reference remain unmeasured.
+- Simulator fixtures verify synthetic calibration and projection. Verify actual 4K120 delivery, lighting and thermal behavior, and pose accuracy on a physical iPhone with a surveyed field and tag mount. USB tethering and Wi-Fi each require a route to the paired Hub listener.

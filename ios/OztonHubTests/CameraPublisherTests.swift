@@ -120,7 +120,6 @@ final class CameraPublisherTests: XCTestCase {
                                    pointCount: 16, stripIDs: [1, 2], intrinsicsSource: .captureDevice,
                                    intrinsics: intrinsics, fieldMap: map)
         _ = publisher.start(configuration: config)
-        publisher.isPosePublishingEnabled = true
 
         let reference = RobotReference(
             lockID: UUID().uuidString.lowercased(), tagID: 200, captureUnixUs: 1_000_000_000,
@@ -167,6 +166,41 @@ final class CameraPublisherTests: XCTestCase {
         let afterUnlock = await transport.uploadedPoses
         XCTAssertEqual(afterUnlock.last?.projection?.frameSequence, 3)
         XCTAssertNil(afterUnlock.last?.robotReference)
+    }
+
+    func testPoseAndRobotReferenceUploadWithoutJPEG() async throws {
+        let config = try makeConfig()
+        let transport = FakeCompanionTransport()
+        let now = Date(timeIntervalSince1970: 1_000)
+        let publisher = CameraPublisher(transport: transport, now: { now })
+        let map = FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
+        let pose = GpsPoseEstimate(
+            xM: 0.25, yM: 0, zM: 0.95, headingRad: 0, reprojectionRMSEPx: 0.3,
+            inlierRatio: 1, pointCount: 16, stripIDs: [1, 2], intrinsicsSource: .captureDevice,
+            fieldMap: map
+        )
+        let exposure: Int64 = 999_950_000
+        let reference = RobotReference(
+            lockID: UUID().uuidString.lowercased(), tagID: 200, captureUnixUs: exposure,
+            xM: 0.42, yM: -0.31, headingRad: 0.6, confidence: 0.8, reprojectionRMSEPx: 0.9
+        )
+        _ = publisher.start(configuration: config)
+        publisher.submitPoseObservation(
+            pose, capturedAt: Date(timeIntervalSince1970: 999.95), captureTimeUnixUs: exposure,
+            takeRobotReference: { reference }
+        )
+        try await waitUntil { publisher.stats.uploadedPoses == 1 }
+        let posts = await transport.uploadedPoses
+        let observation = try XCTUnwrap(posts.first)
+        XCTAssertNil(observation.projection)
+        XCTAssertEqual(observation.fieldMap, map)
+        XCTAssertEqual(observation.robotReference, reference)
+        XCTAssertEqual(observation.captureTimeUnixUs, exposure)
+        XCTAssertEqual(publisher.stats.lastSequence, 0)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(observation)) as? [String: Any])
+        XCTAssertEqual(json["capture_time_unix_us"] as? Int64, exposure)
+        XCTAssertNotNil(json["field_map"])
+        XCTAssertNil(json["projection"])
     }
 
     private func waitUntil(

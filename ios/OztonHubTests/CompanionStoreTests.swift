@@ -66,12 +66,6 @@ final class CompanionStoreTests: XCTestCase {
 
         store.hubURLInput = "http://\(rejectedHost):8710"
         await store.connect()
-        let throttleMessage = try XCTUnwrap(CompanionError.rateLimitedLocally.errorDescription)
-        XCTAssertEqual(store.connectionState, .error(throttleMessage))
-        XCTAssertTrue(store.canConnect)
-
-        clock.advance(by: CompanionProtocol.minimumStatusPollInterval + 0.5)
-        await store.connect()
         let rejectionMessage = try XCTUnwrap(CompanionError.unauthorized(statusCode: 401).errorDescription)
         XCTAssertEqual(store.connectionState, .authorizationFailed(rejectionMessage))
         let reopened = CompanionStore(defaults: defaults)

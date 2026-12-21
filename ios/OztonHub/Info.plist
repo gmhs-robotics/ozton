@@ -25,8 +25,10 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect to Ozton Hub on your local network, including over USB tethering.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Ozton Hub uses the camera in Field Scanner to detect VEX GPS wall strips and compute live field pose. Frames are only sent when you connect to a Hub and start live streaming.</string>
+	<string>Ozton Hub uses the camera in Field Scanner to detect VEX GPS wall strips and compute live field pose. Camera previews are shared only when you enable preview upload and start sharing with a Hub.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

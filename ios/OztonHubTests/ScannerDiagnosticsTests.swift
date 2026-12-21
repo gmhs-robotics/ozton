@@ -6,6 +6,54 @@ import XCTest
 @testable import OztonHub
 
 final class ScannerDiagnosticsTests: XCTestCase {
+    func testOverlayHoldsBriefLossAndClearsOnFormatChange() throws {
+        let t = Date(timeIntervalSince1970: 1_000)
+        let strip = FieldOutline(kind: .gps, id: 1, corners: [])
+        func frame(width: Int, outlines: [FieldOutline], at offset: Double) -> LiveCameraFrame {
+            let date = t.addingTimeInterval(offset)
+            let metrics = ScannerMetrics(
+                gpuTimeMs: 0, commandTimeMs: 0, totalTimeMs: 0, analyzedFPS: 30,
+                droppedFrames: 0, frameWidth: width, frameHeight: 1080,
+                orientation: .up, intrinsics: nil, capturedAt: date
+            )
+            return LiveCameraFrame(
+                id: 1, capturedAt: date, captureUnixUs: 1,
+                analysis: FieldAnalysis(outlines: outlines, pose: nil, status: .noSupport),
+                metrics: metrics, jpeg: nil
+            )
+        }
+        var overlay = ScannerOverlayState(orientation: .up)
+        overlay.observe(frame(width: 1920, outlines: [strip], at: 0))
+        let missed = frame(width: 1920, outlines: [], at: 0.033)
+        overlay.observe(missed)
+        XCTAssertEqual(overlay.snapshot(at: missed.capturedAt)?.outlines, [strip])
+        XCTAssertTrue(missed.analysis.outlines.isEmpty)
+        XCTAssertNil(overlay.snapshot(at: t.addingTimeInterval(0.101)))
+        overlay.observe(frame(width: 1920, outlines: [strip], at: 0.2))
+        overlay.observe(frame(width: 1280, outlines: [], at: 0.21))
+        XCTAssertNil(overlay.snapshot(at: t.addingTimeInterval(0.21)))
+    }
+
+    func testCaptureCadenceAllowsFrameSamplingAndDetectsPersistentOverload() {
+        var cadence = CameraCadence()
+        var issues: [CameraFallbackReason] = []
+        for i in 0...360 {
+            if let issue = cadence.record(pts: Double(i) / 120, accepted: i % 4 == 0,
+                                          calibrated: true, targetFPS: 120) {
+                issues.append(issue)
+            }
+        }
+        XCTAssertTrue(issues.isEmpty)
+        XCTAssertEqual(cadence.fps, 120)
+        for i in 361...612 {
+            if let issue = cadence.record(pts: Double(i) / 120, accepted: i % 8 == 0,
+                                          calibrated: true, targetFPS: 120) {
+                issues.append(issue)
+            }
+        }
+        XCTAssertEqual(issues, [.analysisCadence])
+    }
+
     private func makeTempDir() throws -> URL {
         let dir = FileManager.default.temporaryDirectory
             .appending(path: "ozton-diag-test-\(UUID().uuidString)", directoryHint: .isDirectory)

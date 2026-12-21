@@ -16,19 +16,6 @@ protocol CompanionTransport: Sendable {
     ) async throws
 }
 
-/// Rejects all HTTP redirects so bearer tokens and frame payloads are never forwarded.
-final class RedirectBlockingDelegate: NSObject, URLSessionTaskDelegate, Sendable {
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest,
-        completionHandler: @escaping @Sendable (URLRequest?) -> Void
-    ) {
-        completionHandler(nil)
-    }
-}
-
 /// Ephemeral HTTP client implementing Ozton Field Companion protocol v1.
 ///
 /// Uses `URLSessionConfiguration.ephemeral` with caching disabled and HTTP redirects
@@ -36,40 +23,55 @@ final class RedirectBlockingDelegate: NSObject, URLSessionTaskDelegate, Sendable
 /// include the pairing token.
 actor CompanionClient: CompanionTransport {
     private let session: URLSession
-    private let redirectDelegate: RedirectBlockingDelegate
+    private let sessionDelegate: CompanionSessionDelegate
     private let now: @Sendable () -> Date
-    private var lastStatusRequestDate: Date?
+    private var lastStatusRequest: (url: URL, pin: CompanionTLSPin?, date: Date)?
+    private var pinnedSession: (session: URLSession, delegate: CompanionSessionDelegate)?
 
     init(
         session: URLSession? = nil,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
-        let delegate = RedirectBlockingDelegate()
-        self.redirectDelegate = delegate
-        if let session {
-            self.session = session
-        } else {
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-            configuration.urlCache = nil
-            configuration.httpCookieAcceptPolicy = .never
-            configuration.httpShouldSetCookies = false
-            configuration.waitsForConnectivity = false
-            configuration.timeoutIntervalForRequest = CompanionProtocol.statusRequestTimeout
-            configuration.timeoutIntervalForResource = CompanionProtocol.statusRequestTimeout
-            self.session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        }
+        let delegate = CompanionSessionDelegate()
+        self.sessionDelegate = delegate
+        self.session = session ?? Self.makeSession(delegate: delegate)
         self.now = now
+    }
+
+    private static func makeSession(delegate: CompanionSessionDelegate) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpShouldSetCookies = false
+        configuration.waitsForConnectivity = false
+        configuration.timeoutIntervalForRequest = CompanionProtocol.statusRequestTimeout
+        configuration.timeoutIntervalForResource = CompanionProtocol.statusRequestTimeout
+        return URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+    }
+
+    private func session(for configuration: CompanionConfiguration) -> (URLSession, CompanionSessionDelegate) {
+        guard let pin = configuration.tlsPin else { return (session, sessionDelegate) }
+        if let pinnedSession, pinnedSession.delegate.pin == pin {
+            return (pinnedSession.session, pinnedSession.delegate)
+        }
+        let delegate = CompanionSessionDelegate(pin: pin)
+        let newSession = Self.makeSession(delegate: delegate)
+        pinnedSession?.session.finishTasksAndInvalidate()
+        pinnedSession = (newSession, delegate)
+        return (newSession, delegate)
     }
 
     func fetchStatus(configuration: CompanionConfiguration) async throws -> HubStatus {
         let currentDate = now()
-        if let lastStatusRequestDate,
-           currentDate.timeIntervalSince(lastStatusRequestDate) < CompanionProtocol.minimumStatusPollInterval
+        if let lastStatusRequest, lastStatusRequest.url == configuration.baseURL,
+           lastStatusRequest.pin == configuration.tlsPin,
+           currentDate.timeIntervalSince(lastStatusRequest.date) < CompanionProtocol.minimumStatusPollInterval
         {
             throw CompanionError.rateLimitedLocally
         }
-        self.lastStatusRequestDate = currentDate
+        lastStatusRequest = (configuration.baseURL, configuration.tlsPin, currentDate)
 
         var request = makeAuthorizedRequest(
             url: CompanionProtocol.statusURL(baseURL: configuration.baseURL),
@@ -79,7 +81,7 @@ actor CompanionClient: CompanionTransport {
         )
         request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: "Accept")
 
-        let (data, response) = try await perform(request: request)
+        let (data, response) = try await perform(request: request, configuration: configuration)
         try validateHTTPStatus(response: response, expected: 200)
 
         do {
@@ -113,7 +115,7 @@ actor CompanionClient: CompanionTransport {
         request.setValue(String(sequence), forHTTPHeaderField: CompanionProtocol.sequenceHeader)
         request.httpBody = jpegData
 
-        let (_, response) = try await perform(request: request)
+        let (_, response) = try await perform(request: request, configuration: configuration)
         try validateHTTPStatus(response: response, expected: 204)
     }
 
@@ -136,7 +138,25 @@ actor CompanionClient: CompanionTransport {
         request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
         request.httpBody = try JSONEncoder().encode(pose)
 
-        let (_, response) = try await perform(request: request)
+        let (_, response) = try await perform(request: request, configuration: configuration)
+        try validateHTTPStatus(response: response, expected: 204)
+    }
+
+    func uploadDiagnostics(
+        configuration: CompanionConfiguration, cameraID: String, events: [CameraDiagnosticEvent]
+    ) async throws {
+        struct Batch: Encodable { let events: [CameraDiagnosticEvent] }
+        guard (1...CompanionProtocol.maxDiagnosticEvents).contains(events.count) else {
+            throw CompanionError.invalidDiagnosticBatch
+        }
+        let id = try CompanionProtocol.validateCameraID(cameraID)
+        let url = configuration.baseURL.appending(path: "v1/cameras/\(id)/diagnostics")
+        var request = makeAuthorizedRequest(
+            url: url, method: "POST", token: configuration.token, timeout: CompanionProtocol.poseRequestTimeout
+        )
+        request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
+        request.httpBody = try JSONEncoder().encode(Batch(events: events))
+        let (_, response) = try await perform(request: request, configuration: configuration)
         try validateHTTPStatus(response: response, expected: 204)
     }
 
@@ -152,12 +172,16 @@ actor CompanionClient: CompanionTransport {
         return request
     }
 
-    private func perform(request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private func perform(
+        request: URLRequest, configuration: CompanionConfiguration
+    ) async throws -> (Data, HTTPURLResponse) {
+        let (requestSession, delegate) = session(for: configuration)
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: request, delegate: redirectDelegate)
+            (data, response) = try await requestSession.data(for: request, delegate: delegate)
         } catch let error as URLError {
+            if delegate.didRejectTrust { throw CompanionError.untrustedHubCertificate }
             if error.code == .cancelled {
                 throw CancellationError()
             }

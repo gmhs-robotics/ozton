@@ -94,8 +94,7 @@ final class GpsFieldGeometryTests: XCTestCase {
     func testPublisherPoseSequenceSeparateMonotonicAndRejectsUncalibrated() async throws {
         let config = try CompanionConfiguration(rawBaseURL: "http://127.0.0.1:8080", rawToken: "tok")
         let transport = PoseRecordingTransport()
-        let publisher = CameraPublisher(transport: transport)
-        publisher.isPosePublishingEnabled = true
+        let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0)
 
         let id1 = publisher.start(configuration: config)
         let now = Date()
@@ -159,7 +158,6 @@ final class GpsFieldGeometryTests: XCTestCase {
         let config = try CompanionConfiguration(rawBaseURL: "http://127.0.0.1:8080", rawToken: "tok")
         let transport = PoseRecordingTransport()
         let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0.0)
-        publisher.isPosePublishingEnabled = true
         _ = publisher.start(configuration: config)
 
         let intrinsics = CameraIntrinsics(
@@ -196,7 +194,6 @@ final class GpsFieldGeometryTests: XCTestCase {
         let config = try CompanionConfiguration(rawBaseURL: "http://127.0.0.1:8080", rawToken: "tok")
         let transport = PoseRecordingTransport()
         let publisher = CameraPublisher(transport: transport, minimumFrameInterval: 0.0)
-        publisher.isPosePublishingEnabled = true
         _ = publisher.start(configuration: config)
 
         let intrinsics = CameraIntrinsics(

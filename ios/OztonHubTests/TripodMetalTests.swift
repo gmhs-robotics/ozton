@@ -88,6 +88,84 @@ final class TripodMetalTests: MetalFieldVisionTestCase {
         }
     }
 
+    func testNative4KCaptureSolvesGPSAndRobotTagInPortrait() throws {
+        let vision = try makeVision()
+        let map = try FieldLandmarkMap.load()
+        let k = CameraIntrinsics(fx: 2580, fy: 2580, cx: 1920, cy: 1080,
+                                 width: 3840, height: 2160, source: .captureDevice)
+        let eye = SIMD3(-1.05, 0.95, 0.92), target = SIMD3(0.80, -0.80, 0.25)
+        let forward = simd_normalize(target - eye)
+        let right = simd_normalize(simd_cross(forward, SIMD3(0, 0, 1)))
+        let up = simd_cross(right, forward)
+        let camera = GpsPoseEstimate(
+            xM: eye.x, yM: eye.y, zM: eye.z, headingRad: 0, reprojectionRMSEPx: 0,
+            inlierRatio: 1, pointCount: 8, stripIDs: [1, 2], intrinsicsSource: .captureDevice,
+            forwardVector: forward, upVector: up, intrinsics: k,
+            fieldMap: FieldMapIdentity(id: map.id, revision: map.revision)
+        )
+        let mount = ChassisTagMount(id: 200, sizeM: 0.28, heightM: 0.22,
+                                    rightM: 0.11, forwardM: -0.08, topYawRad: 0.48)
+        let frame = try renderSyntheticGPSField(
+            map: map, width: k.width, height: k.height, intrinsics: k,
+            eye: eye, lookAt: target, visibleStripIDs: [1, 2]
+        )
+        let origin = SIMD2(-0.05, -0.10)
+        try paintTag(in: frame, map: map, camera: camera, origin: origin, heading: 0.61, mount: mount)
+        let native = try videoRangeBuffer(from: frame)
+        let portrait = k.oriented(.right)
+        let anchor = TripodAnchor(request: TripodRequest(id: UUID(), mount: mount), pose: camera)
+        let portraitCamera = GpsPoseEstimate(
+            xM: eye.x, yM: eye.y, zM: eye.z, headingRad: 0, reprojectionRMSEPx: 0,
+            inlierRatio: 1, pointCount: 8, stripIDs: [1, 2], intrinsicsSource: .captureDevice,
+            forwardVector: forward, upVector: -right, intrinsics: portrait, fieldMap: camera.fieldMap
+        )
+        let portraitAnchor = TripodAnchor(request: anchor.request, pose: portraitCamera)
+        let result = vision.analyze(native, orientation: .right, intrinsics: portrait, tripod: portraitAnchor)
+        let pose = try XCTUnwrap(result.pose)
+        XCTAssertEqual(Set(pose.stripIDs), [1, 2])
+        XCTAssertEqual(pose.xM, eye.x, accuracy: 0.025)
+        XCTAssertEqual(pose.yM, eye.y, accuracy: 0.025)
+        let robot = try XCTUnwrap(result.robotFit)
+        XCTAssertEqual(robot.xM, origin.x, accuracy: 0.015)
+        XCTAssertEqual(robot.yM, origin.y, accuracy: 0.015)
+        XCTAssertEqual(robot.headingRad, 0.61, accuracy: 0.045)
+        print("4K native GPS + robot tag Metal command: \((vision.lastCommandTime ?? 0) * 1000) ms")
+    }
+
+    private func videoRangeBuffer(from source: CVPixelBuffer) throws -> CVPixelBuffer {
+        let width = CVPixelBufferGetWidth(source)
+        let height = CVPixelBufferGetHeight(source)
+        let attrs: [CFString: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
+            kCVPixelBufferMetalCompatibilityKey: true,
+        ]
+        var output: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(
+            nil, width, height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attrs as CFDictionary, &output
+        ), kCVReturnSuccess)
+        let native = try XCTUnwrap(output)
+        CVPixelBufferLockBaseAddress(source, .readOnly)
+        CVPixelBufferLockBaseAddress(native, [])
+        defer {
+            CVPixelBufferUnlockBaseAddress(native, [])
+            CVPixelBufferUnlockBaseAddress(source, .readOnly)
+        }
+        let src = try XCTUnwrap(CVPixelBufferGetBaseAddress(source)).assumingMemoryBound(to: UInt8.self)
+        let dst = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(native, 0)).assumingMemoryBound(to: UInt8.self)
+        let srcStride = CVPixelBufferGetBytesPerRow(source)
+        let dstStride = CVPixelBufferGetBytesPerRowOfPlane(native, 0)
+        for y in 0..<height {
+            for x in 0..<width {
+                let p = src.advanced(by: y * srcStride + x * 4)
+                let luma = (Int(p[0]) * 18 + Int(p[1]) * 183 + Int(p[2]) * 55) / 256
+                dst[y * dstStride + x] = UInt8(16 + luma * 219 / 255)
+            }
+        }
+        let chroma = try XCTUnwrap(CVPixelBufferGetBaseAddressOfPlane(native, 1))
+        memset(chroma, 128, CVPixelBufferGetBytesPerRowOfPlane(native, 1) * height / 2)
+        return native
+    }
+
     private func paintTag(in frame: CVPixelBuffer, map: FieldLandmarkMap, camera: GpsPoseEstimate,
                           origin: SIMD2<Double>, heading: Double, mount: ChassisTagMount) throws {
         let k = try XCTUnwrap(camera.intrinsics)

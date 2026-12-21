@@ -18,6 +18,10 @@ struct TripodReferenceView: View {
                 LabeledContent("Reprojection RMS", value: String(format: "%.2f px", reference.reprojectionRMSEPx))
                 LabeledContent("Geometry score", value: reference.confidence.formatted(.number.precision(.fractionLength(2))))
             }
+            if let tag = store.projectTag, tag != store.tripodMount, store.isConnected {
+                Button("Use project tag \(tag.id)") { store.setTripodMount(tag) }
+                    .buttonStyle(.bordered)
+            }
             HStack {
                 Button(store.tripodMount == nil ? "Set up tag" : "Edit tag") { showingSetup = true }
                 switch store.tripodState {

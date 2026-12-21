@@ -3,6 +3,13 @@ import CoreVideo
 import Foundation
 import ImageIO
 
+struct CameraDeliveryMetrics: Equatable, Sendable {
+    let profile: CameraCaptureProfile
+    let deliveredFPS: Double?
+    let droppedFrames: Int
+    let skippedFrames: Int
+}
+
 /// Real measured per-frame performance metrics from the Metal vision pipeline.
 struct ScannerMetrics: Equatable, Sendable {
     let gpuTimeMs: Double
@@ -15,6 +22,7 @@ struct ScannerMetrics: Equatable, Sendable {
     let orientation: CGImagePropertyOrientation
     let intrinsics: CameraIntrinsics?
     let capturedAt: Date
+    var delivery: CameraDeliveryMetrics? = nil
 }
 
 /// A single analyzed camera capture. `jpeg` is only populated when live Hub streaming
@@ -23,6 +31,7 @@ struct LiveCameraFrame: Sendable {
     let id: UInt64
     let capturedAt: Date
     let captureUnixUs: UInt64
+    let exposureUnixUs: Int64?
     let analysis: FieldAnalysis
     let metrics: ScannerMetrics
     let jpeg: EncodedFrame?
@@ -35,11 +44,13 @@ struct LiveCameraFrame: Sendable {
         analysis: FieldAnalysis,
         metrics: ScannerMetrics,
         jpeg: EncodedFrame?,
-        tripod: TripodFrameState = .inactive
+        tripod: TripodFrameState = .inactive,
+        exposureUnixUs: Int64? = nil
     ) {
         self.id = id
         self.capturedAt = capturedAt
         self.captureUnixUs = captureUnixUs
+        self.exposureUnixUs = exposureUnixUs
         self.analysis = analysis
         self.metrics = metrics
         self.jpeg = jpeg
@@ -47,7 +58,7 @@ struct LiveCameraFrame: Sendable {
     }
 }
 
-/// Runs on the serial AVFoundation output queue at full camera cadence (target 30 FPS).
+/// Runs on the serial analysis queue independently from camera delivery.
 /// Keeps Metal pipelines and workspaces warm and never encodes JPEGs on the local-only path.
 final class CameraFrameProcessor {
     private lazy var vision = MetalFieldVision.make()
@@ -57,17 +68,10 @@ final class CameraFrameProcessor {
     private var lastCaptureUnixUs: UInt64 = 0
     private var nextJPEGEncodeAt: ContinuousClock.Instant?
     private var recentFrameInstants: [ContinuousClock.Instant] = []
-    private var droppedCount = 0
-
-    func recordDroppedFrame() {
-        droppedCount &+= 1
-    }
-
     func resetSessionMetrics() {
         tripod.setRequest(nil)
         nextJPEGEncodeAt = nil
         recentFrameInstants.removeAll(keepingCapacity: true)
-        droppedCount = 0
     }
 
     func process(
@@ -76,19 +80,17 @@ final class CameraFrameProcessor {
         intrinsics: CameraIntrinsics?,
         detectRobotTags: Bool,
         encodeJPEGForStreaming: Bool,
-        captureUnixUs: UInt64? = nil,
+        capturedAt callbackTime: Date = Date(),
         collectDiagnostics: Bool = false,
         tripodRequest: TripodRequest? = nil,
-        exposureUnixUs: Int64? = nil
+        exposureUnixUs: Int64? = nil,
+        delivery: CameraDeliveryMetrics? = nil
     ) -> LiveCameraFrame? {
         let start = clock.now
-        let capturedAt = Date()
-        let rawUnixUs: UInt64
-        if let exposureUnixUs, exposureUnixUs > 0 {
-            rawUnixUs = UInt64(exposureUnixUs)
-        } else {
-            rawUnixUs = captureUnixUs ?? UInt64(max(1.0, capturedAt.timeIntervalSince1970 * 1_000_000.0))
-        }
+        let capturedAt = exposureUnixUs.map {
+            Date(timeIntervalSince1970: Double($0) / 1_000_000)
+        } ?? callbackTime
+        let rawUnixUs = UInt64(max(1.0, capturedAt.timeIntervalSince1970 * 1_000_000.0))
         let monotonicUnixUs = max(rawUnixUs, lastCaptureUnixUs &+ 1)
         lastCaptureUnixUs = monotonicUnixUs
         nextID &+= 1
@@ -158,12 +160,13 @@ final class CameraFrameProcessor {
             commandTimeMs: commandMs,
             totalTimeMs: totalMs,
             analyzedFPS: fps,
-            droppedFrames: droppedCount,
+            droppedFrames: delivery?.droppedFrames ?? 0,
             frameWidth: swaps ? rawH : rawW,
             frameHeight: swaps ? rawW : rawH,
             orientation: orientation,
             intrinsics: intrinsics,
-            capturedAt: capturedAt
+            capturedAt: capturedAt,
+            delivery: delivery
         )
         return LiveCameraFrame(
             id: nextID,
@@ -172,7 +175,8 @@ final class CameraFrameProcessor {
             analysis: analysis,
             metrics: metrics,
             jpeg: encodedJPEG,
-            tripod: tripodState
+            tripod: tripodState,
+            exposureUnixUs: exposureUnixUs
         )
     }
 }

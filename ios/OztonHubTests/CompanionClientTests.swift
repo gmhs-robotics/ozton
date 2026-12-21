@@ -25,6 +25,91 @@ final class CompanionClientTests: XCTestCase {
         return (host, config, client)
     }
 
+    func testPinIsLimitedToExactPrivateHTTPSOrigin() throws {
+        let pin = try XCTUnwrap(CompanionTLSPin(
+            url: URL(string: "https://192.168.44.1:8443")!, fingerprint: String(repeating: "aa", count: 32)
+        ))
+        let correct = URLProtectionSpace(host: "192.168.44.1", port: 8443, protocol: "https", realm: nil,
+                                         authenticationMethod: NSURLAuthenticationMethodServerTrust)
+        let otherPort = URLProtectionSpace(host: "192.168.44.1", port: 443, protocol: "https", realm: nil,
+                                           authenticationMethod: NSURLAuthenticationMethodServerTrust)
+        let otherHost = URLProtectionSpace(host: "192.168.44.2", port: 8443, protocol: "https", realm: nil,
+                                           authenticationMethod: NSURLAuthenticationMethodServerTrust)
+        XCTAssertTrue(pin.matchesOrigin(correct))
+        XCTAssertFalse(pin.matchesOrigin(otherPort))
+        XCTAssertFalse(pin.matchesOrigin(otherHost))
+        for url in ["http://192.168.44.1:8443", "https://192.0.2.1", "https://100.64.0.3"] {
+            XCTAssertThrowsError(try CompanionConfiguration(
+                rawBaseURL: url, rawToken: "fixture", rawFingerprint: String(repeating: "a", count: 64)
+            ))
+        }
+        XCTAssertThrowsError(try CompanionConfiguration(
+            rawBaseURL: "https://10.0.0.1", rawToken: "fixture", rawFingerprint: String(repeating: "A", count: 64)
+        ))
+    }
+
+    func testDirectPairingWithLocalTLSFixture() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let url = environment["OZTON_TLS_TEST_URL"],
+              let fingerprint = environment["OZTON_TLS_TEST_FINGERPRINT"] else {
+            throw XCTSkip("Set the local TLS fixture URL and fingerprint to test the handshake.")
+        }
+        let config = try CompanionConfiguration(rawBaseURL: url, rawToken: "tls-fixture", rawFingerprint: fingerprint)
+        let client = CompanionClient()
+        let status = try await client.fetchStatus(configuration: config)
+        XCTAssertEqual(status.schemaVersion, 1)
+        try await client.uploadPose(
+            configuration: config, cameraID: "tls-fixture",
+            pose: PoseObservation(sequence: 1, xM: 0.2, yM: 0.1, headingRad: 0)
+        )
+        try await client.uploadDiagnostics(
+            configuration: config, cameraID: "tls-fixture",
+            events: [.init(level: .info, component: .scanner, message: "Field scan started")]
+        )
+        let otherPin = String(repeating: fingerprint.first == "0" ? "1" : "0", count: 64)
+        let wrong = try CompanionConfiguration(rawBaseURL: url, rawToken: "tls-fixture", rawFingerprint: otherPin)
+        do {
+            _ = try await client.fetchStatus(configuration: wrong)
+            XCTFail("A rotated certificate must require the matching listener fingerprint.")
+        } catch let error as CompanionError {
+            XCTAssertEqual(error, .untrustedHubCertificate)
+        }
+    }
+
+    func testDiagnosticsUsesBoundedSanitizedEnvelope() async throws {
+        let (host, config, client) = makeFixtureClient()
+        defer { MockURLProtocol.unregister(host: host) }
+        let time = Date(timeIntervalSince1970: 1_000)
+        let event = CameraDiagnosticEvent(
+            level: .warning, component: .capture, message: String(repeating: "a", count: 300), at: time
+        )
+        MockURLProtocol.register(host: host) { request in
+            XCTAssertEqual(request.url?.path(), "/v1/cameras/demo/diagnostics")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token-xyz")
+            let body = try XCTUnwrap(MockURLProtocol.readBody(from: request))
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let events = try XCTUnwrap(json["events"] as? [[String: Any]])
+            XCTAssertEqual(events.count, 1)
+            let first = try XCTUnwrap(events.first)
+            XCTAssertEqual(first["time_unix_ms"] as? Int, 1_000_000)
+            XCTAssertEqual(first["level"] as? String, "WARN")
+            XCTAssertEqual(first["component"] as? String, "capture")
+            XCTAssertEqual((first["message"] as? String)?.count, 256)
+            return (HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        try await client.uploadDiagnostics(configuration: config, cameraID: "demo", events: [event])
+        do {
+            try await client.uploadDiagnostics(
+                configuration: config, cameraID: "demo", events: Array(repeating: event, count: 17)
+            )
+            XCTFail("Oversized batches must be rejected before sending.")
+        } catch let error as CompanionError {
+            XCTAssertEqual(error, .invalidDiagnosticBatch)
+        }
+    }
+
     func testFetchStatusUsesBearerHeaderAndDecodesFixture() async throws {
         let fixtureData = try FixtureLoader.loadData(named: "status.json")
         let (host, config, client) = makeFixtureClient()

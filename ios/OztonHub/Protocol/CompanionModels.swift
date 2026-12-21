@@ -7,22 +7,24 @@ import Foundation
 struct CompanionConfiguration: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     let baseURL: URL
     let token: String
+    let tlsPin: CompanionTLSPin?
 
     init(baseURL: URL, token: String) throws(CompanionError) {
-        let normalizedURL = try CompanionProtocol.normalizeBaseURL(baseURL.absoluteString)
-        let trimmedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedToken.isEmpty else {
-            throw .emptyToken
-        }
-        self.baseURL = normalizedURL
-        self.token = trimmedToken
+        try self.init(rawBaseURL: baseURL.absoluteString, rawToken: token)
     }
 
-    init(rawBaseURL: String, rawToken: String) throws(CompanionError) {
+    init(rawBaseURL: String, rawToken: String, rawFingerprint: String = "") throws(CompanionError) {
         let normalizedURL = try CompanionProtocol.normalizeBaseURL(rawBaseURL)
         let trimmedToken = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedToken.isEmpty else {
-            throw .emptyToken
+        guard !trimmedToken.isEmpty else { throw .emptyToken }
+        let fingerprint = rawFingerprint.trimmingCharacters(in: .whitespacesAndNewlines)
+        if fingerprint.isEmpty {
+            tlsPin = nil
+        } else {
+            guard let pin = CompanionTLSPin(url: normalizedURL, fingerprint: fingerprint) else {
+                throw .invalidFingerprint
+            }
+            tlsPin = pin
         }
         self.baseURL = normalizedURL
         self.token = trimmedToken
@@ -98,10 +100,12 @@ struct HubStatus: Hashable, Codable, Sendable {
     let schemaVersion: Int
     let sessions: [HubSession]
     var fieldMap: FieldMapIdentity? = nil
+    var robotTag: ChassisTagMount? = nil
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case sessions
+        case robotTag = "robot_tag"
         case fieldMap = "field_map"
     }
 }
@@ -166,6 +170,8 @@ struct PoseObservation: Hashable, Codable, Sendable {
     let yM: Double
     let headingRad: Double
     let projection: PoseProjection?
+    let captureTimeUnixUs: Int64?
+    let fieldMap: FieldMapIdentity?
     let robotReference: RobotReference?
 
     init(
@@ -174,6 +180,8 @@ struct PoseObservation: Hashable, Codable, Sendable {
         yM: Double,
         headingRad: Double,
         projection: PoseProjection? = nil,
+        captureTimeUnixUs: Int64? = nil,
+        fieldMap: FieldMapIdentity? = nil,
         robotReference: RobotReference? = nil
     ) {
         self.sequence = sequence
@@ -181,6 +189,8 @@ struct PoseObservation: Hashable, Codable, Sendable {
         self.yM = yM
         self.headingRad = headingRad
         self.projection = projection
+        self.captureTimeUnixUs = captureTimeUnixUs
+        self.fieldMap = fieldMap
         self.robotReference = robotReference
     }
 
@@ -190,6 +200,8 @@ struct PoseObservation: Hashable, Codable, Sendable {
         case yM = "y_m"
         case headingRad = "heading_rad"
         case projection
+        case captureTimeUnixUs = "capture_time_unix_us"
+        case fieldMap = "field_map"
         case robotReference = "robot_reference"
     }
 }
@@ -198,7 +210,10 @@ struct PoseObservation: Hashable, Codable, Sendable {
 enum CompanionError: Error, LocalizedError, Equatable, Sendable {
     case invalidBaseURL(String)
     case emptyToken
+    case invalidFingerprint
+    case untrustedHubCertificate
     case invalidCameraID
+    case invalidDiagnosticBatch
     case invalidSequence
     case invalidFrameSize(Int)
     case frameEncodingFailed
@@ -218,8 +233,14 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
             message
         case .emptyToken:
             "Enter the Hub pairing token."
+        case .invalidFingerprint:
+            "For a private IPv4 HTTPS Hub URL, enter the listener fingerprint as 64 lowercase hex characters."
+        case .untrustedHubCertificate:
+            "Hub certificate did not match this pairing. Check the HTTPS address and fingerprint in Hub."
         case .invalidCameraID:
             "Camera ID must be 1–64 ASCII letters, digits, underscores, or hyphens."
+        case .invalidDiagnosticBatch:
+            "Diagnostic batches require 1–16 events."
         case .invalidSequence:
             "Sequence number must start at 1."
         case .invalidFrameSize(let byteCount):
@@ -250,7 +271,7 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
     /// True when the current pairing token or publisher UUID cannot recover without user action.
     var stopsPublishing: Bool {
         switch self {
-        case .unauthorized, .staleSequence, .redirectBlocked:
+        case .unauthorized, .staleSequence, .redirectBlocked, .untrustedHubCertificate:
             true
         default:
             false
