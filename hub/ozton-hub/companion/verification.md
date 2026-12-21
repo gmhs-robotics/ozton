@@ -56,12 +56,12 @@ printf '\n'
 printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
   curl --fail --silent --show-error --config - \
     -H 'Content-Type: image/jpeg' -H 'X-Ozton-Sequence: 1' \
-    --data-binary @sdk/ozton-hub/companion/v1/frame.jpg \
+    --data-binary @hub/ozton-hub/companion/v1/frame.jpg \
     http://127.0.0.1:8710/v1/cameras/smoke/frame
 printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
   curl --fail --silent --show-error --config - \
     -H 'Content-Type: application/json' \
-    --data-binary @sdk/ozton-hub/companion/v1/projection.json \
+    --data-binary @hub/ozton-hub/companion/v1/projection.json \
     http://127.0.0.1:8710/v1/cameras/smoke/pose
 printf 'header = "Authorization: Bearer %s"\n' "$ozton_pairing_token" |
   curl --fail --silent --show-error --config - http://127.0.0.1:8710/v1/status

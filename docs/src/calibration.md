@@ -19,11 +19,11 @@ Do not tune PID gains from an estimator that is simultaneously jumping because o
 Enable the `logging` feature during characterization so recordings capture high-rate binary telemetry (`1.log`, `2.log`, …). Open runs in Ozton Hub's **Tuning** tab or invoke `ozton-cli` directly:
 
 ```sh
-./sdk/target/release/ozton-cli calibrate trials.csv
-./sdk/target/release/ozton-cli step /path/to/1.log 0
-./sdk/target/release/ozton-cli fit-response /path/to/1.log 0
-./sdk/target/release/ozton-cli fit-feedforward /path/to/1.log 0
-./sdk/target/release/ozton-cli tracking-error /path/to/1.log 0
+./hub/target/release/ozton-cli calibrate trials.csv
+./hub/target/release/ozton-cli step /path/to/1.log 0
+./hub/target/release/ozton-cli fit-response /path/to/1.log 0
+./hub/target/release/ozton-cli fit-feedforward /path/to/1.log 0
+./hub/target/release/ozton-cli tracking-error /path/to/1.log 0
 ```
 
 `calibrate` accepts CSV rows with header `version,time_us,kind,name,a,b,c,d,e` (inspect `calibration::COLUMNS` via `ozton-cli capabilities`) to fit wheel diameters, track width, tracking-pod offsets, range bias/sigma, and `Ks`/`Kv`/`Ka`. `fit-response` fits a delayed first-order model with a chronological holdout and only proposes candidate PI gains when it beats a persistence baseline.

@@ -28,7 +28,7 @@
           runtimeInputs = [ pkgs.nix pkgs.git ];
           text = ''
             root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-            if [ ! -f "$root/sdk/Cargo.toml" ]; then
+            if [ ! -f "$root/hub/Cargo.toml" ]; then
               echo "Run nix run .#hub from the Ozton checkout." >&2
               exit 1
             fi
@@ -42,7 +42,7 @@
           runtimeInputs = [ pkgs.nix pkgs.git ];
           text = ''
             root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-            if [ ! -f "$root/sdk/Cargo.toml" ]; then
+            if [ ! -f "$root/hub/Cargo.toml" ]; then
               echo "Run nix run .#sim-cli from the Ozton checkout." >&2
               exit 1
             fi
@@ -119,7 +119,7 @@
             ${pkgs.lib.optionalString isLinux ''
               export PKG_CONFIG_PATH="${pkgs.lib.makeSearchPath "lib/pkgconfig" [ (pkgs.lib.getDev pkgs.udev) ]}''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
             ''}
-            export OZTON_SIM_SDK_PATH="$PWD/sdk/ozton-sim"
+            export OZTON_SIM_SDK_PATH="$PWD/hub/ozton-sim"
           '';
         };
 
@@ -129,7 +129,7 @@
           buildInputs = [ pkgs.git ] ++ replayLibraries ++ replayDevLibraries;
           shellHook = ''
             ${replayShellHook}
-            export OZTON_SIM_SDK_PATH="$PWD/sdk/ozton-sim"
+            export OZTON_SIM_SDK_PATH="$PWD/hub/ozton-sim"
           '';
         };
 

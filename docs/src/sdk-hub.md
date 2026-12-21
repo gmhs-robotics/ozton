@@ -75,12 +75,12 @@ nix develop .#hub -c cargo build --release --manifest-path hub/Cargo.toml -p ozt
 Common commands (JSON stdout with `schema_version: 1`):
 
 ```sh
-./sdk/target/release/ozton-cli capabilities
-./sdk/target/release/ozton-cli inspect /path/to/1.log
-./sdk/target/release/ozton-cli channels /path/to/1.log 0
-./sdk/target/release/ozton-cli events /path/to/1.log 0 0 200
-./sdk/target/release/ozton-cli export /path/to/1.log jsonl > telemetry.jsonl
-./sdk/target/release/ozton-cli builds /path/to/my-robot
+./hub/target/release/ozton-cli capabilities
+./hub/target/release/ozton-cli inspect /path/to/1.log
+./hub/target/release/ozton-cli channels /path/to/1.log 0
+./hub/target/release/ozton-cli events /path/to/1.log 0 0 200
+./hub/target/release/ozton-cli export /path/to/1.log jsonl > telemetry.jsonl
+./hub/target/release/ozton-cli builds /path/to/my-robot
 ```
 
 To expose the read, analysis, and calibration tools over stdio MCP, point your client at the absolute `ozton-cli` binary path with args `["mcp"]`.

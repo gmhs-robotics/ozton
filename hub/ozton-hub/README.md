@@ -17,11 +17,11 @@ See the [Hub guide](../../docs/src/sdk-hub.md) for workspace controls and privat
 ```sh
 nix develop .#hub
 cargo build --release --locked --manifest-path hub/Cargo.toml -p ozton-cli
-./sdk/target/release/ozton-cli capabilities
-./sdk/target/release/ozton-cli inspect /path/to/52.log
-./sdk/target/release/ozton-cli channels /path/to/52.log 0
-./sdk/target/release/ozton-cli events /path/to/52.log 0 0 200
-./sdk/target/release/ozton-cli compare /path/to/52.log /path/to/60.log
+./hub/target/release/ozton-cli capabilities
+./hub/target/release/ozton-cli inspect /path/to/52.log
+./hub/target/release/ozton-cli channels /path/to/52.log 0
+./hub/target/release/ozton-cli events /path/to/52.log 0 0 200
+./hub/target/release/ozton-cli compare /path/to/52.log /path/to/60.log
 ```
 
 Use the CLI or `ozton-cli serve` for versioned newline-delimited JSON. Use `ozton-cli mcp` for the local stdio MCP adapter. In your agent's MCP configuration, point command to the absolute path of the compiled ozton-cli binary, args ["mcp"]. No display server is needed.
@@ -29,10 +29,10 @@ Use the CLI or `ozton-cli serve` for versioned newline-delimited JSON. Use `ozto
 ## Robot setup
 
 ```sh
-./sdk/target/release/ozton-cli init ~/robots/override Override
-./sdk/target/release/ozton-cli validate ~/robots/override/robot.json
-./sdk/target/release/ozton-cli import ~/robots/override /path/to/52.log
-./sdk/target/release/ozton-cli runs ~/robots/override
+./hub/target/release/ozton-cli init ~/robots/override Override
+./hub/target/release/ozton-cli validate ~/robots/override/robot.json
+./hub/target/release/ozton-cli import ~/robots/override /path/to/52.log
+./hub/target/release/ozton-cli runs ~/robots/override
 nix run .#hub
 ```
 
