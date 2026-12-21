@@ -16,6 +16,8 @@ use thiserror::Error;
 
 use crate::motor::MotorGearset;
 
+mod project_devices;
+
 pub const INCH_M: f64 = 0.0254;
 pub const LBS_TO_KG: f64 = 0.453_592_37;
 pub const SIM_SPEC_SCHEMA_VERSION: u32 = 2;
@@ -630,6 +632,9 @@ pub struct SimRobotSpec {
     pub pneumatics: PneumaticSystemSpec,
     #[serde(default)]
     pub sensors: Vec<SensorSpec>,
+    /// CAD component ID to stable device name in the project's `robot.yaml`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub device_bindings: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cad: Option<CadModelSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -888,6 +893,16 @@ impl SimRobotSpec {
     /// The simulator exclusively supports CAD-imported robot assemblies (no `robot.yaml`
     /// subsystem synthesis fallback).
     pub fn discover(project_root: &Path) -> Result<Self, SpecError> {
+        let spec = Self::discover_cad(project_root)?;
+        if spec.device_bindings.is_empty() {
+            return Ok(spec);
+        }
+        let path = ozton_robot::source_path(project_root);
+        spec.with_project_devices(&ozton_robot::Robot::read(&path)?)
+    }
+
+    /// Read the CAD assembly with its saved physics and bindings for editing.
+    pub fn discover_cad(project_root: &Path) -> Result<Self, SpecError> {
         if let Ok(env_path) = std::env::var("OZTON_SIM_ROBOT_SPEC") {
             let p = PathBuf::from(env_path);
             if p.is_file() {

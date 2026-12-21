@@ -14,12 +14,15 @@ use ozton_sim_onshape::{
     OnshapeConfig, OnshapeRef,
 };
 
+mod device_bindings;
+
 use crate::{theme, theme::Palette};
 
 pub struct SimConfigPanel {
     loaded_root: Option<PathBuf>,
     revision: u64,
     spec: Option<SimRobotSpec>,
+    hardware: Option<ozton_robot::Robot>,
     has_saved_file: bool,
     onshape_url: String,
     fetch_rx: Option<mpsc::Receiver<Result<ImportResult, String>>>,
@@ -33,6 +36,7 @@ impl Default for SimConfigPanel {
             loaded_root: None,
             revision: 0,
             spec: None,
+            hardware: None,
             has_saved_file: false,
             onshape_url: String::new(),
             fetch_rx: None,
@@ -58,8 +62,9 @@ impl SimConfigPanel {
     pub fn reload(&mut self, root: &Path) {
         self.revision += 1;
         self.loaded_root = Some(root.to_path_buf());
+        self.hardware = ozton_robot::Robot::read(&ozton_robot::source_path(root)).ok();
         self.has_saved_file = root.join("sim_robot.json").is_file();
-        match SimRobotSpec::discover(root) {
+        match SimRobotSpec::discover_cad(root) {
             Ok(spec) => {
                 self.spec = Some(spec);
             }
@@ -131,7 +136,7 @@ impl SimConfigPanel {
                 eg::RichText::new(if self.has_saved_file {
                     "Using project sim_robot.json for 3D physics & mechanisms."
                 } else {
-                    "No sim_robot.json yet (synthesizing from robot.yaml or placeholder)."
+                    "Import a CAD assembly to configure simulation."
                 })
                 .small()
                 .color(p.dim),
@@ -259,6 +264,9 @@ impl SimConfigPanel {
             }
 
             if let Some(spec) = &mut self.spec {
+                if let Some(hardware) = &self.hardware {
+                    device_bindings::show(ui, spec, hardware);
+                }
                 ui.separator();
                 theme::eyebrow(ui, "PHYSICS PARAMETERS (sim_robot.json)");
                 let mut edited = false;
@@ -283,7 +291,14 @@ impl SimConfigPanel {
                 ui.horizontal_wrapped(|ui| {
                     if theme::primary(ui, "Save sim_robot.json").clicked() {
                         let out_path = root.join("sim_robot.json");
-                        match spec.write_json(&out_path) {
+                        let checked = match &self.hardware {
+                            Some(hardware) => spec.clone().with_project_devices(hardware).map(|_| ()),
+                            None if spec.device_bindings.is_empty() => Ok(()),
+                            None => Err(ozton_sim_core::SpecError::Validation(
+                                "Load a valid robot.yaml to save CAD device bindings".into(),
+                            )),
+                        };
+                        match checked.and_then(|_| spec.write_json(&out_path)) {
                             Ok(()) => {
                                 self.has_saved_file = true;
                                 self.status_msg =

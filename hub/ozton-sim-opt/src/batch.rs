@@ -933,8 +933,8 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
         ));
     }
 
+    let spec = SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
     let binary = build_host_sim_binary(&cfg.project_root, cfg.rebuild)?;
-    let spec = SimRobotSpec::discover(&cfg.project_root).ok();
     let pool = build_rayon_pool(cfg.workers)?;
     let empty_env = BTreeMap::new();
 
@@ -963,7 +963,7 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
                     params_file: None,
                     save_log_path: None,
                     env_overrides: &empty_env,
-                    robot_spec: spec.as_ref(),
+                    robot_spec: Some(&spec),
                 };
                 run_single_rollout(&req)
             })
@@ -1101,8 +1101,8 @@ pub fn optimize_auton(cfg: &AutonOptConfig) -> Result<AutonOptReport, OptError> 
     }
 
     let candidates = expand_param_candidates(&cfg.axes, &cfg.candidates);
+    let spec = SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
     let binary = build_host_sim_binary(&cfg.project_root, cfg.rebuild)?;
-    let spec = SimRobotSpec::discover(&cfg.project_root).ok();
     let pool = build_rayon_pool(cfg.workers)?;
 
     let tasks: Vec<(usize, u64)> = (0..candidates.len())
@@ -1135,7 +1135,7 @@ pub fn optimize_auton(cfg: &AutonOptConfig) -> Result<AutonOptReport, OptError> 
                     params_file: None,
                     save_log_path: None,
                     env_overrides: &candidates[c_idx],
-                    robot_spec: spec.as_ref(),
+                    robot_spec: Some(&spec),
                 };
                 let outcome = run_single_rollout(&req)?;
                 Ok((c_idx, outcome))

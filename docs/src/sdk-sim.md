@@ -29,6 +29,8 @@ nix run .#sim-cli -- capabilities
 
 Or launch **Ozton Hub** (`nix run .#hub`), open a project with a simulation configuration, and choose **Field → Sessions → Add → Simulation**. Simulated sessions use the exact same 3D field renderer, timeline, telemetry stream, and binary `.log` format as real USB and replay sessions.
 
+For your own robot, save its surveyed hardware in `robot.yaml` and import the Onshape assembly. The headless `sim-import-onshape SOURCE /path/to/project/sim_robot.json` command reads `robot.yaml` next to that output. Review the bindings in **Robot setup → Simulation → CAD device bindings**. A saved binding maps the CAD component to its device key in `robot.yaml`. The desktop simulator, CLI, and MCP read current hardware settings on each run. If you rename or remove a device, update its binding before starting the simulation. Keep the CAD chassis frame aligned with the surveyed chassis frame when using a distance sensor mount from `robot.yaml`.
+
 ## Limitations
 
 Simulated physics, friction, motor response, and game-piece contacts help catch logic, geometry, and control-law bugs early, but they do not replace calibration or validation on a physical robot.

@@ -553,7 +553,7 @@ impl Tuning {
                     }
                     if let Some(project_root) = root {
                         if theme::primary(ui, "Save to sim_robot.json").clicked() {
-                            match SimRobotSpec::discover(project_root) {
+                            match SimRobotSpec::discover_cad(project_root) {
                                 Ok(mut spec) => {
                                     spec.physics = rep.fitted_params;
                                     let out = project_root.join("sim_robot.json");
