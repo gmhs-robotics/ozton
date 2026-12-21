@@ -14,6 +14,7 @@
 		B10000000000000000000005 /* CompanionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000005 /* CompanionClient.swift */; };
 		B10000000000000000000026 /* CompanionTLS.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000026 /* CompanionTLS.swift */; };
 		B10000000000000000000027 /* CompanionDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000027 /* CompanionDiagnostics.swift */; };
+		B10000000000000000000028 /* CompanionDiagnosticSpool.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000028 /* CompanionDiagnosticSpool.swift */; };
 		B10000000000000000000006 /* StatusPoller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000006 /* StatusPoller.swift */; };
 		B10000000000000000000007 /* FrameEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000007 /* FrameEncoder.swift */; };
 		B10000000000000000000008 /* CameraAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008 /* CameraAuthorization.swift */; };
@@ -42,6 +43,7 @@
 		B20000000000000000000002 /* MockURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000002 /* MockURLProtocol.swift */; };
 		B20000000000000000000003 /* CompanionProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000003 /* CompanionProtocolTests.swift */; };
 		B20000000000000000000004 /* CompanionClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000004 /* CompanionClientTests.swift */; };
+		B20000000000000000000013 /* CompanionDiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000013 /* CompanionDiagnosticsTests.swift */; };
 		B20000000000000000000010 /* CompanionStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000010 /* CompanionStoreTests.swift */; };
 		B20000000000000000000005 /* FrameEncoderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000005 /* FrameEncoderTests.swift */; };
 		B20000000000000000000006 /* CameraPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000006 /* CameraPublisherTests.swift */; };
@@ -100,6 +102,7 @@
 		F10000000000000000000005 /* CompanionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClient.swift; sourceTree = "<group>"; };
 		F10000000000000000000026 /* CompanionTLS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionTLS.swift; sourceTree = "<group>"; };
 		F10000000000000000000027 /* CompanionDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompanionDiagnostics.swift; path = "OztonHub/Diagnostics/CompanionDiagnostics.swift"; sourceTree = SOURCE_ROOT; };
+		F10000000000000000000028 /* CompanionDiagnosticSpool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompanionDiagnosticSpool.swift; path = "OztonHub/Diagnostics/CompanionDiagnosticSpool.swift"; sourceTree = SOURCE_ROOT; };
 		F10000000000000000000006 /* StatusPoller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusPoller.swift; sourceTree = "<group>"; };
 		F10000000000000000000007 /* FrameEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameEncoder.swift; sourceTree = "<group>"; };
 		F10000000000000000000008 /* CameraAuthorization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraAuthorization.swift; sourceTree = "<group>"; };
@@ -129,6 +132,7 @@
 		F20000000000000000000002 /* MockURLProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockURLProtocol.swift; sourceTree = "<group>"; };
 		F20000000000000000000003 /* CompanionProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionProtocolTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000004 /* CompanionClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionClientTests.swift; sourceTree = "<group>"; };
+		F20000000000000000000013 /* CompanionDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionDiagnosticsTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000010 /* CompanionStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStoreTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000005 /* FrameEncoderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameEncoderTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000006 /* CameraPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisherTests.swift; sourceTree = "<group>"; };
@@ -256,6 +260,7 @@
 				F10000000000000000000005 /* CompanionClient.swift */,
 				F10000000000000000000026 /* CompanionTLS.swift */,
 				F10000000000000000000027 /* CompanionDiagnostics.swift */,
+				F10000000000000000000028 /* CompanionDiagnosticSpool.swift */,
 				F10000000000000000000006 /* StatusPoller.swift */,
 			);
 			path = Networking;
@@ -315,6 +320,7 @@
 				F20000000000000000000002 /* MockURLProtocol.swift */,
 				F20000000000000000000003 /* CompanionProtocolTests.swift */,
 				F20000000000000000000004 /* CompanionClientTests.swift */,
+				F20000000000000000000013 /* CompanionDiagnosticsTests.swift */,
 				F20000000000000000000010 /* CompanionStoreTests.swift */,
 				F20000000000000000000005 /* FrameEncoderTests.swift */,
 				F20000000000000000000006 /* CameraPublisherTests.swift */,
@@ -464,6 +470,7 @@
 				B10000000000000000000005 /* CompanionClient.swift in Sources */,
 				B10000000000000000000026 /* CompanionTLS.swift in Sources */,
 				B10000000000000000000027 /* CompanionDiagnostics.swift in Sources */,
+				B10000000000000000000028 /* CompanionDiagnosticSpool.swift in Sources */,
 				B10000000000000000000006 /* StatusPoller.swift in Sources */,
 				B10000000000000000000007 /* FrameEncoder.swift in Sources */,
 				B10000000000000000000008 /* CameraAuthorization.swift in Sources */,
@@ -504,6 +511,7 @@
 				B20000000000000000000002 /* MockURLProtocol.swift in Sources */,
 				B20000000000000000000003 /* CompanionProtocolTests.swift in Sources */,
 				B20000000000000000000004 /* CompanionClientTests.swift in Sources */,
+				B20000000000000000000013 /* CompanionDiagnosticsTests.swift in Sources */,
 				B20000000000000000000010 /* CompanionStoreTests.swift in Sources */,
 				B20000000000000000000005 /* FrameEncoderTests.swift in Sources */,
 				B20000000000000000000006 /* CameraPublisherTests.swift in Sources */,

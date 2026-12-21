@@ -145,8 +145,7 @@ actor CompanionClient: CompanionTransport {
     func uploadDiagnostics(
         configuration: CompanionConfiguration, cameraID: String, events: [CameraDiagnosticEvent]
     ) async throws {
-        struct Batch: Encodable { let events: [CameraDiagnosticEvent] }
-        guard (1...CompanionProtocol.maxDiagnosticEvents).contains(events.count) else {
+        guard let body = CameraDiagnosticEvent.encodedBatch(events) else {
             throw CompanionError.invalidDiagnosticBatch
         }
         let id = try CompanionProtocol.validateCameraID(cameraID)
@@ -155,7 +154,7 @@ actor CompanionClient: CompanionTransport {
             url: url, method: "POST", token: configuration.token, timeout: CompanionProtocol.poseRequestTimeout
         )
         request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
-        request.httpBody = try JSONEncoder().encode(Batch(events: events))
+        request.httpBody = body
         let (_, response) = try await perform(request: request, configuration: configuration)
         try validateHTTPStatus(response: response, expected: 204)
     }

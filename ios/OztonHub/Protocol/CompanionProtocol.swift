@@ -12,6 +12,7 @@ enum CompanionProtocol {
     static let jsonContentType = "application/json"
 
     static let maxDiagnosticEvents = 16
+    static let maxDiagnosticBatchBytes = 8 * 1024
     static let maxFrameBytes = 1_048_576
     static let maxFrameDimension = 1280
     static let targetFramesPerSecond: Double = 5.0
