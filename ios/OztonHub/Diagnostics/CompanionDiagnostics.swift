@@ -182,27 +182,3 @@ final class CompanionDiagnostics {
         }
     }
 }
-
-struct ScannerDiagnosticWindow {
-    private var start = ContinuousClock.now
-    private var analyzed = 0
-    private var localized = 0
-    private var robotFits = 0
-
-    mutating func observe(_ frame: LiveCameraFrame) -> String? {
-        analyzed += 1
-        if frame.analysis.pose != nil { localized += 1 }
-        if frame.tripod.reference != nil { robotFits += 1 }
-        let now = ContinuousClock.now
-        let elapsed = start.duration(to: now)
-        guard elapsed >= .seconds(5) else { return nil }
-        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
-        let status = String(
-            format: "window_s=%.1f analyzed=%d localized=%d robot_fits=%d capture_fps=%.1f analysis_fps=%.1f drops_total=%d busy_skips_total=%d",
-            seconds, analyzed, localized, robotFits, frame.metrics.delivery?.deliveredFPS ?? 0,
-            frame.metrics.analyzedFPS, frame.metrics.droppedFrames, frame.metrics.delivery?.skippedFrames ?? 0
-        )
-        self = Self()
-        return status
-    }
-}

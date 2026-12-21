@@ -52,6 +52,8 @@ The SD writer batches writes and normally syncs once a second. `SD_GAP` reports 
 
 Hub, CLI, and MCP write JSONL diagnostics automatically in the Hub settings directory under `logs/`. Each process has its own journal in that directory. Paired iPhone summaries arrive in the Hub journal. **Copy diagnostics path** in Hub points to the current journal. To locate the directory from a script or agent, run `ozton-cli diagnostics-path` or call MCP `diagnostics_path`. Set `OZTON_HUB_LOG_DIR` to choose a different directory for all three desktop processes.
 
+While scanning, the phone reports a summary about every five seconds. `capture_fps` is the latest measured camera delivery rate. `analyzed`, `field_fixes`, `tag_frames`, and `robot_fixes` count analyzed frames, camera field fixes, frames with a decoded robot tag, and verified tripod robot poses in that window. The fix loss counters count transitions from a fix to a miss on consecutive analyzed frames. `capture_drops` counts AVFoundation drops and `analysis_skips` counts frames skipped while the analyzer was busy. Divide the window counts by `window_s` to compare throughputs.
+
 The iPhone retries temporary delivery failures automatically and can hold up to 128 events for 15 minutes. After an app restart, delivery resumes when the same Hub URL, token, and certificate fingerprint are authenticated again. Hub acknowledges the batch after saving it. A lost acknowledgment can result in duplicate entries.
 
 The CLI and MCP journals record command and tool names, outcomes, and durations. Detailed errors are returned in the command or tool response. Robot and simulator measurements are in the separate OZLOG recordings.

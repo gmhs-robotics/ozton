@@ -93,7 +93,6 @@ final class CompanionStore {
     private var isRecordingDiagnostics = false
     private let diagnosticsRecorder = ScannerDiagnosticsRecorder()
     private let companionDiagnostics: CompanionDiagnostics
-    private var diagnosticWindow = ScannerDiagnosticWindow()
 
     var showFieldBoundary = true
     var showTelemetryHUD = false
@@ -408,7 +407,6 @@ final class CompanionStore {
         }
         guard captureGeneration == generation, isSceneActive else { return }
 
-        diagnosticWindow = ScannerDiagnosticWindow()
         captureService.setDetectRobotTags(detectRobotTags)
         captureService.setCollectDiagnostics(isRecordingDiagnostics)
         captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview)
@@ -433,9 +431,6 @@ final class CompanionStore {
                         isPoseFresh: self.isCurrentPoseFresh(now: frame.capturedAt),
                         tripodState: self.tripodState
                     )
-                }
-                if self.companionDiagnostics.isPaired, let summary = self.diagnosticWindow.observe(frame) {
-                    self.companionDiagnostics.record(.info, .scanner, summary)
                 }
                 if self.isConnected, self.publisher.isPublishing, frame.capturedAt >= self.publishRequestedAt {
                     let pose = frame.analysis.pose.flatMap { $0.fieldMap == self.hubFieldMap ? $0 : nil }
@@ -570,7 +565,6 @@ final class CompanionStore {
                 defaults.set(configuration.baseURL.absoluteString, forKey: Self.savedHubURLKey)
             }
             if !companionDiagnostics.isPaired {
-                diagnosticWindow = ScannerDiagnosticWindow()
                 companionDiagnostics.start(configuration: configuration)
                 companionDiagnostics.record(.info, .connection, "Hub paired")
             }
@@ -613,7 +607,6 @@ final class CompanionStore {
             break
         case .formatChanged(let profile, let reason):
             if reason != nil { invalidateTripod() }
-            diagnosticWindow = ScannerDiagnosticWindow()
             captureProfile = profile
             cameraStatusNote = reason?.rawValue
             let detail = reason.map { " (\($0.rawValue))" } ?? ""
@@ -624,6 +617,8 @@ final class CompanionStore {
         case .runtimeError(let message):
             companionDiagnostics.record(.error, .capture, "Capture failed")
             stopCameraPreview(reason: message)
+        case .scannerSummary(let summary):
+            companionDiagnostics.record(.info, .scanner, summary)
         }
     }
 }

@@ -3,12 +3,13 @@ import Foundation
 import ImageIO
 import os
 
-/// Lifecycle and error events reported by `CameraCaptureService`.
+/// Lifecycle, error, and diagnostics events reported by `CameraCaptureService`.
 enum CameraCaptureEvent: Sendable {
     case interrupted(reason: String)
     case interruptionEnded
     case runtimeError(String)
     case formatChanged(CameraCaptureProfile, reason: CameraFallbackReason?)
+    case scannerSummary(String)
 }
 
 /// Owns the live preview, calibrated capture, and bounded Metal analysis pipeline.
@@ -159,7 +160,8 @@ final class CameraCaptureService: @unchecked Sendable {
         generation &+= 1
         delivery.begin(
             generation: generation, profile: profile, resetCounters: reason == nil,
-            allowFallback: allowFallback, onFrame: handler.frame
+            allowFallback: allowFallback, onFrame: handler.frame,
+            onSummary: { handler.event(.scannerSummary($0)) }
         ) { [weak self] reason, generation in
             self?.requestFallback(reason, generation: generation)
         }

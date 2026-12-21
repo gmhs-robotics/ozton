@@ -9,6 +9,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
     func testOverlayHoldsBriefLossAndClearsOnFormatChange() throws {
         let t = Date(timeIntervalSince1970: 1_000)
         let strip = FieldOutline(kind: .gps, id: 1, corners: [])
+        let tag = FieldOutline(kind: .robotTag, id: 200, corners: [])
         func frame(width: Int, outlines: [FieldOutline], at offset: Double) -> LiveCameraFrame {
             let date = t.addingTimeInterval(offset)
             let metrics = ScannerMetrics(
@@ -32,6 +33,52 @@ final class ScannerDiagnosticsTests: XCTestCase {
         overlay.observe(frame(width: 1920, outlines: [strip], at: 0.2))
         overlay.observe(frame(width: 1280, outlines: [], at: 0.21))
         XCTAssertNil(overlay.snapshot(at: t.addingTimeInterval(0.21)))
+
+        overlay.observe(frame(width: 1920, outlines: [strip, tag], at: 0.3))
+        overlay.observe(frame(width: 1920, outlines: [strip], at: 0.38))
+        XCTAssertEqual(overlay.snapshot(at: t.addingTimeInterval(0.38))?.outlines, [strip, tag])
+        XCTAssertEqual(overlay.snapshot(at: t.addingTimeInterval(0.41))?.outlines, [strip])
+        overlay.observe(frame(width: 1920, outlines: [tag], at: 0.44))
+        XCTAssertEqual(overlay.snapshot(at: t.addingTimeInterval(0.44))?.outlines, [strip, tag])
+        XCTAssertEqual(overlay.snapshot(at: t.addingTimeInterval(0.49))?.outlines, [tag])
+    }
+
+    func testScannerSummaryTracksFixLossesAndCounterDeltasAcrossWindows() throws {
+        let start = ContinuousClock.now
+        let profile = CameraCaptureProfile(width: 3840, height: 2160, fps: 120, pixelFormat: 0)
+        var window = ScannerDiagnosticWindow()
+        func observe(
+            _ second: Int64, field: Bool, tag: Bool, robot: Bool, drops: Int, skips: Int, fps: Double?
+        ) -> String? {
+            window.observe(
+                fieldFix: field, seesTag: tag, robotFix: robot,
+                delivery: CameraDeliveryMetrics(
+                    profile: profile, deliveredFPS: fps, droppedFrames: drops, skippedFrames: skips
+                ),
+                at: start + .seconds(second)
+            )
+        }
+
+        XCTAssertNil(observe(0, field: true, tag: true, robot: true, drops: 5, skips: 25, fps: nil))
+        XCTAssertNil(observe(1, field: false, tag: true, robot: false, drops: 5, skips: 80, fps: 119.5))
+        let first = try XCTUnwrap(observe(
+            5, field: true, tag: true, robot: true, drops: 7, skips: 400, fps: 119.5
+        ))
+        XCTAssertEqual(
+            first,
+            "window_s=5.0 capture_fps=119.5 analyzed=3 field_fixes=2 field_fix_losses=1 "
+                + "tag_frames=3 robot_fixes=2 robot_fix_losses=1 capture_drops=2 analysis_skips=375"
+        )
+
+        let second = try XCTUnwrap(observe(
+            10, field: true, tag: false, robot: false, drops: 7, skips: 705, fps: nil
+        ))
+        XCTAssertEqual(
+            second,
+            "window_s=5.0 capture_fps=unavailable analyzed=1 field_fixes=1 field_fix_losses=0 "
+                + "tag_frames=0 robot_fixes=0 robot_fix_losses=1 capture_drops=0 analysis_skips=305"
+        )
+        XCTAssertEqual(CameraDiagnosticEvent(level: .info, component: .scanner, message: second).message, second)
     }
 
     func testCaptureCadenceAllowsFrameSamplingAndDetectsPersistentOverload() {
