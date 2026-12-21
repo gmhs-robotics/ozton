@@ -77,7 +77,12 @@ final class CompanionStore {
     private(set) var captureProfile: CameraCaptureProfile?
     private(set) var overlay = ScannerOverlayState()
     var includeCameraPreview = false {
-        didSet { captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview) }
+        didSet {
+            guard includeCameraPreview != oldValue else { return }
+            publishRequestedAt = Date()
+            publisher.setPreviewEnabled(includeCameraPreview)
+            captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview)
+        }
     }
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
@@ -123,6 +128,7 @@ final class CompanionStore {
     private var isSceneActive = true
     private var oneShotCameraID: String?
     private var oneShotPoseSeq: UInt64 = 0
+    private var lastOneShotExposure: Int64?
 
     init(
         client: CompanionClient = CompanionClient(),
@@ -214,7 +220,9 @@ final class CompanionStore {
 
     /// Ozton Design Contract v2.1 `sendRequires`: ["connected", "valid", "fresh", "idle"].
     func canSendPose(now: Date = Date()) -> Bool {
-        isConnected
+        guard liveFrame?.analysis.pose?.fieldMap != nil,
+              let exposure = liveFrame?.exposureUnixUs, exposure > (lastOneShotExposure ?? 0) else { return false }
+        return isConnected
             && isCurrentPoseFresh(now: now)
             && isPoseMapMatched
             && sendPoseState != .sending
@@ -248,6 +256,7 @@ final class CompanionStore {
         projectTag = nil
         oneShotCameraID = nil
         oneShotPoseSeq = 0
+        lastOneShotExposure = nil
         sendPoseState = .idle
         connectionState = .connecting
         statusErrorMessage = nil
@@ -320,47 +329,52 @@ final class CompanionStore {
         captureService.setTripod(nil)
     }
 
-    /// Called after the matching JPEG succeeds. A reference is used at most once per lock
-    /// across both upload paths, even if a previous pose request had an uncertain outcome.
-    private func takeRobotReference(_ reference: RobotReference?) -> RobotReference? {
-        guard isConnected, isPoseMapMatched else { return nil }
+    /// A reference is used at most once per lock across both upload paths, even
+    /// if a previous pose request had an uncertain outcome.
+    private func takeRobotReference(_ reference: RobotReference?, exposure: Int64?) -> RobotReference? {
+        guard let reference, reference.captureUnixUs == exposure, isConnected, isPoseMapMatched else { return nil }
         return robotReferenceGate.take(reference, verified: tripodState.reference, now: Date())
     }
 
-    // MARK: - Explicit Fresh Send Pose (Real HTTP 204 Ack)
+    private func isRobotReferenceVerified(_ lockID: String) -> Bool {
+        guard isConnected, let frame = liveFrame,
+              (0...0.5).contains(Date().timeIntervalSince(frame.capturedAt)),
+              case .verified(let id, _) = tripodState else { return false }
+        return id.uuidString.lowercased() == lockID
+    }
 
-    /// Sends one fresh calibrated frame + pose to the connected Hub over `/v1/cameras/{id}/frame`
-    /// and `/v1/cameras/{id}/pose`. Confirms success ONLY after real HTTP 204 acknowledgment.
+    // MARK: - Explicit Fresh Send Pose
+
     func sendCurrentPose() async {
-        guard let configuration = activeConfiguration, canSendPose() else { return }
+        guard let configuration = activeConfiguration, canSendPose(),
+              let frame = liveFrame, let pose = frame.analysis.pose, let exposure = frame.exposureUnixUs else { return }
         let generation = connectionGeneration
+        let captureGeneration = self.captureGeneration
+        let capturedAt = frame.capturedAt
+        let reference = frame.tripod.reference
         sendPoseState = .sending
 
-        guard let frame = liveFrame, let pose = frame.analysis.pose else {
-            sendPoseState = .failed("Wait for a fresh calibrated fix.")
-            return
-        }
         let cameraID = oneShotCameraID ?? CompanionProtocol.newCameraID()
         oneShotCameraID = cameraID
-        oneShotPoseSeq &+= 1
-        let observation = pose.asPoseObservation(
-            sequence: oneShotPoseSeq,
-            captureTimeUnixUs: frame.exposureUnixUs,
-            robotReference: takeRobotReference(frame.tripod.reference)
-        )
         do {
-            try await client.uploadPose(
-                configuration: configuration,
-                cameraID: cameraID,
-                pose: observation
-            )
-            guard connectionGeneration == generation else {
-                sendPoseState = .idle
-                return
+            try await publisher.sendManualPose(configuration: configuration, cameraID: cameraID) { [weak self] in
+                guard let self, self.connectionGeneration == generation, self.captureGeneration == captureGeneration,
+                      self.isConnected, pose.fieldMap == self.hubFieldMap,
+                      (0...0.5).contains(Date().timeIntervalSince(capturedAt)) else { return nil }
+                self.oneShotPoseSeq &+= 1
+                self.lastOneShotExposure = exposure
+                return pose.asPoseObservation(
+                    sequence: self.oneShotPoseSeq, captureTimeUnixUs: exposure,
+                    robotReference: self.takeRobotReference(reference, exposure: exposure)
+                )
             }
+            guard connectionGeneration == generation, self.captureGeneration == captureGeneration else { return }
             sendPoseState = .acknowledged(Date())
+        } catch is CancellationError {
+            guard connectionGeneration == generation, self.captureGeneration == captureGeneration else { return }
+            sendPoseState = .idle
         } catch let error as CompanionError {
-            guard connectionGeneration == generation else { return }
+            guard connectionGeneration == generation, self.captureGeneration == captureGeneration else { return }
             let message = error.errorDescription ?? "Hub rejected pose upload."
             if error.isAuthorizationFailure {
                 stopStreamingToHub(reason: message)
@@ -370,7 +384,7 @@ final class CompanionStore {
             }
             sendPoseState = .failed(message)
         } catch {
-            guard connectionGeneration == generation else { return }
+            guard connectionGeneration == generation, self.captureGeneration == captureGeneration else { return }
             sendPoseState = .failed("Unable to deliver pose to Hub.")
         }
     }
@@ -426,8 +440,9 @@ final class CompanionStore {
                 if self.isConnected, self.publisher.isPublishing, frame.capturedAt >= self.publishRequestedAt {
                     let pose = frame.analysis.pose.flatMap { $0.fieldMap == self.hubFieldMap ? $0 : nil }
                     let reference = frame.tripod.reference
+                    let exposure = frame.exposureUnixUs
                     let takeReference: @MainActor () -> RobotReference? = { [weak self] in
-                        self?.takeRobotReference(reference)
+                        self?.takeRobotReference(reference, exposure: exposure)
                     }
                     if self.includeCameraPreview {
                         if let jpeg = frame.jpeg {
@@ -491,7 +506,10 @@ final class CompanionStore {
         }
         guard isPreviewing, isSceneActive, connectionGeneration == generation, isConnected else { return }
         publishRequestedAt = Date()
-        _ = publisher.start(configuration: configuration) { [weak self] error in
+        _ = publisher.start(
+            configuration: configuration, previewEnabled: includeCameraPreview,
+            isRobotReferenceVerified: { [weak self] lockID in self?.isRobotReferenceVerified(lockID) == true }
+        ) { [weak self] error in
             guard let self else { return }
             self.captureService.setStreamingEnabled(false)
             self.poller.stop()
@@ -539,6 +557,10 @@ final class CompanionStore {
             let status = try await client.fetchStatus(configuration: configuration)
             guard connectionGeneration == generation else { return false }
             schemaVersion = status.schemaVersion
+            if hubFieldMap != status.fieldMap {
+                publisher.discardPending()
+                publishRequestedAt = Date()
+            }
             hubFieldMap = status.fieldMap
             projectTag = status.robotTag.flatMap { $0.isValid ? $0 : nil }
             sessions = status.sessions
