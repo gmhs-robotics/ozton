@@ -1,5 +1,17 @@
 # Field sessions verification
 
+## Pose-only recording throughput
+
+The NixOS Hub development build recorded 2,400 synthetic exposures with a robot reference per exposure. Exposure timestamps were spaced at 120 Hz. A persistent, authenticated loopback HTTP connection sent each run at full speed with one request in flight. The table reports medians of three runs. Request bytes include HTTP headers and JSON.
+
+| Poses per request | Requests | Ingestion time | Request bytes |
+| ---: | ---: | ---: | ---: |
+| 1 | 2,400 | 547 ms | 1,299,693 |
+| 6 | 400 | 200 ms | 908,093 |
+| 16 | 150 | 159 ms | 858,993 |
+
+All runs recorded all 2,400 observations in both streams with exact exposure timestamps. Each recording occupied about 614 kB. The companion tests also verify that a rejected batch leaves the recording unchanged and that paired HTTPS writes a valid recording. Measured capture cadence, application throughput, and sustained heat require a physical iPhone.
+
 ## NixOS build
 
 From the repository root:
