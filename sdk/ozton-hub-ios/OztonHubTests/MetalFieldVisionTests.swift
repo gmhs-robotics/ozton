@@ -3,6 +3,7 @@ import CoreImage
 import CoreVideo
 import ImageIO
 import Metal
+import simd
 import XCTest
 @testable import OztonHub
 
