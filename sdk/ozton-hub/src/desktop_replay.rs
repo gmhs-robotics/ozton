@@ -6,6 +6,10 @@ use crate::render3d::*;
 
 use crate::{models, scene};
 const DEFAULT_CAMERA_DISTANCE: f32 = 5.2;
+const FIELD_HALF_M: f32 = 1.83;
+const FIELD_WALL_TOP_M: f32 = 0.30;
+const FIELD_FIT_MARGIN: f32 = 0.84;
+
 pub struct Replay {
     pub t: f64,
     pub follow_live: bool,
@@ -25,6 +29,7 @@ pub struct Replay {
     pitch: f32,
     distance: f32,
     pan: Vec3,
+    user_adjusted: bool,
     mouse: Option<(f32, f32)>,
     touch: scene::TouchTracker,
     tab: usize,
@@ -56,6 +61,7 @@ impl Default for Replay {
             pitch: 0.88,
             distance: DEFAULT_CAMERA_DISTANCE,
             pan: Vec3::ZERO,
+            user_adjusted: false,
             mouse: None,
             touch: scene::TouchTracker::default(),
             tab: 0,
@@ -95,6 +101,43 @@ impl Replay {
         self.pan = Vec3::ZERO;
         self.top = false;
         self.follow = false;
+        self.user_adjusted = false;
+    }
+
+    /// Computes the camera distance required to fit the entire VEX field (walls included)
+    /// inside a viewport of the given width/height aspect ratio with comfortable padding.
+    pub(crate) fn fit_field_distance(&self, aspect: f32) -> f32 {
+        let aspect = aspect.max(0.1);
+        if self.top {
+            let span = (2.0 * FIELD_HALF_M) / FIELD_FIT_MARGIN;
+            return span.max(span / aspect).clamp(0.5, 30.0);
+        }
+        let tan_y = 22.5_f32.to_radians().tan();
+        let tan_x = tan_y * aspect;
+        let dir_to_cam = vec3(
+            self.pitch.cos() * self.az.sin(),
+            self.pitch.sin(),
+            self.pitch.cos() * self.az.cos(),
+        );
+        let forward = -dir_to_cam;
+        let right = forward.cross(Vec3::Y).normalize();
+        let up = right.cross(forward);
+
+        let mut needed = 0.5_f32;
+        for sx in [-FIELD_HALF_M, FIELD_HALF_M] {
+            for sy in [0.0, FIELD_WALL_TOP_M] {
+                for sz in [-FIELD_HALF_M, FIELD_HALF_M] {
+                    let corner = vec3(sx, sy, sz);
+                    let cx = corner.dot(right).abs();
+                    let cy = corner.dot(up).abs();
+                    let z_toward_cam = corner.dot(dir_to_cam);
+                    let req_x = z_toward_cam + cx / (FIELD_FIT_MARGIN * tan_x);
+                    let req_y = z_toward_cam + cy / (FIELD_FIT_MARGIN * tan_y);
+                    needed = needed.max(req_x).max(req_y);
+                }
+            }
+        }
+        needed.clamp(0.5, 30.0)
     }
 
     pub fn is_playing(&self) -> bool {
@@ -210,6 +253,9 @@ impl Replay {
         });
     }
     pub fn camera_input(&mut self, ui: &eg::Ui, response: &eg::Response, rect: eg::Rect) -> bool {
+        if !self.user_adjusted && rect.width() >= 2.0 && rect.height() >= 2.0 {
+            self.distance = self.fit_field_distance(rect.width() / rect.height());
+        }
         let before = self.orbit();
         let (right, up) = self.axes();
         let zoom_factor = if self.top {
@@ -236,7 +282,11 @@ impl Replay {
                 }
             }
             self.mouse = None;
-            return self.orbit() != before;
+            let changed = self.orbit() != before;
+            if changed {
+                self.user_adjusted = true;
+            }
+            return changed;
         } else if touch.active_count == 1 && touch.one_delta != eg::Vec2::ZERO {
             if self.top {
                 self.pan += (-right * touch.one_delta.x + up * touch.one_delta.y) * scale;
@@ -245,7 +295,11 @@ impl Replay {
                 self.pitch = (self.pitch + touch.one_delta.y * 0.008).clamp(0.12, 1.54);
             }
             self.mouse = None;
-            return self.orbit() != before;
+            let changed = self.orbit() != before;
+            if changed {
+                self.user_adjusted = true;
+            }
+            return changed;
         }
 
         // 2. egui multi-touch / touchpad pinch-to-zoom + smooth scroll + mouse drag.
@@ -315,7 +369,11 @@ impl Replay {
             }
         }
         self.mouse = current;
-        self.orbit() != before
+        let changed = self.orbit() != before;
+        if changed {
+            self.user_adjusted = true;
+        }
+        changed
     }
 
     fn orbit(&self) -> (f32, f32, f32, Vec3) {
@@ -335,6 +393,7 @@ impl Replay {
         self.az = (-forward.x).atan2(-forward.z);
         self.pitch = (-forward.y).atan2(forward.x.hypot(forward.z));
         self.distance = distance;
+        self.user_adjusted = true;
     }
     fn axes(&self) -> (Vec3, Vec3) {
         if self.top {
