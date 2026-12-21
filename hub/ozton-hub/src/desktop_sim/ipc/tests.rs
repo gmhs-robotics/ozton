@@ -1,0 +1,172 @@
+use ozton_sim_core::{
+    protocol::{decode_joints, decode_score, encode_joints, encode_score, WireJoint, MSG_TRUTH},
+    MatchMode, ScoreBreakdown,
+};
+
+use super::*;
+
+#[test]
+fn bridge_forwards_commands_while_the_inspector_is_blocked() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("sim.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    client
+        .set_write_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
+    let held_view = view.lock().unwrap();
+    let capture_path = dir.path().join("run.log");
+    let bridge_path = capture_path.clone();
+    let bridge_view = Arc::clone(&view);
+    let bridge = thread::spawn(move || {
+        run_bridge(listener, bridge_path, Default::default(), bridge_view, rx)
+    });
+
+    let send_truth = |client: &mut UnixStream, tick: u64| {
+        let snap = TruthSnapshot {
+            time_us: tick * 10_000,
+            ..Default::default()
+        };
+        client.write_all(&encode_frame(MSG_TRUTH, &snap.encode()))
+    };
+    send_truth(&mut client, 1).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let checkpoint_flushed = loop {
+        if std::fs::metadata(&capture_path)
+            .is_ok_and(|m| m.len() > ozton_diagnostics::wire::FILE_HEADER.len() as u64)
+        {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    let sent = (2..=4_000).try_for_each(|tick| send_truth(&mut client, tick));
+    let command = encode_frame(CMD_SET_COMP, &[3]);
+    let mut received = vec![0; command.len()];
+    tx.send(SimCommand::SetCompetition(3)).unwrap();
+    let response = client.read_exact(&mut received);
+    drop(client);
+    drop(held_view);
+    bridge.join().unwrap();
+
+    assert!(checkpoint_flushed);
+    sent.unwrap();
+    response.unwrap();
+    assert_eq!(received, command);
+    assert_eq!(view.lock().unwrap().rows, 4_002);
+}
+
+#[test]
+fn capture_drains_final_frame_before_eof() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("sim.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let mut client = UnixStream::connect(&socket).unwrap();
+    let snap = TruthSnapshot {
+        time_us: 123_000,
+        ..Default::default()
+    };
+    client
+        .write_all(&encode_frame(MSG_TRUTH, &snap.encode()))
+        .unwrap();
+    drop(client);
+    let (_tx, rx) = mpsc::channel();
+    let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
+    run_bridge(
+        listener,
+        dir.path().join("run.log"),
+        Default::default(),
+        view.clone(),
+        rx,
+    );
+    assert_eq!(view.lock().unwrap().rows, 3);
+}
+
+#[test]
+fn capture_records_sim_events_into_unified_session_and_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sim_capture.log");
+
+    let mut snap = TruthSnapshot {
+        time_us: 2_500_000,
+        x_m: 1.2,
+        y_m: -0.4,
+        heading_rad: 0.75,
+        z_m: 0.03,
+        pitch_rad: 0.05,
+        roll_rad: -0.02,
+        battery_v: 12.6,
+        battery_current_a: 4.5,
+        pneumatic_psi: 88.0,
+        comp_status: 0x0f,
+        ..TruthSnapshot::default()
+    };
+    let status = SimStatus::from(&snap);
+    assert!(status.received);
+    assert!((status.time_s - 2.5).abs() < 1e-6);
+
+    let joints = decode_joints(&encode_joints(&[WireJoint {
+        id: "lift_joint".into(),
+        position: 0.25,
+        velocity: 0.1,
+        is_prismatic: true,
+    }]));
+    let score = ScoreBreakdown {
+        field_id: "override_match".into(),
+        mode: MatchMode::HeadToHead,
+        red_score: 35,
+        ..Default::default()
+    };
+    let decoded_score = decode_score(&encode_score(&score)).unwrap();
+
+    let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
+    let mut cap = Capture::open(&path, Arc::clone(&view)).unwrap();
+    let mut buf = Vec::new();
+    let mut snapshots = crate::sim_events::SnapshotEncoder::default();
+    snapshots.encode(&mut buf, &snap).unwrap();
+    cap.file.append(&buf).unwrap();
+    snap.time_us += 10_000;
+    snapshots.encode(&mut buf, &snap).unwrap();
+    cap.file.append(&buf).unwrap();
+    snap.time_us += 10_000;
+    snap.comp_status = 0x0e;
+    snapshots.encode(&mut buf, &snap).unwrap();
+    cap.file.append(&buf).unwrap();
+    crate::sim_events::encode_joints_frame(&mut buf, snap.time_us, &joints).unwrap();
+    cap.file.append(&buf).unwrap();
+    crate::sim_events::encode_score_frame(&mut buf, snap.time_us, &decoded_score).unwrap();
+    cap.file.append(&buf).unwrap();
+    cap.file.finish().unwrap();
+
+    let view = view.lock().unwrap();
+    assert_eq!(view.rows, 8);
+    let tr = crate::sim_events::sim_truth_at(&view.session, 0.0).unwrap();
+    assert!((tr.pose.x - 1.2).abs() < 1e-4);
+    assert_eq!(
+        crate::sim_events::sim_score_at(&view.session, 0.02)
+            .unwrap()
+            .red_score,
+        35
+    );
+
+    // Reloading the exact file via Replay's `log::read` must yield identical state
+    let replayed = crate::log::read(&path).unwrap();
+    assert_eq!(replayed.len(), 1);
+    let replay = &replayed[0];
+    let tr2 = crate::sim_events::sim_truth_at(replay, 0.0).unwrap();
+    assert!((tr2.pose.x - 1.2).abs() < 1e-4);
+    let stream = replay.competition_stream();
+    assert_eq!(replay.streams[stream].len(), 2);
+    assert_eq!(replay.latest(stream, 0.0).unwrap().text("mode"), "disabled");
+    assert_eq!(
+        replay.latest(stream, 0.02).unwrap().text("mode"),
+        "autonomous"
+    );
+}

@@ -91,18 +91,23 @@ pub fn decode_chunks<'a>(chunks: impl IntoIterator<Item = &'a str>) -> Option<Ve
 /// Write the format header and the simulation's clock declaration.
 pub fn write_header(mut file: impl std::io::Write) -> std::io::Result<usize> {
     let mut packet = Vec::new();
+    encode_source(&mut packet)?;
+    file.write_all(wire::FILE_HEADER)?;
+    file.write_all(&packet)?;
+    Ok(wire::FILE_HEADER.len() + packet.len())
+}
+
+pub fn encode_source(out: &mut Vec<u8>) -> std::io::Result<()> {
+    out.clear();
     wire::encode(
-        &mut packet,
+        out,
         "RECORDING_SOURCE",
         None,
         [
             ("source", Value::Text("simulation")),
             ("clock", Value::Text("simulation_elapsed_microseconds")),
         ],
-    )?;
-    file.write_all(wire::FILE_HEADER)?;
-    file.write_all(&packet)?;
-    Ok(wire::FILE_HEADER.len() + packet.len())
+    )
 }
 
 pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::Result<()> {

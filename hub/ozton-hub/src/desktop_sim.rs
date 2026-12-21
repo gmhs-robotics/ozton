@@ -119,7 +119,7 @@ pub struct Sim {
     last_capture: Option<PathBuf>,
     last_error: Option<String>,
     #[cfg(unix)]
-    last_view: Option<Arc<SimView>>,
+    last_view: Option<Arc<std::sync::Mutex<Arc<SimView>>>>,
     ui_controller: ControllerInput,
     last_sent_controller: ControllerInput,
     last_controller_send: Instant,
@@ -241,8 +241,9 @@ impl Sim {
     pub fn view(&self) -> Option<Arc<SimView>> {
         self.bridge
             .as_ref()
-            .and_then(|bridge| bridge.view.lock().ok().map(|view| Arc::clone(&view)))
-            .or_else(|| self.last_view.clone())
+            .map(|bridge| &bridge.view)
+            .or(self.last_view.as_ref())
+            .and_then(|view| view.lock().ok().map(|view| Arc::clone(&view)))
     }
 
     #[cfg(unix)]
@@ -277,7 +278,7 @@ impl Sim {
         #[cfg(unix)]
         if let Some(bridge) = self.bridge.take() {
             self.last_capture = Some(bridge.capture_path.clone());
-            self.last_view = bridge.view.lock().ok().map(|view| Arc::clone(&view));
+            self.last_view = Some(Arc::clone(&bridge.view));
             bridge.send(ipc::SimCommand::Quit);
         }
         #[cfg(unix)]

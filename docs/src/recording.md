@@ -12,6 +12,8 @@ Enable the firmware’s `logging` feature to record VEX telemetry. Ozton writes 
 
 Review any of these files in **Field → Add → Replay**. **Review capture** opens the data already written by a live source. USB capture without an open project asks where to store its file.
 
+USB and Simulator save complete recordings while Hub indexes recent telemetry in the background. Open the saved run to inspect the entire timeline.
+
 ```sh
 cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- inspect 1.log
 cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- channels 1.log 0
