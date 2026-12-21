@@ -3,7 +3,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-constant uint kMaxActiveGPSTiles = 2048;
+constant uint kMaxActiveGPSTiles = 8192;
 constant uint kMaxGPSObservations = 2048;
 
 struct FrameParameters {
