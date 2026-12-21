@@ -226,6 +226,9 @@ final class CompanionStore {
         stopStreamingToHub()
         poller.stop()
         companionDiagnostics.stop()
+        connectionGeneration &+= 1
+        let generation = connectionGeneration
+        activeConfiguration = nil
 
         let configuration: CompanionConfiguration
         do {
@@ -240,7 +243,6 @@ final class CompanionStore {
         }
 
         hubURLInput = configuration.baseURL.absoluteString
-        connectionGeneration &+= 1
         activeConfiguration = configuration
         hubFieldMap = nil
         projectTag = nil
@@ -251,7 +253,7 @@ final class CompanionStore {
         statusErrorMessage = nil
 
         let succeeded = await refreshStatusOnce()
-        if succeeded && isSceneActive && activeConfiguration != nil {
+        if succeeded, connectionGeneration == generation, isSceneActive {
             startPolling()
             isHubSheetPresented = false
         }
@@ -363,6 +365,7 @@ final class CompanionStore {
             if error.isAuthorizationFailure {
                 stopStreamingToHub(reason: message)
                 poller.stop()
+                companionDiagnostics.stop()
                 connectionState = .authorizationFailed(message)
             }
             sendPoseState = .failed(message)
@@ -417,7 +420,7 @@ final class CompanionStore {
                         tripodState: self.tripodState
                     )
                 }
-                if self.isConnected, let summary = self.diagnosticWindow.observe(frame) {
+                if self.companionDiagnostics.isPaired, let summary = self.diagnosticWindow.observe(frame) {
                     self.companionDiagnostics.record(.info, .scanner, summary)
                 }
                 if self.isConnected, self.publisher.isPublishing, frame.capturedAt >= self.publishRequestedAt {
@@ -492,6 +495,7 @@ final class CompanionStore {
             guard let self else { return }
             self.captureService.setStreamingEnabled(false)
             self.poller.stop()
+            self.companionDiagnostics.stop()
             self.connectionState = .authorizationFailed(
                 error.errorDescription ?? "Hub rejected the pairing token."
             )
@@ -559,9 +563,11 @@ final class CompanionStore {
             }
             let message = error.errorDescription ?? "Unable to reach Hub."
             statusErrorMessage = message
+            if error == .untrustedHubCertificate { companionDiagnostics.stop() }
             if error.isAuthorizationFailure {
                 stopStreamingToHub(reason: message)
                 poller.stop()
+                companionDiagnostics.stop()
                 connectionState = .authorizationFailed(message)
             } else {
                 connectionState = .error(message)

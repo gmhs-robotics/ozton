@@ -2,7 +2,7 @@
 
 ## Hub journal
 
-Once paired, the scanner sends lifecycle events and an aggregate of localization, capture, and analysis rates about every five seconds. On the Hub, these events appear in the companion journal. Each authenticated batch contains up to 16 events. The app drops failed batches and bounds pending work. Events contain no images, credentials, or per-frame data.
+Once paired, the scanner sends lifecycle events and an aggregate of localization, capture, and analysis rates about every five seconds. On the Hub, these events appear in the companion journal. Each authenticated batch contains up to 16 events. The app holds up to 128 pending events for 15 minutes and removes them after the Hub acknowledges their batch. Temporary network and server failures trigger bounded retries. After an app restart, delivery resumes once the same Hub URL, token, and fingerprint have successfully paired again. The local spool contains an opaque pairing identifier and the event data. Events contain no images, credentials, or per-frame data. If an acknowledgment is lost after the Hub writes a batch, retrying can produce duplicate journal entries.
 
 ## Developer recording
 

@@ -27,6 +27,8 @@ struct CompanionTLSPin: Equatable, Sendable {
         self.digest = digest
     }
 
+    var fingerprintDigest: Data { digest }
+
     func matchesOrigin(_ space: URLProtectionSpace) -> Bool {
         !space.isProxy() && space.protocol == "https" && space.host == host && space.port == port
     }

@@ -240,7 +240,7 @@ enum CompanionError: Error, LocalizedError, Equatable, Sendable {
         case .invalidCameraID:
             "Camera ID must be 1–64 ASCII letters, digits, underscores, or hyphens."
         case .invalidDiagnosticBatch:
-            "Diagnostic batches require 1–16 events."
+            "Diagnostic batches require 1–16 events and must fit within 8 KiB."
         case .invalidSequence:
             "Sequence number must start at 1."
         case .invalidFrameSize(let byteCount):
