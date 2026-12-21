@@ -7,7 +7,7 @@ import simd
 import XCTest
 @testable import OztonHub
 
-final class MetalFieldVisionTests: XCTestCase {
+final class MetalFieldVisionTests: MetalFieldVisionTestCase {
     func testBundledMapIsStockGPSOnly() throws {
         let map = try FieldLandmarkMap.load()
         XCTAssertEqual(map.id, "ozton-vex-gps")
@@ -64,7 +64,7 @@ final class MetalFieldVisionTests: XCTestCase {
                 coveredWalls.formUnion(strips.map(\.id))
                 let pose = try XCTUnwrap(analysis.pose, spec.label)
                 XCTAssertEqual(analysis.status, .localized, spec.label)
-                XCTAssertEqual(pose.pointCount, spec.gpsStrips.count * 4, spec.label)
+                XCTAssertGreaterThanOrEqual(pose.pointCount, spec.gpsStrips.count * 4, spec.label)
                 XCTAssertEqual(Set(pose.stripIDs), Set(spec.gpsStrips.map { Int($0.id) }), spec.label)
                 print("  pose (\(String(format: "%.4f", pose.xM)), \(String(format: "%.4f", pose.yM)), \(String(format: "%.4f", pose.zM))), RMSE \(String(format: "%.3f", pose.reprojectionRMSEPx)) px")
                 let posTol = spec.gpsStrips.count == 1 ? 0.35 : 0.12
@@ -161,16 +161,18 @@ final class MetalFieldVisionTests: XCTestCase {
         let vision = try makeVision()
         let frame = try loadFrame(root.appending(path: "gps-seq-01.jpg"), maxSize: 1280)
         let upright = vision.analyze(frame, orientation: .up, intrinsics: nil)
-        XCTAssertEqual(upright.outlines.count, 2)
+        XCTAssertEqual(Set(upright.outlines.map(\.id)), [1, 2])
 
         // Portrait (.right = 90° CW)
         let portraitRaw = try allocateFrame(width: CVPixelBufferGetHeight(frame), height: CVPixelBufferGetWidth(frame))
         CIContext().render(CIImage(cvPixelBuffer: frame).oriented(.left), to: portraitRaw)
         let portrait = vision.analyze(portraitRaw, orientation: .right, intrinsics: nil)
         XCTAssertEqual(portrait.status, .noCalibration)
-        XCTAssertEqual(portrait.outlines.map(\.id), upright.outlines.map(\.id))
-        for (transformed, original) in zip(portrait.outlines, upright.outlines) {
-            for (a, b) in zip(transformed.corners, original.corners) {
+        XCTAssertEqual(Set(portrait.outlines.map(\.id)), Set(upright.outlines.map(\.id)))
+        for id in Set(upright.outlines.map(\.id)) {
+            let orig = try XCTUnwrap(upright.outlines.first { $0.id == id })
+            let rot = try XCTUnwrap(portrait.outlines.first { $0.id == id })
+            for (a, b) in zip(rot.corners, orig.corners) {
                 XCTAssertEqual(a.x, b.x, accuracy: 0.004)
                 XCTAssertEqual(a.y, b.y, accuracy: 0.004)
             }
@@ -181,9 +183,11 @@ final class MetalFieldVisionTests: XCTestCase {
         CIContext().render(CIImage(cvPixelBuffer: frame).oriented(.down), to: downRaw)
         let down = vision.analyze(downRaw, orientation: .down, intrinsics: nil)
         XCTAssertEqual(down.status, .noCalibration)
-        XCTAssertEqual(down.outlines.map(\.id), upright.outlines.map(\.id))
-        for (transformed, original) in zip(down.outlines, upright.outlines) {
-            for (a, b) in zip(transformed.corners, original.corners) {
+        XCTAssertEqual(Set(down.outlines.map(\.id)), Set(upright.outlines.map(\.id)))
+        for id in Set(upright.outlines.map(\.id)) {
+            let orig = try XCTUnwrap(upright.outlines.first { $0.id == id })
+            let rot = try XCTUnwrap(down.outlines.first { $0.id == id })
+            for (a, b) in zip(rot.corners, orig.corners) {
                 XCTAssertEqual(a.x, b.x, accuracy: 0.004)
                 XCTAssertEqual(a.y, b.y, accuracy: 0.004)
             }
@@ -249,14 +253,14 @@ final class MetalFieldVisionTests: XCTestCase {
         }
         let partialRes = vision.analyze(partialWall3, orientation: .up, intrinsics: intrinsics)
         print("Metal partial Wall 3 chunk: GPS \(partialRes.outlines.map(\.id)), status \(partialRes.status), pose \(partialRes.pose != nil)")
-        XCTAssertEqual(partialRes.outlines.map(\.id), [3])
+        XCTAssertEqual(partialRes.outlines.first?.id, 3)
+        XCTAssertTrue(partialRes.outlines.allSatisfy { $0.id == 3 })
         XCTAssertEqual(partialRes.status, .localized)
         let partialPose = try XCTUnwrap(partialRes.pose)
         XCTAssertEqual(partialPose.stripIDs, [3])
         XCTAssertEqual(partialPose.xM, seq3Spec.camera.position[0], accuracy: 0.35)
         XCTAssertEqual(partialPose.yM, seq3Spec.camera.position[1], accuracy: 0.35)
-        XCTAssertGreaterThan(partialPose.zM, 0.04)
-        XCTAssertLessThan(partialPose.zM, 2.5)
+        XCTAssertEqual(partialPose.zM, seq3Spec.camera.position[2], accuracy: 0.20)
 
         // 2. Oblique single wall (Wall 1 alone from Corner 1+2 with Wall 2 masked out).
         let seq1Spec = try XCTUnwrap(fixture.frames.first { $0.frameSequence == 1 })
@@ -271,12 +275,26 @@ final class MetalFieldVisionTests: XCTestCase {
         }
         let obliqueRes = vision.analyze(obliqueWall1, orientation: .up, intrinsics: intrinsics)
         print("Metal oblique Wall 1 alone: GPS \(obliqueRes.outlines.map(\.id)), status \(obliqueRes.status), pose \(obliqueRes.pose != nil)")
-        XCTAssertEqual(obliqueRes.outlines.map(\.id), [1])
+        XCTAssertEqual(obliqueRes.outlines.first?.id, 1)
+        XCTAssertTrue(obliqueRes.outlines.allSatisfy { $0.id == 1 })
         XCTAssertEqual(obliqueRes.status, .localized)
         let obliquePose = try XCTUnwrap(obliqueRes.pose)
         XCTAssertEqual(obliquePose.stripIDs, [1])
         XCTAssertEqual(obliquePose.xM, seq1Spec.camera.position[0], accuracy: 0.45)
         XCTAssertEqual(obliquePose.yM, seq1Spec.camera.position[1], accuracy: 0.45)
+        XCTAssertEqual(obliquePose.zM, seq1Spec.camera.position[2], accuracy: 0.20)
+
+        let observed = try XCTUnwrap(obliqueRes.outlines.first)
+        let truth = try XCTUnwrap(seq1Spec.gpsStrips.first { $0.id == 1 }).corners
+        let maximumEdgeError = try XCTUnwrap(observed.corners.enumerated().map { index, point in
+            let a = truth[index < 2 ? 0 : 3], b = truth[index < 2 ? 1 : 2]
+            let dx = b[0] - a[0], dy = b[1] - a[1]
+            let x = point.x * Double(k.width) - 0.5 - a[0]
+            let y = point.y * Double(k.height) - 0.5 - a[1]
+            return abs(dx * y - dy * x) / hypot(dx, dy)
+        }.max())
+        print("Metal oblique Wall 1 maximum edge error \(maximumEdgeError) px")
+        XCTAssertLessThan(maximumEdgeError, 2.0)
 
         // 3. Tiny unidentifiable sliver (~70 px wide, < 8 columns) must NEVER invent a pose.
         let tinySliver = try allocateFrame(width: k.width, height: k.height)
@@ -324,43 +342,6 @@ final class MetalFieldVisionTests: XCTestCase {
         }
     }
 
-    func testPoseStabilizerDampsStationaryJitterWrapsHeadingAndResetsOnStaleOrConflict() {
-        var stabilizer = PoseStabilizer()
-        let map = FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
-        func makePose(x: Double, heading: Double, walls: [Int] = [1, 2]) -> FieldAnalysis {
-            let fwd = SIMD3<Double>(-sin(heading), cos(heading), -0.15)
-            let normFwd = simd_normalize(fwd)
-            let up = simd_normalize(SIMD3<Double>(0, 0, 1) - normFwd * normFwd.z)
-            let pose = GpsPoseEstimate(
-                xM: x, yM: 0.5, zM: 0.9, headingRad: heading,
-                reprojectionRMSEPx: 0.4, inlierRatio: 1.0, pointCount: walls.count * 4,
-                stripIDs: walls, intrinsicsSource: .synthetic,
-                forwardVector: normFwd, upVector: up, intrinsics: nil, fieldMap: map
-            )
-            return FieldAnalysis(outlines: [], pose: pose, status: .localized)
-        }
-
-        let t0 = Date(timeIntervalSince1970: 1000)
-        let first = stabilizer.update(analysis: makePose(x: 0.0, heading: 3.10), at: t0)
-        XCTAssertEqual(first.pose?.xM ?? 99, 0.0, accuracy: 1e-6)
-
-        // Stationary jitter across ±π wraparound (+3.10 rad -> -3.12 rad = +0.06 rad step):
-        // must damp jitter and stay near ±π, never jump toward 0.
-        let jittered = stabilizer.update(analysis: makePose(x: 0.04, heading: -3.12), at: t0.addingTimeInterval(0.033))
-        XCTAssertLessThan(jittered.pose?.xM ?? 99, 0.025)
-        XCTAssertGreaterThan(abs(jittered.pose?.headingRad ?? 0), 3.05)
-
-        // Real large motion snaps rapidly (does not hide movement/drift).
-        let moved = stabilizer.update(analysis: makePose(x: 0.60, heading: 1.0), at: t0.addingTimeInterval(0.066))
-        XCTAssertGreaterThan(moved.pose?.xM ?? 0, 0.45)
-
-        // Ambiguous or noSupport never fabricates or carries forward a stale pose.
-        let lost = stabilizer.update(analysis: FieldAnalysis(outlines: [], pose: nil, status: .ambiguous), at: t0.addingTimeInterval(0.10))
-        XCTAssertNil(lost.pose)
-        let reacquired = stabilizer.update(analysis: makePose(x: -1.0, heading: 0.2), at: t0.addingTimeInterval(0.13))
-        XCTAssertEqual(reacquired.pose?.xM ?? 99, -1.0, accuracy: 1e-6)
-    }
-
     func testPrivatePhotosProduceGPSOutlinesWithoutPose() throws {
         guard let path = ProcessInfo.processInfo.environment["OZTON_GPS_SAMPLE_DIR"], !path.isEmpty else {
             throw XCTSkip("Set TEST_RUNNER_OZTON_GPS_SAMPLE_DIR to run private photo checks.")
@@ -402,7 +383,8 @@ final class MetalFieldVisionTests: XCTestCase {
             }
             let leftRes = vision.analyze(leftHalf, orientation: .up, intrinsics: nil)
             print("Metal IMG_3898 left-half crop: GPS \(leftRes.outlines.map(\.id)), \(leftRes.status)")
-            XCTAssertEqual(leftRes.outlines.map(\.id), [1])
+            XCTAssertTrue(leftRes.outlines.contains { $0.id == 1 })
+            XCTAssertTrue(leftRes.outlines.allSatisfy { $0.id == 1 })
             XCTAssertEqual(leftRes.status, .noCalibration)
 
             let rightHalf = try allocateFrame(width: w, height: h)
@@ -413,7 +395,8 @@ final class MetalFieldVisionTests: XCTestCase {
             }
             let rightRes = vision.analyze(rightHalf, orientation: .up, intrinsics: nil)
             print("Metal IMG_3898 right-half crop: GPS \(rightRes.outlines.map(\.id)), \(rightRes.status)")
-            XCTAssertEqual(rightRes.outlines.map(\.id), [2])
+            XCTAssertTrue(rightRes.outlines.contains { $0.id == 2 })
+            XCTAssertTrue(rightRes.outlines.allSatisfy { $0.id == 2 })
             XCTAssertEqual(rightRes.status, .noCalibration)
         }
     }

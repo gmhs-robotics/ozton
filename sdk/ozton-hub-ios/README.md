@@ -1,6 +1,6 @@
 # Ozton Hub (iOS)
 
-Native SwiftUI iOS app for **Ozton Hub** (connecting over Ozton Field Companion protocol v1, `sdk/ozton-hub/companion/v1/`), with on-device **Metal field localization** from the stock VEX GPS wall strips (and separate robot AprilTag detection).
+Native SwiftUI app for **Ozton Hub** with offline Metal localization from the stock VEX GPS wall strips. Pair with the desktop Hub over the [private connection protocol](../ozton-hub/companion/v1/) to see sessions or share a camera view.
 
 ## Features
 
@@ -10,16 +10,15 @@ Native SwiftUI iOS app for **Ozton Hub** (connecting over Ozton Field Companion 
   - Pairing token is ephemeral in memory only (never saved to `UserDefaults`, Keychain, caches, or logs) and redacted from errors and descriptions.
 - **Read-only status & sessions**: Calls `GET /v1/status` with `Authorization: Bearer <token>`, polls at most once per second while active, tolerates additive JSON fields and unknown session kinds, and exposes no robot controls.
 - **Opt-in camera publisher**: Allocates a fresh lowercased UUID per start, renders upright orientation-corrected JPEGs (`<= 1280` px, `<= 1 MiB`), publishes sequentially to `POST /v1/cameras/{id}/frame` at up to 5 fps (discards frames while an upload is in flight, never retries old frames), and stops on Stop, Disconnect, backgrounding, capture interruption, `401`/`403`, `409`, or blocked redirects.
-- **Local camera preview**. Start Camera Preview works before pairing to the Hub. The preview displays the same upright JPEG and outlines produced for an individual capture. Stock GPS wall strips are yellow, and separate robot AprilTags are mint.
-- **Metal field localization**. Xcode bundles the Hub’s [stock GPS field map](../ozton-hub/companion/field-map/README.md) (`ozton-vex-gps` revision 1) directly, with no custom field AprilTags. Metal reads the camera surface, computes upright luminance, detects and refines all four stock VEX GPS wall strips, and matches them against the map. Robot AprilTag IDs 200–255 produce separate mint outlines and never affect field pose. Their codewords come from AprilRobotics tag36h11 v3.4.5 and use the bundled upstream license.
-- **Camera pose**. Metal fits a single SE(3) camera transform to the visible GPS strip corners together using per-sample AVFoundation intrinsics, homography seeds, and Huber-weighted Levenberg–Marquardt refinement. The camera uses a portrait transform for the buffer and intrinsics. Frame encoding scales the entire upright image to the JPEG dimensions.
-- **Local photo inspector**. The inspector analyzes the selected image with the same Metal pipeline. It reports GPS strip (and robot tag) outlines. It uses no camera calibration and sends nothing to the Hub. The earlier guided CPU inspector and solver remain reference tests.
+- **Offline field scan**. Open **Tools → Field scan** and grant camera access. Solid outlines mark observed GPS strips. Dashed lines show the field boundary inferred from a valid camera pose. Optional robot AprilTag outlines are mint.
+- **Metal field localization**. Xcode bundles the Hub’s [stock GPS field map](../ozton-hub/companion/field-map/README.md) (`ozton-vex-gps` revision 1). Metal reads the camera surface, computes upright luminance, detects and refines the four stock VEX GPS wall strips, and matches them against the map. Robot AprilTag IDs 200–255 produce separate outlines and are excluded from field pose. Their codewords come from AprilRobotics tag36h11 v3.4.5 and use the bundled upstream license.
+- **Camera pose**. Metal uses the AVFoundation intrinsics attached to each sample. The image and its calibration use the same upright pixel coordinates for portrait and landscape. The hardware preview runs separately from frame analysis, so overlays may lag the preview during motion. Frame encoding scales the entire upright image to the JPEG dimensions for the Hub.
 
 ## Pose acceptance
 
 - GPS candidates require at least 22 decoded Manchester columns, at most two disagreements, and a three-bit margin over the next map match.
-- A pose needs at least two complete inlier GPS strips on different wall planes (any adjacent corner pair around the four walls). A strip contributes when all four corners reproject within 4 pixels. At least 75% of detected GPS corners must belong to accepted strips, and their RMSE must be at most 2.5 pixels.
-- Missing or invalid intrinsics, single-wall or empty views, incompatible pose candidates, and Metal failures produce **No fix**. Detections may still be shown on that capture. A pose is never carried forward to another capture.
+- A uniquely decoded partial strip can contribute geometric constraints. The solver checks the available observations against a shared pose and rejects ambiguous or poorly constrained fits. A clearly outlined strip can appear before the scanner has enough evidence to report position and heading.
+- Missing or invalid intrinsics, insufficient or conflicting geometry, and Metal failures produce **No fix**. Each frame is evaluated independently. A frame without a valid pose clears the inferred boundary and provides no pose to send to the Hub.
 
 ## Open in Xcode
 
@@ -70,4 +69,4 @@ To include `IMG_3898.jpg` and `IMG_3899.jpg` in the test run, prefix the test co
 - `Info.plist` sets `NSAllowsArbitraryLoads = true` because ATS has no CIDR exception for Tailscale `100.64.0.0/10` plaintext HTTP links; `CompanionProtocol.normalizeBaseURL` enforces the exact loopback/numeric-Tailscale plaintext restriction before any request is issued.
 - Sample field photos are kept outside Git and skipped when `TEST_RUNNER_OZTON_GPS_SAMPLE_DIR` is unset. They carry no calibrated intrinsics or surveyed pose. They verify strip recognition and the **No fix** state.
 - Robot outlines identify markers in the image. CAD tag mounts and robot pose alignment remain pending. Robot pose in the Hub still comes from robot telemetry.
-- Hold the iPhone upright in portrait for live capture. Physical capture, handset roll, live intrinsics, lens distortion, phone-to-Hub connectivity, and accuracy against a surveyed field reference remain unverified.
+- Simulator fixtures verify synthetic calibration and projection. Live iPhone capture latency, thermal behavior, lens distortion, and accuracy against a surveyed field reference remain unmeasured.
