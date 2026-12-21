@@ -22,7 +22,7 @@ impl Preferences {
     pub(crate) fn ui_scale(&self) -> f32 {
         self.scale
             .filter(|v| v.is_finite())
-            .unwrap_or(1.25)
+            .unwrap_or(1.0)
             .clamp(0.8, 2.0)
     }
 }

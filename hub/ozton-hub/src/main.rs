@@ -35,7 +35,7 @@ mod render3d;
 mod scene;
 mod sim_events;
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Instant};
 
 use desktop_feedback::Feedback;
 use desktop_project::{Preferences, prefs_path, write_json};
@@ -54,6 +54,7 @@ fn open_dialog(ext: &[&str]) -> Option<PathBuf> {
 
 #[derive(Default)]
 struct App {
+    startup: Option<Instant>,
     deployment: desktop_deploy::Deployment,
     terminal: desktop_terminal::Terminal,
     prefs: Preferences,
@@ -135,23 +136,33 @@ pub fn value_ui(ui: &mut eg::Ui, value: &Value) {
     ui.add(eg::Label::new(eg::RichText::new(text).monospace()).wrap());
 }
 fn main() -> std::process::ExitCode {
+    let startup = Instant::now();
     desktop_journal::initialize();
+    let mut viewport = eg::ViewportBuilder::default()
+        .with_title("Ozton Hub")
+        .with_app_id("ozton-hub")
+        .with_inner_size([1120.0, 680.0])
+        .with_min_inner_size([640.0, 420.0]);
+    match eframe::icon_data::from_png_bytes(include_bytes!(
+        "../../../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+    )) {
+        Ok(icon) => viewport = viewport.with_icon(icon),
+        Err(error) => desktop_journal::event("WARN", "hub", &format!("app icon: {error}")),
+    }
     let options = eframe::NativeOptions {
-        viewport: eg::ViewportBuilder::default()
-            .with_title("Ozton Hub")
-            .with_inner_size([1280.0, 720.0])
-            .with_min_inner_size([640.0, 420.0]),
+        viewport,
         renderer: eframe::Renderer::Wgpu,
         ..Default::default()
     };
     let result = eframe::run_native(
         "Ozton Hub",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             if let Some(render_state) = cc.wgpu_render_state.as_ref() {
                 render3d::init_renderer(render_state);
             }
             let mut app = App::new();
+            app.startup = Some(startup);
             app.field
                 .pending_recordings
                 .extend(std::env::args_os().skip(1).map(PathBuf::from));
@@ -191,6 +202,13 @@ impl eframe::App for App {
         }
 
         self.ui(ctx);
+        if let Some(startup) = self.startup.take() {
+            desktop_journal::event(
+                "INFO",
+                "hub",
+                format!("first frame prepared in {} ms", startup.elapsed().as_millis()),
+            );
+        }
         self.update_sim_input(ctx);
         self.field
             .publish(self.project.as_ref().and_then(|project| project.robot_tag));
