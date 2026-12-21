@@ -52,7 +52,7 @@ fn producer_publishes_bursts_while_the_inspector_view_is_held() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("live.log");
     let view = Arc::new(Mutex::new(Arc::new(View::default())));
-    let mut writer = Recording::open(&path, Arc::clone(&view), "test").unwrap();
+    let mut writer = Recording::open(&path, Arc::clone(&view), "test", &[]).unwrap();
     let held_view = view.lock().unwrap();
     let mut bytes = Vec::new();
     let count = 12_000;

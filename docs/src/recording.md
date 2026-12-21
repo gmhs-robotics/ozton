@@ -46,6 +46,8 @@ Version 4 starts with `OZLOG` followed by byte `04`. Each record has a two-byte 
 
 Replay flags recovered recordings and shows the amount of damage on hover. CLI inspection and MCP include `recording_integrity`, with separate counts for invalid frame candidates, bytes skipped during recovery, and trailing bytes from an incomplete frame. A damaged sync marker can add discarded bytes without producing a frame candidate. Transport and firmware drop reports track loss during capture, independently of these checks on the saved file.
 
+Host recorders create a run with its header in place. If a disk write fails partway through a batch, Hub and the headless simulator attempt to truncate the file to the preceding complete batch. An abrupt shutdown can still leave an incomplete tail. Replay recovers the readable frames and reports the damage.
+
 ## Controller USB
 
 Pair the V5 Controller with the Brain and plug the Controller into the computer. Start logging-enabled firmware, open **Field → Add → USB robot**, select the Controller and press **Connect**. The original capture saves automatically. Use **Stop & review** before uploading firmware so the uploader can acquire the Controller port.
