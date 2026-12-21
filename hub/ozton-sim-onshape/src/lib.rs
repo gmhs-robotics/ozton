@@ -14,11 +14,12 @@ pub mod placeholder;
 mod project_import;
 mod traversal;
 pub mod vex_catalog;
+mod wiring;
 
 use std::{collections::BTreeMap, path::Path};
 
 use ozton_robot::Robot;
-use ozton_sim_core::{CadModelSpec, SimRobotSpec, SpecSource};
+use ozton_sim_core::{CadModelSpec, SimRobotSpec, SpecSource, spec::OnshapeAssemblyId};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -85,6 +86,15 @@ pub fn import_assembly(
     meshes: &[TriangleMesh],
     robot_yaml: Option<&Robot>,
 ) -> Result<ImportResult, ImportError> {
+    import_with_wiring(doc, meshes, robot_yaml, None)
+}
+
+fn import_with_wiring(
+    doc: &OnshapeAssembly,
+    meshes: &[TriangleMesh],
+    robot_yaml: Option<&Robot>,
+    previous: Option<&SimRobotSpec>,
+) -> Result<ImportResult, ImportError> {
     let mut scene = traversal::traverse(doc, meshes)?;
     let name = if !doc.name.trim().is_empty() {
         doc.name.clone()
@@ -116,7 +126,21 @@ pub fn import_assembly(
     };
 
     let (rebase, frames, _split_wheels) = bodies::build(&mut scene, doc, meshes, &mut spec);
-    let report = mechanisms::synthesize(&mut scene, doc, &frames, rebase, &mut spec, robot_yaml)?;
+    let root = &doc.root_assembly;
+    let onshape_assembly = (!root.document_id.is_empty() && !root.element_id.is_empty()).then(|| {
+        OnshapeAssemblyId {
+            document_id: root.document_id.clone(),
+            element_id: root.element_id.clone(),
+        }
+    });
+    let mut wiring = wiring::DevicePorts::new(
+        &scene.parts,
+        robot_yaml,
+        onshape_assembly.as_ref(),
+        previous,
+    );
+    let mut report = mechanisms::synthesize(&mut scene, &frames, rebase, &mut spec, &mut wiring)?;
+    report.warnings.extend(wiring.warnings);
 
     let mut body_occurrences = BTreeMap::<_, Vec<_>>::new();
     for part in &scene.parts {
@@ -135,6 +159,8 @@ pub fn import_assembly(
         translation_m: math::pos(rebase),
         rotation_xyzw: math::quat(rebase),
         body_occurrences,
+        onshape_assembly,
+        component_occurrences: wiring.occurrences,
     });
 
     spec.validate()?;

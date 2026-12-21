@@ -38,6 +38,8 @@ Or launch **Ozton Hub** (`nix run .#hub`), open a project with a simulation conf
 
 The headless equivalent for a local assembly is `sim-import-onshape assembly.json /path/to/project/sim_robot.json --glb assembly.glb`. Use `source`, `out_spec_json`, and `glb` with the MCP tool `sim_import_onshape`. The importer reads `robot.yaml` beside the output. Use `sim-run` or `sim_run` in MCP to run the firmware and record a session under `runs/`.
 
+Reimport into the same `sim_robot.json` to carry forward saved device bindings. Hub, CLI, and MCP match the assembly's Onshape document and element IDs and each component's instance path, so renaming parts or moving ports in `robot.yaml` preserves the mapping. Review the import warnings and bind any replaced components or renamed hardware keys in **CAD device bindings**.
+
 ## Limitations
 
 Simulated physics, friction, motor response, and game-piece contacts help catch logic, geometry, and control-law bugs early, but they do not replace calibration or validation on a physical robot.

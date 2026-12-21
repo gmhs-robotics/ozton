@@ -6,40 +6,92 @@ use std::{
 };
 
 use ozton_robot::Robot;
+use ozton_sim_core::{SimRobotSpec, SpecError};
 use sha2::{Digest, Sha256};
 
 use crate::{
     ImportError, ImportResult, OnshapeAssembly, OnshapeClient, OnshapeConfig, OnshapeRef,
-    SpecSource, geometry, import_assembly,
+    SpecSource, geometry, import_with_wiring,
 };
 
 pub struct PreparedImport {
     result: ImportResult,
     glb: Option<Vec<u8>>,
+    destination: Option<Destination>,
+}
+
+struct Destination {
+    path: PathBuf,
+    original: Option<Vec<u8>>,
+}
+
+impl Destination {
+    fn read(path: &Path) -> Result<Option<Vec<u8>>, ImportError> {
+        match fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(source) => Err(SpecError::Io {
+                path: path.into(),
+                source,
+            }
+            .into()),
+        }
+    }
+
+    fn load(path: &Path) -> Result<Self, ImportError> {
+        Ok(Self {
+            path: path.into(),
+            original: Self::read(path)?,
+        })
+    }
+
+    fn previous_spec(&self) -> Result<Option<SimRobotSpec>, ImportError> {
+        let Some(bytes) = self.original.as_deref() else {
+            return Ok(None);
+        };
+        let spec: SimRobotSpec = serde_json::from_slice(bytes).map_err(|error| {
+            ImportError::Invalid(format!("Cannot read {}: {error}", self.path.display()))
+        })?;
+        spec.validate()?;
+        Ok(Some(spec))
+    }
+
+    fn directory(&self) -> &Path {
+        self.path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+    }
 }
 
 impl PreparedImport {
     pub fn from_files(
         assembly: &Path,
         glb: Option<&Path>,
-        robot_yaml: Option<&Path>,
+        output_spec: Option<&Path>,
     ) -> Result<Self, ImportError> {
         let doc = serde_json::from_slice(&fs::read(assembly)?)?;
-        Self::prepare(&doc, glb.map(fs::read).transpose()?, robot_yaml)
+        Self::prepare(&doc, glb.map(fs::read).transpose()?, output_spec)
     }
 
     pub fn from_onshape(
         config: &OnshapeConfig,
         reference: &OnshapeRef,
-        robot_yaml: Option<&Path>,
+        output_spec: Option<&Path>,
     ) -> Result<Self, ImportError> {
         let client = OnshapeClient::new(config);
         let mut doc = client.get_assembly(reference)?;
+        doc.root_assembly
+            .document_id
+            .clone_from(&reference.document_id);
+        doc.root_assembly
+            .element_id
+            .clone_from(&reference.element_id);
         if let Ok(properties) = client.get_mass_properties(reference) {
             doc.mass_properties = properties;
         }
         let bytes = client.export_glb(reference)?;
-        let mut import = Self::prepare(&doc, Some(bytes), robot_yaml)?;
+        let mut import = Self::prepare(&doc, Some(bytes), output_spec)?;
         import.result.spec.source = SpecSource::Onshape {
             document_id: reference.document_id.clone(),
             wvm_type: reference.wvm_type.clone(),
@@ -52,9 +104,19 @@ impl PreparedImport {
     fn prepare(
         doc: &OnshapeAssembly,
         glb: Option<Vec<u8>>,
-        robot_yaml: Option<&Path>,
+        output_spec: Option<&Path>,
     ) -> Result<Self, ImportError> {
-        let robot = robot_yaml
+        let destination = output_spec.map(Destination::load).transpose()?;
+        let previous = destination
+            .as_ref()
+            .map(Destination::previous_spec)
+            .transpose()?
+            .flatten();
+        let robot = destination
+            .as_ref()
+            .map(|destination| ozton_robot::source_path(destination.directory()))
+            .filter(|path| path.is_file())
+            .as_deref()
             .map(Robot::read)
             .transpose()
             .map_err(ozton_sim_core::SpecError::from)?;
@@ -63,7 +125,7 @@ impl PreparedImport {
             Some(_) => return Err(ImportError::Invalid("Expected a binary Onshape GLB".into())),
             None => Vec::new(),
         };
-        let mut result = import_assembly(doc, &meshes, robot.as_ref())?;
+        let mut result = import_with_wiring(doc, &meshes, robot.as_ref(), previous.as_ref())?;
         if glb.is_some() {
             let cad = result.spec.cad.as_ref().expect("assembly CAD metadata");
             let occurrences: std::collections::HashSet<_> = cad
@@ -88,18 +150,22 @@ impl PreparedImport {
                 ));
             }
         }
-        Ok(Self { result, glb })
+        Ok(Self {
+            result,
+            glb,
+            destination,
+        })
     }
 
     pub fn into_result(self) -> ImportResult {
         self.result
     }
 
-    pub fn save(mut self, spec_path: &Path) -> Result<ImportResult, ImportError> {
-        let directory = spec_path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
+    pub fn save(mut self) -> Result<ImportResult, ImportError> {
+        let destination = self.destination.take().ok_or_else(|| {
+            ImportError::Invalid("Saving a CAD import requires an output specification path".into())
+        })?;
+        let directory = destination.directory();
         fs::create_dir_all(directory)?;
         if let Some(bytes) = &self.glb {
             let cad = self
@@ -110,7 +176,13 @@ impl PreparedImport {
                 .expect("assembly CAD metadata");
             cad.glb_path = install_glb(directory, bytes)?;
         }
-        self.result.spec.write_json(spec_path)?;
+        if Destination::read(&destination.path)? != destination.original {
+            return Err(ImportError::Invalid(format!(
+                "{} changed during import. Reimport to use the saved configuration.",
+                destination.path.display()
+            )));
+        }
+        self.result.spec.write_json(&destination.path)?;
         Ok(self.result)
     }
 }

@@ -577,6 +577,12 @@ pub struct BrainScreenSpec {
     pub height_m: f64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OnshapeAssemblyId {
+    pub document_id: String,
+    pub element_id: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CadModelSpec {
     #[serde(default, skip_serializing_if = "is_empty_path")]
@@ -590,6 +596,11 @@ pub struct CadModelSpec {
     /// Maps each Rapier body ID to the full Onshape occurrence paths welded to it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub body_occurrences: BTreeMap<String, Vec<Vec<String>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onshape_assembly: Option<OnshapeAssemblyId>,
+    /// Maps each bindable component ID to its native Onshape instance path.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub component_occurrences: BTreeMap<String, Vec<String>>,
 }
 
 fn is_empty_path(path: &Path) -> bool {

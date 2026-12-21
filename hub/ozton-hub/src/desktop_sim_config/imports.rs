@@ -8,8 +8,7 @@ use super::SimConfigPanel;
 impl SimConfigPanel {
     pub(super) fn import_ui(&mut self, ui: &mut eg::Ui, root: &Path) {
         let busy = self.import_rx.is_some();
-        let robot_yaml = ozton_robot::source_path(root);
-        let hardware = robot_yaml.is_file().then_some(robot_yaml);
+        let output = root.join("sim_robot.json");
         ui.add_enabled_ui(!busy, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let with_model = ui.button("Import assembly & GLB…").clicked();
@@ -30,13 +29,9 @@ impl SimConfigPanel {
                         })
                         .flatten();
                     if !with_model || glb.is_some() {
-                        let hardware = hardware.clone();
+                        let output = output.clone();
                         self.start_import(ui, "Importing Onshape assembly…", move || {
-                            PreparedImport::from_files(
-                                &assembly,
-                                glb.as_deref(),
-                                hardware.as_deref(),
-                            )
+                            PreparedImport::from_files(&assembly, glb.as_deref(), Some(&output))
                         });
                     }
                 }
@@ -64,11 +59,7 @@ impl SimConfigPanel {
                     {
                         Ok((reference, config)) => {
                             self.start_import(ui, "Fetching Onshape assembly…", move || {
-                                PreparedImport::from_onshape(
-                                    &config,
-                                    &reference,
-                                    hardware.as_deref(),
-                                )
+                                PreparedImport::from_onshape(&config, &reference, Some(&output))
                             });
                         }
                         Err(error) => self.status_msg = Some((false, error.to_string())),
