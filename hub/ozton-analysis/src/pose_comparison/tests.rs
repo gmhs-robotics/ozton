@@ -209,21 +209,26 @@ fn aligns_two_events_and_fuses_the_wrapped_heading() {
         500,
         &[(100, 2.0, -PI + 0.1), (201, 4.0, -PI + 0.1)],
     );
-    let report = fuse(
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("fusion.log");
+    let alignment = Alignment::TwoEvents {
+        left_s: [0.1, 0.2],
+        right_s: [0.1, 0.201],
+    };
+    let options = FusionOptions {
+        left_variance: [1.0, 1.0, 1.0],
+        right_variance: [1.0, 1.0, 1.0],
+        left_weight: 0.5,
+        offset: 0,
+        limit: 1,
+    };
+    let report = fuse_to_recording(
         input(&left, "robot"),
         input(&right, "camera"),
-        Alignment::TwoEvents {
-            left_s: [0.1, 0.2],
-            right_s: [0.1, 0.201],
-        },
+        alignment,
         0.001,
-        FusionOptions {
-            left_variance: [1.0, 1.0, 1.0],
-            right_variance: [1.0, 1.0, 1.0],
-            left_weight: 0.5,
-            offset: 0,
-            limit: 1,
-        },
+        options,
+        &path,
     )
     .unwrap();
     assert_eq!(report["coverage"]["exact"], 2);
@@ -235,4 +240,40 @@ fn aligns_two_events_and_fuses_the_wrapped_heading() {
         report["fused"]["variance_m2_m2_rad2"],
         json!([1.0, 1.0, 1.0])
     );
+    let saved = log::read(&path).unwrap().remove(0);
+    let fused = Stream::read(input(&saved, "fusion")).unwrap();
+    assert_eq!(fused.samples.len(), 2);
+    assert_eq!(fused.samples[0].time_us, 8_100_000);
+    assert_eq!(fused.samples[1].pose.x, 3.0);
+    assert_eq!(saved.rows[2].num("second_event_s"), Some(0.201));
+    assert_eq!(saved.rows[2].text("input_source"), "camera");
+    let before = std::fs::read(&path).unwrap();
+    assert!(
+        fuse_to_recording(
+            input(&left, "robot"),
+            input(&right, "camera"),
+            alignment,
+            0.001,
+            options,
+            &path
+        )
+        .is_err()
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let empty = temp.path().join("empty.log");
+    assert!(
+        fuse_to_recording(
+            input(&left, "robot"),
+            input(&right, "camera"),
+            Alignment::ElapsedOrigins {
+                left_s: 0.0,
+                right_s: 10.0
+            },
+            0.001,
+            options,
+            &empty
+        )
+        .is_err()
+    );
+    assert!(!empty.exists());
 }

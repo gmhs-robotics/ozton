@@ -68,6 +68,7 @@ const TOOLS: &[ToolDef] = &[
             ("right_origin_s", "optional_number"),
             ("left_second_s", "optional_number"),
             ("right_second_s", "optional_number"),
+            ("out_log", "optional_string"),
         ],
     ),
     (
@@ -325,6 +326,7 @@ fn definitions() -> Vec<Value> {
                             | "sim_batch"
                             | "sim_calibrate"
                             | "sim_import_onshape"
+                            | "fuse_poses"
                     ),
                     "destructiveHint": false
                 }
@@ -532,6 +534,9 @@ fn call(params: &Value) -> Result<Value, String> {
                 }
                 return Err(format!("Missing {key}"));
             };
+            if name == "fuse_poses" && key == "out_log" {
+                args.push("--out-log".into());
+            }
             args.push(format_arg(key, kind, v)?);
         }
     }

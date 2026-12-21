@@ -22,6 +22,9 @@ impl Replay {
                 ));
         }
         super::joints::show(ui, s, self.t);
+        if s.streams.contains_key("ROBOT_POSE [source=fusion]") {
+            ui.colored_label(p.accent, "Fused pose");
+        }
         if let Some(status) = s.latest(s.competition_stream(), self.t) {
             let mode = match status.text("mode") {
                 "disabled" => ("Disabled", p.yellow),

@@ -14,7 +14,9 @@ pub struct FusionOptions {
     pub limit: usize,
 }
 
-#[derive(Serialize)]
+pub(super) const METHOD: &str = "diagonal_covariance_intersection";
+
+#[derive(Clone, Copy, Serialize)]
 pub(super) struct FusedPose {
     pub time_s: f64,
     pub x_m: f64,
@@ -73,22 +75,24 @@ impl Fusion {
         })
     }
 
-    pub(super) fn push(&mut self, time_s: f64, left: Pose, right: Pose) {
+    pub(super) fn push(&mut self, time_s: f64, left: Pose, right: Pose) -> Option<FusedPose> {
         let angle = wrap(right.heading - left.heading);
         // A single linearized Gaussian heading is ambiguous at antipodal headings.
         if (angle.abs() - std::f64::consts::PI).abs() <= f64::EPSILON {
             self.rejected += 1;
-            return;
+            return None;
         }
+        let pose = FusedPose {
+            time_s,
+            x_m: right.x * (1.0 - self.coefficients[0]) + left.x * self.coefficients[0],
+            y_m: right.y * (1.0 - self.coefficients[1]) + left.y * self.coefficients[1],
+            heading_rad: wrap(left.heading + angle * (1.0 - self.coefficients[2])),
+        };
         if self.count >= self.options.offset && self.page.len() < self.options.limit {
-            self.page.push(FusedPose {
-                time_s,
-                x_m: right.x * (1.0 - self.coefficients[0]) + left.x * self.coefficients[0],
-                y_m: right.y * (1.0 - self.coefficients[1]) + left.y * self.coefficients[1],
-                heading_rad: wrap(left.heading + angle * (1.0 - self.coefficients[2])),
-            });
+            self.page.push(pose);
         }
         self.count += 1;
+        Some(pose)
     }
 
     pub(super) fn next_offset(&self) -> Option<usize> {
@@ -96,7 +100,7 @@ impl Fusion {
         (next < self.count).then_some(next)
     }
 
-    pub(super) fn left_weight(&self) -> f64 {
-        self.options.left_weight
+    pub(super) fn options(&self) -> FusionOptions {
+        self.options
     }
 }

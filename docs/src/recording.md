@@ -8,6 +8,7 @@ Enable the firmware’s `logging` feature to record VEX telemetry. Ozton writes 
 | Hub USB | `<project>/runs/usb-*.log` | The firmware packets received over the Controller connection |
 | Simulator | `<project>/runs/` or a path supplied to the headless runner | Simulated robot pose, rigid-body joint positions, field objects and score, plus telemetry from logging-enabled simulated firmware |
 | iPhone companion | `<project>/runs/camera-*.log` | Camera pose from stock VEX GPS strips and chassis pose when a surveyed robot AprilTag is observed under a locked tripod calibration |
+| Offline pose fusion | New file supplied to CLI or MCP | Fused planar chassis pose and the inputs, alignment, and variance assumptions used to produce it |
 
 Review any of these files in **Field → Add → Replay**. **Review capture** opens the data already written by a live source. USB capture without an open project asks where to store its file.
 
@@ -19,7 +20,7 @@ cargo run --manifest-path hub/Cargo.toml -p ozton-cli -- export 1.log jsonl
 
 ## Streams, units and time
 
-- `ROBOT_POSE` uses `source=robot`, `source=simulation` or `source=camera`. All three use `x_m`, `y_m` and `heading_rad` in the field frame. The field origin is its center. Positive x points right, positive y points forward, and positive heading turns left from forward. The firmware flags registration and trust. Camera samples carry the map revision, tag, lock identity and reprojection error.
+- `ROBOT_POSE` uses `source=robot`, `source=simulation`, `source=camera` or `source=fusion`. Each uses `x_m`, `y_m` and `heading_rad` in the field frame. The field origin is its center. Positive x points right, positive y points forward, and positive heading turns left from forward. The firmware flags registration and trust. Camera samples carry the map revision, tag, lock identity and reprojection error. Fusion samples use the left stream's timestamps and mark segments across gaps, registration changes and camera lock changes. `FUSION_INPUT` identifies each input and its alignment and variances.
 - `CAMERA_POSE` is the optical center projected onto the field plane and the heading of the camera. Chassis pose from the robot tag is a separate `ROBOT_POSE` sample from the same exposure.
 - `JOINT_POSITION` carries a stable project-defined joint name, physical position, and optional velocity. Translation uses metres and metres per second. Rotation uses radians and radians per second. Override records the measured `lift` travel and `pivot` angle. A model can bind those names to CAD geometry for replay.
 - `COMPETITION_STATUS` records the initial state and changes observed by the firmware or the simulator. It identifies the source and carries `disabled`, `autonomous`, or `driver_control`, the connection status, and the control system. When both sources are present, Replay and analysis display mode intervals from the simulator's field control. Hardware streams identify devices by their smart port. Shared motor groups report the software command when available.
