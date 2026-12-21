@@ -2,7 +2,8 @@
 use std::path::Path;
 
 use eframe::egui as eg;
-use ozton_analysis::project::Project;
+use ozton_analysis::project::{Cad, Project};
+use ozton_sim_core::CadModelSpec;
 
 use crate::theme;
 
@@ -70,7 +71,7 @@ impl Editor {
         ui: &mut eg::Ui,
         p: &mut Project,
         root: &Path,
-        sim_cad: Option<&Path>,
+        sim_cad: Option<&CadModelSpec>,
     ) -> bool {
         let mut changed = false;
         ui.heading("Robot model");
@@ -112,6 +113,24 @@ impl Editor {
                 changed = true;
             }
         });
+        let alternate_model = sim_cad.filter(|sim| {
+            !p.cad
+                .as_ref()
+                .is_some_and(|visual| crate::desktop_geometry::matches_sim_model(root, visual, sim))
+        });
+        if let Some(sim) = alternate_model {
+            if ui.button("Use simulation model for replay").clicked() {
+                p.cad = Some(Cad {
+                    path: sim.glb_path.clone(),
+                    metres_per_unit: sim.metres_per_unit,
+                    translation_right_forward_up_m: sim.translation_m,
+                    rotation_xyzw: sim.rotation_xyzw,
+                    joints: Default::default(),
+                });
+                self.import_error = None;
+                changed = true;
+            }
+        }
         if let Some(error) = &self.import_error {
             ui.colored_label(theme::Palette::from_ui(ui).red, error);
         }
@@ -121,40 +140,47 @@ impl Editor {
                     .small()
                     .monospace(),
             );
-            ui.collapsing("Model alignment", |ui| {
-                changed |= ui
-                    .add(
-                        eg::DragValue::new(&mut cad.metres_per_unit)
-                            .speed(0.001)
-                            .prefix("Metres per model unit "),
-                    )
-                    .changed();
-                for (i, name) in ["Right", "Forward", "Up"].iter().enumerate() {
+            let uses_sim = sim_cad
+                .is_some_and(|sim| crate::desktop_geometry::matches_sim_model(root, cad, sim));
+            if !uses_sim {
+                ui.collapsing("Model alignment", |ui| {
                     changed |= ui
                         .add(
-                            eg::DragValue::new(&mut cad.translation_right_forward_up_m[i])
+                            eg::DragValue::new(&mut cad.metres_per_unit)
                                 .speed(0.001)
-                                .prefix(format!("{name} "))
-                                .suffix(" m"),
+                                .prefix("Metres per model unit "),
                         )
                         .changed();
-                }
-                for (i, name) in ["Qx", "Qy", "Qz", "Qw"].iter().enumerate() {
-                    changed |= ui
-                        .add(
-                            eg::DragValue::new(&mut cad.rotation_xyzw[i])
-                                .speed(0.01)
-                                .prefix(format!("{name} ")),
-                        )
-                        .changed();
-                }
-            });
+                    for (i, name) in ["Right", "Forward", "Up"].iter().enumerate() {
+                        changed |= ui
+                            .add(
+                                eg::DragValue::new(&mut cad.translation_right_forward_up_m[i])
+                                    .speed(0.001)
+                                    .prefix(format!("{name} "))
+                                    .suffix(" m"),
+                            )
+                            .changed();
+                    }
+                    for (i, name) in ["Qx", "Qy", "Qz", "Qw"].iter().enumerate() {
+                        changed |= ui
+                            .add(
+                                eg::DragValue::new(&mut cad.rotation_xyzw[i])
+                                    .speed(0.01)
+                                    .prefix(format!("{name} ")),
+                            )
+                            .changed();
+                    }
+                });
+            }
             changed |= self.joints.ui(ui, root, cad);
             if let Err(error) = cad.validate() {
                 ui.colored_label(theme::Palette::from_ui(ui).red, error);
             }
-        } else if let Some(path) = sim_cad {
-            ui.label(format!("Using simulation model · {}", path.display()));
+        } else if let Some(sim) = sim_cad {
+            ui.label(format!(
+                "Using simulation model · {}",
+                sim.glb_path.display()
+            ));
         } else {
             ui.label("Using the configured chassis box.");
         }

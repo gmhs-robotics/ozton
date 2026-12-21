@@ -275,8 +275,12 @@ const TOOLS: &[ToolDef] = &[
     ),
     (
         "sim_import_onshape",
-        "Import an Onshape assembly JSON snapshot or Onshape URL into a SimRobotSpec (optionally writing JSON to disk).",
-        &[("source", "string"), ("out_spec_json", "optional_string")],
+        "Import an Onshape assembly snapshot or URL. For a local snapshot, pass the GLB from the same revision and an output spec path to install a portable CAD model.",
+        &[
+            ("source", "string"),
+            ("out_spec_json", "optional_string"),
+            ("glb", "optional_string"),
+        ],
     ),
     (
         "sim_fields",
@@ -533,8 +537,10 @@ fn call(params: &Value) -> Result<Value, String> {
                 }
                 return Err(format!("Missing {key}"));
             };
-            if name == "fuse_poses" && key == "out_log" {
-                args.push("--out-log".into());
+            match (name, key) {
+                ("fuse_poses", "out_log") => args.push("--out-log".into()),
+                ("sim_import_onshape", "glb") => args.push("--glb".into()),
+                _ => {}
             }
             args.push(format_arg(key, kind, v)?);
         }

@@ -46,8 +46,7 @@ impl App {
                 let (spec, _) = self.sim_config.robot_spec(&root);
                 let sim_cad = spec
                     .and_then(|spec| spec.cad.as_ref())
-                    .map(|cad| cad.glb_path.as_path())
-                    .filter(|path| root.join(path).is_file());
+                    .filter(|cad| root.join(&cad.glb_path).is_file());
                 if let Some(project) = &mut self.project {
                     self.dirty |= self.editor.cad_ui(ui, project, &root, sim_cad);
                     ui.separator();

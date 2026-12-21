@@ -84,8 +84,13 @@ impl OnshapeClient {
     pub fn get_mass_properties(&self,r:&OnshapeRef)->Result<OnshapeMassProperties,ImportError>{
         self.get(r,"/massproperties","",|b|Ok(serde_json::from_slice(b)?))
     }
-    pub fn export_gltf_bytes(&self,r:&OnshapeRef)->Result<Vec<u8>,ImportError>{
-        self.get(r,"/gltf","",|b|Ok(b.to_vec()))
+    pub fn export_glb(&self,r:&OnshapeRef)->Result<Vec<u8>,ImportError>{
+        self.get(r,"/gltf","",|b|{
+            if !b.starts_with(b"glTF") {
+                return Err(ImportError::Api("Onshape GLB export returned a non-binary model".into()));
+            }
+            Ok(b.to_vec())
+        })
     }
 
     fn get<T>(&self,r:&OnshapeRef,endpoint:&str,query:&str,decode:impl Fn(&[u8])->Result<T,ImportError>)->Result<T,ImportError>{
@@ -97,7 +102,7 @@ impl OnshapeClient {
         if !(local || uri.scheme_str()==Some("https")) || uri.authority().is_none_or(|a|a.as_str().contains('@')) || uri.path()!="/" || uri.query().is_some(){return Err(invalid())}
         let path=format!("/api/v10/assemblies/d/{}/{}/{}/e/{}{endpoint}",r.document_id,r.wvm_type,r.wvm_id,r.element_id);
         let url=if query.is_empty(){format!("{base}{path}")}else{format!("{base}{path}?{query}")};
-        let cache=self.cfg.cache_dir.as_ref().map(|dir|dir.join(format!("{:x}.{}",Sha256::digest(&url),if endpoint=="/gltf"{"gltf"}else{"json"})));
+        let cache=self.cfg.cache_dir.as_ref().map(|dir|dir.join(format!("{:x}.{}",Sha256::digest(&url),if endpoint=="/gltf"{"glb"}else{"json"})));
         if let Some(file)=&cache && let Ok(bytes)=fs::read(file) {return decode(&bytes)}
         let now=SystemTime::now().duration_since(UNIX_EPOCH).map_err(|_|ImportError::Api("invalid system clock".into()))?;
         let date=http_date(now.as_secs());
@@ -112,7 +117,7 @@ impl OnshapeClient {
         let json="application/json";
         let auth=sign_request(&self.cfg,"GET",&nonce,&date,json,&path,query);
         let mut response=self.agent.get(url).header("On-Nonce",&nonce).header("Date",&date).header("Authorization",auth)
-         .header("Content-Type",json).header("Accept",if endpoint=="/gltf"{"model/gltf-binary, model/gltf+json, application/octet-stream"}else{json})
+         .header("Content-Type",json).header("Accept",if endpoint=="/gltf"{"model/gltf-binary"}else{json})
          .call().map_err(|e|ImportError::Api(match e{ureq::Error::StatusCode(code)=>format!("HTTP {code}"),_=>"request failed".into()}))?;
         if !response.status().is_success(){return Err(ImportError::Api(format!("HTTP {}",response.status().as_u16())))}
         let bytes=response.body_mut().with_config().limit(512*1024*1024).read_to_vec().map_err(|_|ImportError::Api("failed to read response".into()))?;

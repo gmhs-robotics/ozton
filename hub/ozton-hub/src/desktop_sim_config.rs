@@ -4,19 +4,16 @@
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
-    thread,
 };
 
 use eframe::egui as eg;
 use ozton_sim_core::{PhysicsParams, SimRobotSpec};
-use ozton_sim_onshape::{
-    import_assembly_json_with_robot_yaml, import_from_onshape, ImportReport, ImportResult,
-    OnshapeConfig, OnshapeRef,
-};
+use ozton_sim_onshape::{ImportReport, PreparedImport};
 
 mod device_bindings;
+mod imports;
 
-use crate::{theme, theme::Palette};
+use crate::{desktop_journal, theme, theme::Palette};
 
 pub struct SimConfigPanel {
     loaded_root: Option<PathBuf>,
@@ -25,7 +22,7 @@ pub struct SimConfigPanel {
     hardware: Option<ozton_robot::Robot>,
     has_saved_file: bool,
     onshape_url: String,
-    fetch_rx: Option<mpsc::Receiver<Result<ImportResult, String>>>,
+    import_rx: Option<mpsc::Receiver<Result<PreparedImport, String>>>,
     last_report: Option<ImportReport>,
     status_msg: Option<(bool, String)>,
 }
@@ -39,7 +36,7 @@ impl Default for SimConfigPanel {
             hardware: None,
             has_saved_file: false,
             onshape_url: String::new(),
-            fetch_rx: None,
+            import_rx: None,
             last_report: None,
             status_msg: None,
         }
@@ -60,6 +57,9 @@ impl SimConfigPanel {
     }
 
     pub fn reload(&mut self, root: &Path) {
+        if self.import_rx.take().is_some() {
+            self.status_msg = Some((false, "CAD import canceled because the project configuration reloaded".into()));
+        }
         self.revision += 1;
         self.loaded_root = Some(root.to_path_buf());
         self.hardware = ozton_robot::Robot::read(&ozton_robot::source_path(root)).ok();
@@ -79,38 +79,36 @@ impl SimConfigPanel {
     }
 
     pub fn poll(&mut self, root: &Path) -> Option<SimRobotSpec> {
-        let rx = self.fetch_rx.as_ref()?;
-        match rx.try_recv() {
-            Ok(Ok(res)) => {
-                self.fetch_rx = None;
-                return self.save_spec(root, res);
-            }
-            Ok(Err(err)) => {
-                self.fetch_rx = None;
-                self.status_msg = Some((false, err));
-            }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                self.fetch_rx = None;
-                self.status_msg = Some((false, "Onshape fetch thread stopped unexpectedly".into()));
-            }
-            Err(mpsc::TryRecvError::Empty) => {}
+        if self.loaded_root.as_deref() != Some(root) {
+            self.import_rx = None;
+            return None;
         }
-        None
-    }
-
-    fn save_spec(&mut self, root: &Path, res: ImportResult) -> Option<SimRobotSpec> {
-        let out_path = root.join("sim_robot.json");
-        match res.spec.write_json(&out_path) {
-            Ok(()) => {
+        let result = self.import_rx.as_ref()?.try_recv();
+        let prepared = match result {
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => Err("CAD import stopped unexpectedly".into()),
+            Ok(prepared) => prepared,
+        };
+        self.import_rx = None;
+        let path = root.join("sim_robot.json");
+        match prepared.and_then(|import| import.save(&path).map_err(|error| error.to_string())) {
+            Ok(result) => {
                 self.revision += 1;
                 self.has_saved_file = true;
-                self.spec = Some(res.spec);
-                self.last_report = Some(res.report);
-                self.status_msg = Some((true, format!("Saved {}", out_path.display())));
+                for warning in &result.report.warnings {
+                    desktop_journal::event("WARN", "cad_import", warning);
+                }
+                let message = format!("Saved {}", path.display());
+                desktop_journal::event("INFO", "cad_import", &message);
+                self.spec = Some(result.spec);
+                self.last_report = Some(result.report);
+                self.status_msg = Some((true, message));
                 self.spec.clone()
             }
-            Err(e) => {
-                self.status_msg = Some((false, format!("Failed to write sim_robot.json: {e}")));
+            Err(error) => {
+                let message = format!("CAD import failed. {error}");
+                desktop_journal::event("ERROR", "cad_import", &message);
+                self.status_msg = Some((false, message));
                 None
             }
         }
@@ -147,84 +145,8 @@ impl SimConfigPanel {
             }
 
             ui.add_space(4.0);
-            theme::eyebrow(ui, "ONSHAPE IMPORT & TEMPLATES");
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Import Onshape Assembly JSON…").clicked() {
-                    if let Some(json_path) = rfd::FileDialog::new()
-                        .add_filter("Onshape Assembly JSON", &["json"])
-                        .pick_file()
-                    {
-                        let ry_path = ozton_robot::source_path(root);
-                        let ry = ry_path.is_file().then_some(ry_path.as_path());
-                        match import_assembly_json_with_robot_yaml(&json_path, ry, None) {
-                            Ok(res) => {
-                                updated = self.save_spec(root, res).map(|spec| (spec, sim_running));
-                            }
-                            Err(e) => {
-                                self.status_msg =
-                                    Some((false, format!("Onshape JSON import failed: {e}")));
-                            }
-                        }
-                    }
-                }
-                if ui.button("Reload sim_robot.json").clicked() {
-                    self.reload(root);
-                    self.status_msg = Some((true, "Reloaded simulation spec".into()));
-                }
-            });
-
-            ui.horizontal(|ui| {
-                ui.label("Onshape URL");
-                ui.add(
-                    eg::TextEdit::singleline(&mut self.onshape_url)
-                        .hint_text("https://cad.onshape.com/documents/.../w/.../e/...")
-                        .desired_width((ui.available_width() - 165.0).max(120.0)),
-                );
-                let busy = self.fetch_rx.is_some();
-                if ui
-                    .add_enabled(
-                        !busy && !self.onshape_url.trim().is_empty(),
-                        eg::Button::new("Fetch from Onshape API"),
-                    )
-                    .clicked()
-                {
-                    match (
-                        OnshapeRef::parse_url(&self.onshape_url),
-                        OnshapeConfig::from_env(),
-                    ) {
-                        (Ok(r), Ok(cfg)) => {
-                            let ry_path = ozton_robot::source_path(root);
-                            let ry = ry_path.is_file().then_some(ry_path);
-                            let out_dir = root.join("cad");
-                            let (tx, rx) = mpsc::channel();
-                            self.fetch_rx = Some(rx);
-                            self.status_msg = Some((true, "Fetching Onshape assembly & GLB…".into()));
-                            thread::spawn(move || {
-                                let res = import_from_onshape(
-                                    &cfg,
-                                    &r,
-                                    ry.as_deref(),
-                                    Some(&out_dir),
-                                )
-                                .map_err(|e| format!("Onshape API import failed: {e}"));
-                                let _ = tx.send(res);
-                            });
-                        }
-                        (Err(e), _) => {
-                            self.status_msg = Some((false, format!("Invalid Onshape URL: {e}")));
-                        }
-                        (_, Err(e)) => {
-                            self.status_msg = Some((
-                                false,
-                                format!("Set ONSHAPE_ACCESS_KEY & ONSHAPE_SECRET_KEY: {e}"),
-                            ));
-                        }
-                    }
-                }
-                if busy {
-                    ui.spinner();
-                }
-            });
+            theme::eyebrow(ui, "ONSHAPE IMPORT");
+            self.import_ui(ui, root);
 
             if self.spec.is_none() {
                 ui.colored_label(
@@ -289,7 +211,11 @@ impl SimConfigPanel {
                 let _ = edited;
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    if theme::primary(ui, "Save sim_robot.json").clicked() {
+                    if ui
+                        .add_enabled_ui(self.import_rx.is_none(), |ui| theme::primary(ui, "Save sim_robot.json"))
+                        .inner
+                        .clicked()
+                    {
                         let out_path = root.join("sim_robot.json");
                         let checked = match &self.hardware {
                             Some(hardware) => spec.clone().with_project_devices(hardware).map(|_| ()),

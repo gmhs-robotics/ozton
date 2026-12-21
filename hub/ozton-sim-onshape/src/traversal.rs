@@ -84,6 +84,7 @@ impl Scene<'_> {
 struct Walker<'a> {
     doc: &'a OnshapeAssembly,
     meshes: &'a [TriangleMesh],
+    mesh_occurrences: HashMap<&'a [String], usize>,
     scene: Scene<'a>,
     occurrences: HashMap<&'a [String], &'a Occurrence>,
 }
@@ -224,14 +225,21 @@ impl<'a> Walker<'a> {
             .clone();
         let key = path.join("/");
         let names = [&key, &i.id, &name, &i.part_id];
-        let mesh = names
-            .iter()
-            .filter(|s| !s.is_empty())
-            .find_map(|s| self.meshes.iter().position(|m| m.name == s.as_str()))
+        let glb_path = self.scene.glb_path(&path);
+        let mesh = self
+            .mesh_occurrences
+            .get(glb_path.as_slice())
+            .or_else(|| self.mesh_occurrences.get(path.as_slice()))
+            .copied()
+            .or_else(|| {
+                names.iter().filter(|s| !s.is_empty()).find_map(|s| {
+                    self.meshes.iter().position(|m| m.occurrence.is_empty() && m.name == s.as_str())
+                })
+            })
             .or_else(|| {
                 self.meshes.iter().position(|m| {
-                    m.name
-                        .eq_ignore_ascii_case(name.split(" <").next().unwrap_or(&name))
+                    m.occurrence.is_empty()
+                        && m.name.eq_ignore_ascii_case(name.split(" <").next().unwrap_or(&name))
                 })
             });
         let bounds = mesh.and_then(|index| self.meshes[index].aabb());
@@ -358,9 +366,14 @@ pub(crate) fn traverse<'a>(
     doc: &'a OnshapeAssembly,
     meshes: &'a [TriangleMesh],
 ) -> Result<Scene<'a>, ImportError> {
+    let mut mesh_occurrences = HashMap::new();
+    for (index, mesh) in meshes.iter().enumerate().filter(|(_, mesh)| !mesh.occurrence.is_empty()) {
+        mesh_occurrences.entry(mesh.occurrence.as_slice()).or_insert(index);
+    }
     let mut walker = Walker {
         doc,
         meshes,
+        mesh_occurrences,
         occurrences: doc
             .root_assembly
             .occurrences

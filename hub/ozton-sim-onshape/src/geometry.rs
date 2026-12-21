@@ -1,12 +1,17 @@
 //! Triangle meshes in metres. STL has no unit metadata, so the caller supplies scale.
 use std::{fs,path::Path};
-use base64::{Engine,engine::general_purpose::STANDARD};
 use ozton_sim_core::ColliderShape;
 use crate::{ImportError,math::*};
+
+mod gltf;
+
+pub(crate) use gltf::decode_gltf;
+pub use gltf::{load_gltf, onshape_occurrence};
 
 #[derive(Debug,Clone)]
 pub struct TriangleMesh{
     pub name:String,
+    pub occurrence: Vec<String>,
     pub vertices:Vec<V>,
     pub triangles:Vec<[u32;3]>,
     pub transform:Matrix,
@@ -90,76 +95,5 @@ pub fn parse_stl(bytes:&[u8],metres_per_unit:f64)->Result<TriangleMesh,ImportErr
     if vertices.is_empty() || vertices.len()%3!=0{return Err(invalid("incomplete STL triangles"))}
     for p in &mut vertices{*p=scale(*p,metres_per_unit);if !p.iter().all(|x|x.is_finite()){return Err(invalid("nonfinite vertex"))}}
     let triangles=(0..vertices.len() as u32).step_by(3).map(|i|[i,i+1,i+2]).collect();
-    Ok(TriangleMesh{name:String::new(),vertices,triangles,transform:ID})
-}
-
-pub fn load_gltf(path:&Path)->Result<Vec<TriangleMesh>,ImportError>{
-    decode_gltf(&fs::read(path)?,path.parent())
-}
-pub(crate) fn decode_gltf(bytes:&[u8],dir:Option<&Path>)->Result<Vec<TriangleMesh>,ImportError>{
-    use gltf::buffer::Source;
-    let mut doc=gltf::Gltf::from_slice(bytes).map_err(|e|invalid(&e.to_string()))?;
-    let mut buffers=Vec::new();
-    for buffer in doc.document.buffers(){
-        let data=match buffer.source(){
-            Source::Bin=>doc.blob.take().ok_or_else(||invalid("missing GLB buffer"))?,
-            Source::Uri(uri) if uri.starts_with("data:")=>{
-                let (_,encoded)=uri.split_once(";base64,").ok_or_else(||invalid("expected base64 buffer"))?;
-                STANDARD.decode(encoded).map_err(|_|invalid("invalid base64"))?
-            }
-            Source::Uri(uri)=>{
-                let root=dir.ok_or_else(||invalid("external buffer requires a local file"))?.canonicalize()?;
-                let path=root.join(uri).canonicalize()?;
-                if !path.starts_with(root){return Err(invalid("buffer outside glTF directory"))}
-                fs::read(path)?
-            }
-        };
-        if data.len()<buffer.length(){return Err(invalid("truncated buffer"))}
-        buffers.push(data);
-    }
-    for view in doc.views(){
-        let len=buffers[view.buffer().index()].len();
-        if view.offset()>len || view.length()>len-view.offset(){return Err(invalid("invalid buffer view"))}
-    }
-    let mut meshes=Vec::new();
-    let mut stack=Vec::new();
-    if let Some(scene)=doc.default_scene().or_else(||doc.scenes().next()){
-        stack.extend(scene.nodes().map(|node|(node,ID)));
-    }else{
-        let children:std::collections::HashSet<_>=doc.nodes().flat_map(|n|n.children().map(|c|c.index())).collect();
-        stack.extend(doc.nodes().filter(|n|!children.contains(&n.index())).map(|node|(node,ID)));
-    }
-    let mut seen=std::collections::HashSet::new();
-    while let Some((node,parent))=stack.pop(){
-        if !seen.insert(node.index()){return Err(invalid("cyclic or shared glTF node"))}
-        let m=node.transform().matrix();
-        let transform=mul(parent,std::array::from_fn(|i|m[i%4][i/4] as f64));
-        stack.extend(node.children().map(|child|(child,transform)));
-        let Some(mesh)=node.mesh() else{continue};
-        let name=node.name().or(mesh.name()).map(str::to_owned).unwrap_or_else(||format!("node_{}",node.index()));
-        let mut vertices=vec![];
-        let mut triangles=vec![];
-        for prim in mesh.primitives(){
-            use gltf::mesh::Mode;
-            if !matches!(prim.mode(),Mode::Triangles|Mode::TriangleStrip|Mode::TriangleFan){continue}
-            let reader=prim.reader(|b|Some(&buffers[b.index()]));
-            let base=vertices.len() as u32;
-            let positions=reader.read_positions().ok_or_else(||invalid("missing positions"))?;
-            let count=positions.len() as u32;
-            let indices:Vec<_>=reader.read_indices().map(|r|r.into_u32().collect()).unwrap_or_else(||(0..count).collect());
-            if indices.iter().any(|i|*i>=count){return Err(invalid("index out of bounds"))}
-            vertices.extend(positions.map(|v|v.map(f64::from)));
-            let step=if prim.mode()==Mode::Triangles{3}else{1};
-            for i in (2..indices.len()).step_by(step){
-                let a=if prim.mode()==Mode::TriangleFan{0}else{i-2};
-                let mut tri=[indices[a],indices[i-1],indices[i]].map(|j|j+base);
-                if prim.mode()==Mode::TriangleStrip && i%2==1{tri.swap(0,1);}
-                triangles.push(tri);
-            }
-        }
-        if vertices.iter().flatten().any(|v|!v.is_finite()){return Err(invalid("nonfinite vertex"))}
-        if !triangles.is_empty(){meshes.push(TriangleMesh{name,vertices,triangles,transform});}
-    }
-    if meshes.is_empty(){return Err(invalid("no triangle nodes"))}
-    Ok(meshes)
+    Ok(TriangleMesh{name:String::new(),occurrence: Vec::new(),vertices,triangles,transform:ID})
 }

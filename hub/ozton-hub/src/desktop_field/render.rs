@@ -105,12 +105,16 @@ impl App {
             let sim = data.layout.is_some()
                 || recording
                     .is_some_and(|(_, s)| s.streams.contains_key(sim_events::SIM_POSE_STREAM));
+            let model_spec = spec.filter(|spec| {
+                sim || crate::desktop_geometry::visual_model_uses_sim(root, project, spec)
+            });
             self.geometry_cache.prepare(
                 &mut tab.geometry,
                 root,
                 project,
-                if sim { spec } else { None },
-                if sim { revision } else { 0 },
+                model_spec,
+                if model_spec.is_some() { revision } else { 0 },
+                !sim,
                 recording,
                 &mut self.feedback,
             );

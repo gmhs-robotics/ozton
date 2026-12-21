@@ -108,7 +108,11 @@ impl RobotModel {
         ))
     }
 
-    pub fn load_sim(spec: &SimRobotSpec, path: &Path) -> Result<Self, String> {
+    pub fn load_sim(
+        spec: &SimRobotSpec,
+        path: &Path,
+        replay_cad: Option<&Cad>,
+    ) -> Result<Self, String> {
         let started = Instant::now();
         let cad = spec
             .cad
@@ -166,11 +170,15 @@ impl RobotModel {
                 bindings.len()
             ),
         );
+        let articulation = match replay_cad {
+            Some(cad) => Articulation::bind(cad, &assembly)?,
+            None => Articulation::default(),
+        };
         Ok(Self::new(
             assembly,
             z_up_to_view() * rebase,
             bindings,
-            Articulation::default(),
+            articulation,
             path,
             started,
         ))
