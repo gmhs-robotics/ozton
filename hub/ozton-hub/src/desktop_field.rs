@@ -38,7 +38,6 @@ pub(crate) struct Workspace {
     pub secondary: Option<u64>,
     pub last_replay: Option<u64>,
     next_id: u64,
-    reveal_tab: Option<u64>,
     tiled: bool,
     pub split_mode: SplitMode,
     hide_sidebar: bool,
@@ -73,12 +72,15 @@ impl Workspace {
             detached: false,
         });
         self.focus(id);
-        self.reveal_tab = Some(id);
         id
     }
 
     pub fn focus(&mut self, id: u64) {
         if let Some(tab) = self.tabs.iter().find(|tab| tab.id == id) {
+            // Keep the other viewport visible when focus moves to the second pane.
+            if self.secondary == Some(id) && self.split_mode != SplitMode::Single {
+                self.secondary = self.active.filter(|&active| active != id);
+            }
             self.active = Some(id);
             if matches!(tab.source, Source::Replay { .. }) {
                 self.last_replay = Some(id);
@@ -118,11 +120,13 @@ impl Workspace {
             self.tiled = false;
         } else {
             self.tiled = false;
-            if self.secondary.is_none() || self.secondary == self.active {
+            if !self.tabs.iter().any(|tab| {
+                Some(tab.id) == self.secondary && !tab.detached && self.secondary != self.active
+            }) {
                 self.secondary = self
                     .tabs
                     .iter()
-                    .find(|tab| Some(tab.id) != self.active)
+                    .find(|tab| Some(tab.id) != self.active && !tab.detached)
                     .map(|tab| tab.id);
             }
         }
@@ -138,7 +142,7 @@ impl Workspace {
     }
 
     /// Safe close: if closing an active live USB or running Simulation session,
-    /// ask the user whether to keep running in the navigator, stop and close, or cancel.
+    /// ask the user whether to keep the session running, stop and close, or cancel.
     pub fn request_close(&mut self, id: u64) {
         let needs_confirm = self.tabs.iter().find(|t| t.id == id).is_some_and(|tab| {
             matches!(&tab.source, Source::Usb(live) if live.active())
@@ -189,6 +193,12 @@ impl Workspace {
             self.active = None;
             if let Some(neighbor) = self.tabs.get(index.min(self.tabs.len().saturating_sub(1))) {
                 self.focus(neighbor.id);
+                if self.split_mode != SplitMode::Single {
+                    self.set_split(self.split_mode);
+                    if self.secondary.is_none() {
+                        self.set_split(SplitMode::Single);
+                    }
+                }
             }
         }
     }

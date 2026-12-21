@@ -1,6 +1,6 @@
 use eframe::egui as eg;
 
-use super::super::{Data, Source, SplitMode, Tab, Workspace, render::paint_tab_3d};
+use super::super::{render::paint_tab_3d, Data, Source, SplitMode, Tab, Workspace};
 use crate::{desktop_replay::draw_fps_overlay, theme};
 
 impl Tab {
@@ -19,18 +19,28 @@ impl Tab {
             return;
         }
         let p = theme::Palette::from_ui_context(ctx);
-        let min = if self.replay.show_plots { 196.0 } else { 56.0 };
-        let max = (ctx.screen_rect().height() * 0.42).max(min);
+        let frame = eg::Frame::new()
+            .fill(p.panel)
+            .stroke(eg::Stroke::new(1.0_f32, p.border))
+            .inner_margin(eg::Margin::symmetric(12, 10));
+        let width = ctx.available_rect().width() - frame.total_margin().sum().x;
+        let compact = crate::desktop_replay::Replay::compact_transport(width);
+        let transport = if compact { 94.0 } else { 56.0 };
+        let min = if self.replay.show_plots {
+            transport + 100.0
+        } else {
+            transport
+        };
+        let max = if self.replay.show_plots {
+            (ctx.available_rect().height() * 0.5).max(min)
+        } else {
+            min
+        };
         eg::TopBottomPanel::bottom("field_timeline")
             .resizable(self.replay.show_plots)
             .height_range(min..=max)
             .default_height(min)
-            .frame(
-                eg::Frame::new()
-                    .fill(p.panel)
-                    .stroke(eg::Stroke::new(1.0_f32, p.border))
-                    .inner_margin(eg::Margin::symmetric(16, 10)),
-            )
+            .frame(frame)
             .show(ctx, |ui| {
                 ui.push_id(self.id, |ui| {
                     self.replay.timeline(ui, session, data.streaming)
@@ -45,8 +55,7 @@ impl Tab {
                 crate::sim_events::sim_truth_at(s, self.replay.t)
                     .map(|tr| (tr.pose.x, tr.pose.y, tr.pose.heading))
                     .or_else(|| {
-                        crate::scene::estimate_at(s, self.replay.t)
-                            .map(|p| (p.x, p.y, p.h))
+                        crate::scene::estimate_at(s, self.replay.t).map(|p| (p.x, p.y, p.h))
                     })
             });
             theme::inspector_eyebrow(ui, "ROBOT POSE");
@@ -54,12 +63,7 @@ impl Tab {
                 Some((x, y, h)) => {
                     theme::inspector_row(ui, "X", &format!("{:.1} in", x * 39.3701), true);
                     theme::inspector_row(ui, "Y", &format!("{:.1} in", y * 39.3701), true);
-                    theme::inspector_row(
-                        ui,
-                        "Heading",
-                        &format!("{:.1}°", h.to_degrees()),
-                        true,
-                    );
+                    theme::inspector_row(ui, "Heading", &format!("{:.1}°", h.to_degrees()), true);
                 }
                 None => {
                     theme::inspector_row(ui, "X", "—", false);
@@ -67,11 +71,10 @@ impl Tab {
                     theme::inspector_row(ui, "Heading", "—", false);
                 }
             }
-            ui.add_space(16.0);
+            ui.add_space(8.0);
             theme::inspector_eyebrow(ui, "DISPLAY");
             self.replay.display_inspector_rows(ui, self.default_view());
-            ui.add_space(14.0);
-            theme::inspector_eyebrow(ui, "SESSION");
+            ui.add_space(8.0);
         }
     }
 
@@ -112,39 +115,32 @@ impl Tab {
 
 impl Workspace {
     pub(super) fn viewports(&mut self, ui: &mut eg::Ui) {
-        let visible: Vec<u64> = match self.split_mode {
-            SplitMode::SplitRight | SplitMode::SplitBelow => {
-                let mut ids = Vec::new();
-                if let Some(a) = self
-                    .active
-                    .filter(|id| self.tabs.iter().any(|t| t.id == *id && !t.detached))
-                {
-                    ids.push(a);
-                }
-                if let Some(b) = self.secondary.filter(|b| {
-                    Some(*b) != self.active && self.tabs.iter().any(|t| t.id == *b && !t.detached)
-                }) {
-                    ids.push(b);
-                }
-                ids
-            }
-            SplitMode::Single => self
-                .tabs
-                .iter()
-                .filter(|tab| !tab.detached && (Some(tab.id) == self.active || (self.tiled && tab.pinned)))
-                .map(|tab| tab.id)
-                .collect(),
-        };
+        // Keep panes in creation order so focusing one never moves it under a drag.
+        let visible: Vec<u64> = self
+            .tabs
+            .iter()
+            .filter(|tab| {
+                !tab.detached
+                    && (Some(tab.id) == self.active
+                        || match self.split_mode {
+                            SplitMode::Single => self.tiled && tab.pinned,
+                            SplitMode::SplitRight | SplitMode::SplitBelow => {
+                                Some(tab.id) == self.secondary
+                            }
+                        })
+            })
+            .map(|tab| tab.id)
+            .collect();
         if visible.is_empty() {
             ui.centered_and_justified(|ui| {
-                ui.label("Open a USB, Camera, Replay, or Simulation session from + Source.")
+                ui.label("Session detached. Use Layout to bring it back.")
             });
             return;
         }
         let available = ui.available_rect_before_wrap().intersect(ui.clip_rect());
         let mut focus = None;
         let active = self.active;
-        let show_titles = visible.len() > 1 || self.hide_sidebar;
+        let show_titles = visible.len() > 1;
         let rects: Vec<eg::Rect> = match (self.split_mode, visible.len()) {
             (SplitMode::SplitRight, 2) => {
                 let mid = available.center().x;

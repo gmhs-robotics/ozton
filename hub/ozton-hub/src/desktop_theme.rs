@@ -1,6 +1,6 @@
-//! Native desktop styling based on the existing Vsim 2 visual language.
-use eg::{Color32, RichText, Stroke, Vec2};
+//! Native desktop styling from the Ozton Design Contract v2.1.
 use eframe::egui as eg;
+use eg::{Color32, RichText, Stroke, Vec2};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,13 +184,13 @@ pub fn apply(ctx: &eg::Context, light: bool, accent: Accent) {
         widget.weak_bg_fill = fill;
         widget.bg_stroke = Stroke::new(1.0_f32, line);
         widget.fg_stroke = Stroke::new(1.0_f32, fg);
-        widget.corner_radius = eg::CornerRadius::same(4);
+        widget.corner_radius = eg::CornerRadius::same(6);
         widget.expansion = 0.0;
     }
     style.visuals = v;
-    style.spacing.item_spacing = Vec2::new(8.0, 7.0);
+    style.spacing.item_spacing = Vec2::new(8.0, 6.0);
     style.spacing.button_padding = Vec2::new(10.0, 5.0);
-    style.spacing.interact_size = Vec2::new(34.0, 27.0);
+    style.spacing.interact_size = Vec2::new(32.0, 32.0);
     style.spacing.indent = 16.0;
     style.spacing.slider_width = 195.0;
     style.spacing.window_margin = eg::Margin::same(14);
@@ -215,7 +215,6 @@ pub fn panel(ui: &eg::Ui) -> eg::Frame {
     eg::Frame::new()
         .fill(p.panel)
         .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(eg::CornerRadius::same(6))
         .inner_margin(eg::Margin::same(12))
 }
 
@@ -228,52 +227,15 @@ pub fn eyebrow(ui: &mut eg::Ui, text: &str) {
 }
 
 pub fn section(ui: &mut eg::Ui, title: &str, detail: &str) {
-    ui.label(RichText::new(title.to_uppercase()).font(display_font(26.0)));
+    ui.label(RichText::new(title).size(22.0).strong());
     if !detail.is_empty() {
         ui.label(RichText::new(detail).color(Palette::from_ui(ui).dim));
     }
     ui.add_space(6.0);
 }
 
-pub fn tile(ui: &mut eg::Ui, text: &str, active: bool) -> eg::Response {
-    let p = Palette::from_ui(ui);
-    let response = ui.add_sized(
-        [ui.available_width(), 34.0],
-        eg::Button::new(RichText::new(text.to_uppercase()).color(if active {
-            p.accent
-        } else {
-            p.text
-        }))
-        .selected(active)
-        .truncate(),
-    );
-    if active || response.hovered() || response.has_focus() {
-        let rail =
-            eg::Rect::from_min_size(response.rect.min, Vec2::new(4.0, response.rect.height()));
-        ui.painter().rect_filled(rail, 0.0, p.accent);
-    }
-    response
-}
-
 pub fn primary(ui: &mut eg::Ui, label: &str) -> eg::Response {
-    let p = Palette::from_ui(ui);
-    let ink = if ui.visuals().dark_mode {
-        rgb(0x121317)
-    } else {
-        Color32::WHITE
-    };
-    ui.scope(|ui| {
-        let widgets = &mut ui.visuals_mut().widgets;
-        widgets.inactive.weak_bg_fill = p.accent;
-        widgets.hovered.weak_bg_fill = p.accent.lerp_to_gamma(ink, 0.13);
-        widgets.active.weak_bg_fill = p.accent.lerp_to_gamma(ink, 0.23);
-        ui.add(
-            eg::Button::new(RichText::new(label.to_uppercase()).color(ink))
-                .stroke(Stroke::new(1.0_f32, p.accent))
-                .min_size(Vec2::new(0.0, 32.0)),
-        )
-    })
-    .inner
+    v2_button(ui, label, ButtonVariant::Primary)
 }
 
 pub fn tabs(ui: &mut eg::Ui, selected: &mut usize, names: &[&str]) -> bool {
@@ -318,42 +280,56 @@ pub fn compact_metric(ui: &mut eg::Ui, label: &str, value: &str, color: Color32)
         });
 }
 
-
-/// Exact Ozton Design Contract v2.1 `#mark` (64×64 viewBox) rendered as 8 convex quads.
-pub fn draw_mark(painter: &eg::Painter, rect: eg::Rect, color: Color32) {
-    let sx = rect.width() / 64.0;
-    let sy = rect.height() / 64.0;
-    let pt = |x: f32, y: f32| eg::pos2(rect.min.x + x * sx, rect.min.y + y * sy);
-    const QUADS: [[(f32, f32); 4]; 8] = [
-        [(2.0, 16.0), (16.0, 2.0), (21.0, 14.0), (14.0, 21.0)],
-        [(2.0, 16.0), (14.0, 21.0), (14.0, 33.0), (2.0, 45.0)],
-        [(16.0, 2.0), (48.0, 2.0), (42.0, 14.0), (21.0, 14.0)],
-        [(48.0, 2.0), (59.0, 13.0), (58.0, 14.0), (42.0, 14.0)],
-        [(42.0, 14.0), (58.0, 14.0), (22.0, 50.0), (6.0, 50.0)],
-        [(6.0, 50.0), (22.0, 50.0), (16.0, 62.0), (5.0, 51.0)],
-        [(22.0, 50.0), (43.0, 50.0), (48.0, 62.0), (16.0, 62.0)],
-        [(50.0, 31.0), (62.0, 19.0), (62.0, 48.0), (48.0, 62.0)],
+/// The 18 vertices of design/mark.svg in path order. One indexed mesh avoids
+/// antialiasing seams across the diagonal and preserves both inner bevels.
+pub fn hub_mark(ui: &mut eg::Ui) {
+    const PATH: [(u8, u8); 18] = [
+        (16, 2),
+        (48, 2),
+        (59, 13),
+        (22, 50),
+        (43, 50),
+        (50, 43),
+        (50, 31),
+        (62, 19),
+        (62, 48),
+        (48, 62),
+        (16, 62),
+        (5, 51),
+        (42, 14),
+        (21, 14),
+        (14, 21),
+        (14, 33),
+        (2, 45),
+        (2, 16),
     ];
-    for quad in QUADS {
-        painter.add(eg::Shape::convex_polygon(
-            quad.into_iter().map(|(x, y)| pt(x, y)).collect(),
-            color,
-            Stroke::NONE,
-        ));
+    let (tile, response) = ui.allocate_exact_size(Vec2::splat(32.0), eg::Sense::hover());
+    response.on_hover_text("Ozton Hub");
+    ui.painter().rect_filled(tile, 6.0, rgb(0x121317));
+    let rect = tile.shrink(4.0);
+    let mut mesh = eg::Mesh::default();
+    for (x, y) in PATH {
+        mesh.colored_vertex(
+            rect.min + Vec2::new(x.into(), y.into()) * (rect.width() / 64.0),
+            rgb(0xF5C518),
+        );
     }
-    // Inner lower-right bevel triangle connecting (43,50), (50,43), (48,62)
-    painter.add(eg::Shape::convex_polygon(
-        vec![pt(43.0, 50.0), pt(50.0, 43.0), pt(48.0, 62.0)],
-        color,
-        Stroke::NONE,
-    ));
+    mesh.indices.extend_from_slice(&[
+        17, 14, 15, 17, 15, 16, 17, 0, 13, 17, 13, 14, 0, 1, 12, 0, 12, 13, 1, 2, 12, 12, 2, 3, 12,
+        3, 11, 11, 3, 10, 3, 4, 9, 3, 9, 10, 4, 5, 8, 4, 8, 9, 5, 6, 7, 5, 7, 8,
+    ]);
+    ui.painter().add(mesh);
 }
 
 /// sRGB channel blend per Ozton Design Contract v2.1 §05 (8% hover, 14% press).
 pub fn blend_srgb(base: Color32, tint: Color32, factor: f32) -> Color32 {
     let f = factor.clamp(0.0, 1.0);
     let mix = |a: u8, b: u8| ((a as f32) * (1.0 - f) + (b as f32) * f).round() as u8;
-    Color32::from_rgb(mix(base.r(), tint.r()), mix(base.g(), tint.g()), mix(base.b(), tint.b()))
+    Color32::from_rgb(
+        mix(base.r(), tint.r()),
+        mix(base.g(), tint.g()),
+        mix(base.b(), tint.b()),
+    )
 }
 
 /// v2.1 desktop primary / secondary / quiet / danger button (32 px height, 6 px radius).
@@ -361,9 +337,18 @@ pub fn v2_button(ui: &mut eg::Ui, label: &str, variant: ButtonVariant) -> eg::Re
     let p = Palette::from_ui(ui);
     let (fill, fg, stroke) = match variant {
         ButtonVariant::Primary => (p.accent, p.on_action, Stroke::new(1.0_f32, p.accent)),
-        ButtonVariant::Secondary => (rgb(0x292C34), p.text, Stroke::new(1.0_f32, p.outline)),
+        ButtonVariant::Secondary => (p.raised, p.text, Stroke::new(1.0_f32, p.outline)),
         ButtonVariant::Quiet => (Color32::TRANSPARENT, p.text, Stroke::NONE),
-        ButtonVariant::Danger => (Color32::TRANSPARENT, p.danger, Stroke::new(1.0_f32, p.danger)),
+        ButtonVariant::Danger => (
+            Color32::TRANSPARENT,
+            p.danger,
+            Stroke::new(1.0_f32, p.danger),
+        ),
+    };
+    let base = if fill == Color32::TRANSPARENT {
+        p.panel
+    } else {
+        fill
     };
     let active_fg = if variant == ButtonVariant::Danger {
         p.danger_pressed
@@ -377,11 +362,11 @@ pub fn v2_button(ui: &mut eg::Ui, label: &str, variant: ButtonVariant) -> eg::Re
         w.inactive.bg_fill = fill;
         w.hovered.weak_bg_fill = match variant {
             ButtonVariant::Primary => blend_srgb(p.accent, rgb(0x121317), 0.08),
-            _ => blend_srgb(fill, fg, 0.08),
+            _ => blend_srgb(base, fg, 0.08),
         };
         w.active.weak_bg_fill = match variant {
             ButtonVariant::Primary => blend_srgb(p.accent, rgb(0x121317), 0.14),
-            _ => blend_srgb(fill, active_fg, 0.14),
+            _ => blend_srgb(base, active_fg, 0.14),
         };
         ui.add(
             eg::Button::new(RichText::new(label).size(14.0).strong().color(fg))
@@ -400,45 +385,6 @@ pub enum ButtonVariant {
     Secondary,
     Quiet,
     Danger,
-}
-
-/// v2.1 36 px navigation / session list row with 3 px leading accent rail when selected
-/// and crisp left-aligned label matching Plate 02.
-pub fn nav_row(ui: &mut eg::Ui, label: &str, selected: bool) -> eg::Response {
-    let p = Palette::from_ui(ui);
-    let desired = Vec2::new(ui.available_width(), 36.0);
-    let (rect, response) = ui.allocate_exact_size(desired, eg::Sense::click());
-    let fill = if selected {
-        rgb(0x292C34)
-    } else if response.hovered() {
-        blend_srgb(p.bg, p.text, 0.06)
-    } else {
-        Color32::TRANSPARENT
-    };
-    if fill != Color32::TRANSPARENT {
-        ui.painter().rect_filled(rect, 6.0, fill);
-    }
-    if selected {
-        let rail = eg::Rect::from_min_size(
-            eg::pos2(rect.min.x, rect.min.y + 4.0),
-            Vec2::new(3.0, (rect.height() - 8.0).max(4.0)),
-        );
-        ui.painter().rect_filled(rail, 0.0, p.accent);
-    }
-    let text_color = if selected || response.hovered() {
-        p.text
-    } else {
-        p.muted
-    };
-    let galley = ui.painter().layout(
-        label.to_owned(),
-        eg::FontId::proportional(14.5),
-        text_color,
-        (rect.width() - 28.0).max(16.0),
-    );
-    let text_pos = eg::pos2(rect.min.x + 18.0, rect.center().y - galley.size().y * 0.5);
-    ui.painter().galley(text_pos, galley, text_color);
-    response
 }
 
 /// v2.1 Inspector section eyebrow (`12 px` semibold muted) + key/value row with 1 px divider.
@@ -492,7 +438,7 @@ pub fn inspector_control_row(ui: &mut eg::Ui, label: &str, add_control: impl FnO
 /// Responsive breakpoint rules from Ozton Design Contract v2.1 §06.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResponsiveLayout {
-    pub show_nav: bool,
+    pub workspace_tabs: bool,
     pub show_inspector: bool,
     pub inspector_overlay: bool,
 }
@@ -500,19 +446,19 @@ pub struct ResponsiveLayout {
 pub fn responsive_layout(client_width: f32) -> ResponsiveLayout {
     if client_width >= 1010.0 {
         ResponsiveLayout {
-            show_nav: true,
+            workspace_tabs: true,
             show_inspector: true,
             inspector_overlay: false,
         }
     } else if client_width >= 769.0 {
         ResponsiveLayout {
-            show_nav: false,
+            workspace_tabs: false,
             show_inspector: true,
             inspector_overlay: false,
         }
     } else {
         ResponsiveLayout {
-            show_nav: false,
+            workspace_tabs: false,
             show_inspector: false,
             inspector_overlay: true,
         }
