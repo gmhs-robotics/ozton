@@ -18,9 +18,17 @@ kernel void fieldSelect(device const LandmarkObservation *gps [[buffer(0)]],
     uint bestQuality = 0, bestIndex = 0;
     for (uint i = 0; i < size; ++i) {
         uint4 id = candidates[i].identity;
-        if (id.x == 0 || id.y != landmark || id.w <= bestQuality) continue;
-        bestQuality = id.w;
-        bestIndex = i;
+        if (id.x == 0 || id.y != landmark) continue;
+        bool better = id.w > bestQuality;
+        if (!better && id.w == bestQuality && bestQuality > 0) {
+            float2 a = candidates[i].image[0];
+            float2 b = candidates[bestIndex].image[0];
+            better = (a.x < b.x) || (a.x == b.x && a.y < b.y);
+        }
+        if (better) {
+            bestQuality = id.w;
+            bestIndex = i;
+        }
     }
     if (!bestQuality) return;
 
