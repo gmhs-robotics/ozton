@@ -10,7 +10,15 @@ final class ScannerDiagnosticsTests: XCTestCase {
         let t = Date(timeIntervalSince1970: 1_000)
         let strip = FieldOutline(kind: .gps, id: 1, corners: [])
         let tag = FieldOutline(kind: .robotTag, id: 200, corners: [])
-        func frame(width: Int, outlines: [FieldOutline], at offset: Double) -> LiveCameraFrame {
+        let fix = GpsPoseEstimate(
+            xM: 0.1, yM: 0.2, zM: 0.9, headingRad: 0.45,
+            reprojectionRMSEPx: 0.2, inlierRatio: 1, pointCount: 12,
+            stripIDs: [1], intrinsicsSource: .captureDevice,
+            fieldMap: FieldMapIdentity(id: "ozton-vex-gps", revision: 1)
+        )
+        func frame(
+            width: Int, outlines: [FieldOutline], at offset: Double, pose: GpsPoseEstimate? = nil
+        ) -> LiveCameraFrame {
             let date = t.addingTimeInterval(offset)
             let metrics = ScannerMetrics(
                 gpuTimeMs: 0, commandTimeMs: 0, totalTimeMs: 0, analyzedFPS: 30,
@@ -19,18 +27,20 @@ final class ScannerDiagnosticsTests: XCTestCase {
             )
             return LiveCameraFrame(
                 id: 1, capturedAt: date, captureUnixUs: 1,
-                analysis: FieldAnalysis(outlines: outlines, pose: nil, status: .noSupport),
+                analysis: FieldAnalysis(outlines: outlines, pose: pose, status: pose == nil ? .noSupport : .localized),
                 metrics: metrics, jpeg: nil
             )
         }
         var overlay = ScannerOverlayState(orientation: .up)
-        overlay.observe(frame(width: 1920, outlines: [strip], at: 0))
+        overlay.observe(frame(width: 1920, outlines: [strip], at: 0, pose: fix))
         let missed = frame(width: 1920, outlines: [], at: 0.033)
         overlay.observe(missed)
         XCTAssertEqual(overlay.snapshot(at: missed.capturedAt)?.outlines, [strip])
+        XCTAssertEqual(overlay.snapshot(at: missed.capturedAt)?.pose?.headingRad, fix.headingRad)
         XCTAssertTrue(missed.analysis.outlines.isEmpty)
+        XCTAssertNil(missed.analysis.pose)
         XCTAssertNil(overlay.snapshot(at: t.addingTimeInterval(0.101)))
-        overlay.observe(frame(width: 1920, outlines: [strip], at: 0.2))
+        overlay.observe(frame(width: 1920, outlines: [strip], at: 0.2, pose: fix))
         overlay.observe(frame(width: 1280, outlines: [], at: 0.21))
         XCTAssertNil(overlay.snapshot(at: t.addingTimeInterval(0.21)))
 
