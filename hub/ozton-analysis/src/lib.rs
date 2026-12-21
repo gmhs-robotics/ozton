@@ -7,6 +7,7 @@ pub mod deploy;
 pub mod drivetrain_fit;
 pub mod journal;
 pub mod log;
+pub mod mechanism_playback;
 pub mod pose_comparison;
 pub mod project;
 pub mod recording_timing;

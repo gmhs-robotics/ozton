@@ -10,6 +10,7 @@ use std::{
 };
 
 use ozton_analysis::project::{Cad, CadJoint, Config};
+use ozton_diagnostics::wire::JointPosition;
 use ozton_sim_core::{SimRobotSpec, protocol::BodyPose};
 
 use self::{articulation::Articulation, glb::Assembly};
@@ -248,7 +249,7 @@ impl RobotModel {
     pub fn draw_recorded<'a>(
         &self,
         world: Mat4,
-        observations: impl Iterator<Item = &'a ozton_analysis::log::Row>,
+        observations: impl Iterator<Item = JointPosition<'a>>,
     ) {
         let pose = self.articulation.pose(observations);
         if pose.is_empty() {

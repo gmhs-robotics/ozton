@@ -1,10 +1,8 @@
 //! Replay transforms for surveyed CAD joints.
 use std::collections::BTreeMap;
 
-use ozton_analysis::{
-    log::Row,
-    project::{CadJoint, CadJointMotion},
-};
+use ozton_analysis::project::{CadJoint, CadJointMotion};
+use ozton_diagnostics::wire::{JointPosition, JointSource};
 
 use super::glb::Instance;
 use crate::render3d::{Mat4, Quat, Vec3, vec3};
@@ -81,24 +79,20 @@ impl Articulation {
         (Self { axes, per_instance }, issues)
     }
 
-    pub(super) fn pose<'a>(&self, observations: impl Iterator<Item = &'a Row>) -> Vec<Mat4> {
+    pub(super) fn pose<'a>(
+        &self,
+        observations: impl Iterator<Item = JointPosition<'a>>,
+    ) -> Vec<Mat4> {
         let mut transforms = vec![Mat4::IDENTITY; self.axes.len()];
-        for row in observations.filter(|row| row.text("source") == "robot") {
-            let Some(index) = self
-                .axes
-                .iter()
-                .position(|axis| axis.name == row.text("name"))
-            else {
+        for joint in observations.filter(|joint| joint.source == JointSource::Robot) {
+            let Some(index) = self.axes.iter().position(|axis| axis.name == joint.name) else {
                 continue;
             };
             let axis = &self.axes[index];
-            if row.text("unit") != axis.motion.unit() {
+            if joint.unit.symbol() != axis.motion.unit() {
                 continue;
             }
-            let Some(position) = row.num("position").map(|value| value as f32) else {
-                continue;
-            };
-            transforms[index] = axis.transform(position - axis.rest);
+            transforms[index] = axis.transform(joint.position as f32 - axis.rest);
         }
         transforms
     }
@@ -136,7 +130,8 @@ mod tests {
     fn reimport_rebinds_recorded_motion_and_reports_replaced_occurrences() {
         use std::time::Duration;
 
-        use ozton_diagnostics::wire::{FILE_HEADER, JointPosition, JointSource, JointUnit};
+        use ozton_analysis::mechanism_playback;
+        use ozton_diagnostics::wire::{FILE_HEADER, JointUnit};
 
         let joint = |part: &str| CadJoint {
             motion: CadJointMotion::Translation,
@@ -156,27 +151,26 @@ mod tests {
             path: vec![occurrence.into()],
             nodes: vec![node],
         };
+        let mut bytes = FILE_HEADER.to_vec();
         let mut frame = Vec::new();
-        JointPosition {
-            source: JointSource::Robot,
-            name: "lift",
-            unit: JointUnit::Metres,
-            position: 0.35,
-            velocity: None,
+        for (ms, position) in [(10, 0.15), (50, 0.55)] {
+            JointPosition {
+                source: JointSource::Robot,
+                name: "lift",
+                unit: JointUnit::Metres,
+                position,
+                velocity: None,
+            }
+            .encode(&mut frame, Duration::from_millis(ms))
+            .unwrap();
+            bytes.extend_from_slice(&frame);
         }
-        .encode(&mut frame, Duration::from_millis(10))
-        .unwrap();
-        let recording = ozton_analysis::log::parse(
-            [FILE_HEADER.as_slice(), frame.as_slice()]
-                .concat()
-                .as_slice(),
-        )
-        .unwrap();
+        let recording = ozton_analysis::log::parse(bytes.as_slice()).unwrap();
 
         let initial = [mesh(7, "lift-carriage"), mesh(8, "arm-old")];
         let (model, issues) = Articulation::bind(&joints, &initial);
         assert!(issues.is_empty());
-        let pose = model.pose(recording[0].rows.iter());
+        let pose = model.pose(mechanism_playback::at(&recording[0], 0.020));
         let lift = Mat4::from_translation(vec3(0.0, 0.25, 0.0));
         assert!(model.transform_instance(0, &pose).abs_diff_eq(lift, 1e-6));
 
@@ -186,7 +180,7 @@ mod tests {
             issues,
             ["CAD joint arm does not match any displayed geometry"]
         );
-        let pose = model.pose(recording[0].rows.iter());
+        let pose = model.pose(mechanism_playback::at(&recording[0], 0.020));
         assert_eq!(model.transform_instance(0, &pose), Mat4::IDENTITY);
         assert!(model.transform_instance(1, &pose).abs_diff_eq(lift, 1e-6));
     }
