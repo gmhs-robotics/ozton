@@ -609,6 +609,15 @@ pub struct OnshapeAssemblyId {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CadConnector {
+    pub id: String,
+    pub name: String,
+    pub owner: String,
+    pub body_id: String,
+    pub position_body_m: [f64; 3],
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CadModelSpec {
     /// Path relative to project root (canonically `cad/robot.ozcad/meshes.glb`).
     pub glb_path: std::path::PathBuf,
@@ -627,6 +636,8 @@ pub struct CadModelSpec {
     /// Maps each bindable CAD component ID to its native Onshape occurrence path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub component_occurrences: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connectors: Vec<CadConnector>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

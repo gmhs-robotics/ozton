@@ -2,6 +2,7 @@
 
 mod contacts;
 mod mechanics;
+mod rubber_bands;
 mod sensors;
 #[cfg(test)]
 mod tests;
@@ -285,6 +286,7 @@ impl PhysicsWorld {
         let dt = dt_s / steps as f64;
         for _ in 0..steps {
             self.step_mechanics(dt);
+            self.engine.step_rubber_bands(dt);
             self.engine.sim.integration_parameters.dt = dt;
             self.engine.sim.step();
             self.step_contact_surfaces(dt);

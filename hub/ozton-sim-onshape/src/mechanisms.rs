@@ -343,6 +343,7 @@ pub(crate) fn extract_constraints(
         .filter(|m| m.auto_revolute_joint_id.is_some())
         .count();
 
+    let connectors = crate::connectors::extract(scene, &built);
     let report = ImportReport {
         robot_name: robot_name.to_owned(),
         total_occurrences: scene.parts.len(),
@@ -370,6 +371,7 @@ pub(crate) fn extract_constraints(
         cad_bounds_min_onshape_m: built.bounds_min_onshape_m,
         cad_bounds_max_onshape_m: built.bounds_max_onshape_m,
         bodies: built.bodies,
+        connectors,
         joints,
         gear_relations,
         rotational_dofs,

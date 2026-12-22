@@ -237,6 +237,19 @@ fn load_preserved_overrides(
     ov.gear_relations.retain(|rid, _| rel_ids.contains(rid.as_str()));
     ov.wheel_friction.retain(|bid, _| body_ids.contains(bid.as_str()));
     ov.sensor_overrides.retain(|sid, _| sensor_ids.contains(sid.as_str()));
+    for (id, band) in &ov.components.rubber_bands {
+        let [a, b] = band.anchors.each_ref().map(|id| {
+            constraints
+                .connectors
+                .iter()
+                .find(|connector| connector.id == *id)
+        });
+        if !matches!((a, b), (Some(a), Some(b)) if a.body_id != b.body_id) {
+            warnings.push(format!(
+                "Review rubber band '{id}': its connectors are missing or now share a rigid body"
+            ));
+        }
+    }
     ov.device_bindings.retain(|cid, dev| {
         let keep = motor_ids.contains(cid.as_str()) || sensor_ids.contains(cid.as_str());
         if !keep {

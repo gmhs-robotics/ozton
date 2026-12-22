@@ -214,6 +214,8 @@ pub struct CadConstraints {
     pub cad_bounds_min_onshape_m: [f64; 3],
     pub cad_bounds_max_onshape_m: [f64; 3],
     pub bodies: Vec<CadBodySpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connectors: Vec<super::CadConnector>,
     pub joints: Vec<CadRevoluteJoint>,
     pub gear_relations: Vec<CadGearRelation>,
     pub rotational_dofs: Vec<RotationalDofChain>,
@@ -692,6 +694,19 @@ impl RobotCadBundle {
         };
 
         let glb_path = Path::new(BUNDLE_DIR).join(&self.manifest.meshes_file);
+        let connectors = self
+            .constraints
+            .connectors
+            .iter()
+            .cloned()
+            .map(|mut connector| {
+                if connector.body_id == chassis_id {
+                    connector.position_body_m =
+                        origin.point_to_drivetrain(connector.position_body_m);
+                }
+                connector
+            })
+            .collect();
         let mut spec = SimRobotSpec {
             components: self.overrides.components.clone(),
             schema_version: SIM_SPEC_SCHEMA_VERSION,
@@ -726,6 +741,7 @@ impl RobotCadBundle {
                     element_id: self.manifest.onshape.element_id.clone(),
                 }),
                 component_occurrences,
+                connectors,
             }),
             start_poses: self.overrides.start_poses.clone(),
         };

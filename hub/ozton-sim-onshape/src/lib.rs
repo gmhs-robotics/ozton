@@ -8,6 +8,7 @@
 pub mod assembly;
 mod bodies;
 pub mod client;
+mod connectors;
 pub mod geometry;
 mod mass;
 mod math;
