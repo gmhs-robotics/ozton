@@ -61,9 +61,9 @@ Inactive sessions continue to capture or play. USB captures use one port per ses
 
 Open an Ozton robot project, then select **Robot**. **Hardware** writes the project's `robot.yaml`. Select a distance sensor or another port in the 3D preview to edit the V5 smart port, mount, and device settings. Application Rust code owns routines and mechanism behavior. Hub's simulator runs authored firmware and Field reviews captured behavior.
 
-- **Model & field → Replay joints** binds recorded signals to moving geometry. With a simulation assembly imported, select the Onshape occurrence for each mechanism so the bindings follow subsequent CAD imports. To supply a separate visual model, use **Import GLB…**, then align it to the tracking origin in **Model alignment**.
+- **Model & field → Replay joints** binds recorded signals to moving geometry in the imported Onshape CAD bundle (`cad/robot.ozcad/meshes.glb`). Select the Onshape occurrence for each mechanism so the bindings follow subsequent Onshape re-imports.
 - **AprilTag** records the physical tag ID, printed black-square size, and surveyed tag center and heading in robot coordinates. The phone reads this configuration when paired. Use IDs 200–255 from tag36h11.
-- **Simulation** imports an Onshape assembly from JSON or the Onshape API. Open **CAD device bindings** to review the imported matches and bind each CAD component to its device in **Hardware**. Choose **Save sim_robot.json** to save the bindings. New simulations use current port numbers, cartridge selection, and reversal from `robot.yaml`. For a chassis-mounted distance sensor, a surveyed mount supplies the position and yaw in the chassis frame. Sensors attached to moving bodies follow their CAD mounts. Check assembly joints, gear mates, mount geometry, mass and friction before running a simulation. A display GLB supplies visual geometry. Use an assembly spec to simulate physical joints and actuators.
+- **Simulation** imports a canonical Onshape CAD bundle (`cad/robot.ozcad/`) strictly from an Onshape assembly URL. Review explicit revolute mates, gear relations, auto-detected motor→revolute assignments, separate Onshape vs. Drivetrain origins, V5 Brain & Battery (real CAD or mock), and Brain Smart Port bindings against `robot.yaml`, then click **Save Overrides** to persist `cad/robot.ozcad/overrides.json`. Wires are never modeled in CAD; all Smart Port wiring lives in `robot.yaml` and `overrides.json`.
 
 ## Pair an iPhone
 
@@ -143,11 +143,11 @@ ozton-cli builds /path/to/my-robot
 
 To expose the read, analysis, and calibration tools over stdio MCP, point your client at the absolute `ozton-cli` binary path with args `["mcp"]`.
 
-Run the checked-in Clawbot assembly and its authored firmware from the Ozton checkout:
+Run the standalone 28002A drivetrain example and its authored firmware from the Ozton checkout:
 
 ```sh
 nix develop .#hub -c ./hub/target/release/ozton-cli sim-run \
-  examples/clawbot-v5 "Clawbot Demo" empty 8 321
+  examples/drivetrain-28002a "Drivetrain Test" empty 8 321
 ```
 
 Open the returned `log_path` with **Field → + Source → Replay recording…**. Expand the joint inspector to see mechanism motion, or pass the same path to `channels` to check actual sample rates. The MCP equivalent is `sim_run`.
