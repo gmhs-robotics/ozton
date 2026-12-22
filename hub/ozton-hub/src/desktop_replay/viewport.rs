@@ -28,15 +28,18 @@ impl Replay {
             s,
             cfg,
             scene::Trail::new(self.t, self.full_trail, self.future),
-            &self.layers,
-            self.ranges,
-            self.reference,
+            scene::Overlays {
+                layers: &self.layers,
+                ranges: self.ranges,
+                reference: self.reference,
+            },
             assets,
             robot_model,
             self.layout,
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn render_live(
         &self,
         rect: eg::Rect,
@@ -44,6 +47,7 @@ impl Replay {
         assets: Option<&models::Assets>,
         robot_model: Option<&models::RobotModel>,
         pose: Option<[f32; 3]>,
+        layout: scene::FieldLayout,
         optical_camera: Option<&dyn Camera>,
     ) {
         if let Some(camera) = optical_camera {
@@ -53,7 +57,7 @@ impl Replay {
             return;
         }
         if let Some(assets) = assets {
-            scene::draw_field(cfg, assets, scene::FieldLayout::Match);
+            scene::draw_field(cfg, assets, layout);
         }
         if let Some(position) = pose {
             scene::draw_live_robot(position, cfg, robot_model);
@@ -121,7 +125,7 @@ impl Replay {
             let camera = self.build_camera(rect, self.pan, 1.0, true);
             self.set_scene_camera(&camera);
             if let Some(assets) = assets {
-                scene::draw_field(cfg, assets, scene::FieldLayout::Match);
+                scene::draw_field(cfg, assets, self.layout);
             }
             camera
         } else {
@@ -247,6 +251,46 @@ fn draw_robot_grid() {
         let cz = if i == 0 { axis_z } else { minor };
         draw_line_3d(vec3(-half, 0.0, v), vec3(half, 0.0, v), cx);
         draw_line_3d(vec3(v, 0.0, -half), vec3(v, 0.0, half), cz);
+    }
+}
+
+impl Replay {
+    pub(crate) fn simulation_legend(&self, ui: &eg::Ui, rect: eg::Rect, session: &Session) {
+        let Some(truth) = crate::sim_events::sim_truth_at(session, self.t) else {
+            return;
+        };
+        let paint = ui.painter_at(rect);
+        let mut anchor = rect.left_bottom() + eg::vec2(14., -14.);
+        let mut entry = |text: &str, color| {
+            let galley =
+                paint.layout_no_wrap(text.to_owned(), eg::FontId::proportional(13.), color);
+            let pos = anchor - eg::vec2(0., galley.size().y);
+            paint.rect_filled(
+                eg::Rect::from_min_size(pos, galley.size()).expand(4.),
+                3.,
+                eg::Color32::from_black_alpha(210),
+            );
+            paint.galley(pos, galley, color);
+            anchor.y -= 26.;
+        };
+        entry("Actual", eg::Color32::from_rgb(38, 242, 217));
+        if self.layers[0] {
+            if let Some(p) = scene::registered_estimate(session, self.t) {
+                let mm = (truth.pose.x - p.x).hypot(truth.pose.y - p.y) * 1000.;
+                entry(
+                    &format!("Estimated · {mm:.0} mm drift"),
+                    eg::Color32::YELLOW,
+                );
+            } else {
+                entry("No registered estimate", eg::Color32::LIGHT_GRAY);
+            }
+        }
+        if self.reference
+            && (session.active_path_id(self.t).is_some()
+                || session.latest("MOTION_TARGET", self.t).is_some())
+        {
+            entry("– – Intended", eg::Color32::WHITE);
+        }
     }
 }
 

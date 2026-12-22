@@ -1,3 +1,4 @@
+mod intent;
 mod recorded_pose;
 mod trail;
 
@@ -110,7 +111,7 @@ fn line(a: Vec3, b: Vec3, c: Color) {
     draw_line_3d(a, b, c);
 }
 pub fn path_color(i: usize) -> Color {
-    [SKYBLUE, ORANGE, LIME, MAGENTA, YELLOW, PINK][i % 6]
+    [YELLOW, ORANGE, LIME, MAGENTA, SKYBLUE, PINK][i % 6]
 }
 pub const POSES: [&str; 5] = [
     "ROBOT_POSE [source=robot]",
@@ -200,16 +201,20 @@ fn field_interp(s: &Session, stream: &str, t: f64, registration: &Row) -> Option
     }
 }
 
+pub(crate) fn registered_estimate(s: &Session, t: f64) -> Option<Pose> {
+    let reg = s.latest("LOCALIZATION_REGISTER", t)?;
+    [POSES[0], "MOTION_STEP", "PATH_TICK"]
+        .into_iter()
+        .find_map(|key| field_interp(s, key, t, reg))
+}
+
 pub fn estimate_at(s: &Session, t: f64) -> Option<Pose> {
     let Some(reg) = s.latest("LOCALIZATION_REGISTER", t) else {
         return recorded_pose::Source::Camera
             .at(s, t)
             .or_else(|| recorded_pose::Source::Fusion.at(s, t));
     };
-    field_interp(s, POSES[0], t, reg)
-        .or_else(|| field_interp(s, "MOTION_STEP", t, reg))
-        .or_else(|| field_interp(s, "PATH_TICK", t, reg))
-        .or_else(|| Pose::read_start(reg))
+    registered_estimate(s, t).or_else(|| Pose::read_start(reg))
 }
 pub fn range_color(index: &str) -> Color {
     match index {
@@ -379,7 +384,7 @@ impl TouchTracker {
 }
 #[test]
 fn viewport_tracks_resize_and_ui_scale() {
-    use eframe::egui::{Rect, pos2};
+    use eframe::egui::{pos2, Rect};
     let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0));
     let rect = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 450.0));
     assert_eq!(
@@ -409,7 +414,7 @@ fn draw_field_maybe_dynamic(
     layout: FieldLayout,
     dynamic_pieces: Option<&[DynamicPiece]>,
 ) {
-    if let Some(pieces) = dynamic_pieces {
+    if let Some(pieces) = dynamic_pieces.filter(|_| layout != FieldLayout::Empty) {
         assets.draw_field_dynamic(pieces);
         for obstacle in &cfg.obstacles {
             draw_cube(
@@ -569,13 +574,17 @@ fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
         line(point(i), point(i + 1), MAGENTA);
     }
 }
+pub(crate) struct Overlays<'a> {
+    pub layers: &'a [bool; 5],
+    pub ranges: bool,
+    pub reference: bool,
+}
+
 pub(crate) fn draw(
     s: &Session,
     cfg: &Config,
     trail: Trail,
-    layers: &[bool; 5],
-    ranges: bool,
-    reference: bool,
+    overlays: Overlays<'_>,
     assets: Option<&crate::models::Assets>,
     robot_model: Option<&crate::models::RobotModel>,
     layout: FieldLayout,
@@ -584,9 +593,9 @@ pub(crate) fn draw(
         s,
         cfg,
         trail,
-        layers,
-        ranges,
-        reference,
+        overlays.layers,
+        overlays.ranges,
+        overlays.reference,
         assets,
         robot_model,
         layout,
@@ -886,7 +895,7 @@ pub(crate) fn draw_sim(
         draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
     }
 
-    if let Some(sc) = score {
+    if let Some(sc) = score.filter(|_| layout != FieldLayout::Empty) {
         draw_toggle_indicators(sc);
     }
 
@@ -901,6 +910,23 @@ pub(crate) fn draw_sim(
         let world = chassis_3d(pose_3d, cfg, robot_model, bodies, show_screen);
         let ring = if colliding { RED } else { trail_color };
         outline_world(pose_3d, world, cfg, 0.012, ring);
+        if layers[0] {
+            if let (Some(model), Some(pose)) = (
+                robot_model,
+                s.and_then(|session| registered_estimate(session, trail.cursor)),
+            ) {
+                // Only shift the planar pose. Keep the simulated height, tilt and joint angles.
+                let actual = Mat4::from_translation(ground(pose_3d.x, pose_3d.y, 0.0))
+                    * Mat4::from_rotation_y(pose_3d.heading);
+                let shift = pose.world_transform(cfg) * actual.inverse();
+                model.draw_sim_in_frame(
+                    shift * world,
+                    bodies,
+                    shift,
+                    Some(Color { a: 0.22, ..YELLOW }),
+                );
+            }
+        }
     }
 }
 
@@ -946,7 +972,15 @@ fn draw_inner(
         if !layers[i] {
             continue;
         }
-        trail.draw_registered(s, k, i, reg, next_registration);
+        let stream = if i == 0 {
+            [*k, "MOTION_STEP", "PATH_TICK"]
+                .into_iter()
+                .find(|key| field_latest(s, key, t, reg).is_some())
+                .unwrap_or(k)
+        } else {
+            k
+        };
+        trail.draw_registered(s, stream, i, reg, next_registration);
         if i != 0 {
             if let Some(p) = field_latest(s, k, t, reg)
                 .filter(|r| r.time.is_some_and(|v| t - v < 0.5))
@@ -957,6 +991,7 @@ fn draw_inner(
         }
     }
     if reference {
+        intent::draw(s, t, reg);
         // Draw the firmware's reference, not a fit to the measured trace.
         if let Some(id) = s.active_path_id(t) {
             let samples = s.path_samples(id);
@@ -986,7 +1021,11 @@ fn draw_inner(
         outline(p, cfg, 0.03, GREEN);
         draw_sphere(ground(p.x, p.y, 0.03), 0.03, None, GREEN);
     }
-    if let Some(p) = estimate_at(s, t) {
+    if let Some(p) = if draw_estimate_chassis {
+        estimate_at(s, t)
+    } else {
+        registered_estimate(s, t).filter(|_| layers[0])
+    } {
         if draw_estimate_chassis {
             if let Some(model) = robot_model {
                 model.draw_recorded(

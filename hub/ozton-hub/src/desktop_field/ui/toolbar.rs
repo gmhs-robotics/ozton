@@ -142,7 +142,8 @@ impl Workspace {
         };
         if !matches!(tab.source, Source::Camera(_)) {
             let default_view = tab.default_view();
-            ui.push_id(tab.id, |ui| tab.replay.view_menus(ui, default_view));
+            let simulation = matches!(tab.source, Source::Simulation(_));
+            ui.push_id(tab.id, |ui| tab.replay.view_menus(ui, default_view, simulation));
         }
     }
 }

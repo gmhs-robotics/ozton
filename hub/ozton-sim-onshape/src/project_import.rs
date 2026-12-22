@@ -1,223 +1,272 @@
-//! Validate CAD input before installing a portable project specification and model.
+//! Onshape-URL-only bundle importer producing canonical `cad/robot.ozcad/` bundles
+//! (`bundle.json`, `meshes.glb`, `constraints.json`, and preserved `overrides.json`).
+
 use std::{
+    collections::HashSet,
     fs,
     io::{ErrorKind, Write},
     path::{Path, PathBuf},
 };
 
-use ozton_robot::Robot;
-use ozton_sim_core::{SimRobotSpec, SpecError};
+use ozton_sim_core::{
+    BUNDLE_CONSTRAINTS_FILE, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE, BUNDLE_OVERRIDES_FILE,
+    BUNDLE_SCHEMA_VERSION, BundleManifest, CadConstraints, CadOverrides, OnshapeSource,
+    RobotCadBundle,
+};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    ImportError, ImportResult, OnshapeAssembly, OnshapeClient, OnshapeConfig, OnshapeRef,
-    SpecSource, geometry, import_with_wiring,
+    ImportError, ImportReport, ImportResult, OnshapeAssembly, OnshapeClient, OnshapeConfig,
+    OnshapeRef, bodies, geometry, mechanisms, traversal,
 };
 
 pub struct PreparedImport {
-    result: ImportResult,
-    glb: Option<Vec<u8>>,
-    destination: Option<Destination>,
-}
-
-struct Destination {
-    path: PathBuf,
-    original: Option<Vec<u8>>,
-}
-
-impl Destination {
-    fn read(path: &Path) -> Result<Option<Vec<u8>>, ImportError> {
-        match fs::read(path) {
-            Ok(bytes) => Ok(Some(bytes)),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-            Err(source) => Err(SpecError::Io {
-                path: path.into(),
-                source,
-            }
-            .into()),
-        }
-    }
-
-    fn load(path: &Path) -> Result<Self, ImportError> {
-        Ok(Self {
-            path: path.into(),
-            original: Self::read(path)?,
-        })
-    }
-
-    fn previous_spec(&self) -> Result<Option<SimRobotSpec>, ImportError> {
-        let Some(bytes) = self.original.as_deref() else {
-            return Ok(None);
-        };
-        let spec: SimRobotSpec = serde_json::from_slice(bytes).map_err(|error| {
-            ImportError::Invalid(format!("Cannot read {}: {error}", self.path.display()))
-        })?;
-        spec.validate()?;
-        Ok(Some(spec))
-    }
-
-    fn directory(&self) -> &Path {
-        self.path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."))
-    }
+    manifest: BundleManifest,
+    constraints: CadConstraints,
+    overrides: CadOverrides,
+    glb: Vec<u8>,
+    report: ImportReport,
+    bundle_dir: PathBuf,
 }
 
 impl PreparedImport {
-    pub fn from_files(
-        assembly: &Path,
-        glb: Option<&Path>,
-        output_spec: Option<&Path>,
-    ) -> Result<Self, ImportError> {
-        let doc = serde_json::from_slice(&fs::read(assembly)?)?;
-        Self::prepare(&doc, glb.map(fs::read).transpose()?, output_spec)
-    }
-
+    /// Fetch and validate a live Onshape assembly URL, preparing an atomic install into
+    /// `<project_root>/cad/robot.ozcad/`. Existing manual overrides in `overrides.json` are preserved.
     pub fn from_onshape(
         config: &OnshapeConfig,
         reference: &OnshapeRef,
-        output_spec: Option<&Path>,
+        project_root: &Path,
     ) -> Result<Self, ImportError> {
         let client = OnshapeClient::new(config);
         let mut doc = client.get_assembly(reference)?;
-        let revision = reference.pin_workspace(&doc.root_assembly.document_microversion)?;
+        let microversion = doc.root_assembly.document_microversion.clone();
+        let revision = reference.pin_workspace(&microversion)?;
         doc.root_assembly
             .document_id
             .clone_from(&reference.document_id);
         doc.root_assembly
             .element_id
             .clone_from(&reference.element_id);
+
+        if let Ok(Some(elem_name)) = client.get_element_name(&revision) {
+            doc.name = elem_name;
+        }
         let mass_warning = match client.get_mass_properties(&revision) {
             Ok(properties) => {
                 doc.mass_properties = properties;
                 None
             }
             Err(error) => Some(format!(
-                "Onshape assembly mass properties are unavailable ({error}). Review estimated masses and moments of inertia before using the simulation."
+                "Onshape assembly mass properties unavailable ({error}); using geometry estimates"
             )),
         };
-        let bytes = client.export_glb(&revision)?;
-        let mut import = Self::prepare(&doc, Some(bytes), output_spec)?;
-        import.result.report.warnings.extend(mass_warning);
-        import.result.spec.source = SpecSource::Onshape {
+        let glb = client.export_glb(&revision)?;
+        let source = OnshapeSource {
+            url: reference.canonical_url(&config.base_url),
             document_id: revision.document_id,
             wvm_type: revision.wvm_type,
             wvm_id: revision.wvm_id,
+            microversion: if microversion.is_empty() {
+                reference.wvm_id.clone()
+            } else {
+                microversion
+            },
             element_id: revision.element_id,
         };
-        Ok(import)
+        let mut prepared = Self::from_onshape_snapshot(&doc, glb, source, project_root)?;
+        prepared.report.warnings.extend(mass_warning);
+        Ok(prepared)
     }
 
-    fn prepare(
+    /// Build a canonical bundle from an already-fetched Onshape REST snapshot (used internally
+    /// for offline deterministic tests and cached fixture generation without repeating API calls).
+    #[doc(hidden)]
+    pub fn from_onshape_snapshot(
         doc: &OnshapeAssembly,
-        glb: Option<Vec<u8>>,
-        output_spec: Option<&Path>,
+        glb: Vec<u8>,
+        source: OnshapeSource,
+        project_root: &Path,
     ) -> Result<Self, ImportError> {
-        let destination = output_spec.map(Destination::load).transpose()?;
-        let previous = destination
-            .as_ref()
-            .map(Destination::previous_spec)
-            .transpose()?
-            .flatten();
-        let robot = destination
-            .as_ref()
-            .map(|destination| ozton_robot::source_path(destination.directory()))
-            .filter(|path| path.is_file())
-            .as_deref()
-            .map(Robot::read)
-            .transpose()
-            .map_err(ozton_sim_core::SpecError::from)?;
-        let meshes = match &glb {
-            Some(bytes) if bytes.starts_with(b"glTF") => geometry::decode_gltf(bytes, None)?,
-            Some(_) => return Err(ImportError::Invalid("Expected a binary Onshape GLB".into())),
-            None => Vec::new(),
-        };
-        let mut result = import_with_wiring(doc, &meshes, robot.as_ref(), previous.as_ref())?;
-        if glb.is_some() {
-            let cad = result.spec.cad.as_ref().expect("assembly CAD metadata");
-            let occurrences: std::collections::HashSet<_> = cad
-                .body_occurrences
-                .values()
-                .flatten()
-                .map(Vec::as_slice)
-                .collect();
-            let matched = meshes
-                .iter()
-                .filter(|mesh| occurrences.contains(mesh.occurrence.as_slice()))
-                .count();
-            if matched == 0 {
-                return Err(ImportError::Invalid(
-                    "The GLB has no matching Onshape occurrence IDs. Export both files from the same assembly revision.".into(),
-                ));
-            }
-            if matched < meshes.len() {
-                result.report.warnings.push(format!(
-                    "{matched} of {} GLB mesh groups match assembly occurrences",
-                    meshes.len()
-                ));
-            }
+        if !glb.starts_with(b"glTF") {
+            return Err(ImportError::Invalid(
+                "Expected a binary Onshape GLB export".into(),
+            ));
         }
+        let meshes = geometry::decode_gltf(&glb)?;
+        let mut scene = traversal::traverse(doc, &meshes)?;
+        let name = if !doc.name.trim().is_empty() {
+            doc.name.trim().to_owned()
+        } else if !doc.root_assembly.name.trim().is_empty() {
+            doc.root_assembly.name.trim().to_owned()
+        } else {
+            "Onshape Robot".to_owned()
+        };
+
+        let built = bodies::build(&mut scene, doc, &meshes);
+        let (constraints, mut report) = mechanisms::extract_constraints(&mut scene, built, &name);
+
+        let occurrences: HashSet<&[String]> = constraints
+            .bodies
+            .iter()
+            .flat_map(|b| b.occurrences.iter().map(Vec::as_slice))
+            .collect();
+        let matched = meshes
+            .iter()
+            .filter(|m| occurrences.contains(m.occurrence.as_slice()))
+            .count();
+        if matched == 0 {
+            return Err(ImportError::Invalid(
+                "Onshape GLB has no matching occurrence IDs for this assembly revision".into(),
+            ));
+        }
+        if matched < meshes.len() {
+            report.warnings.push(format!(
+                "{matched} of {} GLB mesh instances matched assembly occurrences",
+                meshes.len()
+            ));
+        }
+
+        let bundle_dir = RobotCadBundle::bundle_dir_for_project(project_root);
+        let overrides = load_preserved_overrides(&bundle_dir, &constraints, &mut report.warnings);
+
+        let manifest = BundleManifest {
+            schema_version: BUNDLE_SCHEMA_VERSION,
+            name,
+            onshape: source,
+            meshes_file: BUNDLE_MESHES_FILE.to_owned(),
+            meshes_sha256: format!("{:x}", Sha256::digest(&glb)),
+            meshes_bytes: glb.len() as u64,
+        };
+
         Ok(Self {
-            result,
+            manifest,
+            constraints,
+            overrides,
             glb,
-            destination,
+            report,
+            bundle_dir,
         })
     }
 
-    pub fn into_result(self) -> ImportResult {
-        self.result
+    pub fn report(&self) -> &ImportReport {
+        &self.report
     }
 
-    pub fn save(mut self) -> Result<ImportResult, ImportError> {
-        let destination = self.destination.take().ok_or_else(|| {
-            ImportError::Invalid("Saving a CAD import requires an output specification path".into())
-        })?;
-        let directory = destination.directory();
-        fs::create_dir_all(directory)?;
-        if let Some(bytes) = &self.glb {
-            let cad = self
-                .result
-                .spec
-                .cad
-                .as_mut()
-                .expect("assembly CAD metadata");
-            cad.glb_path = install_glb(directory, bytes)?;
-        }
-        if Destination::read(&destination.path)? != destination.original {
-            return Err(ImportError::Invalid(format!(
-                "{} changed during import. Reimport to use the saved configuration.",
-                destination.path.display()
-            )));
-        }
-        self.result.spec.write_json(&destination.path)?;
-        Ok(self.result)
+    /// Atomically persist the canonical `cad/robot.ozcad/` bundle (meshes + constraints + overrides).
+    pub fn save(self) -> Result<ImportResult, ImportError> {
+        fs::create_dir_all(&self.bundle_dir)?;
+        write_bytes_atomic(&self.bundle_dir.join(BUNDLE_MESHES_FILE), &self.glb)?;
+        write_bytes_atomic(
+            &self.bundle_dir.join(BUNDLE_CONSTRAINTS_FILE),
+            &serde_json::to_vec_pretty(&self.constraints)?,
+        )?;
+        write_bytes_atomic(
+            &self.bundle_dir.join(BUNDLE_OVERRIDES_FILE),
+            &serde_json::to_vec_pretty(&self.overrides)?,
+        )?;
+        write_bytes_atomic(
+            &self.bundle_dir.join(BUNDLE_MANIFEST_FILE),
+            &serde_json::to_vec_pretty(&self.manifest)?,
+        )?;
+
+        let bundle = RobotCadBundle {
+            manifest: self.manifest,
+            constraints: self.constraints,
+            overrides: self.overrides,
+            bundle_dir: self.bundle_dir,
+        };
+        Ok(ImportResult {
+            bundle,
+            report: self.report,
+        })
     }
 }
 
-fn install_glb(project: &Path, bytes: &[u8]) -> Result<PathBuf, ImportError> {
-    let asset = Path::new("cad").join(format!("assembly-{:x}.glb", Sha256::digest(bytes)));
-    let directory = project.join("cad");
-    fs::create_dir_all(&directory)?;
-    let path = project.join(&asset);
-    if !path.is_file() {
-        let mut file = tempfile::NamedTempFile::new_in(directory)?;
-        file.write_all(bytes)?;
-        file.as_file().sync_all()?;
-        match file.persist_noclobber(&path) {
-            Ok(_) => return Ok(asset),
-            Err(error) if error.error.kind() == ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error.error.into()),
+fn load_preserved_overrides(
+    bundle_dir: &Path,
+    constraints: &CadConstraints,
+    warnings: &mut Vec<String>,
+) -> CadOverrides {
+    let path = bundle_dir.join(BUNDLE_OVERRIDES_FILE);
+    let mut ov: CadOverrides = match fs::read_to_string(&path) {
+        Ok(text) => match serde_json::from_str(&text) {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                warnings.push(format!(
+                    "Could not parse existing overrides.json ({err}); starting with fresh overrides"
+                ));
+                return CadOverrides::default();
+            }
+        },
+        Err(err) if err.kind() == ErrorKind::NotFound => return CadOverrides::default(),
+        Err(err) => {
+            warnings.push(format!(
+                "Could not read existing overrides.json ({err}); starting with fresh overrides"
+            ));
+            return CadOverrides::default();
+        }
+    };
+
+    let motor_ids: HashSet<&str> = constraints.motors.iter().map(|m| m.id.as_str()).collect();
+    let joint_ids: HashSet<&str> = constraints.joints.iter().map(|j| j.id.as_str()).collect();
+    let rel_ids: HashSet<&str> = constraints
+        .gear_relations
+        .iter()
+        .map(|r| r.id.as_str())
+        .collect();
+    let body_ids: HashSet<&str> = constraints.bodies.iter().map(|b| b.id.as_str()).collect();
+    let sensor_ids: HashSet<&str> = constraints.sensors.iter().map(|s| s.id.as_str()).collect();
+
+    ov.motor_assignments.retain(|mid, mov| {
+        if !motor_ids.contains(mid.as_str()) {
+            warnings.push(format!(
+                "Dropped saved motor override for removed CAD motor '{mid}'"
+            ));
+            return false;
+        }
+        if let Some(Some(jid)) = &mov.joint_id
+            && !joint_ids.contains(jid.as_str())
+        {
+            warnings.push(format!(
+                "Cleared motor '{mid}' revolute override '{jid}' because that mate no longer exists"
+            ));
+            mov.joint_id = None;
+        }
+        true
+    });
+    ov.gear_relations.retain(|rid, _| rel_ids.contains(rid.as_str()));
+    ov.wheel_friction.retain(|bid, _| body_ids.contains(bid.as_str()));
+    ov.sensor_overrides.retain(|sid, _| sensor_ids.contains(sid.as_str()));
+    for (id, band) in &ov.components.rubber_bands {
+        let [a, b] = band.anchors.each_ref().map(|id| {
+            constraints
+                .connectors
+                .iter()
+                .find(|connector| connector.id == *id)
+        });
+        if !matches!((a, b), (Some(a), Some(b)) if a.body_id != b.body_id) {
+            warnings.push(format!(
+                "Review rubber band '{id}': its connectors are missing or now share a rigid body"
+            ));
         }
     }
-    if fs::read(&path)? != bytes {
-        return Err(ImportError::Invalid(format!(
-            "Existing CAD asset has different contents at {}",
-            path.display()
-        )));
-    }
-    Ok(asset)
+    ov.device_bindings.retain(|cid, dev| {
+        let keep = motor_ids.contains(cid.as_str()) || sensor_ids.contains(cid.as_str());
+        if !keep {
+            warnings.push(format!(
+                "Review Brain port binding for '{dev}': CAD component '{cid}' was removed"
+            ));
+        }
+        keep
+    });
+    ov
 }
 
-#[cfg(test)]
-mod tests;
+fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), ImportError> {
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path).map_err(|err| err.error)?;
+    Ok(())
+}

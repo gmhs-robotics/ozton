@@ -107,7 +107,7 @@ fn capture_records_sim_events_into_unified_session_and_log() {
         roll_rad: -0.02,
         battery_v: 12.6,
         battery_current_a: 4.5,
-        pneumatic_psi: 88.0,
+        battery_capacity_pct: 88.0,
         comp_status: 0x0f,
         ..TruthSnapshot::default()
     };
@@ -228,6 +228,10 @@ fn capture_records_sim_events_into_unified_session_and_log() {
         .unwrap_err()
         .contains("declared shared clock"));
 
+    assert_eq!(
+        crate::sim_events::recorded_layout(replay),
+        Some(crate::scene::FieldLayout::Match)
+    );
     let tr2 = crate::sim_events::sim_truth_at(replay, 0.0).unwrap();
     assert!((tr2.pose.x - 1.2).abs() < 1e-4);
     let stream = replay.competition_stream();

@@ -20,6 +20,7 @@ use super::Runtime;
 use crate::clock::CONTROL_PERIOD;
 
 pub(crate) async fn compete<R: 'static, E: Display + 'static>(robot: Runtime<R, E>) -> ! {
+    v5_sim::expect_route();
     let _startup = crate::startup::Startup::begin();
     #[cfg(feature = "logging")]
     let _diagnostics = crate::diagnostics::start_diagnostics();

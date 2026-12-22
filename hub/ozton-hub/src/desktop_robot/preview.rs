@@ -53,7 +53,6 @@ impl App {
             Some(project)
         });
         let (spec, revision) = self.sim_config.robot_spec(root);
-        let spec = spec.filter(|_| project.is_none_or(|p| p.cad.is_none()));
         self.geometry_cache.prepare(
             &mut self.preview_geometry,
             root,

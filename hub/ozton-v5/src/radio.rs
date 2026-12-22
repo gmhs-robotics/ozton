@@ -153,10 +153,8 @@ pub(crate) async fn switch_to_download_channel_on(
                 // If the OS/USB hub re-enumerated the controller during channel switch,
                 // reopen the serial handle instead of polling a dead descriptor.
                 let is_timeout = err.to_string().to_ascii_lowercase().contains("timeout");
-                if !is_timeout {
-                    if let Ok((reopened, _)) = open_device(preferred_port) {
-                        *connection = reopened;
-                    }
+                if !is_timeout && let Ok((reopened, _)) = open_device(preferred_port) {
+                    *connection = reopened;
                 }
             }
         }

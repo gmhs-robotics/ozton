@@ -111,7 +111,16 @@ pub extern "C" fn vexDeviceMotorActualVelocityGet(device: V5_DeviceT) -> c_doubl
     };
     world()
         .lock()
-        .map(|w| w.physics.motors[port - 1].velocity_rpm)
+        .map(|w| {
+            w.physics.motors[port - 1].encoder_rpm(
+                w.physics
+                    .sensors
+                    .encoders
+                    .get(&(port as u8))
+                    .copied()
+                    .unwrap_or_default(),
+            )
+        })
         .unwrap_or(0.0)
 }
 
@@ -391,11 +400,24 @@ pub extern "C" fn vexDeviceMotorPositionGet(device: V5_DeviceT) -> c_double {
         .map(|w| {
             let units = w.motor_units[port - 1];
             let m = &w.physics.motors[port - 1];
-            rev_to_units(m.position_rev, units, m)
+            rev_to_units(
+                m.encoder_position(
+                    w.physics
+                        .sensors
+                        .encoders
+                        .get(&(port as u8))
+                        .copied()
+                        .unwrap_or_default(),
+                ),
+                units,
+                m,
+            )
         })
         .unwrap_or(0.0)
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceMotorPositionRawGet(
     device: V5_DeviceT,
@@ -407,14 +429,21 @@ pub unsafe extern "C" fn vexDeviceMotorPositionRawGet(
     let Ok(w) = world().lock() else {
         return 0;
     };
+    let sample = w
+        .physics
+        .sensors
+        .encoders
+        .get(&(port as u8))
+        .copied()
+        .unwrap_or_default();
     if !timestamp.is_null() {
         // SAFETY: caller provides a valid pointer if non-null.
         unsafe {
-            *timestamp = w.elapsed_ms().max(1);
+            *timestamp = sample.timestamp_ms.max(1);
         }
     }
     let m = &w.physics.motors[port - 1];
-    (m.position_rev * m.ticks_per_rev()).round() as i32
+    (m.encoder_position(sample) * m.ticks_per_rev()).round() as i32
 }
 
 #[unsafe(no_mangle)]

@@ -25,6 +25,7 @@ pub mod led;
 pub mod light_tower;
 pub mod magnet;
 pub mod motor;
+mod observations;
 pub mod optical;
 pub mod pneumatic;
 pub mod range;

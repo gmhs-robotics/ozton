@@ -10,13 +10,17 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod completion;
+mod goal;
 use ozton_analysis::log;
 use ozton_diagnostics::wire::{Packet, transport::Receiver};
 use ozton_sim_core::{
     FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
+    competition::RunMode,
     protocol::{
         CMD_QUIT, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL,
-        MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score, encode_frame,
+        MSG_STATS, MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score, decode_stats,
+        encode_frame,
     },
 };
 use rayon::prelude::*;
@@ -59,6 +63,8 @@ pub struct AutonOptConfig {
 /// Aggregated evaluation of one candidate parameter set across robustness seeds.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AutonCandidateEval {
+    #[serde(default)]
+    pub success_rate: Option<f64>,
     pub candidate_index: usize,
     pub params: BTreeMap<String, String>,
     pub mean_objective: f64,
@@ -169,7 +175,11 @@ pub fn extract_competition_score(
 /// `score * 10.0 + completed_bonus - duration_s - collision_penalty`.
 pub fn score_rollout_objective(outcome: &RolloutOutcome, field_id: &str, route: &str) -> f64 {
     let score_pts = extract_competition_score(outcome.score.as_ref(), field_id, route);
-    let completed_bonus = if outcome.completed { 100.0 } else { 0.0 };
+    let completed_bonus = if outcome.success.unwrap_or(outcome.completed) {
+        100.0
+    } else {
+        0.0
+    };
     let collision_penalty = outcome.collision_time_s * 20.0;
     score_pts * 10.0 + completed_bonus - outcome.duration_s - collision_penalty
 }
@@ -189,7 +199,19 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     if !req.duration_s.is_finite() {
         return Err(OptError::Sim("duration must be finite".into()));
     }
-    let duration_s = req.duration_s.clamp(1.0, 120.0);
+    let duration_s = (req.duration_s.clamp(1.0, 360.0) * 100.).round() / 100.;
+    let mode = RunMode::resolve(|key| {
+        req.env_overrides
+            .get(key)
+            .cloned()
+            .or_else(|| std::env::var(key).ok())
+    })
+    .map_err(|err| OptError::Sim(format!("Invalid OZTON_SIM_TIMING: {err}")))?;
+    let goal = if matches!(mode, RunMode::Autonomous) {
+        goal::Goal::load(req.project_root, req.route)?
+    } else {
+        None
+    };
     let tag = next_unique_tag();
 
     let sock_dir = {
@@ -304,6 +326,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     let mut tmp = [0u8; 4096];
     let mut truth = Vec::<TruthSnapshot>::with_capacity(2048);
     let mut latest_score: Option<ScoreBreakdown> = None;
+    let mut expects_route = false;
     let mut completed_event: Option<String> = None;
     let mut stopped_event: Option<String> = None;
     let mut finish_us = None;
@@ -364,11 +387,16 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         if row.kind == "EVENT"
                             && let Some(text) = row.label("message").or_else(|| row.label("text"))
                         {
+                            expects_route |= text.starts_with("Starting route");
                             if text.contains("Completed route") && completed_event.is_none() {
                                 completed_event = Some(text.to_owned());
-                                finish_us.get_or_insert(
-                                    row.timestamp_us.unwrap_or_default().saturating_add(250_000),
-                                );
+                                if matches!(mode, RunMode::Autonomous) {
+                                    finish_us.get_or_insert(
+                                        row.timestamp_us
+                                            .unwrap_or_default()
+                                            .saturating_add(250_000),
+                                    );
+                                }
                             } else if (text.contains("stopped (")
                                 || text.contains("Auton stopped")
                                 || text.contains("Fault"))
@@ -398,7 +426,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         truth.push(snap);
                     }
                 }
-                MSG_PIECES | MSG_JOINTS | MSG_SCORE | MSG_DISPLAY | MSG_BODIES => {
+                MSG_PIECES | MSG_JOINTS | MSG_SCORE | MSG_STATS | MSG_DISPLAY | MSG_BODIES => {
                     if kind == MSG_SCORE {
                         latest_score = decode_score(body);
                     }
@@ -437,6 +465,11 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                                         &mut frame, time_us, score,
                                     )?;
                                 }
+                                MSG_STATS if let Some(stats) = decode_stats(body) => {
+                                    crate::recording::encode_stats_frame(
+                                        &mut frame, time_us, &stats,
+                                    )?;
+                                }
                                 _ => return Ok(()),
                             }
                             w.append(&frame)
@@ -468,18 +501,31 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         .filter(|&d| d > 0.0)
         .unwrap_or(wall_elapsed_s);
 
-    analyze_rollout_capture(
+    let stop_reason = stopped_event.or_else(|| {
+        completion::incomplete_reason(
+            mode,
+            expects_route,
+            completed_event.is_some(),
+            truth.last().map(|t| t.time_us),
+            duration_s,
+        )
+    });
+    let mut outcome = analyze_rollout_capture(
         req.seed,
         req.field_id,
         &raw_log_bytes,
         &truth,
         latest_score,
         completed_event,
-        stopped_event,
+        stop_reason,
         sim_duration_s,
         req.save_log_path.map(Path::to_path_buf),
         req.robot_spec,
-    )
+    )?;
+    if let Some(goal) = goal {
+        goal.evaluate(&mut outcome);
+    }
+    Ok(outcome)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -490,7 +536,7 @@ fn analyze_rollout_capture(
     truth: &[TruthSnapshot],
     score: Option<ScoreBreakdown>,
     completed_event: Option<String>,
-    stopped_event: Option<String>,
+    stop_reason: Option<String>,
     duration_s: f64,
     log_path: Option<PathBuf>,
     robot_spec: Option<&SimRobotSpec>,
@@ -651,14 +697,7 @@ fn analyze_rollout_capture(
         }
     }
 
-    let completed = completed_event.is_some() && stopped_event.is_none();
-    let stop_reason = if let Some(s) = stopped_event {
-        Some(s)
-    } else if !completed {
-        Some("Timed out before route completion".into())
-    } else {
-        None
-    };
+    let completed = stop_reason.is_none();
 
     let mean_loc_error_mm = if loc_count > 0 {
         sum_loc_err_mm / loc_count as f64
@@ -670,12 +709,14 @@ fn analyze_rollout_capture(
         .map(|t| [t.x_m, t.y_m, t.heading_rad.to_degrees()]);
 
     Ok(RolloutOutcome {
+        success: None,
+        failed_criteria: vec![],
         seed,
         completed,
         duration_s,
-        max_loc_error_mm,
-        mean_loc_error_mm,
-        max_heading_error_deg,
+        max_loc_error_mm: (loc_count > 0).then_some(max_loc_error_mm),
+        mean_loc_error_mm: (loc_count > 0).then_some(mean_loc_error_mm),
+        max_heading_error_deg: (loc_count > 0).then_some(max_heading_error_deg),
         max_step_jump_mm,
         max_slip_mps,
         yaw_reversals,
@@ -780,6 +821,7 @@ fn summarize_batch(outcomes: &[RolloutOutcome], field_id: &str, route: &str) -> 
     };
 
     BatchReport {
+        success_rate: goal::success_rate(outcomes),
         total_runs,
         completed_runs,
         completion_rate,
@@ -853,6 +895,7 @@ pub fn rank_candidates(
                 outcomes.iter().map(|o| o.collision_time_s).sum::<f64>() / n;
 
             AutonCandidateEval {
+                success_rate: goal::success_rate(&outcomes),
                 candidate_index,
                 params: params.clone(),
                 mean_objective,
@@ -866,8 +909,10 @@ pub fn rank_candidates(
         .collect();
 
     evals.sort_by(|a, b| {
-        b.mean_objective
-            .total_cmp(&a.mean_objective)
+        b.success_rate
+            .partial_cmp(&a.success_rate)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.mean_objective.total_cmp(&a.mean_objective))
             .then_with(|| b.completion_rate.total_cmp(&a.completion_rate))
             .then_with(|| a.mean_duration_s.total_cmp(&b.mean_duration_s))
             .then_with(|| a.candidate_index.cmp(&b.candidate_index))
@@ -957,12 +1002,14 @@ mod tests {
         skills_score: i32,
     ) -> RolloutOutcome {
         RolloutOutcome {
+            success: None,
+            failed_criteria: vec![],
             seed,
             completed,
             duration_s,
-            max_loc_error_mm: 5.0,
-            mean_loc_error_mm: 2.0,
-            max_heading_error_deg: 1.0,
+            max_loc_error_mm: Some(5.0),
+            mean_loc_error_mm: Some(2.0),
+            max_heading_error_deg: Some(1.0),
             max_step_jump_mm: 0.0,
             max_slip_mps: 0.1,
             yaw_reversals: 0,
@@ -985,6 +1032,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn completion_and_physical_goals_are_independent() {
+        let g: goal::Goal = serde_json::from_str(
+            r#"{"heading":{"deg":179,"tolerance_deg":3},"minimum_score":{"skills":2}}"#,
+        )
+        .unwrap();
+        let mut out = dummy_outcome(1, true, 4., 0., 2);
+        g.evaluate(&mut out);
+        assert_eq!(out.success, Some(false));
+        assert_eq!(out.failed_criteria, ["heading"]);
+        out.final_pose = Some([0., 0., -179.]);
+        g.evaluate(&mut out);
+        assert_eq!(out.success, Some(true));
+        out.completed = false;
+        g.evaluate(&mut out);
+        assert_eq!(out.success, Some(false));
+    }
     #[test]
     fn pose_jitter_is_deterministic_and_bounded() {
         let a = pose_jitter_for_seed(12345, 0.025, 0.05);

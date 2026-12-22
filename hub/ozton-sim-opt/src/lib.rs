@@ -8,16 +8,15 @@ pub mod recording;
 
 use std::path::{Path, PathBuf};
 
-use ozton_sim_core::{PhysicsParams, ScoreBreakdown};
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
-
 pub use batch::{
-    optimize_auton, pose_jitter_for_seed, run_parallel_batch, run_single_rollout,
     AutonCandidateEval, AutonOptConfig, AutonOptReport, ParamAxis, SingleRolloutRequest,
+    optimize_auton, pose_jitter_for_seed, run_parallel_batch, run_single_rollout,
 };
 pub use calibrate::{calibrate_from_logs, calibrate_from_sessions};
 pub use host_build::build_host_sim_binary;
+use ozton_sim_core::{PhysicsParams, ScoreBreakdown};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum OptError {
@@ -80,14 +79,18 @@ pub struct RolloutEvent {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RolloutOutcome {
+    #[serde(default)]
+    pub success: Option<bool>,
+    #[serde(default)]
+    pub failed_criteria: Vec<String>,
     pub seed: u64,
     pub completed: bool,
     pub duration_s: f64,
-    pub max_loc_error_mm: f64,
+    pub max_loc_error_mm: Option<f64>,
     #[serde(default)]
-    pub mean_loc_error_mm: f64,
+    pub mean_loc_error_mm: Option<f64>,
     #[serde(default)]
-    pub max_heading_error_deg: f64,
+    pub max_heading_error_deg: Option<f64>,
     #[serde(default)]
     pub max_step_jump_mm: f64,
     #[serde(default)]
@@ -116,6 +119,8 @@ pub struct RolloutOutcome {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BatchReport {
+    #[serde(default)]
+    pub success_rate: Option<f64>,
     pub total_runs: usize,
     pub completed_runs: usize,
     pub completion_rate: f64,
@@ -130,8 +135,8 @@ pub fn save_calibrated_params(path: &Path, params: &PhysicsParams) -> Result<(),
     {
         std::fs::create_dir_all(parent)?;
     }
-    let json = serde_json::to_string_pretty(params)
-        .map_err(|e| OptError::Calibration(e.to_string()))?;
+    let json =
+        serde_json::to_string_pretty(params).map_err(|e| OptError::Calibration(e.to_string()))?;
     std::fs::write(path, json)?;
     Ok(())
 }

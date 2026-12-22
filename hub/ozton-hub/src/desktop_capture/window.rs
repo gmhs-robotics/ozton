@@ -46,7 +46,7 @@ impl Window {
                 self.registration = Some(row.clone());
                 self.path.clear();
             }
-            "PATH_PLAN" => {
+            "PATH_PLAN" | "MOTION_TARGET" => {
                 self.path.clear();
                 self.path.push(row.clone());
             }

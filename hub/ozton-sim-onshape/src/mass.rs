@@ -1,46 +1,281 @@
-//! Transform each centroidal inertia tensor into the cluster frame before
-//! applying the parallel-axis theorem. The simulator stores its diagonal.
-use crate::{MassPropertiesBody,geometry::TriangleMesh,math::*,traversal::Part,vex_catalog::Component};
-#[derive(Clone,Copy,Debug)]
-pub(crate) struct Mass{
-    pub kg:f64,pub com:V,pub tensor:[f64;9],
+//! Real physical mass & inertia calculator combining:
+//! 1. Official VEX V5 component weights (Brain, Battery, 11W & 5.5W Motors, Omni/Traction Wheels, Sensors)
+//! 2. Exact closed-mesh volume × real engineering material densities (6061-T6 Aluminum 2700 kg/m^3,
+//!    Steel 7850 kg/m^3, Acetal/Delrin 1410 kg/m^3, Nylon 1140 kg/m^3, Polycarbonate 1200 kg/m^3, etc.)
+//! 3. Onshape per-part mass properties for custom modeled parts when supplied.
+
+use ozton_sim_core::{
+    components::mechanical::{gears::SpurGear, wheels::WheelSize},
+    vex_specs::{
+        MaterialKind, VEX_BATTERY_MASS_KG, VEX_BRAIN_MASS_KG, vex_cad_sensor_mass_kg,
+        vex_motor_mass_kg,
+    },
+};
+
+use crate::{
+    MassPropertiesBody, geometry::TriangleMesh, math::*, traversal::Part, vex_catalog::Component,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MassCategory {
+    VexComponent,
+    Aluminum,
+    Steel,
+    PlasticsAndGears,
+    CustomOnshape,
 }
-fn diagonal(v:V)->[f64;9]{[v[0],0.,0.,0.,v[1],0.,0.,0.,v[2]]}
-impl Mass{
-    pub fn part(p:&Part,meshes:&[TriangleMesh])->Self{
-        let density=if p.material.contains("steel") || p.component==Component::Shaft{7850.}
-            else if p.material.contains("alum") || p.component==Component::Channel{2700.}else{1200.};
-        let volume=p.mass.volume.first().copied().filter(|v|*v>0.).or_else(||p.mesh.map(|i|meshes[i].volume()).filter(|v|*v>0.));
-        let fallback=if let Some(v)=volume{v*density}else if p.component==Component::Unknown{p.size.iter().product::<f64>()*density}else{p.component.defaults().1};
-        Self::read(&p.mass,fallback,p.center,p.size)
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Mass {
+    pub kg: f64,
+    pub com: V,
+    pub tensor: [f64; 9],
+}
+
+fn diagonal(v: V) -> [f64; 9] {
+    [v[0], 0.0, 0.0, 0.0, v[1], 0.0, 0.0, 0.0, v[2]]
+}
+
+fn box_inertia(kg: f64, size: V) -> [f64; 9] {
+    diagonal(std::array::from_fn(|i| {
+        (kg * (dot(size, size) - size[i] * size[i]) / 12.0).max(1e-10)
+    }))
+}
+
+fn is_vex_part(name_lower: &str) -> bool {
+    name_lower.contains("276-") || name_lower.contains("275-") || name_lower.contains("vex")
+}
+
+/// Classify a structural/hardware/custom part's real engineering material from Onshape metadata
+/// and part naming.
+pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
+    let text = format!("{} {}", p.material, p.raw_name).to_ascii_lowercase();
+    let has = |keys: &[&str]| keys.iter().any(|k| text.contains(k));
+
+    // Explicit material keywords take highest precedence.
+    if has(&["stainless"]) {
+        return (
+            MaterialKind::StainlessSteel,
+            if is_vex_part(&text) {
+                MassCategory::Steel
+            } else {
+                MassCategory::CustomOnshape
+            },
+        );
     }
-    pub fn read(m:&MassPropertiesBody,fallback:f64,center:V,size:V)->Self{
-        let kg=m.mass.first().copied().filter(|x|*x>0.).unwrap_or(fallback);
-        let com=m.centroid.get(..3).map_or(center,|s|s.try_into().unwrap());
-        let tensor=if let Some(s)=m.inertia.get(..9){s.try_into().unwrap()}
-        else if let Some(s)=m.inertia.get(..3).or_else(||m.principal_inertia.get(..3)){diagonal(s.try_into().unwrap())}
-        else{diagonal(std::array::from_fn(|i|kg*(dot(size,size)-size[i]*size[i])/12.))};
-        Self{kg,com,tensor}
+    if has(&["brass"]) {
+        return (MaterialKind::Brass, MassCategory::CustomOnshape);
     }
-    pub fn transform(self,t:Matrix)->Self{
-        let tensor=std::array::from_fn(|n|{
-            let (i,j)=(n/3,n%3);
-            (0..9).map(|k|t[4*i+k/3]*self.tensor[k]*t[4*j+k%3]).sum()
+    if has(&["titanium"]) {
+        return (MaterialKind::Titanium, MassCategory::CustomOnshape);
+    }
+    if has(&["zinc"]) {
+        return (MaterialKind::Zinc, MassCategory::Steel);
+    }
+    if has(&["carbon fiber", "carbon-fiber", "cfrp"]) {
+        return (MaterialKind::CarbonFiber, MassCategory::CustomOnshape);
+    }
+    if has(&["steel"]) {
+        return (MaterialKind::Steel, MassCategory::Steel);
+    }
+    if has(&[
+        "aluminum",
+        "aluminium",
+        "6061",
+        "7075",
+        "c-channel",
+        "c channel",
+    ]) || matches!(p.component, Component::Channel)
+    {
+        return (MaterialKind::Aluminum6061, MassCategory::Aluminum);
+    }
+    if has(&["standoff"]) && !has(&["nylon", "plastic", "delrin"]) {
+        return (MaterialKind::Aluminum6061, MassCategory::Aluminum);
+    }
+    if matches!(p.component, Component::Shaft)
+        || has(&[
+            "screw",
+            "bolt",
+            "nylock",
+            "hex nut",
+            "keps",
+            "washer",
+            "shaft collar",
+            "connector pin",
+            "retainer",
+        ])
+    {
+        return (MaterialKind::Steel, MassCategory::Steel);
+    }
+    if has(&["nylon"]) {
+        return (MaterialKind::Nylon, MassCategory::PlasticsAndGears);
+    }
+    if let Component::Gear(series, teeth) = p.component {
+        let gear = SpurGear { series, teeth };
+        if !has(&["acetal", "delrin", "pom", "plastic"]) && gear.material() == MaterialKind::Steel {
+            return (MaterialKind::Steel, MassCategory::Steel);
+        }
+        return (MaterialKind::AcetalDelrin, MassCategory::PlasticsAndGears);
+    }
+    if has(&[
+        "acetal",
+        "delrin",
+        "pom",
+        "bearing",
+        "gear insert",
+        "shaft insert",
+        "shaft adapter",
+        "sprocket",
+    ]) {
+        return (MaterialKind::AcetalDelrin, MassCategory::PlasticsAndGears);
+    }
+    if has(&["spacer"]) {
+        return (MaterialKind::Nylon, MassCategory::PlasticsAndGears);
+    }
+    if has(&["polycarb", "lexan", "acrylic"]) {
+        return (MaterialKind::Polycarbonate, MassCategory::CustomOnshape);
+    }
+    if has(&["petg"]) {
+        return (MaterialKind::Petg, MassCategory::CustomOnshape);
+    }
+    if has(&["pla"]) {
+        return (MaterialKind::Pla, MassCategory::CustomOnshape);
+    }
+    if has(&["abs"]) {
+        return (MaterialKind::Abs, MassCategory::CustomOnshape);
+    }
+    if has(&["rubber", "tpu", "silicone", "flex"]) {
+        return (MaterialKind::RubberTpu, MassCategory::PlasticsAndGears);
+    }
+
+    // Custom Onshape part without an explicit material label: default to polycarbonate/plastic
+    // density unless Onshape provided direct mass properties.
+    (MaterialKind::Polycarbonate, MassCategory::CustomOnshape)
+}
+
+impl Mass {
+    pub fn part(p: &Part, meshes: &[TriangleMesh]) -> (Self, MassCategory) {
+        let mesh_vc = p.mesh.and_then(|idx| meshes[idx].volume_and_centroid());
+        let volume = p
+            .mass
+            .volume
+            .first()
+            .copied()
+            .filter(|&v| v.is_finite() && v > 1e-12)
+            .or_else(|| mesh_vc.map(|(v, _)| v));
+        let com = p
+            .mass
+            .centroid
+            .get(..3)
+            .and_then(|s| s.try_into().ok())
+            .or_else(|| mesh_vc.map(|(_, c)| c))
+            .unwrap_or(p.center);
+
+        // 1. Official VEX component weights (internal motors/cells/rollers aren't solid single-density CAD).
+        let vex_mass = match p.component {
+            Component::Motor(gs) => Some(vex_motor_mass_kg(gs)),
+            Component::Wheel(kind, r) => p
+                .wheel_size
+                .or_else(|| WheelSize::nominal(kind, r))
+                .map(|s| s.mass_kg),
+            Component::Brain => Some(VEX_BRAIN_MASS_KG),
+            Component::Battery => Some(VEX_BATTERY_MASS_KG),
+            Component::Sensor(kind) => Some(vex_cad_sensor_mass_kg(kind)),
+            _ => None,
+        };
+        if let Some(kg) = vex_mass {
+            let tensor = box_inertia(kg, p.size);
+            return (Self { kg, com, tensor }, MassCategory::VexComponent);
+        }
+
+        // 2. Real material density × exact geometry volume, honoring Onshape per-part mass for
+        //    custom user parts when Onshape supplies it.
+        let (material, category) = classify_material(p);
+        if category == MassCategory::CustomOnshape
+            && let Some(&onshape_kg) = p.mass.mass.first().filter(|&&m| m.is_finite() && m > 0.0)
+        {
+            return (
+                Self::read(&p.mass, onshape_kg, com, p.size),
+                MassCategory::CustomOnshape,
+            );
+        }
+
+        let kg = if let Some(vol) = volume {
+            (vol * material.density_kg_m3()).max(1e-5)
+        } else if let Component::Gear(series, teeth) = p.component {
+            SpurGear { series, teeth }.fallback_volume_m3() * material.density_kg_m3()
+        } else {
+            (p.size.iter().product::<f64>() * material.density_kg_m3() * 0.35).max(1e-4)
+        };
+
+        (
+            Self {
+                kg,
+                com,
+                tensor: box_inertia(kg, p.size),
+            },
+            category,
+        )
+    }
+
+    pub fn read(m: &MassPropertiesBody, fallback: f64, center: V, size: V) -> Self {
+        let kg = m
+            .mass
+            .first()
+            .copied()
+            .filter(|x| *x > 0.0)
+            .unwrap_or(fallback);
+        let com = m
+            .centroid
+            .get(..3)
+            .and_then(|s| s.try_into().ok())
+            .unwrap_or(center);
+        let tensor = if let Some(s) = m.inertia.get(..9).and_then(|s| s.try_into().ok()) {
+            s
+        } else if let Some(s) = m
+            .inertia
+            .get(..3)
+            .or_else(|| m.principal_inertia.get(..3))
+            .and_then(|s| s.try_into().ok())
+        {
+            diagonal(s)
+        } else {
+            box_inertia(kg, size)
+        };
+        Self { kg, com, tensor }
+    }
+
+    pub fn transform(self, t: Matrix) -> Self {
+        let tensor = std::array::from_fn(|n| {
+            let (i, j) = (n / 3, n % 3);
+            (0..9)
+                .map(|k| t[4 * i + k / 3] * self.tensor[k] * t[4 * j + k % 3])
+                .sum()
         });
-        Self{com:point(t,self.com),tensor,..self}
+        Self {
+            com: point(t, self.com),
+            tensor,
+            ..self
+        }
     }
-    pub fn diag(self)->V{std::array::from_fn(|i|self.tensor[4*i].max(1e-12))}
-    pub fn combine(items:&[Self])->Self{
-        let kg=items.iter().map(|p|p.kg).sum::<f64>();
-        let com=items.iter().fold([0.;3],|s,p|add(s,scale(p.com,p.kg/kg)));
-        let mut tensor=[0.;9];
-        for p in items{
-            let d=sub(p.com,com);
-            for (k,v) in tensor.iter_mut().enumerate(){
-                let r2=if k%4==0{dot(d,d)}else{0.};
-                *v+=p.tensor[k]+p.kg*(r2-d[k/3]*d[k%3]);
+
+    pub fn diag(self) -> V {
+        std::array::from_fn(|i| self.tensor[4 * i].max(1e-12))
+    }
+
+    pub fn combine(items: &[Self]) -> Self {
+        let kg = items.iter().map(|p| p.kg).sum::<f64>().max(1e-9);
+        let com = items
+            .iter()
+            .fold([0.0; 3], |s, p| add(s, scale(p.com, p.kg / kg)));
+        let mut tensor = [0.0; 9];
+        for p in items {
+            let d = sub(p.com, com);
+            for (k, v) in tensor.iter_mut().enumerate() {
+                let r2 = if k % 4 == 0 { dot(d, d) } else { 0.0 };
+                *v += p.tensor[k] + p.kg * (r2 - d[k / 3] * d[k % 3]);
             }
         }
-        Self{kg,com,tensor}
+        Self { kg, com, tensor }
     }
 }

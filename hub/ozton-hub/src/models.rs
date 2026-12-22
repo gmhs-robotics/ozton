@@ -196,6 +196,7 @@ fn rgb(hex: u32) -> Color {
 
 pub struct Assets {
     pub field: GpuMesh,
+    fixtures: GpuMesh,
     pub pieces: GpuMesh,
     pub goal_pins: GpuMesh,
     pub pin_variants: [GpuMesh; 5],
@@ -246,8 +247,7 @@ impl Assets {
         }
         meshes.extend(field.instance(Some("perimeter"), scale, Some(rgb(0xAEB3BC))));
         let field_span = 2.0 * crate::field_map::field_map().gps.inner_wall_m;
-        let strip_scale =
-            Mat4::from_scale(vec3(width / field_span, 1.0, length / field_span));
+        let strip_scale = Mat4::from_scale(vec3(width / field_span, 1.0, length / field_span));
         meshes.extend(markers::gps_strips(strip_scale));
         for column in 0..6 {
             for row in 0..6 {
@@ -264,6 +264,7 @@ impl Assets {
                 ));
             }
         }
+        let mut fixtures = Vec::new();
         if let Some(game) = game {
             let yellow = rgb(15779114);
             // Tag IDs follow the official Override Appendix A field map.
@@ -281,11 +282,11 @@ impl Assets {
             for (x, y, root, color, tag_id) in goals {
                 let origin = vec3(x, 0.0, -y);
                 let tint = (root == "goal_alliance").then_some(color);
-                meshes.extend(game.instance(Some(root), Mat4::from_translation(origin), tint));
-                meshes.extend(markers::goal_tags(&game, root, origin, tag_id));
+                fixtures.extend(game.instance(Some(root), Mat4::from_translation(origin), tint));
+                fixtures.extend(markers::goal_tags(&game, root, origin, tag_id));
             }
             // Exported tape already shares the field's X/Z orientation.
-            meshes.extend(game.instance(Some("tape"), tr(0.0, 0.0015, 0.0), None));
+            fixtures.extend(game.instance(Some("tape"), tr(0.0, 0.0015, 0.0), None));
             // Use actual separately modeled upper/lower halves. Match and Skills
             // share all loose objects; Skills starts with empty goals.
             let pin_meshes = |pose: Mat4, lower: u32, upper: u32| {
@@ -335,19 +336,19 @@ impl Assets {
                 (-1.815, 0.0, std::f32::consts::FRAC_PI_2),
             ] {
                 let transform = tr(x, 0.3176, z) * Mat4::from_rotation_y(yaw);
-                meshes.extend(game.instance(Some("toggle_mount"), transform, None));
-                meshes.extend(game.instance(Some("toggle_bar"), transform, Some(yellow)));
+                fixtures.extend(game.instance(Some("toggle_mount"), transform, None));
+                fixtures.extend(game.instance(Some("toggle_bar"), transform, Some(yellow)));
             }
             for side in [-1.0f32, 1.0] {
                 for along in [-1.0f32, 1.0] {
                     let transform = tr(side * 1.7342, 0.0, along * 1.4926)
                         * Mat4::from_rotation_y(side * std::f32::consts::FRAC_PI_2);
-                    meshes.extend(game.instance(
+                    fixtures.extend(game.instance(
                         Some("loader_body"),
                         transform,
                         Some(if side < 0.0 { red } else { blue }),
                     ));
-                    meshes.extend(game.instance(Some("loader_rail"), transform, None));
+                    fixtures.extend(game.instance(Some("loader_rail"), transform, None));
                 }
             }
         }
@@ -379,6 +380,7 @@ impl Assets {
         let cup_variants = [cup_mesh_pair(false)?, cup_mesh_pair(true)?];
         Ok(Self {
             field: GpuMesh::from_mq_meshes(&meshes)?,
+            fixtures: GpuMesh::from_mq_meshes(&fixtures)?,
             pieces: GpuMesh::from_mq_meshes(&pieces)?,
             goal_pins: GpuMesh::from_mq_meshes(&goal_pins)?,
             pin_variants,
@@ -388,6 +390,7 @@ impl Assets {
     pub fn draw_field(&self, layout: crate::scene::FieldLayout) {
         self.field.draw(Mat4::IDENTITY);
         if layout != crate::scene::FieldLayout::Empty {
+            self.fixtures.draw(Mat4::IDENTITY);
             self.pieces.draw(Mat4::IDENTITY);
         }
         if layout == crate::scene::FieldLayout::Match {
@@ -396,20 +399,21 @@ impl Assets {
     }
     pub fn draw_field_dynamic(&self, pieces: &[crate::scene::DynamicPiece]) {
         self.field.draw(Mat4::IDENTITY);
+        self.fixtures.draw(Mat4::IDENTITY);
         // Draw opaque pins first, then translucent cups so nested pins remain visible inside cups.
         let pins = pieces.iter().filter(|p| !p.is_cup).map(|p| {
             let mesh = &self.pin_variants[(p.variant as usize).min(self.pin_variants.len() - 1)];
             let q = Quat::from_xyzw(p.q[0], p.q[1], p.q[2], p.q[3]).normalize();
-            let world =
-                Mat4::from_translation(crate::scene::ground(p.x_m, p.y_m, p.z_m)) * Mat4::from_quat(q);
+            let world = Mat4::from_translation(crate::scene::ground(p.x_m, p.y_m, p.z_m))
+                * Mat4::from_quat(q);
             (mesh, world)
         });
         GpuMesh::draw_instances(pins);
         let cups = pieces.iter().filter(|p| p.is_cup).map(|p| {
             let mesh = &self.cup_variants[(p.variant as usize).min(self.cup_variants.len() - 1)];
             let q = Quat::from_xyzw(p.q[0], p.q[1], p.q[2], p.q[3]).normalize();
-            let world =
-                Mat4::from_translation(crate::scene::ground(p.x_m, p.y_m, p.z_m)) * Mat4::from_quat(q);
+            let world = Mat4::from_translation(crate::scene::ground(p.x_m, p.y_m, p.z_m))
+                * Mat4::from_quat(q);
             (mesh, world)
         });
         GpuMesh::draw_instances(cups);

@@ -11,7 +11,6 @@ use std::{
 
 use eframe::egui as eg;
 pub use glam::{vec2, vec3, vec4, Mat4, Quat, Vec2, Vec3};
-
 pub use wgpu_pass::init_renderer;
 
 use crate::models::gpu::{GpuMeshData, GpuVertex};
@@ -74,13 +73,7 @@ impl Vertex {
         }
     }
 
-    pub fn lit(
-        position: Vec3,
-        normal: Vec3,
-        color: Color,
-        metallic: f32,
-        roughness: f32,
-    ) -> Self {
+    pub fn lit(position: Vec3, normal: Vec3, color: Color, metallic: f32, roughness: f32) -> Self {
         Self {
             position,
             normal: normal.to_array(),
@@ -210,7 +203,7 @@ pub(crate) struct TexturedDraw {
 pub(crate) struct ScenePass {
     pub view_proj: Mat4,
     pub camera_pos: Vec3,
-    pub static_draws: Vec<(Arc<GpuMeshData>, Mat4)>,
+    pub static_draws: Vec<(Arc<GpuMeshData>, Mat4, Option<Color>)>,
     pub triangles: Vec<GpuVertex>,
     pub lines: Vec<GpuVertex>,
     pub textured: Vec<TexturedDraw>,
@@ -245,10 +238,10 @@ pub(crate) fn take_scene_pass() -> Option<ScenePass> {
     ACTIVE_PASS.with(|cell| cell.borrow_mut().take())
 }
 
-pub(crate) fn record_gpu_mesh(data: &Arc<GpuMeshData>, world: Mat4) {
+pub(crate) fn record_gpu_mesh(data: &Arc<GpuMeshData>, world: Mat4, tint: Option<Color>) {
     ACTIVE_PASS.with(|cell| {
         if let Some(pass) = cell.borrow_mut().as_mut() {
-            pass.static_draws.push((Arc::clone(data), world));
+            pass.static_draws.push((Arc::clone(data), world, tint));
         }
     });
 }
@@ -336,8 +329,13 @@ pub fn draw_cube(position: Vec3, size: Vec3, _texture: Option<&Texture2D>, color
             pass.triangles.reserve(36);
             for (face, normal) in FACES {
                 for idx in face {
-                    pass.triangles
-                        .push(GpuVertex::lit(corners[idx].to_array(), normal, c, 0.12, 0.45));
+                    pass.triangles.push(GpuVertex::lit(
+                        corners[idx].to_array(),
+                        normal,
+                        c,
+                        0.12,
+                        0.45,
+                    ));
                 }
             }
         }
@@ -354,11 +352,7 @@ pub fn draw_sphere(center: Vec3, radius: f32, _texture: Option<&Texture2D>, colo
             let point = |i: usize, j: usize| {
                 let phi = std::f32::consts::PI * i as f32 / STACKS as f32;
                 let theta = std::f32::consts::TAU * j as f32 / SLICES as f32;
-                let n = vec3(
-                    phi.sin() * theta.cos(),
-                    phi.cos(),
-                    phi.sin() * theta.sin(),
-                );
+                let n = vec3(phi.sin() * theta.cos(), phi.cos(), phi.sin() * theta.sin());
                 (center + n * radius, n.to_array())
             };
             for i in 0..STACKS {
@@ -377,12 +371,7 @@ pub fn draw_sphere(center: Vec3, radius: f32, _texture: Option<&Texture2D>, colo
     });
 }
 
-pub fn paint_viewport(
-    ui: &eg::Ui,
-    rect: eg::Rect,
-    bg: eg::Color32,
-    record: impl FnOnce(),
-) {
+pub fn paint_viewport(ui: &eg::Ui, rect: eg::Rect, bg: eg::Color32, record: impl FnOnce()) {
     if rect.width() < 2.0 || rect.height() < 2.0 {
         return;
     }

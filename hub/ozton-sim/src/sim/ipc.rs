@@ -5,13 +5,14 @@ use std::{
     os::unix::net::UnixStream,
 };
 
-pub use ozton_sim_core::protocol::{
-    CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP,
-    CMD_SET_SPEED, CMD_TOUCH, DISPLAY_HEIGHT, DISPLAY_WIDTH, HubCommand, MSG_DISPLAY, MSG_JOINTS,
-    MSG_PIECES, MSG_SCORE, MSG_SERIAL, MSG_TRUTH, TruthSnapshot, WireJoint, WirePiece,
-    decode_command, encode_display_rgb565, encode_joints, encode_score,
-};
 use ozton_sim_core::field::ScoreBreakdown;
+pub use ozton_sim_core::protocol::{
+    CMD_CONTROLLER, CMD_COOL_MOTORS, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RECHARGE_BATTERY,
+    CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_FIDELITY, CMD_SET_SPEED, CMD_TOUCH,
+    DISPLAY_HEIGHT, DISPLAY_WIDTH, HubCommand, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE,
+    MSG_SERIAL, MSG_STATS, MSG_TRUTH, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
+    decode_command, encode_display_rgb565, encode_joints, encode_score, encode_stats,
+};
 
 pub struct IpcClient {
     stream: Option<UnixStream>,
@@ -102,6 +103,14 @@ impl IpcClient {
         }
         let payload = encode_score(score);
         self.send_frame(MSG_SCORE, &payload);
+    }
+
+    pub fn send_stats(&mut self, stats: &SimHardwareStats) {
+        if self.stream.is_none() {
+            return;
+        }
+        let payload = encode_stats(stats);
+        self.send_frame(MSG_STATS, &payload);
     }
 
     pub fn send_bodies(&mut self, physics: &ozton_sim_core::PhysicsWorld) {

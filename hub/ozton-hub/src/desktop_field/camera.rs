@@ -129,6 +129,7 @@ impl CameraView {
             geometry.assets.as_deref(),
             geometry.robot(),
             reference,
+            crate::scene::FieldLayout::Match,
             self.optics
                 .as_ref()
                 .map(|optics| optics as &dyn crate::render3d::Camera),

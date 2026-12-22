@@ -36,6 +36,8 @@ pub extern "C" fn vexDeviceFlagsGetByIndex(_index: u32) -> u32 {
     0
 }
 
+/// # Safety
+/// A non-null buffer must hold at least 22 writable, aligned device entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceGetStatus(devices: *mut V5_DeviceType) -> i32 {
     if devices.is_null() {
@@ -70,19 +72,19 @@ pub extern "C" fn vexDeviceGetTimestamp(device: V5_DeviceT) -> u32 {
     if let Some(d) = w.physics.sensors.distances.get(&port_u8) {
         return d.timestamp_ms;
     }
-    if let Some(imu) = &w.physics.sensors.imu
-        && imu.port == port_u8
-    {
+    if let Some(imu) = w.physics.sensors.imus.get(&port_u8) {
         return imu.ready_timestamp_ms;
     }
     if let Some(rot) = w.physics.sensors.rotations.get(&port_u8) {
         return rot.timestamp_ms;
     }
-    if let Some(opt) = w.physics.sensors.opticals.get(&port_u8) {
-        return opt.timestamp_ms;
-    }
-    if let Some(gps) = w.physics.sensors.gps.get(&port_u8) {
-        return gps.timestamp_ms;
+    if w.physics.robot.motors.iter().any(|m| m.port == port_u8) {
+        return w
+            .physics
+            .sensors
+            .encoders
+            .get(&port_u8)
+            .map_or(1, |s| s.timestamp_ms.max(1));
     }
     w.elapsed_ms().max(1)
 }
