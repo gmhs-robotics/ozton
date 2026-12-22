@@ -1,18 +1,22 @@
-//! Onshape hierarchical assembly traversal and mate-connector axis/center refinement.
+//! Onshape hierarchical assembly traversal and explicit Mirror feature resolution.
+//!
+//! Preserves every active part strictly in Onshape assembly origin `(0, 0, 0)` coordinates
+//! with zero geometric mate guessing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
+    ImportError,
     assembly::*,
     geometry::TriangleMesh,
     math::*,
-    vex_catalog::{recognize, Component},
-    ImportError,
+    vex_catalog::{Component, clean_display_name, recognize},
 };
 
 pub(crate) struct Part {
     pub path: Vec<String>,
-    pub name: String,
+    pub raw_name: String,
+    pub path_label: String,
     pub fixed: bool,
     pub pose: Matrix,
     pub component: Component,
@@ -29,14 +33,11 @@ impl Part {
     pub fn position(&self) -> V {
         point(self.pose, self.center)
     }
-
-    pub fn direction(&self) -> V {
-        unit(rot(self.pose, self.axis))
-    }
 }
 
 pub(crate) struct Feature<'a> {
     pub scope: Vec<String>,
+    pub scope_labels: Vec<String>,
     pub data: &'a AssemblyFeature,
 }
 
@@ -51,10 +52,31 @@ impl Feature<'_> {
             .unwrap_or_default()
     }
 
-    pub fn id(&self) -> String {
+    pub fn scoped_id(&self) -> String {
         let mut path = self.scope.clone();
         path.push(self.data.id.clone());
         path.join("/")
+    }
+}
+
+/// Explicit Onshape Assembly `Mirror` parametric instance linking a mirrored subtree to its seed.
+#[derive(Clone, Debug)]
+pub(crate) struct MirrorBinding {
+    pub seed_prefix: Vec<String>,
+    pub mirror_prefix: Vec<String>,
+    /// Mirror reflection plane `dot(normal, p) = plane_d` in Onshape coordinates.
+    pub normal: V,
+    pub plane_d: f64,
+}
+
+impl MirrorBinding {
+    pub fn reflect_point(&self, p: V) -> V {
+        let signed_dist = dot(self.normal, p) - self.plane_d;
+        sub(p, scale(self.normal, 2.0 * signed_dist))
+    }
+
+    pub fn reflect_vector(&self, v: V) -> V {
+        sub(v, scale(self.normal, 2.0 * dot(self.normal, v)))
     }
 }
 
@@ -63,22 +85,9 @@ pub(crate) struct Scene<'a> {
     pub features: Vec<Feature<'a>>,
     pub warnings: Vec<String>,
     pub paths: HashMap<Vec<String>, std::ops::Range<usize>>,
+    pub suppressed_paths: HashSet<Vec<String>>,
     pub rigid: Vec<std::ops::Range<usize>>,
-    pub parametric_paths: HashMap<Vec<String>, String>,
-}
-
-impl Scene<'_> {
-    pub fn glb_path(&self, path: &[String]) -> Vec<String> {
-        let mut glb_path = Vec::with_capacity(path.len());
-        for (i, instance) in path.iter().enumerate() {
-            // Onshape GLB metadata inserts the parametric feature ID before replicas.
-            if let Some(feature) = self.parametric_paths.get(&path[..=i]) {
-                glb_path.push(feature.clone());
-            }
-            glb_path.push(instance.clone());
-        }
-        glb_path
-    }
+    pub mirrors: Vec<MirrorBinding>,
 }
 
 struct Walker<'a> {
@@ -87,6 +96,7 @@ struct Walker<'a> {
     mesh_occurrences: HashMap<&'a [String], usize>,
     scene: Scene<'a>,
     occurrences: HashMap<&'a [String], &'a Occurrence>,
+    raw_mirrors: Vec<(Vec<String>, Vec<String>)>,
 }
 
 fn compatible(a: &str, b: &str) -> bool {
@@ -104,46 +114,49 @@ impl<'a> Walker<'a> {
         &mut self,
         assembly: &'a RootAssembly,
         prefix: &[String],
+        labels: &[String],
         parent: Matrix,
         fixed: bool,
-    ) -> Result<bool, ImportError> {
+    ) -> Result<(), ImportError> {
         if prefix.len() > self.doc.sub_assemblies.len().min(128) {
             return Err(ImportError::Invalid(
                 "recursive or excessively nested assembly".into(),
             ));
         }
         let start = self.scene.parts.len();
-        let mut moving = false;
+
         for data in assembly.features.iter().filter(|f| !f.suppressed) {
-            let feature = Feature {
+            self.scene.features.push(Feature {
                 scope: prefix.to_vec(),
+                scope_labels: labels.to_vec(),
                 data,
-            };
-            moving |= matches!(
-                feature.kind().as_str(),
-                "REVOLUTE"
-                    | "SLIDER"
-                    | "CYLINDRICAL"
-                    | "BALL"
-                    | "PIN_SLOT"
-                    | "PINSLOT"
-                    | "PLANAR"
-                    | "PARALLEL"
-            );
-            self.scene.features.push(feature);
+            });
         }
-        for feature in assembly
+
+        for param in assembly
             .parametric_instances
             .iter()
-            .filter(|f| !f.suppressed && !f.id.is_empty())
+            .filter(|p| !p.suppressed && p.kind.eq_ignore_ascii_case("mirror"))
         {
-            for instance in feature.children.iter().flat_map(|c| &c.instance_ids) {
-                let mut path = prefix.to_vec();
-                path.push(instance.clone());
-                self.scene.parametric_paths.insert(path, feature.id.clone());
+            for child in &param.children {
+                let Some(seed_id) = child.seed_occurrence.as_deref().filter(|s| !s.is_empty())
+                else {
+                    continue;
+                };
+                let mut seed_prefix = prefix.to_vec();
+                seed_prefix.push(seed_id.to_owned());
+                for mir_id in &child.instance_ids {
+                    if mir_id.is_empty() {
+                        continue;
+                    }
+                    let mut mirror_prefix = prefix.to_vec();
+                    mirror_prefix.push(mir_id.clone());
+                    self.raw_mirrors.push((seed_prefix.clone(), mirror_prefix));
+                }
             }
         }
-        for i in assembly.instances.iter().filter(|i| !i.suppressed) {
+
+        for i in &assembly.instances {
             if i.id.is_empty() {
                 return Err(ImportError::Invalid("instance is missing id".into()));
             }
@@ -156,17 +169,27 @@ impl<'a> Walker<'a> {
                     .iter()
                     .find(|o| o.path.as_slice() == std::slice::from_ref(&i.id))
             });
-            // Skip suppressed or hidden occurrences (e.g., inactive configurable sub-assembly variants).
-            if local.is_some_and(|o| o.suppressed || o.hidden) {
+            if i.suppressed || local.is_some_and(|o| o.suppressed || o.hidden) {
+                self.scene.suppressed_paths.insert(path);
                 continue;
             }
             let pose = absolute.map_or_else(
-                || mul(parent, local.map(|o| o.transform).or(i.transform).unwrap_or(ID)),
+                || {
+                    mul(
+                        parent,
+                        local.map(|o| o.transform).or(i.transform).unwrap_or(ID),
+                    )
+                },
                 |o| o.transform,
             );
             let grounded = fixed || i.fixed || local.is_some_and(|o| o.fixed);
+            let mut next_labels = labels.to_vec();
+            let clean_inst_name = clean_display_name(&i.name);
+            if !clean_inst_name.is_empty() {
+                next_labels.push(clean_inst_name);
+            }
             let first = self.scene.parts.len();
-            if i.instance_type.eq_ignore_ascii_case("assembly")
+            let is_sub = i.instance_type.eq_ignore_ascii_case("assembly")
                 || (i.part_id.is_empty()
                     && !i.element_id.is_empty()
                     && i.instance_type.is_empty()
@@ -174,22 +197,28 @@ impl<'a> Walker<'a> {
                         .doc
                         .sub_assemblies
                         .iter()
-                        .any(|s| s.element_id == i.element_id))
-            {
+                        .any(|s| s.element_id == i.element_id));
+            if is_sub {
                 let Some(sub) = self
                     .doc
                     .sub_assemblies
                     .iter()
                     .find(|s| matches_definition(i, &s.document_id, &s.element_id, &s.configuration))
+                    .or_else(|| {
+                        self.doc
+                            .sub_assemblies
+                            .iter()
+                            .find(|s| s.element_id == i.element_id)
+                    })
                 else {
                     self.scene
                         .warnings
                         .push(format!("Missing subassembly {}", path.join("/")));
                     continue;
                 };
-                moving |= self.walk(sub, &path, pose, grounded)?;
+                self.walk(sub, &path, &next_labels, pose, grounded)?;
             } else {
-                self.leaf(i, path.clone(), pose, grounded);
+                self.leaf(i, path.clone(), &next_labels, pose, grounded);
             }
             if self
                 .scene
@@ -200,14 +229,20 @@ impl<'a> Walker<'a> {
                 return Err(ImportError::Invalid("duplicate instance path".into()));
             }
         }
-        if (assembly.is_rigid || (!prefix.is_empty() && !moving)) && start < self.scene.parts.len()
-        {
+        if assembly.is_rigid && start < self.scene.parts.len() {
             self.scene.rigid.push(start..self.scene.parts.len());
         }
-        Ok(moving && !assembly.is_rigid)
+        Ok(())
     }
 
-    fn leaf(&mut self, i: &AssemblyInstance, path: Vec<String>, pose: Matrix, fixed: bool) {
+    fn leaf(
+        &mut self,
+        i: &AssemblyInstance,
+        path: Vec<String>,
+        labels: &[String],
+        pose: Matrix,
+        fixed: bool,
+    ) {
         let info = self
             .doc
             .parts
@@ -218,32 +253,20 @@ impl<'a> Walker<'a> {
                     && matches_definition(i, &p.document_id, &p.element_id, &p.configuration)
             })
             .unwrap_or(i);
-        let name = [&i.name, &info.name, &i.id]
+        let raw_name = [&i.name, &info.name, &i.id]
             .into_iter()
             .find(|n| !n.is_empty())
-            .unwrap()
-            .clone();
+            .unwrap();
+        let name = clean_display_name(raw_name);
+        let path_label = if labels.is_empty() {
+            name.clone()
+        } else {
+            labels.join(" / ")
+        };
         let key = path.join("/");
-        let names = [&key, &i.id, &name, &i.part_id];
-        let glb_path = self.scene.glb_path(&path);
-        let mesh = self
-            .mesh_occurrences
-            .get(glb_path.as_slice())
-            .or_else(|| self.mesh_occurrences.get(path.as_slice()))
-            .copied()
-            .or_else(|| {
-                names.iter().filter(|s| !s.is_empty()).find_map(|s| {
-                    self.meshes.iter().position(|m| m.occurrence.is_empty() && m.name == s.as_str())
-                })
-            })
-            .or_else(|| {
-                self.meshes.iter().position(|m| {
-                    m.occurrence.is_empty()
-                        && m.name.eq_ignore_ascii_case(name.split(" <").next().unwrap_or(&name))
-                })
-            });
+        let mesh = self.mesh_occurrences.get(path.as_slice()).copied();
         let bounds = mesh.and_then(|index| self.meshes[index].aabb());
-        let dimensions = i.dimensions.or(info.dimensions).or(bounds.map(|b| b.size()));
+        let dimensions = i.dimensions.or(info.dimensions).or(bounds.map(Bounds::size));
         let sku = i
             .part_number
             .as_ref()
@@ -253,7 +276,7 @@ impl<'a> Walker<'a> {
         let size = dimensions
             .unwrap_or_else(|| component.defaults().0)
             .map(|x| x.abs().max(0.0001));
-        let center = bounds.map_or([0.0; 3], |b| b.center());
+        let center = bounds.map_or([0.0; 3], Bounds::center);
         let mass = [&key, &i.id, &i.part_id]
             .iter()
             .filter(|s| !s.is_empty())
@@ -271,7 +294,8 @@ impl<'a> Walker<'a> {
         let axis = i.axis.or(info.axis).unwrap_or_else(|| component.axis(size));
         self.scene.parts.push(Part {
             path,
-            name,
+            raw_name: name,
+            path_label,
             fixed,
             pose,
             component,
@@ -286,79 +310,54 @@ impl<'a> Walker<'a> {
     }
 }
 
-/// Refine rotary parts' local `(center, axis)` directly from Onshape mate connectors (`matedCS`).
-///
-/// In real VEX Onshape assemblies, parts often have Part Studio origins offset from their
-/// shaft/axle centers, whereas mate connectors sit directly on the axle center and point along
-/// the exact rotation axis.
-fn refine_from_mate_connectors(scene: &mut Scene<'_>) {
-    let mut part_cs: HashMap<usize, (V, V)> = HashMap::new();
-    let mut sub_cs: HashMap<Vec<String>, (V, V)> = HashMap::new();
-
-    for f in &scene.features {
-        if !matches!(
-            f.kind().as_str(),
-            "FASTENED" | "REVOLUTE" | "CYLINDRICAL" | "SLIDER"
-        ) {
+fn resolve_mirror_planes(scene: &mut Scene<'_>, raw_mirrors: Vec<(Vec<String>, Vec<String>)>) {
+    for (seed_prefix, mirror_prefix) in raw_mirrors {
+        let mut normal_sum = [0.0; 3];
+        let mut midpoints = Vec::new();
+        for part in &scene.parts {
+            if !part.path.starts_with(&seed_prefix) {
+                continue;
+            }
+            let suffix = &part.path[seed_prefix.len()..];
+            let mut mir_path = mirror_prefix.clone();
+            mir_path.extend_from_slice(suffix);
+            let Some(range) = scene.paths.get(&mir_path) else {
+                continue;
+            };
+            let Some(mir_idx) = range.clone().next() else {
+                continue;
+            };
+            let p_seed = part.position();
+            let p_mir = scene.parts[mir_idx].position();
+            let diff = sub(p_seed, p_mir);
+            let len = norm(diff);
+            if len < 0.01 {
+                continue;
+            }
+            let dir = scale(diff, 1.0 / len);
+            if norm(normal_sum) > 1e-6 && dot(dir, normal_sum) < 0.0 {
+                normal_sum = sub(normal_sum, dir);
+            } else {
+                normal_sum = add(normal_sum, dir);
+            }
+            midpoints.push(scale(add(p_seed, p_mir), 0.5));
+        }
+        if norm(normal_sum) < 1e-6 || midpoints.is_empty() {
+            scene.warnings.push(format!(
+                "Could not determine mirror plane for mirrored instance {}",
+                mirror_prefix.join("/")
+            ));
             continue;
         }
-        for e in &f.data.feature_data.mated_entities {
-            let Some(cs) = &e.mated_cs else {
-                continue;
-            };
-            let local_ax = cs.axis();
-            if norm(local_ax) < 0.5 {
-                continue;
-            }
-            let key = [f.scope.as_slice(), e.mated_occurrence.as_slice()].concat();
-            let Some(range) = scene.paths.get(&key) else {
-                continue;
-            };
-            let Some(idx) = range.clone().next() else {
-                continue;
-            };
-            let p = &scene.parts[idx];
-            let origin_w = point(p.pose, cs.origin);
-            let axis_w = unit(rot(p.pose, local_ax));
-            part_cs.entry(idx).or_insert((origin_w, axis_w));
-            // If this mate is in a parent scope and touches a child inside a sub-assembly
-            // (e.g., a wheel sub-assembly mated via its shaft insert), record for the sub-assembly too.
-            if f.scope.is_empty() && e.mated_occurrence.len() >= 2 {
-                let sub_key = vec![e.mated_occurrence[0].clone()];
-                sub_cs.entry(sub_key).or_insert((origin_w, axis_w));
-            }
-        }
-    }
-
-    for (idx, p) in scene.parts.iter_mut().enumerate() {
-        let is_rotary = matches!(
-            p.component,
-            Component::Motor(_)
-                | Component::Wheel(..)
-                | Component::Roller(_)
-                | Component::Gear(_)
-                | Component::Sprocket(_)
-                | Component::Shaft
-                | Component::Sensor(crate::vex_catalog::Sensor::Rotation)
-        );
-        if !is_rotary || p.mesh.is_some() {
-            continue;
-        }
-        let inv = inverse(p.pose);
-        if let Some(&(ow, aw)) = part_cs.get(&idx) {
-            // For motors, keep the axis from `matedCS` (exact shaft axis!) and center near socket.
-            p.axis = unit(rot(inv, aw));
-            if !matches!(p.component, Component::Motor(_)) {
-                p.center = point(inv, ow);
-            }
-        } else if p.component.is_rotary_wheel() && p.path.len() >= 2 {
-            // Wheel part inside a wheel+inserts sub-assembly: inherit the exact shaft-insert mate center & axis!
-            let sub_key = vec![p.path[0].clone()];
-            if let Some(&(ow, aw)) = sub_cs.get(&sub_key) {
-                p.center = point(inv, ow);
-                p.axis = unit(rot(inv, aw));
-            }
-        }
+        let normal = unit(normal_sum);
+        let plane_d = midpoints.iter().map(|&m| dot(normal, m)).sum::<f64>()
+            / (midpoints.len() as f64);
+        scene.mirrors.push(MirrorBinding {
+            seed_prefix,
+            mirror_prefix,
+            normal,
+            plane_d,
+        });
     }
 }
 
@@ -367,8 +366,14 @@ pub(crate) fn traverse<'a>(
     meshes: &'a [TriangleMesh],
 ) -> Result<Scene<'a>, ImportError> {
     let mut mesh_occurrences = HashMap::new();
-    for (index, mesh) in meshes.iter().enumerate().filter(|(_, mesh)| !mesh.occurrence.is_empty()) {
-        mesh_occurrences.entry(mesh.occurrence.as_slice()).or_insert(index);
+    for (index, mesh) in meshes
+        .iter()
+        .enumerate()
+        .filter(|(_, mesh)| !mesh.occurrence.is_empty())
+    {
+        mesh_occurrences
+            .entry(mesh.occurrence.as_slice())
+            .or_insert(index);
     }
     let mut walker = Walker {
         doc,
@@ -385,16 +390,21 @@ pub(crate) fn traverse<'a>(
             features: vec![],
             warnings: vec![],
             paths: HashMap::new(),
+            suppressed_paths: HashSet::new(),
             rigid: vec![],
-            parametric_paths: HashMap::new(),
+            mirrors: vec![],
         },
+        raw_mirrors: vec![],
     };
-    walker.walk(&doc.root_assembly, &[], ID, false)?;
+    walker.walk(&doc.root_assembly, &[], &[], ID, false)?;
     if walker.scene.parts.is_empty() {
         return Err(ImportError::Invalid(
-            "no active leaf parts in assembly".into(),
+            "no active leaf parts in Onshape assembly".into(),
         ));
     }
-    refine_from_mate_connectors(&mut walker.scene);
+    let raw_mirrors = walker.raw_mirrors;
+    resolve_mirror_planes(&mut walker.scene, raw_mirrors);
     Ok(walker.scene)
 }
+
+use crate::geometry::Bounds;

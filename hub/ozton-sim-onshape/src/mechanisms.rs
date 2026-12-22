@@ -1,1068 +1,560 @@
-//! Pure component-and-connection mechanical graph synthesis from Onshape CAD.
+//! Pure explicit mechanical constraint extraction from Onshape CAD:
+//! - Explicit `REVOLUTE` mates (including Householder-reflected axes for Onshape `Mirror` instances)
+//! - Explicit `GEAR` mate relations (resolving full scoped `occurrence + featureId`)
+//! - Explicit rotational DOF chains derived from the gear-relation graph
+//! - ONLY auto-detection rule: a motor (or rotation sensor) directly mated to a part via an
+//!   explicit `REVOLUTE` mate powers/reads that revolute mate (supporting a shaft mated to BOTH
+//!   a motor AND a rotation sensor simultaneously).
 //!
-//! Derives joints, coaxial shafts, spur gear meshes, chain/sprocket loops, rack-and-pinion
-//! couplings, Onshape mate relations (`GEAR`, `RACK_AND_PINION`, `SCREW`, `LINEAR`), motors,
-//! pneumatic cylinders, and sensors directly from geometry, mates, and component definitions —
-//! with zero subsystem-specific classification.
+//! ZERO geometric gear inference, ZERO coaxial shaft clustering, ZERO fallback welds.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use ozton_sim_core::{
-    BrainScreenSpec, ConnectionKind, JointKind, JointSpec, MechanicalConnectionSpec,
-    MechanicalNode, MotorGearset, MotorSpec, PneumaticCylinderSpec, PneumaticSystemSpec,
-    RotationTarget, SensorKind, SensorSpec, ShaftSpec, SimRobotSpec, StartPoseSpec,
+    CadBatterySpec, CadBrainSpec, CadConstraints, CadGearMeta, CadGearRelation, CadMotorSpec,
+    CadRevoluteJoint, CadSensorKind, CadSensorSpec, ColliderSurface, MotorGearset,
+    RotationalDofChain, RotationalDofMember, quat_from_z_to,
 };
 
 use crate::{
-    assembly::MateEntity,
-    math::*,
-    traversal::{Feature, Part, Scene},
-    vex_catalog::{Component, Sensor as VexSensor, PITCH_RADIUS_PER_TOOTH},
-    wiring::DevicePorts,
     ImportReport,
+    assembly::MateEntity,
+    bodies::{BuiltBodies, stable_slug},
+    math::*,
+    traversal::{Feature, MirrorBinding, Part, Scene},
+    vex_catalog::Component,
 };
 
-pub(crate) fn synthesize(
+pub(crate) fn extract_constraints(
     scene: &mut Scene<'_>,
-    body_frames: &[Matrix],
-    rebase: Matrix,
-    spec: &mut SimRobotSpec,
-    wiring: &mut DevicePorts<'_>,
-) -> Result<ImportReport, crate::ImportError> {
+    mut built: BuiltBodies,
+    robot_name: &str,
+) -> (CadConstraints, ImportReport) {
+    // 1. Pre-index every raw revolute mate's Onshape-world `(anchor, axis)` so mirrored mates
+    //    can derive exact reflected geometry from their seed mate.
+    let mut raw_rev_world: BTreeMap<String, (V, V)> = BTreeMap::new();
+    for f in &scene.features {
+        if f.kind() != "REVOLUTE" {
+            continue;
+        }
+        let ents = &f.data.feature_data.mated_entities;
+        if ents.len() < 2 {
+            continue;
+        }
+        if let Some((p0, p1)) = resolve_pair(scene, f, &ents[0], &ents[1]) {
+            let (a, ax) = entity_world_anchor_axis(&ents[0], &scene.parts[p0], &scene.parts[p1]);
+            raw_rev_world.insert(f.scoped_id(), (a, ax));
+        }
+    }
+
+    // 2. Convert explicit Onshape REVOLUTE mates between distinct rigid bodies into CadRevoluteJoint.
+    let mut joints = Vec::new();
     let mut mate_to_joint: BTreeMap<String, String> = BTreeMap::new();
-
-    // 1. Convert non-fastened Onshape mates between distinct rigid bodies into JointSpec.
+    let mut joint_part_pairs: Vec<(String, usize, usize, usize)> = Vec::new(); // (jid, p0, p1, child_body)
     let mut joined_body_pairs: BTreeSet<(usize, usize)> = BTreeSet::new();
-    for j in &spec.joints {
-        if let (Some(pb), Some(cb)) = (
-            spec.bodies.iter().position(|b| b.id == j.parent_body),
-            spec.bodies.iter().position(|b| b.id == j.child_body),
-        ) {
-            joined_body_pairs.insert((pb.min(cb), pb.max(cb)));
-        }
-    }
-    for f in &scene.features {
-        let kind = f.kind();
-        if !matches!(
-            kind.as_str(),
-            "REVOLUTE"
-                | "SLIDER"
-                | "CYLINDRICAL"
-                | "BALL"
-                | "PIN_SLOT"
-                | "PINSLOT"
-                | "PLANAR"
-                | "PARALLEL"
-        ) {
-            continue;
-        }
-        let entities = &f.data.feature_data.mated_entities;
-        if entities.len() < 2 {
-            continue;
-        }
-        let Some((p_idx, c_idx)) = resolve_mate_pair(scene, f, &entities[0], &entities[1]) else {
-            continue;
-        };
-        let b1 = scene.parts[p_idx].body;
-        let b2 = scene.parts[c_idx].body;
-        if b1 == b2 {
-            continue;
-        }
-        // Skip redundant parallel mates between the exact same pair of rigid bodies
-        // (avoids overconstraining the impulse solver when CAD fuses one side of a loop).
-        if !joined_body_pairs.insert((b1.min(b2), b1.max(b2))) {
-            continue;
-        }
-        let (parent_b, child_b, e_parent, _e_child, p_part, _c_part) = if b1 < b2 {
-            (b1, b2, &entities[0], &entities[1], p_idx, c_idx)
-        } else {
-            (b2, b1, &entities[1], &entities[0], c_idx, p_idx)
-        };
-        let parent_pose = body_frames[parent_b];
-        let child_pose = body_frames[child_b];
-        let (parent_anchor, axis_parent) =
-            mate_anchor_and_axis(e_parent, &scene.parts[p_part], parent_pose, rebase);
-        // Project the exact same world pivot point into the child body frame so initial
-        // joint positional error at t=0 is strictly zero even when Onshape matedCS faces
-        // are offset along the pin axis.
-        let pivot_w = point(parent_pose, parent_anchor);
-        let child_anchor = point(inverse(child_pose), pivot_w);
 
-        let data = &f.data.feature_data;
-        let joint_kind = match kind.as_str() {
-            "REVOLUTE" => JointKind::Revolute {
-                axis: axis_parent,
-                limits_rad: data.angular_limits.or(data.limits),
-            },
-            "SLIDER" => JointKind::Prismatic {
-                axis: axis_parent,
-                limits_m: data.linear_limits.or(data.limits),
-            },
-            "CYLINDRICAL" => JointKind::Cylindrical {
-                axis: axis_parent,
-                linear_limits_m: data.linear_limits,
-                angular_limits_rad: data.angular_limits,
-            },
-            "BALL" => JointKind::Spherical,
-            "PIN_SLOT" | "PINSLOT" | "PLANAR" | "PARALLEL" => {
-                scene.warnings.push(format!(
-                    "Approximated {kind} mate '{}' as prismatic joint",
-                    f.data.name
-                ));
-                JointKind::Prismatic {
-                    axis: axis_parent,
-                    limits_m: data.linear_limits.or(data.limits),
-                }
+    for f in &scene.features {
+        if f.kind() != "REVOLUTE" {
+            continue;
+        }
+        let ents = &f.data.feature_data.mated_entities;
+        if ents.len() < 2 {
+            continue;
+        }
+        let Some((p0, p1)) = resolve_pair(scene, f, &ents[0], &ents[1]) else {
+            continue;
+        };
+        let b0 = scene.parts[p0].body;
+        let b1 = scene.parts[p1].body;
+        if b0 == b1 {
+            continue;
+        }
+        if !joined_body_pairs.insert((b0.min(b1), b0.max(b1))) {
+            continue;
+        }
+
+        // Parent is chassis (0) whenever chassis participates; otherwise smaller body index.
+        let (parent_b, child_b, e0_is_child) = if b0 == 0 {
+            (0, b1, false)
+        } else if b1 == 0 {
+            (0, b0, true)
+        } else if b0 < b1 {
+            (b0, b1, false)
+        } else {
+            (b1, b0, true)
+        };
+
+        let scoped_id = f.scoped_id();
+        let (anchor_w, mut axis_w) =
+            mirrored_world_anchor_axis(f, &scene.mirrors, &raw_rev_world)
+                .unwrap_or_else(|| entity_world_anchor_axis(&ents[0], &scene.parts[p0], &scene.parts[p1]));
+        // Ensure joint angle `theta` (child relative to parent around axis) always matches Onshape's
+        // mate coordinate (`entity[0]` relative to `entity[1]` around Z).
+        if !e0_is_child {
+            axis_w = scale(axis_w, -1.0);
+        }
+
+        let parent_pose = built.body_frames[parent_b];
+        let child_pose = built.body_frames[child_b];
+        let parent_anchor_m = point(inverse(parent_pose), anchor_w);
+        let child_anchor_m = point(inverse(child_pose), anchor_w);
+        let axis_in_parent = unit(rot(inverse(parent_pose), axis_w));
+        let axis_in_child = unit(rot(inverse(child_pose), axis_w));
+
+        // Align any wheel collider & wheel metadata on `child_body` to this exact explicit revolute axis.
+        for col in &mut built.bodies[child_b].colliders {
+            if let ColliderSurface::AnisotropicWheel {
+                spin_axis_local, ..
+            } = &mut col.surface
+            {
+                *spin_axis_local = axis_in_child;
+                col.local_quat_xyzw = quat_from_z_to(axis_in_child);
             }
-            _ => continue,
-        };
+        }
+        for w in &mut built.wheels {
+            if w.body_id == built.bodies[child_b].id {
+                w.spin_axis_onshape = axis_w;
+            }
+        }
 
-        let base_name = if !data.name.trim().is_empty() {
-            data.name.as_str()
+        let mate_name = if !f.data.feature_data.name.trim().is_empty() {
+            f.data.feature_data.name.trim()
         } else if !f.data.name.trim().is_empty() {
-            f.data.name.as_str()
+            f.data.name.trim()
         } else {
-            ""
+            "Revolute"
         };
-        let mut joint_id = if base_name.is_empty() {
-            format!("joint_{}", spec.joints.len())
+        let display_name = if f.scope_labels.is_empty() {
+            mate_name.to_owned()
         } else {
-            sanitize_ident(base_name)
+            format!("{} :: {mate_name}", f.scope_labels.join(" / "))
         };
-        if spec.joints.iter().any(|j| j.id == joint_id) {
-            joint_id = format!("{joint_id}_{}", spec.joints.len());
-        }
+        let joint_id = format!("rev_{}", stable_slug(&scoped_id));
+        mate_to_joint.insert(scoped_id.clone(), joint_id.clone());
 
-        mate_to_joint.insert(f.id(), joint_id.clone());
-        if !f.data.id.is_empty() {
-            mate_to_joint.insert(f.data.id.clone(), joint_id.clone());
-        }
-        spec.joints.push(JointSpec {
-            id: joint_id,
-            name: if base_name.is_empty() {
-                format!("{kind} joint")
-            } else {
-                base_name.to_owned()
-            },
-            parent_body: spec.bodies[parent_b].id.clone(),
-            child_body: spec.bodies[child_b].id.clone(),
-            kind: joint_kind,
-            parent_anchor_m: parent_anchor,
-            child_anchor_m: child_anchor,
-            damping: if matches!(kind.as_str(), "SLIDER") {
-                5.0
-            } else {
-                0.15
-            },
-            stiffness: 0.0,
-            home_position: 0.0,
+        joints.push(CadRevoluteJoint {
+            id: joint_id.clone(),
+            name: display_name,
+            onshape_feature_id: scoped_id,
+            parent_body: built.bodies[parent_b].id.clone(),
+            child_body: built.bodies[child_b].id.clone(),
+            anchor_onshape_m: anchor_w,
+            axis_onshape: axis_w,
+            parent_anchor_m,
+            child_anchor_m,
+            axis_in_parent,
+            limits_rad: f.data.feature_data.angular_limits.or(f.data.feature_data.limits),
+            damping: 0.0008,
         });
+        joint_part_pairs.push((joint_id, p0, p1, child_b));
     }
 
-    // 2. Convert explicit Onshape mate relations (GEAR, RACK_AND_PINION, SCREW, LINEAR)
-    //    directly into MechanicalConnectionSpec between the referenced joints!
+    // 3. Convert explicit Onshape GEAR mate relations using full `scope + mate.occurrence + featureId`.
+    let mut gear_relations = Vec::new();
     for f in &scene.features {
-        let kind = f.kind();
-        if !matches!(
-            kind.as_str(),
-            "GEAR" | "RACK_AND_PINION" | "RACKANDPINION" | "SCREW" | "LINEAR"
-        ) {
+        if f.kind() != "GEAR" {
             continue;
         }
         let rel = &f.data.feature_data.relation;
         if rel.mates.len() < 2 {
             continue;
         }
-        let resolve_rel_joint = |mid: &str| -> Option<String> {
-            let scoped = if f.scope.is_empty() {
-                mid.to_owned()
-            } else {
-                format!("{}/{mid}", f.scope.join("/"))
-            };
+        let resolve_mate = |m: &crate::assembly::RelationMate| -> Option<String> {
+            let mut key = f.scope.clone();
+            key.extend_from_slice(m.occurrence());
+            key.push(m.id().to_owned());
+            let full = key.join("/");
             mate_to_joint
-                .get(&scoped)
-                .or_else(|| mate_to_joint.get(mid))
+                .get(&full)
+                .or_else(|| mate_to_joint.get(m.id()))
                 .cloned()
         };
-        let (Some(ja), Some(jb)) = (
-            resolve_rel_joint(rel.mates[0].id()),
-            resolve_rel_joint(rel.mates[1].id()),
+        let (Some(joint_a), Some(joint_b)) = (
+            resolve_mate(&rel.mates[0]),
+            resolve_mate(&rel.mates[1]),
         ) else {
-            continue;
-        };
-        if ja == jb {
-            continue;
-        }
-        let sign = if rel.reverse_direction { -1.0 } else { 1.0 };
-        let conn_kind = match kind.as_str() {
-            "RACK_AND_PINION" | "RACKANDPINION" => ConnectionKind::RackAndPinion {
-                pitch_radius_m: rel.distance_per_revolution.unwrap_or(0.08)
-                    / core::f64::consts::TAU
-                    * sign,
-            },
-            _ => ConnectionKind::Ratio {
-                ratio_b_per_a: rel.ratio.unwrap_or(1.0) * sign,
-            },
-        };
-        let cid = format!("rel_{}", spec.connections.len());
-        let cname = if !f.data.feature_data.name.is_empty() {
-            f.data.feature_data.name.clone()
-        } else if !f.data.name.is_empty() {
-            f.data.name.clone()
-        } else {
-            format!("{kind} relation")
-        };
-        spec.connections.push(MechanicalConnectionSpec {
-            id: cid,
-            name: cname,
-            node_a: MechanicalNode::Joint { id: ja },
-            node_b: MechanicalNode::Joint { id: jb },
-            kind: conn_kind,
-            efficiency: 0.90,
-        });
-    }
-
-    // 3. Build coaxial shaft clusters from rotary components (shafts, gears, sprockets,
-    //    wheels, rollers, cartridges) strictly from 3D geometry & mate connectors!
-    let shaft_graph = build_coaxial_shafts(&scene.parts);
-    for (s_idx, members) in shaft_graph.shafts.iter().enumerate() {
-        let mut inertia = 0.0004;
-        for &pi in members {
-            inertia += match scene.parts[pi].component {
-                Component::Gear(t) | Component::Sprocket(t) => 0.00001 * f64::from(t),
-                Component::Wheel(_, r) => 0.0005 * (r / 0.05).powi(2),
-                _ => 0.0001,
-            };
-        }
-        spec.shafts.push(ShaftSpec {
-            id: format!("shaft_{s_idx}"),
-            name: format!("Shaft {s_idx}"),
-            inertia_kg_m2: inertia.clamp(0.0003, 0.004),
-            damping_nm_s_per_rad: 0.001,
-            stiction_nm: 0.008,
-        });
-    }
-
-    // 4. Couple every Revolute joint that is coaxial with a shaft cluster via `Coaxial`!
-    let body_index_by_id: BTreeMap<&str, usize> = spec
-        .bodies
-        .iter()
-        .enumerate()
-        .map(|(i, b)| (b.id.as_str(), i))
-        .collect();
-    let mut joint_world_axes: Vec<Option<(V, V)>> = vec![None; spec.joints.len()];
-    let mut linked_shaft_joints: BTreeSet<(usize, usize)> = BTreeSet::new();
-
-    for (j_idx, j) in spec.joints.iter().enumerate() {
-        let JointKind::Revolute { axis, .. } = j.kind else {
-            continue;
-        };
-        let Some(&pb) = body_index_by_id.get(j.parent_body.as_str()) else {
-            continue;
-        };
-        let p_frame = body_frames[pb];
-        let anchor_w = point(p_frame, j.parent_anchor_m);
-        let axis_w = unit(rot(p_frame, axis));
-        joint_world_axes[j_idx] = Some((anchor_w, axis_w));
-
-        // First match by part belonging to child_body on a shaft cluster;
-        // fallback to geometric coaxial alignment with any shaft cluster.
-        let child_b = body_index_by_id.get(j.child_body.as_str()).copied();
-        let matched_shaft = child_b
-            .and_then(|cb| {
-                scene
-                    .parts
-                    .iter()
-                    .enumerate()
-                    .find_map(|(pi, p)| (p.body == cb).then(|| shaft_graph.part_to_shaft.get(&pi).copied()).flatten())
-            })
-            .or_else(|| find_coaxial_shaft(&shaft_graph, &scene.parts, anchor_w, axis_w, 0.006, 0.28));
-
-        if let Some(s_idx) = matched_shaft
-            && linked_shaft_joints.insert((s_idx, j_idx))
-        {
-            spec.connections.push(MechanicalConnectionSpec {
-                id: format!("coax_s{s_idx}_j{j_idx}"),
-                name: format!("Shaft {s_idx} <-> {}", j.name),
-                node_a: MechanicalNode::Shaft {
-                    id: format!("shaft_{s_idx}"),
-                },
-                node_b: MechanicalNode::Joint { id: j.id.clone() },
-                kind: ConnectionKind::Coaxial,
-                efficiency: 0.99,
-            });
-        }
-    }
-
-    // 5. Infer geometric spur gear meshes (`center_dist ≈ (t1 + t2) * PITCH_RADIUS_PER_TOOTH`)
-    //    and chain/sprocket loops between distinct coaxial shafts!
-    let mut seen_pairs: BTreeSet<(usize, usize)> = BTreeSet::new();
-    let cos_tol = 6.0_f64.to_radians().cos();
-    for i in 0..scene.parts.len() {
-        let Some(&si) = shaft_graph.part_to_shaft.get(&i) else {
-            continue;
-        };
-        let (pi, ai) = (scene.parts[i].position(), scene.parts[i].direction());
-        for j in (i + 1)..scene.parts.len() {
-            let Some(&sj) = shaft_graph.part_to_shaft.get(&j) else {
-                continue;
-            };
-            if si == sj || seen_pairs.contains(&(si.min(sj), si.max(sj))) {
-                continue;
-            }
-            let (pj, aj) = (scene.parts[j].position(), scene.parts[j].direction());
-            if dot(ai, aj).abs() < cos_tol {
-                continue;
-            }
-            let d = sub(pj, pi);
-            let axial_offset = dot(d, ai).abs();
-            let radial_dist = norm(sub(d, scale(ai, dot(d, ai))));
-
-            match (scene.parts[i].component, scene.parts[j].component) {
-                (Component::Gear(t1), Component::Gear(t2)) if axial_offset <= 0.018 => {
-                    let expected = (f64::from(t1) + f64::from(t2)) * PITCH_RADIUS_PER_TOOTH;
-                    if (radial_dist - expected).abs() <= 0.004
-                        && seen_pairs.insert((si.min(sj), si.max(sj)))
-                    {
-                        spec.connections.push(MechanicalConnectionSpec {
-                            id: format!("gear_s{si}_s{sj}"),
-                            name: format!("{t1}T <-> {t2}T Gear Mesh"),
-                            node_a: MechanicalNode::Shaft {
-                                id: format!("shaft_{si}"),
-                            },
-                            node_b: MechanicalNode::Shaft {
-                                id: format!("shaft_{sj}"),
-                            },
-                            kind: ConnectionKind::GearMesh {
-                                teeth_a: t1,
-                                teeth_b: t2,
-                            },
-                            efficiency: 0.90,
-                        });
-                    }
-                }
-                (Component::Sprocket(t1), Component::Sprocket(t2))
-                    if axial_offset <= 0.015
-                        && (0.02..=0.38).contains(&radial_dist)
-                        && seen_pairs.insert((si.min(sj), si.max(sj))) =>
-                {
-                    spec.connections.push(MechanicalConnectionSpec {
-                        id: format!("chain_s{si}_s{sj}"),
-                        name: format!("{t1}T <-> {t2}T Chain"),
-                        node_a: MechanicalNode::Shaft {
-                            id: format!("shaft_{si}"),
-                        },
-                        node_b: MechanicalNode::Shaft {
-                            id: format!("shaft_{sj}"),
-                        },
-                        kind: ConnectionKind::ChainSprocket {
-                            teeth_a: t1,
-                            teeth_b: t2,
-                        },
-                        efficiency: 0.92,
-                    });
-                }
-                _ => {}
-            }
-        }
-    }
-
-    // 6. Infer rack-and-pinion connections (`Gear` near a `Rack` mounted on a `Prismatic` joint).
-    for (gi, gp) in scene.parts.iter().enumerate() {
-        let Component::Gear(teeth) = gp.component else {
-            continue;
-        };
-        let Some(&sg) = shaft_graph.part_to_shaft.get(&gi) else {
-            continue;
-        };
-        let pitch_r = f64::from(teeth) * PITCH_RADIUS_PER_TOOTH;
-        for rp in &scene.parts {
-            if !matches!(rp.component, Component::Rack) {
-                continue;
-            }
-            if norm(sub(rp.position(), gp.position())) > pitch_r + 0.04 {
-                continue;
-            }
-            let r_bid = &spec.bodies[rp.body].id;
-            if let Some(j) = spec
-                .joints
-                .iter()
-                .find(|j| &j.child_body == r_bid && matches!(j.kind, JointKind::Prismatic { .. }))
-            {
-                spec.connections.push(MechanicalConnectionSpec {
-                    id: format!("rack_s{sg}_{}", j.id),
-                    name: format!("{teeth}T Rack & Pinion"),
-                    node_a: MechanicalNode::Shaft {
-                        id: format!("shaft_{sg}"),
-                    },
-                    node_b: MechanicalNode::Joint { id: j.id.clone() },
-                    kind: ConnectionKind::RackAndPinion {
-                        pitch_radius_m: pitch_r,
-                    },
-                    efficiency: 0.86,
-                });
-            }
-        }
-    }
-
-    // 6b. Ensure every rigid body in the assembly is kinematically connected to the chassis.
-    //     - If an unmated rigid body carries a gear/sprocket shaft that meshes with a connected
-    //       body's shaft, infer its revolute pivot joint on that shaft and link it coaxially.
-    //     - Otherwise anchor the root of each remaining unmated structural component to the
-    //       chassis with a fixed weld so no sub-cluster detaches into free-falling debris.
-    {
-        let mut adj: Vec<Vec<usize>> = vec![Vec::new(); spec.bodies.len()];
-        for j in &spec.joints {
-            if let (Some(&pb), Some(&cb)) = (
-                body_index_by_id.get(j.parent_body.as_str()),
-                body_index_by_id.get(j.child_body.as_str()),
-            ) {
-                adj[pb].push(cb);
-                adj[cb].push(pb);
-            }
-        }
-        let mut connected = vec![false; spec.bodies.len()];
-        let mark_component = |start: usize, adj: &[Vec<usize>], connected: &mut [bool]| {
-            let mut stack = vec![start];
-            while let Some(u) = stack.pop() {
-                if connected[u] {
-                    continue;
-                }
-                connected[u] = true;
-                for &v in &adj[u] {
-                    if !connected[v] {
-                        stack.push(v);
-                    }
-                }
-            }
-        };
-        if !connected.is_empty() {
-            mark_component(0, &adj, &mut connected);
-        }
-
-        // First pass: check unreached bodies that share a GearMesh/ChainSprocket with a connected body.
-        let mut shaft_mesh_peers: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for c in &spec.connections {
-            if !matches!(
-                c.kind,
-                ConnectionKind::GearMesh { .. } | ConnectionKind::ChainSprocket { .. }
-            ) {
-                continue;
-            }
-            if let (MechanicalNode::Shaft { id: a }, MechanicalNode::Shaft { id: b }) =
-                (&c.node_a, &c.node_b)
-                && let (Some(sa), Some(sb)) = (
-                    a.strip_prefix("shaft_").and_then(|s| s.parse::<usize>().ok()),
-                    b.strip_prefix("shaft_").and_then(|s| s.parse::<usize>().ok()),
-                )
-            {
-                shaft_mesh_peers.entry(sa).or_default().push(sb);
-                shaft_mesh_peers.entry(sb).or_default().push(sa);
-            }
-        }
-
-        let mut progress = true;
-        while progress {
-            progress = false;
-            for b_idx in 1..spec.bodies.len() {
-                if connected[b_idx] {
-                    continue;
-                }
-                // Find a shaft owned by a gear/sprocket on `b_idx` that meshes with a shaft on a connected body.
-                let pivot_candidate = scene.parts.iter().enumerate().find_map(|(pi, p)| {
-                    if p.body != b_idx {
-                        return None;
-                    }
-                    if !matches!(p.component, Component::Gear(_) | Component::Sprocket(_)) {
-                        return None;
-                    }
-                    let &s_idx = shaft_graph.part_to_shaft.get(&pi)?;
-                    let peers = shaft_mesh_peers.get(&s_idx)?;
-                    let parent_b = peers.iter().find_map(|&ps| {
-                        shaft_graph.shafts[ps]
-                            .iter()
-                            .map(|&ppi| scene.parts[ppi].body)
-                            .find(|&pb| pb != b_idx && connected[pb])
-                    })?;
-                    Some((s_idx, parent_b, p.position(), p.direction()))
-                });
-                if let Some((s_idx, parent_b, pivot_w, axis_w_raw)) = pivot_candidate {
-                    let mut axis_w = unit(axis_w_raw);
-                    if axis_w[0].abs() > 0.7 && axis_w[0] > 0.0 {
-                        axis_w = scale(axis_w, -1.0);
-                    }
-                    let p_frame = body_frames[parent_b];
-                    let c_frame = body_frames[b_idx];
-                    let jid = format!("pivot_s{s_idx}_{}", spec.bodies[b_idx].id);
-                    let j_idx = spec.joints.len();
-                    spec.joints.push(JointSpec {
-                        id: jid.clone(),
-                        name: format!("{} Gear Pivot", spec.bodies[b_idx].name),
-                        parent_body: spec.bodies[parent_b].id.clone(),
-                        child_body: spec.bodies[b_idx].id.clone(),
-                        kind: JointKind::Revolute {
-                            axis: unit(rot(inverse(p_frame), axis_w)),
-                            limits_rad: None,
-                        },
-                        parent_anchor_m: point(inverse(p_frame), pivot_w),
-                        child_anchor_m: point(inverse(c_frame), pivot_w),
-                        damping: 0.15,
-                        stiffness: 0.0,
-                        home_position: 0.0,
-                    });
-                    joint_world_axes.push(Some((pivot_w, axis_w)));
-                    if linked_shaft_joints.insert((s_idx, j_idx)) {
-                        spec.connections.push(MechanicalConnectionSpec {
-                            id: format!("coax_s{s_idx}_j{j_idx}"),
-                            name: format!("Shaft {s_idx} <-> {} Gear Pivot", spec.bodies[b_idx].name),
-                            node_a: MechanicalNode::Shaft {
-                                id: format!("shaft_{s_idx}"),
-                            },
-                            node_b: MechanicalNode::Joint { id: jid },
-                            kind: ConnectionKind::Coaxial,
-                            efficiency: 0.99,
-                        });
-                    }
-                    scene.warnings.push(format!(
-                        "Inferred revolute pivot joint on shaft_{s_idx} for unmated gear-driven body '{}'",
-                        spec.bodies[b_idx].name
-                    ));
-                    adj[parent_b].push(b_idx);
-                    adj[b_idx].push(parent_b);
-                    mark_component(b_idx, &adj, &mut connected);
-                    progress = true;
-                }
-            }
-        }
-
-        // Second pass: anchor any remaining unmated structural component root to chassis via Fixed joint.
-        let mut remaining: Vec<usize> = (1..spec.bodies.len()).filter(|&b| !connected[b]).collect();
-        remaining.sort_by(|&a, &b| {
-            spec.bodies[b]
-                .mass_kg
-                .partial_cmp(&spec.bodies[a].mass_kg)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        for b_idx in remaining {
-            if connected[b_idx] {
-                continue;
-            }
-            let c_pos = point(inverse(body_frames[0]), pos(body_frames[b_idx]));
-            let jid = format!("weld_{}", spec.bodies[b_idx].id);
-            spec.joints.push(JointSpec {
-                id: jid,
-                name: format!("{} Chassis Weld", spec.bodies[b_idx].name),
-                parent_body: spec.bodies[0].id.clone(),
-                child_body: spec.bodies[b_idx].id.clone(),
-                kind: JointKind::Fixed,
-                parent_anchor_m: c_pos,
-                child_anchor_m: [0.0; 3],
-                damping: 0.0,
-                stiffness: 0.0,
-                home_position: 0.0,
-            });
-            joint_world_axes.push(None);
             scene.warnings.push(format!(
-                "Anchored unmated static CAD component '{}' rigidly to chassis",
-                spec.bodies[b_idx].name
+                "Gear relation '{}' references an unresolved revolute mate",
+                f.data.feature_data.name
             ));
-            adj[0].push(b_idx);
-            adj[b_idx].push(0);
-            mark_component(b_idx, &adj, &mut connected);
+            continue;
+        };
+        if joint_a == joint_b {
+            continue;
         }
+        let ratio = rel.ratio.unwrap_or(1.0);
+        if !ratio.is_finite() || ratio.abs() < 1e-9 {
+            scene.warnings.push(format!(
+                "Gear relation '{}' has invalid ratio {ratio}",
+                f.data.feature_data.name
+            ));
+            continue;
+        }
+        let scoped_id = f.scoped_id();
+        let rel_name = if !f.data.feature_data.name.trim().is_empty() {
+            f.data.feature_data.name.trim()
+        } else if !f.data.name.trim().is_empty() {
+            f.data.name.trim()
+        } else {
+            "Gear Relation"
+        };
+        let display_name = if f.scope_labels.is_empty() {
+            rel_name.to_owned()
+        } else {
+            format!("{} :: {rel_name}", f.scope_labels.join(" / "))
+        };
+        gear_relations.push(CadGearRelation {
+            id: format!("gear_{}", stable_slug(&scoped_id)),
+            name: display_name,
+            onshape_feature_id: scoped_id,
+            joint_a,
+            joint_b,
+            ratio_b_per_a: ratio,
+            reverse_direction: rel.reverse_direction,
+            efficiency: 0.92,
+        });
     }
 
-    // 7. Collect recognized motors, wheels, cylinders, and sensors.
-    let mut motor_indices = Vec::new();
-    let mut wheel_count = 0usize;
-    let mut sensor_indices = Vec::new();
-    let mut cylinder_indices = Vec::new();
-    let mut has_reservoir = false;
+    // 4. Derive explicit coupled Rotational DOF chains from the Onshape gear-relation graph.
+    let rotational_dofs = compute_rotational_dofs(&joints, &gear_relations);
 
-    for (i, p) in scene.parts.iter().enumerate() {
+    // 5. Auto-detect ONLY direct motor-to-revolute and rotation-sensor-to-revolute attachments.
+    let mut motors = Vec::new();
+    let mut sensors = Vec::new();
+    let mut gears = Vec::new();
+    let mut detected_brain = None;
+    let mut detected_battery = None;
+
+    for (pi, p) in scene.parts.iter().enumerate() {
         match p.component {
-            Component::Motor(_) => motor_indices.push(i),
-            Component::Wheel(..) | Component::Roller(_) => wheel_count += 1,
-            Component::Sensor(_) => sensor_indices.push(i),
-            Component::Cylinder(_) => cylinder_indices.push(i),
-            Component::Reservoir => has_reservoir = true,
+            Component::Motor(gearset) => {
+                // Rule 4: If a part is directly mated to a motor using a Revolute mate,
+                // that revolute mate is assigned to that motor.
+                let auto_joint = joint_part_pairs
+                    .iter()
+                    .find(|(_, p0, p1, _)| *p0 == pi || *p1 == pi)
+                    .map(|(jid, ..)| jid.clone());
+                if auto_joint.is_none() {
+                    scene.warnings.push(format!(
+                        "Motor '{}' has no direct Revolute mate to a driven shaft; assign its revolute joint in Ozton Hub",
+                        p.path_label
+                    ));
+                }
+                motors.push(CadMotorSpec {
+                    id: format!("motor_{}", stable_slug(&p.path.join("_"))),
+                    name: p.path_label.clone(),
+                    occurrence: p.path.clone(),
+                    position_onshape_m: p.position(),
+                    axis_onshape: unit(rot(p.pose, p.axis)),
+                    default_gearset: gearset,
+                    is_5_5w: gearset == MotorGearset::Exp,
+                    auto_revolute_joint_id: auto_joint,
+                });
+            }
+            Component::Gear(series, teeth) => {
+                gears.push(CadGearMeta {
+                    body_id: built.bodies[p.body].id.clone(),
+                    name: p.path_label.clone(),
+                    occurrence: p.path.clone(),
+                    series,
+                    teeth,
+                    center_onshape_m: p.position(),
+                });
+            }
+            Component::Sensor(kind) => {
+                let auto_joint = if kind == CadSensorKind::Rotation {
+                    // Direct Revolute mate to this rotation sensor, OR if this rotation sensor
+                    // is mated via Revolute to a shaft body already driven by a motor revolute mate,
+                    // both motor and rotation sensor bind to that shaft's revolute joint!
+                    joint_part_pairs
+                        .iter()
+                        .find(|(_, p0, p1, _)| *p0 == pi || *p1 == pi)
+                        .map(|(jid, ..)| jid.clone())
+                        .or_else(|| {
+                            find_shared_shaft_revolute(scene, pi, &joint_part_pairs)
+                        })
+                } else {
+                    None
+                };
+                let body_pose = built.body_frames[p.body];
+                let mount_in_body = mul(inverse(body_pose), p.pose);
+                sensors.push(CadSensorSpec {
+                    id: format!("sensor_{}", stable_slug(&p.path.join("_"))),
+                    name: p.path_label.clone(),
+                    kind,
+                    body_id: built.bodies[p.body].id.clone(),
+                    occurrence: p.path.clone(),
+                    position_onshape_m: if p.body == 0 {
+                        p.position()
+                    } else {
+                        pos(mount_in_body)
+                    },
+                    rpy_onshape_rad: rpy(mount_in_body),
+                    auto_revolute_joint_id: auto_joint,
+                });
+            }
+            Component::Brain if detected_brain.is_none() => {
+                detected_brain = Some(CadBrainSpec {
+                    body_id: built.bodies[p.body].id.clone(),
+                    name: p.path_label.clone(),
+                    occurrence: p.path.clone(),
+                    position_onshape_m: p.position(),
+                    screen: None,
+                });
+            }
+            Component::Battery if detected_battery.is_none() => {
+                detected_battery = Some(CadBatterySpec {
+                    body_id: built.bodies[p.body].id.clone(),
+                    name: p.path_label.clone(),
+                    occurrence: p.path.clone(),
+                    position_onshape_m: p.position(),
+                });
+            }
             _ => {}
         }
     }
 
-    // 8. Bind every V5 Smart Motor strictly by mechanical coaxial alignment (4 mm exact, then
-    //    16 mm V5 motor mounting-boss-to-shaft-socket envelope) to its shaft or revolute joint!
-    for &mi in &motor_indices {
-        let mp = &scene.parts[mi];
-        let mut gearset = match mp.component {
-            Component::Motor(g) => g,
-            _ => MotorGearset::Green,
-        };
-        let mpos = mp.position();
-        let maxis = mp.direction();
-
-        // Check coaxial shaft (strict 5 mm first, then 18 mm V5 mounting-hole-to-socket offset).
-        let matched_shaft = find_coaxial_shaft(&shaft_graph, &scene.parts, mpos, maxis, 0.005, 0.14)
-            .or_else(|| find_coaxial_shaft(&shaft_graph, &scene.parts, mpos, maxis, 0.018, 0.14));
-
-        if let Some(sg) = matched_shaft {
-            for &peer in &shaft_graph.shafts[sg] {
-                if let Component::Cartridge(cg) = scene.parts[peer].component {
-                    gearset = cg;
-                }
-            }
+    // 6. Report any genuinely unmated rigid bodies (NEVER auto-weld them!).
+    let reachable = reachable_bodies(&built.bodies, &joints);
+    for (idx, body) in built.bodies.iter().enumerate() {
+        if !reachable.contains(&idx) {
+            scene.warnings.push(format!(
+                "Unmated rigid body '{}' ({} parts) is not connected to chassis by any explicit Onshape mate",
+                body.name,
+                body.occurrences.len()
+            ));
         }
-
-        let mut cad_reversed = false;
-        let node = if let Some(sg) = matched_shaft {
-            // Check physical CAD motor axis alignment against the canonical revolute joint axis
-            // coupled to this shaft (if any), so opposing left/right V5 motors match hardware polarity.
-            let ref_axis = spec
-                .connections
-                .iter()
-                .find_map(|c| {
-                    if !matches!(c.kind, ConnectionKind::Coaxial) {
-                        return None;
-                    }
-                    let sid = format!("shaft_{sg}");
-                    let jid = match (&c.node_a, &c.node_b) {
-                        (MechanicalNode::Shaft { id }, MechanicalNode::Joint { id: j })
-                            if id == &sid =>
-                        {
-                            j
-                        }
-                        (MechanicalNode::Joint { id: j }, MechanicalNode::Shaft { id })
-                            if id == &sid =>
-                        {
-                            j
-                        }
-                        _ => return None,
-                    };
-                    spec.joints
-                        .iter()
-                        .position(|j| &j.id == jid)
-                        .and_then(|ji| joint_world_axes.get(ji).copied().flatten())
-                        .map(|(_, ax)| ax)
-                });
-            if let Some(ax) = ref_axis {
-                cad_reversed = dot(maxis, ax) < 0.0;
-            }
-            MechanicalNode::Shaft {
-                id: format!("shaft_{sg}"),
-            }
-        } else if let Some(jid) = find_coaxial_joint(&spec.joints, &joint_world_axes, mpos, maxis, 0.045) {
-            if let Some((_, ax)) = spec
-                .joints
-                .iter()
-                .position(|j| j.id == jid)
-                .and_then(|ji| joint_world_axes.get(ji).copied().flatten())
-            {
-                cad_reversed = dot(maxis, ax) < 0.0;
-            }
-            MechanicalNode::Joint { id: jid }
-        } else {
-            // Unlinked motor gets its own free rotational shaft so firmware can still spin/read it.
-            let sid = format!("motor_shaft_{}", spec.shafts.len());
-            spec.shafts.push(ShaftSpec {
-                id: sid.clone(),
-                name: format!("{} Shaft", mp.name),
-                inertia_kg_m2: 0.0004,
-                damping_nm_s_per_rad: 0.001,
-                stiction_nm: 0.005,
-            });
-            MechanicalNode::Shaft { id: sid }
-        };
-
-        let id = sanitize_ident(&format!("motor_{mi}_{}", mp.name));
-        let port = wiring.assign(mp, &id, &mut spec.device_bindings)?;
-
-        spec.motors.push(MotorSpec {
-            id,
-            name: mp.name.clone(),
-            port,
-            gearset,
-            reversed: cad_reversed,
-            node,
-        });
+    }
+    if detected_brain.is_none() {
+        scene.warnings.push(
+            "No V5 Brain/Cortex detected in CAD; enable Mock Brain in Ozton Hub to simulate".into(),
+        );
+    }
+    if detected_battery.is_none() {
+        scene.warnings.push(
+            "No V5 Battery detected in CAD; enable Mock Battery in Ozton Hub to simulate".into(),
+        );
     }
 
-    // 9. Synthesize pneumatics from recognized cylinders & air tanks.
-    if !cylinder_indices.is_empty() || has_reservoir {
-        let mut cylinders = Vec::new();
-        for (idx, &ci) in cylinder_indices.iter().enumerate() {
-            let cp = &scene.parts[ci];
-            let stroke = match cp.component {
-                Component::Cylinder(s) => s,
-                _ => 0.050,
-            };
-            let linked_joint = spec
-                .joints
-                .iter()
-                .find(|j| {
-                    matches!(j.kind, JointKind::Prismatic { .. })
-                        && j.child_body == spec.bodies[cp.body].id
-                })
-                .map(|j| j.id.clone());
-            cylinders.push(PneumaticCylinderSpec {
-                id: format!("cylinder_{idx}"),
-                name: cp.name.clone(),
-                adi_port: ((idx % 8) + 1) as u8,
-                double_acting: true,
-                bore_m: 0.010,
-                stroke_m: stroke,
-                joint_id: linked_joint,
-                actuation_delay_s: 0.030,
-                air_per_stroke_l: 0.018 * (stroke / 0.050),
-            });
-        }
-        spec.pneumatics = PneumaticSystemSpec {
-            tank_volume_l: if has_reservoir { 0.33 } else { 0.165 },
-            initial_pressure_psi: 100.0,
-            regulated_pressure_psi: 60.0,
-            cylinders,
-        };
-    }
-
-    // 10. Synthesize sensors & bind Rotation sensors to their coaxial shaft or joint.
-    for (idx, &si) in sensor_indices.iter().enumerate() {
-        let sp = &scene.parts[si];
-        let Component::Sensor(sk) = sp.component else {
-            continue;
-        };
-        let id = sanitize_ident(&format!("sensor_{idx}_{}", sp.name));
-        let (port, adi_port) = match sk {
-            VexSensor::Bumper | VexSensor::Limit => (0, Some(((idx % 8) + 1) as u8)),
-            _ => (wiring.assign(sp, &id, &mut spec.device_bindings)?, None),
-        };
-        let mount_in_body = mul(inverse(body_frames[sp.body]), sp.pose);
-        let kind = match sk {
-            VexSensor::Imu => SensorKind::Imu,
-            VexSensor::Distance => SensorKind::Distance,
-            VexSensor::Rotation => {
-                let target = if let Some(sg) =
-                    find_coaxial_shaft(&shaft_graph, &scene.parts, sp.position(), sp.direction(), 0.012, 0.20)
-                {
-                    RotationTarget::Node {
-                        node: MechanicalNode::Shaft {
-                            id: format!("shaft_{sg}"),
-                        },
-                        revs_per_unit: 1.0 / core::f64::consts::TAU,
-                    }
-                } else if let Some(jid) = find_coaxial_joint(
-                    &spec.joints,
-                    &joint_world_axes,
-                    sp.position(),
-                    sp.direction(),
-                    0.025,
-                ) {
-                    RotationTarget::Node {
-                        node: MechanicalNode::Joint { id: jid },
-                        revs_per_unit: 1.0 / core::f64::consts::TAU,
-                    }
-                } else {
-                    let sid = format!("sensor_shaft_{}", spec.shafts.len());
-                    spec.shafts.push(ShaftSpec {
-                        id: sid.clone(),
-                        name: format!("{} Shaft", sp.name),
-                        inertia_kg_m2: 0.0002,
-                        damping_nm_s_per_rad: 0.0005,
-                        stiction_nm: 0.002,
-                    });
-                    RotationTarget::Node {
-                        node: MechanicalNode::Shaft { id: sid },
-                        revs_per_unit: 1.0 / core::f64::consts::TAU,
-                    }
-                };
-                SensorKind::Rotation { target }
-            }
-            VexSensor::Optical => SensorKind::Optical,
-            VexSensor::Gps => SensorKind::Gps,
-            VexSensor::Vision => SensorKind::Vision,
-            VexSensor::Radio => SensorKind::Radio,
-            VexSensor::Bumper => SensorKind::AdiBumper,
-            VexSensor::Limit => SensorKind::AdiLimit {
-                joint_id: None,
-                trigger_position: 0.0,
-            },
-        };
-        spec.sensors.push(SensorSpec {
-            id,
-            name: sp.name.clone(),
-            port,
-            adi_port,
-            body_id: spec.bodies[sp.body].id.clone(),
-            mount_m: pos(mount_in_body),
-            mount_rpy_rad: rpy(mount_in_body),
-            reversed: false,
-            kind,
-        });
-    }
-
-    // 11. Derive V5 Brain / Cortex LCD screen pose directly from the CAD Brain part.
-    if let Some(bp) = scene
-        .parts
+    let auto_assigned_motors = motors
         .iter()
-        .find(|p| matches!(p.component, Component::Brain))
-    {
-        let b_inv = inverse(body_frames[bp.body]);
-        let local = mul(b_inv, bp.pose);
-        let mut axes = [
-            (bp.size[0].abs().max(0.01), unit(rot(local, X))),
-            (bp.size[1].abs().max(0.01), unit(rot(local, Y))),
-            (bp.size[2].abs().max(0.01), unit(rot(local, Z))),
-        ];
-        axes.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        .filter(|m| m.auto_revolute_joint_id.is_some())
+        .count();
 
-        let mut right_axis = axes[0].1;
-        let mut normal_axis = axes[2].1;
-        // Prefer upward (+Z) or outward-from-chassis screen facing normal.
-        let center_body = point(local, bp.center);
-        let outward_dot = if normal_axis[2].abs() > 0.25 {
-            normal_axis[2]
-        } else {
-            dot(normal_axis, center_body)
-        };
-        if outward_dot < 0.0 {
-            normal_axis = scale(normal_axis, -1.0);
-        }
-        // Keep right_axis oriented consistently with robot +X when horizontal.
-        if right_axis[0].abs() > 0.25 && right_axis[0] < 0.0 {
-            right_axis = scale(right_axis, -1.0);
-        }
-        // Right-handed screen frame: right x down = -normal (screen +Y goes downward in 2D).
-        let down_axis = unit(cross(right_axis, normal_axis));
-        right_axis = unit(cross(normal_axis, down_axis));
-
-        // The assembly can supply the housing bounds but often lacks an LCD face.
-        // Fit the V5 panel to those bounds while retaining its pixel aspect ratio.
-        let width_m = 0.095_f64.min(axes[0].0).min(2.0 * axes[1].0);
-        let height_m = width_m / 2.0;
-        let center_m = add(center_body, scale(normal_axis, axes[2].0 * 0.5 + 0.0005));
-
-        spec.brain_screen = Some(BrainScreenSpec {
-            body_id: spec.bodies[bp.body].id.clone(),
-            center_m,
-            right_axis,
-            down_axis,
-            normal_axis,
-            width_m,
-            height_m,
-        });
-    }
-
-    // Provide a default centered start pose so any imported CAD robot can launch immediately.
-    spec.start_poses.entry("default".into()).or_insert(StartPoseSpec {
-        x_m: 0.0,
-        y_m: 0.0,
-        heading_rad: 0.0,
-        field_id: Some("empty".into()),
-        startup_touches: Vec::new(),
-    });
-
-    Ok(ImportReport {
-        robot_name: spec.name.clone(),
+    let report = ImportReport {
+        robot_name: robot_name.to_owned(),
         total_occurrences: scene.parts.len(),
-        rigid_bodies: spec.bodies.len(),
-        joints: spec.joints.len(),
-        recognized_motors: spec.motors.len(),
-        recognized_wheels: wheel_count,
-        recognized_sensors: spec.sensors.len(),
-        recognized_pneumatics: spec.pneumatics.cylinders.len(),
-        inferred_transmissions: spec.connections.len(),
-        warnings: scene.warnings.clone(),
-    })
+        rigid_bodies: built.bodies.len(),
+        revolute_joints: joints.len(),
+        gear_relations: gear_relations.len(),
+        recognized_motors: motors.len(),
+        auto_assigned_motors,
+        recognized_wheels: built.wheels.len(),
+        recognized_sensors: sensors.len(),
+        has_cad_brain: detected_brain.is_some(),
+        has_cad_battery: detected_battery.is_some(),
+        warnings: std::mem::take(&mut scene.warnings),
+    };
+
+    let constraints = CadConstraints {
+        onshape_origin_m: [0.0, 0.0, 0.0],
+        cad_to_z_up_quat_xyzw: quat(built.cad_to_z_up),
+        wheel_contact_z_onshape_m: built.wheel_contact_z_onshape_m,
+        default_drivetrain_origin: built.default_drivetrain_origin,
+        total_mass_kg: built.total_mass_kg,
+        mass_breakdown: built.mass_breakdown,
+        com_onshape_m: built.com_onshape_m,
+        inertia_diag_kg_m2: built.inertia_diag_kg_m2,
+        cad_bounds_min_onshape_m: built.bounds_min_onshape_m,
+        cad_bounds_max_onshape_m: built.bounds_max_onshape_m,
+        bodies: built.bodies,
+        joints,
+        gear_relations,
+        rotational_dofs,
+        motors,
+        wheels: built.wheels,
+        gears,
+        sensors,
+        detected_brain,
+        detected_battery,
+    };
+
+    (constraints, report)
 }
 
-struct ShaftGraph {
-    shafts: Vec<Vec<usize>>,
-    part_to_shaft: BTreeMap<usize, usize>,
-}
-
-/// Group coaxial rotary components (shafts, gears, sprockets, wheels, rollers, cartridges).
-fn build_coaxial_shafts(parts: &[Part]) -> ShaftGraph {
-    let rotary: Vec<usize> = parts
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| {
-            matches!(
-                p.component,
-                Component::Cartridge(_)
-                    | Component::Wheel(..)
-                    | Component::Roller(_)
-                    | Component::Gear(_)
-                    | Component::Sprocket(_)
-                    | Component::Shaft
-            )
-        })
-        .map(|(i, _)| i)
-        .collect();
-
-    let cos_tol = 6.0_f64.to_radians().cos();
-    let rad_tol = 0.005;
-    let mut visited = BTreeSet::new();
-    let mut shafts = Vec::new();
-    let mut part_to_shaft = BTreeMap::new();
-
-    for &seed in &rotary {
-        if !visited.insert(seed) {
+/// If a Rotation sensor is directly revolute-mated to a rotating shaft body that already has an
+/// explicit revolute joint (e.g. a shaft mated to BOTH a motor AND a rotation sensor), attach the
+/// rotation sensor to that shaft's revolute joint.
+fn find_shared_shaft_revolute(
+    scene: &Scene<'_>,
+    sensor_part: usize,
+    joint_part_pairs: &[(String, usize, usize, usize)],
+) -> Option<String> {
+    for f in &scene.features {
+        if f.kind() != "REVOLUTE" {
             continue;
         }
-        let mut group = vec![seed];
-        let mut stack = vec![seed];
-        while let Some(cur) = stack.pop() {
-            let p1 = parts[cur].position();
-            let a1 = parts[cur].direction();
-            for &other in &rotary {
-                if visited.contains(&other) {
-                    continue;
-                }
-                let p2 = parts[other].position();
-                let a2 = parts[other].direction();
-                if dot(a1, a2).abs() < cos_tol {
-                    continue;
-                }
-                let d = sub(p2, p1);
-                let along = dot(d, a1);
-                let perp = sub(d, scale(a1, along));
-                // Never fuse two separate physical Shaft parts or two widely-spaced Wheels across a gap!
-                let both_shafts = matches!(parts[cur].component, Component::Shaft)
-                    && matches!(parts[other].component, Component::Shaft);
-                let both_wheels = parts[cur].component.is_rotary_wheel()
-                    && parts[other].component.is_rotary_wheel();
-                let max_along = if both_shafts {
-                    0.02
-                } else if both_wheels {
-                    0.06
-                } else {
-                    0.125
-                };
-                if norm(perp) <= rad_tol && along.abs() <= max_along {
-                    visited.insert(other);
-                    group.push(other);
-                    stack.push(other);
-                }
-            }
+        let ents = &f.data.feature_data.mated_entities;
+        if ents.len() < 2 {
+            continue;
         }
-        let sid = shafts.len();
-        for &pi in &group {
-            part_to_shaft.insert(pi, sid);
-        }
-        shafts.push(group);
-    }
-
-    ShaftGraph {
-        shafts,
-        part_to_shaft,
-    }
-}
-
-fn find_coaxial_shaft(
-    graph: &ShaftGraph,
-    parts: &[Part],
-    origin: V,
-    axis: V,
-    rad_tol: f64,
-    max_axial: f64,
-) -> Option<usize> {
-    let cos_tol = 8.0_f64.to_radians().cos();
-    let mut best: Option<(usize, f64)> = None;
-    for (s_idx, members) in graph.shafts.iter().enumerate() {
-        for &pi in members {
-            let p = &parts[pi];
-            let a = p.direction();
-            if dot(a, axis).abs() < cos_tol {
-                continue;
-            }
-            let d = sub(origin, p.position());
-            let along = dot(d, a).abs();
-            let perp = norm(sub(d, scale(a, dot(d, a))));
-            if perp <= rad_tol && along <= max_axial {
-                let score = perp * 10.0 + along;
-                if best.is_none_or(|(_, b)| score < b) {
-                    best = Some((s_idx, score));
-                }
-            }
-        }
-    }
-    best.map(|(s, _)| s)
-}
-
-fn find_coaxial_joint(
-    joints: &[JointSpec],
-    world_axes: &[Option<(V, V)>],
-    origin: V,
-    axis: V,
-    rad_tol: f64,
-) -> Option<String> {
-    let cos_tol = 10.0_f64.to_radians().cos();
-    let mut best: Option<(usize, f64)> = None;
-    for (j_idx, j_ax) in world_axes.iter().enumerate() {
-        let Some((anchor, j_dir)) = j_ax else {
+        let Some((p0, p1)) = resolve_pair(scene, f, &ents[0], &ents[1]) else {
             continue;
         };
-        if dot(*j_dir, axis).abs() < cos_tol {
+        let other = if p0 == sensor_part {
+            p1
+        } else if p1 == sensor_part {
+            p0
+        } else {
             continue;
-        }
-        let d = sub(origin, *anchor);
-        let along = dot(d, *j_dir).abs();
-        let perp = norm(sub(d, scale(*j_dir, dot(d, *j_dir))));
-        if perp <= rad_tol && along <= 0.18 {
-            let score = perp * 10.0 + along;
-            if best.is_none_or(|(_, b)| score < b) {
-                best = Some((j_idx, score));
-            }
+        };
+        let other_body = scene.parts[other].body;
+        if other_body != 0
+            && let Some((jid, ..)) = joint_part_pairs
+                .iter()
+                .find(|(_, _, _, child_b)| *child_b == other_body)
+        {
+            return Some(jid.clone());
         }
     }
-    best.map(|(i, _)| joints[i].id.clone())
+    None
 }
 
-fn resolve_mate_pair(
+fn mirrored_world_anchor_axis(
+    f: &Feature<'_>,
+    mirrors: &[MirrorBinding],
+    raw_rev_world: &BTreeMap<String, (V, V)>,
+) -> Option<(V, V)> {
+    for mirror in mirrors {
+        if !f.scope.starts_with(&mirror.mirror_prefix) {
+            continue;
+        }
+        let mut seed_key = mirror.seed_prefix.clone();
+        seed_key.extend_from_slice(&f.scope[mirror.mirror_prefix.len()..]);
+        seed_key.push(f.data.id.clone());
+        if let Some(&(seed_anchor, seed_axis)) = raw_rev_world.get(&seed_key.join("/")) {
+            return Some((
+                mirror.reflect_point(seed_anchor),
+                unit(mirror.reflect_vector(seed_axis)),
+            ));
+        }
+    }
+    None
+}
+
+fn entity_world_anchor_axis(e: &MateEntity, p0: &Part, p1: &Part) -> (V, V) {
+    if let Some(cs) = &e.mated_cs {
+        let local_ax = cs.axis();
+        if norm(local_ax) > 0.5 {
+            return (point(p0.pose, cs.origin), unit(rot(p0.pose, local_ax)));
+        }
+    }
+    (p0.position(), unit(rot(p1.pose, p1.axis)))
+}
+
+fn resolve_pair(
     scene: &Scene<'_>,
     f: &Feature<'_>,
+    e0: &MateEntity,
     e1: &MateEntity,
-    e2: &MateEntity,
 ) -> Option<(usize, usize)> {
+    let k0 = [f.scope.as_slice(), e0.mated_occurrence.as_slice()].concat();
     let k1 = [f.scope.as_slice(), e1.mated_occurrence.as_slice()].concat();
-    let k2 = [f.scope.as_slice(), e2.mated_occurrence.as_slice()].concat();
+    let p0 = scene.paths.get(&k0)?.clone().next()?;
     let p1 = scene.paths.get(&k1)?.clone().next()?;
-    let p2 = scene.paths.get(&k2)?.clone().next()?;
-    Some((p1, p2))
+    Some((p0, p1))
 }
 
-fn mate_anchor_and_axis(
-    entity: &MateEntity,
-    part: &Part,
-    body_frame: Matrix,
-    rebase: Matrix,
-) -> (V, V) {
-    let inv_body = inverse(body_frame);
-    if let Some(cs) = &entity.mated_cs {
-        let local_to_part = mul(part.pose, translate(cs.origin));
-        let in_body = mul(inv_body, local_to_part);
-        let axis_w = unit(rot(part.pose, cs.axis()));
-        let axis_b = unit(rot(inv_body, axis_w));
-        let _ = rebase;
-        (pos(in_body), axis_b)
-    } else {
-        let in_body = mul(inv_body, part.pose);
-        let axis_b = unit(rot(in_body, part.axis));
-        (pos(in_body), axis_b)
-    }
-}
-
-pub(crate) fn sanitize_ident(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if c.is_ascii_alphanumeric() || c == '_' {
-            out.push(c.to_ascii_lowercase());
-        } else if !out.ends_with('_') {
-            out.push('_');
+fn compute_rotational_dofs(
+    joints: &[CadRevoluteJoint],
+    relations: &[CadGearRelation],
+) -> Vec<RotationalDofChain> {
+    let idx_by_id: BTreeMap<&str, usize> = joints
+        .iter()
+        .enumerate()
+        .map(|(i, j)| (j.id.as_str(), i))
+        .collect();
+    let mut adj: Vec<Vec<(usize, f64)>> = vec![Vec::new(); joints.len()];
+    for r in relations {
+        let (Some(&a), Some(&b)) = (
+            idx_by_id.get(r.joint_a.as_str()),
+            idx_by_id.get(r.joint_b.as_str()),
+        ) else {
+            continue;
+        };
+        let signed = if r.reverse_direction {
+            r.ratio_b_per_a
+        } else {
+            -r.ratio_b_per_a
+        };
+        if signed.is_finite() && signed.abs() > 1e-9 {
+            adj[a].push((b, signed));
+            adj[b].push((a, 1.0 / signed));
         }
     }
-    let trimmed = out.trim_matches('_').to_owned();
-    if trimmed.is_empty() {
-        "item".into()
-    } else {
-        trimmed
+    let mut visited = vec![false; joints.len()];
+    let mut chains = Vec::new();
+    for seed in 0..joints.len() {
+        if visited[seed] {
+            continue;
+        }
+        let mut q = VecDeque::new();
+        let mut members = Vec::new();
+        visited[seed] = true;
+        q.push_back((seed, 1.0_f64));
+        while let Some((cur, rho)) = q.pop_front() {
+            members.push(RotationalDofMember {
+                joint_id: joints[cur].id.clone(),
+                ratio_to_root: rho,
+            });
+            for &(nxt, edge) in &adj[cur] {
+                if !visited[nxt] {
+                    visited[nxt] = true;
+                    q.push_back((nxt, rho * edge));
+                }
+            }
+        }
+        chains.push(RotationalDofChain {
+            id: format!("dof_chain_{}", chains.len()),
+            root_joint_id: joints[seed].id.clone(),
+            members,
+        });
     }
+    chains
+}
+
+fn reachable_bodies(
+    bodies: &[ozton_sim_core::CadBodySpec],
+    joints: &[CadRevoluteJoint],
+) -> BTreeSet<usize> {
+    let idx_by_id: BTreeMap<&str, usize> = bodies
+        .iter()
+        .enumerate()
+        .map(|(i, b)| (b.id.as_str(), i))
+        .collect();
+    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); bodies.len()];
+    for j in joints {
+        if let (Some(&a), Some(&b)) = (
+            idx_by_id.get(j.parent_body.as_str()),
+            idx_by_id.get(j.child_body.as_str()),
+        ) {
+            adj[a].push(b);
+            adj[b].push(a);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    if bodies.is_empty() {
+        return seen;
+    }
+    let mut stack = vec![0usize];
+    while let Some(u) = stack.pop() {
+        if seen.insert(u) {
+            for &v in &adj[u] {
+                if !seen.contains(&v) {
+                    stack.push(v);
+                }
+            }
+        }
+    }
+    seen
 }
