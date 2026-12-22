@@ -270,7 +270,7 @@ enum CameraCaptureIssue: String, Equatable, Sendable {
         case (_, .criticalPressure): .criticalPressure
         case (_, .pressure): .pressure
         case (let issue?, _): issue
-        case (nil, nil): nil
+        case (nil, _): nil
         }
     }
 }

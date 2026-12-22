@@ -3,6 +3,7 @@ import CoreVideo
 import Foundation
 import ImageIO
 import Metal
+import simd
 
 struct FieldOutline: Equatable, Sendable {
     enum Kind: UInt32, Sendable { case gps = 1, robotTag = 4 }
