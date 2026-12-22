@@ -142,18 +142,53 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
             eye: singleEye, lookAt: singleLook, visibleStripIDs: [1],
             occludeColumnRanges: [1: 48...74]
         )
-        let occRes = vision.analyze(occludedFrame, orientation: .up, intrinsics: k)
+        let occRes = vision.analyze(occludedFrame, orientation: .up, intrinsics: k, collectDiagnostics: true)
         print("Metal occluded single wall (Wall 1, 2 chunks): outlines \(occRes.outlines.map(\.id)), \(occRes.diagnosticReason), pts \(occRes.pose?.pointCount ?? 0), z=\(String(format: "%.3f", occRes.pose?.zM ?? -1)) m, RMSE \(String(format: "%.3f", occRes.pose?.reprojectionRMSEPx ?? -1)) px")
         XCTAssertEqual(occRes.status, .localized)
         let occPose = try XCTUnwrap(occRes.pose)
         XCTAssertEqual(occPose.stripIDs, [1])
         XCTAssertEqual(occRes.outlines.count, 2)
-        XCTAssertEqual(occPose.pointCount, 8)
+        let occDiagnostics = try XCTUnwrap(occRes.diagnostics)
+        XCTAssertEqual(occDiagnostics.gpsSlots.filter(\.acceptedInlier).count, 2)
+        let junctionPoints = occDiagnostics.gpsJunctionInliers.reduce(0) { $0 + Int($1.points) }
+        XCTAssertGreaterThan(junctionPoints, 0)
+        XCTAssertEqual(occPose.pointCount, 8 + junctionPoints)
         // Must stay in the physical above-strip basin (never mirror-reflected under strip into floor)
         XCTAssertGreaterThan(occPose.zM, 0.50)
         XCTAssertLessThan(occPose.forwardVector.z, 0.0)
         XCTAssertEqual(occPose.xM, singleEye.x, accuracy: 0.20)
         XCTAssertEqual(occPose.yM, singleEye.y, accuracy: 0.20)
+    }
+
+    func testShowsReadableStripWithUnreliableOuterEdges() throws {
+        let map = try FieldLandmarkMap.load()
+        let vision = try makeVision()
+        let k = CameraIntrinsics(fx: 780, fy: 780, cx: 960, cy: 540,
+                                 width: 1920, height: 1080, source: .synthetic)
+        let eye = SIMD3<Double>(0, -1.55, 1.05)
+        let lookAt = SIMD3<Double>(0, 1.60, 0.22)
+
+        // The third strip retains its printed center code. Its extended edges
+        // make the independently measured quadrilateral unsuitable for pose.
+        let visibleStrips: [Set<UInt32>] = [[1, 3, 4], [1, 4], [1, 3, 4]]
+        for strips in visibleStrips {
+            let frame = try renderSyntheticGPSField(
+                map: map, width: k.width, height: k.height, intrinsics: k, eye: eye, lookAt: lookAt,
+                visibleStripIDs: strips, extendOuterEdgesFor: [3]
+            )
+            let result = vision.analyze(frame, orientation: .up, intrinsics: k, collectDiagnostics: true)
+            let pose = try XCTUnwrap(result.pose)
+            XCTAssertEqual(Set(pose.stripIDs), Set(strips.map(Int.init)))
+            XCTAssertLessThan(simd_distance(SIMD3(pose.xM, pose.yM, pose.zM), eye), 0.10)
+            XCTAssertEqual(Set(result.outlines.map(\.id)), strips)
+            let diagnostics = try XCTUnwrap(result.diagnostics)
+            XCTAssertEqual(Set(diagnostics.gpsSlots.filter(\.acceptedInlier).map(\.stripID)), [1, 4])
+            XCTAssertEqual(Set(diagnostics.gpsJunctionInliers.map(\.stripID)), strips)
+            let verified = diagnostics.verifiedGPSOutlines
+            XCTAssertEqual(verified.contains { $0.stripID == 3 }, strips.contains(3))
+            let longestDecoded = diagnostics.gpsSlots.filter { $0.stripID == 4 }.map(\.bits).max() ?? 0
+            XCTAssertTrue(verified.contains { $0.stripID == 4 && Int($0.bits) > longestDecoded })
+        }
     }
 
     func testStrayPartialAndPixelNoiseDoNotKillValidPose() throws {

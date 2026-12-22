@@ -66,6 +66,7 @@
 		B30000000000000000000004 /* FieldLuma.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000004 /* FieldLuma.metal */; };
 		B30000000000000000000005 /* FieldTag.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000005 /* FieldTag.metal */; };
 		B30000000000000000000006 /* FieldGPS.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000006 /* FieldGPS.metal */; };
+		B30000000000000000000020 /* FieldGPSProjected.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000020 /* FieldGPSProjected.metal */; };
 		B30000000000000000000007 /* FieldSelect.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000007 /* FieldSelect.metal */; };
 		B30000000000000000000008 /* FieldPose.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000008 /* FieldPose.metal */; };
 		B3000000000000000000000B /* v1.json in Resources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000B /* v1.json */; };
@@ -164,6 +165,9 @@
 		F30000000000000000000004 /* FieldLuma.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldLuma.metal; path = "OztonHub/Vision/FieldLuma.metal"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000005 /* FieldTag.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldTag.metal; path = "OztonHub/Vision/FieldTag.metal"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000006 /* FieldGPS.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldGPS.metal; path = "OztonHub/Vision/FieldGPS.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000020 /* FieldGPSProjected.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldGPSProjected.metal; path = "OztonHub/Vision/FieldGPSProjected.metal"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000021 /* FieldGPSJunctions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldGPSJunctions.h; path = "OztonHub/Vision/FieldGPSJunctions.h"; sourceTree = SOURCE_ROOT; };
+		F30000000000000000000022 /* FieldPoseJunctions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldPoseJunctions.h; path = "OztonHub/Vision/FieldPoseJunctions.h"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000007 /* FieldSelect.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldSelect.metal; path = "OztonHub/Vision/FieldSelect.metal"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000008 /* FieldPose.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldPose.metal; path = "OztonHub/Vision/FieldPose.metal"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000009 /* FieldVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldVision.h; path = "OztonHub/Vision/FieldVision.h"; sourceTree = SOURCE_ROOT; };
@@ -234,6 +238,9 @@
 				F30000000000000000000004 /* FieldLuma.metal */,
 				F30000000000000000000005 /* FieldTag.metal */,
 				F30000000000000000000006 /* FieldGPS.metal */,
+				F30000000000000000000020 /* FieldGPSProjected.metal */,
+				F30000000000000000000021 /* FieldGPSJunctions.h */,
+				F30000000000000000000022 /* FieldPoseJunctions.h */,
 				F30000000000000000000007 /* FieldSelect.metal */,
 				F30000000000000000000008 /* FieldPose.metal */,
 				F71000000000000000000004 /* TripodRobotPose.metal */,
@@ -487,6 +494,7 @@
 				B30000000000000000000004 /* FieldLuma.metal in Sources */,
 				B30000000000000000000005 /* FieldTag.metal in Sources */,
 				B30000000000000000000006 /* FieldGPS.metal in Sources */,
+				B30000000000000000000020 /* FieldGPSProjected.metal in Sources */,
 				B30000000000000000000007 /* FieldSelect.metal in Sources */,
 				B30000000000000000000008 /* FieldPose.metal in Sources */,
 				B10000000000000000000001 /* OztonHubApp.swift in Sources */,

@@ -150,7 +150,10 @@ final class MetalFieldVision {
             let gpsSlotCount = map.gps.strips.count * FieldWorkspace.gpsSlotsPerStrip
             let count = gpsSlotCount + robotTagCount
             if workspace?.width != width || workspace?.height != height {
-                workspace = try FieldWorkspace(device: engine.device, width: width, height: height, count: count)
+                workspace = try FieldWorkspace(
+                    device: engine.device, width: width, height: height, count: count,
+                    stripCount: map.gps.strips.count, columnsPerStrip: map.gps.columnsPerStrip
+                )
             }
             guard let work = workspace else { return .unavailable }
             let calibration = intrinsics.flatMap { k in
@@ -221,17 +224,24 @@ final class MetalFieldVision {
         let result = work.result.contents().load(as: MetalPose.self)
         let valid = (0..<activeCount).filter { FieldOutline.Kind(rawValue: observations[$0].identity.x) != nil }
 
-        func makeOutline(_ i: Int) -> FieldOutline? {
-            let obs = observations[i]
-            guard let kind = FieldOutline.Kind(rawValue: obs.identity.x) else { return nil }
-            let points = [obs.image.0, obs.image.1, obs.image.2, obs.image.3].map {
+        func outline(kind: FieldOutline.Kind, id: UInt32, image: [SIMD2<Float>]) -> FieldOutline {
+            let points = image.map {
                 CGPoint(x: (Double($0.x) + 0.5) / Double(work.width),
                         y: (Double($0.y) + 0.5) / Double(work.height))
             }
-            return FieldOutline(kind: kind, id: obs.identity.z, corners: points)
+            return FieldOutline(kind: kind, id: id, corners: points)
         }
 
-        func buildDiagnostics(localized: Bool, mask: UInt64, fallbackReason: String?) -> FieldDiagnosticsSnapshot? {
+        func makeOutline(_ i: Int) -> FieldOutline? {
+            let obs = observations[i]
+            guard let kind = FieldOutline.Kind(rawValue: obs.identity.x) else { return nil }
+            return outline(kind: kind, id: obs.identity.z, image: [obs.image.0, obs.image.1, obs.image.2, obs.image.3])
+        }
+
+        func buildDiagnostics(
+            localized: Bool, mask: UInt64, fallbackReason: String?, verifiedStrips: [MetalVerifiedStrip] = [],
+            junctionInliers: [GPSJunctionDiagnostic] = []
+        ) -> FieldDiagnosticsSnapshot? {
             guard collectDiagnostics else { return nil }
             let counters = work.counters.contents().bindMemory(to: UInt32.self, capacity: 4)
             var slots: [StripSlotDiagnostic] = []
@@ -260,7 +270,11 @@ final class MetalFieldVision {
                 ambiguousCount: counters[2],
                 geometryRejectedCount: counters[3],
                 poseStatusCode: result.details.x,
-                gpsSlots: slots
+                gpsSlots: slots,
+                gpsJunctionInliers: junctionInliers,
+                verifiedGPSOutlines: verifiedStrips.map {
+                    VerifiedGPSOutlineDiagnostic(stripID: $0.span.x, column: $0.span.y, bits: $0.span.z)
+                }
             )
         }
 
@@ -296,15 +310,31 @@ final class MetalFieldVision {
             )
         }
         let mask = UInt64(result.details.z) | (UInt64(result.details.w) << 32)
-        // When localized, emit only geometrically consistent inlier GPS outlines (plus any robot
-        // tags) so rejected stray partials do not flicker onto the live overlay.
-        let outlines = valid.compactMap { i -> FieldOutline? in
+        let verified = work.verifiedStrips.contents().bindMemory(to: MetalVerifiedStrip.self, capacity: gpsSlotCount)
+        let verifiedStrips = UnsafeBufferPointer(start: verified, count: gpsSlotCount).filter { $0.span.x != 0 }
+        let fittedOutlines = valid.compactMap { i -> FieldOutline? in
             let obs = observations[i]
-            if obs.identity.x == 1 && (mask & (1 << i)) == 0 { return nil }
+            if obs.identity.x == 1 {
+                guard (mask & (1 << i)) != 0 else { return nil }
+                let begin = UInt32(obs.world.0.w)
+                let end = begin + UInt32(obs.world.1.w)
+                // Preserve a disjoint decoded span when projection cannot verify it.
+                if verifiedStrips.contains(where: {
+                    $0.span.x == obs.identity.z && $0.span.y < end && begin < $0.span.y + $0.span.z
+                }) { return nil }
+            }
             return makeOutline(i)
         }
-        let strips = Array(Set(valid.filter { mask & (1 << $0) != 0 && observations[$0].identity.x == 1 }
-            .map { Int(observations[$0].identity.z) })).sorted()
+        let verifiedOutlines = verifiedStrips.map { strip in
+            outline(kind: .gps, id: strip.span.x, image: [strip.image.0, strip.image.1, strip.image.2, strip.image.3])
+        }
+        let junctionInliers = map.gps.strips.enumerated().compactMap { index, strip -> GPSJunctionDiagnostic? in
+            let points = result.junctionCounts[index]
+            return points > 0 ? GPSJunctionDiagnostic(stripID: strip.id, points: points) : nil
+        }
+        let fittedStrips = valid.filter { mask & (1 << $0) != 0 && observations[$0].identity.x == 1 }
+            .map { Int(observations[$0].identity.z) }
+        let strips = Set(fittedStrips + junctionInliers.map { Int($0.stripID) }).sorted()
         let pose = GpsPoseEstimate(
             xM: Double(result.center.x), yM: Double(result.center.y), zM: Double(result.center.z),
             headingRad: Double(result.center.w), reprojectionRMSEPx: Double(result.forward.w),
@@ -321,10 +351,13 @@ final class MetalFieldVision {
             )
         }
         return FieldAnalysis(
-            outlines: outlines,
+            outlines: fittedOutlines + verifiedOutlines,
             pose: pose,
             status: .localized,
-            diagnostics: buildDiagnostics(localized: true, mask: mask, fallbackReason: nil),
+            diagnostics: buildDiagnostics(
+                localized: true, mask: mask, fallbackReason: nil, verifiedStrips: verifiedStrips,
+                junctionInliers: junctionInliers
+            ),
             robotFit: fit
         )
     }

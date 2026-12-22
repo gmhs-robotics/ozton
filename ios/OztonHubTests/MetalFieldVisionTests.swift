@@ -17,7 +17,9 @@ final class MetalFieldVisionTests: MetalFieldVisionTestCase {
         XCTAssertEqual(map.apriltag.robotIdRange, [200, 255])
         XCTAssertEqual(map.gps.pattern.map { $0 == 1 }, GpsFieldGeometry.code)
         XCTAssertEqual(MemoryLayout<MetalObservation>.stride, 112)
-        XCTAssertEqual(MemoryLayout<MetalPose>.stride, 64)
+        XCTAssertEqual(MemoryLayout<MetalPose>.stride, 80)
+        XCTAssertEqual(MemoryLayout<MetalVerifiedStrip>.stride, 48)
+        XCTAssertEqual(MemoryLayout<MetalGPSJunction>.stride, 32)
         XCTAssertEqual(MemoryLayout<MetalActiveGPSTile>.stride, 16)
     }
 
@@ -98,7 +100,8 @@ final class MetalFieldVisionTests: MetalFieldVisionTestCase {
                 if spec.frameSequence == 1 {
                     let uncalibrated = vision.analyze(frame, orientation: .up, intrinsics: nil)
                     XCTAssertEqual(uncalibrated.status, .noCalibration)
-                    XCTAssertEqual(uncalibrated.outlines, analysis.outlines)
+                    XCTAssertEqual(Set(uncalibrated.outlines.filter { $0.kind == .gps }.map(\.id)),
+                                   Set(spec.gpsStrips.map(\.id)))
                     XCTAssertNil(uncalibrated.pose)
                 }
                 if wantRobotTags {

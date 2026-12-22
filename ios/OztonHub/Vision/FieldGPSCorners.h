@@ -68,11 +68,11 @@ bool validateStripRows(texture2d<half, access::sample> luma, thread const float2
         if (!inImage(luma, top) || !inImage(luma, bottom)) return false;
         float expected = code[(phase + match.column + j) % 510] ? 1 : -1;
         float observed = expected * (lumaAt(luma, bottom) - lumaAt(luma, top));
-        mismatches += observed < 0.12f;
+        mismatches += observed < kGPSMinCodeContrast;
         contrast += max(0.0f, observed);
     }
     contrast /= float(match.bits);
-    return mismatches <= 2;
+    return mismatches <= kGPSMaxCodeErrors;
 }
 
 } // namespace

@@ -5,7 +5,6 @@
 namespace {
 
 constant uint maxRuns = 40;
-constant uint minBits = 22;
 
 float differential(texture2d<half, access::sample> luma, float2 p, float2 offset) {
     return lumaAt(luma, p + offset) - lumaAt(luma, p - offset);
@@ -78,7 +77,7 @@ bool matchRuns(thread const Run *runs, uint count, device const StripLandmark *s
             for (uint i = 0; i < columns; ++i) pattern |= uint(runs[r].darkTop) << (bitCount++);
             lastRun = r;
         }
-        if (bitCount < minBits) continue;
+        if (bitCount < kGPSMinCodeBits) continue;
         uint best = bitCount, next = bitCount, strip = 0, column = 0;
         for (uint s = 0; s < stripCount; ++s) {
             uint phase = strips[s].identity.y;
@@ -93,11 +92,11 @@ bool matchRuns(thread const Run *runs, uint count, device const StripLandmark *s
                 else next = min(next, errors);
             }
         }
-        if (best <= 2 && next < best + 3) {
+        if (best <= kGPSMaxCodeErrors && next < best + 3) {
             sawAmbiguous = true;
             continue;
         }
-        if (best > 2 || next < best + 3) continue;
+        if (best > kGPSMaxCodeErrors || next < best + 3) continue;
         uint quality = bitCount - 3 * best;
         if (quality <= bestQuality) continue;
         bestQuality = quality;
