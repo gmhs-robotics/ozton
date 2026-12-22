@@ -208,38 +208,22 @@ pub fn calibrate(
     }))
 }
 
-/// Import an Onshape assembly (local JSON snapshot or live Onshape URL via `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY`)
-/// into a `SimRobotSpec` (`sim-import-onshape`).
-pub fn import_onshape(
-    source: &str,
-    out_spec_json: Option<&Path>,
-    glb: Option<&Path>,
-) -> Result<Value, String> {
+/// Import an Onshape assembly exclusively from an Onshape URL (credentials loaded from
+/// `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY` or `~/.config/ozton/onshape.json`) into the
+/// project's canonical `cad/robot.ozcad/` bundle (`sim-import-onshape`).
+pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, String> {
     use ozton_sim_onshape::{OnshapeConfig, OnshapeRef, PreparedImport};
 
-    if glb.is_some() && out_spec_json.is_none() {
-        return Err("Provide an output spec path when importing a GLB".into());
-    }
-    let prepared = if source.starts_with("http://") || source.starts_with("https://") {
-        if glb.is_some() {
-            return Err("Use --glb with a local assembly JSON file".into());
-        }
-        let reference = OnshapeRef::parse_url(source).map_err(|error| error.to_string())?;
-        let config = OnshapeConfig::from_env().map_err(|error| error.to_string())?;
-        PreparedImport::from_onshape(&config, &reference, out_spec_json)
-    } else {
-        PreparedImport::from_files(Path::new(source), glb, out_spec_json)
-    }
-    .map_err(|error| error.to_string())?;
-    let res = match out_spec_json {
-        Some(_) => prepared.save().map_err(|error| error.to_string())?,
-        None => prepared.into_result(),
-    };
+    let reference = OnshapeRef::parse_url(url).map_err(|error| error.to_string())?;
+    let config = OnshapeConfig::load().map_err(|error| error.to_string())?;
+    let prepared = PreparedImport::from_onshape(&config, &reference, project_root)
+        .map_err(|error| error.to_string())?;
+    let res = prepared.save().map_err(|error| error.to_string())?;
     Ok(json!({
-        "source": source,
-        "written_spec_path": out_spec_json.map(PathBuf::from),
+        "url": url,
+        "bundle_dir": res.bundle.bundle_dir,
+        "manifest": res.bundle.manifest,
         "report": res.report,
-        "spec": res.spec,
     }))
 }
 

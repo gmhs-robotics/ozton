@@ -65,7 +65,9 @@ impl Assembly {
             if !visited.insert(node.index()) {
                 return Err("GLB scene contains a cycle or shared node".into());
             }
-            if let Some(ids) = ozton_sim_onshape::onshape_occurrence(&node) {
+            if let Some(ids) =
+                ozton_sim_onshape::resolve_node_occurrence(&node, !path.is_empty())
+            {
                 path = ids;
             }
             nodes.push(node.index());

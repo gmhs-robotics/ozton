@@ -499,7 +499,7 @@ impl Sim {
                 }
             })
             .response
-            .on_hover_text("Start pose from sim_robot.json / robot.yaml");
+            .on_hover_text("Start pose from cad/robot.ozcad/overrides.json");
 
         // 3. Mode selector
         eg::ComboBox::from_id_salt("sim_mode")

@@ -9,7 +9,7 @@ use std::{
 
 use eframe::egui as eg;
 use ozton_analysis::{calibration, coast_fit, csv, description, drivetrain_fit, tuning};
-use ozton_sim_core::{FieldRegistry, PhysicsParams, SimRobotSpec};
+use ozton_sim_core::{FieldRegistry, PhysicsParams, RobotCadBundle, SimRobotSpec};
 use ozton_sim_opt::{
     calibrate_from_logs, run_parallel_batch, BatchReport, BatchRolloutConfig, CalibrationConfig,
     CalibrationReport,
@@ -471,7 +471,7 @@ impl Tuning {
             {
                 if let Some(log_path) = effective_log {
                     match root
-                        .ok_or_else(|| "Open a project with sim_robot.json first".to_owned())
+                        .ok_or_else(|| "Open a project with cad/robot.ozcad/ first".to_owned())
                         .and_then(|r| SimRobotSpec::discover(r).map_err(|e| e.to_string()))
                     {
                         Ok(spec) => {
@@ -550,23 +550,25 @@ impl Tuning {
                         ui.label(eg::RichText::new(note).small().color(p.dim));
                     }
                     if let Some(project_root) = root {
-                        if theme::primary(ui, "Save to sim_robot.json").clicked() {
-                            match SimRobotSpec::discover_cad(project_root) {
-                                Ok(mut spec) => {
-                                    spec.physics = rep.fitted_params;
-                                    let out = project_root.join("sim_robot.json");
-                                    match spec.write_json(&out) {
+                        if theme::primary(ui, "Save to CAD overrides").clicked() {
+                            match RobotCadBundle::load_from_project(project_root) {
+                                Ok(mut bundle) => {
+                                    bundle.overrides.physics = Some(rep.fitted_params);
+                                    match bundle.save_overrides() {
                                         Ok(()) => {
                                             self.cal_save_status = Some((
                                                 true,
-                                                format!("Saved fitted PhysicsParams to {}", out.display()),
+                                                format!(
+                                                    "Saved fitted PhysicsParams to {}",
+                                                    bundle.bundle_dir.join("overrides.json").display()
+                                                ),
                                             ));
                                             saved_params = Some(rep.fitted_params);
                                         }
                                         Err(e) => {
                                             self.cal_save_status = Some((
                                                 false,
-                                                format!("Failed to save sim_robot.json: {e}"),
+                                                format!("Failed to save CAD overrides: {e}"),
                                             ));
                                         }
                                     }
@@ -574,7 +576,7 @@ impl Tuning {
                                 Err(e) => {
                                     self.cal_save_status = Some((
                                         false,
-                                        format!("No CAD sim_robot.json found to update: {e}"),
+                                        format!("No Onshape CAD bundle found to update: {e}"),
                                     ));
                                 }
                             }

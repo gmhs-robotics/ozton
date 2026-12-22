@@ -275,12 +275,8 @@ const TOOLS: &[ToolDef] = &[
     ),
     (
         "sim_import_onshape",
-        "Import an Onshape assembly snapshot or URL. For a local snapshot, pass the GLB from the same revision and an output spec path to install a portable CAD model.",
-        &[
-            ("source", "string"),
-            ("out_spec_json", "optional_string"),
-            ("glb", "optional_string"),
-        ],
+        "Import an Onshape assembly URL into a project's canonical cad/robot.ozcad/ bundle (meshes + explicit mates & gear relations).",
+        &[("url", "string"), ("directory", "string")],
     ),
     (
         "sim_fields",
@@ -537,10 +533,8 @@ fn call(params: &Value) -> Result<Value, String> {
                 }
                 return Err(format!("Missing {key}"));
             };
-            match (name, key) {
-                ("fuse_poses", "out_log") => args.push("--out-log".into()),
-                ("sim_import_onshape", "glb") => args.push("--glb".into()),
-                _ => {}
+            if name == "fuse_poses" && key == "out_log" {
+                args.push("--out-log".into());
             }
             args.push(format_arg(key, kind, v)?);
         }
@@ -704,25 +698,23 @@ mod tests {
     }
 
     #[test]
-    fn mcp_sim_fields_and_import_onshape_work() {
+    fn mcp_sim_fields_and_import_onshape_rejects_local_files() {
         let fields_resp = message(
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sim_fields"}}"#,
         )
         .expect("sim_fields response");
         assert_eq!(fields_resp["result"]["isError"], false);
 
-        let clawbot = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/clawbot-v5/clawbot_onshape.json");
         let req = json!({
             "jsonrpc": "2.0",
             "id": 4,
             "method": "tools/call",
             "params": {
                 "name": "sim_import_onshape",
-                "arguments": { "source": clawbot.to_string_lossy() }
+                "arguments": { "url": "/tmp/local.json", "directory": "/tmp/project" }
             }
         });
         let import_resp = message(&req.to_string()).expect("sim_import_onshape response");
-        assert_eq!(import_resp["result"]["isError"], false);
+        assert_eq!(import_resp["result"]["isError"], true);
     }
 }

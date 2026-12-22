@@ -101,10 +101,10 @@ impl Replay {
                         }
                         ui.end_row();
 
-                        ui.label("Battery & Air");
+                        ui.label("Battery");
                         ui.monospace(format!(
-                            "{:.2} V · {:.1} A · {:.0} PSI",
-                            tr.battery_v, tr.battery_current_a, tr.pneumatic_psi
+                            "{:.2} V · {:.1} A · {:.0}%",
+                            tr.battery_v, tr.battery_current_a, tr.battery_capacity_pct
                         ));
                         ui.end_row();
 
