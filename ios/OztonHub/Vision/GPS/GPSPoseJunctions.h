@@ -1,6 +1,6 @@
-#ifndef FieldPoseJunctions_h
-#define FieldPoseJunctions_h
-#include "FieldPoseMath.h"
+#ifndef GPSPoseJunctions_h
+#define GPSPoseJunctions_h
+#include "GPSPoseMath.h"
 
 namespace {
 

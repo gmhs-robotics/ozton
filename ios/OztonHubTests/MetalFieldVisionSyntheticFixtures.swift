@@ -4,11 +4,11 @@ import simd
 @testable import OztonHub
 
 extension MetalFieldVisionTestCase {
-    /// Renders exact 3D VEX GPS strips from `FieldLandmarkMap` into a `CVPixelBuffer` using
-    /// standard pinhole projection, for deterministic multi-wall, opposing-wall, occlusion,
-    /// anti-floor-flip, and 1080p-vs-4K resolution tests.
+    /// Renders exact 3D VEX GPS strips from shared production `GPSField` geometry into a
+    /// `CVPixelBuffer`, for deterministic multi-wall, opposing-wall, occlusion, illumination
+    /// ramp/shadow, glare, and 1080p-vs-4K resolution tests.
     func renderSyntheticGPSField(
-        map: FieldLandmarkMap,
+        field: GPSField = .portable,
         width: Int,
         height: Int,
         intrinsics k: CameraIntrinsics,
@@ -17,7 +17,9 @@ extension MetalFieldVisionTestCase {
         visibleStripIDs: Set<UInt32> = [1, 2, 3, 4],
         occludeColumnRanges: [UInt32: ClosedRange<Int>] = [:],
         erasedColumns: [UInt32: Set<Int>] = [:],
+        clippedColumns: [UInt32: Set<Int>] = [:],
         extendOuterEdgesFor: Set<UInt32> = [],
+        stripLevels: ((UInt32, Int) -> (black: Double, white: Double))? = nil,
         noiseAmplitude: Double = 0.0
     ) throws -> CVPixelBuffer {
         let buffer = try allocateFrame(width: width, height: height)
@@ -42,21 +44,21 @@ extension MetalFieldVisionTestCase {
             ctx.setFillColor(gray: 0.78, alpha: 1.0)
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
-            let colWidth = Double(map.gps.columnWidth)
-            let rowHeight = Double(map.gps.rowHeightM)
-            let pattern = map.gps.pattern
-            let cols = map.gps.columnsPerStrip
+            let colWidth = Double(field.columnWidth)
+            let rowHeight = Double(field.rowHeightM)
+            let pattern = field.pattern
+            let cols = field.columnsPerStrip
 
-            for strip in map.gps.strips where visibleStripIDs.contains(strip.id) {
+            for strip in field.strips where visibleStripIDs.contains(strip.id) {
                 let origin = SIMD3<Double>(
-                    Double(strip.startTopCornerM[0]),
-                    Double(strip.startTopCornerM[1]),
-                    Double(strip.startTopCornerM[2])
+                    Double(strip.startTopCornerM.x),
+                    Double(strip.startTopCornerM.y),
+                    Double(strip.startTopCornerM.z)
                 )
                 let tangent = SIMD3<Double>(
-                    Double(strip.columnTangent[0]),
-                    Double(strip.columnTangent[1]),
-                    Double(strip.columnTangent[2])
+                    Double(strip.columnTangent.x),
+                    Double(strip.columnTangent.y),
+                    Double(strip.columnTangent.z)
                 )
                 let down = SIMD3<Double>(0, 0, -rowHeight)
                 let inward = simd_normalize(simd_cross(down, tangent))
@@ -82,6 +84,8 @@ extension MetalFieldVisionTestCase {
                 let occluded = occludeColumnRanges[strip.id]
                 for c in 0..<cols {
                     if occluded?.contains(c) == true || erasedColumns[strip.id]?.contains(c) == true { continue }
+                    let isClipped = clippedColumns[strip.id]?.contains(c) == true
+                    let levels = stripLevels?(strip.id, c) ?? (black: 0.06, white: 0.94)
                     let bit = pattern[(strip.phase + c) % pattern.count] == 1
                     let x0 = origin + tangent * (Double(c) * colWidth)
                     let x1 = origin + tangent * (Double(c + 1) * colWidth)
@@ -94,7 +98,8 @@ extension MetalFieldVisionTestCase {
                               let p1 = project(x1 + z0),
                               let p2 = project(x1 + z1),
                               let p3 = project(x0 + z1) else { continue }
-                        ctx.setFillColor(gray: isBlack ? 0.06 : 0.94, alpha: 1.0)
+                        let gray = isClipped ? 0.99 : (isBlack ? levels.black : levels.white)
+                        ctx.setFillColor(gray: gray, alpha: 1.0)
                         ctx.beginPath()
                         ctx.move(to: p0)
                         ctx.addLine(to: p1)

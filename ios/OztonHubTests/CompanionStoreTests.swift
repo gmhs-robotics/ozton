@@ -50,8 +50,8 @@ final class CompanionStoreTests: XCTestCase {
         XCTAssertFalse(normalLaunch.isFieldScanPresented)
     }
 
-    func testPairedProjectTagProvidesMountUntilManuallyOverridden() async throws {
-        let suite = "CompanionStoreTests.projectTag.\(UUID().uuidString)"
+    func testHubRobotTagIsIgnoredAndLocalTagMountIsOwnedByPhone() async throws {
+        let suite = "CompanionStoreTests.localTag.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let host = "100.64.98.24"
@@ -69,20 +69,23 @@ final class CompanionStoreTests: XCTestCase {
         store.pairingTokenInput = "fixture-token"
         await store.connect()
 
-        XCTAssertTrue(store.usesProjectTag)
-        XCTAssertEqual(store.tripodMount?.id, 203)
-        XCTAssertNil(store.tripodRequest)
+        // Hub-supplied robot_tag must never populate scanning configuration.
+        XCTAssertNil(store.robotTagMount)
+        XCTAssertFalse(store.detectRobotTags)
 
-        let manual = ChassisTagMount(id: 205, sizeM: 0.11, heightM: 0.25, rightM: 0, forwardM: 0, topYawRad: 0)
-        store.setTripodMount(manual)
-        XCTAssertFalse(store.usesProjectTag)
-        XCTAssertEqual(store.tripodMount, manual)
+        let localMount = ChassisTagMount(id: 205, sizeM: 0.11, heightM: 0.25, rightM: 0, forwardM: 0, topYawRad: 0)
+        store.setRobotTagMount(localMount)
+        XCTAssertEqual(store.robotTagMount, localMount)
+        XCTAssertNotNil(store.robotTagSessionID)
+        XCTAssertEqual(CompanionStore(defaults: defaults).robotTagMount, localMount)
 
-        store.useProjectTag()
-        XCTAssertTrue(store.usesProjectTag)
-        XCTAssertEqual(store.tripodMount?.id, 203)
+        // Disconnecting from Hub preserves the phone-local mount.
         store.disconnect()
-        XCTAssertNil(store.tripodMount)
+        XCTAssertEqual(store.robotTagMount, localMount)
+
+        store.clearRobotTagMount()
+        XCTAssertNil(store.robotTagMount)
+        XCTAssertNil(CompanionStore(defaults: defaults).robotTagMount)
     }
 
     func testSetupRequiresBothFieldsAndRemembersTheLastSuccessfulHubURL() async throws {
@@ -158,9 +161,8 @@ final class CompanionStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedAppearance, .dark)
         XCTAssertEqual(OztonUnits.inches.formatLength(meters: 0.97028), "38.2 in")
         XCTAssertEqual(OztonUnits.meters.formatLength(meters: 0.97028), "0.97 m")
-        XCTAssertNotNil(store.fieldMap)
-        XCTAssertEqual(store.fieldMap?.id, "ozton-vex-gps")
-        XCTAssertEqual(store.fieldMap?.revision, 1)
+        XCTAssertEqual(store.fieldGeometry.id, "ozton-vex-gps")
+        XCTAssertEqual(store.fieldGeometry.revision, 1)
 
         // Calling startCameraPublishing or sendCurrentPose while offline must never transmit.
         await store.startCameraPublishing()

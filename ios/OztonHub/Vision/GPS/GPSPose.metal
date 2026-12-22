@@ -1,4 +1,4 @@
-#include "FieldPoseJunctions.h"
+#include "GPSPoseJunctions.h"
 
 namespace {
 
@@ -73,10 +73,10 @@ bool buildPoseResult(CameraTransform pose, PoseMetrics score, uint totalGPSPoint
 
 } // namespace
 
-kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
-                                device const LandmarkObservation *landmarks [[buffer(1)]],
-                                device PoseResult *results [[buffer(2)]],
-                                uint index [[thread_position_in_grid]]) {
+kernel void gpsPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
+                              device const LandmarkObservation *landmarks [[buffer(1)]],
+                              device PoseResult *results [[buffer(2)]],
+                              uint index [[thread_position_in_grid]]) {
     results[index].details = 0;
     const uint count = kGPSSlotsPerStrip * frame.counts.z;
     uint a = (index / 2) / count, b = (index / 2) % count;
@@ -109,10 +109,10 @@ kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
     if (buildPoseResult(pose, score, score.points, result)) results[index] = result;
 }
 
-kernel void fieldPoseSelect(constant FrameParameters &frame [[buffer(0)]],
-                            device const LandmarkObservation *landmarks [[buffer(1)]],
-                            device const PoseResult *results [[buffer(2)]],
-                            device PoseResult &result [[buffer(3)]]) {
+kernel void gpsPoseSelect(constant FrameParameters &frame [[buffer(0)]],
+                          device const LandmarkObservation *landmarks [[buffer(1)]],
+                          device const PoseResult *results [[buffer(2)]],
+                          device PoseResult &result [[buffer(3)]]) {
     result.details = 0;
     if (min(frame.intrinsics.x, frame.intrinsics.y) <= 0) { result.details.x = 2; return; }
     uint count = kGPSSlotsPerStrip * frame.counts.z;
@@ -153,12 +153,12 @@ kernel void fieldPoseSelect(constant FrameParameters &frame [[buffer(0)]],
     result = winner;
 }
 
-kernel void fieldPoseRefineJunctions(constant FrameParameters &frame [[buffer(0)]],
-                                    device const LandmarkObservation *landmarks [[buffer(1)]],
-                                    device const StripLandmark *strips [[buffer(2)]],
-                                    device const GPSJunction *points [[buffer(3)]],
-                                    device const uint *counts [[buffer(4)]],
-                                    device PoseResult &result [[buffer(5)]]) {
+kernel void gpsPoseRefineJunctions(constant FrameParameters &frame [[buffer(0)]],
+                                   device const LandmarkObservation *landmarks [[buffer(1)]],
+                                   device const StripLandmark *strips [[buffer(2)]],
+                                   device const GPSJunction *points [[buffer(3)]],
+                                   device const uint *counts [[buffer(4)]],
+                                   device PoseResult &result [[buffer(5)]]) {
     if (result.details.x != 1) return;
     uint measuredPoints = 0;
     for (uint i = 0; i < frame.counts.z; ++i) measuredPoints += counts[i];

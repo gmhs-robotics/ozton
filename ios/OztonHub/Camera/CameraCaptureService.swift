@@ -73,7 +73,9 @@ final class CameraCaptureService: @unchecked Sendable {
     func setOrientation(_ orientation: CGImagePropertyOrientation) { delivery.setOrientation(orientation) }
     func setDetectRobotTags(_ enabled: Bool) { delivery.setDetectRobotTags(enabled) }
     func setCollectDiagnostics(_ enabled: Bool) { delivery.setCollectDiagnostics(enabled) }
-    func setTripod(_ request: TripodRequest?) { delivery.setTripod(request) }
+    func setRobotTagMount(_ mount: ChassisTagMount?, sessionID: UUID?) {
+        delivery.setRobotTagMount(mount, sessionID: sessionID)
+    }
     func setStreamingEnabled(_ enabled: Bool) { delivery.setStreamingEnabled(enabled) }
 
     /// Deliberately updates the desired capture mode. If a scan is actively running,

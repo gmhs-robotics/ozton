@@ -36,7 +36,8 @@ struct LiveCameraFrame: Sendable {
     let rawAnalysis: FieldAnalysis
     let metrics: ScannerMetrics
     let jpeg: EncodedFrame?
-    let tripod: TripodFrameState
+    let robotReference: RobotReference?
+    let detectRobotTags: Bool
 
     init(
         id: UInt64,
@@ -45,7 +46,8 @@ struct LiveCameraFrame: Sendable {
         analysis: FieldAnalysis,
         metrics: ScannerMetrics,
         jpeg: EncodedFrame?,
-        tripod: TripodFrameState = .inactive,
+        robotReference: RobotReference? = nil,
+        detectRobotTags: Bool = false,
         exposureUnixUs: Int64? = nil,
         rawAnalysis: FieldAnalysis? = nil
     ) {
@@ -57,7 +59,8 @@ struct LiveCameraFrame: Sendable {
         self.rawAnalysis = rawAnalysis ?? analysis
         self.metrics = metrics
         self.jpeg = jpeg
-        self.tripod = tripod
+        self.robotReference = robotReference
+        self.detectRobotTags = detectRobotTags
     }
 }
 
@@ -66,15 +69,14 @@ struct LiveCameraFrame: Sendable {
 final class CameraFrameProcessor {
     private lazy var vision = MetalFieldVision.make()
     private let clock = ContinuousClock()
-    private var tripod = TripodTracker()
     private var poseTracker = CameraPoseTracker()
     private var trackingOrientation: CGImagePropertyOrientation?
     private var nextID: UInt64 = 0
     private var lastCaptureUnixUs: UInt64 = 0
     private var nextJPEGEncodeAt: ContinuousClock.Instant?
     private var recentFrameInstants: [ContinuousClock.Instant] = []
+
     func resetSessionMetrics() {
-        tripod.setRequest(nil)
         poseTracker = CameraPoseTracker()
         trackingOrientation = nil
         nextJPEGEncodeAt = nil
@@ -89,7 +91,8 @@ final class CameraFrameProcessor {
         encodeJPEGForStreaming: Bool,
         capturedAt callbackTime: Date = Date(),
         collectDiagnostics: Bool = false,
-        tripodRequest: TripodRequest? = nil,
+        robotTagMount: ChassisTagMount? = nil,
+        robotTagSessionID: UUID? = nil,
         exposureUnixUs: Int64? = nil,
         trackingTimeUs: UInt64? = nil,
         delivery: CameraDeliveryMetrics? = nil
@@ -103,21 +106,36 @@ final class CameraFrameProcessor {
         lastCaptureUnixUs = monotonicUnixUs
         nextID &+= 1
 
-        tripod.setRequest(tripodRequest)
         let rawAnalysis = vision?.analyze(
             buffer,
             orientation: orientation,
             intrinsics: intrinsics,
             detectRobotTags: detectRobotTags,
             collectDiagnostics: collectDiagnostics,
-            tripod: exposureUnixUs == nil ? nil : tripod.anchor
+            robotTagMount: detectRobotTags ? robotTagMount : nil
         ) ?? .unavailable
-        let tripodState = tripod.observe(
-            analysis: rawAnalysis,
-            intrinsics: intrinsics,
-            orientation: orientation,
-            captureUnixUs: exposureUnixUs
-        )
+
+        let robotReference: RobotReference?
+        if detectRobotTags,
+           let fit = rawAnalysis.robotFit,
+           let mount = robotTagMount,
+           let sessionID = robotTagSessionID,
+           let exposureUnixUs,
+           exposureUnixUs > 0, exposureUnixUs <= (1 << 53) {
+            robotReference = RobotReference(
+                lockID: sessionID.uuidString.lowercased(),
+                tagID: mount.id,
+                captureUnixUs: exposureUnixUs,
+                xM: fit.xM,
+                yM: fit.yM,
+                headingRad: fit.headingRad,
+                confidence: fit.confidence,
+                reprojectionRMSEPx: fit.reprojectionRMSEPx
+            )
+        } else {
+            robotReference = nil
+        }
+
         if trackingOrientation != orientation {
             poseTracker = CameraPoseTracker()
             trackingOrientation = orientation
@@ -190,7 +208,8 @@ final class CameraFrameProcessor {
             analysis: analysis,
             metrics: metrics,
             jpeg: encodedJPEG,
-            tripod: tripodState,
+            robotReference: robotReference,
+            detectRobotTags: detectRobotTags,
             exposureUnixUs: exposureUnixUs,
             rawAnalysis: rawAnalysis
         )

@@ -50,6 +50,7 @@ final class CompanionStore {
     private static let savedUnitsKey = "ozton.hub.units"
     private static let savedAppearanceKey = "ozton.hub.appearance"
     static let savedCaptureModeKey = "ozton.hub.captureMode"
+    static let savedRobotTagMountKey = "ozton.hub.robotTagMount"
 
     // MARK: - Hub Connection (App-Level Shared State)
 
@@ -65,11 +66,6 @@ final class CompanionStore {
     private(set) var sessions: [HubSession] = []
     private(set) var schemaVersion: Int?
     private(set) var hubFieldMap: FieldMapIdentity?
-    private(set) var projectTag: ChassisTagMount? {
-        didSet {
-            if manualTripodMount == nil, projectTag != oldValue { invalidateTripod() }
-        }
-    }
     private(set) var lastStatusUpdatedAt: Date?
     private(set) var statusErrorMessage: String?
 
@@ -93,11 +89,9 @@ final class CompanionStore {
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
-    private var manualTripodMount: ChassisTagMount?
-    var tripodMount: ChassisTagMount? { manualTripodMount ?? projectTag }
-    var usesProjectTag: Bool { manualTripodMount == nil && projectTag != nil }
-    private(set) var tripodRequest: TripodRequest?
-    private var robotReferenceGate = TripodReferenceGate()
+    private(set) var robotTagMount: ChassisTagMount?
+    private(set) var robotTagSessionID: UUID?
+    private var lastSentRobotReferenceUs: Int64?
     private var isRecordingDiagnostics = false
     private let diagnosticsRecorder = ScannerDiagnosticsRecorder()
     private let companionDiagnostics: CompanionDiagnostics
@@ -107,6 +101,10 @@ final class CompanionStore {
     var detectRobotTags = false {
         didSet {
             captureService.setDetectRobotTags(detectRobotTags)
+            if !detectRobotTags {
+                lastSentRobotReferenceUs = nil
+            }
+            rotateRobotTagSessionIfNeeded()
         }
     }
     var selectedAccent: OztonAccent {
@@ -126,7 +124,7 @@ final class CompanionStore {
         }
     }
 
-    let fieldMap: FieldLandmarkMap?
+    let fieldGeometry: GPSField = .portable
     let publisher: CameraPublisher
     let captureService: CameraCaptureService
 
@@ -161,7 +159,7 @@ final class CompanionStore {
         self.poller = StatusPoller()
         self.publisher = CameraPublisher(transport: client)
         self.companionDiagnostics = CompanionDiagnostics(client: client)
-        self.fieldMap = try? FieldLandmarkMap.load()
+        self.robotTagMount = Self.loadRobotTagMount(from: defaults)
         self.hubURLInput = defaults.string(forKey: Self.savedHubURLKey) ?? ""
         self.selectedAccent = defaults.string(forKey: Self.savedAccentKey)
             .flatMap(OztonAccent.init(rawValue:)) ?? .overrideGold
@@ -189,9 +187,8 @@ final class CompanionStore {
     private func setDiagnosticsRecordingEnabled(_ enabled: Bool) {
         guard enabled != isRecordingDiagnostics else { return }
         if enabled {
-            let mapID = fieldMap.map { FieldMapIdentity(id: $0.id, revision: $0.revision) }
             let metalName = MTLCreateSystemDefaultDevice()?.name ?? "Unknown"
-            _ = diagnosticsRecorder.startSession(metalDevice: metalName, fieldMap: mapID)
+            _ = diagnosticsRecorder.startSession(metalDevice: metalName, fieldMap: fieldGeometry.identity)
             isRecordingDiagnostics = true
             captureService.setCollectDiagnostics(true)
         } else {
@@ -262,7 +259,6 @@ final class CompanionStore {
         connectionGeneration &+= 1
         let generation = connectionGeneration
         activeConfiguration = nil
-        projectTag = nil
 
         let configuration: CompanionConfiguration
         do {
@@ -302,7 +298,6 @@ final class CompanionStore {
         sessions = []
         schemaVersion = nil
         hubFieldMap = nil
-        projectTag = nil
         lastStatusUpdatedAt = nil
         statusErrorMessage = nil
         oneShotCameraID = nil
@@ -332,50 +327,79 @@ final class CompanionStore {
         captureService.setOrientation(orientation)
     }
 
-    var tripodState: TripodFrameState {
-        guard let request = tripodRequest else { return .inactive }
-        guard let frame = liveFrame, frame.tripod.id == request.id else { return .acquiring(request.id) }
-        return frame.tripod
+    func setRobotTagMount(_ mount: ChassisTagMount) {
+        guard mount.isValid else { return }
+        if mount == robotTagMount { return }
+        robotTagMount = mount
+        Self.saveRobotTagMount(mount, to: defaults)
+        rotateRobotTagSession()
     }
 
-    func setTripodMount(_ mount: ChassisTagMount) {
-        guard mount.isValid, mount != tripodMount else { return }
-        invalidateTripod()
-        manualTripodMount = mount
+    func clearRobotTagMount() {
+        guard robotTagMount != nil else { return }
+        robotTagMount = nil
+        defaults.removeObject(forKey: Self.savedRobotTagMountKey)
+        rotateRobotTagSession()
     }
 
-    func useProjectTag() {
-        guard let projectTag, manualTripodMount != nil else { return }
-        if tripodMount != projectTag { invalidateTripod() }
-        manualTripodMount = nil
+    private func rotateRobotTagSessionIfNeeded() {
+        if detectRobotTags && robotTagMount != nil {
+            if robotTagSessionID == nil { rotateRobotTagSession() }
+            captureService.setRobotTagMount(robotTagMount, sessionID: robotTagSessionID)
+        } else {
+            captureService.setRobotTagMount(detectRobotTags ? robotTagMount : nil, sessionID: nil)
+        }
     }
 
-    func lockTripod() {
-        guard isPreviewing, let mount = tripodMount else { return }
-        let request = TripodRequest(id: UUID(), mount: mount)
-        tripodRequest = request
-        robotReferenceGate = TripodReferenceGate()
-        captureService.setTripod(request)
+    private func rotateRobotTagSession() {
+        lastSentRobotReferenceUs = nil
+        if let mount = robotTagMount {
+            let sessionID = UUID()
+            robotTagSessionID = sessionID
+            captureService.setRobotTagMount(mount, sessionID: sessionID)
+        } else {
+            robotTagSessionID = nil
+            captureService.setRobotTagMount(nil, sessionID: nil)
+        }
     }
 
-    func invalidateTripod() {
-        tripodRequest = nil
-        robotReferenceGate = TripodReferenceGate()
-        captureService.setTripod(nil)
-    }
-
-    /// A reference is used at most once per lock across both upload paths, even
-    /// if a previous pose request had an uncertain outcome.
+    /// Ensures each exposure's robot pose reference is emitted at most once across
+    /// both one-shot and live sharing paths.
     private func takeRobotReference(_ reference: RobotReference?, exposure: Int64?) -> RobotReference? {
-        guard let reference, reference.captureUnixUs == exposure, isConnected, isPoseMapMatched else { return nil }
-        return robotReferenceGate.take(reference, verified: tripodState.reference, now: Date())
+        guard detectRobotTags,
+              let reference,
+              let sessionID = robotTagSessionID,
+              reference.lockID == sessionID.uuidString.lowercased(),
+              reference.captureUnixUs == exposure,
+              reference.isFresh(at: Date()),
+              reference.captureUnixUs > (lastSentRobotReferenceUs ?? 0),
+              isConnected,
+              isPoseMapMatched
+        else { return nil }
+        lastSentRobotReferenceUs = reference.captureUnixUs
+        return reference
     }
 
-    private func isRobotReferenceVerified(_ lockID: String) -> Bool {
-        guard isConnected, let frame = liveFrame,
-              (0...0.5).contains(Date().timeIntervalSince(frame.capturedAt)),
-              case .verified(let id, _) = tripodState else { return false }
-        return id.uuidString.lowercased() == lockID
+    private func isRobotReferenceEligible(_ lockID: String) -> Bool {
+        guard detectRobotTags,
+              isConnected,
+              robotTagMount != nil,
+              let sessionID = robotTagSessionID
+        else { return false }
+        return sessionID.uuidString.lowercased() == lockID
+    }
+
+    private static func loadRobotTagMount(from defaults: UserDefaults) -> ChassisTagMount? {
+        guard let data = defaults.data(forKey: savedRobotTagMountKey),
+              let mount = try? JSONDecoder().decode(ChassisTagMount.self, from: data),
+              mount.isValid
+        else { return nil }
+        return mount
+    }
+
+    private static func saveRobotTagMount(_ mount: ChassisTagMount, to defaults: UserDefaults) {
+        guard let data = try? JSONEncoder().encode(mount) else { return }
+        defaults.set(data, forKey: savedRobotTagMountKey)
     }
 
     // MARK: - Explicit Fresh Send Pose
@@ -386,7 +410,7 @@ final class CompanionStore {
         let generation = connectionGeneration
         let captureGeneration = self.captureGeneration
         let capturedAt = frame.capturedAt
-        let reference = frame.tripod.reference
+        let reference = frame.robotReference
         sendPoseState = .sending
 
         let cameraID = oneShotCameraID ?? CompanionProtocol.newCameraID()
@@ -444,6 +468,7 @@ final class CompanionStore {
         guard captureGeneration == generation, isSceneActive else { return }
 
         captureService.setDetectRobotTags(detectRobotTags)
+        rotateRobotTagSessionIfNeeded()
         captureService.setCollectDiagnostics(isRecordingDiagnostics)
         captureService.setStreamingEnabled(publisher.isPublishing && includeCameraPreview)
 
@@ -464,13 +489,12 @@ final class CompanionStore {
                     self.diagnosticsRecorder.record(
                         frame: frame,
                         showFieldBoundary: self.showFieldBoundary,
-                        isPoseFresh: self.isCurrentPoseFresh(now: frame.capturedAt),
-                        tripodState: self.tripodState
+                        isPoseFresh: self.isCurrentPoseFresh(now: frame.capturedAt)
                     )
                 }
                 if self.isConnected, self.publisher.isPublishing, frame.capturedAt >= self.publishRequestedAt {
                     let pose = frame.analysis.pose.flatMap { $0.fieldMap == self.hubFieldMap ? $0 : nil }
-                    let reference = frame.tripod.reference
+                    let reference = frame.robotReference
                     let exposure = frame.exposureUnixUs
                     let takeReference: @MainActor () -> RobotReference? = { [weak self] in
                         self?.takeRobotReference(reference, exposure: exposure)
@@ -512,7 +536,7 @@ final class CompanionStore {
 
     func stopCameraPreview(reason: String? = nil) {
         if isPreviewing { companionDiagnostics.record(.info, .scanner, "Field scan stopped") }
-        invalidateTripod()
+        lastSentRobotReferenceUs = nil
         captureGeneration &+= 1
         stopStreamingToHub(reason: reason)
         captureService.stop()
@@ -540,7 +564,7 @@ final class CompanionStore {
         publishRequestedAt = Date()
         _ = publisher.start(
             configuration: configuration, previewEnabled: includeCameraPreview,
-            isRobotReferenceVerified: { [weak self] lockID in self?.isRobotReferenceVerified(lockID) == true }
+            isRobotReferenceVerified: { [weak self] lockID in self?.isRobotReferenceEligible(lockID) == true }
         ) { [weak self] error in
             guard let self else { return }
             self.captureService.setStreamingEnabled(false)
@@ -594,9 +618,6 @@ final class CompanionStore {
                 publishRequestedAt = Date()
             }
             hubFieldMap = status.fieldMap
-            let localMap = fieldMap.map { FieldMapIdentity(id: $0.id, revision: $0.revision) }
-            let matchingMap = localMap != nil && localMap == status.fieldMap
-            projectTag = matchingMap ? status.robotTag.flatMap { $0.isValid ? $0 : nil } : nil
             sessions = status.sessions
             lastStatusUpdatedAt = Date()
             statusErrorMessage = nil
@@ -623,7 +644,6 @@ final class CompanionStore {
                 stopStreamingToHub(reason: message)
                 poller.stop()
                 companionDiagnostics.stop()
-                projectTag = nil
                 connectionState = .authorizationFailed(message)
             } else {
                 connectionState = .error(message)
@@ -646,7 +666,7 @@ final class CompanionStore {
         case .interruptionEnded:
             break
         case .formatSelected(let profile, _, let reconfigured):
-            if reconfigured { invalidateTripod() }
+            if reconfigured { lastSentRobotReferenceUs = nil }
             captureProfile = profile
             cameraStatusNote = nil
             let detail = reconfigured ? " (reconfigured)" : ""

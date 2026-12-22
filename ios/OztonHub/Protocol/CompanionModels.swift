@@ -96,16 +96,16 @@ struct HubSession: Identifiable, Hashable, Codable, Sendable {
 }
 
 /// Response body of `GET /v1/status`.
+/// Project tag mounts and field geometry are intentionally ignored; scanning uses
+/// phone-local constants and a locally owned chassis tag mount.
 struct HubStatus: Hashable, Codable, Sendable {
     let schemaVersion: Int
     let sessions: [HubSession]
     var fieldMap: FieldMapIdentity? = nil
-    var robotTag: ChassisTagMount? = nil
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case sessions
-        case robotTag = "robot_tag"
         case fieldMap = "field_map"
     }
 }

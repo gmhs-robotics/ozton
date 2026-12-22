@@ -2,7 +2,7 @@ import Foundation
 import ImageIO
 
 /// A short presentation hold bridges isolated detector misses. LiveFrame remains the
-/// sole source for measurement, tripod verification, logging, and upload decisions.
+/// sole source for measurement, robot pose composition, logging, and upload decisions.
 struct ScannerOverlayState {
     struct Snapshot {
         let width: Int

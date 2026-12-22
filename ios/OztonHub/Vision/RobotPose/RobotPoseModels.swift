@@ -1,6 +1,7 @@
 import Foundation
 
-/// Measured relative to the robot origin with Ozton's right, forward, up axes.
+/// Locally measured chassis AprilTag mount relative to the robot origin
+/// in Ozton's right, forward, up axes (meters, radians).
 struct ChassisTagMount: Hashable, Codable, Sendable {
     let id: UInt32
     let sizeM: Double
@@ -19,17 +20,15 @@ struct ChassisTagMount: Hashable, Codable, Sendable {
     }
 
     var isValid: Bool {
-        (200...255).contains(id) &&
+        RobotTagFamily.robotIDRange.contains(id) &&
         [sizeM, heightM, rightM, forwardM, topYawRad].allSatisfy { Float($0).isFinite } &&
         Float(sizeM) > 0 && Float(heightM) > 0
     }
 }
 
-struct TripodRequest: Equatable, Sendable {
-    let id: UUID
-    let mount: ChassisTagMount
-}
-
+/// Composed same-exposure robot pose reference serialized over companion/v1.
+/// The `lock_id` wire field carries the local phone mount-session UUID for Hub
+/// monotonicity and provenance without any stationary lock workflow.
 struct RobotReference: Hashable, Codable, Sendable {
     let lockID: String
     let tagID: UInt32
@@ -52,7 +51,8 @@ struct RobotReference: Hashable, Codable, Sendable {
     }
 
     func isFresh(at now: Date) -> Bool {
-        guard captureUnixUs > 0, captureUnixUs <= (1 << 53), (200...255).contains(tagID),
+        guard captureUnixUs > 0, captureUnixUs <= (1 << 53),
+              RobotTagFamily.robotIDRange.contains(tagID),
               let uuid = UUID(uuidString: lockID), uuid.uuidString.lowercased() == lockID,
               [xM, yM, headingRad, confidence, reprojectionRMSEPx].allSatisfy(\.isFinite),
               (-Double.pi...Double.pi).contains(headingRad),
@@ -62,35 +62,11 @@ struct RobotReference: Hashable, Codable, Sendable {
     }
 }
 
-struct RobotTagFit: Sendable {
+/// Geometric fit result of a horizontal up-facing chassis tag against a camera pose.
+struct RobotTagFit: Equatable, Sendable {
     let xM: Double
     let yM: Double
     let headingRad: Double
     let confidence: Double
     let reprojectionRMSEPx: Double
-}
-
-struct TripodAnchor: Sendable {
-    let request: TripodRequest
-    let pose: GpsPoseEstimate
-}
-
-enum TripodFrameState: Sendable {
-    case inactive
-    case acquiring(UUID)
-    case unverified(UUID)
-    case verified(UUID, RobotReference?)
-    case invalidated(UUID)
-
-    var id: UUID? {
-        switch self {
-        case .inactive: nil
-        case .acquiring(let id), .unverified(let id), .verified(let id, _), .invalidated(let id): id
-        }
-    }
-
-    var reference: RobotReference? {
-        guard case .verified(_, let reference) = self else { return nil }
-        return reference
-    }
 }
