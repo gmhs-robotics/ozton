@@ -3,6 +3,7 @@
 use eframe::egui as eg;
 use ozton_sim_core::RobotCadBundle;
 
+use super::compact_cad_label;
 use crate::theme::Palette;
 
 pub(super) fn show(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -> bool {
@@ -99,9 +100,10 @@ pub(super) fn show(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -> 
                         for wheel in &bundle.constraints.wheels {
                             let o = wheel.center_onshape_m;
                             let d = active.point_to_drivetrain(o);
-                            ui.label(&wheel.name);
-                            ui.monospace(format!("({:+.4}, {:+.4}, {:+.4})", o[0], o[1], o[2]));
-                            ui.monospace(format!("({:+.4}, {:+.4}, {:+.4})", d[0], d[1], d[2]));
+                            ui.label(compact_cad_label(&wheel.name))
+                                .on_hover_text(&wheel.name);
+                            ui.monospace(format!("({:+.3}, {:+.3}, {:+.3})", o[0], o[1], o[2]));
+                            ui.monospace(format!("({:+.3}, {:+.3}, {:+.3})", d[0], d[1], d[2]));
                             ui.end_row();
                         }
                     });

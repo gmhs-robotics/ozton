@@ -30,20 +30,34 @@ pub(super) fn show(ui: &mut eg::Ui, bundle: &mut RobotCadBundle) -> bool {
             if bundle.overrides.mass_mode != prev_mode {
                 edited = true;
             }
-            ui.monospace(format!(
-                "Calculated: {:.3} kg (VEX {:.3} · Al 6061 {:.3} · Steel {:.3} · Gears/Plastics {:.3} · Custom {:.3})",
-                mb.calculated_total_kg,
-                mb.vex_components_kg,
-                mb.aluminum_kg,
-                mb.steel_kg,
-                mb.plastics_and_gears_kg,
-                mb.custom_parts_kg
-            ));
+            ui.add(
+                eg::Label::new(
+                    eg::RichText::new(format!(
+                        "Calculated: {:.3} kg (VEX {:.3} · Al 6061 {:.3} · Steel {:.3} · Gears/Plastics {:.3} · Custom {:.3})",
+                        mb.calculated_total_kg,
+                        mb.vex_components_kg,
+                        mb.aluminum_kg,
+                        mb.steel_kg,
+                        mb.plastics_and_gears_kg,
+                        mb.custom_parts_kg
+                    ))
+                    .small()
+                    .monospace(),
+                )
+                .wrap(),
+            );
             if let Some(reported) = mb.onshape_reported_kg {
-                ui.monospace(format!(
-                    "Onshape reported: {:.3} kg ({} parts missing material in Onshape)",
-                    reported, mb.onshape_mass_missing_count
-                ));
+                ui.add(
+                    eg::Label::new(
+                        eg::RichText::new(format!(
+                            "Onshape reported: {:.3} kg ({} parts missing material in Onshape)",
+                            reported, mb.onshape_mass_missing_count
+                        ))
+                        .small()
+                        .monospace(),
+                    )
+                    .wrap(),
+                );
             }
             ui.separator();
 

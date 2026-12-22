@@ -252,3 +252,42 @@ impl SimConfigPanel {
         }
     }
 }
+
+/// Shorten deeply-nested Onshape assembly paths for compact sidebar tables while callers
+/// attach the full verbatim path via `.on_hover_text(...)`.
+pub(super) fn compact_cad_label(raw: &str) -> String {
+    let (path_part, mate_suffix) = match raw.split_once(" :: ") {
+        Some((p, m)) => (p, Some(m)),
+        None => (raw, None),
+    };
+    let mut segs: Vec<&str> = path_part
+        .split(" / ")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    // Drop generic outer root wrapper and verbose leaf VEX SKU names when a descriptive parent exists.
+    if segs.len() > 2 && segs[0].to_ascii_lowercase().starts_with("chassis") {
+        segs.remove(0);
+    }
+    while segs.len() > 2
+        && (segs.last().is_some_and(|s| s.contains("(276-") || s.contains("(275-") || s.eq_ignore_ascii_case("wheel + gear <1>")))
+    {
+        segs.pop();
+    }
+    let head = if segs.len() > 2 {
+        segs[segs.len() - 2..].join(" / ")
+    } else {
+        segs.join(" / ")
+    };
+    let full = match mate_suffix {
+        Some(m) => format!("{head} · {m}"),
+        None => head,
+    };
+    if full.chars().count() > 34 {
+        let mut s: String = full.chars().take(33).collect();
+        s.push('…');
+        s
+    } else {
+        full
+    }
+}

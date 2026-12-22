@@ -7,6 +7,7 @@ use eframe::egui as eg;
 use ozton_robot::{DeviceKind, Robot};
 use ozton_sim_core::{BatteryModelSpec, CadSensorKind, RobotCadBundle};
 
+use super::compact_cad_label;
 use crate::theme::Palette;
 
 pub(super) fn show(
@@ -273,9 +274,11 @@ fn row(
             None => format!("Missing device '{key}'"),
         },
     );
-    ui.label(component);
+    ui.label(compact_cad_label(component))
+        .on_hover_text(component);
     let original = bound.clone();
     eg::ComboBox::from_id_salt(("wiring", id))
+        .width(155.0)
         .selected_text(label)
         .show_ui(ui, |ui| {
             ui.selectable_value(&mut bound, None, "Unwired (auto port)");

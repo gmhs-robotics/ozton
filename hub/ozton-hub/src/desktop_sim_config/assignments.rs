@@ -6,6 +6,7 @@ use ozton_sim_core::{
     GearRelationOverride, MotorGearset, RobotCadBundle, WheelFrictionOverride, WheelSurfaceKind,
 };
 
+use super::compact_cad_label;
 use crate::theme::Palette;
 
 pub(super) fn show(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -> bool {
@@ -37,18 +38,21 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                 joints
                     .iter()
                     .find(|j| j.id == jid)
-                    .map(|j| format!("{} ({})", j.name, j.id))
+                    .map(|j| compact_cad_label(&j.name))
                     .unwrap_or_else(|| jid.to_owned())
             };
 
+            eg::ScrollArea::horizontal()
+                .id_salt("motor_overrides_hscroll")
+                .show(ui, |ui| {
             eg::Grid::new("motor_revolute_overrides_grid")
                 .striped(true)
-                .spacing([8.0, 4.0])
+                .spacing([6.0, 4.0])
                 .show(ui, |ui| {
                     ui.strong("CAD Motor");
-                    ui.strong("Source");
+                    ui.strong("Src");
                     ui.strong("Revolute Mate");
-                    ui.strong("Cartridge");
+                    ui.strong("Gear");
                     ui.strong("Rev");
                     ui.strong("");
                     ui.end_row();
@@ -73,7 +77,8 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                             .unwrap_or(false);
 
                         let watt = if motor.is_5_5w { "5.5W" } else { "11W" };
-                        ui.label(format!("{} ({watt})", motor.name));
+                        ui.label(compact_cad_label(&motor.name))
+                            .on_hover_text(format!("{} ({watt})", motor.name));
 
                         let (badge, col) = if is_manual_joint {
                             ("Manual", p.yellow)
@@ -89,7 +94,7 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                             .map(joint_label)
                             .unwrap_or_else(|| "Unassigned".into());
                         eg::ComboBox::from_id_salt(("motor_joint", &motor.id))
-                            .width(190.0)
+                            .width(150.0)
                             .selected_text(selected_text)
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(&mut selected_joint, None, "Unassigned");
@@ -97,14 +102,14 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                                     ui.selectable_value(
                                         &mut selected_joint,
                                         Some(j.id.clone()),
-                                        format!("{} ({})", j.name, j.id),
+                                        compact_cad_label(&j.name),
                                     );
                                 }
                             });
 
                         let prev_gearset = gearset;
                         eg::ComboBox::from_id_salt(("motor_gearset", &motor.id))
-                            .width(86.0)
+                            .width(82.0)
                             .selected_text(gearset_label(gearset))
                             .show_ui(ui, |ui| {
                                 for gs in [
@@ -159,6 +164,7 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                         ui.end_row();
                     }
                 });
+                });
         });
     edited
 }
@@ -202,8 +208,8 @@ fn gear_relations_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -
                             .and_then(|o| o.reverse_direction)
                             .unwrap_or(rel.reverse_direction);
 
-                        ui.label(&rel.name)
-                            .on_hover_text(format!("{} ↔ {}", rel.joint_a, rel.joint_b));
+                        ui.label(compact_cad_label(&rel.name))
+                            .on_hover_text(format!("{}\n{} ↔ {}", rel.name, rel.joint_a, rel.joint_b));
                         let active_changed = ui.checkbox(&mut active, "").changed();
                         let ratio_changed = ui
                             .add(
@@ -278,9 +284,10 @@ fn wheel_friction_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -
 
                         ui.label(format!(
                             "{} ({:.2}\")",
-                            wheel.name,
+                            compact_cad_label(&wheel.name),
                             wheel.radius_m * 2.0 / 0.0254
-                        ));
+                        ))
+                        .on_hover_text(&wheel.name);
                         let prev_kind = kind;
                         eg::ComboBox::from_id_salt(("wheel_kind", &wheel.body_id))
                             .width(88.0)
