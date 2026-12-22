@@ -20,13 +20,11 @@ const GL_TO_WGPU: Mat4 = Mat4::from_cols_array(&[
 const MSAA_SAMPLES: u32 = 4;
 
 const COLOR_SHADER: &str = r#"
-struct Uniforms {
-    mvp: mat4x4<f32>,
-    model: mat4x4<f32>,
-    normal_mat: mat4x4<f32>,
+struct FrameUniforms {
+    view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
 };
-@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -37,18 +35,49 @@ struct VsOut {
 };
 
 @vertex
-fn vs_main(
+fn vs_static(
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) material: vec2<f32>,
+    @location(4) m0: vec4<f32>,
+    @location(5) m1: vec4<f32>,
+    @location(6) m2: vec4<f32>,
+    @location(7) m3: vec4<f32>,
+    @location(8) n0: vec3<f32>,
+    @location(9) n1: vec3<f32>,
+    @location(10) n2: vec3<f32>,
+) -> VsOut {
+    let model = mat4x4<f32>(m0, m1, m2, m3);
+    let normal_mat = mat3x3<f32>(n0, n1, n2);
+    let world_p = model * vec4<f32>(pos, 1.0);
+    var out: VsOut;
+    out.pos = frame.view_proj * world_p;
+    out.world_pos = world_p.xyz;
+    let n_len = length(normal);
+    if (n_len > 0.05) {
+        out.world_normal = normalize(normal_mat * normal);
+    } else {
+        out.world_normal = vec3<f32>(0.0, 0.0, 0.0);
+    }
+    out.color = color;
+    out.material = material;
+    return out;
+}
+
+@vertex
+fn vs_dynamic(
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec4<f32>,
     @location(3) material: vec2<f32>,
 ) -> VsOut {
     var out: VsOut;
-    out.pos = u.mvp * vec4<f32>(pos, 1.0);
-    out.world_pos = (u.model * vec4<f32>(pos, 1.0)).xyz;
+    out.pos = frame.view_proj * vec4<f32>(pos, 1.0);
+    out.world_pos = pos;
     let n_len = length(normal);
     if (n_len > 0.05) {
-        out.world_normal = normalize((u.normal_mat * vec4<f32>(normal, 0.0)).xyz);
+        out.world_normal = normalize(normal);
     } else {
         out.world_normal = vec3<f32>(0.0, 0.0, 0.0);
     }
@@ -72,7 +101,7 @@ fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0)
     let albedo = in.color.rgb;
     let metallic = clamp(in.material.x, 0.0, 1.0);
     let roughness = clamp(in.material.y, 0.14, 0.95);
-    let v = normalize(u.camera_pos.xyz - in.world_pos);
+    let v = normalize(frame.camera_pos.xyz - in.world_pos);
 
     // Three-point studio CAD lighting + hemisphere ambient.
     let key_dir = normalize(vec3<f32>(0.42, 0.86, 0.52));
@@ -117,8 +146,11 @@ fn fs_main(in: VsOut, @builtin(front_facing) front_facing: bool) -> @location(0)
 "#;
 
 const TEXTURED_SHADER: &str = r#"
-struct Uniforms { mvp: mat4x4<f32> };
-@group(0) @binding(0) var<uniform> u: Uniforms;
+struct FrameUniforms {
+    view_proj: mat4x4<f32>,
+    camera_pos: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
 @group(1) @binding(0) var t_tex: texture_2d<f32>;
 @group(1) @binding(1) var s_tex: sampler;
 
@@ -131,7 +163,7 @@ struct VsOut {
 @vertex
 fn vs_main(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2) color: vec4<f32>) -> VsOut {
     var out: VsOut;
-    out.pos = u.mvp * vec4<f32>(pos, 1.0);
+    out.pos = frame.view_proj * vec4<f32>(pos, 1.0);
     out.uv = uv;
     out.color = color;
     return out;
@@ -174,11 +206,72 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Uniforms {
-    mvp: [[f32; 4]; 4],
-    model: [[f32; 4]; 4],
-    normal_mat: [[f32; 4]; 4],
+struct FrameUniforms {
+    view_proj: [[f32; 4]; 4],
     camera_pos: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct InstanceRaw {
+    model: [[f32; 4]; 4],
+    normal_mat: [[f32; 3]; 3],
+}
+
+impl InstanceRaw {
+    fn from_model(model: Mat4) -> Self {
+        let upper3 = glam::Mat3::from_mat4(model);
+        let normal_mat = if upper3.determinant().abs() > 1e-10 {
+            upper3.inverse().transpose()
+        } else {
+            glam::Mat3::IDENTITY
+        };
+        Self {
+            model: model.to_cols_array_2d(),
+            normal_mat: normal_mat.to_cols_array_2d(),
+        }
+    }
+}
+
+struct ResizableBuffer {
+    buf: Option<wgpu::Buffer>,
+    capacity: usize,
+    usage: wgpu::BufferUsages,
+    label: &'static str,
+}
+
+impl ResizableBuffer {
+    fn new(label: &'static str, usage: wgpu::BufferUsages) -> Self {
+        Self {
+            buf: None,
+            capacity: 0,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            label,
+        }
+    }
+
+    fn write(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        if bytes.len() > self.capacity {
+            let cap = bytes.len().next_power_of_two().max(4096);
+            self.buf = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(self.label),
+                size: cap as u64,
+                usage: self.usage,
+                mapped_at_creation: false,
+            }));
+            self.capacity = cap;
+        }
+        if let Some(buf) = &self.buf {
+            queue.write_buffer(buf, 0, bytes);
+        }
+    }
+
+    fn buffer(&self) -> Option<&wgpu::Buffer> {
+        self.buf.as_ref()
+    }
 }
 
 struct CachedMesh {
@@ -199,6 +292,11 @@ struct OffscreenTarget {
     resolve_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
     blit_bg: wgpu::BindGroup,
+    frame_uniform_buf: wgpu::Buffer,
+    frame_bg: wgpu::BindGroup,
+    instance_buf: ResizableBuffer,
+    dyn_tri_buf: ResizableBuffer,
+    dyn_line_buf: ResizableBuffer,
 }
 
 pub(crate) struct SceneRenderer {
@@ -206,8 +304,9 @@ pub(crate) struct SceneRenderer {
     uniform_bgl: wgpu::BindGroupLayout,
     tex_bgl: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    tri_double: wgpu::RenderPipeline,
-    tri_cull: wgpu::RenderPipeline,
+    tri_inst_double: wgpu::RenderPipeline,
+    tri_inst_cull: wgpu::RenderPipeline,
+    dyn_tri_pipe: wgpu::RenderPipeline,
     lines_pipe: wgpu::RenderPipeline,
     textured_pipe: wgpu::RenderPipeline,
     blit_pipe: wgpu::RenderPipeline,
@@ -295,14 +394,55 @@ impl SceneRenderer {
                 },
             ],
         };
-        let make_color_pipe = |label, topology, cull_mode| {
+        let instance_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<InstanceRaw>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &[
+                wgpu::VertexAttribute {
+                    offset: 0,
+                    shader_location: 4,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 16,
+                    shader_location: 5,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 32,
+                    shader_location: 6,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 48,
+                    shader_location: 7,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
+                wgpu::VertexAttribute {
+                    offset: 64,
+                    shader_location: 8,
+                    format: wgpu::VertexFormat::Float32x3,
+                },
+                wgpu::VertexAttribute {
+                    offset: 76,
+                    shader_location: 9,
+                    format: wgpu::VertexFormat::Float32x3,
+                },
+                wgpu::VertexAttribute {
+                    offset: 88,
+                    shader_location: 10,
+                    format: wgpu::VertexFormat::Float32x3,
+                },
+            ],
+        };
+        let make_color_pipe = |label, entry, buffers: &[wgpu::VertexBufferLayout<'_>], topology, cull_mode| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&color_layout),
                 vertex: wgpu::VertexState {
                     module: &color_shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[vertex_layout.clone()],
+                    entry_point: Some(entry),
+                    buffers,
                     compilation_options: Default::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
@@ -338,18 +478,33 @@ impl SceneRenderer {
             })
         };
 
-        let tri_double = make_color_pipe(
-            "ozton-3d-tri-double",
+        let inst_buffers = [vertex_layout.clone(), instance_layout];
+        let dyn_buffers = [vertex_layout];
+        let tri_inst_double = make_color_pipe(
+            "ozton-3d-tri-inst-double",
+            "vs_static",
+            &inst_buffers,
             wgpu::PrimitiveTopology::TriangleList,
             None,
         );
-        let tri_cull = make_color_pipe(
-            "ozton-3d-tri-cull",
+        let tri_inst_cull = make_color_pipe(
+            "ozton-3d-tri-inst-cull",
+            "vs_static",
+            &inst_buffers,
             wgpu::PrimitiveTopology::TriangleList,
             Some(wgpu::Face::Back),
         );
+        let dyn_tri_pipe = make_color_pipe(
+            "ozton-3d-dyn-tri",
+            "vs_dynamic",
+            &dyn_buffers,
+            wgpu::PrimitiveTopology::TriangleList,
+            None,
+        );
         let lines_pipe = make_color_pipe(
             "ozton-3d-lines",
+            "vs_dynamic",
+            &dyn_buffers,
             wgpu::PrimitiveTopology::LineList,
             None,
         );
@@ -464,8 +619,9 @@ impl SceneRenderer {
             uniform_bgl,
             tex_bgl,
             sampler,
-            tri_double,
-            tri_cull,
+            tri_inst_double,
+            tri_inst_cull,
+            dyn_tri_pipe,
             lines_pipe,
             textured_pipe,
             blit_pipe,
@@ -542,6 +698,20 @@ impl SceneRenderer {
                 },
             ],
         });
+        let frame_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ozton-3d-frame-uniform"),
+            size: std::mem::size_of::<FrameUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let frame_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ozton-3d-frame-bg"),
+            layout: &self.uniform_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: frame_uniform_buf.as_entire_binding(),
+            }],
+        });
         self.targets.insert(
             key,
             OffscreenTarget {
@@ -551,38 +721,13 @@ impl SceneRenderer {
                 resolve_view,
                 depth_view,
                 blit_bg,
+                frame_uniform_buf,
+                frame_bg,
+                instance_buf: ResizableBuffer::new("ozton-3d-instances", wgpu::BufferUsages::VERTEX),
+                dyn_tri_buf: ResizableBuffer::new("ozton-dyn-tris", wgpu::BufferUsages::VERTEX),
+                dyn_line_buf: ResizableBuffer::new("ozton-dyn-lines", wgpu::BufferUsages::VERTEX),
             },
         );
-    }
-
-    fn make_uniform_bg(
-        &self,
-        device: &wgpu::Device,
-        mvp: Mat4,
-        model: Mat4,
-        camera_pos: glam::Vec3,
-    ) -> wgpu::BindGroup {
-        use wgpu::util::DeviceExt;
-        let normal_mat = model.inverse().transpose();
-        let uniforms = Uniforms {
-            mvp: mvp.to_cols_array_2d(),
-            model: model.to_cols_array_2d(),
-            normal_mat: normal_mat.to_cols_array_2d(),
-            camera_pos: [camera_pos.x, camera_pos.y, camera_pos.z, 1.0],
-        };
-        let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ozton-3d-uniform"),
-            contents: bytemuck::bytes_of(&uniforms),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ozton-3d-uniform-bg"),
-            layout: &self.uniform_bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buf.as_entire_binding(),
-            }],
-        })
     }
 }
 
@@ -712,28 +857,44 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
 
         let vp_wgpu = GL_TO_WGPU * self.pass.view_proj;
         let eye = self.pass.camera_pos;
-        let static_bgs: Vec<wgpu::BindGroup> = self
-            .pass
-            .static_draws
-            .iter()
-            .map(|(_, world)| renderer.make_uniform_bg(device, vp_wgpu * *world, *world, eye))
-            .collect();
-        let identity_bg = renderer.make_uniform_bg(device, vp_wgpu, Mat4::IDENTITY, eye);
+        let frame_uniforms = FrameUniforms {
+            view_proj: vp_wgpu.to_cols_array_2d(),
+            camera_pos: [eye.x, eye.y, eye.z, 1.0],
+        };
 
-        let dyn_tri_buf = (!self.pass.triangles.is_empty()).then(|| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("ozton-dyn-tris"),
-                contents: bytemuck::cast_slice(&self.pass.triangles),
-                usage: wgpu::BufferUsages::VERTEX,
-            })
-        });
-        let dyn_line_buf = (!self.pass.lines.is_empty()).then(|| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("ozton-dyn-lines"),
-                contents: bytemuck::cast_slice(&self.pass.lines),
-                usage: wgpu::BufferUsages::VERTEX,
-            })
-        });
+        // Group static meshes into hardware-instanced draw batches: opaque first, then
+        // translucent, keyed by (has_transparency, cull_back, mesh_id).
+        struct InstancedBatch {
+            mesh_id: u64,
+            cull_back: bool,
+            start: u32,
+            end: u32,
+        }
+        let mut grouped: HashMap<(bool, bool, u64), Vec<InstanceRaw>> = HashMap::new();
+        for (mesh, world) in &self.pass.static_draws {
+            grouped
+                .entry((mesh.has_transparency, mesh.cull_back, mesh.id))
+                .or_default()
+                .push(InstanceRaw::from_model(*world));
+        }
+        let mut group_keys: Vec<(bool, bool, u64)> = grouped.keys().copied().collect();
+        group_keys.sort_unstable();
+        let mut instances: Vec<InstanceRaw> = Vec::with_capacity(self.pass.static_draws.len());
+        let mut batches: Vec<InstancedBatch> = Vec::with_capacity(group_keys.len());
+        for key in group_keys {
+            if let Some(list) = grouped.remove(&key) {
+                let start = instances.len() as u32;
+                instances.extend(list);
+                let end = instances.len() as u32;
+                batches.push(InstancedBatch {
+                    mesh_id: key.2,
+                    cull_back: key.1,
+                    start,
+                    end,
+                });
+            }
+        }
+
         let tex_bufs: Vec<(u64, wgpu::Buffer, wgpu::Buffer, u32)> = self
             .pass
             .textured
@@ -754,9 +915,24 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             })
             .collect();
 
-        let Some(target) = renderer.targets.get(&self.target_key) else {
+        let Some(target) = renderer.targets.get_mut(&self.target_key) else {
             return Vec::new();
         };
+        queue.write_buffer(
+            &target.frame_uniform_buf,
+            0,
+            bytemuck::bytes_of(&frame_uniforms),
+        );
+        target
+            .instance_buf
+            .write(device, queue, bytemuck::cast_slice(&instances));
+        target
+            .dyn_tri_buf
+            .write(device, queue, bytemuck::cast_slice(&self.pass.triangles));
+        target
+            .dyn_line_buf
+            .write(device, queue, bytemuck::cast_slice(&self.pass.lines));
+
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ozton-3d-offscreen-pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -784,33 +960,43 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             timestamp_writes: None,
         });
 
-        for ((mesh, _), bg) in self.pass.static_draws.iter().zip(&static_bgs) {
-            let Some(cached) = renderer.meshes.get(&mesh.id) else {
-                continue;
-            };
-            rpass.set_pipeline(if mesh.cull_back {
-                &renderer.tri_cull
-            } else {
-                &renderer.tri_double
-            });
-            rpass.set_bind_group(0, bg, &[]);
-            rpass.set_vertex_buffer(0, cached.vbuf.slice(..));
-            rpass.set_index_buffer(cached.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-            rpass.draw_indexed(0..cached.index_count, 0, 0..1);
+        rpass.set_bind_group(0, &target.frame_bg, &[]);
+
+        if let Some(inst_buf) = target.instance_buf.buffer() {
+            let mut active_cull: Option<bool> = None;
+            rpass.set_vertex_buffer(1, inst_buf.slice(..));
+            for batch in &batches {
+                let Some(cached) = renderer.meshes.get(&batch.mesh_id) else {
+                    continue;
+                };
+                if active_cull != Some(batch.cull_back) {
+                    rpass.set_pipeline(if batch.cull_back {
+                        &renderer.tri_inst_cull
+                    } else {
+                        &renderer.tri_inst_double
+                    });
+                    active_cull = Some(batch.cull_back);
+                }
+                rpass.set_vertex_buffer(0, cached.vbuf.slice(..));
+                rpass.set_index_buffer(cached.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                rpass.draw_indexed(0..cached.index_count, 0, batch.start..batch.end);
+            }
         }
 
-        if let Some(vb) = &dyn_tri_buf {
-            rpass.set_pipeline(&renderer.tri_double);
-            rpass.set_bind_group(0, &identity_bg, &[]);
-            rpass.set_vertex_buffer(0, vb.slice(..));
-            rpass.draw(0..self.pass.triangles.len() as u32, 0..1);
+        if !self.pass.triangles.is_empty() {
+            if let Some(vb) = target.dyn_tri_buf.buffer() {
+                rpass.set_pipeline(&renderer.dyn_tri_pipe);
+                rpass.set_vertex_buffer(0, vb.slice(..));
+                rpass.draw(0..self.pass.triangles.len() as u32, 0..1);
+            }
         }
 
-        if let Some(vb) = &dyn_line_buf {
-            rpass.set_pipeline(&renderer.lines_pipe);
-            rpass.set_bind_group(0, &identity_bg, &[]);
-            rpass.set_vertex_buffer(0, vb.slice(..));
-            rpass.draw(0..self.pass.lines.len() as u32, 0..1);
+        if !self.pass.lines.is_empty() {
+            if let Some(vb) = target.dyn_line_buf.buffer() {
+                rpass.set_pipeline(&renderer.lines_pipe);
+                rpass.set_vertex_buffer(0, vb.slice(..));
+                rpass.draw(0..self.pass.lines.len() as u32, 0..1);
+            }
         }
 
         for (tex_id, vb, ib, count) in &tex_bufs {
@@ -818,7 +1004,6 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
                 continue;
             };
             rpass.set_pipeline(&renderer.textured_pipe);
-            rpass.set_bind_group(0, &identity_bg, &[]);
             rpass.set_bind_group(1, &cached_tex.bind_group, &[]);
             rpass.set_vertex_buffer(0, vb.slice(..));
             rpass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);

@@ -157,17 +157,16 @@ impl RobotModel {
     }
 
     pub fn draw_calls(&self) -> usize {
-        self.assembly
-            .instances
-            .iter()
-            .map(|i| {
-                self.assembly.meshes[i.mesh]
-                    .as_ref()
-                    .unwrap()
-                    .gpu
-                    .draw_calls()
-            })
-            .sum()
+        let mut unique_meshes = std::collections::HashSet::new();
+        for instance in &self.assembly.instances {
+            if self.assembly.meshes[instance.mesh]
+                .as_ref()
+                .is_some_and(|m| m.gpu.draw_calls() > 0)
+            {
+                unique_meshes.insert(instance.mesh);
+            }
+        }
+        unique_meshes.len()
     }
 
     pub fn bounds(&self) -> (Vec3, Vec3) {

@@ -35,5 +35,5 @@ pub use spec::{
     OnshapeSource, PhysicsParams, RobotCadBundle, RotationalDofChain, RotationalDofMember,
     SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorOverride, SensorSpec, SimRobotSpec, SpecError,
     SpecSource, StartPoseSpec, WheelFrictionOverride, WheelSurfaceKind, add_wheel_assembly,
-    quat_from_z_to, quat_mul,
+    fit_custom_mesh_colliders, quat_from_z_to, quat_mul,
 };
