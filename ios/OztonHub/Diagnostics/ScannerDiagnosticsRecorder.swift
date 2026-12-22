@@ -125,6 +125,7 @@ struct DiagnosticFrameRecord: Codable, Sendable {
     var captureDeliveredFPS: Double? = nil
     var capturePixelFormat: UInt32? = nil
     var analysisSkippedTotal: Int? = nil
+    var thermalState: String? = nil
     let droppedFramesTotal: Int
     let droppedFramesDelta: Int
     let activeTiles: UInt32?
@@ -175,6 +176,7 @@ struct DiagnosticFrameRecord: Codable, Sendable {
         case captureDeliveredFPS = "capture_delivered_fps"
         case capturePixelFormat = "capture_pixel_format"
         case analysisSkippedTotal = "analysis_skipped_total"
+        case thermalState = "thermal_state"
         case droppedFramesTotal = "dropped_frames_total"
         case droppedFramesDelta = "dropped_frames_delta"
         case activeTiles = "active_tiles"
@@ -265,6 +267,7 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
         var capped = false
         var lastCaptureUnixUs: UInt64?
         var lastDroppedTotal = 0
+        var thermal: (state: String, sampledAt: ContinuousClock.Instant)?
     }
 
     private var state = State()
@@ -329,7 +332,7 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
         }
     }
 
-    /// Enqueues a single frame record asynchronously so the 30 FPS capture queue is never blocked.
+    /// Enqueues the frame record without blocking camera analysis.
     func record(
         frame: LiveCameraFrame,
         showFieldBoundary: Bool,
@@ -356,6 +359,10 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
 
             let dropDelta = max(0, frame.metrics.droppedFrames - state.lastDroppedTotal)
             state.lastDroppedTotal = frame.metrics.droppedFrames
+            let now = ContinuousClock.now
+            if state.thermal.map({ $0.sampledAt.duration(to: now) >= .seconds(1) }) ?? true {
+                state.thermal = (ProcessInfo.processInfo.thermalState.scannerDiagnosticLabel, now)
+            }
 
             let analysis = frame.rawAnalysis
             let diag = analysis.diagnostics
@@ -385,6 +392,7 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
                 captureDeliveredFPS: frame.metrics.delivery?.deliveredFPS,
                 capturePixelFormat: frame.metrics.delivery?.profile.pixelFormat,
                 analysisSkippedTotal: frame.metrics.delivery?.skippedFrames,
+                thermalState: state.thermal?.state,
                 droppedFramesTotal: frame.metrics.droppedFrames,
                 droppedFramesDelta: dropDelta,
                 activeTiles: diag?.activeTiles,

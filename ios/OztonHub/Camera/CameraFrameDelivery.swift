@@ -211,7 +211,8 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
                 rawFieldFix: frame.rawAnalysis.pose != nil,
                 seesTag: frame.analysis.outlines.contains { $0.kind == .robotTag },
                 robotFix: frame.tripod.reference != nil,
-                delivery: timing
+                delivery: timing,
+                frameGPUTimeMs: frame.metrics.gpuTimeMs
             )
             active.withLock { current in
                 guard current?.generation == capture.generation else { return }

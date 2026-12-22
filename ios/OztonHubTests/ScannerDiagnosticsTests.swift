@@ -66,6 +66,8 @@ final class ScannerDiagnosticsTests: XCTestCase {
                 delivery: CameraDeliveryMetrics(
                     profile: profile, deliveredFPS: fps, droppedFrames: drops, skippedFrames: skips
                 ),
+                frameGPUTimeMs: Double(second * 2),
+                thermalState: { .fair },
                 at: start + .seconds(second)
             )
         }
@@ -79,7 +81,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
             first,
             "window_s=5.0 capture_fps=119.5 analyzed=3 field_fixes=2 field_fix_losses=1 "
                 + "tag_frames=3 robot_fixes=2 robot_fix_losses=1 capture_drops=2 analysis_skips=375"
-                + " field_fixes_rejected=1"
+                + " field_fixes_rejected=1 gpu_mean_ms=6.00 thermal_state=fair"
         )
 
         let second = try XCTUnwrap(observe(
@@ -89,7 +91,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
             second,
             "window_s=5.0 capture_fps=unavailable analyzed=1 field_fixes=1 field_fix_losses=0 "
                 + "tag_frames=0 robot_fixes=0 robot_fix_losses=1 capture_drops=0 analysis_skips=305"
-                + " field_fixes_rejected=0"
+                + " field_fixes_rejected=0 gpu_mean_ms=20.00 thermal_state=fair"
         )
         XCTAssertEqual(CameraDiagnosticEvent(level: .info, component: .scanner, message: second).message, second)
     }
@@ -367,6 +369,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
         XCTAssertTrue(rec1.gpsSlots.contains { $0.acceptedInlier && $0.rejectionReason == nil })
         XCTAssertGreaterThan(rec1.activeTiles ?? 0, 0)
         XCTAssertGreaterThanOrEqual(rec1.commandMs, 0)
+        XCTAssertTrue(["nominal", "fair", "serious", "critical", "unknown"].contains(rec1.thermalState ?? ""))
 
         let rec2 = try decoder.decode(DiagnosticFrameRecord.self, from: Data(lines[2].utf8))
         XCTAssertEqual(rec2.frameID, 2)
