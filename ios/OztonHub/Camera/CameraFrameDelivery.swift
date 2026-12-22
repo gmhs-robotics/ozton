@@ -24,7 +24,7 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
         let profile: CameraCaptureProfile
         let onFrame: @Sendable (LiveCameraFrame) -> Void
         let onSummary: @Sendable (String) -> Void
-        let onFallback: @Sendable (CameraFallbackReason, UInt64) -> Void
+        let onCondition: @Sendable (CameraCaptureIssue?, UInt64) -> Void
     }
 
     // Format changes advance this token while stopped. An old in-flight result cannot
@@ -33,7 +33,6 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
     private var cadence = CameraCadence() // outputQueue
     private var dropped = 0 // outputQueue
     private var skipped = 0 // outputQueue
-    private var requestedFallback = false // outputQueue
 
     private struct RuntimeConfig: Sendable {
         var orientation: CGImagePropertyOrientation = .right
@@ -60,14 +59,13 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
 
     func begin(
         generation: UInt64, profile: CameraCaptureProfile, resetCounters: Bool,
-        allowFallback: Bool, onFrame: @escaping @Sendable (LiveCameraFrame) -> Void,
+        onFrame: @escaping @Sendable (LiveCameraFrame) -> Void,
         onSummary: @escaping @Sendable (String) -> Void,
-        onFallback: @escaping @Sendable (CameraFallbackReason, UInt64) -> Void
+        onCondition: @escaping @Sendable (CameraCaptureIssue?, UInt64) -> Void
     ) {
         outputQueue.sync {
             cadence = CameraCadence()
             exposureClock = CameraExposureClock()
-            requestedFallback = !allowFallback
             if resetCounters {
                 dropped = 0
                 skipped = 0
@@ -78,7 +76,7 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
             self.scannerDiagnostics = ScannerDiagnosticWindow()
         }
         active.withLock { $0 = ActiveCapture(
-            generation: generation, profile: profile, onFrame: onFrame, onSummary: onSummary, onFallback: onFallback
+            generation: generation, profile: profile, onFrame: onFrame, onSummary: onSummary, onCondition: onCondition
         ) }
     }
 
@@ -224,11 +222,10 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     private func observeCadence(pts: CMTime, capture: ActiveCapture, accepted: Bool, calibrated: Bool) {
-        if let issue = cadence.record(
+        if let update = cadence.record(
             pts: pts.seconds, accepted: accepted, calibrated: calibrated, targetFPS: capture.profile.fps
-        ), !requestedFallback {
-            requestedFallback = true
-            capture.onFallback(issue, capture.generation)
+        ) {
+            capture.onCondition(update.issue, capture.generation)
         }
     }
 

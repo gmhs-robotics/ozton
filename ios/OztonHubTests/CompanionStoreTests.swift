@@ -133,4 +133,51 @@ final class CompanionStoreTests: XCTestCase {
         await store.sendCurrentPose()
         XCTAssertEqual(store.sendPoseState, .idle)
     }
+
+    func testCaptureModePreferencePersistsAndProbesSupportTruthfully() throws {
+        let suite = "CompanionStoreTests.captureMode.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let supported = CameraCaptureSupport(
+            isProbed: true,
+            hasRearWideCamera: true,
+            availableModes: [.uhd4K120, .uhd4K60, .fhd1080p60],
+            unavailableReason: nil
+        )
+        let store = CompanionStore(
+            captureSupportProvider: { supported },
+            defaults: defaults
+        )
+        XCTAssertEqual(store.capturePreference, .highestSupported)
+        XCTAssertEqual(store.captureSupport, .unprobed)
+
+        store.refreshCameraSupport()
+        XCTAssertEqual(store.captureSupport, supported)
+        XCTAssertEqual(store.captureSupport.highestSupported, .uhd4K120)
+        XCTAssertTrue(store.captureSupport.isSupported(.uhd4K120))
+        XCTAssertFalse(store.captureSupport.isSupported(.vga480p30))
+
+        store.capturePreference = .explicit(.uhd4K120)
+        XCTAssertEqual(
+            defaults.string(forKey: CompanionStore.savedCaptureModeKey),
+            "3840x2160@120"
+        )
+        XCTAssertEqual(
+            CompanionStore(defaults: defaults).capturePreference,
+            .explicit(.uhd4K120)
+        )
+
+        store.capturePreference = .highestSupported
+        XCTAssertEqual(
+            defaults.string(forKey: CompanionStore.savedCaptureModeKey),
+            "auto"
+        )
+
+        defaults.set("corrupt-mode", forKey: CompanionStore.savedCaptureModeKey)
+        XCTAssertEqual(
+            CompanionStore(defaults: defaults).capturePreference,
+            .highestSupported
+        )
+    }
 }
