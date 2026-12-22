@@ -139,16 +139,6 @@ pub fn port_device_type_for_spec(robot: &SimRobotSpec, port_1based: usize) -> V5
                 SensorKind::Imu => V5_DeviceType::kDeviceTypeImuSensor,
                 SensorKind::Distance => V5_DeviceType::kDeviceTypeDistanceSensor,
                 SensorKind::Rotation { .. } => V5_DeviceType::kDeviceTypeAbsEncSensor,
-                SensorKind::Optical => V5_DeviceType::kDeviceTypeOpticalSensor,
-                SensorKind::Gps => V5_DeviceType::kDeviceTypeGpsSensor,
-                SensorKind::Vision => V5_DeviceType::kDeviceTypeVisionSensor,
-                SensorKind::AdiDigitalIn
-                | SensorKind::AdiDigitalOut
-                | SensorKind::AdiAnalogIn
-                | SensorKind::AdiBumper
-                | SensorKind::AdiLimit { .. }
-                | SensorKind::AdiUltrasonic
-                | SensorKind::AdiPotentiometer { .. } => V5_DeviceType::kDeviceTypeAdiSensor,
             };
         }
     }

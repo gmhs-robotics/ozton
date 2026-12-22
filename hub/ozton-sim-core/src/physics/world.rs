@@ -67,10 +67,6 @@ fn collider(shape: &ColliderShape, mut at: Pose) -> ColliderBuilder {
             at.rotation *= Rotation::from_rotation_x(FRAC_PI_2);
             ColliderBuilder::cylinder(half_height_m.max(1e-4), radius_m.max(1e-4))
         }
-        ColliderShape::CapsuleY {
-            half_height_m,
-            radius_m,
-        } => ColliderBuilder::capsule_y(half_height_m.max(1e-4), radius_m.max(1e-4)),
         ColliderShape::Sphere { radius_m } => ColliderBuilder::ball(radius_m.max(1e-4)),
         ColliderShape::ConvexPoints { ref points_m } => {
             let points: Vec<_> = points_m.iter().copied().map(Vector::from).collect();
@@ -147,16 +143,16 @@ impl Engine {
         );
         // Group 1 = robot links; they collide with everything EXCEPT other Group 1 links.
         let groups = InteractionGroups::new(Group::GROUP_1, !Group::GROUP_1, InteractionTestMode::And);
-        let mut pending_wheels: Vec<(
-            ColliderHandle,
-            RigidBodyHandle,
-            String,
-            crate::WheelSurfaceKind,
-            [f64; 3],
-            f64,
-            Option<f64>,
-            Option<f64>,
-        )> = Vec::new();
+        struct PendingWheel {
+            collider: ColliderHandle,
+            body: RigidBodyHandle,
+            link_id: String,
+            kind: crate::WheelSurfaceKind,
+            spin_axis_local: [f64; 3],
+            mu_long: Option<f64>,
+            mu_lat: Option<f64>,
+        }
+        let mut pending_wheels: Vec<PendingWheel> = Vec::new();
 
         for link in &robot.bodies {
             let handle = e.sim.insert_body(
@@ -189,21 +185,20 @@ impl Engine {
                 if let ColliderSurface::AnisotropicWheel {
                     kind,
                     spin_axis_local,
-                    radius_m,
                     mu_long,
                     mu_lat,
+                    ..
                 } = c.surface
                 {
-                    pending_wheels.push((
-                        col_h,
-                        handle,
-                        link.id.clone(),
+                    pending_wheels.push(PendingWheel {
+                        collider: col_h,
+                        body: handle,
+                        link_id: link.id.clone(),
                         kind,
                         spin_axis_local,
-                        radius_m,
                         mu_long,
                         mu_lat,
-                    ));
+                    });
                 }
             }
         }
@@ -249,8 +244,15 @@ impl Engine {
             }
         }
 
-        for (col_h, body_h, link_id, kind, spin_axis_local, _radius_m, mu_long, mu_lat) in
-            pending_wheels
+        for PendingWheel {
+            collider: col_h,
+            body: body_h,
+            link_id,
+            kind,
+            spin_axis_local,
+            mu_long,
+            mu_lat,
+        } in pending_wheels
         {
             let joint_match = robot
                 .joints
@@ -364,14 +366,6 @@ impl Engine {
                 (Pose::from_parts(a1, basis1), Pose::from_parts(a2, basis2))
             };
             let handle = match j.kind {
-                JointKind::Fixed => {
-                    let relative = self.sim.bodies[parent].position().inverse()
-                        * *self.sim.bodies[child].position();
-                    let data = FixedJointBuilder::new()
-                        .local_frame1(relative)
-                        .contacts_enabled(false);
-                    Some(self.sim.insert_impulse_joint(parent, child, data))
-                }
                 JointKind::Revolute { axis, limits_rad } => {
                     let (f1, f2) = aligned_frames(axis, Vector::X);
                     let mut b = GenericJointBuilder::new(JointAxesMask::LOCKED_REVOLUTE_AXES)
@@ -381,47 +375,6 @@ impl Engine {
                     if let Some([lo, hi]) = limits_rad {
                         b = b.limits(JointAxis::AngX, [lo, hi]);
                     }
-                    Some(self.sim.insert_impulse_joint(parent, child, b))
-                }
-                JointKind::Prismatic { axis, limits_m } => {
-                    let (f1, f2) = aligned_frames(axis, Vector::Z);
-                    let mut b = GenericJointBuilder::new(JointAxesMask::LOCKED_PRISMATIC_AXES)
-                        .local_frame1(f1)
-                        .local_frame2(f2)
-                        .contacts_enabled(false);
-                    if let Some([lo, hi]) = limits_m {
-                        b = b.limits(JointAxis::LinX, [lo, hi]);
-                    }
-                    Some(self.sim.insert_impulse_joint(parent, child, b))
-                }
-                JointKind::Cylindrical {
-                    axis,
-                    linear_limits_m,
-                    angular_limits_rad,
-                } => {
-                    let (f1, f2) = aligned_frames(axis, Vector::Z);
-                    let mut b = GenericJointBuilder::new(
-                        JointAxesMask::LIN_Y
-                            | JointAxesMask::LIN_Z
-                            | JointAxesMask::ANG_Y
-                            | JointAxesMask::ANG_Z,
-                    )
-                    .local_frame1(f1)
-                    .local_frame2(f2)
-                    .contacts_enabled(false);
-                    if let Some([lo, hi]) = linear_limits_m {
-                        b = b.limits(JointAxis::LinX, [lo, hi]);
-                    }
-                    if let Some([lo, hi]) = angular_limits_rad {
-                        b = b.limits(JointAxis::AngX, [lo, hi]);
-                    }
-                    Some(self.sim.insert_impulse_joint(parent, child, b))
-                }
-                JointKind::Spherical => {
-                    let b = SphericalJointBuilder::new()
-                        .local_anchor1(a1)
-                        .local_anchor2(a2)
-                        .contacts_enabled(false);
                     Some(self.sim.insert_impulse_joint(parent, child, b))
                 }
             };
@@ -584,7 +537,7 @@ impl PhysicsWorld {
                 id: j.id.clone(),
                 position: j.home_position,
                 velocity: 0.0,
-                is_prismatic: matches!(j.kind, JointKind::Prismatic { .. } | JointKind::Cylindrical { .. }),
+                is_prismatic: false,
             })
             .collect();
 
@@ -764,34 +717,19 @@ impl PhysicsWorld {
                     let cb = &self.engine.sim.bodies[ch];
                     let rel = pb.position().inverse() * *cb.position();
                     let rel_w = pb.position().rotation.inverse() * (cb.angvel() - pb.angvel());
-                    match j_spec.kind {
-                        JointKind::Prismatic { axis, .. } | JointKind::Cylindrical { axis, .. } => {
-                            let ax = Vector::from(axis).normalize_or(Vector::Z);
-                            let anchor_p = Vector::from(j_spec.parent_anchor_m);
-                            let anchor_c_in_p =
-                                rel.translation + rel.rotation * Vector::from(j_spec.child_anchor_m);
-                            let disp = (anchor_c_in_p - anchor_p).dot(ax);
-                            let anchor = pb.position().transform_point(anchor_c_in_p);
-                            let v = (cb.velocity_at_point(anchor) - pb.velocity_at_point(anchor))
-                                .dot(pb.position().rotation * ax);
-                            (disp, v, true)
-                        }
-                        JointKind::Revolute { axis, .. } => {
-                            let ax = Vector::from(axis).normalize_or(Vector::X);
-                            let init_rel = self
-                                .engine
-                                .joint_init_rel_rot
-                                .get(i)
-                                .copied()
-                                .unwrap_or(Rotation::IDENTITY);
-                            let rel_delta = rel.rotation * init_rel.inverse();
-                            let prev = self.engine.joint_positions.get(i).copied().unwrap_or(0.0);
-                            let ang = unwrap(hinge_angle(rel_delta, ax), prev);
-                            let w = rel_w.dot(ax);
-                            (ang, w, false)
-                        }
-                        JointKind::Fixed | JointKind::Spherical => (0.0, 0.0, false),
-                    }
+                    let JointKind::Revolute { axis, .. } = j_spec.kind;
+                    let ax = Vector::from(axis).normalize_or(Vector::X);
+                    let init_rel = self
+                        .engine
+                        .joint_init_rel_rot
+                        .get(i)
+                        .copied()
+                        .unwrap_or(Rotation::IDENTITY);
+                    let rel_delta = rel.rotation * init_rel.inverse();
+                    let prev = self.engine.joint_positions.get(i).copied().unwrap_or(0.0);
+                    let ang = unwrap(hinge_angle(rel_delta, ax), prev);
+                    let w = rel_w.dot(ax);
+                    (ang, w, false)
                 }
                 _ => (0.0, 0.0, false),
             };

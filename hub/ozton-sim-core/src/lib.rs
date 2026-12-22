@@ -1,30 +1,39 @@
-//! General-purpose 3D physics core, robot/field specifications, scoring engine,
-//! and IPC protocol for the Ozton VEX V5 robotics simulator.
+//! General-purpose 3D physics core, canonical Robot CAD bundle (`cad/robot.ozcad/`),
+//! real V5 battery & motor models, omniwheel roller friction, and IPC protocol.
 
+pub mod battery;
+pub mod components;
 pub mod field;
 pub mod fields;
 pub mod motor;
 pub mod physics;
-pub mod pneumatics;
 pub mod protocol;
 pub mod rng;
 pub mod spec;
+pub mod vex_specs;
 
+pub use battery::{BatteryModelSpec, BatteryState};
+pub use components::{BatteryComponent, BrainComponent};
+pub use vex_specs::{MassBreakdown, MassMode, MaterialKind};
 pub use field::{
-    Alliance, CompetitionField, DynamicPieceState, FieldRegistry, FieldSpec, GamePieceKind,
-    GamePieceSpec, GoalSpec, MatchMode, PinHalfColor, ScoreBreakdown, ToggleSpec, ToggleState,
+    Alliance, CompetitionField, DynamicPieceState, DynamicToggleState, FieldRegistry, FieldSpec,
+    GamePieceKind, GamePieceSpec, GoalSpec, MatchMode, PinHalfColor, ScoreBreakdown, ToggleSpec,
+    ToggleState,
 };
 pub use motor::{MotorBrakeMode, MotorControlMode, MotorGearset, MotorState};
 pub use physics::{ChassisTruth, JointStateSnapshot, PhysicsWorld, SensorSnapshot};
-pub use pneumatics::{CylinderState, PneumaticSystemState};
-pub use protocol::{
-    ControllerInput, HubCommand, SimSpeed, TruthSnapshot, WireJoint, WirePiece,
-};
+pub use protocol::{ControllerInput, HubCommand, SimSpeed, TruthSnapshot, WireJoint, WirePiece};
 pub use rng::SimRng;
 pub use spec::{
-    BodySpec, BrainScreenSpec, CadModelSpec, ColliderShape, ColliderSpec, ColliderSurface,
-    ConnectionKind, FootprintSpec, JointKind, JointSpec, MechanicalConnectionSpec, MechanicalNode,
-    MotorSpec, PhysicsParams, PneumaticCylinderSpec, PneumaticSystemSpec, RotationTarget,
-    SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorSpec, ShaftSpec, SimRobotSpec, SpecError,
-    SpecSource, StartPoseSpec, WheelSurfaceKind, add_wheel_assembly, quat_from_z_to,
+    BUNDLE_CONSTRAINTS_FILE, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE,
+    BUNDLE_OVERRIDES_FILE, BUNDLE_SCHEMA_VERSION, BatteryDeviceSpec, BodySpec, BrainDeviceSpec,
+    BrainScreenSpec, BundleManifest, CadBatterySpec, CadBodySpec, CadBrainSpec, CadConstraints,
+    CadGearMeta, CadGearRelation, CadModelSpec, CadMotorSpec, CadOverrides, CadRevoluteJoint,
+    CadSensorKind, CadSensorSpec, CadWheelSpec, ColliderShape, ColliderSpec, ColliderSurface,
+    ConnectionKind, DrivetrainOrigin, FootprintSpec, GearRelationOverride, GearSeries, JointKind,
+    JointSpec, MechanicalConnectionSpec, MotorOverride, MotorSpec, OnshapeAssemblyId,
+    OnshapeSource, PhysicsParams, RobotCadBundle, RotationalDofChain, RotationalDofMember,
+    SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorOverride, SensorSpec, SimRobotSpec, SpecError,
+    SpecSource, StartPoseSpec, WheelFrictionOverride, WheelSurfaceKind, add_wheel_assembly,
+    quat_from_z_to, quat_mul,
 };

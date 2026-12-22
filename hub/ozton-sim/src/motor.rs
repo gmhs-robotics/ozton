@@ -391,7 +391,7 @@ pub extern "C" fn vexDeviceMotorPositionGet(device: V5_DeviceT) -> c_double {
         .map(|w| {
             let units = w.motor_units[port - 1];
             let m = &w.physics.motors[port - 1];
-            rev_to_units(m.position_rev, units, m)
+            rev_to_units(m.quantized_position_rev(), units, m)
         })
         .unwrap_or(0.0)
 }

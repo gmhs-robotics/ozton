@@ -197,13 +197,13 @@ pub struct TruthSnapshot {
     pub comp_status: u32,
     pub lift_deg: f64,
     pub pivot_deg: f64,
-    // Extended 3D & pneumatic fields (bytes 90..138)
+    // Extended 3D & battery telemetry fields (bytes 90..138)
     pub z_m: f64,
     pub pitch_rad: f64,
     pub roll_rad: f64,
     pub battery_v: f64,
     pub battery_current_a: f64,
-    pub pneumatic_psi: f64,
+    pub battery_capacity_pct: f64,
     pub screen_plane: Option<ScreenPlane>,
 }
 
@@ -230,7 +230,7 @@ impl TruthSnapshot {
         p[106..114].copy_from_slice(&self.roll_rad.to_le_bytes());
         p[114..122].copy_from_slice(&self.battery_v.to_le_bytes());
         p[122..130].copy_from_slice(&self.battery_current_a.to_le_bytes());
-        p[130..138].copy_from_slice(&self.pneumatic_psi.to_le_bytes());
+        p[130..138].copy_from_slice(&self.battery_capacity_pct.to_le_bytes());
         if let Some(screen) = self.screen_plane {
             for v in [screen.center, screen.right, screen.down]
                 .into_iter()
@@ -269,7 +269,7 @@ impl TruthSnapshot {
             s.roll_rad = f64_at(106);
             s.battery_v = f64_at(114);
             s.battery_current_a = f64_at(122);
-            s.pneumatic_psi = f64_at(130);
+            s.battery_capacity_pct = f64_at(130);
         }
         if let Some(bytes) = b.get(Self::WIRE_LEN..Self::WIRE_LEN + 36) {
             let axis = |i: usize| {

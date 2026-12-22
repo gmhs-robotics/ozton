@@ -78,12 +78,6 @@ pub extern "C" fn vexDeviceGetTimestamp(device: V5_DeviceT) -> u32 {
     if let Some(rot) = w.physics.sensors.rotations.get(&port_u8) {
         return rot.timestamp_ms;
     }
-    if let Some(opt) = w.physics.sensors.opticals.get(&port_u8) {
-        return opt.timestamp_ms;
-    }
-    if let Some(gps) = w.physics.sensors.gps.get(&port_u8) {
-        return gps.timestamp_ms;
-    }
     w.elapsed_ms().max(1)
 }
 
