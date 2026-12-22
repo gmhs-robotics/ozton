@@ -18,9 +18,9 @@ use crate::{
         FieldSpec, RobotScorePose, ScoreBreakdown,
     },
     motor::{MotorGearset, MotorState},
-    protocol::{BodyPose, ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
+    protocol::{BodyPose, MotorStats, ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
     rng::SimRng,
-    spec::{PhysicsParams, SensorKind, SimRobotSpec},
+    spec::{PhysicsParams, SensorKind, SimFidelity, SimRobotSpec},
 };
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -130,7 +130,9 @@ impl PhysicsWorld {
     ) -> Result<Self, String> {
         robot.validate().map_err(|e| e.to_string())?;
         let (field_impl, field_spec) = FieldRegistry::resolve(field_id_or_path)?;
-        Ok(Self::from_parts(robot, field_impl, field_spec, start_pose, seed))
+        Ok(Self::from_parts(
+            robot, field_impl, field_spec, start_pose, seed,
+        ))
     }
 
     pub fn from_parts(
@@ -163,7 +165,12 @@ impl PhysicsWorld {
                 y_m: start_pose.1,
                 z_m: 0.0,
                 heading_rad: start_pose.2,
-                quat_xyzw: [0.0, 0.0, (start_pose.2 * 0.5).sin(), (start_pose.2 * 0.5).cos()],
+                quat_xyzw: [
+                    0.0,
+                    0.0,
+                    (start_pose.2 * 0.5).sin(),
+                    (start_pose.2 * 0.5).cos(),
+                ],
                 ..ChassisTruth::default()
             },
             joints: Vec::new(),
@@ -178,7 +185,10 @@ impl PhysicsWorld {
         world
     }
 
-    fn devices(robot: &SimRobotSpec, start_pose: (f64, f64, f64)) -> ([MotorState; 21], SensorSnapshot) {
+    fn devices(
+        robot: &SimRobotSpec,
+        start_pose: (f64, f64, f64),
+    ) -> ([MotorState; 21], SensorSnapshot) {
         let mut motors = core::array::from_fn(|_| MotorState::new(MotorGearset::Green));
         for m in &robot.motors {
             if (1..=21).contains(&m.port) {
@@ -277,7 +287,70 @@ impl PhysicsWorld {
         for m in &mut self.motors {
             m.torque_scale = params.motor_torque_scale;
             m.speed_scale = params.motor_speed_scale;
+            if !params.fidelity.thermal_simulation {
+                m.cool_down();
+            }
         }
+        if !params.fidelity.battery_simulation {
+            self.battery.recharge();
+            self.brain.sync_power(&self.battery);
+            self.battery_v = self.battery.terminal_v;
+            self.battery_current_a = self.battery.current_a;
+        }
+    }
+
+    pub fn set_fidelity(&mut self, fidelity: SimFidelity) {
+        self.robot.physics.fidelity = fidelity;
+        if !fidelity.thermal_simulation {
+            self.cool_motors();
+        }
+        if !fidelity.battery_simulation {
+            self.recharge_battery();
+        }
+    }
+
+    /// Instantly recharge the V5 battery to 100% SoC and re-power the Brain bus.
+    pub fn recharge_battery(&mut self) {
+        self.battery.recharge();
+        self.brain.sync_power(&self.battery);
+        self.battery_v = self.battery.terminal_v;
+        self.battery_current_a = self.battery.current_a;
+    }
+
+    /// Reset all simulated motor temperatures back to ambient.
+    pub fn cool_motors(&mut self) {
+        for m in &mut self.motors {
+            m.cool_down();
+        }
+    }
+
+    /// Snapshot live telemetry for every configured robot motor.
+    pub fn motor_stats(&self) -> Vec<MotorStats> {
+        let mut stats: Vec<_> = self
+            .robot
+            .motors
+            .iter()
+            .filter(|m| (1..=21).contains(&m.port))
+            .map(|spec| {
+                let st = &self.motors[usize::from(spec.port - 1)];
+                let power_w =
+                    (st.torque_nm * st.velocity_rpm * core::f64::consts::TAU / 60.0).abs();
+                MotorStats {
+                    port: spec.port,
+                    name: spec.name.clone(),
+                    temperature_c: st.temperature_c,
+                    thermal_level: st.thermal_level(),
+                    current_a: st.current_a,
+                    voltage_v: st.applied_voltage_v,
+                    velocity_rpm: st.velocity_rpm,
+                    power_w,
+                    over_temp: st.over_temp_flag(),
+                    current_limited: st.current_limit_flag(),
+                }
+            })
+            .collect();
+        stats.sort_unstable_by_key(|m| m.port);
+        stats
     }
 
     pub fn reset_pose(&mut self, x_m: f64, y_m: f64, heading_rad: f64) {

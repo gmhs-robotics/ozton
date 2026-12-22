@@ -9,13 +9,15 @@ use crate::{
     desktop_geometry::Geometry,
     desktop_live::Live,
     desktop_replay::{Replay, SceneView},
-    desktop_sim::Sim, desktop_tasks::Loaded, log, scene,
+    desktop_sim::Sim,
+    desktop_tasks::Loaded,
+    log, scene,
 };
 
 pub(crate) enum Source {
     Usb(Live),
     Replay { run: Arc<Loaded>, index: usize },
-    Simulation(Sim),
+    Simulation(Box<Sim>),
     Camera(camera::CameraView),
 }
 
@@ -64,7 +66,7 @@ pub(crate) struct Tab {
 /// inspectors consume the same telemetry cursor. Video uses the same tab lifecycle.
 pub(crate) enum Data {
     Telemetry(Telemetry),
-    Camera(companion::Camera),
+    Camera(Box<companion::Camera>),
 }
 
 #[derive(Default)]
@@ -119,7 +121,7 @@ impl Tab {
                     report,
                     streaming: sim.running(),
                     layout: Some(sim.field_layout()),
-                    ..Default::default()
+                    fallback_pose: Some(sim.start_pose().map(|v| v as f32)),
                 })
             }
             Source::Camera(_) => None,

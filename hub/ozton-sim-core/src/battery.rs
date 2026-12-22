@@ -101,15 +101,55 @@ impl BatteryState {
         (self.soc * 100.0).clamp(0.0, 100.0)
     }
 
+    /// Instantly recharge the simulated V5 battery pack back to 100% SoC and ambient temperature,
+    /// recovering cleanly from brownout / depletion.
+    pub fn recharge(&mut self) {
+        self.soc = 1.0;
+        self.energy_used_wh = 0.0;
+        self.temperature_c = self.spec.ambient_temp_c;
+        self.open_circuit_v = ocv_for_soc(1.0);
+        let r_eff = effective_resistance(self.spec.internal_resistance_ohm, 1.0);
+        let idle = self.spec.idle_draw_a.max(0.0);
+        self.terminal_v = (self.open_circuit_v - idle * r_eff).max(0.0);
+        self.current_a = idle;
+        self.is_dead = false;
+    }
+
     /// Advance battery discharge, voltage sag, self-heating, and brownout detection.
     pub fn step(&mut self, motor_current_a: f64, dt_s: f64) {
+        self.step_with_fidelity(motor_current_a, dt_s, true, true);
+    }
+
+    /// Advance battery state honoring individual physical limitation toggles.
+    pub fn step_with_fidelity(
+        &mut self,
+        motor_current_a: f64,
+        dt_s: f64,
+        battery_sim_enabled: bool,
+        thermal_enabled: bool,
+    ) {
         if !dt_s.is_finite() || dt_s <= 0.0 {
+            return;
+        }
+        if !battery_sim_enabled {
+            let total_a = (self.spec.idle_draw_a + motor_current_a.max(0.0)).clamp(0.0, 25.0);
+            self.soc = 1.0;
+            self.open_circuit_v = 12.8;
+            self.terminal_v = 12.8;
+            self.current_a = total_a;
+            self.temperature_c = self.spec.ambient_temp_c;
+            self.is_dead = false;
             return;
         }
         if self.is_dead {
             self.current_a = 0.0;
             self.terminal_v = 0.0;
-            self.temperature_c += (self.spec.ambient_temp_c - self.temperature_c) * 0.015 * dt_s;
+            if thermal_enabled {
+                self.temperature_c +=
+                    (self.spec.ambient_temp_c - self.temperature_c) * 0.015 * dt_s;
+            } else {
+                self.temperature_c = self.spec.ambient_temp_c;
+            }
             return;
         }
 
@@ -123,10 +163,15 @@ impl BatteryState {
         self.soc = (self.soc - d_wh / self.spec.capacity_wh.max(1e-6)).clamp(0.0, 1.0);
         self.open_circuit_v = ocv_for_soc(self.soc);
 
-        let heat_rate_c_per_s = total_a * total_a * r_eff * 0.04;
-        let cool_rate_c_per_s = (self.temperature_c - self.spec.ambient_temp_c) * 0.015;
-        self.temperature_c =
-            (self.temperature_c + (heat_rate_c_per_s - cool_rate_c_per_s) * dt_s).clamp(-10.0, 75.0);
+        if thermal_enabled {
+            let heat_rate_c_per_s = total_a * total_a * r_eff * 0.04;
+            let cool_rate_c_per_s = (self.temperature_c - self.spec.ambient_temp_c) * 0.015;
+            self.temperature_c = (self.temperature_c
+                + (heat_rate_c_per_s - cool_rate_c_per_s) * dt_s)
+                .clamp(-10.0, 75.0);
+        } else {
+            self.temperature_c = self.spec.ambient_temp_c;
+        }
 
         let next_r = effective_resistance(self.spec.internal_resistance_ohm, self.soc);
         let next_v = (self.open_circuit_v - total_a * next_r).max(0.0);

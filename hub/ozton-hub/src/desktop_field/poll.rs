@@ -57,7 +57,7 @@ impl Workspace {
                     .get(&view.publisher)
                     .cloned()
                     .unwrap_or_default();
-                Some(Data::Camera(camera))
+                Some(Data::Camera(Box::new(camera)))
             } else {
                 tab.telemetry().map(Data::Telemetry)
             };

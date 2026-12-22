@@ -43,6 +43,7 @@ ozton-sim-onshape = { path = "../ozton-sim-onshape" }
 ozton-sim-opt = { path = "../ozton-sim-opt" }
 ozton-v5 = { path = "../ozton-v5" }
 meshopt = "0.7.0"
+gilrs = "0.11.2"
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31.4", features = ["net"] }

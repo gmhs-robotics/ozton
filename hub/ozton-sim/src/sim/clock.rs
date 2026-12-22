@@ -6,7 +6,7 @@
 //! so `vexide-async`, `ozton-motion`, `ozton-diagnostics`, and user firmware all
 //! execute at CPU speed with deterministic 1 ms physics steps.
 
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU64, Ordering};
 
 pub use ozton_sim_core::protocol::SimSpeed;
 
@@ -14,7 +14,8 @@ const NS_PER_S: u64 = 1_000_000_000;
 const NS_PER_MS: u64 = 1_000_000;
 
 pub fn speed_from_env() -> SimSpeed {
-    if std::env::var("OZTON_SIM_SPRINT").is_ok_and(|v| v != "0" && !v.eq_ignore_ascii_case("false")) {
+    if std::env::var("OZTON_SIM_SPRINT").is_ok_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+    {
         return SimSpeed::Sprint;
     }
     let Ok(raw) = std::env::var("OZTON_SIM_SPEED") else {
@@ -82,7 +83,10 @@ mod imp {
 
     #[inline]
     fn is_monotonic(clk_id: c_int) -> bool {
-        matches!(clk_id, CLOCK_MONOTONIC | CLOCK_MONOTONIC_RAW | CLOCK_BOOTTIME)
+        matches!(
+            clk_id,
+            CLOCK_MONOTONIC | CLOCK_MONOTONIC_RAW | CLOCK_BOOTTIME
+        )
     }
 
     #[inline]
@@ -147,7 +151,10 @@ mod imp {
             }
             SimSpeed::Scaled(s) => {
                 MODE.store(2, Ordering::Release);
-                SCALE_MILLI.store((s * 1000.0).round().clamp(50.0, 100_000.0) as u64, Ordering::Release);
+                SCALE_MILLI.store(
+                    (s * 1000.0).round().clamp(50.0, 100_000.0) as u64,
+                    Ordering::Release,
+                );
                 SPRINT_ACTIVE.store(false, Ordering::Release);
             }
         }
@@ -215,6 +222,11 @@ mod imp {
         ensure_init();
         let real_now = read_real_monotonic_ns();
         current_monotonic_ns_raw(real_now)
+    }
+
+    pub fn real_monotonic_ns() -> u64 {
+        ensure_init();
+        read_real_monotonic_ns()
     }
 
     pub fn advance_virtual_ns(delta_ns: u64) {
@@ -328,8 +340,7 @@ mod imp {
 
 #[cfg(not(target_os = "linux"))]
 mod imp {
-    use std::sync::OnceLock;
-    use std::time::Instant;
+    use std::{sync::OnceLock, time::Instant};
 
     use super::*;
 
@@ -349,7 +360,10 @@ mod imp {
     }
 
     pub fn set_speed_mode(speed: SimSpeed) {
-        MODE.store(u8::from(matches!(speed, SimSpeed::Sprint)), Ordering::Release);
+        MODE.store(
+            u8::from(matches!(speed, SimSpeed::Sprint)),
+            Ordering::Release,
+        );
     }
 
     pub fn is_sprint() -> bool {
@@ -364,6 +378,10 @@ mod imp {
         }
     }
 
+    pub fn real_monotonic_ns() -> u64 {
+        ORIGIN.get_or_init(Instant::now).elapsed().as_nanos() as u64
+    }
+
     pub fn advance_virtual_ns(delta_ns: u64) {
         VIRTUAL_NS.fetch_add(delta_ns, Ordering::AcqRel);
     }
@@ -373,4 +391,7 @@ mod imp {
     }
 }
 
-pub use imp::{advance_virtual_ns, init, is_sprint, now_ns, real_sleep_us, set_speed_mode, speed_mode};
+pub use imp::{
+    advance_virtual_ns, init, is_sprint, now_ns, real_monotonic_ns, real_sleep_us, set_speed_mode,
+    speed_mode,
+};

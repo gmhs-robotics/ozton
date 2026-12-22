@@ -2,6 +2,7 @@
 //! real V5 battery & motor models, omniwheel roller friction, and IPC protocol.
 
 pub mod battery;
+pub mod competition;
 pub mod components;
 pub mod field;
 pub mod fields;
@@ -14,7 +15,6 @@ pub mod vex_specs;
 
 pub use battery::{BatteryModelSpec, BatteryState};
 pub use components::{BatteryComponent, BrainComponent};
-pub use vex_specs::{MassBreakdown, MassMode, MaterialKind};
 pub use field::{
     Alliance, CompetitionField, DynamicPieceState, DynamicToggleState, FieldRegistry, FieldSpec,
     GamePieceKind, GamePieceSpec, GoalSpec, MatchMode, PinHalfColor, ScoreBreakdown, ToggleSpec,
@@ -22,7 +22,10 @@ pub use field::{
 };
 pub use motor::{MotorBrakeMode, MotorControlMode, MotorGearset, MotorState};
 pub use physics::{ChassisTruth, JointStateSnapshot, PhysicsWorld, SensorSnapshot};
-pub use protocol::{ControllerInput, HubCommand, SimSpeed, TruthSnapshot, WireJoint, WirePiece};
+pub use protocol::{
+    ControllerInput, HubCommand, MotorStats, SimHardwareStats, SimSpeed, TruthSnapshot, WireJoint,
+    WirePiece,
+};
 pub use rng::SimRng;
 pub use spec::{
     BUNDLE_CONSTRAINTS_FILE, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE,
@@ -33,7 +36,8 @@ pub use spec::{
     ConnectionKind, DrivetrainOrigin, FootprintSpec, GearRelationOverride, GearSeries, JointKind,
     JointSpec, MechanicalConnectionSpec, MotorOverride, MotorSpec, OnshapeAssemblyId,
     OnshapeSource, PhysicsParams, RobotCadBundle, RotationalDofChain, RotationalDofMember,
-    SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorOverride, SensorSpec, SimRobotSpec, SpecError,
-    SpecSource, StartPoseSpec, WheelFrictionOverride, WheelSurfaceKind, add_wheel_assembly,
-    fit_custom_mesh_colliders, quat_from_z_to, quat_mul,
+    SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorOverride, SensorSpec, SimFidelity, SimRobotSpec,
+    SpecError, SpecSource, StartPoseSpec, WheelFrictionOverride, WheelSurfaceKind,
+    add_wheel_assembly, fit_custom_mesh_colliders, quat_from_z_to, quat_mul,
 };
+pub use vex_specs::{MassBreakdown, MassMode, MaterialKind};

@@ -471,6 +471,9 @@ fn target_label(target: &DifferentialTarget) -> &'static str {
     }
 }
 
+#[cfg(feature = "logging")]
+mod intent;
+
 #[derive(Default)]
 struct MotionWarnings {
     cross_track_reported: bool,
@@ -608,6 +611,10 @@ async fn run_target<M: DifferentialModel, T, L: LocalizationEstimate>(
         "state=start,command={label},timeout_ms={}",
         timeout.as_millis()
     );
+    #[cfg(feature = "logging")]
+    if let Some(start_pose) = ctx.drive.localization.pose() {
+        intent::log_motion_target(label, start_pose, &target);
+    }
     let mut controller = DifferentialFeedback::new(config.tuning).with_config(config);
     controller.continuous_handoff = handoff == Handoff::Continuous;
 

@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use rapier3d_f64::prelude::*;
 
 use super::{
-    world::{G, PIECE},
     PhysicsWorld,
+    world::{G, PIECE},
 };
 use crate::spec::{SensorKind, SimRobotSpec};
 
@@ -44,9 +44,15 @@ impl PhysicsWorld {
 
         // 0. Real V5 LiFePO4 battery discharge, sag, heating, and dead-battery shutdown,
         //    aggregating Brain idle draw + motor current + Smart Port sensor current.
+        let fidelity = self.robot.physics.fidelity;
         let motor_a: f64 = self.motors.iter().map(|m| m.current_a).sum();
         let sensor_a = self.brain.sensor_bus_draw_a(&self.robot.sensors);
-        self.battery.step(motor_a + sensor_a, dt);
+        self.battery.step_with_fidelity(
+            motor_a + sensor_a,
+            dt,
+            fidelity.battery_simulation,
+            fidelity.thermal_simulation,
+        );
         self.brain.sync_power(&self.battery);
         self.battery_v = self.battery.terminal_v;
         self.battery_current_a = self.battery.current_a;
@@ -63,7 +69,11 @@ impl PhysicsWorld {
                 .iter()
                 .find(|s| matches!(s.kind, SensorKind::Imu))
                 .map_or([0.0; 3], |s| s.mount_m);
-            let noise_dps = self.robot.physics.imu_gyro_noise_dps;
+            let noise_dps = if fidelity.sensor_noise {
+                self.robot.physics.imu_gyro_noise_dps
+            } else {
+                0.0
+            };
             let n_x = if noise_dps > 0.0 {
                 self.rng.next_gaussian() * noise_dps
             } else {
@@ -121,8 +131,8 @@ impl PhysicsWorld {
                     .iter()
                     .find(|j| &j.id == joint_id)
                     .map_or((0.0, 0.0), |j| {
-                        let q_pos =
-                            ((j.position * revs_per_rad * 36_000.0) / CDEG_STEP).round() * CDEG_STEP;
+                        let q_pos = ((j.position * revs_per_rad * 36_000.0) / CDEG_STEP).round()
+                            * CDEG_STEP;
                         (q_pos, j.velocity * revs_per_rad * 36_000.0)
                     });
                 if let Some(rot) = self.sensors.rotations.get_mut(&s.port) {
@@ -135,7 +145,11 @@ impl PhysicsWorld {
         }
 
         // 3. Distance sensors (VL53L1X 33 ms staggered cadence) via 3D Rapier raycasts.
-        let dist_noise = self.robot.physics.distance_noise_m;
+        let dist_noise = if fidelity.sensor_noise {
+            self.robot.physics.distance_noise_m
+        } else {
+            0.0
+        };
         let distance_sensors: Vec<(u8, String, [f64; 3], [f64; 3])> = self
             .robot
             .sensors
@@ -157,7 +171,12 @@ impl PhysicsWorld {
             }
             self.engine.sensors.dist_next_ms.insert(port, now_ms + 33.0);
 
-            let Some(&bh) = self.engine.links.get(&body_id).or(Some(&self.engine.chassis)) else {
+            let Some(&bh) = self
+                .engine
+                .links
+                .get(&body_id)
+                .or(Some(&self.engine.chassis))
+            else {
                 continue;
             };
             let body_pose = *self.engine.sim.bodies[bh].position();

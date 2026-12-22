@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 const V5_PID_PERIOD_S: f64 = 0.010; // V5 Smart Motor internal 100 Hz control loop
 const STALL_CURRENT_RATIO: f64 = 1.40;
 const TAU_ELEC_S: f64 = 0.012; // Armature + H-bridge current/voltage lag (s)
+pub const MOTOR_AMBIENT_TEMP_C: f64 = 25.0;
+const MOTOR_MAX_TEMP_C: f64 = 80.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -115,6 +117,7 @@ pub struct MotorState {
     pub hold_position_rev: f64,
     pub voltage_limit_mv: i32,
     pub current_limit_ma: i32,
+    effective_current_limit_a: f64,
     /// Software-readable encoder position (tareable independently of physical shaft).
     pub position_rev: f64,
     /// Underlying physical shaft position in revolutions (continuous).
@@ -145,6 +148,7 @@ impl MotorState {
             target_position_rev: 0.0,
             hold_position_rev: 0.0,
             voltage_limit_mv: (gearset.nominal_voltage_v() * 1000.0) as i32,
+            effective_current_limit_a: gearset.rated_current_a(),
             current_limit_ma: (gearset.rated_current_a() * 1000.0) as i32,
             position_rev: 0.0,
             shaft_position_rev: 0.0,
@@ -152,7 +156,7 @@ impl MotorState {
             applied_voltage_v: 0.0,
             current_a: 0.0,
             torque_nm: 0.0,
-            temperature_c: 26.0,
+            temperature_c: MOTOR_AMBIENT_TEMP_C,
             torque_scale: 1.0,
             speed_scale: 1.0,
             vel_integral: 0.0,
@@ -201,7 +205,11 @@ impl MotorState {
     // Physical CAD mounting polarity (`mounted_reversed`, from Hub override) XOR
     // V5 SDK firmware direction (`reverse`, from `Motor::new(..., Direction::Reverse)`).
     fn direction(&self) -> f64 {
-        if self.reverse ^ self.mounted_reversed { -1.0 } else { 1.0 }
+        if self.reverse ^ self.mounted_reversed {
+            -1.0
+        } else {
+            1.0
+        }
     }
 
     pub fn shaft_velocity_rpm(&self) -> f64 {
@@ -239,18 +247,30 @@ impl MotorState {
     /// Compute motor output shaft torque (N*m) given current motor shaft speed (`actual_rpm`)
     /// and battery bus voltage (`battery_v`).
     pub fn compute_torque(&mut self, actual_rpm: f64, battery_v: f64, dt: f64) -> f64 {
-        self.compute_loaded_torque(actual_rpm, battery_v, dt, TAU_ELEC_S)
+        self.compute_loaded_torque_with_fidelity(actual_rpm, battery_v, dt, TAU_ELEC_S, true, true)
     }
 
     pub(crate) fn back_emf_damping(&self) -> f64 {
-        STALL_CURRENT_RATIO * self.stall_torque_nm() * 60.0 / (core::f64::consts::TAU * self.max_rpm().max(1.0))
+        STALL_CURRENT_RATIO * self.stall_torque_nm() * 60.0
+            / (core::f64::consts::TAU * self.max_rpm().max(1.0))
     }
 
-    pub(crate) fn compute_loaded_torque(&mut self, actual_rpm: f64, battery_v: f64, dt: f64, load_time_s: f64) -> f64 {
+    pub(crate) fn compute_loaded_torque_with_fidelity(
+        &mut self,
+        actual_rpm: f64,
+        battery_v: f64,
+        dt: f64,
+        load_time_s: f64,
+        thermal_enabled: bool,
+        current_limit_enabled: bool,
+    ) -> f64 {
         let direction = self.direction();
         let actual_rpm = actual_rpm * direction;
         self.velocity_rpm = actual_rpm;
-        // Dead / browned-out battery removes drive bus power completely.
+        if !thermal_enabled {
+            self.temperature_c = MOTOR_AMBIENT_TEMP_C;
+        }
+        // Dead / browned-out battery removes drive bus power completely, while motors still cool.
         if !battery_v.is_finite() || battery_v <= 0.1 {
             self.vel_integral = 0.0;
             self.latched_v_cmd = 0.0;
@@ -258,24 +278,37 @@ impl MotorState {
             self.current_a = 0.0;
             self.filtered_current_a = 0.0;
             self.torque_nm = 0.0;
+            self.step_thermal(dt, thermal_enabled);
             return 0.0;
         }
         let v_max = self.max_voltage_v().min(battery_v);
         let max_rpm = self.max_rpm().max(1.0);
         let tau_stall = self.stall_torque_nm();
-        let thermal_scale = if self.temperature_c >= 70.0 {
-            0.125
-        } else if self.temperature_c >= 65.0 {
-            0.25
-        } else if self.temperature_c >= 60.0 {
-            0.5
-        } else if self.temperature_c >= 55.0 {
-            0.75
+        let thermal_scale = if thermal_enabled {
+            self.thermal_current_scale()
         } else {
             1.0
         };
-        let i_max = (f64::from(self.current_limit_ma) * 0.001)
-            .clamp(0.0, self.gearset.rated_current_a()) * thermal_scale;
+        // Level 4 (>= 70°C): VEXos thermal shutdown cuts motor current to 0 until cooled.
+        if thermal_enabled && thermal_scale <= 0.0 {
+            self.vel_integral = 0.0;
+            self.latched_v_cmd = 0.0;
+            self.applied_voltage_v = 0.0;
+            self.current_a = 0.0;
+            self.filtered_current_a = 0.0;
+            self.torque_nm = 0.0;
+            self.step_thermal(dt, true);
+            return 0.0;
+        }
+        let rated_limit_a = if current_limit_enabled {
+            (f64::from(self.current_limit_ma) * 0.001).clamp(0.0, self.gearset.rated_current_a())
+        } else if thermal_scale < 1.0 {
+            self.gearset.rated_current_a()
+        } else {
+            f64::INFINITY
+        };
+        let i_max = rated_limit_a * thermal_scale;
+        self.effective_current_limit_a = i_max;
 
         // Zero voltage in coast mode is an open-circuit unpowered output, not a shorted motor.
         let zero_voltage = self.mode == MotorControlMode::Voltage && self.target_voltage_mv == 0;
@@ -294,11 +327,16 @@ impl MotorState {
                 self.filtered_current_a *= (1.0 - (dt / TAU_ELEC_S).min(1.0)).max(0.0);
             }
             if self.current_a > i_max {
-                let scale = i_max / self.current_a;
+                let scale = if self.current_a > 1e-9 {
+                    i_max / self.current_a
+                } else {
+                    0.0
+                };
                 self.torque_nm = brake_tau * scale;
                 self.applied_voltage_v *= scale;
                 self.current_a = i_max;
             }
+            self.step_thermal(dt, thermal_enabled);
             return self.torque_nm * direction;
         }
 
@@ -307,7 +345,9 @@ impl MotorState {
         if self.pid_accum_s >= V5_PID_PERIOD_S {
             self.pid_accum_s %= V5_PID_PERIOD_S;
             self.latched_v_cmd = match self.mode {
-                MotorControlMode::Velocity | MotorControlMode::Position | MotorControlMode::Profile => {
+                MotorControlMode::Velocity
+                | MotorControlMode::Position
+                | MotorControlMode::Profile => {
                     let target = if self.mode == MotorControlMode::Velocity {
                         f64::from(self.target_velocity_rpm).clamp(-max_rpm, max_rpm)
                     } else {
@@ -327,11 +367,12 @@ impl MotorState {
                     };
                     let volts_per_rpm = self.gearset.nominal_voltage_v() / max_rpm;
                     let correction = (target - actual_rpm) * volts_per_rpm / response_s;
-                    let voltage = target * volts_per_rpm + correction * load_time_s + self.vel_integral;
+                    let voltage =
+                        target * volts_per_rpm + correction * load_time_s + self.vel_integral;
                     // Avoid winding up against a stop or a saturated supply.
                     if voltage.abs() < v_max || voltage * correction < 0.0 {
-                        self.vel_integral = (self.vel_integral + correction * V5_PID_PERIOD_S)
-                            .clamp(-v_max, v_max);
+                        self.vel_integral =
+                            (self.vel_integral + correction * V5_PID_PERIOD_S).clamp(-v_max, v_max);
                     }
                     voltage.clamp(-v_max, v_max)
                 }
@@ -369,9 +410,7 @@ impl MotorState {
         self.applied_voltage_v = v_cmd;
         self.current_a = current.abs();
         self.torque_nm = torque;
-        self.temperature_c = (self.temperature_c
-            + (current * current * 0.008 - (self.temperature_c - 26.0) * 0.004) * dt)
-            .clamp(24.0, 75.0);
+        self.step_thermal(dt, thermal_enabled);
         torque * direction
     }
 
@@ -380,7 +419,8 @@ impl MotorState {
         match self.brake_mode {
             MotorBrakeMode::Coast => {
                 self.current_a = 0.0;
-                let t = -actual_rpm.signum() * 0.015 * tau_stall * (actual_rpm.abs() / 15.0).min(1.0);
+                let t =
+                    -actual_rpm.signum() * 0.015 * tau_stall * (actual_rpm.abs() / 15.0).min(1.0);
                 self.torque_nm = t;
                 t
             }
@@ -402,12 +442,8 @@ impl MotorState {
             }
         }
     }
-
-    pub fn over_temp_flag(&self) -> bool {
-        self.temperature_c >= 55.0
-    }
-
-    pub fn current_limit_flag(&self) -> bool {
-        self.current_a > 0.0 && self.current_a >= (f64::from(self.current_limit_ma) * 0.001) * 0.98
-    }
 }
+
+#[cfg(test)]
+mod tests;
+mod thermal;

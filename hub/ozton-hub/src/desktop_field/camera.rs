@@ -6,7 +6,7 @@ use eframe::egui as eg;
 
 use self::projection::OpticalCamera;
 use crate::{
-    companion::{Camera, Frame, STALE_AFTER, Sample},
+    companion::{Camera, Frame, Sample, STALE_AFTER},
     desktop_geometry::Geometry,
     desktop_replay::Replay,
     render3d::set_camera,
@@ -147,6 +147,7 @@ impl CameraView {
                 geometry.assets.as_deref(),
                 geometry.robot(),
                 reference,
+                scene::FieldLayout::Match,
             );
         }
     }
@@ -253,6 +254,27 @@ fn fix_lost(camera: &Camera, alignment: &Sample<crate::companion::AlignedFrame>)
     })
 }
 
+fn fit(rect: eg::Rect, native: eg::Vec2) -> eg::Rect {
+    let scale = (rect.width() / native.x).min(rect.height() / native.y);
+    eg::Rect::from_center_size(rect.center(), native * scale)
+}
+
+fn split(rect: eg::Rect, native: eg::Vec2) -> [eg::Rect; 2] {
+    let center = rect.center();
+    let half_gap = 3.0;
+    if rect.width() * native.y >= rect.height() * native.x {
+        [
+            eg::Rect::from_min_max(rect.min, eg::pos2(center.x - half_gap, rect.bottom())),
+            eg::Rect::from_min_max(eg::pos2(center.x + half_gap, rect.top()), rect.max),
+        ]
+    } else {
+        [
+            eg::Rect::from_min_max(rect.min, eg::pos2(rect.right(), center.y - half_gap)),
+            eg::Rect::from_min_max(eg::pos2(rect.left(), center.y + half_gap), rect.max),
+        ]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,26 +339,5 @@ mod tests {
         let reacquired = aligned_at(5);
         camera.frame = Some(sample_frame(5));
         assert!(!fix_lost(&camera, &reacquired));
-    }
-}
-
-fn fit(rect: eg::Rect, native: eg::Vec2) -> eg::Rect {
-    let scale = (rect.width() / native.x).min(rect.height() / native.y);
-    eg::Rect::from_center_size(rect.center(), native * scale)
-}
-
-fn split(rect: eg::Rect, native: eg::Vec2) -> [eg::Rect; 2] {
-    let center = rect.center();
-    let half_gap = 3.0;
-    if rect.width() * native.y >= rect.height() * native.x {
-        [
-            eg::Rect::from_min_max(rect.min, eg::pos2(center.x - half_gap, rect.bottom())),
-            eg::Rect::from_min_max(eg::pos2(center.x + half_gap, rect.top()), rect.max),
-        ]
-    } else {
-        [
-            eg::Rect::from_min_max(rect.min, eg::pos2(rect.right(), center.y - half_gap)),
-            eg::Rect::from_min_max(eg::pos2(rect.left(), center.y + half_gap), rect.max),
-        ]
     }
 }

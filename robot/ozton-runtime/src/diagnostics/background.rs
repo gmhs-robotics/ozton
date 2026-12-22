@@ -100,6 +100,10 @@ pub(crate) fn start_diagnostics() -> Task<()> {
             let _span = crate::profile::Span::new(crate::profile::Stage::HardwareReport);
             ozton_tracking::hardware::sample(frame.stamp);
             sample_sources(frame);
+            #[cfg(not(target_os = "vexos"))]
+            if sequence.is_multiple_of(8) {
+                ozton_diagnostics::profile::flush_summary();
+            }
         }
     })
 }
