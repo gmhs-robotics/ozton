@@ -6,6 +6,8 @@ Once paired, the scanner sends lifecycle events and an aggregate of localization
 
 For GPS tracking, `field_fixes` counts accepted fixes used by Field and `field_fixes_rejected` counts visual solves withheld while tracking checks their consistency. Frames with no visual solve contribute to neither count. A fix loss marks a transition from an accepted fix to a frame without one. The scanner uses capture timestamps to confirm that fixes agree over multiple frames before acquiring or regaining lock. It smooths accepted poses and adapts to phone motion. Tripod verification uses the per-frame visual solves to detect camera motion.
 
+Scanner summaries also report `gpu_mean_ms` for frames with Metal timings and `thermal_state` at the end of each window. Compare these with capture rate and analysis skips to diagnose sustained slowdowns. Camera system-pressure warnings appear as separate capture events.
+
 ## Developer recording
 
 Launch a Debug build through Xcode with `--record-diagnostics` and open **Tools → Field scan**. Add `--open-field-scan` to enter the scanner automatically. Leaving the scanner flushes the recording. Files stay in `Documents/Diagnostics` in the app container. Each session is capped at 10,000 frames or 8 MiB, and the app retains at most five files. The recorder excludes camera pixels, audio, Hub URLs, and pairing tokens.
@@ -37,7 +39,7 @@ Each `.jsonl` file contains one JSON object per line:
      - `gpu_ms`: Metal GPU execution time (`command.gpuEndTime - command.gpuStartTime`).
      - `command_ms`: CPU command creation-to-completion wall time (includes Metal scheduling & synchronization).
      - `total_ms`: Full `CameraFrameProcessor.process` wall time.
-   - **Capture rates**: `capture_target_fps`, `capture_delivered_fps`, `capture_pixel_format`, `analysis_skipped_total`. Capture drops are reported by AVFoundation. Busy skips occur when the previous analysis is still running.
+   - **Capture rates**: `capture_target_fps`, `capture_delivered_fps`, `capture_pixel_format`, `analysis_skipped_total`. Capture drops are reported by AVFoundation. Busy skips occur when the previous analysis is still running. `thermal_state` is sampled at most once per second while recording.
    - **Capture & intrinsics**: `orientation` (`up|right|down|left`), `width`, `height`, `intrinsics_valid`, `intrinsics_source`, `fx`, `fy`, `cx`, `cy`.
    - **Metal budget saturation**: `active_tiles` vs `active_tile_cap`, `raw_observations` vs `observation_cap`, `ambiguous_count`, `geometry_rejected_count`.
    - **Per-wall decode vs pose acceptance (`gps_slots`)**: array of `{ slot, strip_id, column, bits, quality, accepted_inlier, rejection_reason, reprojection_rmse_px }`. The optional reprojection error measures how far the four independently decoded corners are from their projected locations under the fitted pose. It is available for both accepted and rejected observations with valid projections. Decoded strips excluded from the pose fit include a `rejection_reason`.
