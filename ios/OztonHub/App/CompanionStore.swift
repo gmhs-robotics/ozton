@@ -65,7 +65,11 @@ final class CompanionStore {
     private(set) var sessions: [HubSession] = []
     private(set) var schemaVersion: Int?
     private(set) var hubFieldMap: FieldMapIdentity?
-    private(set) var projectTag: ChassisTagMount?
+    private(set) var projectTag: ChassisTagMount? {
+        didSet {
+            if manualTripodMount == nil, projectTag != oldValue { invalidateTripod() }
+        }
+    }
     private(set) var lastStatusUpdatedAt: Date?
     private(set) var statusErrorMessage: String?
 
@@ -89,7 +93,9 @@ final class CompanionStore {
     private(set) var isPreviewing = false
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
-    private(set) var tripodMount: ChassisTagMount?
+    private var manualTripodMount: ChassisTagMount?
+    var tripodMount: ChassisTagMount? { manualTripodMount ?? projectTag }
+    var usesProjectTag: Bool { manualTripodMount == nil && projectTag != nil }
     private(set) var tripodRequest: TripodRequest?
     private var robotReferenceGate = TripodReferenceGate()
     private var isRecordingDiagnostics = false
@@ -256,6 +262,7 @@ final class CompanionStore {
         connectionGeneration &+= 1
         let generation = connectionGeneration
         activeConfiguration = nil
+        projectTag = nil
 
         let configuration: CompanionConfiguration
         do {
@@ -272,7 +279,6 @@ final class CompanionStore {
         hubURLInput = configuration.baseURL.absoluteString
         activeConfiguration = configuration
         hubFieldMap = nil
-        projectTag = nil
         oneShotCameraID = nil
         oneShotPoseSeq = 0
         lastOneShotExposure = nil
@@ -335,7 +341,13 @@ final class CompanionStore {
     func setTripodMount(_ mount: ChassisTagMount) {
         guard mount.isValid, mount != tripodMount else { return }
         invalidateTripod()
-        tripodMount = mount
+        manualTripodMount = mount
+    }
+
+    func useProjectTag() {
+        guard let projectTag, manualTripodMount != nil else { return }
+        if tripodMount != projectTag { invalidateTripod() }
+        manualTripodMount = nil
     }
 
     func lockTripod() {
@@ -582,7 +594,9 @@ final class CompanionStore {
                 publishRequestedAt = Date()
             }
             hubFieldMap = status.fieldMap
-            projectTag = status.robotTag.flatMap { $0.isValid ? $0 : nil }
+            let localMap = fieldMap.map { FieldMapIdentity(id: $0.id, revision: $0.revision) }
+            let matchingMap = localMap != nil && localMap == status.fieldMap
+            projectTag = matchingMap ? status.robotTag.flatMap { $0.isValid ? $0 : nil } : nil
             sessions = status.sessions
             lastStatusUpdatedAt = Date()
             statusErrorMessage = nil
@@ -609,6 +623,7 @@ final class CompanionStore {
                 stopStreamingToHub(reason: message)
                 poller.stop()
                 companionDiagnostics.stop()
+                projectTag = nil
                 connectionState = .authorizationFailed(message)
             } else {
                 connectionState = .error(message)

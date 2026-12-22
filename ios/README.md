@@ -31,7 +31,7 @@ Native SwiftUI app for **Ozton Hub** with offline Metal localization from the st
 
 The lock requires a stable GPS pose for half a second. Each robot reference requires reliable GPS evidence from its own exposure. Occluded strips, a missing or duplicate tag, or uncertain camera geometry pause robot output. A verified camera move, capture orientation or calibration change, edited tag measurements, or leaving Field scan requires a new lock. Use **Unlock tripod** before moving the mount. The geometry score describes the observed fit and does not quantify field accuracy.
 
-When Hub provides a project tag, **Use project tag** copies its measured mount into the scanner. With a matching field map, **Send pose** and **Share live pose** send the robot reference alongside its camera pose. A physical tripod, surveyed field, and measured test poses are still needed to validate live accuracy.
+When Hub provides a project tag with a matching field map, the scanner uses its measured mount automatically. **Use project tag** returns to the project measurements after a manual edit. A change to the active mount requires a fresh tripod lock. **Send pose** and **Share live pose** can send the phone's solved robot reference alongside its camera pose over either Wi-Fi or USB. A physical tripod, surveyed field, and measured test poses are still needed to validate live accuracy.
 
 ## Open in Xcode
 
