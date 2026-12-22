@@ -2,16 +2,42 @@
 
 namespace {
 
-bool matchesColumn(texture2d<half, access::sample> luma, float3 top, float3 column, float3 row,
-                   float4 K, bool darkTop) {
+enum class ColumnEvidence : uint { unreadable, matching, conflicting };
+
+ColumnEvidence readColumn(texture2d<half, access::sample> luma, float3 top, float3 column, float3 row,
+                          float4 K, bool darkTop) {
     float2 a, b, left, right;
     if (!projectGPSPoint(top + 0.5f * row, K, a) || !projectGPSPoint(top + 1.5f * row, K, b) ||
         !projectGPSPoint(top + row - 0.5f * column, K, left) ||
-        !projectGPSPoint(top + row + 0.5f * column, K, right)) return false;
+        !projectGPSPoint(top + row + 0.5f * column, K, right)) return ColumnEvidence::unreadable;
     // Keep both rows and neighboring columns optically resolved.
     if (distance(a, b) < 1.0f || distance(left, right) < 1.0f ||
-        !inImage(luma, a) || !inImage(luma, b)) return false;
-    return (darkTop ? 1.0f : -1.0f) * (lumaAt(luma, b) - lumaAt(luma, a)) >= kGPSMinCodeContrast;
+        !inImage(luma, a) || !inImage(luma, b)) return ColumnEvidence::unreadable;
+    float contrast = lumaAt(luma, b) - lumaAt(luma, a);
+    if (abs(contrast) < kGPSMinCodeContrast) return ColumnEvidence::unreadable;
+    return (contrast > 0) == darkTop ? ColumnEvidence::matching : ColumnEvidence::conflicting;
+}
+
+uint verifiedWindow(uint columns, uint matches, uint conflicts, bool fitted,
+                    uint correctionLength, uint codeDistance) {
+    if (!(matches & 1u) || columns < kGPSMinCodeBits) return 0;
+    const uint exactStart = 1u << (kGPSMinCodeBits - 1);
+    const uint exactMask = (exactStart << 1) - 1;
+    uint length = 0;
+    if ((matches & exactStart) &&
+        kGPSMinCodeBits - popcount(matches & exactMask) <= (fitted ? kGPSMaxCodeErrors : 0)) {
+        length = kGPSMinCodeBits;
+    }
+
+    // Use a longer word for partial visibility. Bound errors and erasures by
+    // the actual distance to every other registered word of the same length.
+    if (!codeDistance || columns < correctionLength) return length;
+    uint correctionMask = ~0u >> (32 - correctionLength);
+    uint correctionStart = 1u << (correctionLength - 1);
+    if (!(matches & correctionStart)) return length;
+    uint wrong = popcount(conflicts & correctionMask);
+    uint unreadable = correctionLength - wrong - popcount(matches & correctionMask);
+    return 2 * wrong + unreadable < codeDistance ? correctionLength : length;
 }
 
 struct ColumnSpan {
@@ -19,6 +45,18 @@ struct ColumnSpan {
 };
 
 uint spanLength(ColumnSpan span) { return span.end - span.begin; }
+
+// The registered format has 127 columns. Apply the union of windows before
+// measuring so an overlapping corrected word cannot contribute a point twice.
+void includeColumns(thread uint4 &coverage, uint begin, uint length) {
+    while (length) {
+        uint offset = begin % 32;
+        uint take = min(32 - offset, length);
+        coverage[begin / 32] |= (~0u >> (32 - take)) << offset;
+        begin += take;
+        length -= take;
+    }
+}
 
 void retainSpan(ColumnSpan span, thread ColumnSpan &longest, thread ColumnSpan &second) {
     if (spanLength(span) > spanLength(longest)) {
@@ -93,31 +131,30 @@ kernel void fieldGPSProjected(texture2d<half, access::sample> luma [[texture(0)]
     float3 row = cameraFromWorld * strip.downward.xyz;
     float4 K = frame.intrinsics;
 
-    // An independently fitted wall can use the decoder's error budget. A wall
-    // supported only by its projected code requires an exact match.
-    uint errorBudget = fitted ? kGPSMaxCodeErrors : 0;
-    const uint firstBit = 1u << (kGPSMinCodeBits - 1);
-    const uint windowMask = (firstBit << 1) - 1;
-    uint history = 0, junctionCount = 0;
-    device GPSJunction *stripJunctions = junctions + index * strip.identity.z;
-    ColumnSpan current = {}, longest = {}, second = {};
+    uint correctionLength = strip.identity.w & 0xFFFFu, codeDistance = strip.identity.w >> 16;
+    uint matches = 0, conflicts = 0;
+    uint4 coverage = 0;
     for (uint i = 0; i < strip.identity.z; ++i) {
         float3 cell = start + (float(i) + 0.5f) * column;
-        bool matched = matchesColumn(luma, cell, column, row, K, code[(strip.identity.y + i) % 510] != 0);
-        history = ((history << 1) | uint(matched)) & windowMask;
-        if (i + 1 < kGPSMinCodeBits || (history & (firstBit | 1u)) != (firstBit | 1u) ||
-            kGPSMinCodeBits - popcount(history) > errorBudget) continue;
-        uint begin = i + 1 - kGPSMinCodeBits;
-        if (begin > current.end) {
-            retainSpan(current, longest, second);
-            measureSpan(luma, code, current, strip, start, column, row, K, stripJunctions, junctionCount);
-            current = {begin, i + 1};
-        } else {
-            current.end = i + 1;
-        }
+        ColumnEvidence evidence = readColumn(luma, cell, column, row, K, code[(strip.identity.y + i) % 510] != 0);
+        matches = (matches << 1) | uint(evidence == ColumnEvidence::matching);
+        conflicts = (conflicts << 1) | uint(evidence == ColumnEvidence::conflicting);
+        uint length = verifiedWindow(i + 1, matches, conflicts, fitted, correctionLength, codeDistance);
+        if (length) includeColumns(coverage, i + 1 - length, length);
     }
-    retainSpan(current, longest, second);
-    measureSpan(luma, code, current, strip, start, column, row, K, stripJunctions, junctionCount);
+
+    device GPSJunction *stripJunctions = junctions + index * strip.identity.z;
+    uint junctionCount = 0;
+    ColumnSpan longest = {}, second = {};
+    uint begin = 0;
+    for (uint i = 0; i <= strip.identity.z; ++i) {
+        bool covered = i < strip.identity.z && (coverage[i / 32] & (1u << (i % 32)));
+        if (covered) continue;
+        ColumnSpan span = {begin, i};
+        retainSpan(span, longest, second);
+        measureSpan(luma, code, span, strip, start, column, row, K, stripJunctions, junctionCount);
+        begin = i + 1;
+    }
     junctionCounts[index] = junctionCount;
 
     if (spanLength(second) && second.begin < longest.begin) {

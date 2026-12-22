@@ -20,7 +20,7 @@ struct StripLandmark {
     float4 origin;     // top of column zero
     float4 column;     // vector for one column
     float4 downward;   // vector for one row
-    uint4 identity;    // id, code phase, columns, reserved
+    uint4 identity;    // id, code phase, columns, correction length and code distance (16 bits each)
 };
 
 struct TagLandmark {
