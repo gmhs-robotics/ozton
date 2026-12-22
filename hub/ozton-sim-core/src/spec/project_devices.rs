@@ -1,32 +1,31 @@
+//! Resolve Brain-port wiring bindings (`device_bindings`) against the project's `robot.yaml`.
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use ozton_robot::{Device, DeviceKind, Robot};
 
-use super::{RotationTarget, SensorKind, SensorSpec, SimRobotSpec, SpecError};
+use super::{SensorKind, SensorSpec, SimRobotSpec, SpecError};
 use crate::motor::MotorGearset;
 
 impl SensorSpec {
     pub fn project_device_kind(&self) -> Option<DeviceKind> {
-        if self.adi_port.is_some() {
-            return None;
-        }
         match self.kind {
             SensorKind::Radio => Some(DeviceKind::Radio),
             SensorKind::Imu => Some(DeviceKind::Inertial),
             SensorKind::Distance => Some(DeviceKind::Distance),
             SensorKind::Rotation { .. } => Some(DeviceKind::Rotation),
-            _ => None,
         }
     }
 }
 
 impl SimRobotSpec {
-    /// Resolve the saved CAD bindings using the current hardware description.
+    /// Apply saved Brain-port wiring bindings (`robot.yaml`) onto CAD components.
+    ///
+    /// Also adds logical Brain-wired sensors declared in `robot.yaml` (such as an IMU or
+    /// surveyed Distance sensor) that are not yet modeled as CAD parts, using their
+    /// drivetrain-origin-relative mounts.
     pub fn with_project_devices(mut self, robot: &Robot) -> Result<Self, SpecError> {
         robot.validate()?;
-        if self.device_bindings.is_empty() {
-            return Ok(self);
-        }
 
         let mut bindings = self.device_bindings.clone();
         let mut used_devices = BTreeSet::new();
@@ -54,17 +53,14 @@ impl SimRobotSpec {
         };
 
         let mut ports = BTreeMap::new();
-        let mut motor_ports = BTreeMap::new();
         for motor in &mut self.motors {
-            let old_port = motor.port;
             if let Some(device) = find(&motor.id, Some(DeviceKind::Motor))? {
                 motor.port = device.port;
-                motor.reversed = device.reversed;
+                motor.firmware_reversed = device.reversed;
                 if let Some(gearset) = device.gearset {
                     motor.gearset = MotorGearset::from_robot_kind(gearset);
                 }
             }
-            motor_ports.insert(old_port, motor.port);
             reserve_port(&mut ports, motor.port, &motor.id)?;
         }
 
@@ -73,43 +69,70 @@ impl SimRobotSpec {
                 sensor.port = device.port;
                 sensor.reversed = device.reversed;
                 if let Some(mount) = device.mount
-                    && matches!(sensor.kind, SensorKind::Distance)
+                    && matches!(sensor.kind, SensorKind::Distance | SensorKind::Imu)
                     && self
                         .bodies
                         .iter()
                         .any(|body| body.id == sensor.body_id && body.is_chassis)
                 {
-                    sensor.mount_m = mount.xyz();
+                    sensor.mount_m = mount.rebased_xyz(robot.geometry.tracking_origin);
                     sensor.mount_rpy_rad = [0.0, 0.0, mount.yaw.radians()];
                 }
             }
-            if sensor.port != 0 && sensor.adi_port.is_none() {
-                reserve_port(&mut ports, sensor.port, &sensor.id)?;
-            }
-            if let SensorKind::Rotation {
-                target: RotationTarget::MotorPort { motor_port, .. },
-            } = &mut sensor.kind
-                && let Some(new_port) = motor_ports.get(motor_port)
-            {
-                *motor_port = *new_port;
-            }
+            reserve_port(&mut ports, sensor.port, &sensor.id)?;
         }
+
         if let Some((id, _)) = bindings.first_key_value() {
             return Err(SpecError::Validation(format!(
                 "binding references missing CAD component '{id}'"
             )));
         }
 
+        // Attach non-CAD Brain-wired sensors declared in `robot.yaml` (e.g. IMU, surveyed Distance, Radio)
+        // so standalone robots can run full localization & telemetry even before those parts are modeled in CAD.
+        for (name, device) in &robot.devices {
+            if used_devices.contains(name) {
+                continue;
+            }
+            let kind = match device.kind {
+                DeviceKind::Inertial => SensorKind::Imu,
+                DeviceKind::Distance => SensorKind::Distance,
+                DeviceKind::Radio => SensorKind::Radio,
+                DeviceKind::Motor | DeviceKind::Rotation => continue,
+            };
+            if ports.contains_key(&device.port) {
+                continue;
+            }
+            let (mount_m, mount_rpy_rad) = device.mount.map_or(([0.0; 3], [0.0; 3]), |mount| {
+                (
+                    mount.rebased_xyz(robot.geometry.tracking_origin),
+                    [0.0, 0.0, mount.yaw.radians()],
+                )
+            });
+            let id = format!("config_{name}");
+            reserve_port(&mut ports, device.port, &id)?;
+            self.sensors.push(SensorSpec {
+                id,
+                name: device.display_label(name),
+                port: device.port,
+                body_id: "chassis".into(),
+                mount_m,
+                mount_rpy_rad,
+                reversed: device.reversed,
+                kind,
+            });
+        }
+
         Ok(self)
     }
 }
 
-fn reserve_port<'a>(
-    ports: &mut BTreeMap<u8, &'a str>,
+fn reserve_port(
+    ports: &mut BTreeMap<u8, String>,
     port: u8,
-    id: &'a str,
+    id: &str,
 ) -> Result<(), SpecError> {
-    if let Some(other) = ports.insert(port, id) {
+    if let Some(other) = ports.insert(port, id.to_owned()) {
         return Err(SpecError::Validation(format!(
             "CAD components '{other}' and '{id}' use smart port {port}; check their device bindings"
         )));

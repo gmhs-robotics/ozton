@@ -1,61 +1,144 @@
-//! General-purpose component-based VEX V5 robot assembly & physics specification (`SimRobotSpec`).
+//! Explicit CAD-backed robot specification (`SimRobotSpec`) and coordinate frames.
 //!
-//! Robots are described strictly as mechanical components and connections—rigid bodies,
-//! contact surfaces (including component-level anisotropic wheels), kinematic joints,
-//! rotating shafts, motors, mechanical transmissions (gears, sprockets/chains, racks,
-//! cables), pneumatic cylinders, and sensors—without subsystem-specific classifications.
+//! Coordinates inside a compiled [`SimRobotSpec`] live in the robot's **drivetrain origin** frame
+//! (`[right, forward, up]`), while the canonical Onshape bundle (`cad/robot.ozcad/`) preserves
+//! all imported CAD positions strictly relative to the **Onshape assembly origin `(0, 0, 0)`**.
 
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-};
+mod bundle;
+mod overrides;
+mod project_devices;
+mod validation;
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::motor::MotorGearset;
+use crate::{battery::BatteryModelSpec, motor::MotorGearset};
 
-mod project_devices;
+pub use bundle::{
+    BUNDLE_CONSTRAINTS_FILE, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE,
+    BUNDLE_OVERRIDES_FILE, BUNDLE_SCHEMA_VERSION, BundleManifest, CadBatterySpec, CadBodySpec,
+    CadBrainSpec, CadConstraints, CadGearMeta, CadGearRelation, CadMotorSpec, CadRevoluteJoint,
+    CadSensorKind, CadSensorSpec, CadWheelSpec, GearSeries, OnshapeSource, RobotCadBundle,
+    RotationalDofChain, RotationalDofMember,
+};
+pub use overrides::{
+    CadOverrides, GearRelationOverride, MotorOverride, SensorOverride, WheelFrictionOverride,
+};
 
 pub const INCH_M: f64 = 0.0254;
 pub const LBS_TO_KG: f64 = 0.453_592_37;
-pub const SIM_SPEC_SCHEMA_VERSION: u32 = 2;
+pub const SIM_SPEC_SCHEMA_VERSION: u32 = 3;
 
 #[derive(Debug, Error)]
 pub enum SpecError {
-    #[error("failed to access simulation spec at {path}: {source}")]
+    #[error("failed to access robot CAD at {path}: {source}")]
     Io {
-        path: PathBuf,
+        path: std::path::PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("failed to parse JSON simulation spec: {0}")]
+    #[error("failed to parse JSON: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("failed to parse YAML simulation spec: {0}")]
-    Yaml(#[from] serde_yaml_ng::Error),
     #[error("failed to load robot.yaml: {0}")]
     Robot(#[from] ozton_robot::DescriptionError),
-    #[error("invalid simulation spec: {0}")]
+    #[error("invalid robot specification: {0}")]
     Validation(String),
+}
+
+/// Separate drivetrain/localization origin expressed relative to the Onshape assembly origin `(0, 0, 0)`.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct DrivetrainOrigin {
+    /// Drivetrain origin position `[x, y, z]` (m) relative to Onshape origin `(0, 0, 0)`.
+    pub position_in_onshape_m: [f64; 3],
+    /// Yaw angle (rad, CCW around +Z) of the drivetrain +Y forward axis relative to Onshape +Y.
+    pub yaw_in_onshape_rad: f64,
+    /// True when the user explicitly overrode the auto-computed wheel-center origin.
+    pub manual_override: bool,
+}
+
+impl DrivetrainOrigin {
+    /// Map a point from Onshape assembly origin `(0, 0, 0)` into drivetrain origin coordinates.
+    pub fn point_to_drivetrain(self, p_onshape: [f64; 3]) -> [f64; 3] {
+        let dx = p_onshape[0] - self.position_in_onshape_m[0];
+        let dy = p_onshape[1] - self.position_in_onshape_m[1];
+        let dz = p_onshape[2] - self.position_in_onshape_m[2];
+        let (s, c) = self.yaw_in_onshape_rad.sin_cos();
+        [c * dx + s * dy, -s * dx + c * dy, dz]
+    }
+
+    /// Map a point from drivetrain origin coordinates back to Onshape origin `(0, 0, 0)`.
+    pub fn point_to_onshape(self, p_drive: [f64; 3]) -> [f64; 3] {
+        let (s, c) = self.yaw_in_onshape_rad.sin_cos();
+        [
+            self.position_in_onshape_m[0] + c * p_drive[0] - s * p_drive[1],
+            self.position_in_onshape_m[1] + s * p_drive[0] + c * p_drive[1],
+            self.position_in_onshape_m[2] + p_drive[2],
+        ]
+    }
+
+    /// Rotate a direction vector from Onshape coordinates into drivetrain coordinates.
+    pub fn vector_to_drivetrain(self, v_onshape: [f64; 3]) -> [f64; 3] {
+        let (s, c) = self.yaw_in_onshape_rad.sin_cos();
+        [
+            c * v_onshape[0] + s * v_onshape[1],
+            -s * v_onshape[0] + c * v_onshape[1],
+            v_onshape[2],
+        ]
+    }
+
+    /// Quaternion rotating from Onshape frame to drivetrain frame (`Rz(-yaw)`).
+    pub fn rotation_to_drivetrain_xyzw(self) -> [f64; 4] {
+        let half = -0.5 * self.yaw_in_onshape_rad;
+        [0.0, 0.0, half.sin(), half.cos()]
+    }
+
+    /// Rotate a quaternion from Onshape coordinates into drivetrain coordinates.
+    pub fn quat_to_drivetrain(self, q_onshape: [f64; 4]) -> [f64; 4] {
+        quat_mul(self.rotation_to_drivetrain_xyzw(), q_onshape)
+    }
+
+    /// Rigid transform `(translation_m, rotation_xyzw)` mapping Onshape points into drivetrain frame:
+    /// `p_drive = R(rotation) * p_onshape + translation`.
+    pub fn onshape_to_drivetrain_transform(self) -> ([f64; 3], [f64; 4]) {
+        let rot = self.rotation_to_drivetrain_xyzw();
+        let neg_origin = self.vector_to_drivetrain([
+            -self.position_in_onshape_m[0],
+            -self.position_in_onshape_m[1],
+            -self.position_in_onshape_m[2],
+        ]);
+        (neg_origin, rot)
+    }
+}
+
+pub fn quat_mul(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+    let q = [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ];
+    let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
+        .sqrt()
+        .max(1e-12);
+    [q[0] / n, q[1] / n, q[2] / n, q[3] / n]
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpecSource {
     #[default]
-    Synthesized,
+    Custom,
     Onshape {
+        url: String,
         document_id: String,
         wvm_type: String,
         wvm_id: String,
+        microversion: String,
         element_id: String,
     },
-    Placeholder {
-        template: String,
-    },
-    Custom,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
@@ -66,7 +149,7 @@ pub struct FootprintSpec {
     pub rear_m: f64,
     pub front_m: f64,
     pub height_m: f64,
-    /// Tracking origin offset `[right, forward, up]` relative to chassis geometric origin.
+    /// Tracking origin offset `[right, forward, up]` relative to drivetrain origin.
     pub tracking_origin_m: [f64; 3],
 }
 
@@ -77,14 +160,13 @@ impl Default for FootprintSpec {
             right_m: 7.5 * INCH_M,
             rear_m: 7.5 * INCH_M,
             front_m: 7.5 * INCH_M,
-            height_m: 0.34,
+            height_m: 0.25,
             tracking_origin_m: [0.0; 3],
         }
     }
 }
 
 impl FootprintSpec {
-    /// Bounds in tracking-origin frame: `(min_right, max_right, min_fwd, max_fwd)`.
     pub fn tracking_bounds_m(&self) -> (f64, f64, f64, f64) {
         (
             -self.left_m - self.tracking_origin_m[0],
@@ -103,36 +185,38 @@ impl FootprintSpec {
     }
 }
 
-/// Calibratable physical & material parameters for a simulated VEX robot.
+/// Calibratable physical & omniwheel roller contact parameters for a simulated VEX drivetrain.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct PhysicsParams {
     pub mass_kg: f64,
-    /// Center of mass offset `[right, forward, up]` in chassis frame (m).
+    /// Center of mass offset `[right, forward, up]` in drivetrain origin frame (m).
     pub com_offset_m: [f64; 3],
     /// Principal moments of inertia `[ixx, iyy, izz]` about CoM (kg*m^2).
     pub inertia_diag_kg_m2: [f64; 3],
-    /// Peak longitudinal rubber/omni traction coefficient on VEX EVA foam tiles.
+    /// Peak longitudinal tire/omni traction coefficient on EVA foam tiles.
     pub mu_long_peak: f64,
-    /// Kinetic longitudinal slide coefficient.
+    /// Kinetic longitudinal sliding friction coefficient.
     pub mu_long_slide: f64,
-    /// Lateral friction coefficient for omni wheel rollers on EVA foam tiles.
+    /// Lateral friction coefficient along free-spinning omniwheel rollers on EVA foam tiles.
     pub mu_lat_omni: f64,
+    /// Lateral viscous bearing damping along omniwheel rollers (N / (m/s) per wheel).
+    pub roller_viscous_drag: f64,
     /// Lateral friction coefficient for high-grip traction wheels.
     pub mu_lat_traction: f64,
-    /// Dimensionless rolling resistance coefficient at wheel/foam contacts (`F_rr = c_rr * F_n`).
+    /// Rolling resistance coefficient at wheel/foam contacts (`F_rr = c_rr * F_n`).
     pub rolling_resistance_coeff: f64,
-    /// Linear air / foam viscous damping applied at floor contacts (N / (m/s)).
+    /// Linear aerodynamic / carpet viscous damping on chassis (N / (m/s)).
     pub viscous_lin_drag: f64,
-    /// Angular contact-patch viscous damping (N*m / (rad/s)).
+    /// Angular contact-patch viscous yaw damping (N*m / (rad/s)).
     pub viscous_yaw_drag: f64,
-    /// Contact-patch foam indentation scrub torque per wheel contact (N*m / N of normal force).
+    /// Contact-patch foam indentation scrub torque lever arm (m).
     pub contact_scrub_radius_m: f64,
-    /// Global mechanical transmission efficiency scale `(0, 1]`.
+    /// Global mechanical gear transmission efficiency scale `(0, 1]`.
     pub transmission_efficiency: f64,
-    /// Default shaft/bearing breakaway stiction torque (N*m).
+    /// Bearing/gear-train Coulomb stiction torque (N*m).
     pub bearing_stiction_nm: f64,
-    /// Default reflected shaft/gearbox rotational inertia per mechanical shaft (kg*m^2).
+    /// Reflected gear/shaft inertia floor per coupled train (kg*m^2).
     pub shaft_inertia_kg_m2: f64,
     /// Global motor torque calibration multiplier.
     pub motor_torque_scale: f64,
@@ -140,38 +224,33 @@ pub struct PhysicsParams {
     pub motor_speed_scale: f64,
     /// Rigid-body structural collision restitution.
     pub restitution: f64,
-    /// Nominal loaded battery open-circuit voltage (V).
-    pub battery_nominal_v: f64,
-    /// Effective battery internal resistance (Ohm).
-    pub battery_internal_r_ohm: f64,
-    /// IMU gyro Gaussian noise standard deviation (deg/s). 0 = clean deterministic.
+    /// IMU gyro Gaussian noise standard deviation (deg/s). 0 = deterministic.
     pub imu_gyro_noise_dps: f64,
-    /// Distance sensor Gaussian noise standard deviation (m). 0 = clean deterministic.
+    /// Distance sensor Gaussian noise standard deviation (m). 0 = deterministic.
     pub distance_noise_m: f64,
 }
 
 impl Default for PhysicsParams {
     fn default() -> Self {
         Self {
-            mass_kg: 14.0 * LBS_TO_KG,
-            com_offset_m: [0.0, 0.025, 0.145],
-            inertia_diag_kg_m2: [0.22, 0.24, 0.34],
+            mass_kg: 12.0 * LBS_TO_KG,
+            com_offset_m: [0.0, 0.0, 0.06],
+            inertia_diag_kg_m2: [0.08, 0.10, 0.14],
             mu_long_peak: 0.98,
             mu_long_slide: 0.84,
-            mu_lat_omni: 0.34,
-            mu_lat_traction: 0.88,
-            rolling_resistance_coeff: 0.055,
-            viscous_lin_drag: 0.8,
-            viscous_yaw_drag: 0.28,
-            contact_scrub_radius_m: 0.004,
-            transmission_efficiency: 0.86,
-            bearing_stiction_nm: 0.015,
-            shaft_inertia_kg_m2: 0.0018,
+            mu_lat_omni: 0.07,
+            roller_viscous_drag: 0.15,
+            mu_lat_traction: 0.90,
+            rolling_resistance_coeff: 0.035,
+            viscous_lin_drag: 0.25,
+            viscous_yaw_drag: 0.12,
+            contact_scrub_radius_m: 0.0025,
+            transmission_efficiency: 0.90,
+            bearing_stiction_nm: 0.008,
+            shaft_inertia_kg_m2: 0.0010,
             motor_torque_scale: 1.0,
             motor_speed_scale: 1.0,
-            restitution: 0.12,
-            battery_nominal_v: 12.84,
-            battery_internal_r_ohm: 0.065,
+            restitution: 0.10,
             imu_gyro_noise_dps: 0.0,
             distance_noise_m: 0.0,
         }
@@ -184,31 +263,27 @@ pub enum ColliderShape {
     Box { half_extents_m: [f64; 3] },
     /// Cylinder whose local symmetry axis is Z (height along Z, circular radius in XY).
     Cylinder { half_height_m: f64, radius_m: f64 },
-    CapsuleY { half_height_m: f64, radius_m: f64 },
     Sphere { radius_m: f64 },
     ConvexPoints { points_m: Vec<[f64; 3]> },
 }
 
-/// Component-specific physical contact surface model on a rigid-body collider.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+/// Wheel tread / roller contact model on a wheel collider.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum WheelSurfaceKind {
+    /// Omni-directional wheel: high longitudinal traction, low lateral roller rolling resistance.
     #[default]
     Omni,
+    /// Solid rubber traction wheel: high longitudinal and lateral grip.
     Traction,
-    Mecanum {
-        /// Angle of the free-spinning roller axis relative to the wheel's rolling tangent (rad).
-        roller_angle_rad: f64,
-    },
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "surface", rename_all = "snake_case")]
 pub enum ColliderSurface {
-    /// Standard isotropic Rapier contact friction/restitution.
     #[default]
     Standard,
-    /// Component-level anisotropic wheel/roller contact surface solved directly on Rapier manifolds.
+    /// Anisotropic wheel/omniwheel roller contact surface solved on Rapier manifolds.
     AnisotropicWheel {
         kind: WheelSurfaceKind,
         /// Unit spin axle in the parent rigid body's local frame.
@@ -237,41 +312,23 @@ pub struct ColliderSpec {
     pub surface: ColliderSurface,
 }
 
-fn identity_quat() -> [f64; 4] {
+pub(crate) fn identity_quat() -> [f64; 4] {
     [0.0, 0.0, 0.0, 1.0]
 }
 fn default_friction() -> f64 {
     0.35
 }
 fn default_restitution() -> f64 {
-    0.12
+    0.10
 }
 fn default_one() -> f64 {
     1.0
 }
-fn default_true() -> bool {
-    true
-}
 fn default_body_inertia() -> [f64; 3] {
-    [0.01, 0.01, 0.01]
-}
-fn default_shaft_inertia() -> f64 {
-    0.0008
-}
-fn default_shaft_damping() -> f64 {
-    0.0015
-}
-fn default_shaft_stiction() -> f64 {
-    0.008
+    [0.005, 0.005, 0.005]
 }
 fn default_connection_efficiency() -> f64 {
     0.92
-}
-fn default_cable_stiffness() -> f64 {
-    4000.0
-}
-fn default_cable_damping() -> f64 {
-    40.0
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -285,7 +342,7 @@ pub struct BodySpec {
     pub com_local_m: [f64; 3],
     #[serde(default = "default_body_inertia")]
     pub inertia_diag_kg_m2: [f64; 3],
-    /// Initial pose relative to robot tracking origin `[right, forward, up]`.
+    /// Initial pose relative to the drivetrain origin `[right, forward, up]`.
     #[serde(default)]
     pub initial_pos_local_m: [f64; 3],
     #[serde(default = "identity_quat")]
@@ -296,30 +353,22 @@ pub struct BodySpec {
     pub mesh_node: Option<String>,
 }
 
+/// Explicit Onshape mate joint kinds active in the current drivetrain model.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum JointKind {
-    Fixed,
     Revolute {
         axis: [f64; 3],
         limits_rad: Option<[f64; 2]>,
     },
-    Prismatic {
-        axis: [f64; 3],
-        limits_m: Option<[f64; 2]>,
-    },
-    Cylindrical {
-        axis: [f64; 3],
-        linear_limits_m: Option<[f64; 2]>,
-        angular_limits_rad: Option<[f64; 2]>,
-    },
-    Spherical,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct JointSpec {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onshape_feature_id: Option<String>,
     pub parent_body: String,
     pub child_body: String,
     pub kind: JointKind,
@@ -333,89 +382,55 @@ pub struct JointSpec {
     pub home_position: f64,
 }
 
-/// Any 1-DOF mechanical element in the transmission network (either a free shaft or a Rapier joint).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[serde(tag = "node", rename_all = "snake_case")]
-pub enum MechanicalNode {
-    Shaft { id: String },
-    Joint { id: String },
-}
-
-/// A free 1-DOF rotating shaft/axle (e.g., motor pinion shaft, idler shaft, or standalone axle).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct ShaftSpec {
-    pub id: String,
-    pub name: String,
-    #[serde(default = "default_shaft_inertia")]
-    pub inertia_kg_m2: f64,
-    #[serde(default = "default_shaft_damping")]
-    pub damping_nm_s_per_rad: f64,
-    #[serde(default = "default_shaft_stiction")]
-    pub stiction_nm: f64,
-}
-
-/// A VEX V5 Smart Motor mechanically coupled to a shaft or joint.
+/// VEX V5 Smart Motor (11W Red/Green/Blue or 5.5W EXP) directly assigned to an explicit revolute joint.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct MotorSpec {
     pub id: String,
     pub name: String,
     pub port: u8,
     pub gearset: MotorGearset,
+    /// Physical CAD revolute mate polarity override (from `overrides.json`).
     #[serde(default)]
     pub reversed: bool,
-    pub node: MechanicalNode,
+    /// Initial V5 SDK / `robot.yaml` software reverse flag (overridden at runtime by firmware).
+    #[serde(default)]
+    pub firmware_reversed: bool,
+    /// Explicit revolute joint ID driven by this motor (auto-detected from direct revolute mate or overridden in Hub).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joint_id: Option<String>,
 }
 
-/// General-purpose mechanical transmission coupling between any two `MechanicalNode`s.
+/// Explicit mechanical relation between two revolute joints (derived strictly from Onshape mate relations).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ConnectionKind {
-    /// Rigid 1:1 coaxial shaft/hub coupling (`v_b = v_a`).
-    Coaxial,
-    /// External spur gear mesh (`omega_b / omega_a = -(teeth_a / teeth_b)`).
-    GearMesh { teeth_a: u16, teeth_b: u16 },
-    /// Chain & sprockets or timing belt (`omega_b / omega_a = +(teeth_a / teeth_b)`).
-    ChainSprocket { teeth_a: u16, teeth_b: u16 },
-    /// Rotational pinion (`a`, rad) driving linear rack (`b`, m): `v_b = pitch_radius_m * omega_a`.
-    RackAndPinion { pitch_radius_m: f64 },
-    /// Cable, winch spool, or cascade rigging between `a` and `b`:
-    /// `v_b = ratio_b_per_a * v_a`; when `tension_only` is true, pulls only when taut (`q_b < ratio * q_a`).
-    Cable {
+    /// Explicit Onshape `GEAR` mate relation:
+    /// `omega_b = (if reverse_direction { +1 } else { -1 }) * ratio_b_per_a * omega_a`.
+    GearRelation {
         ratio_b_per_a: f64,
         #[serde(default)]
-        tension_only: bool,
-        #[serde(default = "default_cable_stiffness")]
-        stiffness: f64,
-        #[serde(default = "default_cable_damping")]
-        damping: f64,
+        reverse_direction: bool,
     },
-    /// Generic signed kinematic ratio (`v_b / v_a = ratio_b_per_a`), e.g., from an Onshape mate relation.
-    Ratio { ratio_b_per_a: f64 },
+    /// Reserved architectural slot for future chain/sprocket loops with optional link slack modeling.
+    Chain {
+        ratio_b_per_a: f64,
+        #[serde(default)]
+        slack_rad: f64,
+    },
 }
 
 impl ConnectionKind {
-    /// Signed kinematic velocity ratio `v_b / v_a` for rigid connections.
-    pub fn rigid_ratio_b_per_a(&self) -> Option<f64> {
+    /// Signed kinematic velocity ratio `omega_b / omega_a` for rigid couplings.
+    pub fn signed_ratio_b_per_a(&self) -> Option<f64> {
         match *self {
-            Self::Coaxial => Some(1.0),
-            Self::GearMesh { teeth_a, teeth_b } => {
-                (teeth_a > 0 && teeth_b > 0).then(|| -(f64::from(teeth_a) / f64::from(teeth_b)))
-            }
-            Self::ChainSprocket { teeth_a, teeth_b } => {
-                (teeth_a > 0 && teeth_b > 0).then(|| f64::from(teeth_a) / f64::from(teeth_b))
-            }
-            Self::RackAndPinion { pitch_radius_m } => {
-                (pitch_radius_m.is_finite() && pitch_radius_m.abs() > 1e-9).then_some(pitch_radius_m)
-            }
-            Self::Cable {
+            Self::GearRelation {
                 ratio_b_per_a,
-                tension_only: false,
-                ..
-            } => (ratio_b_per_a.is_finite() && ratio_b_per_a.abs() > 1e-9).then_some(ratio_b_per_a),
-            Self::Cable {
-                tension_only: true, ..
-            } => None,
-            Self::Ratio { ratio_b_per_a } => {
+                reverse_direction,
+            } => (ratio_b_per_a.is_finite() && ratio_b_per_a.abs() > 1e-9).then(|| {
+                let sign = if reverse_direction { 1.0 } else { -1.0 };
+                sign * ratio_b_per_a
+            }),
+            Self::Chain { ratio_b_per_a, .. } => {
                 (ratio_b_per_a.is_finite() && ratio_b_per_a.abs() > 1e-9).then_some(ratio_b_per_a)
             }
         }
@@ -426,128 +441,47 @@ impl ConnectionKind {
 pub struct MechanicalConnectionSpec {
     pub id: String,
     pub name: String,
-    pub node_a: MechanicalNode,
-    pub node_b: MechanicalNode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onshape_feature_id: Option<String>,
+    pub joint_a: String,
+    pub joint_b: String,
     pub kind: ConnectionKind,
     #[serde(default = "default_connection_efficiency")]
     pub efficiency: f64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-pub struct PneumaticCylinderSpec {
-    pub id: String,
-    pub name: String,
-    /// 1-based ADI port (`1..=8` maps to `A..=H`).
-    pub adi_port: u8,
-    #[serde(default = "default_true")]
-    pub double_acting: bool,
-    /// Piston bore diameter in metres (VEX standard ~0.010 m).
-    #[serde(default = "default_bore_m")]
-    pub bore_m: f64,
-    /// Stroke length in metres (25 mm / 50 mm / 75 mm VEX cylinders).
-    #[serde(default = "default_stroke_m")]
-    pub stroke_m: f64,
-    /// Optional prismatic or revolute joint actuated by this cylinder.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub joint_id: Option<String>,
-    /// Solenoid + tubing actuation delay in seconds.
-    #[serde(default = "default_pneumatic_delay")]
-    pub actuation_delay_s: f64,
-    /// Free-air volume consumed per stroke in litres (at regulated pressure).
-    #[serde(default = "default_air_per_stroke_l")]
-    pub air_per_stroke_l: f64,
-}
-
-fn default_bore_m() -> f64 {
-    0.010
-}
-fn default_stroke_m() -> f64 {
-    0.050
-}
-fn default_pneumatic_delay() -> f64 {
-    0.030
-}
-fn default_air_per_stroke_l() -> f64 {
-    0.018
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct PneumaticSystemSpec {
-    /// Total VEX air reservoir volume in litres (1 VEX tank ≈ 0.165 L, 2 tanks ≈ 0.33 L).
-    pub tank_volume_l: f64,
-    /// Starting pre-charged reservoir gauge pressure (PSI, VEX max 100 PSI).
-    pub initial_pressure_psi: f64,
-    /// Regulated working pressure (PSI, typically 60 PSI).
-    pub regulated_pressure_psi: f64,
-    pub cylinders: Vec<PneumaticCylinderSpec>,
-}
-
-impl Default for PneumaticSystemSpec {
-    fn default() -> Self {
-        Self {
-            tank_volume_l: 0.33,
-            initial_pressure_psi: 100.0,
-            regulated_pressure_psi: 60.0,
-            cylinders: Vec::new(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "target", rename_all = "snake_case")]
-pub enum RotationTarget {
-    /// Reads any mechanical node (`Shaft` or `Joint`) directly (`revs_per_unit`: `1/TAU` for rad).
-    Node {
-        node: MechanicalNode,
-        revs_per_unit: f64,
-    },
-    /// Coupled directly to a motor port's shaft (`ratio` sensor revs per motor rev).
-    MotorPort { motor_port: u8, ratio: f64 },
-}
-
+/// Supported active sensor kinds (clean architectural slots for current & upcoming CAD components).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SensorKind {
     Radio,
     Imu,
+    /// Raycast-based VL53L1X Distance sensor; stores laser emission frame for Hub click-to-assign.
     Distance,
+    /// V5 Rotation sensor attached directly to an explicit revolute joint (may share a shaft with a motor).
     Rotation {
-        target: RotationTarget,
+        joint_id: String,
+        #[serde(default = "default_revs_per_rad")]
+        revs_per_rad: f64,
     },
-    Optical,
-    Gps,
-    Vision,
-    AdiDigitalIn,
-    AdiDigitalOut,
-    AdiAnalogIn,
-    AdiBumper,
-    AdiLimit {
-        joint_id: Option<String>,
-        /// Closes toward the nearer stop (above threshold if unbounded).
-        trigger_position: f64,
-    },
-    AdiUltrasonic,
-    AdiPotentiometer {
-        joint_id: Option<String>,
-    },
+}
+
+fn default_revs_per_rad() -> f64 {
+    1.0 / core::f64::consts::TAU
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct SensorSpec {
     pub id: String,
     pub name: String,
-    /// 1-based Smart Port (`1..=21`), or `0` for built-in Brain ADI ports.
+    /// 1-based V5 Smart Port (`1..=21`), wired in Hub / `robot.yaml` (never CAD wires).
     pub port: u8,
-    /// Optional 1-based ADI port (`1..=8` = A..=H) when `port == 0` or on an ADI expander.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub adi_port: Option<u8>,
     #[serde(default = "default_chassis_id")]
     pub body_id: String,
-    /// Mount position `[right, forward, up]` in parent body frame (m).
+    /// Mount / laser emission origin `[right, forward, up]` in `body_id` frame (m).
     #[serde(default)]
     pub mount_m: [f64; 3],
-    /// Mount orientation `[roll, pitch, yaw]` (rad, yaw 0 = forward, +CCW).
+    /// Mount orientation `[roll, pitch, yaw]` (rad, yaw 0 = +Y forward, +CCW).
     #[serde(default)]
     pub mount_rpy_rad: [f64; 3],
     #[serde(default)]
@@ -559,21 +493,71 @@ fn default_chassis_id() -> String {
     "chassis".into()
 }
 
+/// Mandatory V5 Brain / Cortex device (real CAD part or virtual/mock Brain for Brain UI).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum BrainDeviceSpec {
+    Cad {
+        body_id: String,
+        occurrence: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        screen: Option<BrainScreenSpec>,
+    },
+    Mock {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        screen: Option<BrainScreenSpec>,
+    },
+}
+
+impl BrainDeviceSpec {
+    pub fn screen(&self) -> Option<&BrainScreenSpec> {
+        match self {
+            Self::Cad { screen, .. } | Self::Mock { screen } => screen.as_ref(),
+        }
+    }
+
+    pub fn is_mock(&self) -> bool {
+        matches!(self, Self::Mock { .. })
+    }
+}
+
+/// Mandatory V5 Battery device (real CAD part or virtual/mock Battery with real LiFePO4 physics).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum BatteryDeviceSpec {
+    Cad {
+        body_id: String,
+        occurrence: Vec<String>,
+        #[serde(default)]
+        model: BatteryModelSpec,
+    },
+    Mock {
+        #[serde(default)]
+        model: BatteryModelSpec,
+    },
+}
+
+impl BatteryDeviceSpec {
+    pub fn model(&self) -> BatteryModelSpec {
+        match *self {
+            Self::Cad { model, .. } | Self::Mock { model } => model,
+        }
+    }
+
+    pub fn is_mock(&self) -> bool {
+        matches!(self, Self::Mock { .. })
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct BrainScreenSpec {
     #[serde(default = "default_chassis_id")]
     pub body_id: String,
-    /// Center of the active LCD glass surface in `body_id` local frame (m).
     pub center_m: [f64; 3],
-    /// Unit vector along screen `+X` (left -> right across the 480 px width).
     pub right_axis: [f64; 3],
-    /// Unit vector along screen `+Y` (top -> bottom across the 240 px height).
     pub down_axis: [f64; 3],
-    /// Outward surface normal pointing out of the LCD glass.
     pub normal_axis: [f64; 3],
-    /// Active LCD width along `right_axis` (m; V5 Brain ~0.095 m).
     pub width_m: f64,
-    /// Active LCD height along `down_axis` (m; V5 Brain ~0.048 m).
     pub height_m: f64,
 }
 
@@ -585,26 +569,23 @@ pub struct OnshapeAssemblyId {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CadModelSpec {
-    #[serde(default, skip_serializing_if = "is_empty_path")]
-    pub glb_path: PathBuf,
+    /// Path relative to project root (canonically `cad/robot.ozcad/meshes.glb`).
+    pub glb_path: std::path::PathBuf,
     #[serde(default = "default_one")]
     pub metres_per_unit: f64,
+    /// Transform mapping Onshape assembly origin `(0, 0, 0)` into drivetrain origin coordinates.
     #[serde(default)]
     pub translation_m: [f64; 3],
     #[serde(default = "identity_quat")]
     pub rotation_xyzw: [f64; 4],
-    /// Maps each Rapier body ID to the full Onshape occurrence paths welded to it.
+    /// Maps each Rapier body ID to the exact Onshape occurrence paths rigidly belonging to it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub body_occurrences: BTreeMap<String, Vec<Vec<String>>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub onshape_assembly: Option<OnshapeAssemblyId>,
-    /// Maps each bindable component ID to its native Onshape instance path.
+    /// Maps each bindable CAD component ID to its native Onshape occurrence path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub component_occurrences: BTreeMap<String, Vec<String>>,
-}
-
-fn is_empty_path(path: &Path) -> bool {
-    path.as_os_str().is_empty()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -614,11 +595,11 @@ pub struct StartPoseSpec {
     pub heading_rad: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_id: Option<String>,
-    /// Optional Brain screen tap sequence `(at_ms, x, y)` to select this route on startup.
     #[serde(default)]
     pub startup_touches: Vec<(f64, i16, i16)>,
 }
 
+/// Complete runnable simulation robot specification compiled from a canonical `cad/robot.ozcad/` bundle.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct SimRobotSpec {
     #[serde(default = "default_schema_version")]
@@ -626,31 +607,34 @@ pub struct SimRobotSpec {
     pub name: String,
     #[serde(default)]
     pub source: SpecSource,
+    /// Separate drivetrain origin relative to Onshape assembly origin `(0, 0, 0)`.
+    #[serde(default)]
+    pub drivetrain_origin: DrivetrainOrigin,
     #[serde(default)]
     pub footprint: FootprintSpec,
     #[serde(default)]
     pub physics: PhysicsParams,
+    /// Mandatory Cortex/V5 Brain (from CAD or Mock).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brain: Option<BrainDeviceSpec>,
+    /// Mandatory V5 Battery (from CAD or Mock, backed by real LiFePO4 discharge physics).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery: Option<BatteryDeviceSpec>,
     #[serde(default)]
     pub bodies: Vec<BodySpec>,
     #[serde(default)]
     pub joints: Vec<JointSpec>,
     #[serde(default)]
-    pub shafts: Vec<ShaftSpec>,
-    #[serde(default)]
     pub motors: Vec<MotorSpec>,
     #[serde(default)]
     pub connections: Vec<MechanicalConnectionSpec>,
     #[serde(default)]
-    pub pneumatics: PneumaticSystemSpec,
-    #[serde(default)]
     pub sensors: Vec<SensorSpec>,
-    /// CAD component ID to stable device name in the project's `robot.yaml`.
+    /// Brain-port wiring: CAD component ID -> `robot.yaml` device key (never CAD wires).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub device_bindings: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cad: Option<CadModelSpec>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub brain_screen: Option<BrainScreenSpec>,
     #[serde(default)]
     pub start_poses: BTreeMap<String, StartPoseSpec>,
 }
@@ -659,7 +643,33 @@ const fn default_schema_version() -> u32 {
     SIM_SPEC_SCHEMA_VERSION
 }
 
-/// Helper to build a wheel/roller rigid body + revolute joint on a parent body.
+impl SimRobotSpec {
+    pub fn brain_screen(&self) -> Option<&BrainScreenSpec> {
+        self.brain.as_ref().and_then(BrainDeviceSpec::screen)
+    }
+
+    pub fn battery_model(&self) -> BatteryModelSpec {
+        self.battery
+            .as_ref()
+            .map(BatteryDeviceSpec::model)
+            .unwrap_or_default()
+    }
+
+    /// Discover and compile the project's canonical Onshape CAD bundle (`cad/robot.ozcad/`),
+    /// resolving saved Brain port bindings against `robot.yaml` when present.
+    pub fn discover(project_root: &std::path::Path) -> Result<Self, SpecError> {
+        let bundle = RobotCadBundle::load_from_project(project_root)?;
+        let robot_path = ozton_robot::source_path(project_root);
+        let robot = robot_path
+            .is_file()
+            .then(|| ozton_robot::Robot::read(&robot_path))
+            .transpose()?;
+        bundle.compile(robot.as_ref())
+    }
+}
+
+/// Helper to construct a wheel rigid body + explicit revolute joint for physics tests.
+#[allow(clippy::too_many_arguments)]
 pub fn add_wheel_assembly(
     bodies: &mut Vec<BodySpec>,
     joints: &mut Vec<JointSpec>,
@@ -685,12 +695,10 @@ pub fn add_wheel_assembly(
         spin_axis_parent[1] / ax_len,
         spin_axis_parent[2] / ax_len,
     ];
-    // Align cylinder local Z axis with `spin_axis_parent` so collider sits along wheel axle.
     let cyl_quat = quat_from_z_to(ax);
-    // Physical wheel inertia (cylinder of mass m, radius r): I_axial = 0.5*m*r^2;
-    // keep a clean floor for joint solver conditioning.
     let i_ax = (0.5 * mass_kg * radius_m * radius_m).max(0.0005);
-    let i_tr = (0.25 * mass_kg * radius_m * radius_m + mass_kg * width_m * width_m / 12.0).max(0.0004);
+    let i_tr =
+        (0.25 * mass_kg * radius_m * radius_m + mass_kg * width_m * width_m / 12.0).max(0.0004);
     let inertia_diag = [
         i_ax * ax[0].abs() + i_tr * (1.0 - ax[0].abs()),
         i_ax * ax[1].abs() + i_tr * (1.0 - ax[1].abs()),
@@ -702,12 +710,12 @@ pub fn add_wheel_assembly(
         name: name.into(),
         is_chassis: false,
         mass_kg,
-        com_local_m: [0.0, 0.0, 0.0],
+        com_local_m: [0.0; 3],
         inertia_diag_kg_m2: inertia_diag,
         initial_pos_local_m: anchor_in_parent_m,
         initial_quat_xyzw: identity_quat(),
         colliders: vec![ColliderSpec {
-            local_pos_m: [0.0, 0.0, 0.0],
+            local_pos_m: [0.0; 3],
             local_quat_xyzw: cyl_quat,
             shape: ColliderShape::Cylinder {
                 half_height_m: (width_m * 0.5).max(0.004),
@@ -723,6 +731,7 @@ pub fn add_wheel_assembly(
     joints.push(JointSpec {
         id: joint_id.clone(),
         name: format!("{name} axle"),
+        onshape_feature_id: None,
         parent_body: parent_body.into(),
         child_body: body_id,
         kind: JointKind::Revolute {
@@ -730,7 +739,7 @@ pub fn add_wheel_assembly(
             limits_rad: None,
         },
         parent_anchor_m: anchor_in_parent_m,
-        child_anchor_m: [0.0, 0.0, 0.0],
+        child_anchor_m: [0.0; 3],
         damping: 0.0008,
         stiffness: 0.0,
         home_position: 0.0,
@@ -747,198 +756,9 @@ pub fn quat_from_z_to(target: [f64; 3]) -> [f64; 4] {
     if dot < -0.999_999 {
         return [1.0, 0.0, 0.0, 0.0];
     }
-    // cross([0,0,1], target) = [-target[1], target[0], 0]
     let cx = -target[1];
     let cy = target[0];
-    let cz = 0.0;
     let w = 1.0 + dot;
-    let n = (cx * cx + cy * cy + cz * cz + w * w).sqrt().max(1e-12);
-    [cx / n, cy / n, cz / n, w / n]
-}
-
-impl SimRobotSpec {
-    pub fn read(path: &Path) -> Result<Self, SpecError> {
-        let text = fs::read_to_string(path).map_err(|source| SpecError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        let is_yaml = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml"));
-        let spec: Self = if is_yaml {
-            serde_yaml_ng::from_str(&text)?
-        } else {
-            serde_json::from_str(&text)?
-        };
-        spec.validate()?;
-        Ok(spec)
-    }
-
-    pub fn write_json(&self, path: &Path) -> Result<(), SpecError> {
-        self.validate()?;
-        let data = serde_json::to_vec_pretty(self)?;
-        let directory = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let io = |source| SpecError::Io {
-            path: path.to_path_buf(),
-            source,
-        };
-        let mut file = tempfile::NamedTempFile::new_in(directory).map_err(io)?;
-        file.write_all(&data).map_err(io)?;
-        file.as_file().sync_all().map_err(io)?;
-        file.persist(path).map_err(|error| io(error.error))?;
-        Ok(())
-    }
-
-    pub fn validate(&self) -> Result<(), SpecError> {
-        if self.schema_version != SIM_SPEC_SCHEMA_VERSION {
-            return Err(SpecError::Validation(format!(
-                "unsupported schema_version {} (expected {SIM_SPEC_SCHEMA_VERSION})",
-                self.schema_version
-            )));
-        }
-        if self.name.trim().is_empty() {
-            return Err(SpecError::Validation("robot name must not be empty".into()));
-        }
-        if !self.physics.mass_kg.is_finite() || self.physics.mass_kg <= 0.0 {
-            return Err(SpecError::Validation(
-                "physics.mass_kg must be positive".into(),
-            ));
-        }
-
-        if let Some(screen) = &self.brain_screen {
-            let dot =
-                |a: [f64; 3], b: [f64; 3]| a.into_iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
-            let [rx, ry, rz] = screen.right_axis;
-            let [dx, dy, dz] = screen.down_axis;
-            let opposite_normal = [ry * dz - rz * dy, rz * dx - rx * dz, rx * dy - ry * dx];
-            if !self.bodies.iter().any(|body| body.id == screen.body_id)
-                || !screen.center_m.into_iter().all(f64::is_finite)
-                || ![screen.width_m, screen.height_m]
-                    .into_iter()
-                    .all(|v| v.is_finite() && v > 0.0)
-                || ![screen.right_axis, screen.down_axis, screen.normal_axis]
-                    .into_iter()
-                    .all(|axis| (dot(axis, axis) - 1.0).abs() < 1e-3)
-                || (dot(opposite_normal, screen.normal_axis) + 1.0).abs() >= 1e-3
-            {
-                return Err(SpecError::Validation(
-                    "invalid Brain screen body, dimensions, or frame".into(),
-                ));
-            }
-        }
-
-        let shaft_ids: BTreeSet<&str> = self.shafts.iter().map(|s| s.id.as_str()).collect();
-        let joint_ids: BTreeSet<&str> = self.joints.iter().map(|j| j.id.as_str()).collect();
-        let node_exists = |n: &MechanicalNode| match n {
-            MechanicalNode::Shaft { id } => shaft_ids.contains(id.as_str()),
-            MechanicalNode::Joint { id } => joint_ids.contains(id.as_str()),
-        };
-
-        let mut assigned = [false; 21];
-        for m in &self.motors {
-            if !(1..=21).contains(&m.port) {
-                return Err(SpecError::Validation(format!(
-                    "motor '{}' references invalid smart port {}",
-                    m.id, m.port
-                )));
-            }
-            if std::mem::replace(&mut assigned[usize::from(m.port - 1)], true) {
-                return Err(SpecError::Validation(format!(
-                    "multiple motors assigned to port {}",
-                    m.port
-                )));
-            }
-            if !node_exists(&m.node) {
-                return Err(SpecError::Validation(format!(
-                    "motor '{}' references missing mechanical node {:?}",
-                    m.id, m.node
-                )));
-            }
-        }
-
-        for c in &self.connections {
-            if !node_exists(&c.node_a) || !node_exists(&c.node_b) {
-                return Err(SpecError::Validation(format!(
-                    "connection '{}' references missing mechanical node",
-                    c.id
-                )));
-            }
-            if !c.efficiency.is_finite() || c.efficiency <= 0.0 || c.efficiency > 1.0 {
-                return Err(SpecError::Validation(format!(
-                    "connection '{}' has invalid efficiency {}",
-                    c.id, c.efficiency
-                )));
-            }
-            match c.kind {
-                ConnectionKind::GearMesh { teeth_a, teeth_b }
-                | ConnectionKind::ChainSprocket { teeth_a, teeth_b }
-                    if teeth_a == 0 || teeth_b == 0 =>
-                {
-                    return Err(SpecError::Validation(format!(
-                        "connection '{}' must have positive tooth counts",
-                        c.id
-                    )));
-                }
-                ConnectionKind::RackAndPinion { pitch_radius_m }
-                    if !pitch_radius_m.is_finite() || pitch_radius_m.abs() < 1e-9 =>
-                {
-                    return Err(SpecError::Validation(format!(
-                        "connection '{}' has invalid pitch_radius_m",
-                        c.id
-                    )));
-                }
-                ConnectionKind::Cable { ratio_b_per_a, .. }
-                | ConnectionKind::Ratio { ratio_b_per_a }
-                    if !ratio_b_per_a.is_finite() || ratio_b_per_a.abs() < 1e-9 =>
-                {
-                    return Err(SpecError::Validation(format!(
-                        "connection '{}' has invalid ratio",
-                        c.id
-                    )));
-                }
-                _ => {}
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Auto-discover a CAD-imported simulation spec for a project directory:
-    /// 1. Explicit `OZTON_SIM_ROBOT_SPEC` env path (JSON or YAML)
-    /// 2. `<root>/sim_robot.json`, `<root>/sim_robot.yaml`, or `<root>/sim_robot.yml`
-    ///
-    /// The simulator exclusively supports CAD-imported robot assemblies (no `robot.yaml`
-    /// subsystem synthesis fallback).
-    pub fn discover(project_root: &Path) -> Result<Self, SpecError> {
-        let spec = Self::discover_cad(project_root)?;
-        if spec.device_bindings.is_empty() {
-            return Ok(spec);
-        }
-        let path = ozton_robot::source_path(project_root);
-        spec.with_project_devices(&ozton_robot::Robot::read(&path)?)
-    }
-
-    /// Read the CAD assembly with its saved physics and bindings for editing.
-    pub fn discover_cad(project_root: &Path) -> Result<Self, SpecError> {
-        if let Ok(env_path) = std::env::var("OZTON_SIM_ROBOT_SPEC") {
-            let p = PathBuf::from(env_path);
-            if p.is_file() {
-                return Self::read(&p);
-            }
-        }
-        for name in ["sim_robot.json", "sim_robot.yaml", "sim_robot.yml"] {
-            let candidate = project_root.join(name);
-            if candidate.is_file() {
-                return Self::read(&candidate);
-            }
-        }
-        Err(SpecError::Validation(format!(
-            "no CAD robot spec (sim_robot.json / sim_robot.yaml) found in {}; import an Onshape CAD assembly first",
-            project_root.display()
-        )))
-    }
+    let n = (cx * cx + cy * cy + w * w).sqrt().max(1e-12);
+    [cx / n, cy / n, 0.0, w / n]
 }

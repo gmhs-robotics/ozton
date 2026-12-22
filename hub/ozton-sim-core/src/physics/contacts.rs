@@ -1,12 +1,11 @@
-//! General-purpose component-level anisotropic contact surface solver.
+//! Anisotropic wheel & omniwheel roller contact friction solver.
 //!
-//! Operates directly on Rapier 3D contact manifolds for any collider carrying a
-//! `ColliderSurface::AnisotropicWheel` model (omni wheels, traction wheels, mecanum wheels,
-//! passive tracking wheels, or spinning rubber rollers).
-//!
-//! Normal support forces (`J_n`) come strictly from Rapier's 3D contact solver; this module
-//! computes component-level anisotropic tangential friction, rolling resistance, and
-//! contact-patch scrub and applies equal-and-opposite impulses at the 3D contact point.
+//! Normal support impulses (`J_n`) come strictly from Rapier's 3D contact solver; this module
+//! computes directional tangential friction directly on active contact manifolds:
+//! - Longitudinal (`t_roll`): Stribeck rubber traction driving the robot forward/reverse and turning.
+//! - Lateral (`t_lat`): low-friction free-spinning omniwheel roller rolling resistance + viscous
+//!   roller bearing drag for `WheelSurfaceKind::Omni` (so lateral pushing glides smoothly), vs.
+//!   high rubber lateral grip for `WheelSurfaceKind::Traction`.
 
 use rapier3d_f64::prelude::*;
 
@@ -42,14 +41,13 @@ fn stribeck_mu(v_slip: f64, mu_peak: f64, mu_slide: f64) -> f64 {
 }
 
 impl PhysicsWorld {
-    /// Solve anisotropic wheel/roller surface contacts directly on Rapier's active contact manifolds.
+    /// Solve anisotropic wheel & omniwheel roller contacts directly on Rapier's active manifolds.
     pub(super) fn step_contact_surfaces(&mut self, dt: f64) {
         let params = self.robot.physics;
         if self.engine.wheel_colliders.is_empty() {
             return;
         }
 
-        // Snapshot entries to iterate cleanly while mutating Rapier rigid bodies.
         let entries = self.engine.wheel_colliders.clone();
         let mut slip_accum = Vec::with_capacity(entries.len());
 
@@ -65,7 +63,6 @@ impl PhysicsWorld {
             let wheel_rot = wheel_pose.rotation;
             let a_world = (wheel_rot * entry.spin_axis_local).normalize_or(Vector::X);
 
-            // Effective axial spin inertia (wheel body + reflected share of connected shafts/motors).
             let wheel_ii = wheel_rb.mass_properties().effective_world_inv_inertia;
             let inv_i_body_ax = (wheel_ii * a_world).dot(a_world);
             let i_body_ax = if inv_i_body_ax > 1e-12 {
@@ -79,7 +76,6 @@ impl PhysicsWorld {
                 .unwrap_or(0.0);
             let i_spin = (i_body_ax + reflected_ax).max(0.0004);
 
-            // Effective translational & yaw inertia of the assembly carrying this wheel.
             let (sys_inv_mass, parent_com, parent_ii) = if let Some(ph) = entry.parent_body {
                 let pb = &self.engine.sim.bodies[ph];
                 let total_m = (pb.mass() + wheel_mass).max(0.05);
@@ -92,7 +88,6 @@ impl PhysicsWorld {
                 (1.0 / wheel_mass, wheel_com, wheel_ii)
             };
 
-            // Collect active contact manifolds involving this anisotropic collider.
             let mut contacts: Vec<(Option<RigidBodyHandle>, Vector, Vector, f64)> = Vec::new();
             for pair in self.engine.sim.narrow_phase.contact_pairs_with(entry.collider) {
                 if !pair.has_any_active_contact() {
@@ -123,7 +118,6 @@ impl PhysicsWorld {
                         continue;
                     }
                     let p_world = p_weighted / j_n_sum;
-                    // `manifold.data.normal` points from collider1 -> collider2; flip so `n` points INTO wheel.
                     let n = if is_c1 {
                         -manifold.data.normal
                     } else {
@@ -157,7 +151,6 @@ impl PhysicsWorld {
                     };
 
                 let v_rel = v_a - v_b;
-                // Project wheel axle onto contact tangent plane.
                 let a_proj = a_world - n * a_world.dot(n);
                 let a_proj_len = a_proj.length();
 
@@ -185,7 +178,6 @@ impl PhysicsWorld {
                     .min(mu_long_peak);
 
                 let (j_tan, slip_along) = if a_proj_len < 1e-4 {
-                    // Contact on flat side face of wheel: standard isotropic friction.
                     let v_t = v_rel - n * v_rel.dot(n);
                     let speed = v_t.length();
                     if speed > 1e-6 {
@@ -198,47 +190,45 @@ impl PhysicsWorld {
                     }
                 } else {
                     let a_tan = a_proj / a_proj_len;
-                    // Right-handed tangent basis: t_roll = a_tan x n (forward for a = -X, n = +Z), t_lat = -a_tan.
+                    // Tangent basis: `t_roll` along wheel rolling direction, `t_lat` along omni rollers.
                     let t_roll = a_tan.cross(n).normalize_or(Vector::Y);
                     let t_lat = -a_tan;
 
-                    let (u1, u2, mu1, mu2) = match entry.kind {
-                        WheelSurfaceKind::Omni | WheelSurfaceKind::Traction => {
-                            let v_s = v_rel.dot(t_roll);
-                            let mu1 = stribeck_mu(v_s, mu_long_peak, mu_long_slide);
-                            let mu2 = entry.mu_lat.unwrap_or(match entry.kind {
-                                WheelSurfaceKind::Traction => params.mu_lat_traction,
-                                _ => params.mu_lat_omni,
-                            });
-                            (t_roll, t_lat, mu1, mu2)
+                    let v_roll = v_rel.dot(t_roll);
+                    let v_lat = v_rel.dot(t_lat);
+
+                    let mu_long = stribeck_mu(v_roll, mu_long_peak, mu_long_slide);
+                    let mu_lat = entry.mu_lat.unwrap_or(match entry.kind {
+                        WheelSurfaceKind::Omni => params.mu_lat_omni,
+                        WheelSurfaceKind::Traction => params.mu_lat_traction,
+                    });
+
+                    let cap_long = (mu_long * j_n).max(1e-9);
+                    let cap_lat = (mu_lat * j_n).max(1e-9);
+
+                    let mut j_long = (-v_roll / eff_k(t_roll)).clamp(-cap_long, cap_long);
+                    let mut j_lat = match entry.kind {
+                        WheelSurfaceKind::Omni => {
+                            // Omniwheel rollers roll freely along `t_lat`: small Coulomb roller
+                            // breakaway friction + gentle roller bearing viscous damping.
+                            let j_coulomb = (-v_lat / eff_k(t_lat)).clamp(-cap_lat, cap_lat);
+                            let j_visc = (-params.roller_viscous_drag * v_lat * dt)
+                                .clamp(-cap_lat, cap_lat);
+                            (j_coulomb + j_visc).clamp(-cap_lat, cap_lat)
                         }
-                        WheelSurfaceKind::Mecanum { roller_angle_rad } => {
-                            let (sr, cr) = roller_angle_rad.sin_cos();
-                            // Free roller axis r_dir; perpendicular high-traction axis n_dir.
-                            let r_dir = (t_lat * sr + t_roll * cr).normalize_or(t_roll);
-                            let n_dir = (t_lat * cr - t_roll * sr).normalize_or(t_lat);
-                            let v_s = v_rel.dot(n_dir);
-                            let mu_n = stribeck_mu(v_s, mu_long_peak, mu_long_slide);
-                            let mu_r = entry.mu_lat.unwrap_or(0.06);
-                            (n_dir, r_dir, mu_n, mu_r)
+                        WheelSurfaceKind::Traction => {
+                            (-v_lat / eff_k(t_lat)).clamp(-cap_lat, cap_lat)
                         }
                     };
 
-                    let v1 = v_rel.dot(u1);
-                    let v2 = v_rel.dot(u2);
-                    let cap1 = (mu1 * j_n).max(1e-9);
-                    let cap2 = (mu2 * j_n).max(1e-9);
-
-                    // Exact impulse-clamped sticking + Stribeck/Coulomb elliptical friction cone.
-                    let mut j1 = (-v1 / eff_k(u1)).clamp(-cap1, cap1);
-                    let mut j2 = (-v2 / eff_k(u2)).clamp(-cap2, cap2);
-                    let cone = ((j1 / cap1).powi(2) + (j2 / cap2).powi(2)).sqrt();
+                    // Elliptical anisotropic friction cone couples longitudinal and lateral caps.
+                    let cone = ((j_long / cap_long).powi(2) + (j_lat / cap_lat).powi(2)).sqrt();
                     if cone > 1.0 {
-                        j1 /= cone;
-                        j2 /= cone;
+                        j_long /= cone;
+                        j_lat /= cone;
                     }
 
-                    // Component-level rolling resistance opposing wheel hub motion along t_roll.
+                    // Rolling resistance opposing wheel hub travel along `t_roll`.
                     let v_hub = self.engine.sim.bodies[entry.body].linvel() - v_b;
                     let v_hub_roll = v_hub.dot(t_roll);
                     let j_rr = if v_hub_roll.abs() > 1e-4 && !other_is_dynamic {
@@ -249,17 +239,15 @@ impl PhysicsWorld {
                         Vector::ZERO
                     };
 
-                    (u1 * j1 + u2 * j2 + j_rr, v_rel.dot(t_roll))
+                    (t_roll * j_long + t_lat * j_lat + j_rr, v_roll)
                 };
 
                 max_wheel_slip = max_wheel_slip.max(slip_along.abs());
 
-                // Apply Newton's 3rd law: +j_tan at p_world on wheel, -j_tan at p_world on other body!
                 if j_tan.length_squared() > 1e-18 {
                     let wb_mut = &mut self.engine.sim.bodies[entry.body];
                     wb_mut.apply_impulse_at_point(j_tan, p_world, true);
 
-                    // Contact-patch foam indentation scrub torque around contact normal `n` (floor contacts).
                     if !other_is_dynamic && params.contact_scrub_radius_m > 0.0 {
                         let w_n = wb_mut.angvel().dot(n);
                         if w_n.abs() > 1e-4 {
@@ -287,19 +275,24 @@ impl PhysicsWorld {
             slip_accum.push((wheel_com, max_wheel_slip));
         }
 
-        // Gentle linear & yaw air/carpet viscous damping on grounded chassis body.
         let ch = &mut self.engine.sim.bodies[self.engine.chassis];
         let v_ch = ch.linvel();
         let w_ch = ch.angvel();
         if params.viscous_lin_drag > 0.0 {
-            let f_visc = Vector::new(-params.viscous_lin_drag * v_ch.x, -params.viscous_lin_drag * v_ch.y, 0.0);
+            let f_visc = Vector::new(
+                -params.viscous_lin_drag * v_ch.x,
+                -params.viscous_lin_drag * v_ch.y,
+                0.0,
+            );
             ch.apply_impulse(f_visc * dt, true);
         }
         if params.viscous_yaw_drag > 0.0 {
-            ch.apply_torque_impulse(Vector::new(0.0, 0.0, -params.viscous_yaw_drag * w_ch.z) * dt, true);
+            ch.apply_torque_impulse(
+                Vector::new(0.0, 0.0, -params.viscous_yaw_drag * w_ch.z) * dt,
+                true,
+            );
         }
 
-        // Report max left/right contact slip for diagnostic telemetry (purely observational).
         let ch_pose = *self.engine.sim.bodies[self.engine.chassis].position();
         let mut slip_l = 0.0_f64;
         let mut slip_r = 0.0_f64;

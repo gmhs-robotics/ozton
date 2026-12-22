@@ -185,16 +185,23 @@ impl MotorState {
         self.gearset.ticks_per_rev()
     }
 
+    /// Software encoder position quantized to the cartridge's native tick resolution
+    /// (300 ticks/rev Blue, 900 Green/EXP, 1800 Red), contrasting with high-precision Rotation sensors.
+    pub fn quantized_position_rev(&self) -> f64 {
+        let ticks = self.ticks_per_rev().max(1.0);
+        (self.position_rev * ticks).round() / ticks
+    }
+
     /// Tare the software-visible encoder position without disturbing the physical shaft.
     pub fn set_position_rev(&mut self, rev: f64) {
         self.position_rev = rev;
         self.hold_position_rev = rev;
     }
 
-    // The configured mounting and the SDK reversal normally cancel. Changing
-    // direction at runtime reverses physical output and logical encoder travel.
+    // Physical CAD mounting polarity (`mounted_reversed`, from Hub override) XOR
+    // V5 SDK firmware direction (`reverse`, from `Motor::new(..., Direction::Reverse)`).
     fn direction(&self) -> f64 {
-        if self.reverse == self.mounted_reversed { 1.0 } else { -1.0 }
+        if self.reverse ^ self.mounted_reversed { -1.0 } else { 1.0 }
     }
 
     pub fn shaft_velocity_rpm(&self) -> f64 {
@@ -243,6 +250,16 @@ impl MotorState {
         let direction = self.direction();
         let actual_rpm = actual_rpm * direction;
         self.velocity_rpm = actual_rpm;
+        // Dead / browned-out battery removes drive bus power completely.
+        if !battery_v.is_finite() || battery_v <= 0.1 {
+            self.vel_integral = 0.0;
+            self.latched_v_cmd = 0.0;
+            self.applied_voltage_v = 0.0;
+            self.current_a = 0.0;
+            self.filtered_current_a = 0.0;
+            self.torque_nm = 0.0;
+            return 0.0;
+        }
         let v_max = self.max_voltage_v().min(battery_v);
         let max_rpm = self.max_rpm().max(1.0);
         let tau_stall = self.stall_torque_nm();

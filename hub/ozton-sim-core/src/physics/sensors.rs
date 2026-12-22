@@ -1,6 +1,9 @@
-//! 3D Sensor simulation: 100 Hz synced IMU with mount transport acceleration,
-//! 33 ms staggered Rapier 3D Distance raycasts, 100 Hz Rotation sensors, 20 ms Optical & GPS,
-//! and realistic battery voltage sag.
+//! 3D Sensor simulation & real V5 Smart Battery discharge stepping:
+//! - Real LiFePO4 battery discharge, sag, heating, and dead-battery cutoff
+//! - 100 Hz IMU with mount transport acceleration
+//! - 100 Hz high-precision Rotation sensors (reading explicit revolute joints directly; supports
+//!   sharing a shaft/revolute joint with a motor simultaneously)
+//! - 33 ms staggered Rapier 3D raycast Distance sensors
 
 use std::collections::BTreeMap;
 
@@ -10,17 +13,12 @@ use super::{
     world::{G, PIECE},
     PhysicsWorld,
 };
-use crate::{
-    field::{GamePieceKind, PinHalfColor},
-    spec::{MechanicalNode, RotationTarget, SensorKind, SimRobotSpec},
-};
+use crate::spec::{SensorKind, SimRobotSpec};
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Sampling {
     pub last_imu_ms: u32,
     pub last_rot_ms: u32,
-    pub last_opt_ms: u32,
-    pub last_gps_ms: u32,
     pub dist_next_ms: BTreeMap<u8, f64>,
 }
 
@@ -30,7 +28,6 @@ impl Sampling {
         let mut dist_idx = 0usize;
         for sensor in &robot.sensors {
             if matches!(sensor.kind, SensorKind::Distance) {
-                // Hardware VL53L1X staggered ~33 ms cadence
                 s.dist_next_ms
                     .insert(sensor.port, 10.0 + (dist_idx as f64) * 8.0);
                 dist_idx += 1;
@@ -41,41 +38,23 @@ impl Sampling {
 }
 
 impl PhysicsWorld {
-    pub(super) fn sample_sensors(&mut self, _dt: f64) {
+    pub(super) fn sample_sensors(&mut self, dt: f64) {
         let now_ms = self.sim_time_s * 1000.0;
         let now_u32 = (now_ms as u32).max(1);
 
-        // 0. Battery sag from real total motor current draw.
-        let total_a: f64 = 1.0 + self.motors.iter().map(|m| m.current_a).sum::<f64>();
-        self.battery_current_a = total_a;
-        let nom = self.robot.physics.battery_nominal_v;
-        let r_int = self.robot.physics.battery_internal_r_ohm;
-        self.battery_v = (nom - total_a * r_int).clamp(10.5, 13.0);
-
-        // A built-in limit switch closes toward the nearer joint endpoint.
-        // Unbounded joints use the increasing direction. Reversed inverts the signal.
-        for sensor in &self.robot.sensors {
-            let (0, Some(port @ 1..=8), SensorKind::AdiLimit {
-                joint_id: Some(id), trigger_position,
-            }) = (sensor.port, sensor.adi_port, &sensor.kind) else {
-                continue;
-            };
-            let Some(index) = self.robot.joints.iter().position(|j| &j.id == id) else {
-                continue;
-            };
-            let limits = match self.robot.joints[index].kind {
-                crate::JointKind::Revolute { limits_rad, .. } => limits_rad,
-                crate::JointKind::Prismatic { limits_m, .. } => limits_m,
-                crate::JointKind::Cylindrical { linear_limits_m, .. } => linear_limits_m,
-                _ => None,
-            };
-            let low = limits.is_some_and(|[lo, hi]| *trigger_position < (lo + hi) * 0.5);
-            let pos = self.joints[index].position;
-            let pressed = if low { pos <= *trigger_position } else { pos >= *trigger_position };
-            self.adi[usize::from(port - 1)].value = i32::from(pressed ^ sensor.reversed);
+        // 0. Real V5 LiFePO4 battery discharge, sag, heating, and dead-battery shutdown,
+        //    aggregating Brain idle draw + motor current + Smart Port sensor current.
+        let motor_a: f64 = self.motors.iter().map(|m| m.current_a).sum();
+        let sensor_a = self.brain.sensor_bus_draw_a(&self.robot.sensors);
+        self.battery.step(motor_a + sensor_a, dt);
+        self.brain.sync_power(&self.battery);
+        self.battery_v = self.battery.terminal_v;
+        self.battery_current_a = self.battery.current_a;
+        if !self.brain.is_powered {
+            return;
         }
 
-        // 1. IMU sampled at 100 Hz (heading, attitude, gyro, and transport accel on same tick!).
+        // 1. IMU sampled at 100 Hz.
         if now_u32 >= self.engine.sensors.last_imu_ms.saturating_add(10) {
             self.engine.sensors.last_imu_ms = now_u32;
             let imu_mount = self
@@ -85,9 +64,21 @@ impl PhysicsWorld {
                 .find(|s| matches!(s.kind, SensorKind::Imu))
                 .map_or([0.0; 3], |s| s.mount_m);
             let noise_dps = self.robot.physics.imu_gyro_noise_dps;
-            let n_x = if noise_dps > 0.0 { self.rng.next_gaussian() * noise_dps } else { 0.0 };
-            let n_y = if noise_dps > 0.0 { self.rng.next_gaussian() * noise_dps } else { 0.0 };
-            let n_z = if noise_dps > 0.0 { self.rng.next_gaussian() * noise_dps } else { 0.0 };
+            let n_x = if noise_dps > 0.0 {
+                self.rng.next_gaussian() * noise_dps
+            } else {
+                0.0
+            };
+            let n_y = if noise_dps > 0.0 {
+                self.rng.next_gaussian() * noise_dps
+            } else {
+                0.0
+            };
+            let n_z = if noise_dps > 0.0 {
+                self.rng.next_gaussian() * noise_dps
+            } else {
+                0.0
+            };
 
             let body = &self.engine.sim.bodies[self.engine.chassis];
             let rot = body.position().rotation;
@@ -95,7 +86,6 @@ impl PhysicsWorld {
             let a_orig = Vector::from(self.engine.accel_body);
             let alpha = Vector::from(self.engine.alpha_body);
             let r_m = Vector::from(imu_mount);
-            // Specific force at IMU mount: a_sensor = a_origin + alpha x r + w x (w x r) + g_local
             let g_local = rot.inverse() * Vector::new(0.0, 0.0, G);
             let a_sensor = a_orig + alpha.cross(r_m) + w_local.cross(w_local.cross(r_m)) + g_local;
 
@@ -113,53 +103,28 @@ impl PhysicsWorld {
             }
         }
 
-        // 2. Rotation sensors at 100 Hz.
+        // 2. High-precision Rotation sensors at 100 Hz (0.088 deg / 4096 counts/rev resolution),
+        //    reading their explicitly mated revolute joint directly (compatible with a motor on the same joint).
         if now_u32 >= self.engine.sensors.last_rot_ms.saturating_add(10) {
             self.engine.sensors.last_rot_ms = now_u32;
+            const CDEG_STEP: f64 = 36_000.0 / 4096.0;
             for s in &self.robot.sensors {
-                let SensorKind::Rotation { ref target } = s.kind else {
+                let SensorKind::Rotation {
+                    ref joint_id,
+                    revs_per_rad,
+                } = s.kind
+                else {
                     continue;
                 };
-                let (raw_cdeg, raw_vel_cdeg_s) = match target {
-                    RotationTarget::Node {
-                        node,
-                        revs_per_unit,
-                    } => match node {
-                        MechanicalNode::Joint { id } => {
-                            if let Some(j) = self.joints.iter().find(|j| &j.id == id) {
-                                (
-                                    j.position * revs_per_unit * 36000.0,
-                                    j.velocity * revs_per_unit * 36000.0,
-                                )
-                            } else {
-                                (0.0, 0.0)
-                            }
-                        }
-                        MechanicalNode::Shaft { id } => {
-                            if let Some(idx) = self.robot.shafts.iter().position(|sh| &sh.id == id)
-                                && let Some(sh) = self.engine.mechanics.shaft_state(idx)
-                            {
-                                (
-                                    sh.angle_rad * revs_per_unit * 36000.0,
-                                    sh.omega_radps * revs_per_unit * 36000.0,
-                                )
-                            } else {
-                                (0.0, 0.0)
-                            }
-                        }
-                    },
-                    RotationTarget::MotorPort { motor_port, ratio } => {
-                        if (1..=21).contains(motor_port) {
-                            let m = &self.motors[(*motor_port - 1) as usize];
-                            (
-                                m.shaft_position_rev() * ratio * 36000.0,
-                                (m.shaft_velocity_rpm() / 60.0) * ratio * 36000.0,
-                            )
-                        } else {
-                            (0.0, 0.0)
-                        }
-                    }
-                };
+                let (raw_cdeg, raw_vel_cdeg_s) = self
+                    .joints
+                    .iter()
+                    .find(|j| &j.id == joint_id)
+                    .map_or((0.0, 0.0), |j| {
+                        let q_pos =
+                            ((j.position * revs_per_rad * 36_000.0) / CDEG_STEP).round() * CDEG_STEP;
+                        (q_pos, j.velocity * revs_per_rad * 36_000.0)
+                    });
                 if let Some(rot) = self.sensors.rotations.get_mut(&s.port) {
                     let sign = if rot.reverse { -1.0 } else { 1.0 };
                     rot.position_cdeg = (sign * raw_cdeg + rot.offset_cdeg).round() as i32;
@@ -169,7 +134,7 @@ impl PhysicsWorld {
             }
         }
 
-        // 3. Distance sensors (VL53L1X 33 ms staggered cadence) using real 3D Rapier raycasts!
+        // 3. Distance sensors (VL53L1X 33 ms staggered cadence) via 3D Rapier raycasts.
         let dist_noise = self.robot.physics.distance_noise_m;
         let distance_sensors: Vec<(u8, String, [f64; 3], [f64; 3])> = self
             .robot
@@ -197,7 +162,6 @@ impl PhysicsWorld {
             };
             let body_pose = *self.engine.sim.bodies[bh].position();
             let origin = body_pose.transform_point(Vector::from(mount_m));
-            // Beam points along +Y in mount frame (yaw=0 -> forward, +yaw -> CCW left).
             let mount_rot = Rotation::from_rotation_z(rpy[2])
                 * Rotation::from_rotation_y(rpy[1])
                 * Rotation::from_rotation_x(rpy[0]);
@@ -255,99 +219,5 @@ impl PhysicsWorld {
                 }
             }
         }
-
-        // 4. Optical sensors (20 ms cadence) detecting nearby game piece color & proximity.
-        if now_u32 >= self.engine.sensors.last_opt_ms.saturating_add(20) {
-            self.engine.sensors.last_opt_ms = now_u32;
-            let opt_sensors: Vec<(u8, String, [f64; 3], [f64; 3])> = self
-                .robot
-                .sensors
-                .iter()
-                .filter(|s| matches!(s.kind, SensorKind::Optical))
-                .map(|s| (s.port, s.body_id.clone(), s.mount_m, s.mount_rpy_rad))
-                .collect();
-            for (port, body_id, mount_m, rpy) in opt_sensors {
-                let Some(&bh) = self.engine.links.get(&body_id).or(Some(&self.engine.chassis)) else {
-                    continue;
-                };
-                let body_pose = *self.engine.sim.bodies[bh].position();
-                let origin = body_pose.transform_point(Vector::from(mount_m));
-                let mount_rot = Rotation::from_rotation_z(rpy[2])
-                    * Rotation::from_rotation_y(rpy[1])
-                    * Rotation::from_rotation_x(rpy[0]);
-                let dir = (body_pose.rotation * (mount_rot * Vector::Y)).normalize_or(Vector::Y);
-                let ray = Ray::new(origin, dir);
-                let filter = QueryFilter::default().groups(InteractionGroups::new(
-                    Group::ALL,
-                    !Group::GROUP_1,
-                    InteractionTestMode::And,
-                ));
-                let hit = self.engine.sim.cast_ray(&ray, 0.20, false, filter);
-                if let Some(opt) = self.sensors.opticals.get_mut(&port) {
-                    opt.timestamp_ms = now_u32;
-                    if let Some((ch, toi)) = hit {
-                        let prox = ((1.0 - (toi / 0.20).clamp(0.0, 1.0)) * 255.0).round() as u32;
-                        opt.proximity = prox;
-                        let ud = self
-                            .engine
-                            .sim
-                            .colliders
-                            .get(ch)
-                            .map_or(0, |c| c.user_data);
-                        if ud >= PIECE && ((ud - PIECE) as usize) < self.pieces.len() {
-                            let p = &self.pieces[(ud - PIECE) as usize];
-                            let (h, s, b) = piece_hsv(p);
-                            opt.hue_deg = h;
-                            opt.saturation = s;
-                            opt.brightness = b;
-                        } else {
-                            opt.hue_deg = 0.0;
-                            opt.saturation = 0.0;
-                            opt.brightness = 0.35;
-                        }
-                    } else {
-                        opt.proximity = 0;
-                        opt.hue_deg = 0.0;
-                        opt.saturation = 0.0;
-                        opt.brightness = 0.05;
-                    }
-                }
-            }
-        }
-
-        // 5. GPS sensors (20 ms cadence).
-        if now_u32 >= self.engine.sensors.last_gps_ms.saturating_add(20) {
-            self.engine.sensors.last_gps_ms = now_u32;
-            let (s, c) = self.chassis.heading_rad.sin_cos();
-            for sensor in &self.robot.sensors {
-                if !matches!(sensor.kind, SensorKind::Gps) {
-                    continue;
-                }
-                if let Some(gps) = self.sensors.gps.get_mut(&sensor.port) {
-                    let [mr, mf, _] = sensor.mount_m;
-                    gps.x_m = self.chassis.x_m + mr * c - mf * s;
-                    gps.y_m = self.chassis.y_m + mr * s + mf * c;
-                    gps.heading_deg =
-                        (-(self.chassis.heading_rad + sensor.mount_rpy_rad[2]).to_degrees())
-                            .rem_euclid(360.0);
-                    gps.status = 1;
-                    gps.timestamp_ms = now_u32;
-                }
-            }
-        }
-
-    }
-}
-
-fn piece_hsv(p: &crate::field::DynamicPieceState) -> (f64, f64, f64) {
-    match p.kind {
-        GamePieceKind::Pin => match p.pin_halves.map(|h| h[0]) {
-            Some(PinHalfColor::Red) => (4.0, 0.92, 0.85),
-            Some(PinHalfColor::Blue) => (215.0, 0.90, 0.85),
-            Some(PinHalfColor::Yellow) => (54.0, 0.92, 0.92),
-            None => (54.0, 0.5, 0.5),
-        },
-        GamePieceKind::Cup => (0.0, 0.05, 0.55),
-        GamePieceKind::Custom(_) => (120.0, 0.5, 0.6),
     }
 }
