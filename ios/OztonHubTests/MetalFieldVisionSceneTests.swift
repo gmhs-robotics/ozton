@@ -191,6 +191,35 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
         }
     }
 
+    func testFarStripContributesWhenGlareErasesSomeColumns() throws {
+        let map = try FieldLandmarkMap.load()
+        let vision = try makeVision()
+        let k = CameraIntrinsics(fx: 1560, fy: 1560, cx: 1920, cy: 1080,
+                                 width: 3840, height: 2160, source: .synthetic)
+        let eye = SIMD3<Double>(0, -1.55, 1.05)
+        let lookAt = SIMD3<Double>(0, 1.60, 0.22)
+        var reference: SIMD3<Double>?
+        for offset in [0, 5] {
+            // No 22-column stretch is complete, but a longer stock word
+            // uniquely identifies the strip despite the missing contrast.
+            let glare = Set(stride(from: offset, to: map.gps.columnsPerStrip, by: 10))
+            let frame = try renderSyntheticGPSField(
+                map: map, width: k.width, height: k.height, intrinsics: k, eye: eye, lookAt: lookAt,
+                visibleStripIDs: [1, 3, 4], erasedColumns: [3: glare], extendOuterEdgesFor: [3]
+            )
+            let result = vision.analyze(frame, orientation: .up, intrinsics: k, collectDiagnostics: true)
+            let pose = try XCTUnwrap(result.pose)
+            let diagnostics = try XCTUnwrap(result.diagnostics)
+            XCTAssertEqual(Set(diagnostics.gpsSlots.filter(\.acceptedInlier).map(\.stripID)), [1, 4])
+            XCTAssertEqual(Set(pose.stripIDs), [1, 3, 4])
+            XCTAssertTrue(diagnostics.gpsJunctionInliers.contains { $0.stripID == 3 && $0.points > 0 })
+            let position = SIMD3(pose.xM, pose.yM, pose.zM)
+            XCTAssertLessThan(simd_distance(position, eye), 0.08)
+            if let reference { XCTAssertLessThan(simd_distance(position, reference), 0.02) }
+            reference = position
+        }
+    }
+
     func testStrayPartialAndPixelNoiseDoNotKillValidPose() throws {
         let map = try FieldLandmarkMap.load()
         let vision = try makeVision()

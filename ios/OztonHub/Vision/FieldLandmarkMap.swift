@@ -30,6 +30,28 @@ struct FieldLandmarkMap: Decodable, Sendable {
         }
 
         var columnWidth: Float { 2 * innerWallM / Float(columnsPerStrip) }
+
+        /// Minimum distance between any two registered words at this length.
+        /// Two words cannot explain the same observation within this distance
+        /// when each wrong bit costs two and each unreadable bit costs one.
+        func minimumCodeDistance(length: Int, pattern: [UInt8]) -> UInt32 {
+            let mask = UInt32.max >> (UInt32.bitWidth - length)
+            var words: [UInt32] = []
+            for strip in strips {
+                var word: UInt32 = 0
+                for column in 0..<columnsPerStrip {
+                    word = ((word << 1) | UInt32(pattern[(strip.phase + column) % pattern.count])) & mask
+                    if column + 1 >= length { words.append(word) }
+                }
+            }
+            var minimum = length
+            for index in words.indices {
+                for other in words[..<index] {
+                    minimum = min(minimum, (words[index] ^ other).nonzeroBitCount)
+                }
+            }
+            return UInt32(minimum)
+        }
     }
 
     struct Tag: Decodable, Sendable {

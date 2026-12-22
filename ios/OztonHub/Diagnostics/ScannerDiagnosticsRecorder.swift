@@ -12,6 +12,7 @@ struct StripSlotDiagnostic: Codable, Equatable, Sendable {
     let quality: UInt32
     let acceptedInlier: Bool
     let rejectionReason: String?
+    var reprojectionRMSEPx: Float? = nil
 
     enum CodingKeys: String, CodingKey {
         case slot
@@ -21,6 +22,7 @@ struct StripSlotDiagnostic: Codable, Equatable, Sendable {
         case quality
         case acceptedInlier = "accepted_inlier"
         case rejectionReason = "rejection_reason"
+        case reprojectionRMSEPx = "reprojection_rmse_px"
     }
 }
 

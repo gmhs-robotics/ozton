@@ -16,6 +16,7 @@ extension MetalFieldVisionTestCase {
         lookAt: SIMD3<Double>,
         visibleStripIDs: Set<UInt32> = [1, 2, 3, 4],
         occludeColumnRanges: [UInt32: ClosedRange<Int>] = [:],
+        erasedColumns: [UInt32: Set<Int>] = [:],
         extendOuterEdgesFor: Set<UInt32> = [],
         noiseAmplitude: Double = 0.0
     ) throws -> CVPixelBuffer {
@@ -80,7 +81,7 @@ extension MetalFieldVisionTestCase {
 
                 let occluded = occludeColumnRanges[strip.id]
                 for c in 0..<cols {
-                    if let occluded, occluded.contains(c) { continue }
+                    if occluded?.contains(c) == true || erasedColumns[strip.id]?.contains(c) == true { continue }
                     let bit = pattern[(strip.phase + c) % pattern.count] == 1
                     let x0 = origin + tangent * (Double(c) * colWidth)
                     let x1 = origin + tangent * (Double(c + 1) * colWidth)

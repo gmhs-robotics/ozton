@@ -96,12 +96,18 @@ final class MetalFieldVision {
         self.map = map
         engine = try MetalFieldEngine(device: device)
         func point(_ values: [Float]) -> SIMD4<Float> { SIMD4(values[0], values[1], values[2], 0) }
+        let pattern = map.gps.pattern
+        // Thirty columns give the stock strips distance six, enough to recover
+        // either two wrong bits plus one erasure or five erasures.
+        let correctionLength: UInt32 = 30
+        let distance = map.gps.minimumCodeDistance(length: Int(correctionLength), pattern: pattern)
+        let correction = correctionLength | (distance << 16)
         strips = try engine.buffer(map.gps.strips.map { strip in
             MetalStrip(
                 origin: point(strip.startTopCornerM),
                 column: point(strip.columnTangent) * map.gps.columnWidth,
                 down: SIMD4(0, 0, -map.gps.rowHeightM, 0),
-                identity: SIMD4(strip.id, UInt32(strip.phase), UInt32(map.gps.columnsPerStrip), 0)
+                identity: SIMD4(strip.id, UInt32(strip.phase), UInt32(map.gps.columnsPerStrip), correction)
             )
         })
         let declaredRobotIDs = map.apriltag.robotIdRange
@@ -115,7 +121,7 @@ final class MetalFieldVision {
         robotTagCount = robotTags.count
         tags = try engine.buffer(robotTags)
         cells = try engine.buffer(map.apriltag.bitCells.map { SIMD2($0[0], $0[1]) })
-        code = try engine.buffer(map.gps.pattern)
+        code = try engine.buffer(pattern)
     }
 
     static func make() -> MetalFieldVision? {
@@ -259,7 +265,10 @@ final class MetalFieldVision {
                     bits: Int(obs.world.1.w.rounded()),
                     quality: obs.identity.w,
                     acceptedInlier: accepted,
-                    rejectionReason: reason
+                    rejectionReason: reason,
+                    reprojectionRMSEPx: localized ? intrinsics.flatMap {
+                        Self.reprojectionError(obs, pose: result, intrinsics: $0)
+                    } : nil
                 ))
             }
             return FieldDiagnosticsSnapshot(
@@ -364,5 +373,27 @@ final class MetalFieldVision {
 
     private func vector(_ point: SIMD4<Float>) -> SIMD3<Double> {
         SIMD3(Double(point.x), Double(point.y), Double(point.z))
+    }
+
+    private static func reprojectionError(
+        _ observation: MetalObservation, pose: MetalPose, intrinsics: CameraIntrinsics
+    ) -> Float? {
+        func xyz(_ p: SIMD4<Float>) -> SIMD3<Float> { SIMD3(p.x, p.y, p.z) }
+        let forward = xyz(pose.forward)
+        let up = xyz(pose.up)
+        let worldToCamera = simd_transpose(simd_float3x3(simd_cross(forward, up), -up, forward))
+        let eye = xyz(pose.center)
+        let focal = SIMD2(Float(intrinsics.fx), Float(intrinsics.fy))
+        let center = SIMD2(Float(intrinsics.cx), Float(intrinsics.cy))
+        let points = [observation.world.0, observation.world.1, observation.world.2, observation.world.3]
+        let pixels = [observation.image.0, observation.image.1, observation.image.2, observation.image.3]
+        var squaredError: Float = 0
+        for (world, pixel) in zip(points, pixels) {
+            let p = worldToCamera * (xyz(world) - eye)
+            guard p.z > 0 else { return nil }
+            let reprojection = focal * SIMD2(p.x, p.y) / p.z + center
+            squaredError += simd_length_squared(reprojection - pixel)
+        }
+        return squaredError.isFinite ? sqrt(squaredError / 4) : nil
     }
 }
