@@ -4,7 +4,7 @@
 
 ## What it does
 
-- **Offline Metal GPS field scan** (**Tools → Field scan**): reads stock VEX GPS wall strips on the GPU using the bundled field map (`hub/ozton-hub/companion/field-map/v1.json`, `ozton-vex-gps` revision 1) and live per-frame AVFoundation intrinsics. Solid outlines mark observed GPS strips; dashed lines mark the inferred field boundary.
+- **Offline Metal GPS field scan** (**Tools → Field scan**): reads stock VEX GPS wall strips on the GPU using the bundled field map (`hub/ozton-hub/companion/field-map/v1.json`, `ozton-vex-gps` revision 1) and live per-frame AVFoundation intrinsics. Solid lines mark observed GPS sections. Dashed lines show the full mapped outline of identified strips and the optional field boundary.
 - **Independent robot AprilTags**: detects `tag36h11` markers (IDs 200–255) separately from field pose so chassis tags never corrupt camera localization.
 - **Stationary tripod robot reference**. Mount a horizontal, up-facing `tag36h11` on the chassis. The iPhone verifies a stationary two-wall GPS lock for half a second and fits the robot origin and heading on the GPU. The robot observation carries its exposure timestamp.
 - **Capture**. **Settings → Camera Capture** lets you choose a supported calibrated wide-camera mode. Auto prefers 3840×2160 at 120 fps when supported. The selected resolution stays fixed during the scan. The scanner reports delivery limits and shows the capture and analysis rates separately.

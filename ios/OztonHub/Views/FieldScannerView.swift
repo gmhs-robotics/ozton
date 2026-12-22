@@ -107,7 +107,7 @@ struct FieldScannerView: View {
                 .padding(.vertical, 6)
                 .background(Color(hex: 0x0C0D10, alpha: 0.72), in: Capsule())
                 .padding(.top, 10)
-                .accessibilityLabel("Solid lines show observed GPS strips. Dashed lines show inferred field edges.")
+                .accessibilityLabel("Solid lines show observed GPS sections. Dashed lines show mapped strip and field edges.")
         }
     }
 
