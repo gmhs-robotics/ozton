@@ -6,6 +6,10 @@ using namespace metal;
 constant uint kMaxActiveGPSTiles = 16384;
 constant uint kMaxGPSObservations = 8192;
 constant uint kGPSSlotsPerStrip = 2;
+constant uint kGPSMinCodeBits = 22;
+constant uint kGPSMaxCodeErrors = 2;
+constant float kGPSMinCodeContrast = 0.12f;
+constant float kPoseInlierPx = 4.0f;
 
 struct FrameParameters {
     float4 intrinsics; // fx, fy, cx, cy in upright pixel coordinates. Zero focal length means no calibration.
@@ -47,6 +51,17 @@ struct PoseResult {
     float4 forwardRMSE;
     float4 upInlierRatio;
     uint4 details; // status, points, contributing landmark mask low, contributing landmark mask high
+    uint4 junctionCounts; // accepted center-code correspondences by strip index
+};
+
+struct VerifiedStrip {
+    float2 image[4];
+    uint4 span; // strip ID (zero when absent), first column, column count, reserved
+};
+
+struct GPSJunction {
+    float4 world;
+    float2 image;
 };
 
 constexpr sampler linearPixels(coord::pixel, address::clamp_to_edge, filter::linear);

@@ -16,6 +16,7 @@ extension MetalFieldVisionTestCase {
         lookAt: SIMD3<Double>,
         visibleStripIDs: Set<UInt32> = [1, 2, 3, 4],
         occludeColumnRanges: [UInt32: ClosedRange<Int>] = [:],
+        extendOuterEdgesFor: Set<UInt32> = [],
         noiseAmplitude: Double = 0.0
     ) throws -> CVPixelBuffer {
         let buffer = try allocateFrame(width: width, height: height)
@@ -85,8 +86,9 @@ extension MetalFieldVisionTestCase {
                     let x1 = origin + tangent * (Double(c + 1) * colWidth)
                     for row in 0..<2 {
                         let isBlack = (row == 0) ? bit : !bit
-                        let z0 = down * Double(row)
-                        let z1 = down * Double(row + 1)
+                        let extensionRows = extendOuterEdgesFor.contains(strip.id) ? 3.0 : 0.0
+                        let z0 = down * (Double(row) - (row == 0 ? extensionRows : 0))
+                        let z1 = down * (Double(row + 1) + (row == 1 ? extensionRows : 0))
                         guard let p0 = project(x0 + z0),
                               let p1 = project(x1 + z0),
                               let p2 = project(x1 + z1),

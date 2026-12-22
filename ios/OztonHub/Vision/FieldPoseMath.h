@@ -111,11 +111,38 @@ struct PoseMetrics {
     ulong mask;
 };
 
+inline float accumulateReprojection(CameraTransform pose, float4 K, float3 world, float2 image,
+                                    float sampleWeight, thread float &cost, thread float (&H)[6][6],
+                                    thread float (&rhs)[6], bool derivatives) {
+    constexpr float huber = 2.5f;
+    float3 pc = pose.rotation * world + pose.translation;
+    if (!all(isfinite(pc)) || pc.z <= 0.03f) {
+        cost += 10000 * sampleWeight;
+        return INFINITY;
+    }
+    float invZ = 1 / pc.z;
+    float2 residual = image - (K.xy * (pc.xy * invZ) + K.zw);
+    float error = length(residual);
+    cost += sampleWeight * (error <= huber ? 0.5f * error * error : huber * (error - 0.5f * huber));
+    if (!derivatives) return error;
+
+    float weight = sampleWeight * (error <= huber ? 1 : huber / error);
+    float3 du(K.x * invZ, 0, -K.x * pc.x * invZ * invZ);
+    float3 dv(0, K.y * invZ, -K.y * pc.y * invZ * invZ);
+    float3 ru = cross(pc, du), rv = cross(pc, dv);
+    float u[6] = {du.x, du.y, du.z, ru.x, ru.y, ru.z};
+    float v[6] = {dv.x, dv.y, dv.z, rv.x, rv.y, rv.z};
+    for (uint row = 0; row < 6; ++row) {
+        rhs[row] += weight * (u[row] * residual.x + v[row] * residual.y);
+        for (uint col = 0; col <= row; ++col)
+            H[row][col] += weight * (u[row] * u[col] + v[row] * v[col]);
+    }
+    return error;
+}
+
 inline PoseMetrics evaluatePose(CameraTransform pose, float4 K, device const LandmarkObservation *landmarks,
                                 uint count, ulong allowedMask, thread float (&H)[6][6],
                                 thread float (&rhs)[6], bool derivatives = true) {
-    constexpr float huber = 2.5f;
-    constexpr float inlierPx = 4.0f;
     PoseMetrics metrics = {};
     float3 eye = transpose(pose.rotation) * -pose.translation;
     for (uint i = 0; i < count; ++i) {
@@ -132,29 +159,9 @@ inline PoseMetrics evaluatePose(CameraTransform pose, float4 K, device const Lan
         float squaredError = 0;
         metrics.points += 4;
         for (uint k = 0; k < 4; ++k) {
-            float3 pc = pose.rotation * landmarks[i].world[k].xyz + pose.translation;
-            if (!all(isfinite(pc)) || pc.z <= 0.03f) {
-                metrics.cost += 10000 * patchWeight;
-                continue;
-            }
-            float invZ = 1 / pc.z;
-            float2 projected = K.xy * (pc.xy * invZ) + K.zw;
-            float2 residual = landmarks[i].image[k] - projected;
-            float error = length(residual);
-            if (error <= inlierPx) { squaredError += error * error; ++inliers; }
-            if (!derivatives) continue;
-            float weight = patchWeight * (error <= huber ? 1 : huber / error);
-            metrics.cost += patchWeight * (error <= huber ? 0.5f * error * error : huber * (error - 0.5f * huber));
-            float3 du(K.x * invZ, 0, -K.x * pc.x * invZ * invZ);
-            float3 dv(0, K.y * invZ, -K.y * pc.y * invZ * invZ);
-            float3 ru = cross(pc, du), rv = cross(pc, dv);
-            float u[6] = {du.x, du.y, du.z, ru.x, ru.y, ru.z};
-            float v[6] = {dv.x, dv.y, dv.z, rv.x, rv.y, rv.z};
-            for (uint row = 0; row < 6; ++row) {
-                rhs[row] += weight * (u[row] * residual.x + v[row] * residual.y);
-                for (uint col = 0; col <= row; ++col)
-                    H[row][col] += weight * (u[row] * u[col] + v[row] * v[col]);
-            }
+            float error = accumulateReprojection(pose, K, landmarks[i].world[k].xyz, landmarks[i].image[k],
+                                                 patchWeight, metrics.cost, H, rhs, derivatives);
+            if (error <= kPoseInlierPx) { squaredError += error * error; ++inliers; }
         }
         // Printed strips have one visible face. Check its half-space using mapped corners.
         float3 origin = landmarks[i].world[0].xyz;

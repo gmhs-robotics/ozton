@@ -1,4 +1,4 @@
-#include "FieldPoseMath.h"
+#include "FieldPoseJunctions.h"
 
 namespace {
 
@@ -105,7 +105,7 @@ kernel void fieldPoseCandidates(constant FrameParameters &frame [[buffer(0)]],
         score = refined;
     }
 
-    PoseResult result;
+    PoseResult result = {};
     if (buildPoseResult(pose, score, score.points, result)) results[index] = result;
 }
 
@@ -151,4 +151,46 @@ kernel void fieldPoseSelect(constant FrameParameters &frame [[buffer(0)]],
     }
     winner.details.y &= 0xFFFFu;
     result = winner;
+}
+
+kernel void fieldPoseRefineJunctions(constant FrameParameters &frame [[buffer(0)]],
+                                    device const LandmarkObservation *landmarks [[buffer(1)]],
+                                    device const StripLandmark *strips [[buffer(2)]],
+                                    device const GPSJunction *points [[buffer(3)]],
+                                    device const uint *counts [[buffer(4)]],
+                                    device PoseResult &result [[buffer(5)]]) {
+    if (result.details.x != 1) return;
+    uint measuredPoints = 0;
+    for (uint i = 0; i < frame.counts.z; ++i) measuredPoints += counts[i];
+    if (!measuredPoints) return;
+    uint count = kGPSSlotsPerStrip * frame.counts.z;
+    JunctionSet junctions = {points, counts, strips, frame.counts.z};
+    float3 forward = result.forwardRMSE.xyz, up = result.upInlierRatio.xyz;
+    float3x3 rotation = transpose(float3x3(cross(forward, up), -up, forward));
+    CameraTransform seed = {rotation, rotation * -result.centerHeading.xyz};
+    ulong mask = ulong(result.details.z) | (ulong(result.details.w) << 32);
+    float4 K = frame.intrinsics;
+    float H[6][6] = {}, step[6] = {};
+    PoseMetrics baseline = evaluatePose(seed, K, landmarks, count, mask, H, step);
+    uint rawPointCount = scorePose(seed, K, landmarks, count).points;
+    uint4 observed = addJunctions(seed, K, junctions, baseline, H, step, true);
+    if (!sumJunctions(observed) || !solveNormal(H, step)) return;
+
+    // The seed is already close enough to associate the code. One local
+    // reprojection update with backtracking preserves the independent inliers.
+    for (uint attempt = 0; attempt < 4; ++attempt) {
+        CameraTransform trial = applyUpdate(seed, step);
+        float unusedH[6][6], unusedRhs[6];
+        PoseMetrics score = evaluatePose(trial, K, landmarks, count, mask, unusedH, unusedRhs, false);
+        uint4 accepted = addJunctions(trial, K, junctions, score, unusedH, unusedRhs, false);
+        PoseResult refined = {};
+        if (score.mask == mask && all(accepted >= observed) && score.cost <= baseline.cost &&
+            buildPoseResult(trial, score, rawPointCount + measuredPoints, refined)) {
+            refined.details.y &= 0xFFFFu;
+            refined.junctionCounts = accepted;
+            result = refined;
+            return;
+        }
+        for (uint i = 0; i < 6; ++i) step[i] *= 0.5f;
+    }
 }

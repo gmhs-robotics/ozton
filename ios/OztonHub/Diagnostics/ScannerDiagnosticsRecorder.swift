@@ -24,6 +24,28 @@ struct StripSlotDiagnostic: Codable, Equatable, Sendable {
     }
 }
 
+struct VerifiedGPSOutlineDiagnostic: Codable, Equatable, Sendable {
+    let stripID: UInt32
+    let column: UInt32
+    let bits: UInt32
+
+    enum CodingKeys: String, CodingKey {
+        case stripID = "strip_id"
+        case column
+        case bits
+    }
+}
+
+struct GPSJunctionDiagnostic: Codable, Equatable, Sendable {
+    let stripID: UInt32
+    let points: UInt32
+
+    enum CodingKeys: String, CodingKey {
+        case stripID = "strip_id"
+        case points
+    }
+}
+
 /// Non-sensitive Metal pipeline counters and per-slot decode outcomes for a single frame.
 struct FieldDiagnosticsSnapshot: Codable, Equatable, Sendable {
     let activeTiles: UInt32
@@ -34,6 +56,8 @@ struct FieldDiagnosticsSnapshot: Codable, Equatable, Sendable {
     let geometryRejectedCount: UInt32
     let poseStatusCode: UInt32
     let gpsSlots: [StripSlotDiagnostic]
+    let gpsJunctionInliers: [GPSJunctionDiagnostic]
+    let verifiedGPSOutlines: [VerifiedGPSOutlineDiagnostic]
 
     enum CodingKeys: String, CodingKey {
         case activeTiles = "active_tiles"
@@ -44,6 +68,8 @@ struct FieldDiagnosticsSnapshot: Codable, Equatable, Sendable {
         case geometryRejectedCount = "geometry_rejected_count"
         case poseStatusCode = "pose_status_code"
         case gpsSlots = "gps_slots"
+        case gpsJunctionInliers = "gps_junction_inliers"
+        case verifiedGPSOutlines = "verified_gps_outlines"
     }
 }
 
@@ -106,6 +132,7 @@ struct DiagnosticFrameRecord: Codable, Sendable {
     let ambiguousCount: UInt32?
     let geometryRejectedCount: UInt32?
     let gpsSlots: [StripSlotDiagnostic]
+    let gpsJunctionInliers: [GPSJunctionDiagnostic]?
     let poseStatus: String
     let diagnosticReason: String
     let poseStatusCode: UInt32?
@@ -122,6 +149,7 @@ struct DiagnosticFrameRecord: Codable, Sendable {
     let trackedZM: Double?
     let trackedHeadingRad: Double?
     let drawnGPSOutlineIDs: [UInt32]
+    let verifiedGPSOutlines: [VerifiedGPSOutlineDiagnostic]?
     let drawnRobotTagIDs: [UInt32]
     let drawnFieldBoundary: Bool
     let tripodLockState: String
@@ -154,6 +182,7 @@ struct DiagnosticFrameRecord: Codable, Sendable {
         case ambiguousCount = "ambiguous_count"
         case geometryRejectedCount = "geometry_rejected_count"
         case gpsSlots = "gps_slots"
+        case gpsJunctionInliers = "gps_junction_inliers"
         case poseStatus = "pose_status"
         case diagnosticReason = "diagnostic_reason"
         case poseStatusCode = "pose_status_code"
@@ -170,6 +199,7 @@ struct DiagnosticFrameRecord: Codable, Sendable {
         case trackedZM = "tracked_z_m"
         case trackedHeadingRad = "tracked_heading_rad"
         case drawnGPSOutlineIDs = "drawn_gps_outline_ids"
+        case verifiedGPSOutlines = "verified_gps_outlines"
         case drawnRobotTagIDs = "drawn_robot_tag_ids"
         case drawnFieldBoundary = "drawn_field_boundary"
         case tripodLockState = "tripod_lock_state"
@@ -362,6 +392,7 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
                 ambiguousCount: diag?.ambiguousCount,
                 geometryRejectedCount: diag?.geometryRejectedCount,
                 gpsSlots: diag?.gpsSlots ?? [],
+                gpsJunctionInliers: diag?.gpsJunctionInliers,
                 poseStatus: analysis.status.rawValue,
                 diagnosticReason: analysis.diagnosticReason.rawValue,
                 poseStatusCode: diag?.poseStatusCode,
@@ -378,6 +409,7 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
                 trackedZM: trackedPose?.zM,
                 trackedHeadingRad: trackedPose?.headingRad,
                 drawnGPSOutlineIDs: drawnGPS,
+                verifiedGPSOutlines: diag?.verifiedGPSOutlines,
                 drawnRobotTagIDs: drawnRobot,
                 drawnFieldBoundary: showFieldBoundary && isPoseFresh && trackedPose != nil,
                 tripodLockState: lockLabel

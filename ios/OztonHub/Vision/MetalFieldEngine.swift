@@ -32,6 +32,17 @@ struct MetalObservation {
 struct MetalPose {
     var center, forward, up: SIMD4<Float>
     var details: SIMD4<UInt32>
+    var junctionCounts: SIMD4<UInt32>
+}
+
+struct MetalVerifiedStrip {
+    var image: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>)
+    var span: SIMD4<UInt32>
+}
+
+struct MetalGPSJunction {
+    var world: SIMD4<Float>
+    var image: SIMD2<Float>
 }
 
 struct MetalRobotFitInput {
@@ -58,10 +69,11 @@ final class FieldWorkspace {
     let gpsObservations: any MTLBuffer
     let emptyTags: any MTLBuffer
     private var tagsBuffer: (any MTLBuffer)?
-    let selected, hypotheses, result, robotResult: any MTLBuffer
+    let selected, hypotheses, result, verifiedStrips, robotResult: any MTLBuffer
+    let gpsJunctions, gpsJunctionCounts: any MTLBuffer
     private let device: any MTLDevice
 
-    init(device: any MTLDevice, width: Int, height: Int, count: Int) throws {
+    init(device: any MTLDevice, width: Int, height: Int, count: Int, stripCount: Int, columnsPerStrip: Int) throws {
         self.device = device
         self.width = width
         self.height = height
@@ -101,6 +113,18 @@ final class FieldWorkspace {
                   length: MemoryLayout<MetalPose>.stride,
                   options: .storageModeShared
               ),
+              let verifiedStrips = device.makeBuffer(
+                  length: stripCount * Self.gpsSlotsPerStrip * MemoryLayout<MetalVerifiedStrip>.stride,
+                  options: .storageModeShared
+              ),
+              let gpsJunctions = device.makeBuffer(
+                  length: stripCount * columnsPerStrip * MemoryLayout<MetalGPSJunction>.stride,
+                  options: .storageModePrivate
+              ),
+              let gpsJunctionCounts = device.makeBuffer(
+                  length: stripCount * MemoryLayout<UInt32>.stride,
+                  options: .storageModePrivate
+              ),
               let robotResult = device.makeBuffer(
                   length: MemoryLayout<MetalRobotFitOutput>.stride,
                   options: .storageModeShared
@@ -115,6 +139,9 @@ final class FieldWorkspace {
         self.selected = selected
         self.hypotheses = hypotheses
         self.result = result
+        self.verifiedStrips = verifiedStrips
+        self.gpsJunctions = gpsJunctions
+        self.gpsJunctionCounts = gpsJunctionCounts
         self.robotResult = robotResult
     }
 
@@ -136,7 +163,8 @@ final class MetalFieldEngine {
     let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let cache: CVMetalTextureCache
-    private let luma, gpsCoarse, gpsDecode, tags, select, pose, choose, tripodRobot: any MTLComputePipelineState
+    private let luma, gpsCoarse, gpsDecode, tags, select, pose, choose: any MTLComputePipelineState
+    private let gpsProjected, refineJunctions, tripodRobot: any MTLComputePipelineState
 
     init(device: any MTLDevice) throws {
         self.device = device
@@ -153,6 +181,8 @@ final class MetalFieldEngine {
         luma = try pipeline("fieldLuma")
         gpsCoarse = try pipeline("fieldGPSCoarse")
         gpsDecode = try pipeline("fieldGPSDecode")
+        gpsProjected = try pipeline("fieldGPSProjected")
+        refineJunctions = try pipeline("fieldPoseRefineJunctions")
         tags = try pipeline("fieldTags")
         select = try pipeline("fieldSelect")
         pose = try pipeline("fieldPoseCandidates")
@@ -286,6 +316,26 @@ final class MetalFieldEngine {
             $0.setBuffer(work.selected, offset: 0, index: 1)
             $0.setBuffer(work.hypotheses, offset: 0, index: 2)
             $0.setBuffer(work.result, offset: 0, index: 3)
+        }
+        if frame.intrinsics.x > 0 {
+            try encode(gpsProjected, MTLSize(width: Int(frame.counts.z), height: 1, depth: 1)) {
+                bindFrame($0)
+                $0.setTexture(work.luma, index: 0)
+                $0.setBuffer(strips, offset: 0, index: 1)
+                $0.setBuffer(code, offset: 0, index: 2)
+                $0.setBuffer(work.result, offset: 0, index: 3)
+                $0.setBuffer(work.verifiedStrips, offset: 0, index: 4)
+                $0.setBuffer(work.gpsJunctions, offset: 0, index: 5)
+                $0.setBuffer(work.gpsJunctionCounts, offset: 0, index: 6)
+            }
+            try encode(refineJunctions, MTLSize(width: 1, height: 1, depth: 1)) {
+                bindFrame($0)
+                $0.setBuffer(work.selected, offset: 0, index: 1)
+                $0.setBuffer(strips, offset: 0, index: 2)
+                $0.setBuffer(work.gpsJunctions, offset: 0, index: 3)
+                $0.setBuffer(work.gpsJunctionCounts, offset: 0, index: 4)
+                $0.setBuffer(work.result, offset: 0, index: 5)
+            }
         }
 
         if var robotFit {
