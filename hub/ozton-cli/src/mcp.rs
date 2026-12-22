@@ -1,7 +1,7 @@
 //! Local stdio MCP adapter. Connects to the single running Ozton Hub instance
 //! when available (zero re-parse, works on open logs and live USB captures) and
 //! falls back cleanly to standalone CLI dispatch.
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 const SESSION_TOOLS: &[&str] = &[
     "inspect",
@@ -260,6 +260,7 @@ const TOOLS: &[ToolDef] = &[
             ("count", "optional_integer"),
             ("duration_s", "optional_number"),
             ("jitter_mm", "optional_number"),
+            ("heading_jitter_deg","optional_number"),
             ("workers", "optional_integer"),
         ],
     ),
@@ -271,16 +272,13 @@ const TOOLS: &[ToolDef] = &[
             ("log", "string"),
             ("max_iters", "optional_integer"),
             ("out_params_json", "optional_string"),
+            ("camera_json","optional_string"),
         ],
     ),
     (
         "sim_import_onshape",
-        "Import an Onshape assembly snapshot or URL. For a local snapshot, pass the GLB from the same revision and an output spec path to install a portable CAD model.",
-        &[
-            ("source", "string"),
-            ("out_spec_json", "optional_string"),
-            ("glb", "optional_string"),
-        ],
+        "Import an Onshape assembly URL into a project's canonical cad/robot.ozcad/ bundle (meshes + explicit mates & gear relations).",
+        &[("url", "string"), ("directory", "string")],
     ),
     (
         "sim_fields",
@@ -443,6 +441,10 @@ fn call(params: &Value) -> Result<Value, String> {
             duration_s,
             jitter_mm,
             workers,
+            match input.get("heading_jitter_deg") {
+                None => "0".into(),
+                Some(v) => format_arg("heading_jitter_deg", "optional_number", v)?,
+            },
         ]);
     }
     if name == "sim_calibrate" {
@@ -466,6 +468,12 @@ fn call(params: &Value) -> Result<Value, String> {
         ];
         if let Some(v) = input.get("out_params_json") {
             args.push(format_arg("out_params_json", "optional_string", v)?);
+        }
+        if let Some(v) = input.get("camera_json") {
+            if args.len() == 4 {
+                args.push(String::new());
+            }
+            args.push(format_arg("camera_json", "optional_string", v)?);
         }
         return crate::agent::dispatch(&args);
     }
@@ -537,10 +545,8 @@ fn call(params: &Value) -> Result<Value, String> {
                 }
                 return Err(format!("Missing {key}"));
             };
-            match (name, key) {
-                ("fuse_poses", "out_log") => args.push("--out-log".into()),
-                ("sim_import_onshape", "glb") => args.push("--glb".into()),
-                _ => {}
+            if name == "fuse_poses" && key == "out_log" {
+                args.push("--out-log".into());
             }
             args.push(format_arg(key, kind, v)?);
         }
@@ -670,12 +676,10 @@ mod tests {
             .iter()
             .find(|t| t["name"] == "inspect")
             .expect("inspect tool");
-        assert!(
-            inspect["inputSchema"]["required"]
-                .as_array()
-                .expect("required array")
-                .is_empty()
-        );
+        assert!(inspect["inputSchema"]["required"]
+            .as_array()
+            .expect("required array")
+            .is_empty());
     }
 
     #[test]
@@ -695,34 +699,30 @@ mod tests {
         });
         let response = message(&request.to_string()).unwrap();
         assert_eq!(response["result"]["isError"], true);
-        assert!(
-            response["result"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("both elapsed origins")
-        );
+        assert!(response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("both elapsed origins"));
     }
 
     #[test]
-    fn mcp_sim_fields_and_import_onshape_work() {
+    fn mcp_sim_fields_and_import_onshape_rejects_local_files() {
         let fields_resp = message(
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"sim_fields"}}"#,
         )
         .expect("sim_fields response");
         assert_eq!(fields_resp["result"]["isError"], false);
 
-        let clawbot = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/clawbot-v5/clawbot_onshape.json");
         let req = json!({
             "jsonrpc": "2.0",
             "id": 4,
             "method": "tools/call",
             "params": {
                 "name": "sim_import_onshape",
-                "arguments": { "source": clawbot.to_string_lossy() }
+                "arguments": { "url": "/tmp/local.json", "directory": "/tmp/project" }
             }
         });
         let import_resp = message(&req.to_string()).expect("sim_import_onshape response");
-        assert_eq!(import_resp["result"]["isError"], false);
+        assert_eq!(import_resp["result"]["isError"], true);
     }
 }

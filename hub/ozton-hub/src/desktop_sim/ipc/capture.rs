@@ -97,11 +97,32 @@ impl Telemetry {
             MSG_SERIAL => {
                 record(capture, |cap| cap.push_transport(body));
             }
+            ozton_sim_core::protocol::MSG_STATS => {
+                if let (Some(stats), Ok(mut st)) =
+                    (ozton_sim_core::protocol::decode_stats(body), status.lock())
+                {
+                    let stats = std::sync::Arc::new(stats);
+                    st.stats = Some(stats.clone());
+                    drop(st);
+                    record(capture, |cap| {
+                        let encoded = ozton_sim_opt::recording::encode_stats_frame(
+                            &mut self.wire_buf,
+                            self.last_time_us,
+                            &stats,
+                        );
+                        cap.append_event(encoded, &self.wire_buf)
+                    });
+                }
+            }
             MSG_TRUTH => {
                 if let Some(snap) = TruthSnapshot::decode(body) {
                     self.last_time_us = snap.time_us;
                     if let Ok(mut st) = status.lock() {
-                        *st = SimStatus::from(&snap);
+                        let stats = st.stats.take();
+                        *st = SimStatus {
+                            stats,
+                            ..SimStatus::from(&snap)
+                        };
                     }
                     record(capture, |cap| {
                         let encoded = self.snapshots.encode(&mut self.wire_buf, &snap);

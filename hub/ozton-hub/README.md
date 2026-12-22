@@ -109,7 +109,7 @@ The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340
 
 The checked-in `models/` directory contains 11 field and scoring-object GLBs and `SHA256SUMS`. The viewer bundles `field.glb` and `override.glb` for the field, goals, and fixtures.
 
-In **Robot setup**, select a numbered device marker in the 3D preview to edit the smart port and surveyed mount. Save hardware changes to `robot.yaml`. Use **Model & field** to import a robot GLB and adjust its alignment. External GLBs are copied into the project’s `cad/` directory. With no selected project model, the preview uses the simulation model if available, then the configured chassis box. The **Simulation** tab manages Onshape imports and physics in `sim_robot.json`.
+In **Robot setup**, select a numbered device marker in the 3D preview to edit the smart port and surveyed mount. Save hardware changes to `robot.yaml`. The **Simulation** tab imports the canonical Onshape CAD bundle (`cad/robot.ozcad/`) from an Onshape assembly URL and persists manual overrides in `cad/robot.ozcad/overrides.json`. Use **Model & field** to bind replay joints to Onshape occurrences.
 
 Use **AprilTag** to survey an optional flat tag36h11 on the robot. Enter the ID (200–255), black-square side, height above the field floor, center offset from the tracking origin, and orientation of the tag top. **Save project settings** records the tag and model configuration in `ozton.json`.
 

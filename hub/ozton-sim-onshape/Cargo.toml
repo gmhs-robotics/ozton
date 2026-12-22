@@ -3,7 +3,7 @@ name = "ozton-sim-onshape"
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-description = "Onshape assembly importer, mate/rigid-body graph solver, VEX component recognizer, and placeholder assembly generator for Ozton."
+description = "Onshape-URL-only Robot CAD bundle importer, explicit mate/relation extractor, and VEX component recognizer for Ozton."
 publish = false
 
 [dependencies]

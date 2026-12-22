@@ -16,9 +16,13 @@ use ozton_sim_opt::{
 use serde_json::{json, Value};
 
 fn resolve_field_id(spec: &SimRobotSpec, route: &str, field_opt: Option<&str>) -> String {
-    if let Some(f) = field_opt.map(str::trim).filter(|f| !f.is_empty() && !f.eq_ignore_ascii_case("auto")) {
+    if let Some(f) = field_opt
+        .map(str::trim)
+        .filter(|f| !f.is_empty() && !f.eq_ignore_ascii_case("auto"))
+    {
         return if Path::new(f).is_file() {
-            std::path::absolute(f).map_or_else(|_| f.to_owned(), |p| p.to_string_lossy().into_owned())
+            std::path::absolute(f)
+                .map_or_else(|_| f.to_owned(), |p| p.to_string_lossy().into_owned())
         } else {
             f.to_owned()
         };
@@ -59,8 +63,12 @@ pub fn run_with_options(
     if !duration_s.is_finite() {
         return Err("duration must be finite".into());
     }
-    let duration_s = duration_s.clamp(1.0, 120.0);
-    let seed = if seed == 0 { SimRng::DEFAULT_SEED } else { seed };
+    let duration_s = duration_s.clamp(1.0, 360.0);
+    let seed = if seed == 0 {
+        SimRng::DEFAULT_SEED
+    } else {
+        seed
+    };
     let spec = SimRobotSpec::discover(project_root).map_err(|e| e.to_string())?;
     let field_id = resolve_field_id(&spec, route, field_opt);
     FieldRegistry::resolve(&field_id)?;
@@ -118,6 +126,9 @@ pub fn run_with_options(
         "route": route,
         "seed": outcome.seed,
         "completed": outcome.completed,
+        "success":outcome.success,
+        "failed_criteria":outcome.failed_criteria,
+        "route_completion_observed":outcome.completed_event.is_some(),
         "completed_event": outcome.completed_event,
         "stop_reason": outcome.stop_reason,
         "duration_s": round2(outcome.duration_s),
@@ -125,9 +136,9 @@ pub fn run_with_options(
         "final_true_pose": final_pose,
         "score": outcome.score,
         "metrics": {
-            "max_loc_error_mm": round1(outcome.max_loc_error_mm),
-            "mean_loc_error_mm": round1(outcome.mean_loc_error_mm),
-            "max_heading_error_deg": round2(outcome.max_heading_error_deg),
+            "max_loc_error_mm": outcome.max_loc_error_mm.map(round1),
+            "mean_loc_error_mm": outcome.mean_loc_error_mm.map(round1),
+            "max_heading_error_deg": outcome.max_heading_error_deg.map(round2),
             "max_step_jump_mm": round1(outcome.max_step_jump_mm),
             "max_slip_mps": round2(outcome.max_slip_mps),
             "collision_time_s": round2(outcome.collision_time_s),
@@ -149,7 +160,7 @@ pub fn batch(
     field_opt: Option<&str>,
     count: usize,
     duration_s: f64,
-    jitter_mm: f64,
+    [jitter_mm, heading_deg]: [f64; 2],
     workers: usize,
 ) -> Result<Value, String> {
     if !cfg!(unix) {
@@ -159,6 +170,12 @@ pub fn batch(
     let field_id = resolve_field_id(&spec, route, field_opt);
     FieldRegistry::resolve(&field_id)?;
 
+    if ![jitter_mm, heading_deg]
+        .into_iter()
+        .all(|v| v.is_finite() && v >= 0.)
+    {
+        return Err("position and heading jitter must be finite and nonnegative".into());
+    }
     let count = count.clamp(1, 512);
     let mut rng = SimRng::new(SimRng::DEFAULT_SEED);
     let seeds: Vec<u64> = (0..count).map(|_| rng.next_u64()).collect();
@@ -167,10 +184,10 @@ pub fn batch(
         project_root: project_root.to_path_buf(),
         field_id: field_id.clone(),
         route: route.to_owned(),
-        duration_s: duration_s.clamp(1.0, 120.0),
+        duration_s: duration_s.clamp(1.0, 360.0),
         seeds,
         pose_jitter_m: (jitter_mm * 0.001).max(0.0),
-        heading_jitter_rad: 0.0,
+        heading_jitter_rad: heading_deg.to_radians(),
         workers,
     };
     let report = run_parallel_batch(&cfg).map_err(|e| e.to_string())?;
@@ -178,7 +195,8 @@ pub fn batch(
         "robot": spec.name,
         "field_id": field_id,
         "route": route,
-        "pose_jitter_mm": jitter_mm.max(0.0),
+        "pose_jitter_mm": jitter_mm,
+        "heading_jitter_deg": heading_deg,
         "report": report,
     }))
 }
@@ -189,14 +207,23 @@ pub fn calibrate(
     log_path: &Path,
     max_iters: usize,
     out_params_json: Option<&Path>,
+    camera_json: Option<&Path>,
 ) -> Result<Value, String> {
     let spec = SimRobotSpec::discover(project_root).map_err(|e| e.to_string())?;
     let cfg = CalibrationConfig {
         max_iterations: max_iters.clamp(1, 2000),
         ..CalibrationConfig::default()
     };
-    let report = calibrate_from_logs(&spec, &[log_path.to_path_buf()], &cfg)
-        .map_err(|e| e.to_string())?;
+    let report = if let Some(path) = camera_json {
+        let mut reference: ozton_sim_opt::calibrate::CameraReference =
+            serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        reference.log = path.parent().unwrap_or(Path::new(".")).join(reference.log);
+        reference.calibrate(&spec, log_path, &cfg)
+    } else {
+        calibrate_from_logs(&spec, &[log_path.to_path_buf()], &cfg)
+    }
+    .map_err(|e| e.to_string())?;
     if let Some(out_path) = out_params_json {
         save_calibrated_params(out_path, &report.fitted_params).map_err(|e| e.to_string())?;
     }
@@ -208,38 +235,22 @@ pub fn calibrate(
     }))
 }
 
-/// Import an Onshape assembly from a local JSON snapshot or live Onshape URL.
-/// into a `SimRobotSpec` (`sim-import-onshape`).
-pub fn import_onshape(
-    source: &str,
-    out_spec_json: Option<&Path>,
-    glb: Option<&Path>,
-) -> Result<Value, String> {
+/// Import an Onshape assembly exclusively from an Onshape URL (credentials loaded from
+/// `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY` or `~/.config/ozton/onshape.json`) into the
+/// project's canonical `cad/robot.ozcad/` bundle (`sim-import-onshape`).
+pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, String> {
     use ozton_sim_onshape::{OnshapeConfig, OnshapeRef, PreparedImport};
 
-    if glb.is_some() && out_spec_json.is_none() {
-        return Err("Provide an output spec path when importing a GLB".into());
-    }
-    let prepared = if source.starts_with("http://") || source.starts_with("https://") {
-        if glb.is_some() {
-            return Err("Use --glb with a local assembly JSON file".into());
-        }
-        let reference = OnshapeRef::parse_url(source).map_err(|error| error.to_string())?;
-        let config = OnshapeConfig::load().map_err(|error| error.to_string())?;
-        PreparedImport::from_onshape(&config, &reference, out_spec_json)
-    } else {
-        PreparedImport::from_files(Path::new(source), glb, out_spec_json)
-    }
-    .map_err(|error| error.to_string())?;
-    let res = match out_spec_json {
-        Some(_) => prepared.save().map_err(|error| error.to_string())?,
-        None => prepared.into_result(),
-    };
+    let reference = OnshapeRef::parse_url(url).map_err(|error| error.to_string())?;
+    let config = OnshapeConfig::load().map_err(|error| error.to_string())?;
+    let prepared = PreparedImport::from_onshape(&config, &reference, project_root)
+        .map_err(|error| error.to_string())?;
+    let res = prepared.save().map_err(|error| error.to_string())?;
     Ok(json!({
-        "source": source,
-        "written_spec_path": out_spec_json.map(PathBuf::from),
+        "url": url,
+        "bundle_dir": res.bundle.bundle_dir,
+        "manifest": res.bundle.manifest,
         "report": res.report,
-        "spec": res.spec,
     }))
 }
 

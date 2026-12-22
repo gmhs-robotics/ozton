@@ -71,7 +71,7 @@ impl Default for Replay {
             pan: Vec3::ZERO,
             user_adjusted: false,
             mouse: None,
-            touch: scene::TouchTracker::default(),
+            touch: scene::TouchTracker,
             tab: 0,
             filter: String::new(),
             pinned: vec![],
@@ -153,7 +153,12 @@ impl Replay {
         self.play
     }
 
-    pub fn display_inspector_rows(&mut self, ui: &mut eg::Ui, default_view: Option<SceneView>) {
+    pub fn display_inspector_rows(
+        &mut self,
+        ui: &mut eg::Ui,
+        default_view: Option<SceneView>,
+        layout: Option<scene::FieldLayout>,
+    ) {
         if let Some(default_view) = default_view {
             crate::theme::inspector_control_row(ui, "Scene", |ui| {
                 self.scene_menu(ui, default_view);
@@ -207,6 +212,7 @@ impl Replay {
         let view_label = if self.top { "Top" } else { "3D Orbit" };
         crate::theme::inspector_control_row(ui, "View", |ui| {
             ui.menu_button(view_label, |ui| {
+                self.driver_views(ui);
                 if ui.selectable_label(self.top, "Top").clicked() {
                     self.top = true;
                     ui.close_menu();
@@ -225,6 +231,10 @@ impl Replay {
                 }
             });
         });
+        if let Some(layout) = layout {
+            crate::theme::inspector_row(ui, "Field", layout.label(), false);
+            return;
+        }
         crate::theme::inspector_control_row(ui, "Field", |ui| {
             ui.menu_button(self.layout.label(), |ui| {
                 for mode in [
@@ -242,27 +252,53 @@ impl Replay {
             });
         });
     }
-    pub fn view_menus(&mut self, ui: &mut eg::Ui, default_view: Option<SceneView>) {
+    fn driver_views(&mut self, ui: &mut eg::Ui) {
+        // Eye height and clearance beyond the 12 ft field are practice defaults.
+        for (name, eye) in [
+            ("Red driver · west", vec3(-2.35, 1.6, 0.0)),
+            ("Blue driver · east", vec3(2.35, 1.6, 0.0)),
+            ("Red driver · south", vec3(0.0, 1.6, 2.35)),
+            ("Blue driver · north", vec3(0.0, 1.6, -2.35)),
+        ] {
+            if ui.button(name).clicked() {
+                self.scene_view = Some(SceneView::Field);
+                self.follow = false;
+                self.top = false;
+                self.orbit_from_camera(eye, -eye.normalize());
+                ui.close_menu();
+            }
+        }
+    }
+    pub fn view_menus(
+        &mut self,
+        ui: &mut eg::Ui,
+        default_view: Option<SceneView>,
+        simulation: bool,
+    ) {
         ui.menu_button("View", |ui| {
             if let Some(default_view) = default_view {
                 self.scene_choices(ui, default_view);
                 ui.separator();
             }
+            self.driver_views(ui);
+            ui.separator();
             ui.checkbox(&mut self.top, "Top view");
             if ui.checkbox(&mut self.follow, "Follow robot").changed() {
                 self.pan = Vec3::ZERO;
             }
             ui.separator();
-            for mode in [
-                scene::FieldLayout::Match,
-                scene::FieldLayout::Skills,
-                scene::FieldLayout::Empty,
-            ] {
-                if ui
-                    .selectable_value(&mut self.layout, mode, mode.label())
-                    .clicked()
-                {
-                    ui.close_menu();
+            if !simulation {
+                for mode in [
+                    scene::FieldLayout::Match,
+                    scene::FieldLayout::Skills,
+                    scene::FieldLayout::Empty,
+                ] {
+                    if ui
+                        .selectable_value(&mut self.layout, mode, mode.label())
+                        .clicked()
+                    {
+                        ui.close_menu();
+                    }
                 }
             }
         });

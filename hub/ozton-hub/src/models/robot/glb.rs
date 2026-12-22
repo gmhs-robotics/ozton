@@ -65,7 +65,9 @@ impl Assembly {
             if !visited.insert(node.index()) {
                 return Err("GLB scene contains a cycle or shared node".into());
             }
-            if let Some(ids) = ozton_sim_onshape::onshape_occurrence(&node) {
+            if let Some(ids) =
+                ozton_sim_onshape::resolve_node_occurrence(&node, !path.is_empty())
+            {
                 path = ids;
             }
             nodes.push(node.index());
@@ -111,10 +113,14 @@ impl Assembly {
     }
 }
 
+struct PrimitiveData {
+    vertices: Vec<GpuVertex>,
+    indices: Vec<u32>,
+}
+
 impl Mesh {
     fn load(mesh: gltf::Mesh<'_>, binary: &[u8]) -> Result<Option<Self>, String> {
-        let mut vertices = Vec::new();
-        let mut indices = Vec::new();
+        let mut prims: Vec<PrimitiveData> = Vec::new();
         let mut min = Vec3::splat(f32::INFINITY);
         let mut max = Vec3::splat(f32::NEG_INFINITY);
         for primitive in mesh
@@ -131,8 +137,8 @@ impl Mesh {
             let roughness = pbr.roughness_factor().clamp(0.22, 0.88);
             let mut normals = reader.read_normals();
             let has_normals = normals.is_some();
-            let offset = vertices.len() as u32;
             let count = positions.len() as u32;
+            let mut vertices = Vec::with_capacity(count as usize);
             for pos in positions {
                 let p = Vec3::from_array(pos);
                 if !p.is_finite() {
@@ -154,26 +160,30 @@ impl Mesh {
                     roughness,
                 ));
             }
-            let idx_start = indices.len();
+            let mut indices = Vec::new();
             if let Some(source) = reader.read_indices() {
                 let source = source.into_u32();
                 if source.len() % 3 != 0 {
                     return Err("GLB mesh contains an incomplete triangle".into());
                 }
+                indices.reserve(source.len());
                 for idx in source {
                     if idx >= count {
                         return Err("GLB mesh contains an out-of-range index".into());
                     }
-                    indices.push(offset + idx);
+                    indices.push(idx);
                 }
             } else {
                 if count % 3 != 0 {
                     return Err("GLB mesh contains an incomplete triangle".into());
                 }
-                indices.extend(offset..offset + count);
+                indices.extend(0..count);
+            }
+            if indices.is_empty() {
+                continue;
             }
             if !has_normals {
-                for tri in indices[idx_start..].chunks_exact(3) {
+                for tri in indices.as_chunks::<3>().0 {
                     let a = Vec3::from_array(vertices[tri[0] as usize].pos);
                     let b = Vec3::from_array(vertices[tri[1] as usize].pos);
                     let c = Vec3::from_array(vertices[tri[2] as usize].pos);
@@ -183,7 +193,7 @@ impl Mesh {
                         vertices[vi as usize].normal = (cur + fnrm).to_array();
                     }
                 }
-                for v in &mut vertices[offset as usize..] {
+                for v in &mut vertices {
                     let n = Vec3::from_array(v.normal).normalize_or_zero();
                     v.normal = if n.length_squared() > 1e-6 {
                         n.to_array()
@@ -192,11 +202,29 @@ impl Mesh {
                     };
                 }
             }
+            prims.push(PrimitiveData { vertices, indices });
         }
-        if indices.is_empty() {
+        if prims.is_empty() {
             return Ok(None);
         }
-        let vertex_count = simplify_for_viewport(&mut vertices, &mut indices);
+
+        // Simplify per material primitive BEFORE merging so small colored details (motor
+        // cartridges, badges, inserts) stay 100% raw CAD and simplification can never bleed
+        // colors or crack seams across material boundaries.
+        simplify_primitives_for_viewport(&mut prims);
+
+        let total_verts: usize = prims.iter().map(|p| p.vertices.len()).sum();
+        let total_indices: usize = prims.iter().map(|p| p.indices.len()).sum();
+        let mut vertices = Vec::with_capacity(total_verts);
+        let mut indices = Vec::with_capacity(total_indices);
+        for p in prims {
+            let offset = vertices.len() as u32;
+            vertices.extend(p.vertices);
+            indices.extend(p.indices.into_iter().map(|i| offset + i));
+        }
+
+        meshopt::optimize_vertex_cache_in_place(&mut indices, vertices.len());
+        let vertex_count = meshopt::optimize_vertex_fetch_in_place(&mut indices, &mut vertices);
         let gpu = GpuMesh::from_indexed(&vertices[..vertex_count], &indices)?;
         Ok(Some(Self {
             gpu,
@@ -207,24 +235,69 @@ impl Mesh {
     }
 }
 
-fn simplify_for_viewport(vertices: &mut [GpuVertex], indices: &mut Vec<u32>) -> usize {
-    // CAD exports can tessellate fasteners into hundreds of thousands of triangles.
-    // Target a viewport-sized mesh while bounding the error relative to the part's extent.
-    const TARGET_INDICES: usize = 1_800 * 3;
-    const RELATIVE_ERROR: f32 = 0.005;
-    if indices.len() <= TARGET_INDICES {
-        return vertices.len();
+fn simplify_primitives_for_viewport(prims: &mut [PrimitiveData]) {
+    // Hardware GPU instancing draws each unique mesh once regardless of instance count, so we can
+    // keep up to 12k triangles per unique CAD mesh while leaving all small detail primitives
+    // (<= 1,500 tris) 100% untouched exact CAD.
+    const MAX_MESH_TRIS: usize = 12_000;
+    const RAW_PRIM_FLOOR_TRIS: usize = 1_500;
+    const RELATIVE_ERROR: f32 = 0.0012;
+
+    let total_tris: usize = prims.iter().map(|p| p.indices.len() / 3).sum();
+    if total_tris <= MAX_MESH_TRIS {
+        return;
     }
-    let simplified = meshopt::simplify_decoder(
-        indices,
-        vertices,
-        TARGET_INDICES,
-        RELATIVE_ERROR,
-        SimplifyOptions::Permissive,
-        None,
-    );
-    if !simplified.is_empty() && simplified.len() < indices.len() {
-        *indices = simplified;
+
+    let light_tris: usize = prims
+        .iter()
+        .map(|p| p.indices.len() / 3)
+        .filter(|&t| t <= RAW_PRIM_FLOOR_TRIS)
+        .sum();
+    let heavy_tris: usize = total_tris.saturating_sub(light_tris);
+    if heavy_tris == 0 {
+        return;
     }
-    meshopt::optimize_vertex_fetch_in_place(indices, vertices)
+    let heavy_budget = MAX_MESH_TRIS.saturating_sub(light_tris).max(4_000);
+
+    for p in prims.iter_mut() {
+        let p_tris = p.indices.len() / 3;
+        if p_tris <= RAW_PRIM_FLOOR_TRIS {
+            continue;
+        }
+        let target_tris = ((p_tris as f64 / heavy_tris as f64) * heavy_budget as f64)
+            .round()
+            .clamp(RAW_PRIM_FLOOR_TRIS as f64, p_tris as f64) as usize;
+        let target_indices = target_tris * 3;
+        if p.indices.len() <= target_indices {
+            continue;
+        }
+        let mut simplified = meshopt::simplify_decoder(
+            &p.indices,
+            &p.vertices,
+            target_indices,
+            RELATIVE_ERROR,
+            SimplifyOptions::None,
+            None,
+        );
+        if simplified.is_empty() || simplified.len() > target_indices * 2 {
+            let permissive = meshopt::simplify_decoder(
+                &p.indices,
+                &p.vertices,
+                target_indices,
+                RELATIVE_ERROR * 2.0,
+                SimplifyOptions::Permissive,
+                None,
+            );
+            if !permissive.is_empty()
+                && (simplified.is_empty() || permissive.len() < simplified.len())
+            {
+                simplified = permissive;
+            }
+        }
+        if !simplified.is_empty() && simplified.len() < p.indices.len() {
+            p.indices = simplified;
+            let used = meshopt::optimize_vertex_fetch_in_place(&mut p.indices, &mut p.vertices);
+            p.vertices.truncate(used);
+        }
+    }
 }

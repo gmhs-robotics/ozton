@@ -1,4 +1,7 @@
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 
@@ -29,7 +32,9 @@ impl Default for OnshapeConfig {
 
 #[derive(Deserialize)]
 struct SavedCredentials {
+    #[serde(alias = "accessKey")]
     access_key: String,
+    #[serde(alias = "secretKey")]
     secret_key: String,
 }
 
@@ -49,8 +54,11 @@ impl OnshapeConfig {
             .ok_or_else(|| {
                 ImportError::Api("cannot locate the user configuration directory".into())
             })?;
-        let path = config_home.join("ozton/onshape.json");
-        let bytes = fs::read(&path).map_err(|error| {
+        Self::load_from_file(&config_home.join("ozton/onshape.json"))
+    }
+
+    pub(super) fn load_from_file(path: &Path) -> Result<Self, ImportError> {
+        let bytes = fs::read(path).map_err(|error| {
             ImportError::Api(format!(
                 "cannot read Onshape credentials at {} ({error})",
                 path.display()

@@ -1,26 +1,27 @@
 //! Rapier 3D rigid-body physics world facade (`PhysicsWorld`) for VEX V5 robots & fields.
 
-mod world;
-mod mechanics;
 mod contacts;
+mod mechanics;
+mod rubber_bands;
 mod sensors;
 #[cfg(test)]
 mod tests;
-
+pub(crate) mod world;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+pub(crate) use world::pose;
 
 use crate::{
+    components::{BatteryComponent, BrainComponent},
     field::{
         Alliance, CompetitionField, DynamicPieceState, DynamicToggleState, FieldRegistry,
         FieldSpec, RobotScorePose, ScoreBreakdown,
     },
     motor::{MotorGearset, MotorState},
-    pneumatics::PneumaticSystemState,
-    protocol::{BodyPose, ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
+    protocol::{BodyPose, MotorStats, ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
     rng::SimRng,
-    spec::{PhysicsParams, SensorKind, SimRobotSpec},
+    spec::{PhysicsParams, SensorKind, SimFidelity, SimRobotSpec},
 };
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -86,27 +87,6 @@ pub struct RotationSensorState {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct OpticalSensorState {
-    pub port: u8,
-    pub hue_deg: f64,
-    pub saturation: f64,
-    pub brightness: f64,
-    pub proximity: u32,
-    pub led_pwm: i32,
-    pub timestamp_ms: u32,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct GpsSensorState {
-    pub port: u8,
-    pub x_m: f64,
-    pub y_m: f64,
-    pub heading_deg: f64,
-    pub status: u32,
-    pub timestamp_ms: u32,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
 pub struct AdiPortState {
     pub config: u32,
     pub value: i32,
@@ -114,11 +94,10 @@ pub struct AdiPortState {
 
 #[derive(Clone, Debug, Default)]
 pub struct SensorSnapshot {
-    pub imu: Option<ImuSensorState>,
+    pub encoders: BTreeMap<u8, crate::motor::encoder::EncoderSample>,
+    pub imus: BTreeMap<u8, ImuSensorState>,
     pub distances: BTreeMap<u8, DistanceSensorState>,
     pub rotations: BTreeMap<u8, RotationSensorState>,
-    pub opticals: BTreeMap<u8, OpticalSensorState>,
-    pub gps: BTreeMap<u8, GpsSensorState>,
 }
 
 /// Complete 3D physics world backed by Rapier 3D (`rapier3d-f64`).
@@ -129,7 +108,8 @@ pub struct PhysicsWorld {
     pub sim_time_s: f64,
     pub motors: [MotorState; 21],
     pub adi: [AdiPortState; 8],
-    pub pneumatics: PneumaticSystemState,
+    pub brain: BrainComponent,
+    pub battery: BatteryComponent,
     pub sensors: SensorSnapshot,
     pub chassis: ChassisTruth,
     pub joints: Vec<JointStateSnapshot>,
@@ -152,42 +132,58 @@ impl PhysicsWorld {
     ) -> Result<Self, String> {
         robot.validate().map_err(|e| e.to_string())?;
         let (field_impl, field_spec) = FieldRegistry::resolve(field_id_or_path)?;
-        Ok(Self::from_parts(robot, field_impl, field_spec, start_pose, seed))
+        Ok(Self::from_parts(
+            robot, field_impl, field_spec, start_pose, seed,
+        ))
     }
 
     pub fn from_parts(
         robot: SimRobotSpec,
         field_impl: Box<dyn CompetitionField>,
-        field_spec: FieldSpec,
+        mut field_spec: FieldSpec,
         start_pose: (f64, f64, f64),
         seed: u64,
     ) -> Self {
-        let (motors,pneumatics,sensors)=Self::devices(&robot,start_pose);
-        let engine=world::Engine::new(&robot,&field_spec,start_pose);
-        let battery_v = robot.physics.battery_nominal_v;
-        let mut world=Self {
-            engine,seed,
+        let (motors, sensors) = Self::devices(&robot, start_pose);
+        let parts = field_impl.components();
+        if let Some(c) = parts {
+            c.place(&mut field_spec, seed);
+        }
+        let engine = world::Engine::new(&robot, &field_spec, start_pose, parts);
+        let battery = BatteryComponent::from_spec(robot.battery.as_ref());
+        let brain = BrainComponent::from_spec(robot.brain.as_ref(), &battery);
+        let battery_v = battery.terminal_v;
+        let battery_current_a = battery.current_a;
+        let mut world = Self {
+            engine,
+            seed,
             robot,
             field_spec,
             field_impl,
             sim_time_s: 0.0,
             motors,
             adi: [AdiPortState::default(); 8],
-            pneumatics,
+            brain,
+            battery,
             sensors,
             chassis: ChassisTruth {
                 x_m: start_pose.0,
                 y_m: start_pose.1,
                 z_m: 0.0,
                 heading_rad: start_pose.2,
-                quat_xyzw: [0.0, 0.0, (start_pose.2 * 0.5).sin(), (start_pose.2 * 0.5).cos()],
+                quat_xyzw: [
+                    0.0,
+                    0.0,
+                    (start_pose.2 * 0.5).sin(),
+                    (start_pose.2 * 0.5).cos(),
+                ],
                 ..ChassisTruth::default()
             },
             joints: Vec::new(),
             pieces: Vec::new(),
             toggles: Vec::new(),
             battery_v,
-            battery_current_a: 1.0,
+            battery_current_a,
             rng: SimRng::new(seed),
             alliance: Alliance::Blue,
         };
@@ -195,34 +191,46 @@ impl PhysicsWorld {
         world
     }
 
-    fn devices(robot:&SimRobotSpec,start_pose:(f64,f64,f64))->([MotorState;21],PneumaticSystemState,SensorSnapshot){
+    fn devices(
+        robot: &SimRobotSpec,
+        start_pose: (f64, f64, f64),
+    ) -> ([MotorState; 21], SensorSnapshot) {
         let mut motors = core::array::from_fn(|_| MotorState::new(MotorGearset::Green));
         for m in &robot.motors {
             if (1..=21).contains(&m.port) {
                 let mut st = MotorState::new(m.gearset);
                 st.mounted_reversed = m.reversed;
-                st.reverse = m.reversed;
-                st.torque_scale = robot.physics.motor_torque_scale;
-                st.speed_scale = robot.physics.motor_speed_scale;
+                st.reverse = m.firmware_reversed;
+                st.configure(
+                    robot
+                        .components
+                        .motors
+                        .get(&m.id)
+                        .copied()
+                        .unwrap_or_default(),
+                    &robot.physics,
+                );
                 motors[(m.port - 1) as usize] = st;
             }
         }
-        let pneumatics = PneumaticSystemState::new(robot.pneumatics.clone());
         let mut sensors = SensorSnapshot::default();
         for s in &robot.sensors {
             match s.kind {
                 SensorKind::Imu => {
-                    sensors.imu = Some(ImuSensorState {
-                        port: s.port,
-                        heading_zero_rad: start_pose.2,
-                        sampled_heading_rad: start_pose.2,
-                        calib_until_ms: 0,
-                        ready_timestamp_ms: 1,
-                        pitch_rad: 0.0,
-                        roll_rad: 0.0,
-                        gyro_dps: [0.0; 3],
-                        accel_g: [0.0, 0.0, 1.0],
-                    });
+                    sensors.imus.insert(
+                        s.port,
+                        ImuSensorState {
+                            port: s.port,
+                            heading_zero_rad: start_pose.2,
+                            sampled_heading_rad: start_pose.2,
+                            calib_until_ms: 0,
+                            ready_timestamp_ms: 1,
+                            pitch_rad: 0.0,
+                            roll_rad: 0.0,
+                            gyro_dps: [0.0; 3],
+                            accel_g: [0.0, 0.0, 1.0],
+                        },
+                    );
                 }
                 SensorKind::Distance => {
                     sensors.distances.insert(
@@ -248,61 +256,45 @@ impl PhysicsWorld {
                         },
                     );
                 }
-                SensorKind::Optical => {
-                    sensors.opticals.insert(
-                        s.port,
-                        OpticalSensorState {
-                            port: s.port,
-                            timestamp_ms: 1,
-                            ..OpticalSensorState::default()
-                        },
-                    );
-                }
-                SensorKind::Gps => {
-                    sensors.gps.insert(
-                        s.port,
-                        GpsSensorState {
-                            port: s.port,
-                            x_m: start_pose.0,
-                            y_m: start_pose.1,
-                            heading_deg: (-start_pose.2.to_degrees()).rem_euclid(360.0),
-                            status: 1,
-                            timestamp_ms: 1,
-                        },
-                    );
-                }
-                _ => {}
+                SensorKind::Radio => {}
             }
         }
-        (motors,pneumatics,sensors)
+        (motors, sensors)
     }
 
-    /// Advance the 3D Rapier physics world, mechanical network, contact surfaces,
-    /// pneumatics, game pieces, and sensors by fixed step `dt_s` (typically 0.001 s).
+    /// Apply an external world-frame impulse `(Fx*dt, Fy*dt, Fz*dt)` (N*s) to the robot chassis CoM
+    /// (e.g. for testing lateral pushing on omniwheel rollers or robot-robot contact forces).
+    pub fn apply_chassis_impulse_world(&mut self, impulse_ns: [f64; 3]) {
+        self.engine.sim.bodies[self.engine.chassis].apply_impulse(impulse_ns.into(), true);
+    }
+
+    /// Advance the 3D Rapier physics world, explicit gear network, anisotropic wheel contacts,
+    /// real V5 battery discharge, and sensors by fixed step `dt_s`.
     pub fn step(&mut self, dt_s: f64, disabled: bool) {
-        if !dt_s.is_finite() || dt_s<=0. {return}
-        if disabled {
+        if !dt_s.is_finite() || dt_s <= 0.0 {
+            return;
+        }
+        self.brain.sync_power(&self.battery);
+        if disabled || !self.brain.is_powered {
             for m in &mut self.motors {
                 m.mode = crate::motor::MotorControlMode::Off;
                 m.target_voltage_mv = 0;
                 m.target_velocity_rpm = 0;
             }
         }
-        // 0.5 ms internal substeps keep revolute wheel joints, gear couplings, and anisotropic
-        // contact manifolds unconditionally smooth and deterministic.
-        let steps=(dt_s/0.0005).ceil() as usize;
-        let dt=dt_s/steps as f64;
+        let steps = (dt_s / 0.0005).ceil() as usize;
+        let dt = dt_s / steps as f64;
         for _ in 0..steps {
-            self.pneumatics.step(dt);
-            self.prepare_step();
             self.step_mechanics(dt);
-            self.engine.sim.integration_parameters.dt=dt;
+            self.engine.step_rubber_bands(dt);
+            self.engine.sim.integration_parameters.dt = dt;
             self.engine.sim.step();
             self.step_contact_surfaces(dt);
-            self.read_world(dt);
+            self.read_world();
             self.read_joints();
+            self.step_power(dt);
+            self.sim_time_s += dt;
             self.sample_sensors(dt);
-            self.sim_time_s+=dt;
         }
     }
 
@@ -310,39 +302,113 @@ impl PhysicsWorld {
         self.robot.physics = params;
         self.engine.update_mass(&self.robot);
         for m in &mut self.motors {
-            m.torque_scale = params.motor_torque_scale;
-            m.speed_scale = params.motor_speed_scale;
+            m.calibrate(&params);
+            if !params.fidelity.thermal_simulation {
+                m.cool_down();
+            }
+        }
+        if !params.fidelity.battery_simulation {
+            self.battery.recharge();
+            self.brain.sync_power(&self.battery);
+            self.battery_v = self.battery.terminal_v;
+            self.battery_current_a = self.battery.current_a;
         }
     }
 
+    pub fn set_fidelity(&mut self, fidelity: SimFidelity) {
+        self.robot.physics.fidelity = fidelity;
+        if !fidelity.thermal_simulation {
+            self.cool_motors();
+        }
+        if !fidelity.battery_simulation {
+            self.recharge_battery();
+        }
+    }
+
+    /// Instantly recharge the V5 battery to 100% SoC and re-power the Brain bus.
+    pub fn recharge_battery(&mut self) {
+        self.battery.recharge();
+        self.brain.sync_power(&self.battery);
+        self.battery_v = self.battery.terminal_v;
+        self.battery_current_a = self.battery.current_a;
+    }
+
+    /// Reset all simulated motor temperatures back to ambient.
+    pub fn cool_motors(&mut self) {
+        for m in &mut self.motors {
+            m.cool_down();
+        }
+    }
+
+    /// Snapshot live telemetry for every configured robot motor.
+    pub fn motor_stats(&self) -> Vec<MotorStats> {
+        let mut stats: Vec<_> = self
+            .robot
+            .motors
+            .iter()
+            .filter(|m| (1..=21).contains(&m.port))
+            .map(|spec| {
+                let st = &self.motors[usize::from(spec.port - 1)];
+                let power_w =
+                    (st.torque_nm * st.velocity_rpm * core::f64::consts::TAU / 60.0).abs();
+                MotorStats {
+                    port: spec.port,
+                    name: spec.name.clone(),
+                    temperature_c: st.temperature_c,
+                    thermal_level: st.thermal_level(),
+                    current_a: st.current_a,
+                    voltage_v: st.applied_voltage_v,
+                    velocity_rpm: st.velocity_rpm,
+                    power_w,
+                    over_temp: st.over_temp_flag(),
+                    current_limited: st.current_limit_flag(),
+                }
+            })
+            .collect();
+        stats.sort_unstable_by_key(|m| m.port);
+        stats
+    }
+
     pub fn reset_pose(&mut self, x_m: f64, y_m: f64, heading_rad: f64) {
-        let pose=(x_m,y_m,heading_rad);
-        (self.motors,self.pneumatics,self.sensors)=Self::devices(&self.robot,pose);
-        self.adi=Default::default();
-        self.engine=world::Engine::new(&self.robot,&self.field_spec,pose);
-        self.chassis=ChassisTruth{heading_rad,..Default::default()};
-        self.battery_v=self.robot.physics.battery_nominal_v;
-        self.battery_current_a=1.;
+        let pose = (x_m, y_m, heading_rad);
+        (self.motors, self.sensors) = Self::devices(&self.robot, pose);
+        self.adi = Default::default();
+        self.battery = BatteryComponent::from_spec(self.robot.battery.as_ref());
+        self.brain = BrainComponent::from_spec(self.robot.brain.as_ref(), &self.battery);
+        self.battery_v = self.battery.terminal_v;
+        self.battery_current_a = self.battery.current_a;
+        self.engine = world::Engine::new(
+            &self.robot,
+            &self.field_spec,
+            pose,
+            self.field_impl.components(),
+        );
+        self.chassis = ChassisTruth {
+            heading_rad,
+            ..Default::default()
+        };
         self.initialize_state();
     }
 
     pub fn reset_world(&mut self, start_pose: (f64, f64, f64)) {
-        self.sim_time_s=0.;
-        self.rng=SimRng::new(self.seed);
-        self.reset_pose(start_pose.0,start_pose.1,start_pose.2);
+        self.sim_time_s = 0.0;
+        self.rng = SimRng::new(self.seed);
+        self.reset_pose(start_pose.0, start_pose.1, start_pose.2);
     }
 
-    pub fn start_imu_calibration(&mut self, now_ms: u32) {
+    pub fn start_imu_calibration(&mut self, port: u8, now_ms: u32) {
         let h = self.chassis.heading_rad;
-        if let Some(imu) = &mut self.sensors.imu {
-            imu.calib_until_ms = now_ms.saturating_add(60);
+        let duration = self.engine.sensors.zero(Some(port), h, true);
+        if let Some(imu) = self.sensors.imus.get_mut(&port) {
+            imu.calib_until_ms = now_ms.saturating_add(duration);
             imu.heading_zero_rad = h;
             imu.sampled_heading_rad = h;
         }
     }
 
     pub fn zero_imu_heading(&mut self, heading_rad: f64) {
-        if let Some(imu) = &mut self.sensors.imu {
+        self.engine.sensors.zero(None, heading_rad, false);
+        for imu in self.sensors.imus.values_mut() {
             imu.heading_zero_rad = heading_rad;
             imu.sampled_heading_rad = heading_rad;
         }
@@ -351,7 +417,6 @@ impl PhysicsWorld {
     pub fn set_adi_value(&mut self, port_1based: u8, value: i32) {
         if (1..=8).contains(&port_1based) {
             self.adi[(port_1based - 1) as usize].value = value;
-            self.pneumatics.set_adi_solenoid(port_1based, value != 0);
         }
     }
 
@@ -370,13 +435,13 @@ impl PhysicsWorld {
     }
 
     pub fn evaluate_score(&self, auton_phase: bool) -> ScoreBreakdown {
-        let (left,right,rear,front)=self.robot.footprint.tracking_bounds_m();
-        let (s,c)=self.chassis.heading_rad.sin_cos();
-        let (x,y)=((left+right)*0.5,(rear+front)*0.5);
+        let (left, right, rear, front) = self.robot.footprint.tracking_bounds_m();
+        let (s, c) = self.chassis.heading_rad.sin_cos();
+        let (x, y) = ((left + right) * 0.5, (rear + front) * 0.5);
         let robot_pose = RobotScorePose {
             alliance: self.alliance,
-            x_m: self.chassis.x_m+c*x-s*y,
-            y_m: self.chassis.y_m+s*x+c*y,
+            x_m: self.chassis.x_m + c * x - s * y,
+            y_m: self.chassis.y_m + s * x + c * y,
             heading_rad: self.chassis.heading_rad,
             footprint_half_extents_m: [
                 self.robot.footprint.width_m() * 0.5,
@@ -411,7 +476,7 @@ impl PhysicsWorld {
     }
 
     fn screen_plane(&self) -> Option<ScreenPlane> {
-        let screen = self.robot.brain_screen.as_ref()?;
+        let screen = self.robot.brain_screen()?;
         let body = self
             .engine
             .sim
@@ -431,16 +496,6 @@ impl PhysicsWorld {
     }
 
     pub fn truth_snapshot(&self, time_us: u64, comp_status: u32) -> TruthSnapshot {
-        let lift_deg = self
-            .joints
-            .iter()
-            .find(|j| j.id.contains("lift"))
-            .map_or(0.0, |j| j.position * 3600.0);
-        let pivot_deg = self
-            .joints
-            .iter()
-            .find(|j| j.id.contains("pivot"))
-            .map_or(0.0, |j| j.position.to_degrees());
         TruthSnapshot {
             time_us,
             x_m: self.chassis.x_m,
@@ -453,14 +508,14 @@ impl PhysicsWorld {
             slip_right_mps: self.chassis.slip_right_mps,
             colliding: self.chassis.colliding,
             comp_status,
-            lift_deg,
-            pivot_deg,
+            lift_deg: 0.0,
+            pivot_deg: 0.0,
             z_m: self.chassis.z_m,
             pitch_rad: self.chassis.pitch_rad,
             roll_rad: self.chassis.roll_rad,
             battery_v: self.battery_v,
             battery_current_a: self.battery_current_a,
-            pneumatic_psi: self.pneumatics.reservoir_pressure_psi,
+            battery_capacity_pct: self.battery.capacity_pct(),
             screen_plane: self.screen_plane(),
         }
     }
@@ -493,7 +548,7 @@ impl PhysicsWorld {
                 id: j.id.clone(),
                 position: j.position,
                 velocity: j.velocity,
-                is_prismatic: j.is_prismatic,
+                is_prismatic: false,
             })
             .collect()
     }

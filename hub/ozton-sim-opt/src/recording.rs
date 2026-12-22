@@ -4,7 +4,7 @@ use std::time::Duration;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ozton_diagnostics::wire::{self, JointPosition, JointSource, JointUnit, Value};
 use ozton_sim_core::{
-    ScoreBreakdown, TruthSnapshot, WireJoint, WirePiece,
+    ScoreBreakdown, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
     protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH},
 };
 
@@ -16,6 +16,7 @@ pub use snapshot::SnapshotEncoder;
 pub const SIM_POSE_STREAM: &str = "ROBOT_POSE [source=simulation]";
 pub const KIND_SIM_PIECES: &str = "SIM_PIECES";
 pub const KIND_SIM_SCORE: &str = "SIM_SCORE";
+pub const KIND_SIM_STATS: &str = "SIM_STATS";
 pub const KIND_SIM_DISPLAY: &str = "SIM_DISPLAY";
 pub const KIND_SIM_BODIES: &str = "SIM_BODIES";
 
@@ -115,7 +116,10 @@ pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::R
             "battery_current_a",
             Value::measurement(snap.battery_current_a),
         ),
-        ("pneumatic_psi", Value::measurement(snap.pneumatic_psi)),
+        (
+            "battery_capacity_pct",
+            Value::measurement(snap.battery_capacity_pct),
+        ),
     ]);
     if let Some(lcd) = &lcd {
         fields.push(("screen_plane", Value::Text(lcd)));
@@ -189,6 +193,15 @@ pub fn encode_score_frame(
         Some(Duration::from_micros(time_us)),
         [("json", Value::Text(&json))],
     )
+}
+
+pub fn encode_stats_frame(
+    out: &mut Vec<u8>,
+    time_us: u64,
+    stats: &SimHardwareStats,
+) -> std::io::Result<()> {
+    let json = serde_json::to_vec(stats)?;
+    encode_chunked_frame(out, KIND_SIM_STATS, time_us, &json)
 }
 
 pub fn decode_pieces(text: &str) -> Option<Vec<WirePiece>> {

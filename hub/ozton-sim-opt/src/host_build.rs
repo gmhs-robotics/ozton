@@ -41,6 +41,7 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
     );
     let mut cmd = cargo_command(&root)?;
     cmd.env("CARGO_RESOLVER_LOCKFILE_PATH", host_lock)
+        .env("OZTON_SIM_BUILD", "1")
         .args(["build", "--target", target])
         .arg("--target-dir")
         .arg(target_dir)
@@ -56,10 +57,29 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
     {
         cmd.args(["--bin", name]);
     }
-    if manifest
-        .get("features")
-        .and_then(|f| f.get("logging"))
-        .is_some()
+    let mut uses_ozton = false;
+    if let Some(deps) = manifest.get("dependencies").and_then(toml::Value::as_table) {
+        for (key, value) in deps {
+            let package = value
+                .get("package")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(key);
+            if package == "ozton"
+                && !value
+                    .get("optional")
+                    .and_then(toml::Value::as_bool)
+                    .unwrap_or(false)
+            {
+                uses_ozton = true;
+                cmd.args(["--features", &format!("{key}/logging")]);
+            }
+        }
+    }
+    if uses_ozton
+        && manifest
+            .get("features")
+            .and_then(|f| f.get("logging"))
+            .is_some()
     {
         cmd.args(["--features", "logging"]);
     }

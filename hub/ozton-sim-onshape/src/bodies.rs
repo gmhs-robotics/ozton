@@ -1,21 +1,24 @@
-//! Rigid-body clustering from Onshape `FASTENED` mates & sub-assemblies,
-//! automatic splitting of rotary wheels/rollers into independent revolute bodies,
-//! component-level anisotropic wheel surface tagging, and mass/inertia aggregation.
+//! Pure explicit rigid-body clustering from Onshape `FASTENED` mates, `mateGroup`s, `isRigid`
+//! sub-assemblies, and `Mirror` parametric-instance bindings.
+//!
+//! Zero auto-assumed mates, zero wheel splitting, and zero origin shifting: every rigid body
+//! pose is preserved strictly relative to the Onshape assembly origin `(0, 0, 0)`, while a
+//! separate default `DrivetrainOrigin` is computed from the wheel contact geometry.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use ozton_sim_core::{
-    BodySpec, ColliderShape, ColliderSpec, ColliderSurface, FootprintSpec, JointKind, JointSpec,
-    SimRobotSpec, WheelSurfaceKind,
+    CadBodySpec, CadWheelSpec, ColliderShape, ColliderSpec, ColliderSurface, DrivetrainOrigin,
+    MassBreakdown, WheelSurfaceKind, fit_custom_mesh_colliders, quat_from_z_to,
 };
 
 use crate::{
-    assembly::*,
+    assembly::{GroupOccurrence, OnshapeAssembly},
     geometry::{Bounds, TriangleMesh},
-    mass::Mass,
+    mass::{Mass, MassCategory},
     math::*,
     traversal::{Part, Scene},
-    vex_catalog::{Component, Wheel as VexWheel},
+    vex_catalog::Component,
 };
 
 struct UnionFind(Vec<usize>);
@@ -27,6 +30,7 @@ impl UnionFind {
         }
         i
     }
+
     fn union(&mut self, ids: impl IntoIterator<Item = usize>) {
         let mut iter = ids.into_iter();
         if let Some(first) = iter.next() {
@@ -40,480 +44,443 @@ impl UnionFind {
     }
 }
 
-/// Information about a wheel/roller that was fastened in CAD and split into an independent
-/// revolute rigid body so Rapier solves its rotation and contacts naturally.
-pub(crate) struct SplitWheelBody {
-    pub part_index: usize,
-    pub parent_body: usize,
-    pub wheel_body: usize,
+pub(crate) struct BuiltBodies {
+    pub cad_to_z_up: Matrix,
+    pub body_frames: Vec<Matrix>,
+    pub bodies: Vec<CadBodySpec>,
+    pub wheels: Vec<CadWheelSpec>,
+    pub total_mass_kg: f64,
+    pub mass_breakdown: MassBreakdown,
+    pub com_onshape_m: V,
+    pub inertia_diag_kg_m2: V,
+    pub bounds_min_onshape_m: V,
+    pub bounds_max_onshape_m: V,
+    pub wheel_contact_z_onshape_m: f64,
+    pub default_drivetrain_origin: DrivetrainOrigin,
 }
 
-fn clusters(
-    scene: &mut Scene,
-    masses: &[Mass],
-) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
-    // Identify wheel/roller parts (or rigid sub-assemblies containing a wheel/roller)
-    // so they are never fused rigidly into the chassis when mated with `FASTENED` in CAD.
-    let mut wheel_sub_roots: BTreeMap<usize, usize> = BTreeMap::new(); // part_idx -> wheel_part_idx
-    for range in &scene.rigid {
-        if let Some(wheel_idx) = range
-            .clone()
-            .find(|&i| scene.parts[i].component.is_rotary_wheel())
-        {
-            for i in range.clone() {
-                wheel_sub_roots.insert(i, wheel_idx);
-            }
-        }
-    }
-    for (i, p) in scene.parts.iter().enumerate() {
-        if p.component.is_rotary_wheel() {
-            wheel_sub_roots.entry(i).or_insert(i);
-        }
-    }
-
+fn cluster_explicit(scene: &mut Scene<'_>, masses: &[Mass]) -> Vec<Vec<usize>> {
     let mut sets = UnionFind((0..scene.parts.len()).collect());
-    for group in &scene.rigid {
-        sets.union(group.clone());
+
+    for range in &scene.rigid {
+        sets.union(range.clone());
     }
 
-    // Collect fastened/group feature participant sets first so we can distinguish structural
-    // bodies from tiny wheel-mounted hardware (shaft collars, inserts, spacers) that are only
-    // fastened to a wheel and should spin with it rather than detaching as floating debris.
-    let mut fastened_groups: Vec<Vec<usize>> = Vec::new();
+    let mut fastened_external: Vec<Vec<Vec<String>>> = Vec::new();
     for f in &scene.features {
+        let kind = f.kind();
         if !matches!(
-            f.kind().as_str(),
+            kind.as_str(),
             "FASTENED" | "GROUP" | "MATEGROUP" | "MATE_GROUP"
         ) {
             continue;
         }
         let data = &f.data.feature_data;
-        let mut ids = vec![];
+        let mut ids = Vec::new();
+        let mut entity_paths = Vec::new();
         for path in data
             .mated_entities
             .iter()
             .map(|e| e.mated_occurrence.as_slice())
             .chain(data.mate_group_occurrences.iter().map(GroupOccurrence::path))
         {
+            // An empty occurrence path in a root FASTENED mate refers to the assembly origin.
+            if path.is_empty() {
+                continue;
+            }
             let key = [f.scope.as_slice(), path].concat();
             if let Some(range) = scene.paths.get(&key) {
-                if f.kind() == "FASTENED" {
+                if kind == "FASTENED" {
                     ids.extend(range.clone().next());
+                    entity_paths.push(key);
                 } else {
                     ids.extend(range.clone());
                 }
-            } else {
-                scene
-                    .warnings
-                    .push(format!("{} refers to missing {}", f.id(), key.join("/")));
+            } else if !is_suppressed_path(&scene.suppressed_paths, &key) {
+                scene.warnings.push(format!(
+                    "{} '{}' refers to missing occurrence {}",
+                    kind,
+                    f.data.feature_data.name,
+                    key.join("/")
+                ));
             }
         }
         if ids.len() >= 2 {
-            fastened_groups.push(ids);
-        }
-    }
-
-    // Pass 1: union all non-wheel fastened pairs so we know which non-wheel parts belong to
-    // real structural bodies vs standalone collars/inserts only fastened to a wheel.
-    let mut non_wheel_sets = UnionFind((0..scene.parts.len()).collect());
-    for group in &scene.rigid {
-        let nw: Vec<usize> = group
-            .clone()
-            .filter(|i| !wheel_sub_roots.contains_key(i))
-            .collect();
-        non_wheel_sets.union(nw);
-    }
-    for ids in &fastened_groups {
-        let nw: Vec<usize> = ids
-            .iter()
-            .copied()
-            .filter(|i| !wheel_sub_roots.contains_key(i))
-            .collect();
-        if nw.len() >= 2 {
-            non_wheel_sets.union(nw);
-        }
-    }
-    let mut non_wheel_members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for i in 0..scene.parts.len() {
-        if !wheel_sub_roots.contains_key(&i) {
-            non_wheel_members
-                .entry(non_wheel_sets.find(i))
-                .or_default()
-                .push(i);
-        }
-    }
-    let mut is_wheel_hardware = |part_idx: usize| -> bool {
-        let root = non_wheel_sets.find(part_idx);
-        let Some(members) = non_wheel_members.get(&root) else {
-            return false;
-        };
-        members.len() <= 3
-            && members.iter().all(|&m| {
-                matches!(
-                    scene.parts[m].component,
-                    Component::Unknown | Component::Shaft
-                )
-            })
-    };
-
-    // Pass 2: union structural groups and absorb wheel-only hardware into their wheel while
-    // keeping wheels kinematically separated from the structural chassis.
-    let mut wheel_parent_part: BTreeMap<usize, usize> = BTreeMap::new();
-    for ids in &fastened_groups {
-        let wheel_owners: BTreeSet<usize> = ids
-            .iter()
-            .filter_map(|i| wheel_sub_roots.get(i).copied())
-            .collect();
-        let non_wheel: Vec<usize> = ids
-            .iter()
-            .copied()
-            .filter(|i| !wheel_sub_roots.contains_key(i))
-            .collect();
-
-        if !wheel_owners.is_empty() && !non_wheel.is_empty() {
-            if wheel_owners.len() == 1 && non_wheel.iter().all(|&p| is_wheel_hardware(p)) {
-                sets.union(ids.iter().copied());
-            } else {
-                let structural: Vec<usize> = non_wheel
-                    .iter()
-                    .copied()
-                    .filter(|&p| !is_wheel_hardware(p))
-                    .collect();
-                if let Some(&parent_p) = structural.first().or(non_wheel.first()) {
-                    for w in wheel_owners {
-                        wheel_parent_part.entry(w).or_insert(parent_p);
-                    }
-                }
-                sets.union(non_wheel);
+            sets.union(ids);
+            if kind == "FASTENED" {
+                fastened_external.push(entity_paths);
             }
-        } else if wheel_owners.len() <= 1 {
-            sets.union(ids.iter().copied());
         }
     }
 
-    let mut groups = BTreeMap::<usize, Vec<_>>::new();
+    // Honor explicit Onshape Assembly Mirror features: any FASTENED mate attaching a part inside
+    // `mirror.seed_prefix` to an external parent part also binds the mirrored counterpart part.
+    for mirror in &scene.mirrors {
+        for paths in &fastened_external {
+            let in_seed: Vec<&Vec<String>> = paths
+                .iter()
+                .filter(|p| p.starts_with(&mirror.seed_prefix))
+                .collect();
+            let outside: Vec<&Vec<String>> = paths
+                .iter()
+                .filter(|p| !p.starts_with(&mirror.seed_prefix))
+                .collect();
+            if in_seed.is_empty() || outside.is_empty() {
+                continue;
+            }
+            let mut ids = Vec::new();
+            for p in outside {
+                if let Some(r) = scene.paths.get(p) {
+                    ids.extend(r.clone().next());
+                }
+            }
+            for p in in_seed {
+                let mut mir_path = mirror.mirror_prefix.clone();
+                mir_path.extend_from_slice(&p[mirror.seed_prefix.len()..]);
+                if let Some(r) = scene.paths.get(&mir_path) {
+                    ids.extend(r.clone().next());
+                }
+            }
+            if ids.len() >= 2 {
+                sets.union(ids);
+            }
+        }
+    }
+
+    let mut groups = BTreeMap::<usize, Vec<usize>>::new();
     for i in 0..scene.parts.len() {
         groups.entry(sets.find(i)).or_default().push(i);
     }
     let mut groups: Vec<_> = groups.into_values().collect();
     let score = |g: &Vec<usize>| {
-        let has_wheel = g.iter().any(|i| scene.parts[*i].component.is_rotary_wheel());
-        let fixed = g.iter().any(|i| scene.parts[*i].fixed);
+        let has_wheel = g
+            .iter()
+            .any(|&i| matches!(scene.parts[i].component, Component::Wheel(..)));
+        let fixed = g.iter().any(|&i| scene.parts[i].fixed);
         let mut structural = 0.0;
         let mut total = 0.0;
         for &i in g {
             total += masses[i].kg;
-            match scene.parts[i].component {
-                Component::Channel | Component::Unknown | Component::Brain | Component::Battery => {
-                    structural += masses[i].kg;
-                }
-                _ => {}
+            if matches!(
+                scene.parts[i].component,
+                Component::Channel | Component::Unknown | Component::Brain | Component::Battery
+            ) {
+                structural += masses[i].kg;
             }
         }
-        (!has_wheel, fixed, structural, total)
+        (!has_wheel, fixed, g.len(), structural.to_bits(), total.to_bits())
     };
     let chassis = groups
         .iter()
         .enumerate()
-        .max_by(|(_, a), (_, b)| {
-            score(a)
-                .partial_cmp(&score(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .unwrap()
-        .0;
+        .max_by_key(|(_, g)| score(g))
+        .map_or(0, |(idx, _)| idx);
     groups.swap(0, chassis);
-
-    let split_pairs: Vec<(usize, usize)> = wheel_parent_part.into_iter().collect();
-    (groups, split_pairs)
+    groups
 }
 
-fn bounds(parts: &[Part], meshes: &[TriangleMesh], ids: impl Iterator<Item = usize>) -> Bounds {
+fn parts_bounds(parts: &[Part], meshes: &[TriangleMesh], ids: impl Iterator<Item = usize>) -> Bounds {
     Bounds::from_points(ids.flat_map(|i| {
         let p = &parts[i];
         let local = p
             .mesh
-            .and_then(|i| meshes[i].aabb())
+            .and_then(|idx| meshes[idx].aabb())
             .unwrap_or_else(|| Bounds {
                 min: sub(p.center, scale(p.size, 0.5)),
                 max: add(p.center, scale(p.size, 0.5)),
             });
         local.corners().map(move |c| point(p.pose, c))
     }))
-    .unwrap()
+    .unwrap_or(Bounds {
+        min: [-0.1, -0.1, 0.0],
+        max: [0.1, 0.1, 0.1],
+    })
 }
 
-fn orient(parts: &mut [Part], meshes: &[TriangleMesh], chassis: &[usize], up: &str) -> Matrix {
-    let wheel_centers = |p: &Part| match p.component {
-        Component::Wheel(_, r) => Some((p.position(), r)),
-        _ => None,
+fn part_min_z(p: &Part, meshes: &[TriangleMesh]) -> f64 {
+    let local = p
+        .mesh
+        .and_then(|idx| meshes[idx].aabb())
+        .unwrap_or_else(|| Bounds {
+            min: sub(p.center, scale(p.size, 0.5)),
+            max: add(p.center, scale(p.size, 0.5)),
+        });
+    local
+        .corners()
+        .map(|c| point(p.pose, c)[2])
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64) -> ColliderSpec {
+    let center_local = point(local, p.center);
+    let spin_axis_local = unit(rot(local, p.axis));
+    let width_m = p
+        .size
+        .into_iter()
+        .fold(f64::INFINITY, f64::min)
+        .clamp(0.014, 0.05);
+    ColliderSpec {
+        local_pos_m: center_local,
+        local_quat_xyzw: quat_from_z_to(spin_axis_local),
+        shape: ColliderShape::Cylinder {
+            half_height_m: width_m * 0.5,
+            radius_m,
+        },
+        friction: 0.0,
+        restitution: 0.05,
+        is_sensor: false,
+        surface: ColliderSurface::AnisotropicWheel {
+            kind,
+            spin_axis_local,
+            radius_m,
+            mu_long: None,
+            mu_lat: None,
+        },
+    }
+}
+
+fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec<ColliderSpec> {
+    let max_dim = p.size.into_iter().fold(0.0_f64, f64::max);
+    // Skip passive fasteners/hardware from narrowphase shapes (they still contribute full real
+    // steel/aluminum/nylon mass and inertia to the rigid body).
+    let lower = p.raw_name.to_ascii_lowercase();
+    let is_fastener = [
+        "screw",
+        "nut",
+        "washer",
+        "spacer",
+        "standoff",
+        "bearing",
+        "insert",
+        "adapter",
+        "collar",
+        "retainer",
+    ]
+    .iter()
+    .any(|k| lower.contains(k));
+    if is_fastener || (matches!(p.component, Component::Unknown) && max_dim < 0.03) {
+        return Vec::new();
+    }
+
+    // For custom/non-boxy Onshape parts (curved gussets, cutouts, brackets, scoops), fit a tight
+    // convex hull or precomputed VHACD convex decomposition once at import time. Boxy VEX parts
+    // (C-channels, motors, Brain, Battery, sensors) use exact fast OBBs.
+    if matches!(p.component, Component::Unknown)
+        && let Some(mesh_idx) = p.mesh
+    {
+        let mesh = &meshes[mesh_idx];
+        if let (Some((_, half)), Some((vol, _))) = (mesh.obb(), mesh.volume_and_centroid()) {
+            let obb_vol = 8.0 * half[0] * half[1] * half[2];
+            if let Some(shapes) =
+                fit_custom_mesh_colliders(&mesh.vertices, &mesh.triangles, obb_vol, vol)
+            {
+                return shapes
+                    .into_iter()
+                    .map(|shape| ColliderSpec {
+                        local_pos_m: pos(local),
+                        local_quat_xyzw: quat(local),
+                        shape,
+                        friction: 0.35,
+                        restitution: 0.10,
+                        is_sensor: false,
+                        surface: ColliderSurface::Standard,
+                    })
+                    .collect();
+            }
+        }
+    }
+
+    let (pose, half_extents_m) = if let Some((obb, half)) = p.mesh.and_then(|m| meshes[m].obb()) {
+        (mul(local, obb), half.map(|v| v.max(0.001)))
+    } else {
+        (mul(local, translate(p.center)), scale(p.size, 0.5))
     };
-    let wheels: Vec<_> = parts.iter().filter_map(wheel_centers).collect();
-    let extent = Bounds::from_points(wheels.iter().map(|w| w.0)).map_or([0.0; 3], Bounds::size);
-    let y_up = up.eq_ignore_ascii_case("y")
-        || (up.is_empty() && wheels.len() >= 3 && extent[1] < 0.01 && extent[0].min(extent[2]) > 0.05);
-    let rotation = if y_up {
+    vec![ColliderSpec {
+        local_pos_m: pos(pose),
+        local_quat_xyzw: quat(pose),
+        shape: ColliderShape::Box { half_extents_m },
+        friction: 0.35,
+        restitution: 0.10,
+        is_sensor: false,
+        surface: ColliderSurface::Standard,
+    }]
+}
+
+pub(crate) fn build(
+    scene: &mut Scene<'_>,
+    doc: &OnshapeAssembly,
+    meshes: &[TriangleMesh],
+) -> BuiltBodies {
+    let cad_to_z_up = if doc.up_axis.eq_ignore_ascii_case("y") {
         frame(X, Z, scale(Y, -1.0), [0.0; 3])
-    } else if up.eq_ignore_ascii_case("x") {
+    } else if doc.up_axis.eq_ignore_ascii_case("x") {
         frame(Z, Y, scale(X, -1.0), [0.0; 3])
     } else {
         ID
     };
-    for p in &mut *parts {
-        p.pose = mul(rotation, p.pose);
-    }
-    let b = bounds(parts, meshes, chassis.iter().copied());
-    let mut origin = b.center();
-    origin[2] = b.min[2];
-    if let Some(w) = Bounds::from_points(
-        parts
-            .iter()
-            .filter_map(wheel_centers)
-            .map(|(mut c, r)| {
-                c[2] -= r;
-                c
-            }),
-    ) {
-        for (i, x) in origin[..2].iter_mut().enumerate() {
-            if w.size()[i] > 0.01 {
-                *x = w.center()[i];
-            }
+    if cad_to_z_up != ID {
+        for p in &mut scene.parts {
+            p.pose = mul(cad_to_z_up, p.pose);
         }
-        origin[2] = w.min[2];
+        for m in &mut scene.mirrors {
+            m.normal = unit(rot(cad_to_z_up, m.normal));
+        }
     }
-    let shift = translate(scale(origin, -1.0));
-    for p in parts {
-        p.pose = mul(shift, p.pose);
-    }
-    mul(shift, rotation)
-}
 
-fn collider(
-    p: &Part,
-    local: Matrix,
-    body_pose: Matrix,
-    meshes: &[TriangleMesh],
-    has_wheels: bool,
-) -> ColliderSpec {
-    let mut pose = mul(local, translate(p.center));
-    let spin_axis_local = unit(rot(local, p.axis));
-    let (shape, surface, friction) = match p.component {
-        Component::Wheel(wkind, r) => {
-            let z = spin_axis_local;
-            let x = unit(cross(if z[2].abs() < 0.9 { Z } else { Y }, z));
-            pose = mul(
-                translate(pos(pose)),
-                frame(x, cross(z, x), z, [0.0; 3]),
-            );
-            let width = p
-                .size
-                .into_iter()
-                .fold(f64::INFINITY, f64::min)
-                .clamp(0.014, 0.05);
-            let surface_kind = match wkind {
-                VexWheel::Traction => WheelSurfaceKind::Traction,
-                VexWheel::Mecanum => {
-                    let pos_w = p.position();
-                    let sign = if (pos_w[0] < 0.0) ^ (pos_w[1] >= 0.0) {
-                        1.0
-                    } else {
-                        -1.0
-                    };
-                    WheelSurfaceKind::Mecanum {
-                        roller_angle_rad: sign * core::f64::consts::FRAC_PI_4,
-                    }
-                }
-                VexWheel::Omni => WheelSurfaceKind::Omni,
-            };
-            (
-                ColliderShape::Cylinder {
-                    half_height_m: width * 0.5,
-                    radius_m: r,
-                },
-                ColliderSurface::AnisotropicWheel {
-                    kind: surface_kind,
-                    spin_axis_local,
-                    radius_m: r,
-                    mu_long: None,
-                    mu_lat: None,
-                },
-                0.0,
-            )
+    let mut masses = Vec::with_capacity(scene.parts.len());
+    let mut breakdown = MassBreakdown::default();
+    for p in &scene.parts {
+        let (m, cat) = Mass::part(p, meshes);
+        match cat {
+            MassCategory::VexComponent => breakdown.vex_components_kg += m.kg,
+            MassCategory::Aluminum => breakdown.aluminum_kg += m.kg,
+            MassCategory::Steel => breakdown.steel_kg += m.kg,
+            MassCategory::PlasticsAndGears => breakdown.plastics_and_gears_kg += m.kg,
+            MassCategory::CustomOnshape => breakdown.custom_parts_kg += m.kg,
         }
-        Component::Roller(r) => {
-            let z = spin_axis_local;
-            let x = unit(cross(if z[2].abs() < 0.9 { Z } else { Y }, z));
-            pose = mul(
-                translate(pos(pose)),
-                frame(x, cross(z, x), z, [0.0; 3]),
-            );
-            let width = p
-                .size
-                .into_iter()
-                .fold(f64::INFINITY, f64::min)
-                .clamp(0.015, 0.16);
-            (
-                ColliderShape::Cylinder {
-                    half_height_m: width * 0.5,
-                    radius_m: r,
-                },
-                ColliderSurface::AnisotropicWheel {
-                    kind: WheelSurfaceKind::Traction,
-                    spin_axis_local,
-                    radius_m: r,
-                    mu_long: Some(1.35),
-                    mu_lat: Some(0.95),
-                },
-                0.0,
-            )
+        masses.push(m);
+    }
+    let groups = cluster_explicit(scene, &masses);
+    let global_bounds = parts_bounds(&scene.parts, meshes, 0..scene.parts.len());
+
+    // Compute exact wheel contact plane & default DrivetrainOrigin separately from Onshape (0,0,0).
+    let wheel_infos: Vec<(V, f64)> = scene
+        .parts
+        .iter()
+        .filter_map(|p| match p.component {
+            Component::Wheel(_, r) => Some((p.position(), r)),
+            _ => None,
+        })
+        .collect();
+    let wheel_contact_z_onshape_m = if let Some(min_z) = wheel_infos
+        .iter()
+        .map(|(c, r)| c[2] - r)
+        .reduce(f64::min)
+    {
+        min_z
+    } else {
+        global_bounds.min[2]
+    };
+    let default_drivetrain_origin = if !wheel_infos.is_empty() {
+        let mut min_xy = [f64::INFINITY; 2];
+        let mut max_xy = [f64::NEG_INFINITY; 2];
+        for (c, _) in &wheel_infos {
+            min_xy[0] = min_xy[0].min(c[0]);
+            max_xy[0] = max_xy[0].max(c[0]);
+            min_xy[1] = min_xy[1].min(c[1]);
+            max_xy[1] = max_xy[1].max(c[1]);
         }
-        Component::Unknown if p.mesh.is_some() => {
-            pose = local;
-            (
-                meshes[p.mesh.unwrap()].convex_points(),
-                ColliderSurface::Standard,
-                0.35,
-            )
+        DrivetrainOrigin {
+            position_in_onshape_m: [
+                0.5 * (min_xy[0] + max_xy[0]),
+                0.5 * (min_xy[1] + max_xy[1]),
+                wheel_contact_z_onshape_m,
+            ],
+            yaw_in_onshape_rad: 0.0,
+            manual_override: false,
         }
-        _ => {
-            let half_extents_m = if let Some((obb, size)) = p.mesh.and_then(|m| meshes[m].obb()) {
-                pose = mul(local, obb);
-                size.map(|v| v.max(0.0005))
-            } else {
-                let h = scale(p.size, 0.5);
-                if has_wheels {
-                    // Unmeshed fallback boxes estimate part dimensions around CAD origins that
-                    // may sit on an end face (e.g. a C-channel end); prevent guessed boxes from
-                    // protruding below the wheel contact plane and lifting the wheels off the floor.
-                    let world_pose = mul(body_pose, pose);
-                    let mut min_z = f64::INFINITY;
-                    for sx in [-1.0, 1.0] {
-                        for sy in [-1.0, 1.0] {
-                            for sz in [-1.0, 1.0] {
-                                let c = point(world_pose, [sx * h[0], sy * h[1], sz * h[2]]);
-                                min_z = min_z.min(c[2]);
-                            }
-                        }
-                    }
-                    const FLOOR_CLEARANCE_M: f64 = 0.008;
-                    if min_z < FLOOR_CLEARANCE_M {
-                        let lift_local = rot(inverse(body_pose), [0.0, 0.0, FLOOR_CLEARANCE_M - min_z]);
-                        pose = mul(translate(lift_local), pose);
-                    }
-                }
-                h
-            };
-            (
-                ColliderShape::Box { half_extents_m },
-                ColliderSurface::Standard,
-                0.35,
-            )
+    } else {
+        let c = global_bounds.center();
+        DrivetrainOrigin {
+            position_in_onshape_m: [c[0], c[1], global_bounds.min[2]],
+            yaw_in_onshape_rad: 0.0,
+            manual_override: false,
         }
     };
-    ColliderSpec {
-        local_pos_m: pos(pose),
-        local_quat_xyzw: quat(pose),
-        shape,
-        friction,
-        restitution: 0.12,
-        is_sensor: false,
-        surface,
-    }
-}
 
-pub(crate) fn build(
-    scene: &mut Scene,
-    doc: &OnshapeAssembly,
-    meshes: &[TriangleMesh],
-    spec: &mut SimRobotSpec,
-) -> (Matrix, Vec<Matrix>, Vec<SplitWheelBody>) {
-    let mut masses: Vec<_> = scene.parts.iter().map(|p| Mass::part(p, meshes)).collect();
-    let (groups, split_pairs) = clusters(scene, &masses);
-    let rebase = orient(&mut scene.parts, meshes, &groups[0], &doc.up_axis);
-
-    let b = bounds(&scene.parts, meshes, 0..scene.parts.len());
-    spec.footprint = FootprintSpec {
-        left_m: (-b.min[0]).max(0.05),
-        right_m: b.max[0].max(0.05),
-        front_m: b.max[1].max(0.05),
-        rear_m: (-b.min[1]).max(0.05),
-        height_m: b.max[2].max(0.10),
-        tracking_origin_m: [0.0; 3],
-    };
-
+    // Combine exact real-material & VEX component mass properties while also preserving
+    // Onshape's reported assembly mass properties (and missing-material count) transparently.
     let total = &doc.mass_properties.total;
-    let mut sum = Mass::combine(
+    let sum = Mass::combine(
         &masses
             .iter()
             .zip(&scene.parts)
             .map(|(m, p)| m.transform(p.pose))
             .collect::<Vec<_>>(),
     );
-    if let Some(kg) = total.mass.first().filter(|m| **m > 0.0) {
-        let factor = *kg / sum.kg;
-        for m in &mut masses {
-            m.kg *= factor;
-            m.tensor = m.tensor.map(|x| x * factor);
-        }
-        sum.tensor = sum.tensor.map(|x| x * factor);
-        sum.kg = *kg;
-    }
-    let supplied = Mass::read(total, sum.kg, [0.0; 3], b.size()).transform(rebase);
-    if total.centroid.len() >= 3 {
-        sum.com = supplied.com;
-    }
-    if total.inertia.len() >= 3 || total.principal_inertia.len() >= 3 {
-        sum.tensor = supplied.tensor;
-    }
-    spec.physics.mass_kg = sum.kg;
-    spec.physics.com_offset_m = sum.com;
-    spec.physics.inertia_diag_kg_m2 = sum.diag();
+    breakdown.calculated_total_kg = sum.kg;
+    breakdown.onshape_reported_kg = total.mass.first().copied().filter(|&m| m.is_finite() && m > 0.0);
+    breakdown.onshape_mass_missing_count = total.mass_missing_count;
 
-    let has_wheels = scene
-        .parts
-        .iter()
-        .any(|p| matches!(p.component, Component::Wheel(..)));
-    let mut frames = vec![];
+    let floor_clearance_z = wheel_contact_z_onshape_m + 0.004;
+    let mut body_frames = Vec::with_capacity(groups.len());
+    let mut bodies = Vec::with_capacity(groups.len());
+    let mut wheels = Vec::new();
+
     for (index, group) in groups.iter().enumerate() {
         let primary_wheel = group
             .iter()
             .copied()
-            .find(|&i| scene.parts[i].component.is_rotary_wheel());
-        let base_idx = primary_wheel.unwrap_or(group[0]);
+            .find(|&i| matches!(scene.parts[i].component, Component::Wheel(..)));
+        let primary_gear = group
+            .iter()
+            .copied()
+            .find(|&i| matches!(scene.parts[i].component, Component::Gear(..)));
+        let base_idx = primary_wheel.or(primary_gear).unwrap_or(group[0]);
         let base = &scene.parts[base_idx];
 
-        // For wheel bodies, center the body frame at the wheel axle center with identity rotation
-        // so revolute joints & anisotropic wheel axes are clean and drift-free!
-        let pose = if index == 0 {
+        // Chassis body frame sits at Onshape origin `(0, 0, 0)` (identity) in constraints.json;
+        // moving bodies sit at their primary wheel/gear center with identity orientation.
+        let frame_pose = if index == 0 {
             ID
-        } else if primary_wheel.is_some() {
+        } else {
             translate(base.position())
-        } else {
-            base.pose
         };
-
         let id = if index == 0 {
-            "chassis".into()
+            "chassis".to_owned()
         } else {
-            format!("body_{}", base.path.join("_"))
+            format!("body_{}", stable_slug(&base.path.join("_")))
         };
-        let name = base.name.clone();
-        frames.push(pose);
+        let name = if index == 0 {
+            "Chassis".to_owned()
+        } else {
+            base.path_label.clone()
+        };
+        body_frames.push(frame_pose);
 
-        let mut colliders = vec![];
-        let mut items = vec![];
-        let mut mesh_node = None;
+        let mut colliders = Vec::new();
+        let mut items = Vec::new();
+        let mut occurrences = Vec::with_capacity(group.len());
+
         for &i in group {
             let p = &mut scene.parts[i];
             p.body = index;
-            let local = mul(inverse(pose), p.pose);
+            occurrences.push(p.path.clone());
+            let local = mul(inverse(frame_pose), p.pose);
             items.push(masses[i].transform(local));
-            // For wheel bodies, emit the primary wheel collider (skip tiny fastened insert boxes).
-            if primary_wheel.is_none() || i == base_idx {
-                colliders.push(collider(p, local, pose, meshes, has_wheels));
-            }
-            if mesh_node.is_none() {
-                mesh_node = p.mesh.map(|m| meshes[m].name.clone());
+
+            if let Some(wi) = primary_wheel {
+                if i == wi
+                    && let Component::Wheel(wkind, radius_m) = p.component
+                {
+                    colliders.push(wheel_collider(p, local, wkind, radius_m));
+                    let width_m = p
+                        .size
+                        .into_iter()
+                        .fold(f64::INFINITY, f64::min)
+                        .clamp(0.014, 0.05);
+                    wheels.push(CadWheelSpec {
+                        body_id: id.clone(),
+                        name: p.path_label.clone(),
+                        occurrence: p.path.clone(),
+                        center_onshape_m: p.position(),
+                        spin_axis_onshape: unit(rot(p.pose, p.axis)),
+                        radius_m,
+                        width_m,
+                        default_kind: wkind,
+                    });
+                }
+            } else if index == 0 {
+                // Only emit chassis structural colliders that clear the wheel contact plane.
+                if part_min_z(p, meshes) >= floor_clearance_z {
+                    colliders.extend(structural_colliders(p, local, meshes));
+                }
+            } else if primary_gear.is_none()
+                && !matches!(p.component, Component::Gear(..) | Component::Shaft)
+            {
+                // Moving non-wheel, non-gear structural mechanisms (arms, clamps, scoops) receive
+                // full box/convex/VHACD colliders too while interior gear trains remain snag-free.
+                colliders.extend(structural_colliders(p, local, meshes));
             }
         }
 
@@ -522,110 +489,70 @@ pub(crate) fn build(
         } else {
             Mass::combine(&items)
         };
-        let inertia = if primary_wheel.is_some() {
+        let inertia = if index == 0 {
             let d = m.diag();
-            [d[0].max(0.0006), d[1].max(0.0006), d[2].max(0.0006)]
+            [d[0].max(0.005), d[1].max(0.005), d[2].max(0.005)]
         } else {
-            m.diag()
+            let d = m.diag();
+            [d[0].max(0.0005), d[1].max(0.0005), d[2].max(0.0005)]
         };
         let com = if primary_wheel.is_some() {
             [0.0; 3]
         } else {
             m.com
         };
-        spec.bodies.push(BodySpec {
+
+        bodies.push(CadBodySpec {
             id,
             name,
             is_chassis: index == 0,
-            mass_kg: m.kg.max(0.05),
+            mass_kg: m.kg.max(0.005),
             com_local_m: com,
             inertia_diag_kg_m2: inertia,
-            initial_pos_local_m: pos(pose),
-            initial_quat_xyzw: quat(pose),
+            initial_pos_onshape_m: pos(frame_pose),
+            initial_quat_onshape_xyzw: quat(frame_pose),
             colliders,
-            mesh_node,
+            occurrences,
         });
     }
 
-    // Create Revolute joints for every wheel/roller body that was fastened in CAD.
-    let mut split_wheels = Vec::new();
-    let mut seen_wheel_bodies = BTreeSet::new();
-    for (wheel_part, parent_part) in split_pairs {
-        let wb = scene.parts[wheel_part].body;
-        let pb = scene.parts[parent_part].body;
-        if wb == pb || !seen_wheel_bodies.insert(wb) {
-            continue;
-        }
-        split_wheels.push(SplitWheelBody {
-            part_index: wheel_part,
-            parent_body: pb,
-            wheel_body: wb,
-        });
+    let total_mass_kg: f64 = bodies.iter().map(|b| b.mass_kg).sum();
+    BuiltBodies {
+        cad_to_z_up,
+        body_frames,
+        bodies,
+        wheels,
+        total_mass_kg,
+        mass_breakdown: breakdown,
+        com_onshape_m: sum.com,
+        inertia_diag_kg_m2: sum.diag(),
+        bounds_min_onshape_m: global_bounds.min,
+        bounds_max_onshape_m: global_bounds.max,
+        wheel_contact_z_onshape_m,
+        default_drivetrain_origin,
     }
+}
 
-    // Also ensure any unmated wheel/roller body still gets an axle joint to the chassis.
-    for (pi, p) in scene.parts.iter().enumerate() {
-        if p.component.is_rotary_wheel() && p.body != 0 && seen_wheel_bodies.insert(p.body) {
-            // Check if an explicit REVOLUTE/CYLINDRICAL mate already connects this body.
-            let has_explicit_mate = scene.features.iter().any(|f| {
-                matches!(f.kind().as_str(), "REVOLUTE" | "CYLINDRICAL")
-                    && f.data.feature_data.mated_entities.iter().any(|e| {
-                        let key = [f.scope.as_slice(), e.mated_occurrence.as_slice()].concat();
-                        scene
-                            .paths
-                            .get(&key)
-                            .and_then(|r| r.clone().next())
-                            .is_some_and(|idx| scene.parts[idx].body == p.body)
-                    })
-            });
-            if !has_explicit_mate {
-                split_wheels.push(SplitWheelBody {
-                    part_index: pi,
-                    parent_body: 0,
-                    wheel_body: p.body,
-                });
-            }
+fn is_suppressed_path(suppressed: &std::collections::HashSet<Vec<String>>, key: &[String]) -> bool {
+    (1..=key.len()).any(|len| suppressed.contains(&key[..len]))
+}
+
+pub(crate) fn stable_slug(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut prev_us = false;
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch);
+            prev_us = false;
+        } else if !prev_us {
+            out.push('_');
+            prev_us = true;
         }
     }
-
-    for sw in &split_wheels {
-        let wp = &scene.parts[sw.part_index];
-        let parent_pose = frames[sw.parent_body];
-        let wheel_pos_w = wp.position();
-        let anchor_parent = point(inverse(parent_pose), wheel_pos_w);
-        let mut axis_w = wp.direction();
-        // Canonicalize horizontal wheel spin axis so positive rotation rolls forward (+Y when axle is along X).
-        if axis_w[0].abs() > 0.7 && axis_w[0] > 0.0 {
-            axis_w = scale(axis_w, -1.0);
-        }
-        let axis_parent = unit(rot(inverse(parent_pose), axis_w));
-        let wbody = &mut spec.bodies[sw.wheel_body];
-        for c in &mut wbody.colliders {
-            if let ColliderSurface::AnisotropicWheel {
-                spin_axis_local, ..
-            } = &mut c.surface
-            {
-                *spin_axis_local = axis_w;
-            }
-        }
-        let wbody_id = wbody.id.clone();
-        let wbody_name = wbody.name.clone();
-        spec.joints.push(JointSpec {
-            id: format!("axle_{wbody_id}"),
-            name: format!("{wbody_name} Axle"),
-            parent_body: spec.bodies[sw.parent_body].id.clone(),
-            child_body: wbody_id,
-            kind: JointKind::Revolute {
-                axis: axis_parent,
-                limits_rad: None,
-            },
-            parent_anchor_m: anchor_parent,
-            child_anchor_m: [0.0; 3],
-            damping: 0.0008,
-            stiffness: 0.0,
-            home_position: 0.0,
-        });
+    let trimmed = out.trim_matches('_');
+    if trimmed.is_empty() {
+        "item".into()
+    } else {
+        trimmed.to_owned()
     }
-
-    (rebase, frames, split_wheels)
 }

@@ -516,7 +516,7 @@ mod tests {
             ..Default::default()
         };
         let action = Probe(Handoff::Stop)
-            .then_async(|| std::future::pending::<Result<(), std::io::Error>>())
+            .then_async(std::future::pending::<Result<(), std::io::Error>>)
             .with_timeout(Duration::from_millis(20));
         assert!(matches!(
             run(action.run_with(&mut drive, Duration::from_millis(1))),

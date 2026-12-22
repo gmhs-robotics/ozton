@@ -46,6 +46,7 @@ impl GpuVertex {
 pub(crate) struct GpuMeshData {
     pub id: u64,
     pub cull_back: bool,
+    pub has_transparency: bool,
     pub vertices: Vec<GpuVertex>,
     pub indices: Vec<u32>,
 }
@@ -58,10 +59,12 @@ impl GpuMesh {
     /// Stores triangle vertex slices (`len % 3 == 0`) for one-time GPU upload.
     pub fn from_triangles(vertices: &[GpuVertex], cull_back: bool) -> Result<Self, String> {
         let indices: Vec<u32> = (0..vertices.len() as u32).collect();
+        let has_transparency = vertices.iter().any(|v| v.color[3] < 0.99);
         Ok(Self {
             data: Arc::new(GpuMeshData {
                 id: NEXT_MESH_ID.fetch_add(1, Ordering::Relaxed),
                 cull_back,
+                has_transparency,
                 vertices: vertices.to_vec(),
                 indices,
             }),
@@ -70,10 +73,12 @@ impl GpuMesh {
 
     /// Stores indexed geometry once so repeated CAD parts share GPU buffers.
     pub fn from_indexed(vertices: &[GpuVertex], indices: &[u32]) -> Result<Self, String> {
+        let has_transparency = vertices.iter().any(|v| v.color[3] < 0.99);
         Ok(Self {
             data: Arc::new(GpuMeshData {
                 id: NEXT_MESH_ID.fetch_add(1, Ordering::Relaxed),
                 cull_back: false,
+                has_transparency,
                 vertices: vertices.to_vec(),
                 indices: indices.to_vec(),
             }),
@@ -112,13 +117,22 @@ impl GpuMesh {
         if self.data.indices.is_empty() {
             return;
         }
-        render3d::record_gpu_mesh(&self.data, world);
+        render3d::record_gpu_mesh(&self.data, world, None);
     }
 
     /// Records many `(mesh, world)` instances inside the active GPU render pass.
     pub fn draw_instances<'a>(items: impl IntoIterator<Item = (&'a Self, Mat4)>) {
+        Self::draw_tinted(items, None);
+    }
+
+    pub fn draw_tinted<'a>(
+        items: impl IntoIterator<Item = (&'a Self, Mat4)>,
+        tint: Option<render3d::Color>,
+    ) {
         for (mesh, world) in items {
-            mesh.draw(world);
+            if !mesh.data.indices.is_empty() {
+                render3d::record_gpu_mesh(&mesh.data, world, tint);
+            }
         }
     }
 }

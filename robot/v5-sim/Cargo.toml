@@ -1,0 +1,10 @@
+[package]
+name = "v5-sim"
+version = "0.1.0"
+description = "Optional host simulation observations for Rust V5 robots"
+license.workspace = true
+repository.workspace = true
+edition = "2024"
+
+[lints]
+workspace = true

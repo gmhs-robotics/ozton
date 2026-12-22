@@ -16,6 +16,7 @@
   <a href="docs/src/sdk-hub.md">Ozton Hub</a> ·
   <a href="docs/src/sdk-ios.md">iOS App</a> ·
   <a href="docs/src/sdk-sim.md">Simulator</a> ·
+  <a href="docs/src/sim-components.md">Robot components</a> ·
   <a href="docs/src/design-system.md">Design System</a>
 </p>
 
@@ -34,7 +35,7 @@ Ozton unifies robot-facing VEX V5 firmware, desktop telemetry/tuning, CAD-driven
 | [`hub/ozton-sim*`](hub/) | Rapier 3D physics simulator (`ozton-sim-core`), Onshape CAD importer (`ozton-sim-onshape`), parameter optimizer (`ozton-sim-opt`), and `vex-sdk-mock` bridge (`ozton-sim`) | Rust |
 | [`ios/`](ios/) | **Ozton Hub (iOS)** with offline Metal VEX GPS scanning, robot AprilTag poses, private Hub pairing, and automatic diagnostics | SwiftUI + Metal (Xcode) |
 | [`design/`](design/) | **Ozton Design Contract v2.1**: brand SVG masters (`mark.svg`, `lockup.svg`, `lockup-light.svg`), `tokens.json`, and interactive spec HTML | SVG / JSON / HTML |
-| [`examples/`](examples/) | Standalone example projects (`examples/clawbot-v5` simulation; `robot/ozton/examples/first_robot.rs` firmware) | Rust |
+| [`examples/`](examples/) | Standalone example projects ([28002A practice guide](docs/src/sdk-sim.md#driver-practice); `robot/ozton/examples/first_robot.rs` firmware) | Rust |
 | [`docs/`](docs/) | Public mdBook (`docs/src/`, `docs/theme/`) | mdBook |
 
 ## Quick start

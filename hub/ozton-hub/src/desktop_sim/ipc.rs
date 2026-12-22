@@ -16,7 +16,7 @@ use ozton_sim_core::{
         encode_frame, ControllerInput, SimSpeed, TruthSnapshot, CMD_CONTROLLER, CMD_LOAD_PARAMS,
         CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH,
     },
-    PhysicsParams,
+    PhysicsParams, SimFidelity, SimHardwareStats,
 };
 
 pub use crate::desktop_capture::View as SimView;
@@ -27,12 +27,13 @@ const VIEW_INTERVAL: Duration = Duration::from_millis(25);
 
 /// Lightweight live status snapshot for the Simulation toolbar & driver-input gate.
 /// All telemetry (pose, velocity, joints, pieces, score) lives in the unified `Session`.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct SimStatus {
     pub time_s: f64,
     pub colliding: bool,
     pub comp_status: u32,
     pub received: bool,
+    pub stats: Option<Arc<SimHardwareStats>>,
 }
 
 impl From<&TruthSnapshot> for SimStatus {
@@ -42,6 +43,7 @@ impl From<&TruthSnapshot> for SimStatus {
             colliding: s.colliding,
             comp_status: s.comp_status,
             received: true,
+            stats: None,
         }
     }
 }
@@ -54,6 +56,9 @@ pub enum SimCommand {
     Controller(ControllerInput),
     LoadParams(Box<PhysicsParams>),
     ResetWorld,
+    Recharge,
+    Cool,
+    Fidelity(SimFidelity),
     Quit,
 }
 
@@ -172,6 +177,25 @@ fn run_bridge(
                 Ok(SimCommand::LoadParams(params)) => {
                     if let Ok(json) = serde_json::to_vec(&params) {
                         let _ = send_cmd(&mut stream, CMD_LOAD_PARAMS, &json);
+                    }
+                }
+                Ok(SimCommand::Recharge) => {
+                    let _ = send_cmd(
+                        &mut stream,
+                        ozton_sim_core::protocol::CMD_RECHARGE_BATTERY,
+                        &[],
+                    );
+                }
+                Ok(SimCommand::Cool) => {
+                    let _ = send_cmd(&mut stream, ozton_sim_core::protocol::CMD_COOL_MOTORS, &[]);
+                }
+                Ok(SimCommand::Fidelity(value)) => {
+                    if let Ok(json) = serde_json::to_vec(&value) {
+                        let _ = send_cmd(
+                            &mut stream,
+                            ozton_sim_core::protocol::CMD_SET_FIDELITY,
+                            &json,
+                        );
                     }
                 }
                 Ok(SimCommand::ResetWorld) => {

@@ -53,7 +53,9 @@ pub(super) fn load(path: &Path, occurrences: bool) -> Result<Vec<(Selector, Stri
         }
         let name = node.name().unwrap_or("Unnamed node");
         if occurrences {
-            if let Some(ids) = ozton_sim_onshape::onshape_occurrence(&node) {
+            if let Some(ids) =
+                ozton_sim_onshape::resolve_node_occurrence(&node, !occurrence.is_empty())
+            {
                 let part = ids.last().expect("nonempty occurrence");
                 labels.insert(
                     Selector::Occurrence(ids.clone()),

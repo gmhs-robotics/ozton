@@ -11,7 +11,9 @@ impl Tab {
         let Some(session) = &data.session else {
             return;
         };
-        if shortcuts {
+        // Driver uses arrow keys for steering and space for the B button.
+        let driving = matches!(&self.source, Source::Simulation(sim) if sim.is_driver_active());
+        if shortcuts && !driving {
             self.replay.timeline_shortcuts(ctx, session, data.streaming);
         }
         self.replay.brain_screen.update(ctx, session, self.replay.t);
@@ -58,6 +60,7 @@ impl Tab {
                         crate::scene::estimate_at(s, self.replay.t).map(|p| (p.x, p.y, p.h))
                     })
             });
+            let pose = pose.or_else(|| data.fallback_pose.map(|[x, y, h]| (x, y, h)));
             theme::inspector_eyebrow(ui, "ROBOT POSE");
             match pose {
                 Some((x, y, h)) => {
@@ -73,7 +76,8 @@ impl Tab {
             }
             ui.add_space(8.0);
             theme::inspector_eyebrow(ui, "DISPLAY");
-            self.replay.display_inspector_rows(ui, self.default_view());
+            self.replay
+                .display_inspector_rows(ui, self.default_view(), data.layout);
             ui.add_space(8.0);
         }
     }

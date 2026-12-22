@@ -7,8 +7,8 @@
 //! one identical decoding and 3D rendering pipeline.
 
 use ozton_sim_core::{
-    ScoreBreakdown,
     protocol::{BodyPose, ScreenPlane},
+    ScoreBreakdown,
 };
 pub use ozton_sim_opt::recording::*;
 
@@ -28,7 +28,7 @@ pub struct SessionTruth {
     pub colliding: bool,
     pub battery_v: f32,
     pub battery_current_a: f32,
-    pub pneumatic_psi: f32,
+    pub battery_capacity_pct: f32,
 }
 
 fn read_truth_row(r: &Row) -> Option<SessionTruth> {
@@ -49,7 +49,7 @@ fn read_truth_row(r: &Row) -> Option<SessionTruth> {
         colliding: r.text("colliding") == "true" || r.num("colliding").is_some_and(|v| v > 0.5),
         battery_v: r.num("battery_v").unwrap_or(12.8) as f32,
         battery_current_a: r.num("battery_current_a").unwrap_or(0.0) as f32,
-        pneumatic_psi: r.num("pneumatic_psi").unwrap_or(0.0) as f32,
+        battery_capacity_pct: r.num("battery_capacity_pct").unwrap_or(100.0) as f32,
     })
 }
 
@@ -151,6 +151,22 @@ pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
     )
 }
 
+pub fn field_layout(id: &str) -> Option<crate::scene::FieldLayout> {
+    use crate::scene::FieldLayout;
+    match id {
+        "empty" | "calibration_arena" | "practice" => Some(FieldLayout::Empty),
+        "override_skills" | "skills" => Some(FieldLayout::Skills),
+        "override_match" | "match" | "override" => Some(FieldLayout::Match),
+        _ => None,
+    }
+}
+
+/// Scores carry the resolved layout, even if a field setup file supplied the material properties.
+pub fn recorded_layout(session: &Session) -> Option<crate::scene::FieldLayout> {
+    let score = sim_score_at(session, session.duration)?;
+    field_layout(&score.field_id)
+}
+
 pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
     let row = s.latest(KIND_SIM_SCORE, t)?;
     let text = row.label("json")?;
@@ -161,7 +177,7 @@ pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
 mod tests {
     use ozton_diagnostics::wire::{
         self,
-        transport::{Receiver, wrap},
+        transport::{wrap, Receiver},
     };
     use ozton_sim_core::{TruthSnapshot, WirePiece};
 
@@ -256,7 +272,7 @@ mod tests {
             pitch_rad: 0.03,
             roll_rad: -0.02,
             battery_v: 12.6,
-            pneumatic_psi: 94.0,
+            battery_capacity_pct: 94.0,
             ..Default::default()
         };
         let joints = vec![ozton_sim_core::WireJoint {
@@ -275,8 +291,11 @@ mod tests {
             z_m: 0.0825,
             quat_mq: [0.0, 0.0, 0.0, 1.0],
         }];
-        let mut score = ScoreBreakdown::default();
-        score.blue_score = 18;
+        let score = ScoreBreakdown {
+            field_id: "empty".into(),
+            blue_score: 18,
+            ..Default::default()
+        };
 
         // 1. Canonical `.log` file roundtrip (exact Replay path)
         let mut log_bytes = wire::FILE_HEADER.to_vec();
@@ -310,7 +329,7 @@ mod tests {
 
         let tr = sim_truth_at(session, 0.0).expect("truth decoded from .log");
         assert!((tr.pose.x - 1.25).abs() < 1e-4);
-        assert!((tr.pneumatic_psi - 94.0).abs() < 1e-2);
+        assert!((tr.battery_capacity_pct - 94.0).abs() < 1e-2);
 
         let sample = session
             .latest("JOINT_POSITION [source=simulation name=lift_joint]", 0.0)
@@ -323,6 +342,10 @@ mod tests {
 
         let sc = sim_score_at(session, 0.0).expect("score decoded from .log");
         assert_eq!(sc.blue_score, 18);
+        assert_eq!(
+            recorded_layout(session),
+            Some(crate::scene::FieldLayout::Empty)
+        );
 
         // 2. Transport Receiver roundtrip (live streaming path)
         let mut rx = Receiver::default();

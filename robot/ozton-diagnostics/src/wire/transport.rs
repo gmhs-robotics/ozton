@@ -126,7 +126,7 @@ mod tests {
         wrap(&frame, &mut envelope);
         let mut recovered = Vec::new();
         receiver.push(&envelope, |packet| {
-            recovered.extend_from_slice(packet.bytes())
+            recovered.extend_from_slice(packet.bytes());
         });
         assert_eq!(recovered, frame);
     }
