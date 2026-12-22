@@ -389,3 +389,4 @@ fn battery_recharge_recovers_dead_battery_and_repowers_brain() {
     assert!(world.battery_v > 12.5);
 }
 mod components;
+mod rollers;

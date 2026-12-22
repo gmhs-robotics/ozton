@@ -54,6 +54,7 @@ pub struct BundleManifest {
 #[serde(rename_all = "snake_case")]
 pub enum GearSeries {
     HighStrength,
+    HighStrengthV2,
     LowStrength,
 }
 

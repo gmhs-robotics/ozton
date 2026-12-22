@@ -4,17 +4,16 @@
 //!    Steel 7850 kg/m^3, Acetal/Delrin 1410 kg/m^3, Nylon 1140 kg/m^3, Polycarbonate 1200 kg/m^3, etc.)
 //! 3. Onshape per-part mass properties for custom modeled parts when supplied.
 
-use ozton_sim_core::vex_specs::{
-    MaterialKind, VEX_BATTERY_MASS_KG, VEX_BRAIN_MASS_KG, vex_cad_sensor_mass_kg,
-    vex_gear_fallback_mass_kg, vex_motor_mass_kg, vex_wheel_mass_kg,
+use ozton_sim_core::{
+    components::mechanical::{gears::SpurGear, wheels::WheelSize},
+    vex_specs::{
+        MaterialKind, VEX_BATTERY_MASS_KG, VEX_BRAIN_MASS_KG, vex_cad_sensor_mass_kg,
+        vex_motor_mass_kg,
+    },
 };
 
 use crate::{
-    MassPropertiesBody,
-    geometry::TriangleMesh,
-    math::*,
-    traversal::Part,
-    vex_catalog::Component,
+    MassPropertiesBody, geometry::TriangleMesh, math::*, traversal::Part, vex_catalog::Component,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,8 +78,14 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
     if has(&["steel"]) {
         return (MaterialKind::Steel, MassCategory::Steel);
     }
-    if has(&["aluminum", "aluminium", "6061", "7075", "c-channel", "c channel"])
-        || matches!(p.component, Component::Channel)
+    if has(&[
+        "aluminum",
+        "aluminium",
+        "6061",
+        "7075",
+        "c-channel",
+        "c channel",
+    ]) || matches!(p.component, Component::Channel)
     {
         return (MaterialKind::Aluminum6061, MassCategory::Aluminum);
     }
@@ -105,18 +110,23 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
     if has(&["nylon"]) {
         return (MaterialKind::Nylon, MassCategory::PlasticsAndGears);
     }
-    if matches!(p.component, Component::Gear(..))
-        || has(&[
-            "acetal",
-            "delrin",
-            "pom",
-            "bearing",
-            "gear insert",
-            "shaft insert",
-            "shaft adapter",
-            "sprocket",
-        ])
-    {
+    if let Component::Gear(series, teeth) = p.component {
+        let gear = SpurGear { series, teeth };
+        if !has(&["acetal", "delrin", "pom", "plastic"]) && gear.material() == MaterialKind::Steel {
+            return (MaterialKind::Steel, MassCategory::Steel);
+        }
+        return (MaterialKind::AcetalDelrin, MassCategory::PlasticsAndGears);
+    }
+    if has(&[
+        "acetal",
+        "delrin",
+        "pom",
+        "bearing",
+        "gear insert",
+        "shaft insert",
+        "shaft adapter",
+        "sprocket",
+    ]) {
         return (MaterialKind::AcetalDelrin, MassCategory::PlasticsAndGears);
     }
     if has(&["spacer"]) {
@@ -164,7 +174,10 @@ impl Mass {
         // 1. Official VEX component weights (internal motors/cells/rollers aren't solid single-density CAD).
         let vex_mass = match p.component {
             Component::Motor(gs) => Some(vex_motor_mass_kg(gs)),
-            Component::Wheel(kind, r) => Some(vex_wheel_mass_kg(kind, r)),
+            Component::Wheel(kind, r) => p
+                .wheel_size
+                .or_else(|| WheelSize::nominal(kind, r))
+                .map(|s| s.mass_kg),
             Component::Brain => Some(VEX_BRAIN_MASS_KG),
             Component::Battery => Some(VEX_BATTERY_MASS_KG),
             Component::Sensor(kind) => Some(vex_cad_sensor_mass_kg(kind)),
@@ -190,7 +203,7 @@ impl Mass {
         let kg = if let Some(vol) = volume {
             (vol * material.density_kg_m3()).max(1e-5)
         } else if let Component::Gear(series, teeth) = p.component {
-            vex_gear_fallback_mass_kg(series, teeth)
+            SpurGear { series, teeth }.fallback_volume_m3() * material.density_kg_m3()
         } else {
             (p.size.iter().product::<f64>() * material.density_kg_m3() * 0.35).max(1e-4)
         };
@@ -206,7 +219,12 @@ impl Mass {
     }
 
     pub fn read(m: &MassPropertiesBody, fallback: f64, center: V, size: V) -> Self {
-        let kg = m.mass.first().copied().filter(|x| *x > 0.0).unwrap_or(fallback);
+        let kg = m
+            .mass
+            .first()
+            .copied()
+            .filter(|x| *x > 0.0)
+            .unwrap_or(fallback);
         let com = m
             .centroid
             .get(..3)

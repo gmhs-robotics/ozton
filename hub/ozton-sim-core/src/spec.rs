@@ -26,7 +26,11 @@ pub use overrides::{
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::{battery::BatteryModelSpec, motor::MotorGearset};
+use crate::{
+    battery::BatteryModelSpec,
+    components::mechanical::wheels::{self, omni, traction},
+    motor::MotorGearset,
+};
 
 pub const INCH_M: f64 = 0.0254;
 pub const LBS_TO_KG: f64 = 0.453_592_37;
@@ -290,12 +294,12 @@ impl Default for PhysicsParams {
             mass_kg: 12.0 * LBS_TO_KG,
             com_offset_m: [0.0, 0.0, 0.06],
             inertia_diag_kg_m2: [0.08, 0.10, 0.14],
-            mu_long_peak: 0.98,
-            mu_long_slide: 0.84,
-            mu_lat_omni: 0.07,
-            roller_viscous_drag: 0.15,
-            mu_lat_traction: 0.90,
-            rolling_resistance_coeff: 0.035,
+            mu_long_peak: wheels::DEFAULT_PEAK_GRIP,
+            mu_long_slide: wheels::DEFAULT_SLIDING_GRIP,
+            mu_lat_omni: omni::DEFAULT_RESISTANCE,
+            roller_viscous_drag: omni::DEFAULT_VISCOUS_DRAG,
+            mu_lat_traction: traction::DEFAULT_GRIP,
+            rolling_resistance_coeff: wheels::DEFAULT_ROLLING_RESISTANCE,
             viscous_lin_drag: 0.25,
             viscous_yaw_drag: 0.12,
             contact_scrub_radius_m: 0.0025,

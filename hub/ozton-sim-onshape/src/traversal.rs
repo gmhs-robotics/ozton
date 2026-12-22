@@ -20,6 +20,7 @@ pub(crate) struct Part {
     pub fixed: bool,
     pub pose: Matrix,
     pub component: Component,
+    pub wheel_size: Option<ozton_sim_core::components::wheel::WheelSize>,
     pub size: V,
     pub center: V,
     pub axis: V,
@@ -203,7 +204,9 @@ impl<'a> Walker<'a> {
                     .doc
                     .sub_assemblies
                     .iter()
-                    .find(|s| matches_definition(i, &s.document_id, &s.element_id, &s.configuration))
+                    .find(|s| {
+                        matches_definition(i, &s.document_id, &s.element_id, &s.configuration)
+                    })
                     .or_else(|| {
                         self.doc
                             .sub_assemblies
@@ -266,7 +269,10 @@ impl<'a> Walker<'a> {
         let key = path.join("/");
         let mesh = self.mesh_occurrences.get(path.as_slice()).copied();
         let bounds = mesh.and_then(|index| self.meshes[index].aabb());
-        let dimensions = i.dimensions.or(info.dimensions).or(bounds.map(Bounds::size));
+        let dimensions = i
+            .dimensions
+            .or(info.dimensions)
+            .or(bounds.map(Bounds::size));
         let sku = i
             .part_number
             .as_ref()
@@ -294,11 +300,12 @@ impl<'a> Walker<'a> {
         let axis = i.axis.or(info.axis).unwrap_or_else(|| component.axis(size));
         self.scene.parts.push(Part {
             path,
-            raw_name: name,
             path_label,
             fixed,
             pose,
             component,
+            wheel_size: crate::vex_catalog::wheel_by_sku(&name, sku),
+            raw_name: name,
             size,
             center,
             axis,
@@ -350,8 +357,8 @@ fn resolve_mirror_planes(scene: &mut Scene<'_>, raw_mirrors: Vec<(Vec<String>, V
             continue;
         }
         let normal = unit(normal_sum);
-        let plane_d = midpoints.iter().map(|&m| dot(normal, m)).sum::<f64>()
-            / (midpoints.len() as f64);
+        let plane_d =
+            midpoints.iter().map(|&m| dot(normal, m)).sum::<f64>() / (midpoints.len() as f64);
         scene.mirrors.push(MirrorBinding {
             seed_prefix,
             mirror_prefix,

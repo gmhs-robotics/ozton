@@ -3,7 +3,11 @@
 //! plus architectural slots for upcoming active components (Brain, Battery, Distance, Rotation, IMU, Radio).
 
 use ozton_sim_core::{
-    CadSensorKind, GearSeries, MotorGearset, WheelSurfaceKind, spec::INCH_M,
+    CadSensorKind, GearSeries, MotorGearset, WheelSurfaceKind,
+    components::mechanical::{
+        gears::SpurGear,
+        wheels::{WheelSize, fallback_mass_kg},
+    },
 };
 
 use crate::math::{V, X};
@@ -14,7 +18,7 @@ pub enum Component {
     Motor(MotorGearset),
     /// Omni-directional or solid traction wheel with nominal outer radius (m).
     Wheel(WheelSurfaceKind, f64),
-    /// High-Strength or Low-Strength spur gear (metadata only; never used to infer mates).
+    /// Spur gear geometry and material. CAD relations still define the meshes.
     Gear(GearSeries, u16),
     /// Active VEX V5 sensor (Distance, Rotation, IMU, Radio).
     Sensor(CadSensorKind),
@@ -25,7 +29,8 @@ pub enum Component {
     Unknown,
 }
 
-const SPUR_TEETH: [u16; 7] = [12, 24, 36, 48, 60, 72, 84];
+mod mechanical;
+pub(crate) use mechanical::wheel_by_sku;
 
 /// Strip zero-width invisible directional marks and normalize whitespace for clean UI labels.
 pub fn clean_display_name(raw: &str) -> String {
@@ -73,10 +78,19 @@ pub fn recognize(name: &str, part_number: &str, dimensions: Option<V>) -> Compon
         return Unknown;
     }
 
+    for sku in mechanical::part_numbers(name, part_number) {
+        if let Some(size) = WheelSize::by_sku(sku) {
+            return Wheel(size.kind, size.radius_m);
+        }
+        if let Some(gear) = SpurGear::by_sku(sku) {
+            return Gear(gear.series, gear.teeth);
+        }
+    }
+
     // Recognize V5 11W & 5.5W Smart Motors BEFORE cartridge SKUs (note: VEX libraries frequently
     // label 5.5W motors as "V5 Smart Motor (5.5W) (276-4842)").
-    let is_motor_name =
-        has(&["motor", "276-4840", "276-7040"]) && !has(&["mount", "bracket", "cover", "cartridge"]);
+    let is_motor_name = has(&["motor", "276-4840", "276-7040"])
+        && !has(&["mount", "bracket", "cover", "cartridge"]);
     if is_motor_name {
         let gearset = if has(&["5.5", "exp", "276-7040"]) {
             MotorGearset::Exp
@@ -99,8 +113,6 @@ pub fn recognize(name: &str, part_number: &str, dimensions: Option<V>) -> Compon
         ("276-4810", Brain),
         ("276-2194", Brain),
         ("276-4811", Battery),
-        ("276-8106", Wheel(WheelSurfaceKind::Omni, 1.375 * INCH_M)),
-        ("276-1497", Wheel(WheelSurfaceKind::Traction, 2.0 * INCH_M)),
     ] {
         if s.contains(sku) {
             return component;
@@ -128,47 +140,8 @@ pub fn recognize(name: &str, part_number: &str, dimensions: Option<V>) -> Compon
         return Channel;
     }
 
-    let mut size = dimensions.unwrap_or_default();
-    size.sort_by(f64::total_cmp);
-    let [_thin, mid, d] = size;
-    let round = d > 0.0 && (mid - d).abs() < 0.0025;
-
-    if has(&["wheel", "omni", "traction"]) {
-        let radius = if has(&["2.75", "2 3/4", "2-3/4", "2¾"]) {
-            1.375 * INCH_M
-        } else if has(&["3.25", "3 1/4", "3-1/4", "3¼"]) {
-            1.625 * INCH_M
-        } else if has(&["4\"", "4 in", "4in", "4-inch"]) {
-            2.0 * INCH_M
-        } else if has(&["2\"", "2 in", "2in"]) {
-            1.0 * INCH_M
-        } else if round {
-            d * 0.5
-        } else {
-            1.375 * INCH_M
-        };
-        let kind = if has(&["traction", "grip"]) && !has(&["omni"]) {
-            WheelSurfaceKind::Traction
-        } else {
-            WheelSurfaceKind::Omni
-        };
-        return Wheel(kind, radius);
-    }
-
-    let teeth = s
-        .split(|c: char| !c.is_ascii_digit())
-        .filter_map(|v| v.parse::<u16>().ok());
-    if (has(&["gear"])
-        || s.split_whitespace()
-            .any(|w| w.ends_with('t') && w[..w.len() - 1].parse::<u16>().is_ok()))
-        && let Some(t) = teeth.into_iter().find(|t| SPUR_TEETH.contains(t))
-    {
-        let series = if has(&["high strength", "hs ", "hs-"]) {
-            GearSeries::HighStrength
-        } else {
-            GearSeries::LowStrength
-        };
-        return Gear(series, t);
+    if let Some(part) = mechanical::recognize(&s, dimensions) {
+        return part;
     }
 
     if has(&["shaft", "axle"]) {
@@ -184,10 +157,14 @@ impl Component {
         match self {
             Motor(MotorGearset::Exp) => ([0.033, 0.046, 0.04], 0.075),
             Motor(_) => ([0.05, 0.071, 0.051], 0.158),
-            Wheel(_, r) => ([0.025, 2.0 * r, 2.0 * r], 0.095),
-            Gear(_, n) => {
-                let d = (f64::from(n) + 2.0) * 0.001_058;
-                ([0.01, d, d], 0.01 * d * d * 800.0)
+            Wheel(kind, r) => ([0.025, 2.0 * r, 2.0 * r], fallback_mass_kg(kind, r)),
+            Gear(series, teeth) => {
+                let gear = SpurGear { series, teeth };
+                let d = gear.outside_diameter_m();
+                (
+                    [gear.face_width_m(), d, d],
+                    ozton_sim_core::vex_specs::vex_gear_fallback_mass_kg(series, teeth),
+                )
             }
             Channel => ([0.03175, 0.3175, 0.0127], 0.104),
             Shaft => ([0.1, 0.003175, 0.003175], 0.008),
@@ -212,38 +189,4 @@ impl Component {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn recognizes_28002a_motors_wheels_and_gears() {
-        assert_eq!(
-            recognize("V5 Smart Motor (5.5W) (276-4842) <1>", "", None),
-            Component::Motor(MotorGearset::Exp)
-        );
-        assert_eq!(
-            recognize(
-                "V5 Smart Motor\u{200e}\u{200f}\u{200f}\u{200e} \u{200e}(18:1)\u{200f}\u{200f}\u{200e} \u{200e}(276-4840) <1>",
-                "",
-                None
-            ),
-            Component::Motor(MotorGearset::Green)
-        );
-        assert_eq!(
-            recognize(
-                "2.75\" Anti-Static Omni-Directional Wheel (220mm Travel) (276-8106) <1>",
-                "",
-                None
-            ),
-            Component::Wheel(WheelSurfaceKind::Omni, 1.375 * INCH_M)
-        );
-        assert_eq!(
-            recognize("48T High Strength Gear V2 (276-7573) <1>", "", None),
-            Component::Gear(GearSeries::HighStrength, 48)
-        );
-        assert_eq!(
-            recognize("High Strength Shaft Adapter, #8 Round Bore, 1/2 Long (276-8034) <1>", "", None),
-            Component::Unknown
-        );
-    }
-}
+mod tests;

@@ -277,9 +277,10 @@ fn wheel_friction_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -
                     for wheel in &bundle.constraints.wheels {
                         let ov = bundle.overrides.wheel_friction.get(&wheel.body_id).cloned();
                         let mut kind = ov.as_ref().and_then(|o| o.kind).unwrap_or(wheel.default_kind);
-                        let mut mu_long = ov.as_ref().and_then(|o| o.mu_long).unwrap_or(0.98);
+                        let params = bundle.overrides.physics.unwrap_or_default();
+                        let mut mu_long = ov.as_ref().and_then(|o| o.mu_long).unwrap_or(params.mu_long_peak);
                         let mut mu_lat = ov.as_ref().and_then(|o| o.mu_lat).unwrap_or(
-                            if kind == WheelSurfaceKind::Omni { 0.07 } else { 0.90 },
+                            if kind == WheelSurfaceKind::Omni { params.mu_lat_omni } else { params.mu_lat_traction },
                         );
 
                         ui.label(format!(

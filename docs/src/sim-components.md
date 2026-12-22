@@ -19,7 +19,9 @@ hub/ozton-sim-core/src/
   components/
     electrical/                battery, brain, motor, radio, smart_port
       motor/                   cartridge, drive, encoder, profile, thermal
-    mechanical/                chassis, structure, contact, wheel, gear, chain, spring
+    mechanical/                chassis, structure, contact, chain, spring
+      gears/                   standard.rs, hs.rs, hs_v2.rs and shared spur geometry
+      wheels/                  omni.rs, traction.rs and shared contact limits
     sensors/                   distance, imu, rotation
   physics/                     rigid bodies, contact solver, joints and sampling
   field/                       placement and field materials
@@ -29,6 +31,37 @@ robot/v5-sim/                  optional route, path and pose observations
 ```
 
 A device owns its response and state. The solver supplies shared inputs such as contact velocity, normal impulse, shaft angle and bus voltage. For example, the motor draws current from the battery, the gear transmits shaft torque after taking up clearance, and the wheel exchanges impulses with the tile. The encoder counts shaft travel even when the wheel skids. Pose error can therefore grow without a simulator rule that moves the estimate away from truth.
+
+## Gear and wheel families
+
+Each family file lists all its sizes. The Onshape importer checks the part number first, then uses the part label and available geometry. Reimport CAD to apply updated wheel masses. Opening an existing bundle preserves its stored mass properties.
+
+| Family | Sizes | Behaviour |
+| --- | --- | --- |
+| Standard and original high-strength gears | 12, 36, 60, 84 teeth | Each family supplies its face width. The high-strength 12T pinion is steel. |
+| High-strength v2 gears | 24, 36, 48, 60, 72, 84 teeth | The 24T gear is steel. Pitch radius determines how far the shaft turns to take up clearance. |
+| Omni wheels | 2, 2.75, 3.25, 4 inches | Free rollers resist lateral motion through bearing resistance and drag. |
+| Traction wheels | 2.75, 3.25, 4 inches | A continuous tread resists lateral motion directly. |
+
+The [VEX gear catalog](https://www.vexrobotics.com/gears.html) and [wheel catalog](https://www.vexrobotics.com/wheels.html) identify the parts. Measure backlash, grip and roller drag on your assembly. The defaults are provisional.
+
+For a gear without a CAD size, set `"size": {"series": "high_strength_v2", "teeth": 48}` in its gear entry. Supply either `backlash_rad` at the shaft or `backlash_m` for the full tangential travel at the pitch circle. The same tangential gap allows half as much rotation on a 48T gear as on a 24T gear.
+
+For an omni wheel, add a `rollers` object to the wheel entry to simulate each roller's spin. The following example uses synthetic measurements.
+
+```json
+{
+  "components": {
+    "wheels": {
+      "wheel-body": {
+        "rollers": { "count": 12, "radius_m": 0.005, "inertia_kg_m2": 1e-8 }
+      }
+    }
+  }
+}
+```
+
+Count the equally spaced contact positions around the rim, including staggered rows. Radius and spin inertia describe one roller. As the wheel turns, the contact point selects the active roller. Unloaded rollers coast and slow under bearing drag. The solver uses one wheel collider, so it cannot predict impacts in gaps between rollers. Omit `rollers` to use the negligible-inertia approximation with rolling resistance and drag. Traction wheels reject roller geometry.
 
 ## Installing and measuring parts
 
