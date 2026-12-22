@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     motor::MotorGearset,
-    spec::{CadSensorKind, GearSeries, SensorKind, WheelSurfaceKind},
+    spec::{CadSensorKind, SensorKind},
 };
 
 /// Official VEX V5 Robot Brain (276-4810) mass in kg (~0.84 lbs).
@@ -125,45 +125,10 @@ pub const fn vex_motor_mass_kg(gearset: MotorGearset) -> f64 {
     }
 }
 
-pub fn vex_wheel_mass_kg(kind: WheelSurfaceKind, radius_m: f64) -> f64 {
-    let diameter_in = (radius_m * 2.0) / 0.0254;
-    match kind {
-        WheelSurfaceKind::Omni => {
-            if diameter_in < 3.0 {
-                0.072 // 2.75" Anti-Static Omni (276-8106)
-            } else if diameter_in < 3.6 {
-                0.093 // 3.25" Omni
-            } else {
-                0.116 // 4.00" Omni
-            }
-        }
-        WheelSurfaceKind::Traction => {
-            if diameter_in < 3.0 {
-                0.075 // 2.75" Traction
-            } else if diameter_in < 3.6 {
-                0.095 // 3.25" Traction
-            } else {
-                0.118 // 4.00" Traction
-            }
-        }
-    }
-}
-
-pub fn vex_gear_fallback_mass_kg(series: GearSeries, teeth: u16) -> f64 {
-    let pitch_r_m = f64::from(teeth) * 0.000_529_167;
-    let thickness_m = match series {
-        GearSeries::HighStrength => 0.0127,
-        GearSeries::LowStrength => 0.00635,
-    };
-    let fill = 0.62;
-    (core::f64::consts::PI
-        * pitch_r_m
-        * pitch_r_m
-        * thickness_m
-        * fill
-        * MaterialKind::AcetalDelrin.density_kg_m3())
-    .max(0.004)
-}
+pub use crate::components::mechanical::{
+    gears::fallback_mass_kg as vex_gear_fallback_mass_kg,
+    wheels::fallback_mass_kg as vex_wheel_mass_kg,
+};
 
 pub const fn vex_cad_sensor_mass_kg(kind: CadSensorKind) -> f64 {
     match kind {

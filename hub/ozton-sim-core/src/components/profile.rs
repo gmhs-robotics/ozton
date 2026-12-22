@@ -47,12 +47,20 @@ impl ComponentProfiles {
             }
         }
         for (id, wheel) in &self.wheels {
-            if !robot.bodies.iter().any(|b| {
-                b.id == *id
-                    && b.colliders.iter().any(|c| {
-                        matches!(c.surface, crate::ColliderSurface::AnisotropicWheel { .. })
-                    })
-            }) || !wheel.valid()
+            let mut surfaces = robot
+                .bodies
+                .iter()
+                .filter(|b| b.id == *id)
+                .flat_map(|b| &b.colliders)
+                .filter_map(|c| match c.surface {
+                    crate::ColliderSurface::AnisotropicWheel { kind, radius_m, .. } => {
+                        Some((kind, radius_m))
+                    }
+                    _ => None,
+                })
+                .peekable();
+            if surfaces.peek().is_none()
+                || !surfaces.all(|(kind, radius)| wheel.valid(kind, radius))
             {
                 return Err(format!("invalid wheel profile {id}"));
             }

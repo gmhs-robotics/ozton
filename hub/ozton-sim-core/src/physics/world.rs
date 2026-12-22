@@ -282,6 +282,9 @@ impl Engine {
                 collider: col_h,
                 body: body_h,
                 parent_body,
+                rollers: wheel
+                    .rollers
+                    .map(crate::components::wheel::omni::RollerBank::new),
                 wheel,
                 kind,
                 spin_axis_local: Vector::from(spin_axis_local).normalize_or(Vector::X),

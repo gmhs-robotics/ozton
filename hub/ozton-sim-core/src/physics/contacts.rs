@@ -12,11 +12,12 @@ use rapier3d_f64::prelude::*;
 use super::PhysicsWorld;
 use crate::spec::WheelSurfaceKind;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub(super) struct AnisotropicCollider {
     pub collider: ColliderHandle,
     pub body: RigidBodyHandle,
     pub parent_body: Option<RigidBodyHandle>,
+    pub rollers: Option<crate::components::wheel::omni::RollerBank>,
     pub wheel: crate::components::wheel::Wheel,
     pub kind: WheelSurfaceKind,
     pub spin_axis_local: Vector,
@@ -34,10 +35,12 @@ impl PhysicsWorld {
             return;
         }
 
-        let entries = self.engine.wheel_colliders.clone();
-        let mut slip_accum = Vec::with_capacity(entries.len());
+        let mut slip_accum = Vec::with_capacity(self.engine.wheel_colliders.len());
 
-        for (entry_idx, entry) in entries.iter().enumerate() {
+        for entry in &mut self.engine.wheel_colliders {
+            if let Some(bank) = &mut entry.rollers {
+                bank.coast(entry.wheel.drag(&params), dt);
+            }
             let Some(wheel_col) = self.engine.sim.colliders.get(entry.collider) else {
                 continue;
             };
@@ -190,7 +193,8 @@ impl PhysicsWorld {
                     let speed = v_t.length();
                     if speed > 1e-6 {
                         let u = v_t / speed;
-                        let mu = entry.mu_lat.unwrap_or(params.mu_lat_omni);
+                        // An axle-end contact cannot roll about the tread.
+                        let mu = entry.mu_long.unwrap_or(params.mu_long_peak);
                         let j_mag = (speed / eff_k(u)).min(mu * j_n);
                         (-u * j_mag, 0.0)
                     } else {
@@ -219,7 +223,12 @@ impl PhysicsWorld {
                         inv_mass_hub: sys_inv_mass,
                         fixed_surface: !other_is_dynamic,
                     };
-                    let [j_long, j_lat] = entry.wheel.impulses(patch, &params, dt);
+                    let roller = entry.rollers.as_mut().map(|bank| {
+                        // The wheel cylinder's axis is local Y in Rapier.
+                        let radial = wheel_col_pose.rotation.inverse() * -n;
+                        bank.contact(radial.z.atan2(radial.x))
+                    });
+                    let [j_long, j_lat] = entry.wheel.impulses(patch, &params, dt, roller);
                     (t_roll * j_long + t_lat * j_lat, v_roll)
                 };
 
@@ -251,9 +260,7 @@ impl PhysicsWorld {
                 }
             }
 
-            if let Some(e) = self.engine.wheel_colliders.get_mut(entry_idx) {
-                e.last_slip_mps = max_wheel_slip;
-            }
+            entry.last_slip_mps = max_wheel_slip;
             slip_accum.push((wheel_com, max_wheel_slip));
         }
 

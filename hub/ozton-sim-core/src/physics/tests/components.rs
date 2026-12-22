@@ -12,10 +12,10 @@ fn gear_free_travel_and_reversal_under_load() {
         spec.components.gears.insert(
             format!("wheel{i}"),
             Gear {
-                occurrence: vec![],
                 joint_id: r.joint_b.clone(),
                 meshes: vec![r.id.clone()],
                 backlash_rad: 0.1,
+                ..Default::default()
             },
         );
     }
@@ -115,10 +115,10 @@ fn reject_stale_devices_and_ambiguous_meshes() {
         r.components.gears.insert(
             i.to_string(),
             Gear {
-                occurrence: vec![],
                 joint_id: m.joint_a.clone(),
                 meshes: vec![m.id.clone()],
                 backlash_rad: 0.02,
+                ..Default::default()
             },
         );
     }
