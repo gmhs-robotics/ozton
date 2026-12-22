@@ -1,31 +1,12 @@
 //! Minimal signed, read-only Onshape client. Only immutable revisions are cached.
-use std::{env,fs,path::PathBuf,time::{Duration,SystemTime, UNIX_EPOCH}};
+use std::{fs,time::{Duration,SystemTime, UNIX_EPOCH}};
 use base64::{Engine,engine::general_purpose::STANDARD};
 use hmac::{Hmac,Mac};
 use sha2::{Digest,Sha256};
 use crate::{ImportError,OnshapeAssembly,OnshapeMassProperties,OnshapeRef};
 
-#[derive(Clone)]
-pub struct OnshapeConfig {
-    pub access_key:String,
-    pub secret_key:String,
-    pub base_url:String,
-    pub cache_dir:Option<PathBuf>,
-}
-
-impl Default for OnshapeConfig {
-    fn default() -> Self {
-        Self {access_key:String::new(),secret_key:String::new(),base_url:"https://cad.onshape.com".into(),cache_dir:None}
-    }
-}
-
-impl OnshapeConfig {
-    pub fn from_env() -> Result<Self, ImportError> {
-        let key = |name| env::var(name).ok().filter(|s| !s.is_empty()).ok_or_else(||ImportError::Api(format!("missing {name}")));
-        Ok(Self { access_key:key("ONSHAPE_ACCESS_KEY")?,secret_key:key("ONSHAPE_SECRET_KEY")?,
-          base_url:env::var("ONSHAPE_BASE_URL").unwrap_or_else(|_|Self::default().base_url), cache_dir:None })
-    }
-}
+mod config;
+pub use config::OnshapeConfig;
 
 impl OnshapeRef {
     pub fn parse_url(url:&str)->Result<Self,ImportError>{
