@@ -208,7 +208,7 @@ pub fn calibrate(
     }))
 }
 
-/// Import an Onshape assembly (local JSON snapshot or live Onshape URL via `ONSHAPE_ACCESS_KEY`/`ONSHAPE_SECRET_KEY`)
+/// Import an Onshape assembly from a local JSON snapshot or live Onshape URL.
 /// into a `SimRobotSpec` (`sim-import-onshape`).
 pub fn import_onshape(
     source: &str,
@@ -225,7 +225,7 @@ pub fn import_onshape(
             return Err("Use --glb with a local assembly JSON file".into());
         }
         let reference = OnshapeRef::parse_url(source).map_err(|error| error.to_string())?;
-        let config = OnshapeConfig::from_env().map_err(|error| error.to_string())?;
+        let config = OnshapeConfig::load().map_err(|error| error.to_string())?;
         PreparedImport::from_onshape(&config, &reference, out_spec_json)
     } else {
         PreparedImport::from_files(Path::new(source), glb, out_spec_json)

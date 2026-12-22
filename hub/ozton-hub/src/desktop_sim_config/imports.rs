@@ -55,7 +55,7 @@ impl SimConfigPanel {
                     .clicked()
                 {
                     match OnshapeRef::parse_url(&self.onshape_url)
-                        .and_then(|reference| Ok((reference, OnshapeConfig::from_env()?)))
+                        .and_then(|reference| Ok((reference, OnshapeConfig::load()?)))
                     {
                         Ok((reference, config)) => {
                             self.start_import(ui, "Fetching Onshape assembly…", move || {
