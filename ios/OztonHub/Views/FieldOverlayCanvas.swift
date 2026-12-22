@@ -12,13 +12,30 @@ struct ScannerOverlayState {
         let pose: GpsPoseEstimate?
     }
 
-    private static let holdSeconds: TimeInterval = 0.10
+    private static let minimumHold: TimeInterval = 0.10
+    private static let maxCaptureAge: TimeInterval = 0.5
+
+    private struct Sample<Value> {
+        let value: Value
+        let capturedAt: Date
+        let presentedAt: Date
+        let hold: TimeInterval
+
+        func fresh(at now: Date) -> Value? {
+            guard (0...hold).contains(now.timeIntervalSince(presentedAt)),
+                  (0...ScannerOverlayState.maxCaptureAge).contains(now.timeIntervalSince(capturedAt)) else {
+                return nil
+            }
+            return value
+        }
+    }
+
     private(set) var orientation: CGImagePropertyOrientation = .right
     private var width = 0
     private var height = 0
-    private var gpsOutlines: (value: [FieldOutline], capturedAt: Date)?
-    private var tagOutlines: (value: [FieldOutline], capturedAt: Date)?
-    private var localized: (value: GpsPoseEstimate, capturedAt: Date)?
+    private var gpsOutlines: Sample<[FieldOutline]>?
+    private var tagOutlines: Sample<[FieldOutline]>?
+    private var localized: Sample<GpsPoseEstimate>?
 
     init(orientation: CGImagePropertyOrientation = .right) {
         self.orientation = orientation
@@ -26,7 +43,7 @@ struct ScannerOverlayState {
 
     mutating func clear() { self = Self(orientation: orientation) }
 
-    mutating func observe(_ frame: LiveCameraFrame) {
+    mutating func observe(_ frame: LiveCameraFrame, presentedAt: Date) {
         let metrics = frame.metrics
         guard orientation == metrics.orientation else { return }
         if width != metrics.frameWidth || height != metrics.frameHeight {
@@ -36,26 +53,24 @@ struct ScannerOverlayState {
         }
         let gps = frame.analysis.outlines.filter { $0.kind == .gps }
         let tags = frame.analysis.outlines.filter { $0.kind == .robotTag }
+        // Time spent analyzing an exposure does not consume its display interval.
+        // Allow one missed result at the measured cadence, within the capture age limit.
+        let fps = metrics.analyzedFPS
+        let hold = fps.isFinite && fps > 0 ? max(Self.minimumHold, 2 / fps) : Self.minimumHold
         if !gps.isEmpty {
-            gpsOutlines = (gps, frame.capturedAt)
+            gpsOutlines = Sample(value: gps, capturedAt: frame.capturedAt, presentedAt: presentedAt, hold: hold)
         }
         if !tags.isEmpty {
-            tagOutlines = (tags, frame.capturedAt)
+            tagOutlines = Sample(value: tags, capturedAt: frame.capturedAt, presentedAt: presentedAt, hold: hold)
         }
         if let pose = frame.analysis.pose {
-            localized = (pose, frame.capturedAt)
+            localized = Sample(value: pose, capturedAt: frame.capturedAt, presentedAt: presentedAt, hold: hold)
         }
     }
 
     func snapshot(at now: Date) -> Snapshot? {
-        func fresh<T>(_ sample: (value: T, capturedAt: Date)?) -> T? {
-            guard let sample, (0...Self.holdSeconds).contains(now.timeIntervalSince(sample.capturedAt)) else {
-                return nil
-            }
-            return sample.value
-        }
-        let outlines = (fresh(gpsOutlines) ?? []) + (fresh(tagOutlines) ?? [])
-        let pose = fresh(localized)
+        let outlines = (gpsOutlines?.fresh(at: now) ?? []) + (tagOutlines?.fresh(at: now) ?? [])
+        let pose = localized?.fresh(at: now)
         guard !outlines.isEmpty || pose != nil else { return nil }
         return Snapshot(width: width, height: height, outlines: outlines, pose: pose)
     }

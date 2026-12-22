@@ -6,6 +6,30 @@ import XCTest
 @testable import OztonHub
 
 final class ScannerDiagnosticsTests: XCTestCase {
+    func testOverlaySurvivesBetweenResultsAtLive4KAnalysisCadence() {
+        let capture = Date(timeIntervalSince1970: 1_000)
+        let strip = FieldOutline(kind: .gps, id: 1, corners: [])
+        let metrics = ScannerMetrics(
+            gpuTimeMs: 80, commandTimeMs: 80, totalTimeMs: 82, analyzedFPS: 11.4,
+            droppedFrames: 0, frameWidth: 3840, frameHeight: 2160,
+            orientation: .up, intrinsics: nil, capturedAt: capture
+        )
+        let frame = LiveCameraFrame(
+            id: 1, capturedAt: capture, captureUnixUs: 1,
+            analysis: FieldAnalysis(outlines: [strip], pose: nil, status: .noSupport),
+            metrics: metrics, jpeg: nil
+        )
+        var overlay = ScannerOverlayState(orientation: .up)
+        overlay.observe(frame, presentedAt: capture.addingTimeInterval(0.082))
+
+        // At 11.4 analyses per second, one result can be missed in the next 175 ms.
+        XCTAssertEqual(overlay.snapshot(at: capture.addingTimeInterval(0.256))?.outlines, [strip])
+        XCTAssertNil(overlay.snapshot(at: capture.addingTimeInterval(0.259)))
+
+        overlay.observe(frame, presentedAt: capture.addingTimeInterval(0.49))
+        XCTAssertNil(overlay.snapshot(at: capture.addingTimeInterval(0.501)))
+    }
+
     func testOverlayHoldsBriefLossAndClearsOnFormatChange() throws {
         let t = Date(timeIntervalSince1970: 1_000)
         let strip = FieldOutline(kind: .gps, id: 1, corners: [])
@@ -32,23 +56,26 @@ final class ScannerDiagnosticsTests: XCTestCase {
             )
         }
         var overlay = ScannerOverlayState(orientation: .up)
-        overlay.observe(frame(width: 1920, outlines: [strip], at: 0, pose: fix))
+        func observe(_ frame: LiveCameraFrame) {
+            overlay.observe(frame, presentedAt: frame.capturedAt)
+        }
+        observe(frame(width: 1920, outlines: [strip], at: 0, pose: fix))
         let missed = frame(width: 1920, outlines: [], at: 0.033)
-        overlay.observe(missed)
+        observe(missed)
         XCTAssertEqual(overlay.snapshot(at: missed.capturedAt)?.outlines, [strip])
         XCTAssertEqual(overlay.snapshot(at: missed.capturedAt)?.pose?.headingRad, fix.headingRad)
         XCTAssertTrue(missed.analysis.outlines.isEmpty)
         XCTAssertNil(missed.analysis.pose)
         XCTAssertNil(overlay.snapshot(at: t.addingTimeInterval(0.101)))
-        overlay.observe(frame(width: 1920, outlines: [strip], at: 0.2, pose: fix))
-        overlay.observe(frame(width: 1280, outlines: [], at: 0.21))
+        observe(frame(width: 1920, outlines: [strip], at: 0.2, pose: fix))
+        observe(frame(width: 1280, outlines: [], at: 0.21))
         XCTAssertNil(overlay.snapshot(at: t.addingTimeInterval(0.21)))
 
-        overlay.observe(frame(width: 1920, outlines: [strip, tag], at: 0.3))
-        overlay.observe(frame(width: 1920, outlines: [strip], at: 0.38))
+        observe(frame(width: 1920, outlines: [strip, tag], at: 0.3))
+        observe(frame(width: 1920, outlines: [strip], at: 0.38))
         XCTAssertEqual(overlay.snapshot(at: t.addingTimeInterval(0.38))?.outlines, [strip, tag])
         XCTAssertEqual(overlay.snapshot(at: t.addingTimeInterval(0.41))?.outlines, [strip])
-        overlay.observe(frame(width: 1920, outlines: [tag], at: 0.44))
+        observe(frame(width: 1920, outlines: [tag], at: 0.44))
         XCTAssertEqual(overlay.snapshot(at: t.addingTimeInterval(0.44))?.outlines, [strip, tag])
         XCTAssertEqual(overlay.snapshot(at: t.addingTimeInterval(0.49))?.outlines, [tag])
     }
