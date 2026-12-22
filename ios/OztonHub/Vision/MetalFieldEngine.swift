@@ -54,6 +54,26 @@ struct MetalRobotFitOutput {
     var pose, residual: SIMD4<Float>
 }
 
+/// Opt-in per-pass GPU timings collected only when a caller requests stage profiling.
+struct MetalStageTimings: Equatable, Sendable {
+    var blit: TimeInterval = 0
+    var luma: TimeInterval = 0
+    var gpsCoarse: TimeInterval = 0
+    var gpsDecode: TimeInterval = 0
+    var tags: TimeInterval = 0
+    var select: TimeInterval = 0
+    var pose: TimeInterval = 0
+    var choose: TimeInterval = 0
+    var gpsProjected: TimeInterval = 0
+    var refineJunctions: TimeInterval = 0
+    var tripodRobot: TimeInterval = 0
+
+    var totalGPU: TimeInterval {
+        blit + luma + gpsCoarse + gpsDecode + tags + select + pose + choose
+            + gpsProjected + refineJunctions + tripodRobot
+    }
+}
+
 final class FieldWorkspace {
     static let maxActiveGPSTiles = 16384
     static let maxGPSObservations = 8192
@@ -228,18 +248,40 @@ final class MetalFieldEngine {
     func run(source: any MTLTexture, work: FieldWorkspace, frame: MetalFrame,
              strips: any MTLBuffer, tags tagMap: any MTLBuffer, cells: any MTLBuffer,
              code: any MTLBuffer, detectRobotTags: Bool,
-             robotFit: MetalRobotFitInput?) throws -> (gpuTime: TimeInterval, commandTime: TimeInterval) {
+             robotFit: MetalRobotFitInput?,
+             stageTimings: UnsafeMutablePointer<MetalStageTimings>? = nil) throws -> (gpuTime: TimeInterval, commandTime: TimeInterval) {
         let cmdStart = ContinuousClock.now
-        guard let command = queue.makeCommandBuffer() else { throw Failure.command }
-        command.label = "Ozton GPS detection and SE(3) pose fit"
+        let measureStages = stageTimings != nil
+        var sharedCommand: (any MTLCommandBuffer)?
+        var stageCommands: [(WritableKeyPath<MetalStageTimings, TimeInterval>, any MTLCommandBuffer)] = []
+        if !measureStages {
+            guard let command = queue.makeCommandBuffer() else { throw Failure.command }
+            command.label = "Ozton GPS detection and SE(3) pose fit"
+            sharedCommand = command
+        }
 
-        guard let blit = command.makeBlitCommandEncoder() else { throw Failure.command }
+        func commandBuffer(for stage: WritableKeyPath<MetalStageTimings, TimeInterval>, label: String) throws -> any MTLCommandBuffer {
+            if let sharedCommand { return sharedCommand }
+            guard let command = queue.makeCommandBuffer() else { throw Failure.command }
+            command.label = label
+            stageCommands.append((stage, command))
+            return command
+        }
+        func finishStage(_ command: any MTLCommandBuffer) {
+            if measureStages { command.commit() }
+        }
+
+        let blitCommand = try commandBuffer(for: \.blit, label: "Ozton GPS counters blit")
+        guard let blit = blitCommand.makeBlitCommandEncoder() else { throw Failure.command }
         blit.fill(buffer: work.counters, range: 0..<work.counters.length, value: 0)
         blit.endEncoding()
+        finishStage(blitCommand)
 
         var parameters = frame
         func encode(_ pipeline: any MTLComputePipelineState, _ grid: MTLSize,
+                    stage: WritableKeyPath<MetalStageTimings, TimeInterval>, label: String,
                     _ body: (any MTLComputeCommandEncoder) -> Void) throws {
+            let command = try commandBuffer(for: stage, label: label)
             guard let encoder = command.makeComputeCommandEncoder() else { throw Failure.command }
             encoder.setComputePipelineState(pipeline)
             body(encoder)
@@ -250,22 +292,26 @@ final class MetalFieldEngine {
                 threadsPerThreadgroup: MTLSize(width: executionWidth, height: threadgroupHeight, depth: 1)
             )
             encoder.endEncoding()
+            finishStage(command)
         }
         func bindFrame(_ encoder: any MTLComputeCommandEncoder) {
             encoder.setBytes(&parameters, length: MemoryLayout<MetalFrame>.stride, index: 0)
         }
 
-        try encode(luma, MTLSize(width: work.width, height: work.height, depth: 1)) {
+        try encode(luma, MTLSize(width: work.width, height: work.height, depth: 1),
+                   stage: \.luma, label: "Ozton fieldLuma") {
             bindFrame($0)
             $0.setTexture(source, index: 0)
             $0.setTexture(work.luma, index: 1)
         }
-        try encode(gpsCoarse, work.coarseGrid) {
+        try encode(gpsCoarse, work.coarseGrid,
+                   stage: \.gpsCoarse, label: "Ozton fieldGPSCoarse") {
             $0.setTexture(work.luma, index: 0)
             $0.setBuffer(work.activeTiles, offset: 0, index: 0)
             $0.setBuffer(work.counters, offset: 0, index: 1)
         }
-        try encode(gpsDecode, MTLSize(width: FieldWorkspace.maxActiveGPSTiles, height: 1, depth: 1)) {
+        try encode(gpsDecode, MTLSize(width: FieldWorkspace.maxActiveGPSTiles, height: 1, depth: 1),
+                   stage: \.gpsDecode, label: "Ozton fieldGPSDecode") {
             bindFrame($0)
             $0.setTexture(work.luma, index: 0)
             $0.setBuffer(strips, offset: 0, index: 1)
@@ -278,7 +324,7 @@ final class MetalFieldEngine {
         let tagBuffer: any MTLBuffer
         if detectRobotTags {
             let allocated = try work.tagCandidatesBuffer()
-            try encode(tags, work.tagGrid) {
+            try encode(tags, work.tagGrid, stage: \.tags, label: "Ozton fieldTags") {
                 bindFrame($0)
                 $0.setTexture(work.luma, index: 0)
                 $0.setBuffer(tagMap, offset: 0, index: 1)
@@ -292,7 +338,8 @@ final class MetalFieldEngine {
 
         let gpsSlotCount = Int(frame.counts.z) * FieldWorkspace.gpsSlotsPerStrip
         let selectWidth = detectRobotTags ? work.count : gpsSlotCount
-        try encode(select, MTLSize(width: selectWidth, height: 1, depth: 1)) {
+        try encode(select, MTLSize(width: selectWidth, height: 1, depth: 1),
+                   stage: \.select, label: "Ozton fieldSelect") {
             var counts = SIMD4<UInt32>(
                 0,
                 detectRobotTags ? UInt32(work.tagGrid.width * work.tagGrid.height) : 0,
@@ -306,19 +353,22 @@ final class MetalFieldEngine {
             $0.setBuffer(work.selected, offset: 0, index: 4)
         }
 
-        try encode(pose, MTLSize(width: FieldWorkspace.poseHypothesisCount(gpsSlots: gpsSlotCount), height: 1, depth: 1)) {
+        try encode(pose, MTLSize(width: FieldWorkspace.poseHypothesisCount(gpsSlots: gpsSlotCount), height: 1, depth: 1),
+                   stage: \.pose, label: "Ozton fieldPoseCandidates") {
             bindFrame($0)
             $0.setBuffer(work.selected, offset: 0, index: 1)
             $0.setBuffer(work.hypotheses, offset: 0, index: 2)
         }
-        try encode(choose, MTLSize(width: 1, height: 1, depth: 1)) {
+        try encode(choose, MTLSize(width: 1, height: 1, depth: 1),
+                   stage: \.choose, label: "Ozton fieldPoseSelect") {
             bindFrame($0)
             $0.setBuffer(work.selected, offset: 0, index: 1)
             $0.setBuffer(work.hypotheses, offset: 0, index: 2)
             $0.setBuffer(work.result, offset: 0, index: 3)
         }
         if frame.intrinsics.x > 0 {
-            try encode(gpsProjected, MTLSize(width: Int(frame.counts.z), height: 1, depth: 1)) {
+            try encode(gpsProjected, MTLSize(width: Int(frame.counts.z), height: 1, depth: 1),
+                       stage: \.gpsProjected, label: "Ozton fieldGPSProjected") {
                 bindFrame($0)
                 $0.setTexture(work.luma, index: 0)
                 $0.setBuffer(strips, offset: 0, index: 1)
@@ -328,7 +378,8 @@ final class MetalFieldEngine {
                 $0.setBuffer(work.gpsJunctions, offset: 0, index: 5)
                 $0.setBuffer(work.gpsJunctionCounts, offset: 0, index: 6)
             }
-            try encode(refineJunctions, MTLSize(width: 1, height: 1, depth: 1)) {
+            try encode(refineJunctions, MTLSize(width: 1, height: 1, depth: 1),
+                       stage: \.refineJunctions, label: "Ozton fieldPoseRefineJunctions") {
                 bindFrame($0)
                 $0.setBuffer(work.selected, offset: 0, index: 1)
                 $0.setBuffer(strips, offset: 0, index: 2)
@@ -339,7 +390,8 @@ final class MetalFieldEngine {
         }
 
         if var robotFit {
-            try encode(tripodRobot, MTLSize(width: 1, height: 1, depth: 1)) {
+            try encode(tripodRobot, MTLSize(width: 1, height: 1, depth: 1),
+                       stage: \.tripodRobot, label: "Ozton tripodRobotPose") {
                 bindFrame($0)
                 $0.setBytes(&robotFit, length: MemoryLayout<MetalRobotFitInput>.stride, index: 1)
                 $0.setBuffer(work.selected, offset: 0, index: 2)
@@ -347,12 +399,26 @@ final class MetalFieldEngine {
             }
         }
 
-        command.commit()
-        command.waitUntilCompleted()
+        if let sharedCommand {
+            sharedCommand.commit()
+            sharedCommand.waitUntilCompleted()
+            let cmdDuration = cmdStart.duration(to: ContinuousClock.now)
+            let commandTime = Double(cmdDuration.components.seconds)
+                + Double(cmdDuration.components.attoseconds) / 1e18
+            guard sharedCommand.status == .completed else { throw sharedCommand.error ?? Failure.command }
+            return (sharedCommand.gpuEndTime - sharedCommand.gpuStartTime, commandTime)
+        }
+
+        var timings = MetalStageTimings()
+        for (stage, command) in stageCommands {
+            command.waitUntilCompleted()
+            guard command.status == .completed else { throw command.error ?? Failure.command }
+            timings[keyPath: stage] += max(0, command.gpuEndTime - command.gpuStartTime)
+        }
         let cmdDuration = cmdStart.duration(to: ContinuousClock.now)
         let commandTime = Double(cmdDuration.components.seconds)
             + Double(cmdDuration.components.attoseconds) / 1e18
-        guard command.status == .completed else { throw command.error ?? Failure.command }
-        return (command.gpuEndTime - command.gpuStartTime, commandTime)
+        stageTimings?.pointee = timings
+        return (timings.totalGPU, commandTime)
     }
 }
