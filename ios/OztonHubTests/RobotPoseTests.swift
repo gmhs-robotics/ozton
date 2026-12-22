@@ -5,8 +5,7 @@ import XCTest
 @testable import OztonHub
 
 final class RobotPoseTests: MetalFieldVisionTestCase {
-    func testHorizontalTagComposesRobotPoseWithoutTripodLockOrChangingGPS() throws {
-        let vision = try makeVision()
+    func testHorizontalTagComposesRobotPoseAlongsideGPS() throws {
         let field = GPSField.portable
         let k = CameraIntrinsics(fx: 860, fy: 860, cx: 640, cy: 360,
                                  width: 1280, height: 720, source: .synthetic)
@@ -25,6 +24,7 @@ final class RobotPoseTests: MetalFieldVisionTestCase {
         let origin = SIMD2(-0.05, -0.10)
 
         for (index, heading) in [0.61, -2.78, .pi].enumerated() {
+            let vision = try makeVision()
             let frame = try renderSyntheticGPSField(
                 field: field, width: k.width, height: k.height,
                 intrinsics: k, eye: eye, lookAt: target, visibleStripIDs: [1, 2]
@@ -69,14 +69,14 @@ final class RobotPoseTests: MetalFieldVisionTestCase {
                                              width: k.width, height: k.height, source: .captureDevice)
                 let sessionID = UUID()
                 let capture: Int64 = 1_797_789_600_000_000
-                // Robot pose is composed on the same valid exposure with no 500 ms tripod lock wait.
+                // Camera and robot pose are available from the first valid exposure.
                 let live = try XCTUnwrap(processor.process(
                     frame, orientation: .up, intrinsics: liveK, detectRobotTags: true,
                     encodeJPEGForStreaming: false, robotTagMount: mount, robotTagSessionID: sessionID,
-                    exposureUnixUs: capture, trackingTimeUs: 0
+                    exposureUnixUs: capture
                 ))
                 XCTAssertNil(live.jpeg)
-                XCTAssertNotNil(live.rawAnalysis.pose)
+                XCTAssertNotNil(live.analysis.pose)
                 let reference = try XCTUnwrap(live.robotReference)
                 XCTAssertEqual(reference.lockID, sessionID.uuidString.lowercased())
                 XCTAssertEqual(reference.captureUnixUs, capture)
@@ -86,11 +86,10 @@ final class RobotPoseTests: MetalFieldVisionTestCase {
 
                 let missingTimestamp = try XCTUnwrap(processor.process(
                     frame, orientation: .up, intrinsics: liveK, detectRobotTags: true,
-                    encodeJPEGForStreaming: false, robotTagMount: mount, robotTagSessionID: sessionID,
-                    trackingTimeUs: 100_000
+                    encodeJPEGForStreaming: false, robotTagMount: mount, robotTagSessionID: sessionID
                 ))
                 XCTAssertNil(missingTimestamp.robotReference)
-                XCTAssertNotNil(missingTimestamp.rawAnalysis.pose)
+                XCTAssertNotNil(missingTimestamp.analysis.pose)
             }
 
             // Duplicate tag #200 must withhold robot pose while keeping GPS pose intact.

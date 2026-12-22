@@ -33,7 +33,6 @@ struct LiveCameraFrame: Sendable {
     let captureUnixUs: UInt64
     let exposureUnixUs: Int64?
     let analysis: FieldAnalysis
-    let rawAnalysis: FieldAnalysis
     let metrics: ScannerMetrics
     let jpeg: EncodedFrame?
     let robotReference: RobotReference?
@@ -48,15 +47,13 @@ struct LiveCameraFrame: Sendable {
         jpeg: EncodedFrame?,
         robotReference: RobotReference? = nil,
         detectRobotTags: Bool = false,
-        exposureUnixUs: Int64? = nil,
-        rawAnalysis: FieldAnalysis? = nil
+        exposureUnixUs: Int64? = nil
     ) {
         self.id = id
         self.capturedAt = capturedAt
         self.captureUnixUs = captureUnixUs
         self.exposureUnixUs = exposureUnixUs
         self.analysis = analysis
-        self.rawAnalysis = rawAnalysis ?? analysis
         self.metrics = metrics
         self.jpeg = jpeg
         self.robotReference = robotReference
@@ -69,16 +66,12 @@ struct LiveCameraFrame: Sendable {
 final class CameraFrameProcessor {
     private lazy var vision = MetalFieldVision.make()
     private let clock = ContinuousClock()
-    private var poseTracker = CameraPoseTracker()
-    private var trackingOrientation: CGImagePropertyOrientation?
     private var nextID: UInt64 = 0
     private var lastCaptureUnixUs: UInt64 = 0
     private var nextJPEGEncodeAt: ContinuousClock.Instant?
     private var recentFrameInstants: [ContinuousClock.Instant] = []
 
     func resetSessionMetrics() {
-        poseTracker = CameraPoseTracker()
-        trackingOrientation = nil
         nextJPEGEncodeAt = nil
         recentFrameInstants.removeAll(keepingCapacity: true)
     }
@@ -94,7 +87,6 @@ final class CameraFrameProcessor {
         robotTagMount: ChassisTagMount? = nil,
         robotTagSessionID: UUID? = nil,
         exposureUnixUs: Int64? = nil,
-        trackingTimeUs: UInt64? = nil,
         delivery: CameraDeliveryMetrics? = nil
     ) -> LiveCameraFrame? {
         let start = clock.now
@@ -106,7 +98,7 @@ final class CameraFrameProcessor {
         lastCaptureUnixUs = monotonicUnixUs
         nextID &+= 1
 
-        let rawAnalysis = vision?.analyze(
+        let analysis = vision?.analyze(
             buffer,
             orientation: orientation,
             intrinsics: intrinsics,
@@ -117,7 +109,7 @@ final class CameraFrameProcessor {
 
         let robotReference: RobotReference?
         if detectRobotTags,
-           let fit = rawAnalysis.robotFit,
+           let fit = analysis.robotFit,
            let mount = robotTagMount,
            let sessionID = robotTagSessionID,
            let exposureUnixUs,
@@ -136,13 +128,6 @@ final class CameraFrameProcessor {
             robotReference = nil
         }
 
-        if trackingOrientation != orientation {
-            poseTracker = CameraPoseTracker()
-            trackingOrientation = orientation
-        }
-        // Tracking uses presentation time even if an exposure cannot be mapped to wall time.
-        let trackedPose = trackingTimeUs.flatMap { poseTracker.observe(rawAnalysis.pose, at: $0) }
-        let analysis = rawAnalysis.withTrackedPose(trackedPose)
         let gpuMs = (vision?.lastGPUTime ?? 0) * 1000.0
         let commandMs = (vision?.lastCommandTime ?? 0) * 1000.0
 
@@ -210,8 +195,7 @@ final class CameraFrameProcessor {
             jpeg: encodedJPEG,
             robotReference: robotReference,
             detectRobotTags: detectRobotTags,
-            exposureUnixUs: exposureUnixUs,
-            rawAnalysis: rawAnalysis
+            exposureUnixUs: exposureUnixUs
         )
     }
 }

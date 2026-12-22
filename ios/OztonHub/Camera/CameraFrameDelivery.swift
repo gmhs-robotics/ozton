@@ -191,8 +191,6 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
             )
         }
         let timestamp = exposureUnixUs
-        let scaledPTS = CMTimeConvertScale(pts, timescale: 1_000_000, method: .default)
-        let trackingTimeUs = scaledPTS.isNumeric ? UInt64(exactly: scaledPTS.value) : nil
         let timing = CameraDeliveryMetrics(
             profile: capture.profile, deliveredFPS: cadence.fps,
             droppedFrames: dropped, skippedFrames: skipped
@@ -206,13 +204,12 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
                 detectRobotTags: config.detectRobotTags, encodeJPEGForStreaming: config.encodeJPEGForStreaming,
                 capturedAt: wallNow, collectDiagnostics: config.collectDiagnostics,
                 robotTagMount: config.robotTagMount, robotTagSessionID: config.robotTagSessionID,
-                exposureUnixUs: timestamp, trackingTimeUs: trackingTimeUs, delivery: timing
+                exposureUnixUs: timestamp, delivery: timing
             )
             guard runtimeConfig.withLock({ $0.orientation }) == config.orientation,
                   let frame else { return }
             let summary = scannerDiagnostics.observe(
                 fieldFix: frame.analysis.pose != nil,
-                rawFieldFix: frame.rawAnalysis.pose != nil,
                 seesTag: frame.analysis.outlines.contains { $0.kind == .robotTag },
                 robotFix: frame.robotReference != nil,
                 delivery: timing,

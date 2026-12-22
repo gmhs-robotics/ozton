@@ -14,7 +14,7 @@ One repository organizes every piece cleanly:
 | **Robot framework** | `robot/` | `no_std`-friendly VEX V5 crates for drivetrains, sensor tracking, localization (odometry, IMU, distance sensors, MCL, DSR), motion controllers, profiled paths, field geometry, binary telemetry, Brain selector UI, and mode dispatch. |
 | **Ozton Hub & SDK** | `hub/` | Native 3D desktop IDE (`ozton-hub`), headless CLI/IPC/MCP (`ozton-cli`), log analysis & calibration (`ozton-analysis`), shared `robot.yaml` schema (`ozton-robot`), and V5 deployment (`ozton-v5`). |
 | **3D Simulator** | `hub/ozton-sim*` | Rapier 3D mechanical physics (`ozton-sim-core`), Onshape CAD importer (`ozton-sim-onshape`), parameter optimizer (`ozton-sim-opt`), and `vex-sdk-mock` host bridge (`ozton-sim`). |
-| **Ozton Hub (iOS)** | `ios/` | SwiftUI + Metal companion for offline VEX GPS wall-strip scanning, stationary tripod robot references, private pairing, and automatic diagnostics in the Hub journal. |
+| **Ozton Hub (iOS)** | `ios/` | SwiftUI + Metal companion for offline VEX GPS wall-strip scanning, robot AprilTag poses, private pairing, and automatic diagnostics in the Hub journal. |
 | **Design contract** | `design/` | Ozton Design Contract v2.1 vector masters (`mark.svg`, `lockup.svg`), machine-readable `tokens.json`, and interactive spec HTML. |
 
 ## Start fast

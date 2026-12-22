@@ -254,8 +254,6 @@ struct FieldScannerView: View {
             return "Reacquiring field pose"
         }
         switch analysis?.status {
-        case .acquiring:
-            return FieldAnalysis.Status.acquiring.rawValue
         case .noCalibration:
             return "Intrinsics unavailable"
         case .ambiguous:
@@ -273,9 +271,6 @@ struct FieldScannerView: View {
             if !store.isConnected {
                 return "Local only (\(quality)). Connect to send this pose."
             }
-            if pose.fieldMap != store.hubFieldMap {
-                return "Phone and Hub field maps do not match."
-            }
             switch store.sendPoseState {
             case .acknowledged:
                 return "Pose acknowledged by Hub (\(quality))."
@@ -292,8 +287,6 @@ struct FieldScannerView: View {
         }
         let analysis = store.liveFrame?.analysis
         switch analysis?.status {
-        case .acquiring:
-            return "Keep the GPS strips in view while the camera confirms its pose."
         case .noCalibration:
             return seesStrip
                 ? "GPS strip outlined; waiting for live camera intrinsics from iOS."

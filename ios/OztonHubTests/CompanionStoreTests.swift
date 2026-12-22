@@ -156,7 +156,7 @@ final class CompanionStoreTests: XCTestCase {
         XCTAssertEqual(store.sendPoseState, .idle)
         XCTAssertFalse(store.publisher.isPublishing)
         XCTAssertFalse(store.detectRobotTags)
-        XCTAssertEqual(store.selectedAccent, .overrideGold)
+        XCTAssertEqual(store.selectedAccent, .gold)
         XCTAssertEqual(store.selectedUnits, .inches)
         XCTAssertEqual(store.selectedAppearance, .dark)
         XCTAssertEqual(OztonUnits.inches.formatLength(meters: 0.97028), "38.2 in")

@@ -3,6 +3,7 @@ import CoreVideo
 import Foundation
 import ImageIO
 import Metal
+import OSLog
 import simd
 
 struct FieldOutline: Equatable, Sendable {
@@ -16,7 +17,6 @@ struct FieldOutline: Equatable, Sendable {
 struct FieldAnalysis: Sendable {
     enum Status: String, Sendable {
         case localized = "Localized"
-        case acquiring = "Acquiring GPS lock"
         case noSupport = "Insufficient or inconsistent geometry"
         case noCalibration = "Camera intrinsics unavailable"
         case ambiguous = "Ambiguous landmark geometry"
@@ -25,7 +25,6 @@ struct FieldAnalysis: Sendable {
 
     enum DiagnosticReason: String, Sendable {
         case none = "OK"
-        case inconsistentMotion = "Waiting for consistent GPS fixes"
         case noDecode = "No strip decoded"
         case geometryRejected = "Insufficient geometry"
         case residualRejected = "Strip geometry disagrees with the fit"
@@ -63,18 +62,6 @@ struct FieldAnalysis: Sendable {
         status: .metalUnavailable,
         diagnosticReason: .metalUnavailable
     )
-
-    func withTrackedPose(_ trackedPose: GpsPoseEstimate?) -> Self {
-        guard pose != nil else { return self }
-        return Self(
-            outlines: outlines,
-            pose: trackedPose,
-            status: trackedPose == nil ? .acquiring : status,
-            diagnosticReason: trackedPose == nil ? .inconsistentMotion : diagnosticReason,
-            diagnostics: diagnostics,
-            robotFit: robotFit
-        )
-    }
 }
 
 /// Lives exclusively on the serial AVFoundation output queue for the duration of a capture session.
@@ -82,9 +69,11 @@ struct FieldAnalysis: Sendable {
 /// initialized independent AprilTag pipeline (standby by default), and post-detection CPU robot
 /// pose composition.
 final class MetalFieldVision {
+    private static let logger = Logger(subsystem: "best.eli.oztonhub", category: "Vision")
     private let context: MetalVisionContext
-    private let gpsPipeline: MetalGPSPipeline
+    private lazy var gpsPipeline = try? MetalGPSPipeline(context: context, field: field)
     private var aprilTagPipeline: MetalAprilTagPipeline?
+    private var reportedAprilTagFailure = false
     let field: GPSField
 
     var deviceName: String { context.device.name }
@@ -96,7 +85,6 @@ final class MetalFieldVision {
     init(device: any MTLDevice, field: GPSField = .portable) throws {
         self.field = field
         context = try MetalVisionContext(device: device)
-        gpsPipeline = try MetalGPSPipeline(context: context, field: field)
     }
 
     static func make() -> MetalFieldVision? {
@@ -116,7 +104,7 @@ final class MetalFieldVision {
         lastCommandTime = nil
         lastLumaConverted = false
         do {
-            guard let quarterTurns = Self.quarterTurns(for: orientation) else { return .unavailable }
+            guard let quarterTurns = Self.quarterTurns(for: orientation), let gpsPipeline else { return .unavailable }
             let (source, retained, lumaFormat) = try context.sourceTexture(from: buffer)
             defer { withExtendedLifetime(retained) {} }
 
@@ -141,12 +129,19 @@ final class MetalFieldVision {
             var tagOutlines: [FieldOutline] = []
 
             if detectRobotTags {
-                let tagPipeline = try loadedAprilTagPipeline()
-                let tagResult = try tagPipeline.detect(luma: luma)
-                totalGPU += tagResult.gpuTime
-                totalCmd += tagResult.commandTime
-                tagOutlines = tagResult.outlines
-                outlines.append(contentsOf: tagOutlines)
+                do {
+                    let tagResult = try loadedAprilTagPipeline().detect(luma: luma)
+                    totalGPU += tagResult.gpuTime
+                    totalCmd += tagResult.commandTime
+                    tagOutlines = tagResult.outlines
+                    outlines.append(contentsOf: tagOutlines)
+                    reportedAprilTagFailure = false
+                } catch {
+                    if !reportedAprilTagFailure {
+                        Self.logger.error("AprilTag analysis failed: \(String(describing: error), privacy: .public)")
+                        reportedAprilTagFailure = true
+                    }
+                }
             }
 
             lastGPUTime = totalGPU

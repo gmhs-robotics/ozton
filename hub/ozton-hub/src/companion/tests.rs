@@ -229,7 +229,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
         request(
             &listener,
             "POST",
-            "/v1/cameras/tripod/poses",
+            "/v1/cameras/phone/poses",
             &format!("{auth}Content-Type: application/json\r\n"),
             &serde_json::to_vec(&json!({"poses": poses})).unwrap(),
         )
@@ -267,7 +267,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     assert!(pose(&payload).starts_with("HTTP/1.1 400"));
     payload["robot_reference"]["tag_id"] = 200.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 204"));
-    let snapshot = listener.cameras()["tripod"].clone();
+    let snapshot = listener.cameras()["phone"].clone();
     assert!(snapshot.frame.is_none());
     assert!(snapshot.alignment.is_none());
     assert!(snapshot.pose.as_ref().unwrap().value.viewpoint.is_some());
@@ -299,7 +299,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     assert!(publish(&vec![batch[0].clone(); batch.len() + 1]).starts_with("HTTP/1.1 400"));
     assert_eq!(std::fs::metadata(path).unwrap().len(), bytes_before);
     assert_eq!(
-        listener.cameras()["tripod"]
+        listener.cameras()["phone"]
             .pose
             .as_ref()
             .unwrap()
@@ -308,7 +308,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
         1
     );
     assert_eq!(
-        listener.cameras()["tripod"]
+        listener.cameras()["phone"]
             .last_reference
             .as_ref()
             .unwrap()
@@ -317,7 +317,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     );
 
     assert!(publish(&batch).starts_with("HTTP/1.1 204"));
-    let accepted = listener.cameras()["tripod"].pose.clone().unwrap();
+    let accepted = listener.cameras()["phone"].pose.clone().unwrap();
     let bytes_after = std::fs::metadata(path).unwrap().len();
     assert!(publish(&batch).starts_with("HTTP/1.1 204"));
     let mut changed = batch.clone();
@@ -325,11 +325,11 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     assert!(publish(&changed).starts_with("HTTP/1.1 409"));
     assert_eq!(std::fs::metadata(path).unwrap().len(), bytes_after);
     assert_eq!(
-        listener.cameras()["tripod"].pose.as_ref().unwrap().received,
+        listener.cameras()["phone"].pose.as_ref().unwrap().received,
         accepted.received
     );
     assert_eq!(
-        listener.cameras()["tripod"]
+        listener.cameras()["phone"]
             .pose
             .as_ref()
             .unwrap()
@@ -338,7 +338,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
         18
     );
     assert_eq!(
-        listener.cameras()["tripod"]
+        listener.cameras()["phone"]
             .last_reference
             .as_ref()
             .unwrap()
@@ -348,7 +348,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     let recording = ozton_analysis::log::parse(std::fs::File::open(path).unwrap()).unwrap();
     let session = &recording[0];
     assert_eq!(session.rows[0].text("clock"), "unix_microseconds");
-    assert_eq!(session.rows[0].text("publisher"), "tripod");
+    assert_eq!(session.rows[0].text("publisher"), "phone");
     let timing: std::collections::BTreeMap<_, _> =
         ozton_analysis::recording_timing::streams(session).collect();
     assert_eq!(timing["CAMERA_POSE"].missing_sequences, Some(1));

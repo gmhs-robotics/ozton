@@ -85,11 +85,11 @@ final class ScannerDiagnosticsTests: XCTestCase {
         let profile = CameraCaptureProfile(width: 3840, height: 2160, fps: 120, pixelFormat: 0)
         var window = ScannerDiagnosticWindow()
         func observe(
-            _ second: Int64, field: Bool, rawField: Bool = true, tag: Bool, robot: Bool,
+            _ second: Int64, field: Bool, tag: Bool, robot: Bool,
             drops: Int, skips: Int, fps: Double?
         ) -> String? {
             window.observe(
-                fieldFix: field, rawFieldFix: rawField, seesTag: tag, robotFix: robot,
+                fieldFix: field, seesTag: tag, robotFix: robot,
                 delivery: CameraDeliveryMetrics(
                     profile: profile, deliveredFPS: fps, droppedFrames: drops, skippedFrames: skips
                 ),
@@ -108,7 +108,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
             first,
             "window_s=5.0 capture_fps=119.5 analyzed=3 field_fixes=2 field_fix_losses=1 "
                 + "tag_frames=3 robot_fixes=2 robot_fix_losses=1 capture_drops=2 analysis_skips=375"
-                + " field_fixes_rejected=1 gpu_mean_ms=6.00 thermal_state=fair"
+                + " gpu_mean_ms=6.00 thermal_state=fair"
         )
 
         let second = try XCTUnwrap(observe(
@@ -118,7 +118,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
             second,
             "window_s=5.0 capture_fps=unavailable analyzed=1 field_fixes=1 field_fix_losses=0 "
                 + "tag_frames=0 robot_fixes=0 robot_fix_losses=1 capture_drops=0 analysis_skips=305"
-                + " field_fixes_rejected=0 gpu_mean_ms=20.00 thermal_state=fair"
+                + " gpu_mean_ms=20.00 thermal_state=fair"
         )
         XCTAssertEqual(CameraDiagnosticEvent(level: .info, component: .scanner, message: second).message, second)
     }
@@ -378,14 +378,13 @@ final class ScannerDiagnosticsTests: XCTestCase {
         XCTAssertFalse(text.contains("Bearer"))
         XCTAssertFalse(text.contains("Authorization"))
         XCTAssertFalse(text.contains("http://"))
-        XCTAssertFalse(text.contains("tripod_lock_state"))
 
         let lines = text.split(separator: "\n").map(String.init)
         XCTAssertEqual(lines.count, 5) // header + 3 frames + summary
 
         let decoder = JSONDecoder()
         let header = try decoder.decode(DiagnosticSessionHeader.self, from: Data(lines[0].utf8))
-        XCTAssertEqual(header.schemaVersion, 1)
+        XCTAssertEqual(header.schemaVersion, 2)
         XCTAssertEqual(header.activeTileCap, UInt32(GPSWorkspace.maxActiveGPSTiles))
 
         let rec1 = try decoder.decode(DiagnosticFrameRecord.self, from: Data(lines[1].utf8))

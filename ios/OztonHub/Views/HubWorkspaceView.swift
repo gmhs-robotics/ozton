@@ -84,11 +84,6 @@ struct HubWorkspaceView: View {
                     infoRow(title: "Sessions", value: "\(store.sessions.count) open")
                     Divider().overlay(palette.border).padding(.leading, 16)
                     infoRow(title: "Robot", value: store.hasUsbRobotLink ? "USB link" : "No USB link")
-                    Divider().overlay(palette.border).padding(.leading, 16)
-                    infoRow(
-                        title: "Field map",
-                        value: store.hubFieldMap.map { "\($0.id) · rev \($0.revision)" } ?? "—"
-                    )
                 }
                 .background(palette.panel, in: RoundedRectangle(cornerRadius: 16))
             }

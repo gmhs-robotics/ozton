@@ -29,7 +29,7 @@ Native SwiftUI app for **Ozton Hub** with offline Metal localization from the st
 2. Enable **Scan tags** in **Tools → Field scan** (or **Detect Robot AprilTags (200–255)** in **Settings**) to run the independent `tag36h11` pipeline.
 3. Choose **Set up tag** to store a phone-local up-facing chassis tag mount: tag ID (200–255), black edge length, height above the floor, and center offsets from the robot origin in meters, plus printed top yaw in degrees (positive left). Keep the white margin and all four corners visible.
 
-When a valid same-exposure GPS camera pose, a unique matching tag detection, and a local tag mount are all available, the phone composes robot position, heading, and reprojection RMS on CPU strictly *after* both independent detectors finish. Tag detections never feed camera localization, and the app ignores Hub-supplied project tag mounts or field geometry as scanning inputs. **Send pose** and **Share live pose** transmit the composed robot reference alongside the camera pose when the user chooses to share over Wi-Fi or USB. A surveyed field and measured tag mount are still needed to validate live accuracy.
+The phone composes robot position, heading, and reprojection RMS from a valid GPS camera pose and a unique matching tag detection in the same exposure, using the tag mount stored on the phone. GPS and AprilTag use independent detectors. The scanner uses its own built-in field geometry and works without a Hub connection. **Send pose** and **Share live pose** transmit the robot reference alongside the camera pose over Wi-Fi or USB. A surveyed field and measured tag mount are needed to validate live accuracy.
 
 ## Open in Xcode
 
