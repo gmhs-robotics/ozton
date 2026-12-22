@@ -50,6 +50,41 @@ final class CompanionStoreTests: XCTestCase {
         XCTAssertFalse(normalLaunch.isFieldScanPresented)
     }
 
+    func testPairedProjectTagProvidesMountUntilManuallyOverridden() async throws {
+        let suite = "CompanionStoreTests.projectTag.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = "100.64.98.24"
+        let status = Data("""
+            {"schema_version":1,"field_map":{"id":"ozton-vex-gps","revision":1},"sessions":[],
+             "robot_tag":{"id":203,"size_m":0.12,"height_m":0.25,"right_m":0,"forward_m":0,"top_yaw_rad":0}}
+            """.utf8)
+        MockURLProtocol.register(host: host) { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, status)
+        }
+        defer { MockURLProtocol.unregister(host: host) }
+        let store = CompanionStore(client: CompanionClient(session: MockURLProtocol.makeSession()), defaults: defaults)
+        defer { store.disconnect() }
+        store.hubURLInput = "http://\(host):8710"
+        store.pairingTokenInput = "fixture-token"
+        await store.connect()
+
+        XCTAssertTrue(store.usesProjectTag)
+        XCTAssertEqual(store.tripodMount?.id, 203)
+        XCTAssertNil(store.tripodRequest)
+
+        let manual = ChassisTagMount(id: 205, sizeM: 0.11, heightM: 0.25, rightM: 0, forwardM: 0, topYawRad: 0)
+        store.setTripodMount(manual)
+        XCTAssertFalse(store.usesProjectTag)
+        XCTAssertEqual(store.tripodMount, manual)
+
+        store.useProjectTag()
+        XCTAssertTrue(store.usesProjectTag)
+        XCTAssertEqual(store.tripodMount?.id, 203)
+        store.disconnect()
+        XCTAssertNil(store.tripodMount)
+    }
+
     func testSetupRequiresBothFieldsAndRemembersTheLastSuccessfulHubURL() async throws {
         let suite = "CompanionStoreTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
