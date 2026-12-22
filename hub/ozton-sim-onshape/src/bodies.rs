@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use ozton_sim_core::{
     CadBodySpec, CadWheelSpec, ColliderShape, ColliderSpec, ColliderSurface, DrivetrainOrigin,
-    MassBreakdown, WheelSurfaceKind, quat_from_z_to,
+    MassBreakdown, WheelSurfaceKind, fit_custom_mesh_colliders, quat_from_z_to,
 };
 
 use crate::{
@@ -239,9 +239,9 @@ fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64
     }
 }
 
-fn structural_collider(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Option<ColliderSpec> {
+fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec<ColliderSpec> {
     let max_dim = p.size.into_iter().fold(0.0_f64, f64::max);
-    // Skip passive fasteners/hardware from narrowphase boxes (they still contribute full real
+    // Skip passive fasteners/hardware from narrowphase shapes (they still contribute full real
     // steel/aluminum/nylon mass and inertia to the rigid body).
     let lower = p.raw_name.to_ascii_lowercase();
     let is_fastener = [
@@ -259,14 +259,43 @@ fn structural_collider(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Opti
     .iter()
     .any(|k| lower.contains(k));
     if is_fastener || (matches!(p.component, Component::Unknown) && max_dim < 0.03) {
-        return None;
+        return Vec::new();
     }
+
+    // For custom/non-boxy Onshape parts (curved gussets, cutouts, brackets, scoops), fit a tight
+    // convex hull or precomputed VHACD convex decomposition once at import time. Boxy VEX parts
+    // (C-channels, motors, Brain, Battery, sensors) use exact fast OBBs.
+    if matches!(p.component, Component::Unknown)
+        && let Some(mesh_idx) = p.mesh
+    {
+        let mesh = &meshes[mesh_idx];
+        if let (Some((_, half)), Some((vol, _))) = (mesh.obb(), mesh.volume_and_centroid()) {
+            let obb_vol = 8.0 * half[0] * half[1] * half[2];
+            if let Some(shapes) =
+                fit_custom_mesh_colliders(&mesh.vertices, &mesh.triangles, obb_vol, vol)
+            {
+                return shapes
+                    .into_iter()
+                    .map(|shape| ColliderSpec {
+                        local_pos_m: pos(local),
+                        local_quat_xyzw: quat(local),
+                        shape,
+                        friction: 0.35,
+                        restitution: 0.10,
+                        is_sensor: false,
+                        surface: ColliderSurface::Standard,
+                    })
+                    .collect();
+            }
+        }
+    }
+
     let (pose, half_extents_m) = if let Some((obb, half)) = p.mesh.and_then(|m| meshes[m].obb()) {
         (mul(local, obb), half.map(|v| v.max(0.001)))
     } else {
         (mul(local, translate(p.center)), scale(p.size, 0.5))
     };
-    Some(ColliderSpec {
+    vec![ColliderSpec {
         local_pos_m: pos(pose),
         local_quat_xyzw: quat(pose),
         shape: ColliderShape::Box { half_extents_m },
@@ -274,7 +303,7 @@ fn structural_collider(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Opti
         restitution: 0.10,
         is_sensor: false,
         surface: ColliderSurface::Standard,
-    })
+    }]
 }
 
 pub(crate) fn build(
@@ -443,11 +472,15 @@ pub(crate) fn build(
                 }
             } else if index == 0 {
                 // Only emit chassis structural colliders that clear the wheel contact plane.
-                if part_min_z(p, meshes) >= floor_clearance_z
-                    && let Some(col) = structural_collider(p, local, meshes)
-                {
-                    colliders.push(col);
+                if part_min_z(p, meshes) >= floor_clearance_z {
+                    colliders.extend(structural_colliders(p, local, meshes));
                 }
+            } else if primary_gear.is_none()
+                && !matches!(p.component, Component::Gear(..) | Component::Shaft)
+            {
+                // Moving non-wheel, non-gear structural mechanisms (arms, clamps, scoops) receive
+                // full box/convex/VHACD colliders too while interior gear trains remain snag-free.
+                colliders.extend(structural_colliders(p, local, meshes));
             }
         }
 
