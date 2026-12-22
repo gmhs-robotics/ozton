@@ -63,36 +63,35 @@
 		B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000007 /* GpsFieldGeometryTests.swift */; };
 		B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000008 /* GpsPoseSolverTests.swift */; };
 		B20000000000000000000009 /* GpsSamplePhotosTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000009 /* GpsSamplePhotosTests.swift */; };
-		B30000000000000000000001 /* FieldLandmarkMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000001 /* FieldLandmarkMap.swift */; };
+		B80000000000000000000002 /* FieldLuma.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000002 /* FieldLuma.metal */; };
+		B80000000000000000000003 /* MetalVisionContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000003 /* MetalVisionContext.swift */; };
+		B80000000000000000000010 /* GPSField.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000010 /* GPSField.swift */; };
+		B80000000000000000000017 /* GPS.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000017 /* GPS.metal */; };
+		B80000000000000000000018 /* GPSSelect.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000018 /* GPSSelect.metal */; };
+		B80000000000000000000019 /* GPSPose.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000019 /* GPSPose.metal */; };
+		B8000000000000000000001A /* GPSProjected.metal in Sources */ = {isa = PBXBuildFile; fileRef = F8000000000000000000001A /* GPSProjected.metal */; };
+		B8000000000000000000001B /* MetalGPSPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8000000000000000000001B /* MetalGPSPipeline.swift */; };
+		B80000000000000000000020 /* RobotTagFamily.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000020 /* RobotTagFamily.swift */; };
+		B80000000000000000000023 /* AprilTag.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000023 /* AprilTag.metal */; };
+		B80000000000000000000024 /* AprilTagSelect.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000024 /* AprilTagSelect.metal */; };
+		B80000000000000000000025 /* MetalAprilTagPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000025 /* MetalAprilTagPipeline.swift */; };
+		B80000000000000000000030 /* RobotPoseModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000030 /* RobotPoseModels.swift */; };
+		B80000000000000000000031 /* RobotPoseComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000031 /* RobotPoseComposer.swift */; };
+		B80000000000000000000040 /* RobotTagReferenceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000040 /* RobotTagReferenceView.swift */; };
+		B80000000000000000000041 /* RobotTagSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000041 /* RobotTagSetupView.swift */; };
+		B80000000000000000000050 /* RobotPoseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000050 /* RobotPoseTests.swift */; };
 		B30000000000000000000002 /* MetalFieldVision.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000002 /* MetalFieldVision.swift */; };
-		B30000000000000000000003 /* MetalFieldEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000003 /* MetalFieldEngine.swift */; };
-		B30000000000000000000004 /* FieldLuma.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000004 /* FieldLuma.metal */; };
-		B30000000000000000000005 /* FieldTag.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000005 /* FieldTag.metal */; };
-		B30000000000000000000006 /* FieldGPS.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000006 /* FieldGPS.metal */; };
-		B30000000000000000000020 /* FieldGPSProjected.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000020 /* FieldGPSProjected.metal */; };
-		B30000000000000000000007 /* FieldSelect.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000007 /* FieldSelect.metal */; };
-		B30000000000000000000008 /* FieldPose.metal in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000008 /* FieldPose.metal */; };
-		B3000000000000000000000B /* v1.json in Resources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000B /* v1.json */; };
 		B3000000000000000000000C /* CameraFrameProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000C /* CameraFrameProcessor.swift */; };
 		B3000000000000000000001A /* CameraCaptureFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000001A /* CameraCaptureFormat.swift */; };
 		B3000000000000000000001B /* CameraFrameDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000001B /* CameraFrameDelivery.swift */; };
 		B3000000000000000000000D /* MetalFieldVisionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000D /* MetalFieldVisionTests.swift */; };
-		B3000000000000000000000E /* RobotTagCodes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000E /* RobotTagCodes.swift */; };
 		B3000000000000000000000F /* apriltag-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = F3000000000000000000000F /* apriltag-LICENSE.txt */; };
 		B30000000000000000000011 /* GpsPoseSolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000011 /* GpsPoseSolver.swift */; };
 		B30000000000000000000012 /* MetalFieldVisionFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000012 /* MetalFieldVisionFixtures.swift */; };
 		B30000000000000000000015 /* CameraIntrinsics.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000015 /* CameraIntrinsics.swift */; };
 		B30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift */; };
 		B30000000000000000000019 /* MetalFieldVisionSceneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30000000000000000000019 /* MetalFieldVisionSceneTests.swift */; };
-		B71000000000000000000001 /* TripodModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000001 /* TripodModels.swift */; };
-		B71000000000000000000002 /* TripodTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000002 /* TripodTracker.swift */; };
 		B71000000000000000000003 /* CameraExposureClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000003 /* CameraExposureClock.swift */; };
-		B71000000000000000000004 /* TripodRobotPose.metal in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000004 /* TripodRobotPose.metal */; };
-		B71000000000000000000005 /* TripodSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000005 /* TripodSetupView.swift */; };
-		B71000000000000000000006 /* TripodReferenceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000006 /* TripodReferenceView.swift */; };
-		B71000000000000000000007 /* TripodMetalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000007 /* TripodMetalTests.swift */; };
-		B71000000000000000000008 /* TripodTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000008 /* TripodTrackerTests.swift */; };
-		B71000000000000000000009 /* TripodReferenceGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F71000000000000000000009 /* TripodReferenceGate.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -165,43 +164,44 @@
 		F20000000000000000000007 /* GpsFieldGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometryTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000008 /* GpsPoseSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolverTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000009 /* GpsSamplePhotosTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsSamplePhotosTests.swift; sourceTree = "<group>"; };
-		F30000000000000000000001 /* FieldLandmarkMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FieldLandmarkMap.swift; path = "OztonHub/Vision/FieldLandmarkMap.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000001 /* FieldVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldVision.h; path = "OztonHub/Vision/Shared/FieldVision.h"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000002 /* FieldLuma.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldLuma.metal; path = "OztonHub/Vision/Shared/FieldLuma.metal"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000003 /* MetalVisionContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalVisionContext.swift; path = "OztonHub/Vision/Shared/MetalVisionContext.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000010 /* GPSField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GPSField.swift; path = "OztonHub/Vision/GPS/GPSField.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000011 /* GPSVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GPSVision.h; path = "OztonHub/Vision/GPS/GPSVision.h"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000012 /* GPSDecode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GPSDecode.h; path = "OztonHub/Vision/GPS/GPSDecode.h"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000013 /* GPSCorners.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GPSCorners.h; path = "OztonHub/Vision/GPS/GPSCorners.h"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000014 /* GPSJunctions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GPSJunctions.h; path = "OztonHub/Vision/GPS/GPSJunctions.h"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000015 /* GPSPoseMath.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GPSPoseMath.h; path = "OztonHub/Vision/GPS/GPSPoseMath.h"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000016 /* GPSPoseJunctions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GPSPoseJunctions.h; path = "OztonHub/Vision/GPS/GPSPoseJunctions.h"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000017 /* GPS.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = GPS.metal; path = "OztonHub/Vision/GPS/GPS.metal"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000018 /* GPSSelect.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = GPSSelect.metal; path = "OztonHub/Vision/GPS/GPSSelect.metal"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000019 /* GPSPose.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = GPSPose.metal; path = "OztonHub/Vision/GPS/GPSPose.metal"; sourceTree = SOURCE_ROOT; };
+		F8000000000000000000001A /* GPSProjected.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = GPSProjected.metal; path = "OztonHub/Vision/GPS/GPSProjected.metal"; sourceTree = SOURCE_ROOT; };
+		F8000000000000000000001B /* MetalGPSPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalGPSPipeline.swift; path = "OztonHub/Vision/GPS/MetalGPSPipeline.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000020 /* RobotTagFamily.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagFamily.swift; path = "OztonHub/Vision/AprilTag/RobotTagFamily.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000021 /* AprilTagVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = AprilTagVision.h; path = "OztonHub/Vision/AprilTag/AprilTagVision.h"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000022 /* AprilTagContour.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = AprilTagContour.h; path = "OztonHub/Vision/AprilTag/AprilTagContour.h"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000023 /* AprilTag.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = AprilTag.metal; path = "OztonHub/Vision/AprilTag/AprilTag.metal"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000024 /* AprilTagSelect.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = AprilTagSelect.metal; path = "OztonHub/Vision/AprilTag/AprilTagSelect.metal"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000025 /* MetalAprilTagPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalAprilTagPipeline.swift; path = "OztonHub/Vision/AprilTag/MetalAprilTagPipeline.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000030 /* RobotPoseModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotPoseModels.swift; path = "OztonHub/Vision/RobotPose/RobotPoseModels.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000031 /* RobotPoseComposer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotPoseComposer.swift; path = "OztonHub/Vision/RobotPose/RobotPoseComposer.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000040 /* RobotTagReferenceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagReferenceView.swift; path = "OztonHub/Views/RobotTagReferenceView.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000041 /* RobotTagSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagSetupView.swift; path = "OztonHub/Views/RobotTagSetupView.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000050 /* RobotPoseTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotPoseTests.swift; path = "OztonHubTests/RobotPoseTests.swift"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000002 /* MetalFieldVision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldVision.swift; path = "OztonHub/Vision/MetalFieldVision.swift"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000003 /* MetalFieldEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldEngine.swift; path = "OztonHub/Vision/MetalFieldEngine.swift"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000004 /* FieldLuma.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldLuma.metal; path = "OztonHub/Vision/FieldLuma.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000005 /* FieldTag.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldTag.metal; path = "OztonHub/Vision/FieldTag.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000006 /* FieldGPS.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldGPS.metal; path = "OztonHub/Vision/FieldGPS.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000020 /* FieldGPSProjected.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldGPSProjected.metal; path = "OztonHub/Vision/FieldGPSProjected.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000021 /* FieldGPSJunctions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldGPSJunctions.h; path = "OztonHub/Vision/FieldGPSJunctions.h"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000022 /* FieldPoseJunctions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldPoseJunctions.h; path = "OztonHub/Vision/FieldPoseJunctions.h"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000007 /* FieldSelect.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldSelect.metal; path = "OztonHub/Vision/FieldSelect.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000008 /* FieldPose.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldPose.metal; path = "OztonHub/Vision/FieldPose.metal"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000009 /* FieldVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldVision.h; path = "OztonHub/Vision/FieldVision.h"; sourceTree = SOURCE_ROOT; };
-		F3000000000000000000000A /* FieldPoseMath.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldPoseMath.h; path = "OztonHub/Vision/FieldPoseMath.h"; sourceTree = SOURCE_ROOT; };
-		F3000000000000000000000B /* v1.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = v1.json; path = "../hub/ozton-hub/companion/field-map/v1.json"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000000C /* CameraFrameProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraFrameProcessor.swift; path = "OztonHub/Camera/CameraFrameProcessor.swift"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000001A /* CameraCaptureFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraCaptureFormat.swift; path = "OztonHub/Camera/CameraCaptureFormat.swift"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000001B /* CameraFrameDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraFrameDelivery.swift; path = "OztonHub/Camera/CameraFrameDelivery.swift"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000000D /* MetalFieldVisionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalFieldVisionTests.swift; path = "OztonHubTests/MetalFieldVisionTests.swift"; sourceTree = SOURCE_ROOT; };
-		F3000000000000000000000E /* RobotTagCodes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RobotTagCodes.swift; path = "OztonHub/Vision/RobotTagCodes.swift"; sourceTree = SOURCE_ROOT; };
 		F3000000000000000000000F /* apriltag-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; name = apriltag-LICENSE.txt; path = "../hub/ozton-hub/companion/field-map/apriltag-LICENSE.txt"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000011 /* GpsPoseSolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GpsPoseSolver.swift; path = "OztonHubTests/GPSReference/GpsPoseSolver.swift"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000012 /* MetalFieldVisionFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalFieldVisionFixtures.swift; sourceTree = "<group>"; };
-		F30000000000000000000013 /* FieldTagContour.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldTagContour.h; path = "OztonHub/Vision/FieldTagContour.h"; sourceTree = SOURCE_ROOT; };
-		F30000000000000000000014 /* FieldGPSDecode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldGPSDecode.h; path = "OztonHub/Vision/FieldGPSDecode.h"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000015 /* CameraIntrinsics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraIntrinsics.swift; sourceTree = "<group>"; };
-		F30000000000000000000017 /* FieldGPSCorners.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FieldGPSCorners.h; path = "OztonHub/Vision/FieldGPSCorners.h"; sourceTree = SOURCE_ROOT; };
 		F30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalFieldVisionSyntheticFixtures.swift; sourceTree = "<group>"; };
 		F30000000000000000000019 /* MetalFieldVisionSceneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetalFieldVisionSceneTests.swift; sourceTree = "<group>"; };
-		F71000000000000000000001 /* TripodModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodModels.swift; path = "OztonHub/Tripod/TripodModels.swift"; sourceTree = SOURCE_ROOT; };
-		F71000000000000000000002 /* TripodTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodTracker.swift; path = "OztonHub/Tripod/TripodTracker.swift"; sourceTree = SOURCE_ROOT; };
 		F71000000000000000000003 /* CameraExposureClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CameraExposureClock.swift; path = "OztonHub/Camera/CameraExposureClock.swift"; sourceTree = SOURCE_ROOT; };
-		F71000000000000000000004 /* TripodRobotPose.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = TripodRobotPose.metal; path = "OztonHub/Vision/TripodRobotPose.metal"; sourceTree = SOURCE_ROOT; };
-		F71000000000000000000005 /* TripodSetupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodSetupView.swift; path = "OztonHub/Views/TripodSetupView.swift"; sourceTree = SOURCE_ROOT; };
-		F71000000000000000000006 /* TripodReferenceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodReferenceView.swift; path = "OztonHub/Views/TripodReferenceView.swift"; sourceTree = SOURCE_ROOT; };
-		F71000000000000000000007 /* TripodMetalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodMetalTests.swift; sourceTree = "<group>"; };
-		F71000000000000000000008 /* TripodTrackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripodTrackerTests.swift; sourceTree = "<group>"; };
-		F71000000000000000000009 /* TripodReferenceGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TripodReferenceGate.swift; path = "OztonHub/Tripod/TripodReferenceGate.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -238,27 +238,9 @@
 				E10000000000000000000004 /* Protocol */,
 				E10000000000000000000005 /* Networking */,
 				E10000000000000000000006 /* Camera */,
-				F30000000000000000000001 /* FieldLandmarkMap.swift */,
-				F30000000000000000000002 /* MetalFieldVision.swift */,
-				F30000000000000000000003 /* MetalFieldEngine.swift */,
-				F30000000000000000000004 /* FieldLuma.metal */,
-				F30000000000000000000005 /* FieldTag.metal */,
-				F30000000000000000000006 /* FieldGPS.metal */,
-				F30000000000000000000020 /* FieldGPSProjected.metal */,
-				F30000000000000000000021 /* FieldGPSJunctions.h */,
-				F30000000000000000000022 /* FieldPoseJunctions.h */,
-				F30000000000000000000007 /* FieldSelect.metal */,
-				F30000000000000000000008 /* FieldPose.metal */,
-				F71000000000000000000004 /* TripodRobotPose.metal */,
-				F30000000000000000000009 /* FieldVision.h */,
-				F3000000000000000000000A /* FieldPoseMath.h */,
-				F30000000000000000000017 /* FieldGPSCorners.h */,
-				F3000000000000000000000B /* v1.json */,
-				F3000000000000000000000E /* RobotTagCodes.swift */,
+				E80000000000000000000001 /* Vision */,
 				F3000000000000000000000F /* apriltag-LICENSE.txt */,
 				F40000000000000000000001 /* OztonTheme.swift */,
-				F30000000000000000000013 /* FieldTagContour.h */,
-				F30000000000000000000014 /* FieldGPSDecode.h */,
 				E10000000000000000000010 /* GPS */,
 				E10000000000000000000007 /* Views */,
 				F10000000000000000000016 /* Assets.xcassets */,
@@ -309,9 +291,6 @@
 				F3000000000000000000001A /* CameraCaptureFormat.swift */,
 				F3000000000000000000001B /* CameraFrameDelivery.swift */,
 				F71000000000000000000003 /* CameraExposureClock.swift */,
-				F71000000000000000000002 /* TripodTracker.swift */,
-				F71000000000000000000009 /* TripodReferenceGate.swift */,
-				F71000000000000000000001 /* TripodModels.swift */,
 				F10000000000000000000010 /* CameraPublisher.swift */,
 				F10000000000000000000029 /* FrameUploadGate.swift */,
 				F1000000000000000000002A /* PoseBatchQueue.swift */,
@@ -333,13 +312,76 @@
 				F40000000000000000000008 /* FieldOverlayProjection.swift */,
 				F40000000000000000000009 /* ScannerOverlayState.swift */,
 				F40000000000000000000004 /* FieldScannerView.swift */,
-				F71000000000000000000006 /* TripodReferenceView.swift */,
-				F71000000000000000000005 /* TripodSetupView.swift */,
+				F80000000000000000000040 /* RobotTagReferenceView.swift */,
+				F80000000000000000000041 /* RobotTagSetupView.swift */,
 				F40000000000000000000005 /* HubWorkspaceView.swift */,
 				F40000000000000000000006 /* SettingsView.swift */,
 				F40000000000000000000007 /* ToolsView.swift */,
 			);
 			path = Views;
+			sourceTree = "<group>";
+		};
+		E80000000000000000000001 /* Vision */ = {
+			isa = PBXGroup;
+			children = (
+				E80000000000000000000002 /* Shared */,
+				E80000000000000000000003 /* GPS */,
+				E80000000000000000000004 /* AprilTag */,
+				E80000000000000000000005 /* RobotPose */,
+				F30000000000000000000002 /* MetalFieldVision.swift */,
+			);
+			name = Vision;
+			sourceTree = "<group>";
+		};
+		E80000000000000000000002 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				F80000000000000000000001 /* FieldVision.h */,
+				F80000000000000000000002 /* FieldLuma.metal */,
+				F80000000000000000000003 /* MetalVisionContext.swift */,
+			);
+			name = Shared;
+			sourceTree = "<group>";
+		};
+		E80000000000000000000003 /* GPS */ = {
+			isa = PBXGroup;
+			children = (
+				F80000000000000000000010 /* GPSField.swift */,
+				F80000000000000000000011 /* GPSVision.h */,
+				F80000000000000000000012 /* GPSDecode.h */,
+				F80000000000000000000013 /* GPSCorners.h */,
+				F80000000000000000000014 /* GPSJunctions.h */,
+				F80000000000000000000015 /* GPSPoseMath.h */,
+				F80000000000000000000016 /* GPSPoseJunctions.h */,
+				F80000000000000000000017 /* GPS.metal */,
+				F80000000000000000000018 /* GPSSelect.metal */,
+				F80000000000000000000019 /* GPSPose.metal */,
+				F8000000000000000000001A /* GPSProjected.metal */,
+				F8000000000000000000001B /* MetalGPSPipeline.swift */,
+			);
+			name = GPS;
+			sourceTree = "<group>";
+		};
+		E80000000000000000000004 /* AprilTag */ = {
+			isa = PBXGroup;
+			children = (
+				F80000000000000000000020 /* RobotTagFamily.swift */,
+				F80000000000000000000021 /* AprilTagVision.h */,
+				F80000000000000000000022 /* AprilTagContour.h */,
+				F80000000000000000000023 /* AprilTag.metal */,
+				F80000000000000000000024 /* AprilTagSelect.metal */,
+				F80000000000000000000025 /* MetalAprilTagPipeline.swift */,
+			);
+			name = AprilTag;
+			sourceTree = "<group>";
+		};
+		E80000000000000000000005 /* RobotPose */ = {
+			isa = PBXGroup;
+			children = (
+				F80000000000000000000030 /* RobotPoseModels.swift */,
+				F80000000000000000000031 /* RobotPoseComposer.swift */,
+			);
+			name = RobotPose;
 			sourceTree = "<group>";
 		};
 		E10000000000000000000010 /* GPS */ = {
@@ -380,8 +422,7 @@
 				F3000000000000000000000D /* MetalFieldVisionTests.swift */,
 				F30000000000000000000012 /* MetalFieldVisionFixtures.swift */,
 				F30000000000000000000019 /* MetalFieldVisionSceneTests.swift */,
-				F71000000000000000000008 /* TripodTrackerTests.swift */,
-				F71000000000000000000007 /* TripodMetalTests.swift */,
+				F80000000000000000000050 /* RobotPoseTests.swift */,
 				F30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift */,
 			);
 			path = OztonHubTests;
@@ -477,7 +518,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B3000000000000000000000B /* v1.json in Resources */,
 				B10000000000000000000016 /* Assets.xcassets in Resources */,
 				B3000000000000000000000F /* apriltag-LICENSE.txt in Resources */,
 			);
@@ -497,17 +537,22 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B30000000000000000000001 /* FieldLandmarkMap.swift in Sources */,
+				B80000000000000000000002 /* FieldLuma.metal in Sources */,
+				B80000000000000000000003 /* MetalVisionContext.swift in Sources */,
+				B80000000000000000000010 /* GPSField.swift in Sources */,
+				B80000000000000000000017 /* GPS.metal in Sources */,
+				B80000000000000000000018 /* GPSSelect.metal in Sources */,
+				B80000000000000000000019 /* GPSPose.metal in Sources */,
+				B8000000000000000000001A /* GPSProjected.metal in Sources */,
+				B8000000000000000000001B /* MetalGPSPipeline.swift in Sources */,
+				B80000000000000000000020 /* RobotTagFamily.swift in Sources */,
+				B80000000000000000000023 /* AprilTag.metal in Sources */,
+				B80000000000000000000024 /* AprilTagSelect.metal in Sources */,
+				B80000000000000000000025 /* MetalAprilTagPipeline.swift in Sources */,
+				B80000000000000000000030 /* RobotPoseModels.swift in Sources */,
+				B80000000000000000000031 /* RobotPoseComposer.swift in Sources */,
 				B30000000000000000000002 /* MetalFieldVision.swift in Sources */,
-				B30000000000000000000003 /* MetalFieldEngine.swift in Sources */,
-				B30000000000000000000004 /* FieldLuma.metal in Sources */,
-				B30000000000000000000005 /* FieldTag.metal in Sources */,
-				B30000000000000000000006 /* FieldGPS.metal in Sources */,
-				B30000000000000000000020 /* FieldGPSProjected.metal in Sources */,
-				B30000000000000000000007 /* FieldSelect.metal in Sources */,
-				B30000000000000000000008 /* FieldPose.metal in Sources */,
 				B10000000000000000000001 /* OztonHubApp.swift in Sources */,
-				B3000000000000000000000E /* RobotTagCodes.swift in Sources */,
 				B10000000000000000000002 /* CompanionStore.swift in Sources */,
 				B10000000000000000000003 /* CompanionProtocol.swift in Sources */,
 				B10000000000000000000051 /* CompanionPairingCode.swift in Sources */,
@@ -539,13 +584,9 @@
 				B40000000000000000000008 /* FieldOverlayProjection.swift in Sources */,
 				B40000000000000000000009 /* ScannerOverlayState.swift in Sources */,
 				B40000000000000000000004 /* FieldScannerView.swift in Sources */,
-				B71000000000000000000006 /* TripodReferenceView.swift in Sources */,
-				B71000000000000000000005 /* TripodSetupView.swift in Sources */,
-				B71000000000000000000004 /* TripodRobotPose.metal in Sources */,
+				B80000000000000000000040 /* RobotTagReferenceView.swift in Sources */,
+				B80000000000000000000041 /* RobotTagSetupView.swift in Sources */,
 				B71000000000000000000003 /* CameraExposureClock.swift in Sources */,
-				B71000000000000000000002 /* TripodTracker.swift in Sources */,
-				B71000000000000000000009 /* TripodReferenceGate.swift in Sources */,
-				B71000000000000000000001 /* TripodModels.swift in Sources */,
 				B40000000000000000000005 /* HubWorkspaceView.swift in Sources */,
 				B40000000000000000000006 /* SettingsView.swift in Sources */,
 				B40000000000000000000007 /* ToolsView.swift in Sources */,
@@ -584,8 +625,7 @@
 				B3000000000000000000000D /* MetalFieldVisionTests.swift in Sources */,
 				B30000000000000000000012 /* MetalFieldVisionFixtures.swift in Sources */,
 				B30000000000000000000019 /* MetalFieldVisionSceneTests.swift in Sources */,
-				B71000000000000000000008 /* TripodTrackerTests.swift in Sources */,
-				B71000000000000000000007 /* TripodMetalTests.swift in Sources */,
+				B80000000000000000000050 /* RobotPoseTests.swift in Sources */,
 				B30000000000000000000018 /* MetalFieldVisionSyntheticFixtures.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct TripodSetupView: View {
+struct RobotTagSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var id: Int?
     @State private var size: Double?
@@ -40,12 +40,12 @@ struct TripodSetupView: View {
                     decimal("Center forward of origin (m)", value: $forward)
                     decimal("Printed top yaw (degrees)", value: $yaw)
                 } header: {
-                    Text("Robot mount")
+                    Text("Local robot mount")
                 } footer: {
-                    Text("Measure from the robot origin. Use negative offsets for left or behind. Zero yaw points forward, and positive yaw turns left.")
+                    Text("Stored locally on this iPhone. Measure from the robot origin. Use negative offsets for left or behind. Zero yaw points forward, and positive yaw turns left.")
                 }
             }
-            .navigationTitle("Tripod tag setup")
+            .navigationTitle("Tag mount setup")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

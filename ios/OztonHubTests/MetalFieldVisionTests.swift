@@ -8,19 +8,22 @@ import XCTest
 @testable import OztonHub
 
 final class MetalFieldVisionTests: MetalFieldVisionTestCase {
-    func testBundledMapIsStockGPSOnly() throws {
-        let map = try FieldLandmarkMap.load()
-        XCTAssertEqual(map.id, "ozton-vex-gps")
-        XCTAssertEqual(map.revision, 1)
-        XCTAssertEqual(map.gps.strips.map(\.id), [1, 2, 3, 4])
-        XCTAssertTrue(map.apriltag.tags.isEmpty)
-        XCTAssertEqual(map.apriltag.robotIdRange, [200, 255])
-        XCTAssertEqual(map.gps.pattern.map { $0 == 1 }, GpsFieldGeometry.code)
+    func testPortableFieldConstantsAndMetalABIStrides() throws {
+        let field = GPSField.portable
+        XCTAssertEqual(field.id, "ozton-vex-gps")
+        XCTAssertEqual(field.revision, 1)
+        XCTAssertEqual(field.strips.map(\.id), [1, 2, 3, 4])
+        XCTAssertEqual(field.pattern.map { $0 == 1 }, GpsFieldGeometry.code)
+        XCTAssertEqual(RobotTagFamily.name, "tag36h11")
+        XCTAssertEqual(RobotTagFamily.robotIDRange, 200...255)
+        XCTAssertEqual(RobotTagFamily.bitCells.count, 36)
+        XCTAssertEqual(RobotTagFamily.codes.count, 56)
         XCTAssertEqual(MemoryLayout<MetalObservation>.stride, 112)
         XCTAssertEqual(MemoryLayout<MetalPose>.stride, 80)
         XCTAssertEqual(MemoryLayout<MetalVerifiedStrip>.stride, 48)
         XCTAssertEqual(MemoryLayout<MetalGPSJunction>.stride, 32)
         XCTAssertEqual(MemoryLayout<MetalActiveGPSTile>.stride, 16)
+        XCTAssertEqual(MemoryLayout<MetalTagLandmark>.stride, 16)
     }
 
     func testMovingGPSOnlySequenceCoversAllWallsLossAndReacquisition() throws {
@@ -199,7 +202,7 @@ final class MetalFieldVisionTests: MetalFieldVisionTestCase {
 
     func testRobotTagAndBlankFrameCannotConstrainCameraPose() throws {
         let vision = try makeVision()
-        let map = try FieldLandmarkMap.load()
+        XCTAssertFalse(vision.isAprilTagPipelineLoaded, "AprilTag pipeline must stay unloaded in standby.")
         let frame = try allocateFrame(width: 320, height: 240)
         let intrinsics = CameraIntrinsics(fx: 230, fy: 230, cx: 160, cy: 120,
                                           width: 320, height: 240, source: .synthetic)
@@ -211,16 +214,26 @@ final class MetalFieldVisionTests: MetalFieldVisionTestCase {
             ctx.setFillColor(gray: 1, alpha: 1)
             // Independent codeword for AprilRobotics tag36h11 #200.
             let code: UInt64 = 0x99f2532ad
-            for (index, cell) in map.apriltag.bitCells.enumerated() where code & (1 << (35 - index)) != 0 {
-                ctx.fill(CGRect(x: 112 + Int(cell[0]) * 12, y: 72 + (7 - Int(cell[1])) * 12, width: 12, height: 12))
+            for (index, cell) in RobotTagFamily.bitCells.enumerated() where code & (1 << (35 - index)) != 0 {
+                ctx.fill(CGRect(x: 112 + Int(cell.x) * 12, y: 72 + (7 - Int(cell.y)) * 12, width: 12, height: 12))
             }
         }
+        // Standby GPS-only pass must never load or invoke the AprilTag pipeline.
+        let gpsStandby = vision.analyze(frame, orientation: .up, intrinsics: intrinsics, detectRobotTags: false)
+        XCTAssertFalse(vision.isAprilTagPipelineLoaded)
+        XCTAssertTrue(gpsStandby.outlines.isEmpty)
+        XCTAssertNil(gpsStandby.pose)
+
         let robot = vision.analyze(frame, orientation: .up, intrinsics: intrinsics, detectRobotTags: true)
+        XCTAssertTrue(vision.isAprilTagPipelineLoaded)
         XCTAssertEqual(robot.outlines.count, 1)
         XCTAssertEqual(robot.outlines.first?.id, 200)
         XCTAssertEqual(robot.outlines.first?.kind, .robotTag)
         XCTAssertNil(robot.pose)
         XCTAssertEqual(robot.status, .noSupport)
+
+        let tagOnly = try vision.detectAprilTagsOnly(frame, orientation: .up)
+        XCTAssertEqual(tagOnly.map(\.id), [200])
 
         let blank = try allocateFrame(width: 320, height: 240)
         try draw(blank) { ctx in

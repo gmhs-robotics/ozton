@@ -34,7 +34,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Units & Overlay") {
+                Section {
                     Picker("Length Units", selection: $store.selectedUnits) {
                         ForEach(OztonUnits.allCases) { unit in
                             Text(unit.rawValue).tag(unit)
@@ -43,6 +43,10 @@ struct SettingsView: View {
                     Toggle("Show Inferred Field Boundary", isOn: $store.showFieldBoundary)
                     Toggle("Show Performance Telemetry", isOn: $store.showTelemetryHUD)
                     Toggle("Detect Robot AprilTags (200–255)", isOn: $store.detectRobotTags)
+                } header: {
+                    Text("Units & Overlay")
+                } footer: {
+                    Text("AprilTag scanning stays in standby by default so GPS-only scanning skips tag kernels and buffers. Enable to detect tag36h11 markers offline and compose robot pose when a local tag mount is configured.")
                 }
 
                 Section {

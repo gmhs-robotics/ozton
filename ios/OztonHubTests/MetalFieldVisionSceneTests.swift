@@ -96,7 +96,7 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
     }
 
     func testThreeWallsOpposingWallsAndOccludedSameWallLocalize() throws {
-        let map = try FieldLandmarkMap.load()
+        let field = GPSField.portable
         let vision = try makeVision()
         let width = 1920, height = 1080
         let k = CameraIntrinsics(fx: 780, fy: 780, cx: 960, cy: 540,
@@ -106,7 +106,7 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
 
         // 1. Three walls simultaneously (Wall 1 + Wall 3 + Wall 4)
         let threeWallFrame = try renderSyntheticGPSField(
-            map: map, width: width, height: height, intrinsics: k,
+            field: field, width: width, height: height, intrinsics: k,
             eye: eye, lookAt: lookAt, visibleStripIDs: [1, 3, 4]
         )
         let threeRes = vision.analyze(threeWallFrame, orientation: .up, intrinsics: k)
@@ -122,7 +122,7 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
 
         // 2. Opposing walls (Wall 1 + Wall 3 only, Wall 4 occluded)
         let opposingFrame = try renderSyntheticGPSField(
-            map: map, width: width, height: height, intrinsics: k,
+            field: field, width: width, height: height, intrinsics: k,
             eye: eye, lookAt: lookAt, visibleStripIDs: [1, 3]
         )
         let oppRes = vision.analyze(opposingFrame, orientation: .up, intrinsics: k)
@@ -138,7 +138,7 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
         let singleEye = SIMD3<Double>(-0.20, 0.10, 0.95)
         let singleLook = SIMD3<Double>(1.80, 0.10, 0.25)
         let occludedFrame = try renderSyntheticGPSField(
-            map: map, width: width, height: height, intrinsics: k,
+            field: field, width: width, height: height, intrinsics: k,
             eye: singleEye, lookAt: singleLook, visibleStripIDs: [1],
             occludeColumnRanges: [1: 48...74]
         )
@@ -161,7 +161,7 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
     }
 
     func testShowsReadableStripWithUnreliableOuterEdges() throws {
-        let map = try FieldLandmarkMap.load()
+        let field = GPSField.portable
         let vision = try makeVision()
         let k = CameraIntrinsics(fx: 780, fy: 780, cx: 960, cy: 540,
                                  width: 1920, height: 1080, source: .synthetic)
@@ -173,7 +173,7 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
         let visibleStrips: [Set<UInt32>] = [[1, 3, 4], [1, 4], [1, 3, 4]]
         for strips in visibleStrips {
             let frame = try renderSyntheticGPSField(
-                map: map, width: k.width, height: k.height, intrinsics: k, eye: eye, lookAt: lookAt,
+                field: field, width: k.width, height: k.height, intrinsics: k, eye: eye, lookAt: lookAt,
                 visibleStripIDs: strips, extendOuterEdgesFor: [3]
             )
             let result = vision.analyze(frame, orientation: .up, intrinsics: k, collectDiagnostics: true)
@@ -192,23 +192,25 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
     }
 
     func testFarStripContributesWhenGlareErasesSomeColumns() throws {
-        let map = try FieldLandmarkMap.load()
+        let field = GPSField.portable
         let vision = try makeVision()
         let k = CameraIntrinsics(fx: 1560, fy: 1560, cx: 1920, cy: 1080,
                                  width: 3840, height: 2160, source: .synthetic)
         let eye = SIMD3<Double>(0, -1.55, 1.05)
         let lookAt = SIMD3<Double>(0, 1.60, 0.22)
-        let farStrip = try XCTUnwrap(map.gps.strips.first { $0.id == 3 })
-        let origin = SIMD3<Double>(farStrip.startTopCornerM.map(Double.init))
-        let column = SIMD3<Double>(farStrip.columnTangent.map(Double.init)) * Double(map.gps.columnWidth)
-        let down = SIMD3(0, 0, -2 * Double(map.gps.rowHeightM))
+        let farStrip = try XCTUnwrap(field.strips.first { $0.id == 3 })
+        let origin = SIMD3<Double>(Double(farStrip.startTopCornerM.x), Double(farStrip.startTopCornerM.y),
+                                   Double(farStrip.startTopCornerM.z))
+        let column = SIMD3<Double>(Double(farStrip.columnTangent.x), Double(farStrip.columnTangent.y),
+                                   Double(farStrip.columnTangent.z)) * Double(field.columnWidth)
+        let down = SIMD3(0, 0, -2 * Double(field.rowHeightM))
         var reference: SIMD3<Double>?
         for offset in [0, 5] {
             // No 22-column stretch is complete, but a longer stock word
             // uniquely identifies the strip despite the missing contrast.
-            let glare = Set(stride(from: offset, to: map.gps.columnsPerStrip, by: 10))
+            let glare = Set(stride(from: offset, to: field.columnsPerStrip, by: 10))
             let frame = try renderSyntheticGPSField(
-                map: map, width: k.width, height: k.height, intrinsics: k, eye: eye, lookAt: lookAt,
+                field: field, width: k.width, height: k.height, intrinsics: k, eye: eye, lookAt: lookAt,
                 visibleStripIDs: [1, 3, 4], erasedColumns: [3: glare], extendOuterEdgesFor: [3]
             )
             let result = vision.analyze(frame, orientation: .up, intrinsics: k, collectDiagnostics: true)
@@ -241,10 +243,69 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
                 }
             }
         }
+
+        // Illumination ramp into genuine shadow (sep drops to 0.10, below the legacy 0.12
+        // fixed contrast gate) plus clipped glare erasures: Wall 3 must remain recovered
+        // into the shadowed section using local black/white reference normalization.
+        let rampClipped = Set([10, 40, 70, 100])
+        let rampFrame = try renderSyntheticGPSField(
+            field: field, width: k.width, height: k.height, intrinsics: k, eye: eye, lookAt: lookAt,
+            visibleStripIDs: [1, 3, 4],
+            clippedColumns: [3: rampClipped],
+            extendOuterEdgesFor: [3],
+            stripLevels: { id, col in
+                guard id == 3 else { return (0.06, 0.94) }
+                let t = Double(col) / Double(field.columnsPerStrip - 1)
+                let black = 0.06 - 0.02 * t          // 0.06 -> 0.04
+                let white = 0.94 - 0.80 * t          // 0.94 -> 0.14 (sep 0.88 -> 0.10)
+                return (black, white)
+            }
+        )
+        let rampResult = vision.analyze(rampFrame, orientation: .up, intrinsics: k, collectDiagnostics: true)
+        let rampPose = try XCTUnwrap(rampResult.pose)
+        let rampDiag = try XCTUnwrap(rampResult.diagnostics)
+        XCTAssertEqual(Set(rampPose.stripIDs), [1, 3, 4])
+        XCTAssertTrue(rampDiag.gpsJunctionInliers.contains { $0.stripID == 3 && $0.points >= 20 })
+        XCTAssertLessThan(simd_distance(SIMD3(rampPose.xM, rampPose.yM, rampPose.zM), eye), 0.08)
+        let shadowSpans = rampDiag.verifiedGPSOutlines.filter { $0.stripID == 3 }
+        XCTAssertTrue(shadowSpans.contains { Int($0.column + $0.bits) >= 120 },
+                      "Expected verified coverage to extend into the shadowed tail of the illumination ramp.")
+
+        // Pure shadow below the legacy 0.12 fixed contrast gate across the entire strip (sep = 0.10).
+        let pureShadowFrame = try renderSyntheticGPSField(
+            field: field, width: k.width, height: k.height, intrinsics: k, eye: eye, lookAt: lookAt,
+            visibleStripIDs: [1, 3, 4],
+            extendOuterEdgesFor: [3],
+            stripLevels: { id, _ in
+                id == 3 ? (0.05, 0.15) : (0.06, 0.94)
+            }
+        )
+        let shadowResult = vision.analyze(pureShadowFrame, orientation: .up, intrinsics: k, collectDiagnostics: true)
+        let shadowPose = try XCTUnwrap(shadowResult.pose)
+        let shadowDiag = try XCTUnwrap(shadowResult.diagnostics)
+        XCTAssertEqual(Set(shadowPose.stripIDs), [1, 3, 4])
+        XCTAssertTrue(shadowDiag.gpsJunctionInliers.contains { $0.stripID == 3 && $0.points >= 20 })
+        XCTAssertLessThan(simd_distance(SIMD3(shadowPose.xM, shadowPose.yM, shadowPose.zM), eye), 0.08)
+
+        // Guard: sub-noise-floor flat separation (0.04 < 0.045 noise floor) must remain
+        // completely unreadable — never invent spans or junctions.
+        let flatFrame = try renderSyntheticGPSField(
+            field: field, width: k.width, height: k.height, intrinsics: k, eye: eye, lookAt: lookAt,
+            visibleStripIDs: [1, 3, 4],
+            extendOuterEdgesFor: [3],
+            stripLevels: { id, _ in
+                id == 3 ? (0.88, 0.92) : (0.06, 0.94)
+            }
+        )
+        let flatResult = vision.analyze(flatFrame, orientation: .up, intrinsics: k, collectDiagnostics: true)
+        let flatDiag = try XCTUnwrap(flatResult.diagnostics)
+        XCTAssertFalse(flatDiag.verifiedGPSOutlines.contains { $0.stripID == 3 })
+        XCTAssertFalse(flatDiag.gpsJunctionInliers.contains { $0.stripID == 3 })
+        XCTAssertEqual(Set(try XCTUnwrap(flatResult.pose).stripIDs), [1, 4])
     }
 
     func testStrayPartialAndPixelNoiseDoNotKillValidPose() throws {
-        let map = try FieldLandmarkMap.load()
+        let field = GPSField.portable
         let vision = try makeVision()
         let width = 1280, height = 720
         let k = CameraIntrinsics(fx: 860, fy: 860, cx: 640, cy: 360,
@@ -255,12 +316,12 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
         // Render clean Corner 1+2 with pixel noise, then stamp an offset stray partial from
         // Wall 4 near the bottom of the frame (simulating the physical-device stray partial).
         let noisyFrame = try renderSyntheticGPSField(
-            map: map, width: width, height: height, intrinsics: k,
+            field: field, width: width, height: height, intrinsics: k,
             eye: eye, lookAt: lookAt, visibleStripIDs: [1, 2],
             noiseAmplitude: 0.06
         )
         let straySource = try renderSyntheticGPSField(
-            map: map, width: width, height: height, intrinsics: k,
+            field: field, width: width, height: height, intrinsics: k,
             eye: SIMD3<Double>(0.0, -0.8, 0.6), lookAt: SIMD3<Double>(0.0, 1.8, 0.26),
             visibleStripIDs: [4]
         )
@@ -332,7 +393,7 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
     }
 
     func test1080pVs4KResolutionScalingBenchmark() throws {
-        let map = try FieldLandmarkMap.load()
+        let field = GPSField.portable
         let vision = try makeVision()
         let eye = SIMD3<Double>(0.0, -1.55, 1.05)
         let lookAt = SIMD3<Double>(0.0, 1.60, 0.22)
@@ -341,7 +402,7 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
             let k = CameraIntrinsics(fx: f, fy: f, cx: Double(w) * 0.5, cy: Double(h) * 0.5,
                                      width: w, height: h, source: .synthetic)
             let frame = try renderSyntheticGPSField(
-                map: map, width: w, height: h, intrinsics: k,
+                field: field, width: w, height: h, intrinsics: k,
                 eye: eye, lookAt: lookAt, visibleStripIDs: [1, 3, 4]
             )
             // Warmup + 5-frame average

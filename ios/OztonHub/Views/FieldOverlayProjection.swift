@@ -22,8 +22,8 @@ struct FieldOverlayProjection {
     private let imageRect: CGRect
     private let stripIDs: [Int]
 
-    init?(pose: GpsPoseEstimate, map: FieldLandmarkMap, imageRect: CGRect) {
-        guard pose.fieldMap == FieldMapIdentity(id: map.id, revision: map.revision),
+    init?(pose: GpsPoseEstimate, field: GPSField, imageRect: CGRect) {
+        guard pose.fieldMap == field.identity,
               let intrinsics = pose.intrinsics, intrinsics.isValid
         else { return nil }
 
@@ -41,17 +41,17 @@ struct FieldOverlayProjection {
         stripIDs = pose.stripIDs
     }
 
-    func identifiedStrips(in gps: FieldLandmarkMap.GPS) -> [Strip] {
-        func point(_ coordinates: [Float]) -> SIMD3<Double> {
-            SIMD3(Double(coordinates[0]), Double(coordinates[1]), Double(coordinates[2]))
+    func identifiedStrips(in field: GPSField) -> [Strip] {
+        func point(_ coordinates: SIMD3<Float>) -> SIMD3<Double> {
+            SIMD3(Double(coordinates.x), Double(coordinates.y), Double(coordinates.z))
         }
 
-        return gps.strips.compactMap { strip in
+        return field.strips.compactMap { strip in
             guard stripIDs.contains(Int(strip.id)) else { return nil }
             let a = point(strip.startTopCornerM)
             guard simd_dot(eye - a, point(strip.inwardNormal)) > 0 else { return nil }
-            let b = a + point(strip.columnTangent) * Double(2 * gps.innerWallM)
-            let down = SIMD3(0, 0, -2 * Double(gps.rowHeightM))
+            let b = a + point(strip.columnTangent) * Double(2 * field.innerWallM)
+            let down = SIMD3(0, 0, -2 * Double(field.rowHeightM))
             let top = segment(from: a, to: b)
             let sidesAndBottom = [
                 segment(from: b, to: b + down),

@@ -1,4 +1,4 @@
-#include "FieldTagContour.h"
+#include "AprilTagContour.h"
 
 namespace {
 
@@ -9,7 +9,7 @@ bool readTag(texture2d<half, access::sample> image, float3x3 H, device const uin
     float dark[32], light[32];
     for (uint i = 0; i < 8; ++i) {
         float t = (float(i) + 0.5f) / 8;
-        float2 p[4] = {{t, 0}, {1, t}, {1-t, 1}, {0, 1-t}};
+        float2 p[4] = {{t, 0}, {1, t}, {1 - t, 1}, {0, 1 - t}};
         float2 n[4] = {{0, 1}, {-1, 0}, {0, -1}, {1, 0}};
         for (uint j = 0; j < 4; ++j) {
             float2 outside = warpQuad(H, p[j] - n[j] / 16);
@@ -56,13 +56,13 @@ bool readTag(texture2d<half, access::sample> image, float3x3 H, device const uin
 
 } // namespace
 
-kernel void fieldTags(texture2d<half, access::sample> luma [[texture(0)]],
-                      constant FrameParameters &frame [[buffer(0)]],
-                      device const TagLandmark *tags [[buffer(1)]],
-                      device const uint2 *cells [[buffer(2)]],
-                      device LandmarkObservation *candidates [[buffer(3)]],
-                      uint2 tile [[thread_position_in_grid]],
-                      uint2 grid [[threads_per_grid]]) {
+kernel void aprilTagDetect(texture2d<half, access::sample> luma [[texture(0)]],
+                           constant uint &tagCount [[buffer(0)]],
+                           device const TagLandmark *tags [[buffer(1)]],
+                           device const uint2 *cells [[buffer(2)]],
+                           device LandmarkObservation *candidates [[buffer(3)]],
+                           uint2 tile [[thread_position_in_grid]],
+                           uint2 grid [[threads_per_grid]]) {
     uint index = tile.y * grid.x + tile.x;
     candidates[index].identity = 0;
     float2 seed = float2(tile * uint2(12, 8) + uint2(6, 0));
@@ -82,15 +82,15 @@ kernel void fieldTags(texture2d<half, access::sample> luma [[texture(0)]],
         float3x3 H;
         uint tag = 0, rotation = 0, quality = 0;
         if (!quadHomography(vertices, H) ||
-            !readTag(luma, H, cells, tags, frame.counts.w, tag, rotation, quality) ||
+            !readTag(luma, H, cells, tags, tagCount, tag, rotation, quality) ||
             !refineQuad(luma, vertices) || !quadHomography(vertices, H) ||
-            !readTag(luma, H, cells, tags, frame.counts.w, tag, rotation, quality)) continue;
+            !readTag(luma, H, cells, tags, tagCount, tag, rotation, quality)) continue;
         LandmarkObservation match;
         for (uint k = 0; k < 4; ++k) {
             match.image[k] = vertices[(k + rotation) & 3];
-            match.world[k] = tags[tag].world[k];
+            match.world[k] = 0;
         }
-        match.identity = uint4(4, kGPSSlotsPerStrip * frame.counts.z + tag, tags[tag].identity.x, quality);
+        match.identity = uint4(4, tag, tags[tag].identity.x, quality);
         candidates[index] = match;
         return;
     }

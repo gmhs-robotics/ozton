@@ -1,6 +1,6 @@
-#ifndef FieldGPSCorners_h
-#define FieldGPSCorners_h
-#include "FieldGPSDecode.h"
+#ifndef GPSCorners_h
+#define GPSCorners_h
+#include "GPSDecode.h"
 
 namespace {
 
@@ -53,25 +53,59 @@ bool refineCorner(texture2d<half, access::sample> luma, float2 seam, float2 tang
     return false;
 }
 
-// Confirm that the refined quad still maps the two rows onto the registered codeword.
-// This rejects diagonal tracks that match at the seam but drift into adjacent cells.
+// Confirm that the refined quad still maps the two rows onto the registered codeword
+// using polarity-agnostic local black/white reference levels derived from the strip.
+// Rejects diagonal tracks that match at the seam but drift into adjacent cells, as
+// well as glare-washed or low-separation patches.
 bool validateStripRows(texture2d<half, access::sample> luma, thread const float2 corners[4],
                        StripMatch match, uint phase, device const uchar *code,
                        thread float &contrast) {
     float3x3 H;
     if (!quadHomography(corners, H)) return false;
+
+    float darkSum = 0, lightSum = 0;
+    uint refCount = 0;
+    float diffs[32];
+    bool clipped[32];
+    float darks[32], lights[32];
+    uint bits = min(match.bits, 32u);
+    for (uint j = 0; j < bits; ++j) {
+        float x = (float(j) + 0.5f) / float(match.bits);
+        float2 top = warpQuad(H, float2(x, 0.25f));
+        float2 bottom = warpQuad(H, float2(x, 0.75f));
+        if (!inImage(luma, top) || !inImage(luma, bottom)) return false;
+        float topVal = lumaAt(luma, top);
+        float botVal = lumaAt(luma, bottom);
+        float d = min(topVal, botVal);
+        float l = max(topVal, botVal);
+        darks[j] = d;
+        lights[j] = l;
+        clipped[j] = (d >= kGPSClippedHigh) || (l <= kGPSClippedLow);
+        diffs[j] = botVal - topVal;
+        if (!clipped[j] && (l - d) >= kGPSNoiseFloor) {
+            darkSum += d;
+            lightSum += l;
+            ++refCount;
+        }
+    }
+    if (refCount < kGPSMinRefNeighbors) return false;
+    float refDark = darkSum / float(refCount);
+    float refLight = lightSum / float(refCount);
+    float refSep = refLight - refDark;
+    if (refSep < kGPSMinLocalSep) return false;
+
+    float minDiff = max(kGPSNoiseFloor, kGPSMinRelativeContrast * refSep);
     uint mismatches = 0;
     contrast = 0;
-    for (uint j = 0; j < match.bits; ++j) {
-        float x = (float(j) + 0.5f) / float(match.bits);
-        float2 top = warpQuad(H, float2(x, 0.25f)), bottom = warpQuad(H, float2(x, 0.75f));
-        if (!inImage(luma, top) || !inImage(luma, bottom)) return false;
-        float expected = code[(phase + match.column + j) % 510] ? 1 : -1;
-        float observed = expected * (lumaAt(luma, bottom) - lumaAt(luma, top));
-        mismatches += observed < kGPSMinCodeContrast;
+    for (uint j = 0; j < bits; ++j) {
+        float expected = code[(phase + match.column + j) % 510] ? 1.0f : -1.0f;
+        float observed = expected * diffs[j];
+        bool straddles = (lights[j] >= refDark + 0.25f * refSep) && (darks[j] <= refLight - 0.25f * refSep);
+        bool validBit = !clipped[j] && straddles && abs(diffs[j]) >= minDiff;
+        if (!validBit || observed <= 0.0f) ++mismatches;
         contrast += max(0.0f, observed);
     }
-    contrast /= float(match.bits);
+    contrast /= float(bits);
     return mismatches <= kGPSMaxCodeErrors;
 }
 

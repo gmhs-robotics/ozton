@@ -209,7 +209,7 @@ final class PoseBatchPublisherTests: XCTestCase {
         XCTAssertEqual(publisher.stats.failedPoses, 1)
     }
 
-    func testRetrySkipsAPayloadAfterItsTripodLockIsLost() async throws {
+    func testRetrySkipsAPayloadAfterRobotPoseIsNoLongerEligible() async throws {
         let transport = PoseBatchTransport(holdFirst: true, firstError: .networkFailure("connection lost"))
         let time = self.time
         let publisher = CameraPublisher(transport: transport, now: { time })

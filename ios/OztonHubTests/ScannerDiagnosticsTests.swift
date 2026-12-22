@@ -262,8 +262,8 @@ final class ScannerDiagnosticsTests: XCTestCase {
         guard let device = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("No Metal device available")
         }
-        let map = try FieldLandmarkMap.load()
-        let vision = try MetalFieldVision(device: device, map: map)
+        let field = GPSField.portable
+        let vision = try MetalFieldVision(device: device, field: field)
         let fixturesDir = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // OztonHubTests
             .deletingLastPathComponent() // ios
@@ -307,7 +307,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
         let recorder = ScannerDiagnosticsRecorder(directoryURL: dir)
         let fileURL = try XCTUnwrap(recorder.startSession(
             metalDevice: vision.deviceName,
-            fieldMap: FieldMapIdentity(id: map.id, revision: map.revision)
+            fieldMap: field.identity
         ))
 
         let t0 = Date(timeIntervalSince1970: 1_797_789_600)
@@ -369,15 +369,16 @@ final class ScannerDiagnosticsTests: XCTestCase {
             jpeg: nil
         )
 
-        recorder.record(frame: f1, showFieldBoundary: true, isPoseFresh: true, tripodState: .inactive)
-        recorder.record(frame: f2, showFieldBoundary: true, isPoseFresh: false, tripodState: .inactive)
-        recorder.record(frame: f3, showFieldBoundary: true, isPoseFresh: false, tripodState: .inactive)
+        recorder.record(frame: f1, showFieldBoundary: true, isPoseFresh: true)
+        recorder.record(frame: f2, showFieldBoundary: true, isPoseFresh: false)
+        recorder.record(frame: f3, showFieldBoundary: true, isPoseFresh: false)
         _ = recorder.stopSession()
 
         let text = try String(contentsOf: fileURL, encoding: .utf8)
         XCTAssertFalse(text.contains("Bearer"))
         XCTAssertFalse(text.contains("Authorization"))
         XCTAssertFalse(text.contains("http://"))
+        XCTAssertFalse(text.contains("tripod_lock_state"))
 
         let lines = text.split(separator: "\n").map(String.init)
         XCTAssertEqual(lines.count, 5) // header + 3 frames + summary
@@ -385,7 +386,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
         let decoder = JSONDecoder()
         let header = try decoder.decode(DiagnosticSessionHeader.self, from: Data(lines[0].utf8))
         XCTAssertEqual(header.schemaVersion, 1)
-        XCTAssertEqual(header.activeTileCap, UInt32(FieldWorkspace.maxActiveGPSTiles))
+        XCTAssertEqual(header.activeTileCap, UInt32(GPSWorkspace.maxActiveGPSTiles))
 
         let rec1 = try decoder.decode(DiagnosticFrameRecord.self, from: Data(lines[1].utf8))
         XCTAssertEqual(rec1.frameID, 1)
@@ -444,7 +445,7 @@ final class ScannerDiagnosticsTests: XCTestCase {
 
         _ = recorder.startSession(metalDevice: "Sim", fieldMap: nil)
         for _ in 0..<5 {
-            recorder.record(frame: dummyFrame, showFieldBoundary: true, isPoseFresh: false, tripodState: .inactive)
+            recorder.record(frame: dummyFrame, showFieldBoundary: true, isPoseFresh: false)
         }
         let stats = recorder.currentStats()
         XCTAssertEqual(stats.frames, 2)

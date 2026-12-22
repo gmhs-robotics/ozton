@@ -3,7 +3,7 @@ import SwiftUI
 /// Solid strokes mark measured landmarks. Dashed strokes show registered geometry.
 struct FieldOverlayCanvas: View {
     let snapshot: ScannerOverlayState.Snapshot?
-    let fieldMap: FieldLandmarkMap?
+    let field: GPSField
     let showFieldBoundary: Bool
     let accentColor: Color
 
@@ -21,12 +21,12 @@ struct FieldOverlayCanvas: View {
             var imageContext = context
             imageContext.clip(to: Path(imageRect))
             var identifiedStrips: [FieldOverlayProjection.Strip] = []
-            if let pose = snapshot.pose, let map = fieldMap,
-               let projection = FieldOverlayProjection(pose: pose, map: map, imageRect: imageRect) {
+            if let pose = snapshot.pose,
+               let projection = FieldOverlayProjection(pose: pose, field: field, imageRect: imageRect) {
                 if showFieldBoundary {
-                    drawField(in: imageContext, projection: projection, gps: map.gps)
+                    drawField(in: imageContext, projection: projection, field: field)
                 }
-                identifiedStrips = projection.identifiedStrips(in: map.gps)
+                identifiedStrips = projection.identifiedStrips(in: field)
                 let stripEdges = identifiedStrips.flatMap { strip in
                     // The top of the strip is already marked by the dashed field edge.
                     strip.sidesAndBottom + (showFieldBoundary ? [] : [strip.top].compactMap { $0 })
@@ -79,10 +79,10 @@ struct FieldOverlayCanvas: View {
     }
 
     private func drawField(
-        in context: GraphicsContext, projection: FieldOverlayProjection, gps: FieldLandmarkMap.GPS
+        in context: GraphicsContext, projection: FieldOverlayProjection, field: GPSField
     ) {
-        let half = Double(gps.innerWallM)
-        let top = Double(gps.stripTopM)
+        let half = Double(field.innerWallM)
+        let top = Double(field.stripTopM)
         let floor = [
             SIMD3<Double>(-half, -half, 0), SIMD3<Double>(half, -half, 0),
             SIMD3<Double>(half, half, 0), SIMD3<Double>(-half, half, 0),

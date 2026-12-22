@@ -13,7 +13,7 @@ extension MetalFieldVisionTestCase {
         guard let device = MTLCreateSystemDefaultDevice() else {
             throw XCTSkip("No Metal device is visible to this test runner.")
         }
-        return try MetalFieldVision(device: device, map: FieldLandmarkMap.load())
+        return try MetalFieldVision(device: device, field: .portable)
     }
 
     func sequenceFixtureDirectory() throws -> URL {

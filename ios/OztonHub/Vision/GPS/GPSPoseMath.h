@@ -1,6 +1,6 @@
-#ifndef FieldPoseMath_h
-#define FieldPoseMath_h
-#include "FieldVision.h"
+#ifndef GPSPoseMath_h
+#define GPSPoseMath_h
+#include "GPSVision.h"
 
 struct CameraTransform {
     float3x3 rotation;

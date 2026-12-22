@@ -94,7 +94,7 @@ struct FieldScannerView: View {
             }
             FieldOverlayCanvas(
                 snapshot: snapshot,
-                fieldMap: store.fieldMap,
+                field: store.fieldGeometry,
                 showFieldBoundary: store.showFieldBoundary,
                 accentColor: palette.accent
             )
@@ -143,7 +143,7 @@ struct FieldScannerView: View {
                 .font(.body)
                 .foregroundStyle(palette.muted)
 
-            TripodReferenceView(store: store, now: now)
+            RobotTagReferenceView(store: store, now: now)
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))

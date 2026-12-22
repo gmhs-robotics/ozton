@@ -155,7 +155,8 @@ struct DiagnosticFrameRecord: Codable, Sendable {
     let verifiedGPSOutlines: [VerifiedGPSOutlineDiagnostic]?
     let drawnRobotTagIDs: [UInt32]
     let drawnFieldBoundary: Bool
-    let tripodLockState: String
+    let robotTagScanEnabled: Bool
+    let robotPoseValid: Bool
 
     enum CodingKeys: String, CodingKey {
         case type
@@ -206,7 +207,8 @@ struct DiagnosticFrameRecord: Codable, Sendable {
         case verifiedGPSOutlines = "verified_gps_outlines"
         case drawnRobotTagIDs = "drawn_robot_tag_ids"
         case drawnFieldBoundary = "drawn_field_boundary"
-        case tripodLockState = "tripod_lock_state"
+        case robotTagScanEnabled = "robot_tag_scan_enabled"
+        case robotPoseValid = "robot_pose_valid"
     }
 }
 
@@ -317,8 +319,8 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
                     fieldMapID: fieldMap?.id ?? "unknown",
                     fieldMapRevision: fieldMap?.revision ?? 0,
                     startedAtISO8601: formatter.string(from: now),
-                    activeTileCap: UInt32(FieldWorkspace.maxActiveGPSTiles),
-                    observationCap: UInt32(FieldWorkspace.maxGPSObservations),
+                    activeTileCap: UInt32(GPSWorkspace.maxActiveGPSTiles),
+                    observationCap: UInt32(GPSWorkspace.maxGPSObservations),
                     maxFrames: maxFrames,
                     maxBytes: maxBytes
                 )
@@ -336,17 +338,8 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
     func record(
         frame: LiveCameraFrame,
         showFieldBoundary: Bool,
-        isPoseFresh: Bool,
-        tripodState: TripodFrameState
+        isPoseFresh: Bool
     ) {
-        let lockLabel: String
-        switch tripodState {
-        case .inactive: lockLabel = "unlocked"
-        case .acquiring: lockLabel = "acquiring"
-        case .unverified: lockLabel = "unverified"
-        case .verified: lockLabel = "locked"
-        case .invalidated: lockLabel = "invalidated"
-        }
         writerQueue.async { [self] in
             guard state.fileHandle != nil, !state.capped else { return }
             let gapMs: Double?
@@ -422,7 +415,8 @@ final class ScannerDiagnosticsRecorder: @unchecked Sendable {
                 verifiedGPSOutlines: diag?.verifiedGPSOutlines,
                 drawnRobotTagIDs: drawnRobot,
                 drawnFieldBoundary: showFieldBoundary && isPoseFresh && trackedPose != nil,
-                tripodLockState: lockLabel
+                robotTagScanEnabled: frame.detectRobotTags,
+                robotPoseValid: frame.robotReference != nil
             )
 
             if state.recordedFrames >= maxFrames {

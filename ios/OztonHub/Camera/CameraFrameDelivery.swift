@@ -39,7 +39,8 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
         var detectRobotTags = false
         var encodeJPEGForStreaming = false
         var collectDiagnostics = false
-        var tripod: TripodRequest?
+        var robotTagMount: ChassisTagMount?
+        var robotTagSessionID: UUID?
     }
 
     private let runtimeConfig = OSAllocatedUnfairLock(initialState: RuntimeConfig())
@@ -94,8 +95,11 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
         runtimeConfig.withLock { $0.collectDiagnostics = enabled }
     }
 
-    func setTripod(_ request: TripodRequest?) {
-        runtimeConfig.withLock { $0.tripod = request }
+    func setRobotTagMount(_ mount: ChassisTagMount?, sessionID: UUID?) {
+        runtimeConfig.withLock {
+            $0.robotTagMount = mount
+            $0.robotTagSessionID = sessionID
+        }
     }
 
     func setStreamingEnabled(_ enabled: Bool) {
@@ -201,8 +205,8 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
                 frameBuffer.value, orientation: orientation, intrinsics: intrinsics,
                 detectRobotTags: config.detectRobotTags, encodeJPEGForStreaming: config.encodeJPEGForStreaming,
                 capturedAt: wallNow, collectDiagnostics: config.collectDiagnostics,
-                tripodRequest: config.tripod, exposureUnixUs: timestamp,
-                trackingTimeUs: trackingTimeUs, delivery: timing
+                robotTagMount: config.robotTagMount, robotTagSessionID: config.robotTagSessionID,
+                exposureUnixUs: timestamp, trackingTimeUs: trackingTimeUs, delivery: timing
             )
             guard runtimeConfig.withLock({ $0.orientation }) == config.orientation,
                   let frame else { return }
@@ -210,7 +214,7 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
                 fieldFix: frame.analysis.pose != nil,
                 rawFieldFix: frame.rawAnalysis.pose != nil,
                 seesTag: frame.analysis.outlines.contains { $0.kind == .robotTag },
-                robotFix: frame.tripod.reference != nil,
+                robotFix: frame.robotReference != nil,
                 delivery: timing,
                 frameGPUTimeMs: frame.metrics.gpuTimeMs
             )

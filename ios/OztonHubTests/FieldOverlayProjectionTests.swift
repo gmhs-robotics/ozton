@@ -6,36 +6,36 @@ final class FieldOverlayProjectionTests: XCTestCase {
     private let imageRect = CGRect(x: 0, y: 0, width: 1_000, height: 600)
 
     func testPartialDecodeProjectsCompleteIdentifiedStripOnly() throws {
-        let map = try FieldLandmarkMap.load()
+        let field = GPSField.portable
         let projection = try XCTUnwrap(FieldOverlayProjection(
-            pose: pose(stripIDs: [4], map: FieldMapIdentity(id: map.id, revision: map.revision)),
-            map: map, imageRect: imageRect
+            pose: pose(stripIDs: [4], map: field.identity),
+            field: field, imageRect: imageRect
         ))
 
-        let strips = projection.identifiedStrips(in: map.gps)
+        let strips = projection.identifiedStrips(in: field)
         XCTAssertEqual(strips.map(\.id), [4])
         let strip = try XCTUnwrap(strips.first)
         let top = try XCTUnwrap(strip.top)
         XCTAssertEqual(strip.sidesAndBottom.count, 3)
-        let landmark = try XCTUnwrap(map.gps.strips.first { $0.id == 4 })
-        let expectedWidth = 350 * Double(2 * map.gps.innerWallM) / Double(landmark.startTopCornerM[1])
+        let landmark = try XCTUnwrap(field.strips.first { $0.id == 4 })
+        let expectedWidth = 350 * Double(2 * field.innerWallM) / Double(landmark.startTopCornerM.y)
         XCTAssertEqual(top.end.x - top.start.x, expectedWidth, accuracy: 0.001)
         XCTAssertEqual(strip.sidesAndBottom[1].start.y - top.end.y,
-                       350 * Double(2 * map.gps.rowHeightM) / Double(landmark.startTopCornerM[1]),
+                       350 * Double(2 * field.rowHeightM) / Double(landmark.startTopCornerM.y),
                        accuracy: 0.001)
     }
 
     func testProjectionRejectsMismatchedMapAndClipsSegmentCrossingCameraPlane() throws {
-        let map = try FieldLandmarkMap.load()
+        let field = GPSField.portable
         XCTAssertNil(FieldOverlayProjection(
-            pose: pose(stripIDs: [4], map: FieldMapIdentity(id: map.id, revision: map.revision + 1)),
-            map: map, imageRect: imageRect
+            pose: pose(stripIDs: [4], map: FieldMapIdentity(id: field.id, revision: field.revision + 1)),
+            field: field, imageRect: imageRect
         ))
         let projection = try XCTUnwrap(FieldOverlayProjection(
-            pose: pose(stripIDs: [2], map: FieldMapIdentity(id: map.id, revision: map.revision)),
-            map: map, imageRect: imageRect
+            pose: pose(stripIDs: [2], map: field.identity),
+            field: field, imageRect: imageRect
         ))
-        XCTAssertTrue(projection.identifiedStrips(in: map.gps).isEmpty)
+        XCTAssertTrue(projection.identifiedStrips(in: field).isEmpty)
         let segment = try XCTUnwrap(projection.segment(from: SIMD3(0, -1, 0.5), to: SIMD3(1, 2, 0.5)))
         XCTAssertEqual(segment.start.x, imageRect.maxX, accuracy: 0.001)
         XCTAssertEqual(segment.end.x, 675.5, accuracy: 0.001)
