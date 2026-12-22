@@ -198,6 +198,10 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
                                  width: 3840, height: 2160, source: .synthetic)
         let eye = SIMD3<Double>(0, -1.55, 1.05)
         let lookAt = SIMD3<Double>(0, 1.60, 0.22)
+        let farStrip = try XCTUnwrap(map.gps.strips.first { $0.id == 3 })
+        let origin = SIMD3<Double>(farStrip.startTopCornerM.map(Double.init))
+        let column = SIMD3<Double>(farStrip.columnTangent.map(Double.init)) * Double(map.gps.columnWidth)
+        let down = SIMD3(0, 0, -2 * Double(map.gps.rowHeightM))
         var reference: SIMD3<Double>?
         for offset in [0, 5] {
             // No 22-column stretch is complete, but a longer stock word
@@ -217,6 +221,25 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
             XCTAssertLessThan(simd_distance(position, eye), 0.08)
             if let reference { XCTAssertLessThan(simd_distance(position, reference), 0.02) }
             reference = position
+
+            // Strip 3 has no accepted decoded seed, so its outlines are all verified projections.
+            let spans = diagnostics.verifiedGPSOutlines.filter { $0.stripID == 3 }
+            let outlines = result.outlines.filter { $0.kind == .gps && $0.id == 3 }
+            XCTAssertFalse(spans.isEmpty)
+            XCTAssertEqual(spans.count, outlines.count)
+            let right = simd_cross(pose.forwardVector, pose.upVector)
+            for (span, outline) in zip(spans, outlines) {
+                let a = origin + Double(span.column) * column
+                let b = a + Double(span.bits) * column
+                for (world, corner) in zip([a, b, b + down, a + down], outline.corners) {
+                    let delta = world - position
+                    let cameraPoint = SIMD3(simd_dot(delta, right), simd_dot(delta, -pose.upVector),
+                                            simd_dot(delta, pose.forwardVector))
+                    let projected = try XCTUnwrap(k.project(cameraPoint: cameraPoint))
+                    XCTAssertEqual(corner.x * CGFloat(k.width) - 0.5, projected.x, accuracy: 0.05)
+                    XCTAssertEqual(corner.y * CGFloat(k.height) - 0.5, projected.y, accuracy: 0.05)
+                }
+            }
         }
     }
 
