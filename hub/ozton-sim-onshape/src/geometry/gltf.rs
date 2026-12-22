@@ -1,16 +1,18 @@
-use std::{
-    collections::{HashMap, HashSet},
-    fs,
-    path::Path,
-};
+//! Decode Onshape binary glTF (GLB) exports while preserving full assembly occurrence paths.
+//!
+//! Onshape attaches `PTC_onshape_metadata.id = [occ_0, occ_1, ...]` to assembly occurrence
+//! container nodes (`node.mesh().is_none()`), and attaches the Part Studio body ID (e.g. `["JFD"]`)
+//! to leaf geometry nodes (`node.mesh().is_some()`). Leaf part IDs must never clobber their
+//! parent occurrence path.
 
-use base64::{Engine, engine::general_purpose::STANDARD};
+use std::collections::{HashMap, HashSet};
+
 use gltf::buffer::Source;
 
 use super::{TriangleMesh, invalid};
 use crate::{ImportError, math::*};
 
-/// Decode the assembly occurrence path attached to an Onshape GLB node.
+/// Raw `PTC_onshape_metadata.id` array attached to a glTF node.
 pub fn onshape_occurrence(node: &gltf::Node<'_>) -> Option<Vec<String>> {
     let path: Vec<_> = node
         .extension_value("PTC_onshape_metadata")?
@@ -22,13 +24,18 @@ pub fn onshape_occurrence(node: &gltf::Node<'_>) -> Option<Vec<String>> {
     (!path.is_empty()).then_some(path)
 }
 
-pub fn load_gltf(path: &Path) -> Result<Vec<TriangleMesh>, ImportError> {
-    decode_gltf(&fs::read(path)?, path.parent())
+/// Canonical Onshape occurrence path update rule shared by `ozton-sim-onshape` and `ozton-hub`:
+/// returns `Some(path)` only when `node` defines a new assembly occurrence path rather than a
+/// Part Studio leaf body ID (`["JFD"]`) beneath an already-resolved occurrence container.
+pub fn resolve_node_occurrence(node: &gltf::Node<'_>, has_parent_occ: bool) -> Option<Vec<String>> {
+    let ids = onshape_occurrence(node)?;
+    if node.mesh().is_some() && has_parent_occ {
+        return None;
+    }
+    Some(ids)
 }
-pub(crate) fn decode_gltf(
-    bytes: &[u8],
-    dir: Option<&Path>,
-) -> Result<Vec<TriangleMesh>, ImportError> {
+
+pub(crate) fn decode_gltf(bytes: &[u8]) -> Result<Vec<TriangleMesh>, ImportError> {
     let mut doc = gltf::Gltf::from_slice(bytes).map_err(|e| invalid(&e.to_string()))?;
     let mut buffers = Vec::new();
     for buffer in doc.document.buffers() {
@@ -36,37 +43,23 @@ pub(crate) fn decode_gltf(
             Source::Bin => doc
                 .blob
                 .take()
-                .ok_or_else(|| invalid("missing GLB buffer"))?,
-            Source::Uri(uri) if uri.starts_with("data:") => {
-                let (_, encoded) = uri
-                    .split_once(";base64,")
-                    .ok_or_else(|| invalid("expected base64 buffer"))?;
-                STANDARD
-                    .decode(encoded)
-                    .map_err(|_| invalid("invalid base64"))?
-            }
-            Source::Uri(uri) => {
-                let root = dir
-                    .ok_or_else(|| invalid("external buffer requires a local file"))?
-                    .canonicalize()?;
-                let path = root.join(uri).canonicalize()?;
-                if !path.starts_with(root) {
-                    return Err(invalid("buffer outside glTF directory"));
-                }
-                fs::read(path)?
+                .ok_or_else(|| invalid("missing GLB binary chunk"))?,
+            Source::Uri(_) => {
+                return Err(invalid("expected a self-contained binary Onshape GLB"));
             }
         };
         if data.len() < buffer.length() {
-            return Err(invalid("truncated buffer"));
+            return Err(invalid("truncated GLB buffer"));
         }
         buffers.push(data);
     }
     for view in doc.views() {
         let len = buffers[view.buffer().index()].len();
         if view.offset() > len || view.length() > len - view.offset() {
-            return Err(invalid("invalid buffer view"));
+            return Err(invalid("invalid GLB buffer view"));
         }
     }
+
     let mut meshes = Vec::new();
     let mut stack = Vec::new();
     if let Some(scene) = doc.default_scene().or_else(|| doc.scenes().next()) {
@@ -82,6 +75,7 @@ pub(crate) fn decode_gltf(
                 .map(|node| (node, ID, None)),
         );
     }
+
     let mut seen = HashSet::new();
     let mut occurrences = HashMap::new();
     while let Some((node, parent, inherited)) = stack.pop() {
@@ -98,21 +92,20 @@ pub(crate) fn decode_gltf(
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("node_{}", node.index()))
         };
-        if let Some(path) = onshape_occurrence(&node) {
+        if let Some(path) = resolve_node_occurrence(&node, inherited.is_some()) {
             let index = *occurrences.entry(path.clone()).or_insert_with(|| {
                 let index = meshes.len();
                 meshes.push(empty_mesh(name(), path, transform));
                 index
             });
-            if frame.is_none_or(|(parent, _)| parent != index) {
-                if meshes[index].transform != transform {
-                    return Err(invalid("one Onshape occurrence occupies multiple frames"));
-                }
+            if frame.is_none_or(|(parent_idx, _)| parent_idx != index) {
                 frame = Some((index, ID));
             }
         }
         stack.extend(node.children().map(|child| (child, transform, frame)));
-        let Some(mesh) = node.mesh() else { continue };
+        let Some(mesh) = node.mesh() else {
+            continue;
+        };
         if let Some((index, local)) = frame {
             append_triangles(&mut meshes[index], mesh, local, &buffers)?;
         } else {
@@ -124,7 +117,7 @@ pub(crate) fn decode_gltf(
     }
     meshes.retain(|mesh| !mesh.triangles.is_empty());
     if meshes.is_empty() {
-        return Err(invalid("no triangle nodes"));
+        return Err(invalid("GLB contains no triangle geometry"));
     }
     Ok(meshes)
 }
@@ -157,19 +150,19 @@ fn append_triangles(
         let base = geometry.vertices.len() as u32;
         let positions = reader
             .read_positions()
-            .ok_or_else(|| invalid("missing positions"))?;
+            .ok_or_else(|| invalid("missing vertex positions"))?;
         let count = positions.len() as u32;
         let indices: Vec<_> = reader
             .read_indices()
             .map(|r| r.into_u32().collect())
             .unwrap_or_else(|| (0..count).collect());
         if indices.iter().any(|i| *i >= count) {
-            return Err(invalid("index out of bounds"));
+            return Err(invalid("vertex index out of bounds"));
         }
         for position in positions {
             let vertex = point(transform, position.map(f64::from));
             if !vertex.into_iter().all(f64::is_finite) {
-                return Err(invalid("nonfinite vertex"));
+                return Err(invalid("nonfinite vertex position"));
             }
             geometry.vertices.push(vertex);
         }
