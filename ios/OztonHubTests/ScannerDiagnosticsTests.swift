@@ -94,24 +94,102 @@ final class ScannerDiagnosticsTests: XCTestCase {
         XCTAssertEqual(CameraDiagnosticEvent(level: .info, component: .scanner, message: second).message, second)
     }
 
-    func testCaptureCadenceAllowsFrameSamplingAndDetectsPersistentOverload() {
+    func testCaptureCadenceReportsTransitionsAndRecoversWithoutDowngrade() {
         var cadence = CameraCadence()
-        var issues: [CameraFallbackReason] = []
+        var updates: [CameraCadenceUpdate] = []
         for i in 0...360 {
-            if let issue = cadence.record(pts: Double(i) / 120, accepted: i % 4 == 0,
-                                          calibrated: true, targetFPS: 120) {
-                issues.append(issue)
+            if let update = cadence.record(pts: Double(i) / 120, accepted: i % 4 == 0,
+                                           calibrated: true, targetFPS: 120) {
+                updates.append(update)
             }
         }
-        XCTAssertTrue(issues.isEmpty)
+        XCTAssertTrue(updates.isEmpty)
         XCTAssertEqual(cadence.fps, 120)
-        for i in 361...612 {
-            if let issue = cadence.record(pts: Double(i) / 120, accepted: i % 8 == 0,
-                                          calibrated: true, targetFPS: 120) {
-                issues.append(issue)
+        XCTAssertEqual(cadence.analyzedFPS, 30)
+        for i in 361...852 {
+            if let update = cadence.record(pts: Double(i) / 120, accepted: i % 8 == 0,
+                                           calibrated: true, targetFPS: 120) {
+                updates.append(update)
             }
         }
-        XCTAssertEqual(issues, [.analysisCadence])
+        XCTAssertEqual(updates, [CameraCadenceUpdate(issue: .analysisCadence)])
+        XCTAssertEqual(cadence.activeIssue, .analysisCadence)
+        for i in 853...1200 {
+            if let update = cadence.record(pts: Double(i) / 120, accepted: i % 4 == 0,
+                                           calibrated: true, targetFPS: 120) {
+                updates.append(update)
+            }
+        }
+        XCTAssertEqual(updates, [
+            CameraCadenceUpdate(issue: .analysisCadence),
+            CameraCadenceUpdate(issue: nil),
+        ])
+        XCTAssertNil(cadence.activeIssue)
+    }
+
+    func testCaptureModePreferenceOrderingAndSelection() throws {
+        XCTAssertEqual(CameraCapturePreference.highestSupported.storageKey, "auto")
+        XCTAssertEqual(CameraCapturePreference(storageKey: "auto"), .highestSupported)
+        XCTAssertNil(CameraCapturePreference(storageKey: "invalid"))
+        XCTAssertNil(CameraCaptureMode(storageKey: "3840x2160@0"))
+        XCTAssertNil(CameraCaptureMode(storageKey: "0x2160@120"))
+        XCTAssertNil(CameraCaptureMode(storageKey: "3840x2160@120@extra"))
+
+        for mode in CameraCaptureMode.preferredOrder {
+            XCTAssertEqual(CameraCaptureMode(storageKey: mode.storageKey), mode)
+            XCTAssertEqual(
+                CameraCapturePreference(storageKey: mode.storageKey),
+                .explicit(mode)
+            )
+        }
+
+        let unordered: [CameraCaptureMode] = [.fhd1080p60, .uhd4K120, .hd720p30, .uhd4K60]
+        XCTAssertEqual(
+            try CameraCapturePreference.highestSupported.orderedModes(from: unordered),
+            [.uhd4K120, .uhd4K60, .fhd1080p60, .hd720p30]
+        )
+        XCTAssertEqual(
+            try CameraCapturePreference.explicit(.uhd4K120).orderedModes(from: unordered),
+            [.uhd4K120]
+        )
+        XCTAssertThrowsError(
+            try CameraCapturePreference.explicit(.uhd4K120).orderedModes(from: [.fhd1080p60, .hd720p30])
+        ) { error in
+            XCTAssertEqual(
+                error as? CameraCaptureSelectionError,
+                .unsupportedMode(.uhd4K120, available: [.fhd1080p60, .hd720p30])
+            )
+        }
+        XCTAssertThrowsError(
+            try CameraCapturePreference.highestSupported.orderedModes(from: [])
+        ) { error in
+            XCTAssertEqual(error as? CameraCaptureSelectionError, .noSupportedModes)
+        }
+
+        let ntsc4K120 = CameraCaptureProfile(width: 3840, height: 2160, fps: 119.88, pixelFormat: 0)
+        XCTAssertTrue(CameraCaptureMode.uhd4K120.matches(ntsc4K120))
+        XCTAssertFalse(CameraCaptureMode.uhd4K60.matches(ntsc4K120))
+        XCTAssertFalse(CameraCaptureMode.fhd1080p60.matches(ntsc4K120))
+    }
+
+    func testCaptureIssuePriorityCombinesCadenceAndPressureTruthfully() {
+        XCTAssertNil(CameraCaptureIssue.effective(cadence: nil, pressure: nil))
+        XCTAssertEqual(
+            CameraCaptureIssue.effective(cadence: .analysisCadence, pressure: nil),
+            .analysisCadence
+        )
+        XCTAssertEqual(
+            CameraCaptureIssue.effective(cadence: .analysisCadence, pressure: .pressure),
+            .pressure
+        )
+        XCTAssertEqual(
+            CameraCaptureIssue.effective(cadence: .captureCadence, pressure: .criticalPressure),
+            .criticalPressure
+        )
+        XCTAssertEqual(
+            CameraCaptureIssue.effective(cadence: .calibration, pressure: .criticalPressure),
+            .calibration
+        )
     }
 
     private func makeTempDir() throws -> URL {

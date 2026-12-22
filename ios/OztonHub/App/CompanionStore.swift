@@ -49,6 +49,7 @@ final class CompanionStore {
     private static let savedAccentKey = "ozton.hub.accent"
     private static let savedUnitsKey = "ozton.hub.units"
     private static let savedAppearanceKey = "ozton.hub.appearance"
+    static let savedCaptureModeKey = "ozton.hub.captureMode"
 
     // MARK: - Hub Connection (App-Level Shared State)
 
@@ -71,6 +72,7 @@ final class CompanionStore {
     // MARK: - Local Field Scan State (Works 100% Offline)
 
     private(set) var cameraAvailability: CameraAvailability = .availableNotDetermined
+    private(set) var captureSupport: CameraCaptureSupport = .unprobed
     private(set) var isCameraStarting = false
     private(set) var cameraStatusNote: String?
     private(set) var liveFrame: LiveCameraFrame?
@@ -110,6 +112,13 @@ final class CompanionStore {
     var selectedAppearance: OztonAppearance {
         didSet { defaults.set(selectedAppearance.rawValue, forKey: Self.savedAppearanceKey) }
     }
+    var capturePreference: CameraCapturePreference {
+        didSet {
+            capturePreference.save(to: defaults, key: Self.savedCaptureModeKey)
+            guard capturePreference != oldValue else { return }
+            captureService.setCapturePreference(capturePreference)
+        }
+    }
 
     let fieldMap: FieldLandmarkMap?
     let publisher: CameraPublisher
@@ -118,6 +127,7 @@ final class CompanionStore {
     private let client: CompanionClient
     private let poller: StatusPoller
     private let cameraAccess: any CameraAccessProviding
+    private let captureSupportProvider: () -> CameraCaptureSupport
     private let defaults: UserDefaults
     private var activeConfiguration: CompanionConfiguration?
     private var connectionGeneration: UInt64 = 0
@@ -133,12 +143,14 @@ final class CompanionStore {
         client: CompanionClient = CompanionClient(),
         cameraAccess: any CameraAccessProviding = SystemCameraAccessProvider(),
         captureService: CameraCaptureService = CameraCaptureService(),
+        captureSupportProvider: @escaping () -> CameraCaptureSupport = { CameraCaptureService.probeSupport() },
         defaults: UserDefaults = .standard,
         launchArguments: [String] = ProcessInfo.processInfo.arguments
     ) {
         self.client = client
         self.cameraAccess = cameraAccess
         self.captureService = captureService
+        self.captureSupportProvider = captureSupportProvider
         self.defaults = defaults
         self.poller = StatusPoller()
         self.publisher = CameraPublisher(transport: client)
@@ -151,6 +163,7 @@ final class CompanionStore {
             .flatMap(OztonUnits.init(rawValue:)) ?? .inches
         self.selectedAppearance = defaults.string(forKey: Self.savedAppearanceKey)
             .flatMap(OztonAppearance.init(rawValue:)) ?? .dark
+        self.capturePreference = CameraCapturePreference.load(from: defaults, key: Self.savedCaptureModeKey)
         // Query authorization status without prompting at startup.
         self.cameraAvailability = cameraAccess.currentAvailability()
         self.pendingFieldScanLaunch = launchArguments.contains("--open-field-scan")
@@ -302,6 +315,10 @@ final class CompanionStore {
 
     func refreshCameraAvailability() {
         cameraAvailability = cameraAccess.currentAvailability()
+    }
+
+    func refreshCameraSupport() {
+        captureSupport = captureSupportProvider()
     }
 
     func updateInterfaceOrientation(_ orientation: CGImagePropertyOrientation) {
@@ -464,6 +481,7 @@ final class CompanionStore {
         }
         do {
             try await captureService.start(
+                preference: capturePreference,
                 onFrame: { frame in continuation.yield(frame) },
                 onEvent: { [weak self] event in
                     Task { @MainActor in
@@ -612,15 +630,23 @@ final class CompanionStore {
             stopCameraPreview(reason: reason)
         case .interruptionEnded:
             break
-        case .formatChanged(let profile, let reason):
-            if reason != nil { invalidateTripod() }
+        case .formatSelected(let profile, _, let reconfigured):
+            if reconfigured { invalidateTripod() }
             captureProfile = profile
-            cameraStatusNote = reason?.rawValue
-            let detail = reason.map { " (\($0.rawValue))" } ?? ""
-            companionDiagnostics.record(reason == nil ? .info : .warning, .capture, "\(profile.label)\(detail)")
+            cameraStatusNote = nil
+            let detail = reconfigured ? " (reconfigured)" : ""
+            companionDiagnostics.record(.info, .capture, "\(profile.label)\(detail)")
             liveFrame = nil
             overlay.clear()
             lastLocalizedAt = nil
+        case .conditionChanged(let issue):
+            cameraStatusNote = issue?.rawValue
+            let label = captureProfile?.label ?? "Capture"
+            if let issue {
+                companionDiagnostics.record(.warning, .capture, "\(label) (\(issue.rawValue))")
+            } else {
+                companionDiagnostics.record(.info, .capture, "\(label) (recovered)")
+            }
         case .runtimeError(let message):
             companionDiagnostics.record(.error, .capture, "Capture failed")
             stopCameraPreview(reason: message)

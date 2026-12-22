@@ -149,9 +149,16 @@ struct FieldScannerView: View {
                 .background(palette.panel, in: RoundedRectangle(cornerRadius: 10))
 
             if let profile = store.captureProfile {
-                Text(profile.label)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(palette.muted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(captureModeLabel(profile: profile))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(palette.muted)
+                    if let metrics = store.liveFrame?.metrics {
+                        Text(cadenceLabel(metrics: metrics))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(palette.dim)
+                    }
+                }
             }
             if let note = store.cameraStatusNote {
                 Text(note)
@@ -162,11 +169,6 @@ struct FieldScannerView: View {
             if store.showTelemetryHUD, let metrics = store.liveFrame?.metrics {
                 let ageMs = max(0, now.timeIntervalSince(metrics.capturedAt) * 1000.0)
                 VStack(alignment: .leading, spacing: 4) {
-                    if let delivered = metrics.delivery?.deliveredFPS {
-                        Text(String(format: "Capture %.1f fps • Analysis %.1f fps", delivered, metrics.analyzedFPS))
-                    } else {
-                        Text(String(format: "Analysis %.1f fps", metrics.analyzedFPS))
-                    }
                     Text(String(format: "GPU %.1f ms • Total %.1f ms • Age %.0f ms", metrics.gpuTimeMs, metrics.totalTimeMs, ageMs))
                     Text("Drops \(metrics.droppedFrames) • Busy skips \(metrics.delivery?.skippedFrames ?? 0)")
                     Text("Analyzing \(metrics.frameWidth)×\(metrics.frameHeight)")
@@ -209,6 +211,20 @@ struct FieldScannerView: View {
                 }
             }
         }
+    }
+
+    private func captureModeLabel(profile: CameraCaptureProfile) -> String {
+        switch store.capturePreference {
+        case .highestSupported: "Capture \(profile.label) · Auto"
+        case .explicit: "Capture \(profile.label) · Fixed"
+        }
+    }
+
+    private func cadenceLabel(metrics: ScannerMetrics) -> String {
+        if let delivered = metrics.delivery?.deliveredFPS {
+            return String(format: "Delivered %.1f fps • Analysis %.1f fps", delivered, metrics.analyzedFPS)
+        }
+        return String(format: "Delivered measuring… • Analysis %.1f fps", metrics.analyzedFPS)
     }
 
     private func readingRow(label: String, value: String, unavailable: Bool) -> some View {

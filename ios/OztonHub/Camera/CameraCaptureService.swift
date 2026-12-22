@@ -8,11 +8,13 @@ enum CameraCaptureEvent: Sendable {
     case interrupted(reason: String)
     case interruptionEnded
     case runtimeError(String)
-    case formatChanged(CameraCaptureProfile, reason: CameraFallbackReason?)
+    case formatSelected(CameraCaptureProfile, preference: CameraCapturePreference, reconfigured: Bool)
+    case conditionChanged(CameraCaptureIssue?)
     case scannerSummary(String)
 }
 
 /// Owns the live preview, calibrated capture, and bounded Metal analysis pipeline.
+/// Capture dimensions stay fixed during a scan until deliberate reconfiguration.
 final class CameraCaptureService: @unchecked Sendable {
     let session: AVCaptureSession
     private let delivery: CameraFrameDelivery
@@ -23,7 +25,11 @@ final class CameraCaptureService: @unchecked Sendable {
 
     private var device: AVCaptureDevice?
     private var formats: [CameraCaptureFormat] = [] // sessionQueue
-    private var formatIndex = 0 // sessionQueue
+    private var availableModes: [CameraCaptureMode] = [] // sessionQueue
+    private var activePreference: CameraCapturePreference = .highestSupported // sessionQueue
+    private var cadenceIssue: CameraCaptureIssue? // sessionQueue
+    private var pressureLevel: AVCaptureDevice.SystemPressureState.Level = .nominal // sessionQueue
+    private var activeCondition: CameraCaptureIssue? // sessionQueue
     private var notifications: [NSObjectProtocol] = []
     private var pressure: NSKeyValueObservation? // sessionQueue
 
@@ -46,13 +52,50 @@ final class CameraCaptureService: @unchecked Sendable {
         removeObservers()
     }
 
+    static func probeSupport() -> CameraCaptureSupport {
+        guard let camera = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+            return CameraCaptureSupport(
+                isProbed: true,
+                hasRearWideCamera: false,
+                availableModes: [],
+                unavailableReason: "No rear wide-angle camera is available on this device."
+            )
+        }
+        let modes = CameraCaptureFormat.supportedModes(for: camera)
+        return CameraCaptureSupport(
+            isProbed: true,
+            hasRearWideCamera: true,
+            availableModes: modes,
+            unavailableReason: modes.isEmpty ? "No supported capture modes were reported by the rear camera." : nil
+        )
+    }
+
     func setOrientation(_ orientation: CGImagePropertyOrientation) { delivery.setOrientation(orientation) }
     func setDetectRobotTags(_ enabled: Bool) { delivery.setDetectRobotTags(enabled) }
     func setCollectDiagnostics(_ enabled: Bool) { delivery.setCollectDiagnostics(enabled) }
     func setTripod(_ request: TripodRequest?) { delivery.setTripod(request) }
     func setStreamingEnabled(_ enabled: Bool) { delivery.setStreamingEnabled(enabled) }
 
+    /// Deliberately updates the desired capture mode. If a scan is actively running,
+    /// the session is reconfigured cleanly rather than changing dimensions mid-stream.
+    func setCapturePreference(_ preference: CameraCapturePreference) {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            let changed = self.activePreference != preference
+            self.activePreference = preference
+            guard changed, self.session.isRunning, self.handlers.withLock({ $0 != nil }) else { return }
+            do {
+                try self.startConfiguredFormat(preference: preference, reconfigured: true)
+            } catch {
+                let report = self.handlers.withLock { $0?.event }
+                self.stopOnSessionQueue()
+                report?(.runtimeError(error.localizedDescription))
+            }
+        }
+    }
+
     func start(
+        preference: CameraCapturePreference = .highestSupported,
         onFrame: @escaping @Sendable (LiveCameraFrame) -> Void,
         onEvent: @escaping @Sendable (CameraCaptureEvent) -> Void
     ) async throws {
@@ -68,8 +111,13 @@ final class CameraCaptureService: @unchecked Sendable {
                     try self.configureIfNeeded()
                     self.handlers.withLock { $0 = Handlers(frame: onFrame, event: onEvent) }
                     self.registerObserversIfNeeded()
-                    if !self.session.isRunning {
-                        try self.startBestFormat(startingAt: 0, reason: nil)
+                    let preferenceChanged = self.activePreference != preference
+                    self.activePreference = preference
+                    if !self.session.isRunning || preferenceChanged {
+                        try self.startConfiguredFormat(
+                            preference: preference,
+                            reconfigured: self.session.isRunning
+                        )
                     }
                     continuation.resume()
                 } catch {
@@ -88,6 +136,8 @@ final class CameraCaptureService: @unchecked Sendable {
         delivery.end()
         handlers.withLock { $0 = nil }
         delivery.setStreamingEnabled(false)
+        cadenceIssue = nil
+        activeCondition = nil
         removeObservers()
         if session.isRunning { session.stopRunning() }
     }
@@ -114,73 +164,104 @@ final class CameraCaptureService: @unchecked Sendable {
         delivery.attach(to: videoOutput)
         session.addOutput(videoOutput)
         device = camera
-        formats = CameraCaptureFormat.candidates(for: camera)
+        let candidates = CameraCaptureFormat.candidates(for: camera)
+        formats = candidates
+        availableModes = CameraCaptureFormat.supportedModes(in: candidates)
     }
 
-    private func startBestFormat(startingAt first: Int, reason: CameraFallbackReason?) throws {
+    private func startConfiguredFormat(
+        preference: CameraCapturePreference,
+        reconfigured: Bool
+    ) throws {
         guard let device else { throw CaptureError.unavailable("Camera is unavailable.") }
-        let previousIndex = formatIndex
-        let previous = formats.indices.contains(previousIndex) ? formats[previousIndex].profile : nil
-        let ordered = formats.indices.dropFirst(first).filter { index in
-            guard let previous, let reason else { return true }
-            let candidate = formats[index].profile
-            switch reason {
-            case .analysisCadence: return candidate.width < previous.width
-            case .captureCadence, .pressure:
-                return candidate.width < previous.width || candidate.fps < previous.fps * 0.98
-            case .calibration: return true
-            }
-        }
-        guard !ordered.isEmpty else {
-            if reason != nil { return }
-            throw CaptureError.unavailable("No supported format delivers calibrated camera frames.")
-        }
+        let allowedModes = try preference.orderedModes(from: availableModes)
 
         delivery.end()
         if session.isRunning { session.stopRunning() }
-        for index in ordered {
-            if let profile = try formats[index].apply(to: device, session: session, output: videoOutput) {
-                formatIndex = index
-                beginDelivery(profile: profile, reason: reason)
-                return
+
+        for mode in allowedModes {
+            let matching = CameraCaptureFormat.candidates(matching: mode, in: formats)
+            for candidate in matching {
+                if let profile = try candidate.apply(to: device, session: session, output: videoOutput) {
+                    beginDelivery(profile: profile, preference: preference, reconfigured: reconfigured)
+                    return
+                }
             }
         }
-        if let reason, let profile = try formats[previousIndex].apply(to: device, session: session, output: videoOutput) {
-            logger.notice("No further calibrated capture format is supported")
-            beginDelivery(profile: profile, reason: reason, allowFallback: false)
-            return
+
+        switch preference {
+        case .explicit(let requested):
+            throw CaptureError.unavailable(
+                "Requested \(requested.label) does not support calibrated camera frames on this device."
+            )
+        case .highestSupported:
+            throw CaptureError.unavailable("No supported format delivers calibrated camera frames.")
         }
-        throw CaptureError.unavailable("No supported format delivers calibrated camera frames.")
     }
 
     private func beginDelivery(
-        profile: CameraCaptureProfile, reason: CameraFallbackReason?, allowFallback: Bool = true
+        profile: CameraCaptureProfile,
+        preference: CameraCapturePreference,
+        reconfigured: Bool
     ) {
         guard let handler = handlers.withLock({ $0 }) else { return }
         generation &+= 1
+        cadenceIssue = nil
+        pressureLevel = device?.systemPressureState.level ?? .nominal
+        activeCondition = nil
         delivery.begin(
-            generation: generation, profile: profile, resetCounters: reason == nil,
-            allowFallback: allowFallback, onFrame: handler.frame,
+            generation: generation,
+            profile: profile,
+            resetCounters: true,
+            onFrame: handler.frame,
             onSummary: { handler.event(.scannerSummary($0)) }
-        ) { [weak self] reason, generation in
-            self?.requestFallback(reason, generation: generation)
+        ) { [weak self] issue, generation in
+            self?.updateCadenceIssue(issue, generation: generation)
         }
-        logger.notice("Selected \(profile.label, privacy: .public), pixel format \(profile.pixelFormat), reason: \(reason?.rawValue ?? "startup", privacy: .public)")
-        handler.event(.formatChanged(profile, reason: reason))
+        let reason = reconfigured ? "reconfigured" : "startup"
+        logger.notice(
+            "Selected \(profile.label, privacy: .public), pixel format \(profile.pixelFormat), preference: \(preference.storageKey, privacy: .public), reason: \(reason, privacy: .public)"
+        )
+        handler.event(.formatSelected(profile, preference: preference, reconfigured: reconfigured))
+        publishEffectiveConditionIfChanged(handler: handler.event)
         session.startRunning()
     }
 
-    private func requestFallback(_ reason: CameraFallbackReason, generation: UInt64) {
+    private func updateCadenceIssue(_ issue: CameraCaptureIssue?, generation: UInt64) {
         sessionQueue.async { [weak self] in
             guard let self, self.delivery.activeGeneration == generation else { return }
-            do {
-                try self.startBestFormat(startingAt: self.formatIndex + 1, reason: reason)
-            } catch {
-                let report = self.handlers.withLock { $0?.event }
-                self.stopOnSessionQueue()
-                report?(.runtimeError(error.localizedDescription))
+            self.cadenceIssue = issue
+            if let report = self.handlers.withLock({ $0?.event }) {
+                self.publishEffectiveConditionIfChanged(handler: report)
             }
         }
+    }
+
+    private func updateSystemPressure(_ level: AVCaptureDevice.SystemPressureState.Level) {
+        sessionQueue.async { [weak self] in
+            guard let self, self.delivery.activeGeneration != nil else { return }
+            self.pressureLevel = level
+            if let report = self.handlers.withLock({ $0?.event }) {
+                self.publishEffectiveConditionIfChanged(handler: report)
+            }
+        }
+    }
+
+    private func publishEffectiveConditionIfChanged(handler: @Sendable (CameraCaptureEvent) -> Void) {
+        let pressureIssue: CameraCaptureIssue? = switch pressureLevel {
+        case .serious: .pressure
+        case .critical, .shutdown: .criticalPressure
+        default: nil
+        }
+        let next = CameraCaptureIssue.effective(cadence: cadenceIssue, pressure: pressureIssue)
+        guard next != activeCondition else { return }
+        activeCondition = next
+        if let next {
+            logger.notice("Capture condition: \(next.rawValue, privacy: .public)")
+        } else {
+            logger.notice("Capture condition cleared")
+        }
+        handler(.conditionChanged(next))
     }
 
     private func registerObserversIfNeeded() {
@@ -208,16 +289,17 @@ final class CameraCaptureService: @unchecked Sendable {
             forName: AVCaptureSession.runtimeErrorNotification,
             object: session,
             queue: nil
-        ) { [weak self] _ in
-            self?.handlers.withLock { $0?.event }?(.runtimeError("Camera capture encountered a runtime error."))
+        ) { [weak self] notification in
+            let detail = (notification.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription
+            let message = detail.map { "Camera capture runtime error: \($0)" }
+                ?? "Camera capture encountered a runtime error."
+            self?.handlers.withLock { $0?.event }?(.runtimeError(message))
         }
 
         notifications = [interrupted, interruptionEnded, runtimeError]
         pressure = device?.observe(\.systemPressureState, options: [.new]) { [weak self] _, change in
-            guard let self, let level = change.newValue?.level,
-                  level == .serious || level == .critical,
-                  let generation = self.delivery.activeGeneration else { return }
-            self.requestFallback(.pressure, generation: generation)
+            guard let self, let level = change.newValue?.level else { return }
+            self.updateSystemPressure(level)
         }
     }
 
