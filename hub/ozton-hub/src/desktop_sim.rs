@@ -1,7 +1,11 @@
 //! Native host autonomous and driver physics simulator runner.
 
 #[cfg(unix)]
+mod dashboard;
+mod gamepad;
+#[cfg(unix)]
 mod ipc;
+mod practice;
 
 use std::{
     path::{Path, PathBuf},
@@ -29,7 +33,8 @@ pub enum SimMode {
     #[default]
     Autonomous,
     Driver,
-    Manual,
+    Disabled,
+    Match,
 }
 
 impl SimMode {
@@ -37,7 +42,8 @@ impl SimMode {
         match self {
             Self::Autonomous => "Autonomous",
             Self::Driver => "Driver Control",
-            Self::Manual => "Manual",
+            Self::Disabled => "Disabled",
+            Self::Match => "Competition",
         }
     }
 
@@ -45,7 +51,8 @@ impl SimMode {
         match self {
             Self::Autonomous => "auton",
             Self::Driver => "driver",
-            Self::Manual => "manual",
+            Self::Disabled => "disabled",
+            Self::Match => "match",
         }
     }
 }
@@ -120,6 +127,8 @@ pub struct Sim {
     last_error: Option<String>,
     #[cfg(unix)]
     last_view: Option<Arc<std::sync::Mutex<Arc<SimView>>>>,
+    practice: practice::Practice,
+    pads: gamepad::Gamepads,
     ui_controller: ControllerInput,
     last_sent_controller: ControllerInput,
     last_controller_send: Instant,
@@ -147,6 +156,8 @@ impl Default for Sim {
             last_error: None,
             #[cfg(unix)]
             last_view: None,
+            practice: Default::default(),
+            pads: Default::default(),
             ui_controller: ControllerInput::default(),
             last_sent_controller: ControllerInput::default(),
             last_controller_send: Instant::now(),
@@ -203,14 +214,26 @@ impl Sim {
     }
 
     pub fn force_refresh_routes(&mut self, root: Option<&Path>) {
-        if self.routes_root.as_deref() != root {
+        let changed_project = self.routes_root.as_deref() != root;
+        if changed_project {
+            self.practice = Default::default();
             // Discard the build result when switching to another project.
             self.build_rx = None;
         }
         self.routes_root = root.map(Path::to_path_buf);
         let discovered: Vec<String> = root
             .and_then(|r| SimRobotSpec::discover(r).ok())
-            .map(|spec| spec.start_poses.keys().cloned().collect())
+            .map(|spec| {
+                if changed_project {
+                    self.practice.fidelity = spec.physics.fidelity;
+                }
+                self.practice.starts = spec
+                    .start_poses
+                    .iter()
+                    .map(|(name, sp)| (name.clone(), [sp.x_m, sp.y_m, sp.heading_rad]))
+                    .collect();
+                self.practice.starts.keys().cloned().collect()
+            })
             .unwrap_or_default();
         self.available_routes = if discovered.is_empty() {
             DEFAULT_ROUTES.iter().map(|s| (*s).to_owned()).collect()
@@ -248,7 +271,7 @@ impl Sim {
 
     #[cfg(unix)]
     pub fn status(&self) -> Option<SimStatus> {
-        let s = *self.bridge.as_ref()?.status.lock().ok()?;
+        let s = self.bridge.as_ref()?.status.lock().ok()?.clone();
         s.received.then_some(s)
     }
 
@@ -357,7 +380,14 @@ impl Sim {
     /// Poll keyboard & interactive virtual controller inputs and stream `CMD_CONTROLLER`
     /// over IPC whenever state changes or at 30 Hz.
     pub fn poll_driver_input(&mut self, ctx: &eg::Context, active_sim_source: bool) {
+        if !self.running() {
+            return;
+        }
+        let gamepad = self.pads.poll();
+        let active_sim_source = active_sim_source && ctx.input(|input| input.focused);
         if !self.is_driver_active() {
+            self.ui_controller = ControllerInput::default();
+            self.last_sent_controller = ControllerInput::default();
             return;
         }
         let kb = if active_sim_source && !ctx.wants_keyboard_input() {
@@ -366,7 +396,10 @@ impl Sim {
             ControllerInput::default()
         };
         let combined = if active_sim_source {
-            combine_controller(kb, self.ui_controller)
+            combine_controller(
+                combine_controller(gamepad, kb),
+                std::mem::take(&mut self.ui_controller),
+            )
         } else {
             self.ui_controller = ControllerInput::default();
             ControllerInput::default()
@@ -410,7 +443,24 @@ impl Sim {
             let socket_path = socket_dir.path().join("ipc.sock");
 
             let bridge = ipc::IpcBridge::bind(socket_path.clone(), capture_path)?;
-            let child = Command::new(binary)
+            let mut cmd = Command::new(binary);
+            self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
+            if let Some(timing) = self.practice.active {
+                cmd.env(
+                    "OZTON_SIM_TIMING",
+                    serde_json::to_string(&timing).map_err(|e| e.to_string())?,
+                );
+            }
+            cmd.env(
+                "OZTON_SIM_FIDELITY",
+                serde_json::to_string(&self.practice.fidelity).map_err(|e| e.to_string())?,
+            );
+            cmd.env_remove("OZTON_SIM_START_POSE");
+            if self.practice.custom {
+                let [x, y, h] = self.start_pose();
+                cmd.env("OZTON_SIM_START_POSE", format!("{x},{y},{h}"));
+            }
+            let child = cmd
                 .current_dir(root)
                 .env("OZTON_SIM_SOCKET", &socket_path)
                 .env("OZTON_SIM_FIELD", self.effective_field_id())
@@ -439,29 +489,48 @@ impl Sim {
 
         // 1. Field selector
         let field_label = if self.use_custom_field {
-            "Custom field"
+            "Custom field".to_owned()
         } else {
-            field_display_name(&self.field_id)
+            field_display_name(&self.field_id).to_owned()
         };
-        eg::ComboBox::from_id_salt("sim_field")
-            .width(120.0)
-            .selected_text(field_label)
-            .show_ui(ui, |ui| {
-                for &id in FieldRegistry::list_ids() {
-                    let selected = !self.use_custom_field && self.field_id == id;
+        ui.add_enabled_ui(!self.running() && !self.building(), |ui| {
+            eg::ComboBox::from_id_salt("sim_field")
+                .width(120.0)
+                .selected_text(field_label)
+                .show_ui(ui, |ui| {
+                    for &id in FieldRegistry::list_ids() {
+                        let selected = !self.use_custom_field && self.field_id == id;
+                        if ui
+                            .selectable_label(selected, field_display_name(id))
+                            .clicked()
+                        {
+                            self.use_custom_field = false;
+                            self.field_id = id.to_owned();
+                        }
+                    }
                     if ui
-                        .selectable_label(selected, field_display_name(id))
+                        .selectable_label(self.use_custom_field, "Custom JSON/YAML…")
                         .clicked()
                     {
-                        self.use_custom_field = false;
-                        self.field_id = id.to_owned();
+                        self.use_custom_field = true;
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Field spec", &["json", "yaml", "yml"])
+                            .pick_file()
+                        {
+                            self.custom_field_path = path.display().to_string();
+                        }
                     }
-                }
-                if ui
-                    .selectable_label(self.use_custom_field, "Custom JSON/YAML…")
-                    .clicked()
-                {
-                    self.use_custom_field = true;
+                })
+                .response
+                .on_hover_text("Competition field or calibration arena");
+
+            if self.use_custom_field {
+                ui.add(
+                    eg::TextEdit::singleline(&mut self.custom_field_path)
+                        .hint_text("Path to field JSON/YAML…")
+                        .desired_width(140.0),
+                );
+                if ui.small_button("Browse…").clicked() {
                     if let Some(path) = rfd::FileDialog::new()
                         .add_filter("Field spec", &["json", "yaml", "yml"])
                         .pick_file()
@@ -469,49 +538,9 @@ impl Sim {
                         self.custom_field_path = path.display().to_string();
                     }
                 }
-            })
-            .response
-            .on_hover_text("Competition field or calibration arena");
-
-        if self.use_custom_field {
-            ui.add(
-                eg::TextEdit::singleline(&mut self.custom_field_path)
-                    .hint_text("Path to field JSON/YAML…")
-                    .desired_width(140.0),
-            );
-            if ui.small_button("Browse…").clicked() {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Field spec", &["json", "yaml", "yml"])
-                    .pick_file()
-                {
-                    self.custom_field_path = path.display().to_string();
-                }
             }
-        }
-
-        // 2. Route / Start Pose selector
-        eg::ComboBox::from_id_salt("sim_route")
-            .width(115.0)
-            .selected_text(route_display_name(&self.route))
-            .show_ui(ui, |ui| {
-                for r in &self.available_routes {
-                    ui.selectable_value(&mut self.route, r.clone(), route_display_name(r));
-                }
-            })
-            .response
-            .on_hover_text("Start pose from cad/robot.ozcad/overrides.json");
-
-        // 3. Mode selector
-        eg::ComboBox::from_id_salt("sim_mode")
-            .width(105.0)
-            .selected_text(self.mode.label())
-            .show_ui(ui, |ui| {
-                for m in [SimMode::Autonomous, SimMode::Driver, SimMode::Manual] {
-                    ui.selectable_value(&mut self.mode, m, m.label());
-                }
-            })
-            .response
-            .on_hover_text("Startup simulation mode (Auton, Driver Control, or Manual)");
+        });
+        self.setup(ui);
 
         // 4. Speed selector
         let prev_speed = self.speed;
@@ -540,7 +569,8 @@ impl Sim {
             match self.mode {
                 SimMode::Autonomous => "Run Auton",
                 SimMode::Driver => "Run Driver",
-                SimMode::Manual => "Start Sim",
+                SimMode::Disabled => "Start Sim",
+                SimMode::Match => "Run match",
             }
         };
         if ui
@@ -560,7 +590,9 @@ impl Sim {
             }
             #[cfg(unix)]
             if let Some(bridge) = &self.bridge {
-                let comp = self.status().map_or(0x0d, |s| s.comp_status);
+                let comp = self
+                    .status()
+                    .map_or(ozton_sim_core::competition::DISABLED, |s| s.comp_status);
                 let is_disabled = (comp & 0x01) != 0;
                 let is_auton = !is_disabled && (comp & 0x02) != 0;
                 let is_driver = !is_disabled && (comp & 0x02) == 0;
@@ -570,32 +602,37 @@ impl Sim {
                     .on_hover_text("Put simulated V5 competition switch in Disabled")
                     .clicked()
                 {
-                    bridge.send(ipc::SimCommand::SetCompetition(0x0d));
+                    self.practice.active = None;
+                    bridge.send(ipc::SimCommand::SetCompetition(
+                        ozton_sim_core::competition::DISABLED,
+                    ));
                 }
                 if ui
                     .selectable_label(is_auton, "Autonomous")
                     .on_hover_text("Switch simulated V5 competition switch to Autonomous")
                     .clicked()
                 {
-                    bridge.send(ipc::SimCommand::SetCompetition(0x0e));
+                    self.practice.active = None;
+                    bridge.send(ipc::SimCommand::SetCompetition(
+                        ozton_sim_core::competition::AUTONOMOUS,
+                    ));
                 }
                 if ui
                     .selectable_label(is_driver, "Driver Control")
                     .on_hover_text("Switch simulated V5 competition switch to Driver Control")
                     .clicked()
                 {
-                    bridge.send(ipc::SimCommand::SetCompetition(0x0c));
+                    self.practice.active = None;
+                    bridge.send(ipc::SimCommand::SetCompetition(
+                        ozton_sim_core::competition::DRIVER,
+                    ));
                 }
                 if ui
                     .button("Reset Pose")
                     .on_hover_text("Reset robot pose to the selected route's start pose")
                     .clicked()
                 {
-                    let (x, y, h) = root
-                        .and_then(|r| SimRobotSpec::discover(r).ok())
-                        .and_then(|spec| spec.start_poses.get(&self.route).cloned())
-                        .map(|sp| (sp.x_m, sp.y_m, sp.heading_rad))
-                        .unwrap_or((0.0, 0.0, 0.0));
+                    let [x, y, h] = self.start_pose();
                     bridge.send(ipc::SimCommand::ResetPose(x, y, h));
                 }
                 if ui
@@ -667,6 +704,11 @@ impl Sim {
             ui.colored_label(p.red, err);
         }
         if self.running() {
+            #[cfg(unix)]
+            if let Some(stats) = self.status().and_then(|s| s.stats) {
+                self.dashboard(ui, &stats);
+            }
+            self.pads.controls(ui);
             self.controller_widget(ui, p);
         } else if !has_session {
             theme::panel(ui).show(ui, |ui| {

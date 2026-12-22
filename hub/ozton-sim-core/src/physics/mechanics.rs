@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, VecDeque};
 use rapier3d_f64::prelude::*;
 
 use super::{
-    world::{hinge_angle, SEAT},
     PhysicsWorld,
+    world::{SEAT, hinge_angle},
 };
 use crate::spec::{JointKind, SimRobotSpec};
 
@@ -212,6 +212,7 @@ impl PhysicsWorld {
     pub(super) fn step_mechanics(&mut self, dt: f64) {
         let battery_v = self.brain.bus_voltage_v;
         let params = self.robot.physics;
+        let fidelity = params.fidelity;
         let eff_scale = (params.transmission_efficiency / 0.90).clamp(0.45, 1.15);
 
         let mut joint_efforts = vec![0.0_f64; self.robot.joints.len()];
@@ -223,8 +224,19 @@ impl PhysicsWorld {
             let i_rotor = 0.0004;
             let tau_mech = i_rotor / m.back_emf_damping().max(1e-9);
             let rpm = *vel_radps * (60.0 / TAU);
-            let torque = m.compute_loaded_torque(rpm, battery_v, dt, tau_mech);
-            let loss = 0.001 * *vel_radps + 0.004 * (*vel_radps / 1.5).tanh();
+            let torque = m.compute_loaded_torque_with_fidelity(
+                rpm,
+                battery_v,
+                dt,
+                tau_mech,
+                fidelity.thermal_simulation,
+                fidelity.motor_current_limit,
+            );
+            let loss = if fidelity.drag_and_stiction {
+                0.001 * *vel_radps + 0.004 * (*vel_radps / 1.5).tanh()
+            } else {
+                0.0
+            };
             *vel_radps = (*vel_radps + ((torque - loss) / i_rotor) * dt).clamp(-200.0, 200.0);
             *pos_rad += *vel_radps * dt;
         }
@@ -279,7 +291,14 @@ impl PhysicsWorld {
             for tm in &train.motors {
                 let motor = &mut self.motors[usize::from(tm.port - 1)];
                 let motor_rpm = (train.root_vel * tm.rho) * (60.0 / TAU);
-                let m_tau = motor.compute_loaded_torque(motor_rpm, battery_v, dt, tau_mech);
+                let m_tau = motor.compute_loaded_torque_with_fidelity(
+                    motor_rpm,
+                    battery_v,
+                    dt,
+                    tau_mech,
+                    fidelity.thermal_simulation,
+                    fidelity.motor_current_limit,
+                );
                 let eff = (tm.efficiency * eff_scale).clamp(0.35, 1.0);
                 let power_eff = if m_tau * (train.root_vel * tm.rho) >= 0.0 {
                     eff
@@ -289,7 +308,11 @@ impl PhysicsWorld {
                 q_motor += m_tau * tm.rho * power_eff.min(1.0);
             }
 
-            let q_loss = params.bearing_stiction_nm * (train.root_vel / 1.5).tanh();
+            let q_loss = if fidelity.drag_and_stiction {
+                params.bearing_stiction_nm * (train.root_vel / 1.5).tanh()
+            } else {
+                0.0
+            };
             let q_net = q_motor - q_loss;
 
             for (tj, &live_i) in train.joints.iter().zip(&live_inertias) {
@@ -356,8 +379,10 @@ fn joint_effective_inertia(
     links: &BTreeMap<String, RigidBodyHandle>,
     j_spec: &crate::spec::JointSpec,
 ) -> f64 {
-    let (Some(&ph), Some(&ch)) = (links.get(&j_spec.parent_body), links.get(&j_spec.child_body))
-    else {
+    let (Some(&ph), Some(&ch)) = (
+        links.get(&j_spec.parent_body),
+        links.get(&j_spec.child_body),
+    ) else {
         return 1e-3;
     };
     let pb = &sim.bodies[ph];
@@ -380,8 +405,10 @@ fn apply_joint_impulse(
     j_spec: &crate::spec::JointSpec,
     impulse: f64,
 ) {
-    let (Some(&ph), Some(&ch)) = (links.get(&j_spec.parent_body), links.get(&j_spec.child_body))
-    else {
+    let (Some(&ph), Some(&ch)) = (
+        links.get(&j_spec.parent_body),
+        links.get(&j_spec.child_body),
+    ) else {
         return;
     };
     let JointKind::Revolute { axis, .. } = j_spec.kind;

@@ -44,6 +44,7 @@ impl PhysicsWorld {
     /// Solve anisotropic wheel & omniwheel roller contacts directly on Rapier's active manifolds.
     pub(super) fn step_contact_surfaces(&mut self, dt: f64) {
         let params = self.robot.physics;
+        let fidelity = params.fidelity;
         if self.engine.wheel_colliders.is_empty() {
             return;
         }
@@ -72,7 +73,13 @@ impl PhysicsWorld {
             };
             let reflected_ax = entry
                 .joint_index
-                .and_then(|ji| self.engine.mechanics.joint_reflected_inertia.get(ji).copied())
+                .and_then(|ji| {
+                    self.engine
+                        .mechanics
+                        .joint_reflected_inertia
+                        .get(ji)
+                        .copied()
+                })
                 .unwrap_or(0.0);
             let i_spin = (i_body_ax + reflected_ax).max(0.0004);
 
@@ -89,12 +96,21 @@ impl PhysicsWorld {
             };
 
             let mut contacts: Vec<(Option<RigidBodyHandle>, Vector, Vector, f64)> = Vec::new();
-            for pair in self.engine.sim.narrow_phase.contact_pairs_with(entry.collider) {
+            for pair in self
+                .engine
+                .sim
+                .narrow_phase
+                .contact_pairs_with(entry.collider)
+            {
                 if !pair.has_any_active_contact() {
                     continue;
                 }
                 let is_c1 = pair.collider1 == entry.collider;
-                let other_col_h = if is_c1 { pair.collider2 } else { pair.collider1 };
+                let other_col_h = if is_c1 {
+                    pair.collider2
+                } else {
+                    pair.collider1
+                };
                 let other_body_h = self
                     .engine
                     .sim
@@ -144,10 +160,22 @@ impl PhysicsWorld {
                                 true,
                             )
                         } else {
-                            (Vector::ZERO, 0.0, Vector::ZERO, AngularInertia::zero(), false)
+                            (
+                                Vector::ZERO,
+                                0.0,
+                                Vector::ZERO,
+                                AngularInertia::zero(),
+                                false,
+                            )
                         }
                     } else {
-                        (Vector::ZERO, 0.0, Vector::ZERO, AngularInertia::zero(), false)
+                        (
+                            Vector::ZERO,
+                            0.0,
+                            Vector::ZERO,
+                            AngularInertia::zero(),
+                            false,
+                        )
                     };
 
                 let v_rel = v_a - v_b;
@@ -172,11 +200,6 @@ impl PhysicsWorld {
                     (sys_inv_mass + k_spin + k_parent_rot + k_other).max(1e-6)
                 };
 
-                let mu_long_peak = entry.mu_long.unwrap_or(params.mu_long_peak).max(0.05);
-                let mu_long_slide = (params.mu_long_slide
-                    * (mu_long_peak / params.mu_long_peak.max(0.1)))
-                    .min(mu_long_peak);
-
                 let (j_tan, slip_along) = if a_proj_len < 1e-4 {
                     let v_t = v_rel - n * v_rel.dot(n);
                     let speed = v_t.length();
@@ -197,13 +220,20 @@ impl PhysicsWorld {
                     let v_roll = v_rel.dot(t_roll);
                     let v_lat = v_rel.dot(t_lat);
 
-                    let mu_long = stribeck_mu(v_roll, mu_long_peak, mu_long_slide);
                     let mu_lat = entry.mu_lat.unwrap_or(match entry.kind {
                         WheelSurfaceKind::Omni => params.mu_lat_omni,
                         WheelSurfaceKind::Traction => params.mu_lat_traction,
                     });
 
-                    let cap_long = (mu_long * j_n).max(1e-9);
+                    let cap_long = if fidelity.wheel_slip {
+                        let peak = entry.mu_long.unwrap_or(params.mu_long_peak).max(0.05);
+                        let slide =
+                            (params.mu_long_slide * peak / params.mu_long_peak.max(0.1)).min(peak);
+                        (stribeck_mu(v_roll, peak, slide) * j_n).max(1e-9)
+                    } else {
+                        // Allow the full rolling constraint impulse without changing lateral grip.
+                        f64::INFINITY
+                    };
                     let cap_lat = (mu_lat * j_n).max(1e-9);
 
                     let mut j_long = (-v_roll / eff_k(t_roll)).clamp(-cap_long, cap_long);
@@ -212,8 +242,8 @@ impl PhysicsWorld {
                             // Omniwheel rollers roll freely along `t_lat`: small Coulomb roller
                             // breakaway friction + gentle roller bearing viscous damping.
                             let j_coulomb = (-v_lat / eff_k(t_lat)).clamp(-cap_lat, cap_lat);
-                            let j_visc = (-params.roller_viscous_drag * v_lat * dt)
-                                .clamp(-cap_lat, cap_lat);
+                            let j_visc =
+                                (-params.roller_viscous_drag * v_lat * dt).clamp(-cap_lat, cap_lat);
                             (j_coulomb + j_visc).clamp(-cap_lat, cap_lat)
                         }
                         WheelSurfaceKind::Traction => {
@@ -231,7 +261,10 @@ impl PhysicsWorld {
                     // Rolling resistance opposing wheel hub travel along `t_roll`.
                     let v_hub = self.engine.sim.bodies[entry.body].linvel() - v_b;
                     let v_hub_roll = v_hub.dot(t_roll);
-                    let j_rr = if v_hub_roll.abs() > 1e-4 && !other_is_dynamic {
+                    let j_rr = if fidelity.drag_and_stiction
+                        && v_hub_roll.abs() > 1e-4
+                        && !other_is_dynamic
+                    {
                         let rr_cap = params.rolling_resistance_coeff * j_n;
                         let j_drag = -(v_hub_roll / (sys_inv_mass + 1e-6)) * (dt / 0.025).min(1.0);
                         j_drag.clamp(-rr_cap, rr_cap) * t_roll
@@ -248,7 +281,10 @@ impl PhysicsWorld {
                     let wb_mut = &mut self.engine.sim.bodies[entry.body];
                     wb_mut.apply_impulse_at_point(j_tan, p_world, true);
 
-                    if !other_is_dynamic && params.contact_scrub_radius_m > 0.0 {
+                    if fidelity.drag_and_stiction
+                        && !other_is_dynamic
+                        && params.contact_scrub_radius_m > 0.0
+                    {
                         let w_n = wb_mut.angvel().dot(n);
                         if w_n.abs() > 1e-4 {
                             let scrub_cap = params.contact_scrub_radius_m * j_n;
@@ -261,9 +297,7 @@ impl PhysicsWorld {
                         }
                     }
 
-                    if other_is_dynamic
-                        && let Some(oh) = other_body_h
-                    {
+                    if other_is_dynamic && let Some(oh) = other_body_h {
                         self.engine.sim.bodies[oh].apply_impulse_at_point(-j_tan, p_world, true);
                     }
                 }
@@ -278,7 +312,7 @@ impl PhysicsWorld {
         let ch = &mut self.engine.sim.bodies[self.engine.chassis];
         let v_ch = ch.linvel();
         let w_ch = ch.angvel();
-        if params.viscous_lin_drag > 0.0 {
+        if fidelity.drag_and_stiction && params.viscous_lin_drag > 0.0 {
             let f_visc = Vector::new(
                 -params.viscous_lin_drag * v_ch.x,
                 -params.viscous_lin_drag * v_ch.y,
@@ -286,7 +320,7 @@ impl PhysicsWorld {
             );
             ch.apply_impulse(f_visc * dt, true);
         }
-        if params.viscous_yaw_drag > 0.0 {
+        if fidelity.drag_and_stiction && params.viscous_yaw_drag > 0.0 {
             ch.apply_torque_impulse(
                 Vector::new(0.0, 0.0, -params.viscous_yaw_drag * w_ch.z) * dt,
                 true,

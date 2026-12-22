@@ -11,7 +11,7 @@ use std::{
 
 use ozton_analysis::project::CadJoint;
 use ozton_diagnostics::wire::JointPosition;
-use ozton_sim_core::{SimRobotSpec, protocol::BodyPose};
+use ozton_sim_core::{protocol::BodyPose, SimRobotSpec};
 
 use self::{articulation::Articulation, glb::Assembly};
 use super::gpu::GpuMesh;
@@ -206,7 +206,7 @@ impl RobotModel {
     }
 
     pub fn draw_sim(&self, world: Mat4, body_poses: Option<&BTreeMap<String, BodyPose>>) {
-        self.draw_sim_in_frame(world, body_poses, Mat4::IDENTITY);
+        self.draw_sim_in_frame(world, body_poses, Mat4::IDENTITY, None);
     }
 
     pub fn draw_sim_in_frame(
@@ -214,10 +214,11 @@ impl RobotModel {
         chassis_in_view: Mat4,
         body_poses: Option<&BTreeMap<String, BodyPose>>,
         world_to_view: Mat4,
+        tint: Option<crate::render3d::Color>,
     ) {
         let body_to_view = world_to_view * z_up_to_view();
         let rest_to_view = chassis_in_view * self.root;
-        GpuMesh::draw_instances(
+        GpuMesh::draw_tinted(
             self.assembly
                 .instances
                 .iter()
@@ -241,6 +242,7 @@ impl RobotModel {
                         transform,
                     )
                 }),
+            tint,
         );
     }
 }

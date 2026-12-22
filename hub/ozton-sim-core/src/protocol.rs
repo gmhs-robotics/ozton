@@ -5,7 +5,10 @@ mod display;
 pub use display::{decode_display_rgba, encode_display_rgb565, rgb565_to_rgba8, rgb888_to_rgb565};
 use serde::{Deserialize, Serialize};
 
-use crate::{field::ScoreBreakdown, spec::PhysicsParams};
+use crate::{
+    field::ScoreBreakdown,
+    spec::{PhysicsParams, SimFidelity},
+};
 
 pub const MSG_SERIAL: u8 = 0x01;
 pub const MSG_TRUTH: u8 = 0x02;
@@ -14,6 +17,7 @@ pub const MSG_JOINTS: u8 = 0x04;
 pub const MSG_SCORE: u8 = 0x05;
 pub const MSG_DISPLAY: u8 = 0x06;
 pub const MSG_BODIES: u8 = 0x07;
+pub const MSG_STATS: u8 = 0x08;
 
 /// Rigid body pose in the simulator's Z-up field frame.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -33,6 +37,9 @@ pub const CMD_SET_SPEED: u8 = 0x14;
 pub const CMD_CONTROLLER: u8 = 0x15;
 pub const CMD_LOAD_PARAMS: u8 = 0x16;
 pub const CMD_RESET_WORLD: u8 = 0x17;
+pub const CMD_RECHARGE_BATTERY: u8 = 0x18;
+pub const CMD_COOL_MOTORS: u8 = 0x19;
+pub const CMD_SET_FIDELITY: u8 = 0x1A;
 
 // V5 competition-control flags carried by SET_COMP and TruthSnapshot.
 pub const COMP_DISABLED: u32 = 1 << 0;
@@ -158,8 +165,45 @@ pub enum HubCommand {
     SetSpeed(SimSpeed),
     Controller(ControllerInput),
     LoadParams(Box<PhysicsParams>),
+    SetFidelity(SimFidelity),
+    RechargeBattery,
+    CoolMotors,
     ResetWorld,
     Quit,
+}
+
+/// Live telemetry snapshot for a single simulated V5 Smart Motor.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct MotorStats {
+    pub port: u8,
+    pub name: String,
+    pub temperature_c: f64,
+    pub thermal_level: u8,
+    pub current_a: f64,
+    pub voltage_v: f64,
+    pub velocity_rpm: f64,
+    pub power_w: f64,
+    pub over_temp: bool,
+    pub current_limited: bool,
+}
+
+/// Live hardware, profiling, and system resource snapshot streamed from `ozton-sim`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct SimHardwareStats {
+    pub time_us: u64,
+    pub cpu_usage_pct: f32,
+    pub memory_rss_kib: u64,
+    pub sim_step_us: f32,
+    pub realtime_ratio: f32,
+    pub battery_v: f64,
+    pub battery_current_a: f64,
+    pub battery_capacity_pct: f64,
+    pub battery_temp_c: f64,
+    pub battery_energy_wh: f64,
+    pub battery_dead: bool,
+    pub brain_powered: bool,
+    pub fidelity: SimFidelity,
+    pub motors: Vec<MotorStats>,
 }
 
 /// World-space LCD plane in simulator right, forward, up coordinates.
@@ -330,7 +374,8 @@ impl WirePiece {
         let avail = (b.len().saturating_sub(2)) / 32;
         let n = count.min(avail);
         let mut out = Vec::with_capacity(n);
-        let f32_at = |s: &[u8], i: usize| f32::from_le_bytes(s[i..i + 4].try_into().unwrap_or([0; 4]));
+        let f32_at =
+            |s: &[u8], i: usize| f32::from_le_bytes(s[i..i + 4].try_into().unwrap_or([0; 4]));
         for idx in 0..n {
             let rec = &b[2 + idx * 32..2 + (idx + 1) * 32];
             let kind_flags = rec[0];
@@ -378,6 +423,14 @@ pub fn decode_score(b: &[u8]) -> Option<ScoreBreakdown> {
     serde_json::from_slice(b).ok()
 }
 
+pub fn encode_stats(stats: &SimHardwareStats) -> Vec<u8> {
+    serde_json::to_vec(stats).unwrap_or_default()
+}
+
+pub fn decode_stats(b: &[u8]) -> Option<SimHardwareStats> {
+    serde_json::from_slice(b).ok()
+}
+
 pub fn encode_frame(kind: u8, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(5 + payload.len());
     out.push(kind);
@@ -403,6 +456,11 @@ pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
         CMD_LOAD_PARAMS => serde_json::from_slice::<PhysicsParams>(body)
             .ok()
             .map(|p| HubCommand::LoadParams(Box::new(p))),
+        CMD_SET_FIDELITY => serde_json::from_slice::<SimFidelity>(body)
+            .ok()
+            .map(HubCommand::SetFidelity),
+        CMD_RECHARGE_BATTERY => Some(HubCommand::RechargeBattery),
+        CMD_COOL_MOTORS => Some(HubCommand::CoolMotors),
         CMD_RESET_WORLD => Some(HubCommand::ResetWorld),
         CMD_QUIT => Some(HubCommand::Quit),
         _ => None,

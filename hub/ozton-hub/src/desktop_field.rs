@@ -228,7 +228,7 @@ impl Workspace {
         self.tabs
             .iter_mut()
             .filter_map(|tab| match &mut tab.source {
-                Source::Simulation(sim) => Some(sim),
+                Source::Simulation(sim) => Some(sim.as_mut()),
                 _ => None,
             })
     }

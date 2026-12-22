@@ -141,7 +141,10 @@ impl Workspace {
             let default_view = tab.default_view();
             ui.push_id(tab.id, |ui| match &mut tab.source {
                 Source::Camera(view) => view.controls(ui, &mut tab.replay),
-                _ => tab.replay.view_menus(ui, default_view),
+                source => {
+                    tab.replay
+                        .view_menus(ui, default_view, matches!(source, Source::Simulation(_)))
+                }
             });
         }
     }

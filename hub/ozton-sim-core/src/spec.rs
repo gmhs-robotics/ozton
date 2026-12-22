@@ -12,11 +12,6 @@ mod validation;
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
-
-use crate::{battery::BatteryModelSpec, motor::MotorGearset};
-
 pub use bundle::{
     BUNDLE_CONSTRAINTS_FILE, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE,
     BUNDLE_OVERRIDES_FILE, BUNDLE_SCHEMA_VERSION, BundleManifest, CadBatterySpec, CadBodySpec,
@@ -28,6 +23,10 @@ pub use collider_fit::fit_custom_mesh_colliders;
 pub use overrides::{
     CadOverrides, GearRelationOverride, MotorOverride, SensorOverride, WheelFrictionOverride,
 };
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::{battery::BatteryModelSpec, motor::MotorGearset};
 
 pub const INCH_M: f64 = 0.0254;
 pub const LBS_TO_KG: f64 = 0.453_592_37;
@@ -187,6 +186,56 @@ impl FootprintSpec {
     }
 }
 
+/// Toggleable physical limitations for trading simulation fidelity against speed or
+/// isolating control algorithms from hardware degradation (e.g., disabling thermal
+/// simulation during short autonomous runs).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SimFidelity {
+    /// Model V5 motor Joule heating, convective cooling, and 55/60/65/70°C thermal throttling.
+    pub thermal_simulation: bool,
+    /// Model V5 4S LiFePO4 voltage sag, depletion, self-heating, and undervoltage cutoff.
+    pub battery_simulation: bool,
+    /// Model Stribeck tire/omniwheel longitudinal slip & traction dropoff.
+    pub wheel_slip: bool,
+    /// Inject configured Gaussian noise into IMU and distance sensors.
+    pub sensor_noise: bool,
+    /// Enforce V5 motor current limits.
+    pub motor_current_limit: bool,
+    /// Model rolling resistance, aerodynamic/carpet viscous drag, and bearing stiction.
+    pub drag_and_stiction: bool,
+}
+
+impl Default for SimFidelity {
+    fn default() -> Self {
+        Self::realistic()
+    }
+}
+
+impl SimFidelity {
+    pub const fn realistic() -> Self {
+        Self {
+            thermal_simulation: true,
+            battery_simulation: true,
+            wheel_slip: true,
+            sensor_noise: true,
+            motor_current_limit: true,
+            drag_and_stiction: true,
+        }
+    }
+
+    pub const fn fast_auton() -> Self {
+        Self {
+            thermal_simulation: false,
+            battery_simulation: false,
+            wheel_slip: true,
+            sensor_noise: true,
+            motor_current_limit: true,
+            drag_and_stiction: true,
+        }
+    }
+}
+
 /// Calibratable physical & omniwheel roller contact parameters for a simulated VEX drivetrain.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -230,6 +279,9 @@ pub struct PhysicsParams {
     pub imu_gyro_noise_dps: f64,
     /// Distance sensor Gaussian noise standard deviation (m). 0 = deterministic.
     pub distance_noise_m: f64,
+    /// Toggleable physical limitations (thermal, battery sag, slip, noise, current limits, drag).
+    #[serde(default)]
+    pub fidelity: SimFidelity,
 }
 
 impl Default for PhysicsParams {
@@ -255,6 +307,7 @@ impl Default for PhysicsParams {
             restitution: 0.10,
             imu_gyro_noise_dps: 0.0,
             distance_noise_m: 0.0,
+            fidelity: SimFidelity::default(),
         }
     }
 }
@@ -262,11 +315,20 @@ impl Default for PhysicsParams {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "shape", rename_all = "snake_case")]
 pub enum ColliderShape {
-    Box { half_extents_m: [f64; 3] },
+    Box {
+        half_extents_m: [f64; 3],
+    },
     /// Cylinder whose local symmetry axis is Z (height along Z, circular radius in XY).
-    Cylinder { half_height_m: f64, radius_m: f64 },
-    Sphere { radius_m: f64 },
-    ConvexPoints { points_m: Vec<[f64; 3]> },
+    Cylinder {
+        half_height_m: f64,
+        radius_m: f64,
+    },
+    Sphere {
+        radius_m: f64,
+    },
+    ConvexPoints {
+        points_m: Vec<[f64; 3]>,
+    },
 }
 
 /// Wheel tread / roller contact model on a wheel collider.
@@ -687,11 +749,10 @@ pub fn add_wheel_assembly(
 ) -> String {
     let body_id = format!("{id}_body");
     let joint_id = format!("{id}_joint");
-    let ax_len = (spin_axis_parent[0].powi(2)
-        + spin_axis_parent[1].powi(2)
-        + spin_axis_parent[2].powi(2))
-    .sqrt()
-    .max(1e-9);
+    let ax_len =
+        (spin_axis_parent[0].powi(2) + spin_axis_parent[1].powi(2) + spin_axis_parent[2].powi(2))
+            .sqrt()
+            .max(1e-9);
     let ax = [
         spin_axis_parent[0] / ax_len,
         spin_axis_parent[1] / ax_len,

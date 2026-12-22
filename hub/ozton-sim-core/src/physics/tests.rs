@@ -13,7 +13,10 @@ use crate::{
     WheelSurfaceKind, add_wheel_assembly,
 };
 
-fn build_geared_drivetrain(wheel_kind: WheelSurfaceKind, battery_model: BatteryModelSpec) -> SimRobotSpec {
+fn build_geared_drivetrain(
+    wheel_kind: WheelSurfaceKind,
+    battery_model: BatteryModelSpec,
+) -> SimRobotSpec {
     let r = 1.375 * crate::spec::INCH_M; // 2.75" wheel
     let mut bodies = vec![BodySpec {
         id: "chassis".into(),
@@ -177,11 +180,17 @@ fn requires_brain_and_battery_to_validate() {
     assert!(spec.validate().is_ok());
 
     spec.brain = None;
-    assert!(spec.validate().is_err(), "missing Brain must fail validation");
+    assert!(
+        spec.validate().is_err(),
+        "missing Brain must fail validation"
+    );
 
     spec.brain = Some(BrainDeviceSpec::Mock { screen: None });
     spec.battery = None;
-    assert!(spec.validate().is_err(), "missing Battery must fail validation");
+    assert!(
+        spec.validate().is_err(),
+        "missing Battery must fail validation"
+    );
 }
 
 #[test]
@@ -214,8 +223,16 @@ fn motor_drives_explicit_gear_relations_wheels_and_shared_rotation_sensor() {
     );
 
     // Verify motor shaft & coupled wheel maintain exact -0.75 gear relation ratio!
-    let pinion = world.joints.iter().find(|j| j.id == "left_motor_rev").unwrap();
-    let wheel = world.joints.iter().find(|j| j.id == "left_front_joint").unwrap();
+    let pinion = world
+        .joints
+        .iter()
+        .find(|j| j.id == "left_motor_rev")
+        .unwrap();
+    let wheel = world
+        .joints
+        .iter()
+        .find(|j| j.id == "left_front_joint")
+        .unwrap();
     assert!(pinion.position < -5.0, "pinion must rotate");
     let ratio = wheel.position / pinion.position;
     assert!(
@@ -231,7 +248,11 @@ fn motor_drives_explicit_gear_relations_wheels_and_shared_rotation_sensor() {
     for _ in 0..700 {
         world.step(0.001, false);
     }
-    let pinion = world.joints.iter().find(|j| j.id == "left_motor_rev").unwrap();
+    let pinion = world
+        .joints
+        .iter()
+        .find(|j| j.id == "left_motor_rev")
+        .unwrap();
     let rot = world.sensors.rotations.get(&11).unwrap();
     let expected_cdeg = (pinion.position / TAU) * 36_000.0;
     assert!(
@@ -300,7 +321,10 @@ fn dead_battery_cuts_motor_power_and_stops_propulsion() {
             break;
         }
     }
-    assert!(world.battery.is_dead, "low-capacity battery should deplete under motor load");
+    assert!(
+        world.battery.is_dead,
+        "low-capacity battery should deplete under motor load"
+    );
     assert_eq!(world.battery_v, 0.0);
 
     // Step further after battery death: motors must produce zero torque and robot must coast to stop.
@@ -330,4 +354,35 @@ fn drivetrain_origin_roundtrips_relative_to_onshape_origin() {
     for k in 0..3 {
         assert!((p_back[k] - p_onshape[k]).abs() < 1e-12);
     }
+}
+
+mod tracking;
+
+#[test]
+fn battery_recharge_recovers_dead_battery_and_repowers_brain() {
+    let tiny = BatteryModelSpec {
+        capacity_wh: 0.002,
+        initial_soc: 0.10,
+        ..BatteryModelSpec::default()
+    };
+    let spec = build_geared_drivetrain(WheelSurfaceKind::Omni, tiny);
+    let mut world = PhysicsWorld::new(spec, "empty", (0.0, 0.0, 0.0), 3).unwrap();
+    for port in [0usize, 1] {
+        world.motors[port].mode = MotorControlMode::Voltage;
+        world.motors[port].target_voltage_mv = -12_000;
+    }
+    for _ in 0..1500 {
+        world.step(0.001, false);
+        if world.battery.is_dead {
+            break;
+        }
+    }
+    assert!(world.battery.is_dead);
+    assert!(!world.brain.is_powered);
+
+    world.recharge_battery();
+    assert!(!world.battery.is_dead);
+    assert!(world.brain.is_powered);
+    assert!((world.battery.capacity_pct() - 100.0).abs() < 1e-6);
+    assert!(world.battery_v > 12.5);
 }

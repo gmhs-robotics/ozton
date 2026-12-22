@@ -117,13 +117,22 @@ impl GpuMesh {
         if self.data.indices.is_empty() {
             return;
         }
-        render3d::record_gpu_mesh(&self.data, world);
+        render3d::record_gpu_mesh(&self.data, world, None);
     }
 
     /// Records many `(mesh, world)` instances inside the active GPU render pass.
     pub fn draw_instances<'a>(items: impl IntoIterator<Item = (&'a Self, Mat4)>) {
+        Self::draw_tinted(items, None);
+    }
+
+    pub fn draw_tinted<'a>(
+        items: impl IntoIterator<Item = (&'a Self, Mat4)>,
+        tint: Option<render3d::Color>,
+    ) {
         for (mesh, world) in items {
-            mesh.draw(world);
+            if !mesh.data.indices.is_empty() {
+                render3d::record_gpu_mesh(&mesh.data, world, tint);
+            }
         }
     }
 }

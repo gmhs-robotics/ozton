@@ -47,6 +47,7 @@ fn vs_static(
     @location(8) n0: vec3<f32>,
     @location(9) n1: vec3<f32>,
     @location(10) n2: vec3<f32>,
+    @location(11) tint: vec4<f32>,
 ) -> VsOut {
     let model = mat4x4<f32>(m0, m1, m2, m3);
     let normal_mat = mat3x3<f32>(n0, n1, n2);
@@ -60,7 +61,7 @@ fn vs_static(
     } else {
         out.world_normal = vec3<f32>(0.0, 0.0, 0.0);
     }
-    out.color = color;
+    out.color = select(color, tint, tint.a > 0.0);
     out.material = material;
     return out;
 }
@@ -216,10 +217,11 @@ struct FrameUniforms {
 struct InstanceRaw {
     model: [[f32; 4]; 4],
     normal_mat: [[f32; 3]; 3],
+    tint: [f32; 4],
 }
 
 impl InstanceRaw {
-    fn from_model(model: Mat4) -> Self {
+    fn from_model(model: Mat4, tint: Option<super::Color>) -> Self {
         let upper3 = glam::Mat3::from_mat4(model);
         let normal_mat = if upper3.determinant().abs() > 1e-10 {
             upper3.inverse().transpose()
@@ -228,6 +230,7 @@ impl InstanceRaw {
         };
         Self {
             model: model.to_cols_array_2d(),
+            tint: tint.map_or([0.; 4], super::Color::to_f32_array),
             normal_mat: normal_mat.to_cols_array_2d(),
         }
     }
@@ -433,50 +436,56 @@ impl SceneRenderer {
                     shader_location: 10,
                     format: wgpu::VertexFormat::Float32x3,
                 },
+                wgpu::VertexAttribute {
+                    offset: std::mem::offset_of!(InstanceRaw, tint) as u64,
+                    shader_location: 11,
+                    format: wgpu::VertexFormat::Float32x4,
+                },
             ],
         };
-        let make_color_pipe = |label, entry, buffers: &[wgpu::VertexBufferLayout<'_>], topology, cull_mode| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&color_layout),
-                vertex: wgpu::VertexState {
-                    module: &color_shader,
-                    entry_point: Some(entry),
-                    buffers,
-                    compilation_options: Default::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &color_shader,
-                    entry_point: Some("fs_main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: offscreen_format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: Default::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: true,
-                    depth_compare: wgpu::CompareFunction::LessEqual,
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: MSAA_SAMPLES,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                multiview: None,
-                cache: None,
-            })
-        };
+        let make_color_pipe =
+            |label, entry, buffers: &[wgpu::VertexBufferLayout<'_>], topology, cull_mode| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&color_layout),
+                    vertex: wgpu::VertexState {
+                        module: &color_shader,
+                        entry_point: Some(entry),
+                        buffers,
+                        compilation_options: Default::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &color_shader,
+                        entry_point: Some("fs_main"),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: offscreen_format,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                        compilation_options: Default::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: wgpu::TextureFormat::Depth32Float,
+                        depth_write_enabled: true,
+                        depth_compare: wgpu::CompareFunction::LessEqual,
+                        stencil: Default::default(),
+                        bias: Default::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count: MSAA_SAMPLES,
+                        mask: !0,
+                        alpha_to_coverage_enabled: false,
+                    },
+                    multiview: None,
+                    cache: None,
+                })
+            };
 
         let inst_buffers = [vertex_layout.clone(), instance_layout];
         let dyn_buffers = [vertex_layout];
@@ -723,7 +732,10 @@ impl SceneRenderer {
                 blit_bg,
                 frame_uniform_buf,
                 frame_bg,
-                instance_buf: ResizableBuffer::new("ozton-3d-instances", wgpu::BufferUsages::VERTEX),
+                instance_buf: ResizableBuffer::new(
+                    "ozton-3d-instances",
+                    wgpu::BufferUsages::VERTEX,
+                ),
                 dyn_tri_buf: ResizableBuffer::new("ozton-dyn-tris", wgpu::BufferUsages::VERTEX),
                 dyn_line_buf: ResizableBuffer::new("ozton-dyn-lines", wgpu::BufferUsages::VERTEX),
             },
@@ -733,7 +745,11 @@ impl SceneRenderer {
 
 pub fn init_renderer(render_state: &egui_wgpu::RenderState) {
     let renderer = SceneRenderer::new(&render_state.device, render_state.target_format);
-    render_state.renderer.write().callback_resources.insert(renderer);
+    render_state
+        .renderer
+        .write()
+        .callback_resources
+        .insert(renderer);
 }
 
 struct SceneCallback {
@@ -763,7 +779,7 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
         renderer.ensure_target(device, self.target_key, width, height);
 
         // Upload any new static meshes once into immutable VRAM buffers.
-        for (mesh, _) in &self.pass.static_draws {
+        for (mesh, ..) in &self.pass.static_draws {
             renderer.meshes.entry(mesh.id).or_insert_with(|| {
                 let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("ozton-static-vbuf"),
@@ -871,11 +887,15 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             end: u32,
         }
         let mut grouped: HashMap<(bool, bool, u64), Vec<InstanceRaw>> = HashMap::new();
-        for (mesh, world) in &self.pass.static_draws {
+        for (mesh, world, tint) in &self.pass.static_draws {
             grouped
-                .entry((mesh.has_transparency, mesh.cull_back, mesh.id))
+                .entry((
+                    mesh.has_transparency || tint.is_some(),
+                    mesh.cull_back,
+                    mesh.id,
+                ))
                 .or_default()
-                .push(InstanceRaw::from_model(*world));
+                .push(InstanceRaw::from_model(*world, *tint));
         }
         let mut group_keys: Vec<(bool, bool, u64)> = grouped.keys().copied().collect();
         group_keys.sort_unstable();

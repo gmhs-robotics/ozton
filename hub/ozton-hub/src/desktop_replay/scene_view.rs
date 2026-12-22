@@ -76,7 +76,7 @@ impl Replay {
             });
         if let Some((truth, bodies)) = snapshot {
             let chassis = truth.pose.world_transform();
-            robot.draw_sim_in_frame(Mat4::IDENTITY, Some(&bodies), chassis.inverse());
+            robot.draw_sim_in_frame(Mat4::IDENTITY, Some(&bodies), chassis.inverse(), None);
             return;
         }
         robot.draw_recorded(Mat4::IDENTITY, mechanism_playback::at(session, self.t));

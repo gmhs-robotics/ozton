@@ -45,7 +45,14 @@ impl Replay {
                 return;
             }
         }
-        self.render_live(rect, cfg, assets, robot, data.fallback_pose);
+        self.render_live(
+            rect,
+            cfg,
+            assets,
+            robot,
+            data.fallback_pose,
+            data.layout.unwrap_or(scene::FieldLayout::Match),
+        );
     }
 }
 
@@ -83,6 +90,9 @@ pub(crate) fn paint_tab_3d(ui: &eg::Ui, rect: eg::Rect, tab: &Tab) {
             render3d::paint_viewport(ui, rect, bg, || {
                 tab.replay.render_data(rect, data, &tab.geometry);
             });
+            if let Some(session) = &data.session {
+                tab.replay.simulation_legend(ui, rect, session);
+            }
         }
         _ => {}
     }

@@ -16,9 +16,13 @@ use ozton_sim_opt::{
 use serde_json::{json, Value};
 
 fn resolve_field_id(spec: &SimRobotSpec, route: &str, field_opt: Option<&str>) -> String {
-    if let Some(f) = field_opt.map(str::trim).filter(|f| !f.is_empty() && !f.eq_ignore_ascii_case("auto")) {
+    if let Some(f) = field_opt
+        .map(str::trim)
+        .filter(|f| !f.is_empty() && !f.eq_ignore_ascii_case("auto"))
+    {
         return if Path::new(f).is_file() {
-            std::path::absolute(f).map_or_else(|_| f.to_owned(), |p| p.to_string_lossy().into_owned())
+            std::path::absolute(f)
+                .map_or_else(|_| f.to_owned(), |p| p.to_string_lossy().into_owned())
         } else {
             f.to_owned()
         };
@@ -59,8 +63,12 @@ pub fn run_with_options(
     if !duration_s.is_finite() {
         return Err("duration must be finite".into());
     }
-    let duration_s = duration_s.clamp(1.0, 120.0);
-    let seed = if seed == 0 { SimRng::DEFAULT_SEED } else { seed };
+    let duration_s = duration_s.clamp(1.0, 360.0);
+    let seed = if seed == 0 {
+        SimRng::DEFAULT_SEED
+    } else {
+        seed
+    };
     let spec = SimRobotSpec::discover(project_root).map_err(|e| e.to_string())?;
     let field_id = resolve_field_id(&spec, route, field_opt);
     FieldRegistry::resolve(&field_id)?;
@@ -167,7 +175,7 @@ pub fn batch(
         project_root: project_root.to_path_buf(),
         field_id: field_id.clone(),
         route: route.to_owned(),
-        duration_s: duration_s.clamp(1.0, 120.0),
+        duration_s: duration_s.clamp(1.0, 360.0),
         seeds,
         pose_jitter_m: (jitter_mm * 0.001).max(0.0),
         heading_jitter_rad: 0.0,
@@ -195,8 +203,8 @@ pub fn calibrate(
         max_iterations: max_iters.clamp(1, 2000),
         ..CalibrationConfig::default()
     };
-    let report = calibrate_from_logs(&spec, &[log_path.to_path_buf()], &cfg)
-        .map_err(|e| e.to_string())?;
+    let report =
+        calibrate_from_logs(&spec, &[log_path.to_path_buf()], &cfg).map_err(|e| e.to_string())?;
     if let Some(out_path) = out_params_json {
         save_calibrated_params(out_path, &report.fitted_params).map_err(|e| e.to_string())?;
     }

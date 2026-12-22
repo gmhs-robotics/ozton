@@ -2,6 +2,7 @@
 
 pub mod clock;
 pub mod ipc;
+pub mod stats;
 #[cfg(test)]
 mod tests;
 
@@ -11,8 +12,10 @@ use std::{
     sync::{Mutex, OnceLock},
 };
 
+use ipc::IpcClient;
 use ozton_sim_core::{
     PhysicsWorld,
+    competition::{self, RunMode},
     field::Alliance,
     protocol::{
         COMP_AUTONOMOUS, COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD, ControllerInput,
@@ -20,18 +23,10 @@ use ozton_sim_core::{
     },
     spec::{PhysicsParams, SensorKind, SimRobotSpec, StartPoseSpec},
 };
-use vex_sdk::{V5MotorEncoderUnits, V5_DeviceT, V5_DeviceType, V5_TouchEvent, V5_TouchStatus};
-
-use ipc::IpcClient;
+use vex_sdk::{V5_DeviceT, V5_DeviceType, V5_TouchEvent, V5_TouchStatus, V5MotorEncoderUnits};
 
 const FIXED_DT_S: f64 = 0.001; // 1000 Hz physics substep
 pub const INTERNAL_ADI_PORT: usize = 22;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AutoStartTarget {
-    Autonomous,
-    Driver,
-}
 
 #[derive(Clone, Copy)]
 struct PendingTouch {
@@ -86,13 +81,15 @@ pub struct SimWorld {
     pub pneumatic_compressor: bool,
     pub comp_status: u32,
     pub ipc: IpcClient,
-    auto_start: Option<(f64, AutoStartTarget)>,
+    auto_start: Option<(f64, RunMode)>,
     max_duration_s: Option<f64>,
     verbose: bool,
     last_truth_ms: f64,
     last_score_ms: f64,
+    last_stats_ms: f64,
     last_display_ms: f64,
     last_verbose_ms: f64,
+    profiler: stats::ResourceProfiler,
     touch_queue: VecDeque<PendingTouch>,
     controller_script: VecDeque<ControllerKeyframe>,
     pub touch_status: V5_TouchStatus,
@@ -163,9 +160,21 @@ fn resolve_start_pose<'a>(
 
 fn parse_pose_jitter(raw: &str) -> (f64, f64, f64) {
     let mut parts = raw.split(',').map(|s| s.trim().parse::<f64>().ok());
-    let dx = parts.next().flatten().filter(|v| v.is_finite()).unwrap_or(0.0);
-    let dy = parts.next().flatten().filter(|v| v.is_finite()).unwrap_or(0.0);
-    let dh = parts.next().flatten().filter(|v| v.is_finite()).unwrap_or(0.0);
+    let dx = parts
+        .next()
+        .flatten()
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let dy = parts
+        .next()
+        .flatten()
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let dh = parts
+        .next()
+        .flatten()
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
     (dx, dy, dh)
 }
 
@@ -198,19 +207,14 @@ fn load_controller_script(path: &Path) -> VecDeque<ControllerKeyframe> {
     frames.into()
 }
 
-fn resolve_auto_start() -> Option<(f64, AutoStartTarget)> {
-    if let Ok(mode) = std::env::var("OZTON_SIM_MODE") {
-        let lower = mode.trim().to_ascii_lowercase();
-        return match lower.as_str() {
-            "driver" | "opcontrol" => Some((360.0, AutoStartTarget::Driver)),
-            "manual" | "disabled" => None,
-            _ => Some((360.0, AutoStartTarget::Autonomous)),
-        };
+fn resolve_auto_start() -> Option<(f64, RunMode)> {
+    let mode =
+        RunMode::resolve(|key| std::env::var(key).ok()).expect("invalid OZTON_SIM_TIMING JSON");
+    match mode {
+        RunMode::Disabled => None,
+        RunMode::Match(_) => Some((0.0, mode)),
+        RunMode::Driver | RunMode::Autonomous => Some((360.0, mode)),
     }
-    if std::env::var("OZTON_SIM_MANUAL").is_ok() {
-        return None;
-    }
-    Some((360.0, AutoStartTarget::Autonomous))
 }
 
 impl SimWorld {
@@ -225,6 +229,19 @@ impl SimWorld {
 
         let route = std::env::var("OZTON_SIM_ROUTE").unwrap_or_else(|_| "blue_right".to_string());
         let (mut start_pose, pose_spec) = resolve_start_pose(&robot, &route);
+        if let Ok(custom_raw) = std::env::var("OZTON_SIM_START_POSE")
+            && !custom_raw.trim().is_empty()
+        {
+            let mut parts = custom_raw.split(',').map(|s| s.trim().parse::<f64>().ok());
+            if let (Some(Some(x)), Some(Some(y)), Some(Some(h))) =
+                (parts.next(), parts.next(), parts.next())
+                && x.is_finite()
+                && y.is_finite()
+                && h.is_finite()
+            {
+                start_pose = (x, y, h);
+            }
+        }
         if let Ok(jitter_raw) = std::env::var("OZTON_SIM_POSE_JITTER") {
             let (dx, dy, dh) = parse_pose_jitter(&jitter_raw);
             start_pose.0 += dx;
@@ -278,6 +295,36 @@ impl SimWorld {
             physics.set_physics_params(params);
         }
 
+        // Apply individual physical-limitation overrides from env (e.g., fast headless auton runs).
+        let env_flag = |key: &str| {
+            std::env::var(key).is_ok_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+        };
+        let mut fidelity = physics.robot.physics.fidelity;
+        if env_flag("OZTON_SIM_NO_THERMAL") {
+            fidelity.thermal_simulation = false;
+        }
+        if env_flag("OZTON_SIM_NO_BATTERY_SAG") {
+            fidelity.battery_simulation = false;
+        }
+        if env_flag("OZTON_SIM_NO_WHEEL_SLIP") {
+            fidelity.wheel_slip = false;
+        }
+        if env_flag("OZTON_SIM_NO_SENSOR_NOISE") {
+            fidelity.sensor_noise = false;
+        }
+        if env_flag("OZTON_SIM_NO_CURRENT_LIMIT") {
+            fidelity.motor_current_limit = false;
+        }
+        if env_flag("OZTON_SIM_NO_DRAG") {
+            fidelity.drag_and_stiction = false;
+        }
+        if let Ok(raw) = std::env::var("OZTON_SIM_FIDELITY") {
+            fidelity = serde_json::from_str(&raw).expect("invalid OZTON_SIM_FIDELITY JSON");
+        }
+        if fidelity != physics.robot.physics.fidelity {
+            physics.set_fidelity(fidelity);
+        }
+
         let controller_script = std::env::var("OZTON_SIM_CONTROLLER_SCRIPT")
             .ok()
             .filter(|s| !s.trim().is_empty())
@@ -321,8 +368,10 @@ impl SimWorld {
             verbose,
             last_truth_ms: -100.0,
             last_score_ms: -250.0,
+            last_stats_ms: -250.0,
             last_display_ms: -100.0,
             last_verbose_ms: -1000.0,
+            profiler: stats::ResourceProfiler::new(stats::real_wall_ns()),
             touch_queue,
             controller_script,
             touch_status: V5_TouchStatus {
@@ -361,21 +410,46 @@ impl SimWorld {
         }
     }
 
+    fn update_competition(&mut self) {
+        let Some((at_ms, target)) = self.auto_start else {
+            return;
+        };
+        let now_ms = (self.physics.sim_time_s * 1000.0).round();
+        if now_ms < at_ms {
+            return;
+        }
+        self.comp_status = match target {
+            RunMode::Match(timing) => timing.phase(now_ms as u64).0,
+            RunMode::Autonomous => competition::AUTONOMOUS,
+            RunMode::Driver => competition::DRIVER,
+            RunMode::Disabled => competition::DISABLED,
+        };
+        if !matches!(target, RunMode::Match(_)) {
+            self.auto_start = None;
+        }
+    }
+
+    fn step_physics(&mut self) {
+        self.update_competition();
+        self.apply_controller_keyframes();
+        let disabled = self.comp_status & COMP_DISABLED != 0;
+        let t0 = stats::real_wall_ns();
+        self.physics.step(FIXED_DT_S, disabled);
+        self.profiler
+            .record_step_duration_ns(stats::real_wall_ns().saturating_sub(t0));
+    }
+
     /// Advance physics up to current simulation clock in fixed 1 ms substeps.
     /// In `sprint` mode, advances virtual time and physics by 1 ms per call as fast as CPU goes.
     pub fn step_to_now(&mut self) {
         if clock::is_sprint() {
             clock::advance_virtual_ns(1_000_000);
-            self.apply_controller_keyframes();
-            let disabled = (self.comp_status & COMP_DISABLED) != 0;
-            self.physics.step(FIXED_DT_S, disabled);
+            self.step_physics();
         } else {
             let target_s = clock::now_ns().saturating_sub(self.started_ns) as f64 * 1e-9;
             let mut steps = 0;
             while self.physics.sim_time_s + FIXED_DT_S <= target_s && steps < 2000 {
-                self.apply_controller_keyframes();
-                let disabled = (self.comp_status & COMP_DISABLED) != 0;
-                self.physics.step(FIXED_DT_S, disabled);
+                self.step_physics();
                 steps += 1;
             }
             // Prevent runaway catch-up if host paused
@@ -386,18 +460,7 @@ impl SimWorld {
 
         let now_ms = self.physics.sim_time_s * 1000.0;
 
-        // Auto-transition from Disabled -> Autonomous or Driver after IMU calibration + menu tap
-        if let Some((at_ms, target)) = self.auto_start
-            && now_ms >= at_ms
-        {
-            self.auto_start = None;
-            self.comp_status = match target {
-                AutoStartTarget::Autonomous => {
-                    COMP_AUTONOMOUS | COMP_CONNECTED | COMP_SYSTEM_FIELD
-                }
-                AutoStartTarget::Driver => COMP_CONNECTED | COMP_SYSTEM_FIELD,
-            };
-        }
+        self.update_competition();
 
         // Virtual touch tap delivery
         if let Some(release_at) = self.touch_release_ms
@@ -425,12 +488,20 @@ impl SimWorld {
             match cmd {
                 HubCommand::SetCompetition(flags) => {
                     self.auto_start = None;
+                    if flags & (COMP_DISABLED | COMP_AUTONOMOUS) != 0 {
+                        self.controllers[0] = ControllerInput::default();
+                    }
                     self.comp_status = flags;
                 }
                 HubCommand::Touch(x, y) => {
-                    self.touch_queue.push_back(PendingTouch { at_ms: now_ms, x, y });
+                    self.touch_queue.push_back(PendingTouch {
+                        at_ms: now_ms,
+                        x,
+                        y,
+                    });
                 }
                 HubCommand::ResetPose(x, y, h) => {
+                    self.start_pose = (x, y, h);
                     self.physics.reset_pose(x, y, h);
                 }
                 HubCommand::SetSpeed(speed) => {
@@ -443,6 +514,17 @@ impl SimWorld {
                 HubCommand::LoadParams(params) => {
                     self.physics.set_physics_params(*params);
                 }
+                HubCommand::SetFidelity(fidelity) => {
+                    self.physics.set_fidelity(fidelity);
+                }
+                HubCommand::RechargeBattery => {
+                    self.physics.recharge_battery();
+                    self.last_stats_ms = now_ms - 250.0;
+                }
+                HubCommand::CoolMotors => {
+                    self.physics.cool_motors();
+                    self.last_stats_ms = now_ms - 250.0;
+                }
                 HubCommand::ResetWorld => {
                     // The running firmware and IPC clocks stay monotonic across a
                     // field reset. Avoid replaying elapsed physics in realtime mode.
@@ -451,6 +533,7 @@ impl SimWorld {
                     self.physics.sim_time_s = elapsed;
                     self.last_truth_ms = now_ms - 16.0;
                     self.last_score_ms = now_ms - 200.0;
+                    self.last_stats_ms = now_ms - 250.0;
                 }
                 HubCommand::Quit => {
                     self.ipc.flush_serial();
@@ -460,7 +543,9 @@ impl SimWorld {
         }
 
         // Emit 60 Hz truth pose, pieces, and joints over IPC
-        let finished = self.max_duration_s.is_some_and(|limit| self.physics.sim_time_s + 1e-9 >= limit);
+        let finished = self
+            .max_duration_s
+            .is_some_and(|limit| self.physics.sim_time_s + 1e-9 >= limit);
         if finished || now_ms - self.last_truth_ms >= 16.0 {
             self.last_truth_ms = now_ms;
             let time_us = self.elapsed_us();
@@ -479,6 +564,16 @@ impl SimWorld {
             let auton_phase = (self.comp_status & COMP_AUTONOMOUS) != 0;
             let score = self.physics.evaluate_score(auton_phase);
             self.ipc.send_score(&score);
+        }
+
+        // Emit 5 Hz live hardware & profiling stats (CPU, RAM, battery, motor temps/throttling)
+        if finished || now_ms - self.last_stats_ms >= 200.0 {
+            self.last_stats_ms = now_ms;
+            let time_us = self.elapsed_us();
+            let hw = self
+                .profiler
+                .sample(stats::real_wall_ns(), time_us, &self.physics);
+            self.ipc.send_stats(&hw);
         }
 
         // Emit up to 30 Hz V5 Brain screen framebuffer updates when dirty (simulator-only IPC).

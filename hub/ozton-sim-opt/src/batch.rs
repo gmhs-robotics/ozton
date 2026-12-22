@@ -10,13 +10,16 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod completion;
 use ozton_analysis::log;
 use ozton_diagnostics::wire::{Packet, transport::Receiver};
 use ozton_sim_core::{
     FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
+    competition::RunMode,
     protocol::{
         CMD_QUIT, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL,
-        MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score, encode_frame,
+        MSG_STATS, MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score, decode_stats,
+        encode_frame,
     },
 };
 use rayon::prelude::*;
@@ -189,7 +192,14 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     if !req.duration_s.is_finite() {
         return Err(OptError::Sim("duration must be finite".into()));
     }
-    let duration_s = req.duration_s.clamp(1.0, 120.0);
+    let duration_s = (req.duration_s.clamp(1.0, 360.0) * 100.).round() / 100.;
+    let mode = RunMode::resolve(|key| {
+        req.env_overrides
+            .get(key)
+            .cloned()
+            .or_else(|| std::env::var(key).ok())
+    })
+    .map_err(|err| OptError::Sim(format!("Invalid OZTON_SIM_TIMING: {err}")))?;
     let tag = next_unique_tag();
 
     let sock_dir = {
@@ -366,9 +376,13 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         {
                             if text.contains("Completed route") && completed_event.is_none() {
                                 completed_event = Some(text.to_owned());
-                                finish_us.get_or_insert(
-                                    row.timestamp_us.unwrap_or_default().saturating_add(250_000),
-                                );
+                                if matches!(mode, RunMode::Autonomous) {
+                                    finish_us.get_or_insert(
+                                        row.timestamp_us
+                                            .unwrap_or_default()
+                                            .saturating_add(250_000),
+                                    );
+                                }
                             } else if (text.contains("stopped (")
                                 || text.contains("Auton stopped")
                                 || text.contains("Fault"))
@@ -398,7 +412,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         truth.push(snap);
                     }
                 }
-                MSG_PIECES | MSG_JOINTS | MSG_SCORE | MSG_DISPLAY | MSG_BODIES => {
+                MSG_PIECES | MSG_JOINTS | MSG_SCORE | MSG_STATS | MSG_DISPLAY | MSG_BODIES => {
                     if kind == MSG_SCORE {
                         latest_score = decode_score(body);
                     }
@@ -437,6 +451,11 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                                         &mut frame, time_us, score,
                                     )?;
                                 }
+                                MSG_STATS if let Some(stats) = decode_stats(body) => {
+                                    crate::recording::encode_stats_frame(
+                                        &mut frame, time_us, &stats,
+                                    )?;
+                                }
                                 _ => return Ok(()),
                             }
                             w.append(&frame)
@@ -468,6 +487,14 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         .filter(|&d| d > 0.0)
         .unwrap_or(wall_elapsed_s);
 
+    let stop_reason = stopped_event.or_else(|| {
+        completion::incomplete_reason(
+            mode,
+            completed_event.is_some(),
+            truth.last().map(|t| t.time_us),
+            duration_s,
+        )
+    });
     analyze_rollout_capture(
         req.seed,
         req.field_id,
@@ -475,7 +502,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         &truth,
         latest_score,
         completed_event,
-        stopped_event,
+        stop_reason,
         sim_duration_s,
         req.save_log_path.map(Path::to_path_buf),
         req.robot_spec,
@@ -490,7 +517,7 @@ fn analyze_rollout_capture(
     truth: &[TruthSnapshot],
     score: Option<ScoreBreakdown>,
     completed_event: Option<String>,
-    stopped_event: Option<String>,
+    stop_reason: Option<String>,
     duration_s: f64,
     log_path: Option<PathBuf>,
     robot_spec: Option<&SimRobotSpec>,
@@ -651,14 +678,7 @@ fn analyze_rollout_capture(
         }
     }
 
-    let completed = completed_event.is_some() && stopped_event.is_none();
-    let stop_reason = if let Some(s) = stopped_event {
-        Some(s)
-    } else if !completed {
-        Some("Timed out before route completion".into())
-    } else {
-        None
-    };
+    let completed = stop_reason.is_none();
 
     let mean_loc_error_mm = if loc_count > 0 {
         sum_loc_err_mm / loc_count as f64
