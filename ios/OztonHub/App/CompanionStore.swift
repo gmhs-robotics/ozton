@@ -456,7 +456,7 @@ final class CompanionStore {
                 guard let self, self.captureGeneration == generation, !Task.isCancelled else { return }
                 guard frame.id > (self.liveFrame?.id ?? 0) else { continue }
                 self.liveFrame = frame
-                self.overlay.observe(frame)
+                self.overlay.observe(frame, presentedAt: .now)
                 if frame.analysis.pose != nil {
                     self.lastLocalizedAt = frame.capturedAt
                 }
