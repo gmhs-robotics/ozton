@@ -58,6 +58,10 @@ void includeColumns(thread uint4 &coverage, uint begin, uint length) {
     }
 }
 
+bool containsColumn(uint4 coverage, uint index) {
+    return (coverage[index / 32] & (1u << (index % 32))) != 0;
+}
+
 void retainSpan(ColumnSpan span, thread ColumnSpan &longest, thread ColumnSpan &second) {
     if (spanLength(span) > spanLength(longest)) {
         second = longest;
@@ -79,11 +83,13 @@ void writeOutline(device VerifiedStrip &output, uint id, ColumnSpan span,
     output.span = uint4(id, span.begin, spanLength(span), 0);
 }
 
-void measureSpan(texture2d<half, access::sample> luma, device const uchar *code, ColumnSpan span,
-                 StripLandmark strip, float3 start, float3 column, float3 row, float4 K,
-                 device GPSJunction *points, thread uint &count) {
+uint measureCoveredJunctions(texture2d<half, access::sample> luma, device const uchar *code,
+                             uint4 coverage, StripLandmark strip, float3 start, float3 column,
+                             float3 row, float4 K, device GPSJunction *points) {
     uint phase = strip.identity.y;
-    for (uint i = span.begin + 1; i < span.end; ++i) {
+    uint count = 0;
+    for (uint i = 1; i < strip.identity.z; ++i) {
+        if (!containsColumn(coverage, i - 1) || !containsColumn(coverage, i)) continue;
         bool darkTopLeft = code[(phase + i - 1) % 510] != 0;
         if (darkTopLeft == (code[(phase + i) % 510] != 0)) continue;
         float3 center = start + float(i) * column + row;
@@ -94,12 +100,13 @@ void measureSpan(texture2d<half, access::sample> luma, device const uchar *code,
         float4 world = strip.origin + float(i) * strip.column + strip.downward;
         points[count++] = {world, image};
     }
+    return count;
 }
 
 } // namespace
 
-// Trace visible spans of the registered code in the current exposure. Use the
-// seed pose for association and locate the junctions independently in pixels.
+// Measure junctions from the seed pose, then verify display spans from the
+// refined pose in a separate dispatch. Both passes read the current exposure.
 kernel void fieldGPSProjected(texture2d<half, access::sample> luma [[texture(0)]],
                               constant FrameParameters &frame [[buffer(0)]],
                               device const StripLandmark *strips [[buffer(1)]],
@@ -108,11 +115,15 @@ kernel void fieldGPSProjected(texture2d<half, access::sample> luma [[texture(0)]
                               device VerifiedStrip *verified [[buffer(4)]],
                               device GPSJunction *junctions [[buffer(5)]],
                               device uint *junctionCounts [[buffer(6)]],
+                              constant uint &writeOutlines [[buffer(7)]],
                               uint index [[thread_position_in_grid]]) {
     uint firstSlot = kGPSSlotsPerStrip * index;
-    verified[firstSlot].span.x = 0;
-    verified[firstSlot + 1].span.x = 0;
-    junctionCounts[index] = 0;
+    if (writeOutlines) {
+        verified[firstSlot].span.x = 0;
+        verified[firstSlot + 1].span.x = 0;
+    } else {
+        junctionCounts[index] = 0;
+    }
     if (pose.details.x != 1) return;
 
     ulong mask = ulong(pose.details.z) | (ulong(pose.details.w) << 32);
@@ -143,19 +154,20 @@ kernel void fieldGPSProjected(texture2d<half, access::sample> luma [[texture(0)]
         if (length) includeColumns(coverage, i + 1 - length, length);
     }
 
-    device GPSJunction *stripJunctions = junctions + index * strip.identity.z;
-    uint junctionCount = 0;
+    if (!writeOutlines) {
+        junctionCounts[index] = measureCoveredJunctions(luma, code, coverage, strip, start, column, row, K,
+                                                        junctions + index * strip.identity.z);
+        return;
+    }
+
     ColumnSpan longest = {}, second = {};
     uint begin = 0;
     for (uint i = 0; i <= strip.identity.z; ++i) {
-        bool covered = i < strip.identity.z && (coverage[i / 32] & (1u << (i % 32)));
-        if (covered) continue;
+        if (i < strip.identity.z && containsColumn(coverage, i)) continue;
         ColumnSpan span = {begin, i};
         retainSpan(span, longest, second);
-        measureSpan(luma, code, span, strip, start, column, row, K, stripJunctions, junctionCount);
         begin = i + 1;
     }
-    junctionCounts[index] = junctionCount;
 
     if (spanLength(second) && second.begin < longest.begin) {
         ColumnSpan later = longest;

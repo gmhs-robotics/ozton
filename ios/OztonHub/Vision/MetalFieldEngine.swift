@@ -318,16 +318,21 @@ final class MetalFieldEngine {
             $0.setBuffer(work.result, offset: 0, index: 3)
         }
         if frame.intrinsics.x > 0 {
-            try encode(gpsProjected, MTLSize(width: Int(frame.counts.z), height: 1, depth: 1)) {
-                bindFrame($0)
-                $0.setTexture(work.luma, index: 0)
-                $0.setBuffer(strips, offset: 0, index: 1)
-                $0.setBuffer(code, offset: 0, index: 2)
-                $0.setBuffer(work.result, offset: 0, index: 3)
-                $0.setBuffer(work.verifiedStrips, offset: 0, index: 4)
-                $0.setBuffer(work.gpsJunctions, offset: 0, index: 5)
-                $0.setBuffer(work.gpsJunctionCounts, offset: 0, index: 6)
+            func projectGPS(writeOutlines: Bool) throws {
+                var output: UInt32 = writeOutlines ? 1 : 0
+                try encode(gpsProjected, MTLSize(width: Int(frame.counts.z), height: 1, depth: 1)) {
+                    bindFrame($0)
+                    $0.setTexture(work.luma, index: 0)
+                    $0.setBuffer(strips, offset: 0, index: 1)
+                    $0.setBuffer(code, offset: 0, index: 2)
+                    $0.setBuffer(work.result, offset: 0, index: 3)
+                    $0.setBuffer(work.verifiedStrips, offset: 0, index: 4)
+                    $0.setBuffer(work.gpsJunctions, offset: 0, index: 5)
+                    $0.setBuffer(work.gpsJunctionCounts, offset: 0, index: 6)
+                    $0.setBytes(&output, length: MemoryLayout<UInt32>.stride, index: 7)
+                }
             }
+            try projectGPS(writeOutlines: false)
             try encode(refineJunctions, MTLSize(width: 1, height: 1, depth: 1)) {
                 bindFrame($0)
                 $0.setBuffer(work.selected, offset: 0, index: 1)
@@ -336,6 +341,7 @@ final class MetalFieldEngine {
                 $0.setBuffer(work.gpsJunctionCounts, offset: 0, index: 4)
                 $0.setBuffer(work.result, offset: 0, index: 5)
             }
+            try projectGPS(writeOutlines: true)
         }
 
         if var robotFit {
