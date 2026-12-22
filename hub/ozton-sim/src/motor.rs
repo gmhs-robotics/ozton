@@ -396,6 +396,8 @@ pub extern "C" fn vexDeviceMotorPositionGet(device: V5_DeviceT) -> c_double {
         .unwrap_or(0.0)
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceMotorPositionRawGet(
     device: V5_DeviceT,

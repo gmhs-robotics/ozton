@@ -36,6 +36,8 @@ pub extern "C" fn vexDeviceFlagsGetByIndex(_index: u32) -> u32 {
     0
 }
 
+/// # Safety
+/// A non-null buffer must hold at least 22 writable, aligned device entries.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceGetStatus(devices: *mut V5_DeviceType) -> i32 {
     if devices.is_null() {

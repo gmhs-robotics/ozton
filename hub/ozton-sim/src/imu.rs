@@ -48,6 +48,8 @@ pub extern "C" fn vexDeviceImuDegreesGet(device: V5_DeviceT) -> c_double {
     vexDeviceImuHeadingGet(device).rem_euclid(360.0)
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceImuQuaternionGet(
     _device: V5_DeviceT,
@@ -70,6 +72,8 @@ pub unsafe extern "C" fn vexDeviceImuQuaternionGet(
     }
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceImuAttitudeGet(
     _device: V5_DeviceT,
@@ -95,6 +99,8 @@ pub unsafe extern "C" fn vexDeviceImuAttitudeGet(
     }
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceImuRawGyroGet(_device: V5_DeviceT, data: *mut V5_DeviceImuRaw) {
     if data.is_null() {
@@ -118,6 +124,8 @@ pub unsafe extern "C" fn vexDeviceImuRawGyroGet(_device: V5_DeviceT, data: *mut 
     }
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceImuRawAccelGet(_device: V5_DeviceT, data: *mut V5_DeviceImuRaw) {
     if data.is_null() {

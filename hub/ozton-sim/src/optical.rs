@@ -27,8 +27,13 @@ pub extern "C" fn vexDeviceOpticalProximityGet(_device: V5_DeviceT) -> i32 {
     0
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vexDeviceOpticalRgbGet(_device: V5_DeviceT, data: *mut V5_DeviceOpticalRgb) {
+pub unsafe extern "C" fn vexDeviceOpticalRgbGet(
+    _device: V5_DeviceT,
+    data: *mut V5_DeviceOpticalRgb,
+) {
     if !data.is_null() {
         // SAFETY: caller provides a valid pointer when non-null.
         unsafe {
@@ -50,8 +55,13 @@ pub extern "C" fn vexDeviceOpticalStatusGet(_device: V5_DeviceT) -> u32 {
     0
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vexDeviceOpticalRawGet(_device: V5_DeviceT, data: *mut V5_DeviceOpticalRaw) {
+pub unsafe extern "C" fn vexDeviceOpticalRawGet(
+    _device: V5_DeviceT,
+    data: *mut V5_DeviceOpticalRaw,
+) {
     if !data.is_null() {
         // SAFETY: caller provides a valid pointer when non-null.
         unsafe {
@@ -81,6 +91,8 @@ pub extern "C" fn vexDeviceOpticalModeGet(device: V5_DeviceT) -> u32 {
         .unwrap_or(0)
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceOpticalGestureGet(
     _device: V5_DeviceT,
