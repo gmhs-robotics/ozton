@@ -72,7 +72,7 @@ pub(crate) fn paint_tab_3d(ui: &eg::Ui, rect: eg::Rect, tab: &Tab) {
                         if tab.geometry.robot_loading() {
                             "Loading robot model…"
                         } else {
-                            "Import a model in Robot → Model & field."
+                            "Import an Onshape assembly URL in Robot → Simulation."
                         },
                         eg::TextStyle::Body.resolve(ui.style()),
                         theme::Palette::from_ui(ui).text,
@@ -125,13 +125,12 @@ impl App {
             let sim = data.layout.is_some()
                 || recording
                     .is_some_and(|(_, s)| s.streams.contains_key(sim_events::SIM_POSE_STREAM));
-            let model_spec = spec.filter(|_| sim || project.is_none_or(|p| p.cad.is_none()));
             self.geometry_cache.prepare(
                 &mut tab.geometry,
                 root,
                 project,
-                model_spec,
-                if model_spec.is_some() { revision } else { 0 },
+                spec,
+                if spec.is_some() { revision } else { 0 },
                 !sim,
                 recording,
                 &mut self.feedback,

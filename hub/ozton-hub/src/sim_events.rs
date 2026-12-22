@@ -28,7 +28,7 @@ pub struct SessionTruth {
     pub colliding: bool,
     pub battery_v: f32,
     pub battery_current_a: f32,
-    pub pneumatic_psi: f32,
+    pub battery_capacity_pct: f32,
 }
 
 fn read_truth_row(r: &Row) -> Option<SessionTruth> {
@@ -49,7 +49,7 @@ fn read_truth_row(r: &Row) -> Option<SessionTruth> {
         colliding: r.text("colliding") == "true" || r.num("colliding").is_some_and(|v| v > 0.5),
         battery_v: r.num("battery_v").unwrap_or(12.8) as f32,
         battery_current_a: r.num("battery_current_a").unwrap_or(0.0) as f32,
-        pneumatic_psi: r.num("pneumatic_psi").unwrap_or(0.0) as f32,
+        battery_capacity_pct: r.num("battery_capacity_pct").unwrap_or(100.0) as f32,
     })
 }
 
@@ -256,7 +256,7 @@ mod tests {
             pitch_rad: 0.03,
             roll_rad: -0.02,
             battery_v: 12.6,
-            pneumatic_psi: 94.0,
+            battery_capacity_pct: 94.0,
             ..Default::default()
         };
         let joints = vec![ozton_sim_core::WireJoint {
@@ -310,7 +310,7 @@ mod tests {
 
         let tr = sim_truth_at(session, 0.0).expect("truth decoded from .log");
         assert!((tr.pose.x - 1.25).abs() < 1e-4);
-        assert!((tr.pneumatic_psi - 94.0).abs() < 1e-2);
+        assert!((tr.battery_capacity_pct - 94.0).abs() < 1e-2);
 
         let sample = session
             .latest("JOINT_POSITION [source=simulation name=lift_joint]", 0.0)

@@ -12,8 +12,7 @@ use std::{
 
 use ozton_analysis::log::{self, Row, Session};
 use ozton_sim_core::{
-    ColliderSurface, MechanicalNode, MotorBrakeMode, MotorControlMode, PhysicsParams, PhysicsWorld,
-    SimRobotSpec,
+    ColliderSurface, MotorBrakeMode, MotorControlMode, PhysicsParams, PhysicsWorld, SimRobotSpec,
 };
 
 use crate::{CalibrationConfig, CalibrationReport, OptError};
@@ -248,11 +247,11 @@ fn wheel_joint_positions(spec: &SimRobotSpec) -> BTreeMap<String, ([f64; 3], f64
 
 fn extract_drive_motors(spec: &SimRobotSpec) -> Vec<DriveMotorInfo> {
     let wheel_joints = wheel_joint_positions(spec);
-    let mut adj: BTreeMap<MechanicalNode, Vec<(MechanicalNode, f64)>> = BTreeMap::new();
+    let mut adj: BTreeMap<&str, Vec<(&str, f64)>> = BTreeMap::new();
     for c in &spec.connections {
-        if let Some(r) = c.kind.rigid_ratio_b_per_a() {
-            adj.entry(c.node_a.clone()).or_default().push((c.node_b.clone(), r));
-            adj.entry(c.node_b.clone()).or_default().push((c.node_a.clone(), 1.0 / r));
+        if let Some(r) = c.kind.signed_ratio_b_per_a() {
+            adj.entry(c.joint_a.as_str()).or_default().push((c.joint_b.as_str(), r));
+            adj.entry(c.joint_b.as_str()).or_default().push((c.joint_a.as_str(), 1.0 / r));
         }
     }
 
@@ -262,26 +261,26 @@ fn extract_drive_motors(spec: &SimRobotSpec) -> Vec<DriveMotorInfo> {
         if !(1..=21).contains(&m.port) || !seen_ports.insert(m.port) {
             continue;
         }
-        // Traverse the mechanical connection graph from this motor to find any coupled wheel joints!
+        let Some(root_joint) = m.joint_id.as_deref() else {
+            continue;
+        };
         let mut visited = BTreeSet::new();
         let mut queue = VecDeque::new();
-        visited.insert(m.node.clone());
-        queue.push_back((m.node.clone(), 1.0_f64));
+        visited.insert(root_joint);
+        queue.push_back((root_joint, 1.0_f64));
         let mut wheel_x_sum = 0.0;
         let mut wheel_count = 0usize;
         let mut ratio_sum = 0.0;
         while let Some((cur, ratio)) = queue.pop_front() {
-            if let MechanicalNode::Joint { id } = &cur
-                && let Some(&(pos, _)) = wheel_joints.get(id)
-            {
+            if let Some(&(pos, _)) = wheel_joints.get(cur) {
                 wheel_x_sum += pos[0];
                 wheel_count += 1;
                 ratio_sum += ratio.abs();
             }
-            if let Some(neighbors) = adj.get(&cur) {
-                for (nxt, edge_r) in neighbors {
-                    if visited.insert(nxt.clone()) {
-                        queue.push_back((nxt.clone(), ratio * edge_r));
+            if let Some(neighbors) = adj.get(cur) {
+                for &(nxt, edge_r) in neighbors {
+                    if visited.insert(nxt) {
+                        queue.push_back((nxt, ratio * edge_r));
                     }
                 }
             }
@@ -1372,8 +1371,9 @@ mod tests {
 
     fn test_component_robot_spec() -> SimRobotSpec {
         use ozton_sim_core::{
-            add_wheel_assembly, BodySpec, ColliderShape, ColliderSpec, FootprintSpec, MotorGearset,
-            MotorSpec, PneumaticSystemSpec, SpecSource, WheelSurfaceKind, SIM_SPEC_SCHEMA_VERSION,
+            BatteryDeviceSpec, BatteryModelSpec, BodySpec, BrainDeviceSpec, ColliderShape,
+            ColliderSpec, DrivetrainOrigin, FootprintSpec, MotorGearset, MotorSpec, SpecSource,
+            WheelSurfaceKind, SIM_SPEC_SCHEMA_VERSION, add_wheel_assembly,
         };
         let mut bodies = vec![BodySpec {
             id: "chassis".into(),
@@ -1427,7 +1427,8 @@ mod tests {
                 port,
                 gearset: MotorGearset::Green,
                 reversed: rev,
-                node: MechanicalNode::Joint { id: jid },
+                firmware_reversed: rev,
+                joint_id: Some(jid),
             });
         }
         for (id, pos) in [("rl", [-0.16, -0.12, r]), ("rr", [0.16, -0.12, r])] {
@@ -1455,18 +1456,20 @@ mod tests {
             schema_version: SIM_SPEC_SCHEMA_VERSION,
             name: "Calib Bot".into(),
             source: SpecSource::Custom,
+            drivetrain_origin: DrivetrainOrigin::default(),
             footprint: FootprintSpec::default(),
             physics: PhysicsParams::default(),
+            brain: Some(BrainDeviceSpec::Mock { screen: None }),
+            battery: Some(BatteryDeviceSpec::Mock {
+                model: BatteryModelSpec::default(),
+            }),
             bodies,
             joints,
-            shafts: Vec::new(),
             motors,
             connections: Vec::new(),
-            pneumatics: PneumaticSystemSpec::default(),
             sensors: Vec::new(),
             device_bindings: Default::default(),
             cad: None,
-            brain_screen: None,
             start_poses: BTreeMap::new(),
         }
     }

@@ -9,7 +9,7 @@ use std::{
     time::Instant,
 };
 
-use ozton_analysis::project::{Cad, CadJoint, Config};
+use ozton_analysis::project::CadJoint;
 use ozton_diagnostics::wire::JointPosition;
 use ozton_sim_core::{SimRobotSpec, protocol::BodyPose};
 
@@ -42,75 +42,7 @@ fn rigid_transform(position_m: [f32; 3], rotation_xyzw: [f32; 4]) -> Mat4 {
     )
 }
 
-fn resolve(base_dir: &Path, path: &Path) -> std::path::PathBuf {
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        base_dir.join(path)
-    }
-}
-
 impl RobotModel {
-    pub fn load(cad: &Cad, cfg: &Config, base_dir: &Path) -> Result<Self, String> {
-        cad.validate()?;
-        let started = Instant::now();
-        let path = resolve(base_dir, &cad.path);
-        let assembly = Assembly::load(&path)?;
-        let (min, max) = assembly.bounds(Mat4::IDENTITY);
-        let size = max - min;
-        let scale = if (cad.metres_per_unit - 1.0).abs() < 1e-4 {
-            if size.max_element() > 100.0 {
-                0.001
-            } else if size.max_element() > 5.0 {
-                0.0254
-            } else {
-                1.0
-            }
-        } else {
-            cad.metres_per_unit as f32
-        };
-        let rotation = Quat::from_array(cad.rotation_xyzw.map(|x| x as f32)).normalize();
-        let explicit = rotation.dot(Quat::IDENTITY).abs() < 0.9999;
-        let z_is_vertical = size.z < size.x * 0.65 && size.z < size.y * 0.65
-            || size.z > size.x * 1.05 && size.z > size.y * 1.05;
-        let onshape = assembly
-            .instances
-            .iter()
-            .any(|instance| !instance.path.is_empty());
-        let basis = if !explicit && (onshape || z_is_vertical) {
-            z_up_to_view()
-        } else {
-            Mat4::from_quat(rotation)
-        };
-        let transform = basis * Mat4::from_scale(Vec3::splat(scale));
-        let (min, max) = assembly.bounds(transform);
-        let center = (min + max) * 0.5;
-        let mut offset = Vec3::ZERO;
-        if min.y.abs() > 0.002 {
-            offset.y = -min.y;
-        }
-        if (center.x - cfg.robot_center_right_m).abs() > 0.05
-            || (center.z + cfg.robot_center_forward_m).abs() > 0.05
-        {
-            offset.x = cfg.robot_center_right_m - center.x;
-            offset.z = -cfg.robot_center_forward_m - center.z;
-        }
-        let [right, forward, up] = cad.translation_right_forward_up_m.map(|x| x as f32);
-        let root = Mat4::from_translation(offset + vec3(right, up, -forward)) * transform;
-        let (articulation, issues) = Articulation::bind(&cad.joints, &assembly.instances);
-        if let Some(issue) = issues.into_iter().next() {
-            return Err(issue);
-        }
-        Ok(Self::new(
-            assembly,
-            root,
-            Vec::new(),
-            articulation,
-            &path,
-            started,
-        ))
-    }
-
     pub fn load_sim(
         spec: &SimRobotSpec,
         path: &Path,
@@ -159,7 +91,7 @@ impl RobotModel {
             .collect();
         let bound = bindings.iter().flatten().count();
         if bound == 0 && !cad.body_occurrences.is_empty() {
-            return Err("GLB occurrence IDs do not match this simulation assembly. Export the same Onshape assembly used to build sim_robot.json.".into());
+            return Err("GLB occurrence IDs do not match this Onshape CAD bundle (cad/robot.ozcad/). Re-import the Onshape assembly URL.".into());
         }
         crate::desktop_journal::event(
             if bound == bindings.len() {

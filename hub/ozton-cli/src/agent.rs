@@ -16,7 +16,7 @@ pub fn capabilities() -> Value {
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
         "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",
         "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION","fit-drive-load LOG SESSION PROJECT START_S END_S","fit-pulses LOG SESSION","fit-coast LOG SESSION",
-        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS]","sim-calibrate DIRECTORY LOG [MAX_ITERS] [OUT_PARAMS_JSON]","sim-import-onshape SOURCE_JSON_OR_URL [OUT_SPEC_JSON] [--glb PATH]","sim-fields","init DIRECTORY NAME","validate DIRECTORY","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
+        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS]","sim-calibrate DIRECTORY LOG [MAX_ITERS] [OUT_PARAMS_JSON]","sim-import-onshape ONSHAPE_URL PROJECT_DIR","sim-fields","init DIRECTORY NAME","validate DIRECTORY","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "pose_comparison":crate::pose_comparison::help(),
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
@@ -374,14 +374,10 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             crate::sim::calibrate(root, log_path, max_iters, out_params)?
         }
         "sim-import-onshape" => {
-            let source = arg(a, 1)?;
-            let (out_spec, glb) = match &a[2..] {
-                [] => (None, None),
-                [out] if out != "--glb" => (Some(Path::new(out)), None),
-                [out, flag, glb] if flag == "--glb" => (Some(Path::new(out)), Some(Path::new(glb))),
-                _ => return Err("Usage: sim-import-onshape SOURCE [OUT_SPEC_JSON] [--glb PATH]".into()),
-            };
-            crate::sim::import_onshape(source, out_spec, glb)?
+            if a.len() != 3 {
+                return Err("Usage: sim-import-onshape ONSHAPE_URL PROJECT_DIR".into());
+            }
+            crate::sim::import_onshape(arg(a, 1)?, Path::new(arg(a, 2)?))?
         }
         "sim-fields" => crate::sim::fields(),
         "init" => project::init(Path::new(arg(a, 1)?), arg(a, 2)?.to_owned())?,
@@ -453,20 +449,16 @@ mod tests {
     }
 
     #[test]
-    fn dispatch_sim_import_onshape_imports_clawbot_cad() {
-        let clawbot = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/clawbot-v5/clawbot_onshape.json");
-        let imported = dispatch(&[
+    fn dispatch_sim_import_onshape_rejects_local_files() {
+        let err = dispatch(&[
             "sim-import-onshape".into(),
-            clawbot.to_string_lossy().into_owned(),
+            "/tmp/not_an_onshape_url.json".into(),
+            "/tmp/project".into(),
         ])
-        .expect("sim-import-onshape clawbot");
-        assert_eq!(imported["command"], "sim-import-onshape");
-        assert_eq!(
-            imported["result"]["spec"]["motors"]
-                .as_array()
-                .map(Vec::len),
-            Some(4)
+        .unwrap_err();
+        assert!(
+            err.contains("Onshape document element URL"),
+            "unexpected error: {err}"
         );
     }
 }

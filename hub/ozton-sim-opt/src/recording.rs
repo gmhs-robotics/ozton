@@ -115,7 +115,10 @@ pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::R
             "battery_current_a",
             Value::measurement(snap.battery_current_a),
         ),
-        ("pneumatic_psi", Value::measurement(snap.pneumatic_psi)),
+        (
+            "battery_capacity_pct",
+            Value::measurement(snap.battery_capacity_pct),
+        ),
     ]);
     if let Some(lcd) = &lcd {
         fields.push(("screen_plane", Value::Text(lcd)));

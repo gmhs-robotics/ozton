@@ -1,4 +1,4 @@
-//! Shares robot GLB loads across views and keeps decoding off the UI thread.
+//! Shares Onshape CAD bundle GLB loads across views and keeps decoding off the UI thread.
 use std::{
     cell::{OnceCell, RefCell},
     collections::{BTreeMap, HashMap, VecDeque},
@@ -7,32 +7,20 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use ozton_analysis::project::{Cad, CadJoint, Config};
+use ozton_analysis::project::CadJoint;
 use ozton_sim_core::SimRobotSpec;
 
 use crate::{desktop_feedback::Feedback, models::RobotModel};
 
-pub(super) enum RobotLoad {
-    Project {
-        cad: Cad,
-        cfg: Box<Config>,
-        root: PathBuf,
-    },
-    Simulation {
-        spec: Box<SimRobotSpec>,
-        path: PathBuf,
-        joints: Option<BTreeMap<String, CadJoint>>,
-    },
+pub(super) struct RobotLoad {
+    pub spec: Box<SimRobotSpec>,
+    pub path: PathBuf,
+    pub joints: Option<BTreeMap<String, CadJoint>>,
 }
 
 impl RobotLoad {
     fn run(self) -> Result<RobotModel, String> {
-        match self {
-            Self::Project { cad, cfg, root } => RobotModel::load(&cad, &cfg, &root),
-            Self::Simulation { spec, path, joints } => {
-                RobotModel::load_sim(&spec, &path, joints.as_ref())
-            }
-        }
+        RobotModel::load_sim(&self.spec, &self.path, self.joints.as_ref())
     }
 }
 
@@ -52,7 +40,7 @@ impl RobotAsset {
 
     fn complete(&self, result: Result<RobotModel, String>, feedback: &mut Feedback) {
         let model = result
-            .map_err(|error| feedback.error(format!("Could not load robot GLB: {error}")))
+            .map_err(|error| feedback.error(format!("Could not load robot CAD bundle: {error}")))
             .ok();
         let _ = self.result.set(model);
     }
@@ -128,30 +116,51 @@ impl RobotCache {
 
 #[cfg(test)]
 mod tests {
+    use ozton_sim_core::{CadModelSpec, SIM_SPEC_SCHEMA_VERSION, SpecSource};
+
     use super::*;
+
+    fn test_spec(path: PathBuf) -> SimRobotSpec {
+        SimRobotSpec {
+            schema_version: SIM_SPEC_SCHEMA_VERSION,
+            name: "Test".into(),
+            source: SpecSource::Custom,
+            drivetrain_origin: Default::default(),
+            footprint: Default::default(),
+            physics: Default::default(),
+            brain: None,
+            battery: None,
+            bodies: Vec::new(),
+            joints: Vec::new(),
+            motors: Vec::new(),
+            connections: Vec::new(),
+            sensors: Vec::new(),
+            device_bindings: BTreeMap::new(),
+            cad: Some(CadModelSpec {
+                glb_path: path,
+                metres_per_unit: 1.0,
+                translation_m: [0.0; 3],
+                rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+                body_occurrences: BTreeMap::new(),
+                onshape_assembly: None,
+                component_occurrences: BTreeMap::new(),
+            }),
+            start_poses: BTreeMap::new(),
+        }
+    }
 
     #[test]
     fn shares_background_load_and_drops_unused_requests() {
         let directory = tempfile::tempdir().unwrap();
-        let path = PathBuf::from("robot.glb");
-        std::fs::write(
-            directory.path().join(&path),
-            include_bytes!("../../models/cup.glb"),
-        )
-        .unwrap();
-        let request = |path| RobotLoad::Project {
-            cad: Cad {
-                path,
-                metres_per_unit: 1.0,
-                translation_right_forward_up_m: [0.0; 3],
-                rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
-                joints: BTreeMap::new(),
-            },
-            cfg: Box::default(),
-            root: directory.path().to_path_buf(),
+        let path = directory.path().join("meshes.glb");
+        std::fs::write(&path, include_bytes!("../../models/cup.glb")).unwrap();
+        let request = |glb: PathBuf| RobotLoad {
+            spec: Box::new(test_spec(glb.clone())),
+            path: glb,
+            joints: None,
         };
         let mut cache = RobotCache::default();
-        let unused = cache.get("old".into(), || Some(request("old.glb".into())));
+        let unused = cache.get("old".into(), || Some(request(PathBuf::from("old.glb"))));
         drop(unused);
         let asset = cache.get("robot".into(), || Some(request(path))).unwrap();
         let other = cache

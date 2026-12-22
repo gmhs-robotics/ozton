@@ -88,12 +88,11 @@ impl Cache {
         feedback: &mut Feedback,
     ) {
         let scene = project.map(|p| &p.scene);
-        let cad = project.and_then(|p| p.cad.as_ref());
         let simulation_joints = project
-            .filter(|_| replay_joints && cad.is_none() && spec.is_some())
+            .filter(|_| replay_joints && spec.is_some())
             .map(|p| &p.simulation_replay_joints);
         let key = format!(
-            "{root:?}|{scene:?}|{cad:?}|{simulation_joints:?}|{spec_revision}|{}|{:?}",
+            "{root:?}|{scene:?}|{simulation_joints:?}|{spec_revision}|{}|{:?}",
             spec.is_some(),
             recording.map(|(index, _)| index),
         );
@@ -114,20 +113,16 @@ impl Cache {
             .map(|cad| root.join(&cad.glb_path))
             .filter(|path| path.is_file());
         let robot_key = format!(
-            "{root:?}|{spec_revision}|{sim_path:?}|{cad:?}|{simulation_joints:?}|{}|{}",
+            "{root:?}|{spec_revision}|{sim_path:?}|{simulation_joints:?}|{}|{}",
             cfg.robot_center_right_m, cfg.robot_center_forward_m,
         );
         geometry.robot = self.robots.get(robot_key, || match (spec, sim_path) {
-            (Some(spec), Some(path)) => Some(RobotLoad::Simulation {
+            (Some(spec), Some(path)) => Some(RobotLoad {
                 spec: Box::new(spec.clone()),
                 path,
                 joints: simulation_joints.cloned(),
             }),
-            _ => Some(RobotLoad::Project {
-                cad: cad?.clone(),
-                cfg: Box::new(cfg.clone()),
-                root: root.to_path_buf(),
-            }),
+            _ => None,
         });
         geometry.cfg = cfg;
     }
