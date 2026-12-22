@@ -111,6 +111,9 @@ pub struct AssemblyFeature {
 #[serde(default, rename_all = "camelCase")]
 pub struct MateFeatureData {
     pub name: String,
+    #[serde(rename = "mateConnectorCS", alias = "mateConnectorCs")]
+    pub mate_connector_cs: Option<MateConnector>,
+    pub occurrence: Vec<String>,
     pub mate_type: String,
     pub mated_entities: Vec<MateEntity>,
     #[serde(alias = "groupOccurrences", alias = "occurrences")]

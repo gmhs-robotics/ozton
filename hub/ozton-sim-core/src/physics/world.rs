@@ -9,7 +9,10 @@ use super::{
     ChassisTruth, DynamicPieceState, DynamicToggleState, FieldSpec, JointStateSnapshot,
     PhysicsWorld, SimRobotSpec, contacts::AnisotropicCollider, mechanics::MechanicalNetwork,
 };
-use crate::{ColliderShape, ColliderSurface, GamePieceKind, GamePieceSpec, JointKind, ToggleState};
+use crate::{
+    ColliderShape, ColliderSurface, GamePieceKind, GamePieceSpec, JointKind, ToggleState,
+    components::mechanical::rubber_band::InstalledBand,
+};
 
 pub(super) const G: f64 = 9.80665;
 pub(super) const SEAT: f64 = 25_f64.to_radians();
@@ -33,6 +36,7 @@ pub(super) struct Engine {
     pub nests: Vec<Option<ImpulseJointHandle>>,
     pub toggles: Vec<RigidBodyHandle>,
     pub mechanics: MechanicalNetwork,
+    pub rubber_bands: Vec<InstalledBand>,
     pub wheel_colliders: Vec<AnisotropicCollider>,
     pub sensors: super::sensors::Sampling,
 
@@ -293,6 +297,7 @@ impl Engine {
                 last_slip_mps: 0.0,
             });
         }
+        e.install_rubber_bands(robot);
         e
     }
 

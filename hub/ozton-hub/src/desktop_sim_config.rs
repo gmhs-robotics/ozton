@@ -15,6 +15,7 @@ mod device_bindings;
 mod imports;
 mod origins;
 mod physics_ui;
+mod rubber_bands;
 
 use crate::{desktop_journal, theme, theme::Palette};
 
@@ -31,6 +32,7 @@ pub struct SimConfigPanel {
     last_report: Option<ImportReport>,
     status_msg: Option<(bool, String)>,
     dirty: bool,
+    band_editor: rubber_bands::Editor,
 }
 
 impl SimConfigPanel {
@@ -55,6 +57,7 @@ impl SimConfigPanel {
         }
         self.revision += 1;
         self.dirty = false;
+        self.band_editor = rubber_bands::Editor::default();
         self.loaded_root = Some(root.to_path_buf());
         self.hardware = ozton_robot::Robot::read(&ozton_robot::source_path(root)).ok();
         match RobotCadBundle::load_from_project(root) {
@@ -108,6 +111,7 @@ impl SimConfigPanel {
             Ok(result) => {
                 self.revision += 1;
                 self.dirty = false;
+                self.band_editor = rubber_bands::Editor::default();
                 for warning in &result.report.warnings {
                     desktop_journal::event("WARN", "cad_import", warning);
                 }
@@ -174,6 +178,7 @@ impl SimConfigPanel {
                 edited |= device_bindings::show(ui, bundle, self.hardware.as_ref(), p);
                 edited |= origins::show(ui, bundle, p);
                 edited |= assignments::show(ui, bundle, p);
+                edited |= self.band_editor.show(ui, bundle, p);
                 edited |= physics_ui::show(ui, bundle);
                 if edited {
                     self.dirty = true;

@@ -112,6 +112,15 @@ A field setup file can also vary grip and initial piece placement. Pass its path
 }
 ```
 
+## Installing a rubber band on an odometry pod
+
+1. In the Onshape assembly, create an explicit **Mate connector** on the chassis part and another on the moving pod part. Put the connector origins at the points where the band pulls. Give them distinct names such as `Odo Band Frame` and `Odo Band Pod`. Keep the pod's **Revolute** mate. The band can be omitted from the CAD geometry.
+2. Reimport the assembly in the Hub. Open **Simulation & Onshape CAD → Rubber bands → Add rubber band**, then select each named connector. The connectors must belong to separate simulated rigid bodies.
+3. Measure the installed band with a ruler and force gauge. Enter the anchor spacing in millimetres where the band starts to pull, with zero force, then enter measured pulling forces in newtons at longer spacings. Cover the full travel of the pod. For a loop or multiple bands sharing the same hooks, measure the total pull of the installed arrangement.
+4. Select **Keep band**, then **Save Overrides**, and start a new simulation. Edits use stable connector IDs, so renaming a connector in Onshape preserves the binding after reimport.
+
+The band pulls along the line between the anchors, including while the robot is disabled. Its leverage changes as the pod moves. The model goes slack below the first measurement, interpolates between measurements, and holds the final measured force at greater spacings. It models a direct pull between two anchors. Routing around a pulley or guide would require additional modeling.
+
 ## Running firmware without Ozton
 
 Point Hub or `ozton-cli sim-run` at a Rust project with a model and port mapping. The tested route uses host-buildable vexide 0.9.0-beta.1 with its default SDK. The builder selects the host SDK through Cargo configuration and isolates the lockfile with Cargo 1.97 or newer. No simulator calls are required for driver control or autonomous execution. Set `package.default-run` for a project with several binaries.

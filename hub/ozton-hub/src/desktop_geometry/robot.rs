@@ -145,6 +145,7 @@ mod tests {
                 body_occurrences: BTreeMap::new(),
                 onshape_assembly: None,
                 component_occurrences: BTreeMap::new(),
+                connectors: Vec::new(),
             }),
             start_poses: BTreeMap::new(),
         }
