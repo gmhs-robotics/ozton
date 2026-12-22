@@ -1,61 +1,41 @@
 //! Realistic VEX V5 Smart Battery (4S LiFePO4) voltage, discharge, thermal, and brownout model.
 
-use serde::{Deserialize, Serialize};
+use core::ops::{Deref, DerefMut};
 
-/// Configurable parameters for a VEX V5 4S LiFePO4 Smart Battery.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct BatteryModelSpec {
-    /// Usable pack energy capacity in Watt-hours (V5 battery: 12.8 V * 1.1 Ah = 14.08 Wh).
-    pub capacity_wh: f64,
-    /// Starting state of charge in `[0.0, 1.0]`.
-    pub initial_soc: f64,
-    /// Nominal internal pack + cable/connector series resistance in Ohms.
-    pub internal_resistance_ohm: f64,
-    /// Idle V5 Brain + LCD + Radio current draw in Amps.
-    pub idle_draw_a: f64,
-    /// Undervoltage brownout cutoff in Volts; reaching this kills robot power.
-    pub cutoff_v: f64,
-    /// Ambient cell temperature in Celsius.
-    pub ambient_temp_c: f64,
+use crate::{BatteryDeviceSpec, vex_specs::VEX_BATTERY_MASS_KG};
+/// VEX V5 Battery component wrapping realistic 4S LiFePO4 electrochemistry and real pack mass.
+#[derive(Clone, Copy, Debug)]
+pub struct BatteryComponent {
+    pub mass_kg: f64,
+    pub state: BatteryState,
 }
 
-impl Default for BatteryModelSpec {
-    fn default() -> Self {
+impl BatteryComponent {
+    pub fn from_spec(spec: Option<&BatteryDeviceSpec>) -> Self {
+        let model = spec.map(BatteryDeviceSpec::model).unwrap_or_default();
         Self {
-            capacity_wh: 14.08,
-            initial_soc: 1.0,
-            internal_resistance_ohm: 0.065,
-            idle_draw_a: 0.45,
-            cutoff_v: 10.0,
-            ambient_temp_c: 24.0,
+            mass_kg: VEX_BATTERY_MASS_KG,
+            state: BatteryState::new(model),
         }
     }
 }
 
-impl BatteryModelSpec {
-    pub fn validate(&self) -> Result<(), String> {
-        if !self.capacity_wh.is_finite() || self.capacity_wh <= 0.0 {
-            return Err("battery capacity_wh must be positive and finite".into());
-        }
-        if !self.initial_soc.is_finite() || !(0.0..=1.0).contains(&self.initial_soc) {
-            return Err("battery initial_soc must be within [0.0, 1.0]".into());
-        }
-        if !self.internal_resistance_ohm.is_finite() || self.internal_resistance_ohm < 0.0 {
-            return Err("battery internal_resistance_ohm must be non-negative".into());
-        }
-        if !self.idle_draw_a.is_finite() || self.idle_draw_a < 0.0 {
-            return Err("battery idle_draw_a must be non-negative".into());
-        }
-        if !self.cutoff_v.is_finite() || self.cutoff_v < 0.0 || self.cutoff_v >= 13.0 {
-            return Err("battery cutoff_v must be in [0.0, 13.0)".into());
-        }
-        if !self.ambient_temp_c.is_finite() {
-            return Err("battery ambient_temp_c must be finite".into());
-        }
-        Ok(())
+impl Deref for BatteryComponent {
+    type Target = BatteryState;
+
+    fn deref(&self) -> &Self::Target {
+        &self.state
     }
 }
+
+impl DerefMut for BatteryComponent {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.state
+    }
+}
+
+mod model;
+pub use model::BatteryModelSpec;
 
 /// Runtime state of a simulated VEX V5 Smart Battery.
 #[derive(Clone, Copy, Debug)]
@@ -217,30 +197,4 @@ fn effective_resistance(base_ohm: f64, soc: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn discharges_sags_and_shuts_down_when_depleted() {
-        let mut bat = BatteryState::new(BatteryModelSpec {
-            capacity_wh: 0.05,
-            initial_soc: 0.25,
-            ..BatteryModelSpec::default()
-        });
-        assert!(!bat.is_dead);
-        let v_idle = bat.terminal_v;
-        bat.step(10.0, 0.01);
-        assert!(bat.terminal_v < v_idle, "voltage must sag under 10 A load");
-        assert!(bat.capacity_pct() < 25.0);
-
-        for _ in 0..5000 {
-            bat.step(10.0, 0.01);
-            if bat.is_dead {
-                break;
-            }
-        }
-        assert!(bat.is_dead, "battery must die when energy is exhausted");
-        assert_eq!(bat.terminal_v, 0.0);
-        assert_eq!(bat.current_a, 0.0);
-    }
-}
+mod tests;

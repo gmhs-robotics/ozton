@@ -99,6 +99,10 @@ impl Tab {
                 })
             }
             Source::Replay { run, index } => Some(Telemetry {
+                layout: run
+                    .sessions
+                    .get(*index)
+                    .and_then(|s| crate::sim_events::recorded_layout(s)),
                 session: run.sessions.get(*index).cloned(),
                 report: run.reports.get(*index).cloned(),
                 ..Default::default()

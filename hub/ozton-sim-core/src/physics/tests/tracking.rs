@@ -1,5 +1,11 @@
 use super::*;
 
+// Compare the samples firmware can read, including quantization and report cadence.
+fn encoder_revs(world: &PhysicsWorld, port: u8) -> f64 {
+    let motor = &world.motors[usize::from(port - 1)];
+    motor.encoder_position(world.sensors.encoders[&port])
+}
+
 #[test]
 fn wheel_slip_causes_measurable_drift_and_imu_reduces_estimation_error() {
     // Compare:
@@ -33,8 +39,8 @@ fn wheel_slip_causes_measurable_drift_and_imu_reduces_estimation_error() {
         let mut imu_x = 0.0_f64;
         let mut imu_y = 0.0_f64;
 
-        let mut prev_l = world.motors[0].shaft_position_rev();
-        let mut prev_r = world.motors[1].shaft_position_rev();
+        let mut prev_l = encoder_revs(&world, 1);
+        let mut prev_r = encoder_revs(&world, 2);
         let mut max_slip = 0.0_f64;
 
         // Aggressive launch -> hard reverse brake -> spin -> lateral omniwheel disturbance -> forward.
@@ -61,8 +67,8 @@ fn wheel_slip_causes_measurable_drift_and_imu_reduces_estimation_error() {
                 .max(world.chassis.slip_right_mps.abs());
 
             // Motor shaft -> wheel via explicit -0.75 gear ratio.
-            let cur_l = world.motors[0].shaft_position_rev();
-            let cur_r = world.motors[1].shaft_position_rev();
+            let cur_l = encoder_revs(&world, 1);
+            let cur_r = encoder_revs(&world, 2);
             let dl = -(cur_l - prev_l) * 0.75 * TAU * wheel_r;
             let dr = -(cur_r - prev_r) * 0.75 * TAU * wheel_r;
             prev_l = cur_l;
@@ -77,7 +83,8 @@ fn wheel_slip_causes_measurable_drift_and_imu_reduces_estimation_error() {
 
             let imu_h = world
                 .sensors
-                .imu
+                .imus
+                .get(&10)
                 .expect("IMU configured in fixture")
                 .sampled_heading_rad;
             imu_x -= imu_h.sin() * ds;
@@ -134,8 +141,7 @@ fn feedback_reduces_endpoint_error_under_load() {
             world.step(0.001, true);
         }
         let travel = |world: &PhysicsWorld| {
-            let revs =
-                (world.motors[0].shaft_position_rev() + world.motors[1].shaft_position_rev()) / 2.;
+            let revs = (encoder_revs(world, 1) + encoder_revs(world, 2)) / 2.;
             revs * -0.75 * TAU * 1.375 * crate::spec::INCH_M
         };
         let origin = travel(&world);

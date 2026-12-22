@@ -63,11 +63,17 @@ impl MotorState {
         } else {
             (16.0, 12.0, 0.42)
         };
+        let c_th_j_per_c = self.profile.heat_capacity_j_per_c.unwrap_or(c_th_j_per_c);
+        let r_th_c_per_w = self
+            .profile
+            .thermal_resistance_c_per_w
+            .unwrap_or(r_th_c_per_w);
         let p_heat_w = self.current_a * self.current_a * r_arm * heat_fraction;
-        let p_cool_w = (self.temperature_c - MOTOR_AMBIENT_TEMP_C) / r_th_c_per_w;
-        let d_temp = ((p_heat_w - p_cool_w) / c_th_j_per_c) * dt;
-        self.temperature_c =
-            (self.temperature_c + d_temp).clamp(MOTOR_AMBIENT_TEMP_C - 2.0, MOTOR_MAX_TEMP_C);
+        let equilibrium = MOTOR_AMBIENT_TEMP_C + p_heat_w * r_th_c_per_w;
+        // Bound the Euler step at thermal equilibrium even for a small measured heat capacity.
+        let fraction = (dt / (c_th_j_per_c * r_th_c_per_w)).min(1.0);
+        self.temperature_c = (self.temperature_c + fraction * (equilibrium - self.temperature_c))
+            .min(MOTOR_MAX_TEMP_C);
     }
 
     pub fn over_temp_flag(&self) -> bool {

@@ -93,15 +93,17 @@ fn test_drivetrain_spec() -> SimRobotSpec {
         },
     );
     SimRobotSpec {
+        components: Default::default(),
         schema_version: SIM_SPEC_SCHEMA_VERSION,
         name: "Test Bot".into(),
         source: SpecSource::Custom,
         drivetrain_origin: DrivetrainOrigin::default(),
         footprint: FootprintSpec::default(),
         physics: PhysicsParams::default(),
-        brain: Some(BrainDeviceSpec::Mock { screen: None }),
-        battery: Some(BatteryDeviceSpec::Mock {
+        brain: Some(BrainDeviceSpec::default()),
+        battery: Some(BatteryDeviceSpec {
             model: BatteryModelSpec::default(),
+            ..Default::default()
         }),
         bodies,
         joints,
@@ -241,7 +243,10 @@ fn parses_pose_jitter_and_decodes_ipc_commands() {
         decode_command(CMD_CONTROLLER, &input.encode()),
         Some(HubCommand::Controller(c)) if c == input
     ));
-    assert!(matches!(decode_command(CMD_QUIT, &[]), Some(HubCommand::Quit)));
+    assert!(matches!(
+        decode_command(CMD_QUIT, &[]),
+        Some(HubCommand::Quit)
+    ));
 }
 
 #[test]

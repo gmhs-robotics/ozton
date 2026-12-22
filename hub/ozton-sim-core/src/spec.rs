@@ -475,7 +475,7 @@ pub enum ConnectionKind {
         #[serde(default)]
         reverse_direction: bool,
     },
-    /// Reserved architectural slot for future chain/sprocket loops with optional link slack modeling.
+    /// Chain drive with angular travel between taut runs.
     Chain {
         ratio_b_per_a: f64,
         #[serde(default)]
@@ -557,59 +557,32 @@ fn default_chassis_id() -> String {
     "chassis".into()
 }
 
-/// Mandatory V5 Brain / Cortex device (real CAD part or virtual/mock Brain for Brain UI).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "source", rename_all = "snake_case")]
-pub enum BrainDeviceSpec {
-    Cad {
-        body_id: String,
-        occurrence: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        screen: Option<BrainScreenSpec>,
-    },
-    Mock {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        screen: Option<BrainScreenSpec>,
-    },
+/// An installed device can reference a physical CAD occurrence.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct BrainDeviceSpec {
+    pub body_id: Option<String>,
+    pub occurrence: Vec<String>,
+    pub screen: Option<BrainScreenSpec>,
 }
 
 impl BrainDeviceSpec {
     pub fn screen(&self) -> Option<&BrainScreenSpec> {
-        match self {
-            Self::Cad { screen, .. } | Self::Mock { screen } => screen.as_ref(),
-        }
-    }
-
-    pub fn is_mock(&self) -> bool {
-        matches!(self, Self::Mock { .. })
+        self.screen.as_ref()
     }
 }
 
-/// Mandatory V5 Battery device (real CAD part or virtual/mock Battery with real LiFePO4 physics).
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "source", rename_all = "snake_case")]
-pub enum BatteryDeviceSpec {
-    Cad {
-        body_id: String,
-        occurrence: Vec<String>,
-        #[serde(default)]
-        model: BatteryModelSpec,
-    },
-    Mock {
-        #[serde(default)]
-        model: BatteryModelSpec,
-    },
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct BatteryDeviceSpec {
+    pub body_id: Option<String>,
+    pub occurrence: Vec<String>,
+    pub model: BatteryModelSpec,
 }
 
 impl BatteryDeviceSpec {
     pub fn model(&self) -> BatteryModelSpec {
-        match *self {
-            Self::Cad { model, .. } | Self::Mock { model } => model,
-        }
-    }
-
-    pub fn is_mock(&self) -> bool {
-        matches!(self, Self::Mock { .. })
+        self.model
     }
 }
 
@@ -666,6 +639,11 @@ pub struct StartPoseSpec {
 /// Complete runnable simulation robot specification compiled from a canonical `cad/robot.ozcad/` bundle.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct SimRobotSpec {
+    #[serde(
+        default,
+        skip_serializing_if = "crate::components::ComponentProfiles::is_empty"
+    )]
+    pub components: crate::components::ComponentProfiles,
     #[serde(default = "default_schema_version")]
     pub schema_version: u32,
     pub name: String,
@@ -678,10 +656,10 @@ pub struct SimRobotSpec {
     pub footprint: FootprintSpec,
     #[serde(default)]
     pub physics: PhysicsParams,
-    /// Mandatory Cortex/V5 Brain (from CAD or Mock).
+    /// Mandatory Cortex/V5 Brain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brain: Option<BrainDeviceSpec>,
-    /// Mandatory V5 Battery (from CAD or Mock, backed by real LiFePO4 discharge physics).
+    /// Mandatory V5 Battery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battery: Option<BatteryDeviceSpec>,
     #[serde(default)]

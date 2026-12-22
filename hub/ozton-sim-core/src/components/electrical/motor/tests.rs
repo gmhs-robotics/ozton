@@ -111,3 +111,14 @@ fn removing_electrical_cap_keeps_thermal_protection() {
     assert!(m.current_limit_flag());
     assert!(m.current_a <= m.gearset.rated_current_a() * 0.25);
 }
+
+#[test]
+fn pwm_draw_excludes_winding_current_when_braking() {
+    let mut motor = MotorState::new(MotorGearset::Green);
+    motor.applied_voltage_v = -6.;
+    motor.current_a = 2.;
+    motor.torque_nm = -0.5;
+    assert_eq!(motor.bus_current_a(12.), 1.);
+    motor.torque_nm = 0.5;
+    assert_eq!(motor.bus_current_a(12.), 0.);
+}

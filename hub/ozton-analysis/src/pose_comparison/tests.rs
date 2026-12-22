@@ -263,15 +263,13 @@ fn matches_with_shared_clock_even_when_recording_origins_differ() {
     assert_eq!(report["residuals"]["translation_m"]["rms"], 1.0);
 
     let other = recording_with_clock("camera", 200, &[(50, 1.0, 0.0)], Some("clock-b"));
-    assert!(
-        compare(
-            input(&left, "robot"),
-            input(&other, "camera"),
-            Alignment::SharedClock,
-            0.1,
-        )
-        .is_err()
-    );
+    assert!(compare(
+        input(&left, "robot"),
+        input(&other, "camera"),
+        Alignment::SharedClock,
+        0.1,
+    )
+    .is_err());
 }
 
 #[test]
@@ -346,32 +344,55 @@ fn aligns_two_events_and_fuses_the_wrapped_heading() {
     assert_eq!(saved.rows[2].num("second_event_s"), Some(0.201));
     assert_eq!(saved.rows[2].text("input_source"), "camera");
     let before = std::fs::read(&path).unwrap();
-    assert!(
-        fuse_to_recording(
-            input(&left, "robot"),
-            input(&right, "camera"),
-            alignment,
-            0.001,
-            options,
-            &path
-        )
-        .is_err()
-    );
+    assert!(fuse_to_recording(
+        input(&left, "robot"),
+        input(&right, "camera"),
+        alignment,
+        0.001,
+        options,
+        &path
+    )
+    .is_err());
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let empty = temp.path().join("empty.log");
-    assert!(
-        fuse_to_recording(
-            input(&left, "robot"),
-            input(&right, "camera"),
-            Alignment::ElapsedOrigins {
-                left_s: 0.0,
-                right_s: 10.0
-            },
-            0.001,
-            options,
-            &empty
-        )
-        .is_err()
-    );
+    assert!(fuse_to_recording(
+        input(&left, "robot"),
+        input(&right, "camera"),
+        Alignment::ElapsedOrigins {
+            left_s: 0.0,
+            right_s: 10.0
+        },
+        0.001,
+        options,
+        &empty
+    )
+    .is_err());
     assert!(!empty.exists());
+}
+
+#[test]
+fn independent_camera_speed_uses_event_alignment_and_rejects_gaps() {
+    let robot = recording("robot", 1000, &[(0, 0., 0.), (1000, 0., 0.)]);
+    let camera = recording(
+        "camera",
+        8000,
+        &[
+            (100, 0., -PI / 2.),
+            (200, 0.2, -PI / 2.),
+            (1100, 1., -PI / 2.),
+        ],
+    );
+    let track = CameraTrack::aligned(
+        input(&robot, "robot"),
+        input(&camera, "camera"),
+        Alignment::TwoEvents {
+            left_s: [0., 1.],
+            right_s: [0.1, 1.1],
+        },
+        0.12,
+    )
+    .unwrap();
+    let [x, y] = track.velocity(0.02, 0.07).unwrap();
+    assert!(x.abs() < 1e-8 && (y - 2.).abs() < 1e-8);
+    assert_eq!(track.velocity(0.1, 1.0), None);
 }

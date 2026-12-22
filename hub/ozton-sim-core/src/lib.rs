@@ -1,12 +1,12 @@
 //! General-purpose 3D physics core, canonical Robot CAD bundle (`cad/robot.ozcad/`),
 //! real V5 battery & motor models, omniwheel roller friction, and IPC protocol.
 
-pub mod battery;
+pub use components::electrical::{battery, motor};
 pub mod competition;
 pub mod components;
 pub mod field;
 pub mod fields;
-pub mod motor;
+
 pub mod physics;
 pub mod protocol;
 pub mod rng;

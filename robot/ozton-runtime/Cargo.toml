@@ -10,6 +10,7 @@ edition = "2024"
 workspace = true
 
 [dependencies]
+v5-sim.workspace = true
 ozton-field = { workspace = true }
 ozton-localization = { workspace = true }
 ozton-ui = { workspace = true }

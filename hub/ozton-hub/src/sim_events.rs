@@ -151,6 +151,22 @@ pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
     )
 }
 
+pub fn field_layout(id: &str) -> Option<crate::scene::FieldLayout> {
+    use crate::scene::FieldLayout;
+    match id {
+        "empty" | "calibration_arena" | "practice" => Some(FieldLayout::Empty),
+        "override_skills" | "skills" => Some(FieldLayout::Skills),
+        "override_match" | "match" | "override" => Some(FieldLayout::Match),
+        _ => None,
+    }
+}
+
+/// Scores carry the resolved layout, even if a field setup file supplied the material properties.
+pub fn recorded_layout(session: &Session) -> Option<crate::scene::FieldLayout> {
+    let score = sim_score_at(session, session.duration)?;
+    field_layout(&score.field_id)
+}
+
 pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
     let row = s.latest(KIND_SIM_SCORE, t)?;
     let text = row.label("json")?;
@@ -276,6 +292,7 @@ mod tests {
             quat_mq: [0.0, 0.0, 0.0, 1.0],
         }];
         let score = ScoreBreakdown {
+            field_id: "empty".into(),
             blue_score: 18,
             ..Default::default()
         };
@@ -325,6 +342,10 @@ mod tests {
 
         let sc = sim_score_at(session, 0.0).expect("score decoded from .log");
         assert_eq!(sc.blue_score, 18);
+        assert_eq!(
+            recorded_layout(session),
+            Some(crate::scene::FieldLayout::Empty)
+        );
 
         // 2. Transport Receiver roundtrip (live streaming path)
         let mut rx = Receiver::default();

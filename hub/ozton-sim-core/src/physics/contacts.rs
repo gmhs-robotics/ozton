@@ -17,27 +17,12 @@ pub(super) struct AnisotropicCollider {
     pub collider: ColliderHandle,
     pub body: RigidBodyHandle,
     pub parent_body: Option<RigidBodyHandle>,
-    pub joint_index: Option<usize>,
+    pub wheel: crate::components::wheel::Wheel,
     pub kind: WheelSurfaceKind,
     pub spin_axis_local: Vector,
     pub mu_long: Option<f64>,
     pub mu_lat: Option<f64>,
     pub last_slip_mps: f64,
-}
-
-fn stribeck_mu(v_slip: f64, mu_peak: f64, mu_slide: f64) -> f64 {
-    const V_PEAK: f64 = 0.06;
-    let abs_s = v_slip.abs();
-    if abs_s < 1e-6 {
-        return mu_peak;
-    }
-    let ratio = abs_s / V_PEAK;
-    if ratio <= 1.0 {
-        mu_peak
-    } else {
-        let excess = ratio - 1.0;
-        mu_slide + (mu_peak - mu_slide) * (-0.9 * excess).exp()
-    }
 }
 
 impl PhysicsWorld {
@@ -71,17 +56,8 @@ impl PhysicsWorld {
             } else {
                 0.001
             };
-            let reflected_ax = entry
-                .joint_index
-                .and_then(|ji| {
-                    self.engine
-                        .mechanics
-                        .joint_reflected_inertia
-                        .get(ji)
-                        .copied()
-                })
-                .unwrap_or(0.0);
-            let i_spin = (i_body_ax + reflected_ax).max(0.0004);
+            // Rotor inertia was already added to the Rapier body during assembly.
+            let i_spin = i_body_ax.max(1e-9);
 
             let (sys_inv_mass, parent_com, parent_ii) = if let Some(ph) = entry.parent_body {
                 let pb = &self.engine.sim.bodies[ph];
@@ -140,7 +116,16 @@ impl PhysicsWorld {
                         manifold.data.normal
                     }
                     .normalize_or(Vector::Z);
-                    contacts.push((other_body_h, n, p_world, j_n_sum));
+                    let grip = if self.engine.sim.colliders[other_col_h].user_data
+                        == super::world::FLOOR
+                    {
+                        self.field_impl
+                            .components()
+                            .map_or(1., |c| c.grip(p_world.x, p_world.y))
+                    } else {
+                        1.
+                    };
+                    contacts.push((other_body_h, n, p_world, j_n_sum * grip));
                 }
             }
 
@@ -220,59 +205,22 @@ impl PhysicsWorld {
                     let v_roll = v_rel.dot(t_roll);
                     let v_lat = v_rel.dot(t_lat);
 
-                    let mu_lat = entry.mu_lat.unwrap_or(match entry.kind {
-                        WheelSurfaceKind::Omni => params.mu_lat_omni,
-                        WheelSurfaceKind::Traction => params.mu_lat_traction,
-                    });
-
-                    let cap_long = if fidelity.wheel_slip {
-                        let peak = entry.mu_long.unwrap_or(params.mu_long_peak).max(0.05);
-                        let slide =
-                            (params.mu_long_slide * peak / params.mu_long_peak.max(0.1)).min(peak);
-                        (stribeck_mu(v_roll, peak, slide) * j_n).max(1e-9)
-                    } else {
-                        // Allow the full rolling constraint impulse without changing lateral grip.
-                        f64::INFINITY
-                    };
-                    let cap_lat = (mu_lat * j_n).max(1e-9);
-
-                    let mut j_long = (-v_roll / eff_k(t_roll)).clamp(-cap_long, cap_long);
-                    let mut j_lat = match entry.kind {
-                        WheelSurfaceKind::Omni => {
-                            // Omniwheel rollers roll freely along `t_lat`: small Coulomb roller
-                            // breakaway friction + gentle roller bearing viscous damping.
-                            let j_coulomb = (-v_lat / eff_k(t_lat)).clamp(-cap_lat, cap_lat);
-                            let j_visc =
-                                (-params.roller_viscous_drag * v_lat * dt).clamp(-cap_lat, cap_lat);
-                            (j_coulomb + j_visc).clamp(-cap_lat, cap_lat)
-                        }
-                        WheelSurfaceKind::Traction => {
-                            (-v_lat / eff_k(t_lat)).clamp(-cap_lat, cap_lat)
-                        }
-                    };
-
-                    // Elliptical anisotropic friction cone couples longitudinal and lateral caps.
-                    let cone = ((j_long / cap_long).powi(2) + (j_lat / cap_lat).powi(2)).sqrt();
-                    if cone > 1.0 {
-                        j_long /= cone;
-                        j_lat /= cone;
-                    }
-
-                    // Rolling resistance opposing wheel hub travel along `t_roll`.
                     let v_hub = self.engine.sim.bodies[entry.body].linvel() - v_b;
-                    let v_hub_roll = v_hub.dot(t_roll);
-                    let j_rr = if fidelity.drag_and_stiction
-                        && v_hub_roll.abs() > 1e-4
-                        && !other_is_dynamic
-                    {
-                        let rr_cap = params.rolling_resistance_coeff * j_n;
-                        let j_drag = -(v_hub_roll / (sys_inv_mass + 1e-6)) * (dt / 0.025).min(1.0);
-                        j_drag.clamp(-rr_cap, rr_cap) * t_roll
-                    } else {
-                        Vector::ZERO
+                    let patch = crate::components::wheel::Contact {
+                        kind: entry.kind,
+                        peak: entry.mu_long,
+                        lateral: entry.mu_lat,
+                        normal_impulse: j_n,
+                        long_slip: v_roll,
+                        lateral_slip: v_lat,
+                        inv_mass_long: eff_k(t_roll),
+                        inv_mass_lateral: eff_k(t_lat),
+                        hub_speed: v_hub.dot(t_roll),
+                        inv_mass_hub: sys_inv_mass,
+                        fixed_surface: !other_is_dynamic,
                     };
-
-                    (t_roll * j_long + t_lat * j_lat + j_rr, v_roll)
+                    let [j_long, j_lat] = entry.wheel.impulses(patch, &params, dt);
+                    (t_roll * j_long + t_lat * j_lat, v_roll)
                 };
 
                 max_wheel_slip = max_wheel_slip.max(slip_along.abs());

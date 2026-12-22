@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use super::{
     BatteryDeviceSpec, BodySpec, BrainDeviceSpec, BrainScreenSpec, CadModelSpec, CadOverrides,
     ColliderSpec, ColliderSurface, ConnectionKind, DrivetrainOrigin, FootprintSpec, JointKind,
-    JointSpec, MechanicalConnectionSpec, MotorSpec, OnshapeAssemblyId, PhysicsParams, SensorKind,
-    SensorSpec, SimRobotSpec, SpecError, SpecSource, WheelSurfaceKind, SIM_SPEC_SCHEMA_VERSION,
-    identity_quat,
+    JointSpec, MechanicalConnectionSpec, MotorSpec, OnshapeAssemblyId, PhysicsParams,
+    SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorSpec, SimRobotSpec, SpecError, SpecSource,
+    WheelSurfaceKind, identity_quat,
 };
 use crate::{
     motor::MotorGearset,
@@ -285,10 +285,11 @@ impl RobotCadBundle {
                 path: meshes_path.clone(),
                 source,
             })?;
-            file.read_exact(&mut magic).map_err(|source| SpecError::Io {
-                path: meshes_path.clone(),
-                source,
-            })?;
+            file.read_exact(&mut magic)
+                .map_err(|source| SpecError::Io {
+                    path: meshes_path.clone(),
+                    source,
+                })?;
         }
         if &magic != b"glTF" {
             return Err(SpecError::Validation(format!(
@@ -344,7 +345,10 @@ impl RobotCadBundle {
             .battery_model
             .validate()
             .map_err(SpecError::Validation)?;
-        write_json_atomic(&self.bundle_dir.join(BUNDLE_OVERRIDES_FILE), &self.overrides)
+        write_json_atomic(
+            &self.bundle_dir.join(BUNDLE_OVERRIDES_FILE),
+            &self.overrides,
+        )
     }
 
     /// Compile immutable CAD constraints + manual overrides + optional `robot.yaml` into a
@@ -363,18 +367,19 @@ impl RobotCadBundle {
                 .filter(|&m| m > 0.05 && self.constraints.total_mass_kg > 0.05)
                 .map_or(1.0, |reported| reported / self.constraints.total_mass_kg),
         };
-        let extra_mock_mass_kg = if self.overrides.include_mock_component_mass {
-            let brain_m = if self.constraints.detected_brain.is_none() && self.overrides.mock_brain {
-                VEX_BRAIN_MASS_KG
-            } else {
-                0.0
-            };
-            let bat_m = if self.constraints.detected_battery.is_none() && self.overrides.mock_battery
-            {
-                VEX_BATTERY_MASS_KG
-            } else {
-                0.0
-            };
+        let additional_mass_kg = if self.overrides.include_device_mass {
+            let brain_m =
+                if self.constraints.detected_brain.is_none() && self.overrides.include_brain {
+                    VEX_BRAIN_MASS_KG
+                } else {
+                    0.0
+                };
+            let bat_m =
+                if self.constraints.detected_battery.is_none() && self.overrides.include_battery {
+                    VEX_BATTERY_MASS_KG
+                } else {
+                    0.0
+                };
             brain_m + bat_m
         } else {
             0.0
@@ -432,12 +437,14 @@ impl RobotCadBundle {
             };
             let base_mass = (cb.mass_kg * mass_scale).max(0.01);
             let final_mass = if cb.is_chassis {
-                base_mass + extra_mock_mass_kg
+                base_mass + additional_mass_kg
             } else {
                 base_mass
             };
             let inertia_factor = final_mass / cb.mass_kg.max(1e-6);
-            let inertia_diag_kg_m2 = cb.inertia_diag_kg_m2.map(|i| (i * inertia_factor).max(1e-5));
+            let inertia_diag_kg_m2 = cb
+                .inertia_diag_kg_m2
+                .map(|i| (i * inertia_factor).max(1e-5));
             body_occurrences.insert(cb.id.clone(), cb.occurrences.clone());
             bodies.push(BodySpec {
                 id: cb.id.clone(),
@@ -509,10 +516,13 @@ impl RobotCadBundle {
                 onshape_feature_id: Some(rel.onshape_feature_id.clone()),
                 joint_a: rel.joint_a.clone(),
                 joint_b: rel.joint_b.clone(),
-                kind: ConnectionKind::GearRelation {
-                    ratio_b_per_a,
-                    reverse_direction,
-                },
+                kind: self.overrides.components.chains.get(&rel.id).map_or(
+                    ConnectionKind::GearRelation {
+                        ratio_b_per_a,
+                        reverse_direction,
+                    },
+                    |chain| chain.connect(ratio_b_per_a),
+                ),
                 efficiency: rel.efficiency,
             });
         }
@@ -532,9 +542,7 @@ impl RobotCadBundle {
                 Some(explicit) => explicit.clone(),
                 None => m.auto_revolute_joint_id.clone(),
             };
-            let gearset = ov
-                .and_then(|o| o.gearset)
-                .unwrap_or(m.default_gearset);
+            let gearset = ov.and_then(|o| o.gearset).unwrap_or(m.default_gearset);
             let reversed = ov.and_then(|o| o.reversed).unwrap_or(false);
             let port = free_ports.pop_first().ok_or_else(|| {
                 SpecError::Validation(format!(
@@ -560,7 +568,9 @@ impl RobotCadBundle {
             let pos_onshape = ov
                 .and_then(|o| o.position_onshape_m)
                 .unwrap_or(s.position_onshape_m);
-            let mut rpy = ov.and_then(|o| o.rpy_onshape_rad).unwrap_or(s.rpy_onshape_rad);
+            let mut rpy = ov
+                .and_then(|o| o.rpy_onshape_rad)
+                .unwrap_or(s.rpy_onshape_rad);
             let mount_m = if s.body_id == chassis_id {
                 rpy[2] -= origin.yaw_in_onshape_rad;
                 origin.point_to_drivetrain(pos_onshape)
@@ -651,35 +661,38 @@ impl RobotCadBundle {
                 }
                 s
             });
-            Some(BrainDeviceSpec::Cad {
-                body_id: cad_brain.body_id.clone(),
+            Some(BrainDeviceSpec {
+                body_id: Some(cad_brain.body_id.clone()),
                 occurrence: cad_brain.occurrence.clone(),
                 screen,
             })
-        } else if self.overrides.mock_brain {
-            Some(BrainDeviceSpec::Mock {
-                screen: self.overrides.mock_brain_screen.clone(),
+        } else if self.overrides.include_brain {
+            Some(BrainDeviceSpec {
+                screen: self.overrides.brain_screen.clone(),
+                ..Default::default()
             })
         } else {
             None
         };
 
         let battery = if let Some(cad_bat) = &self.constraints.detected_battery {
-            Some(BatteryDeviceSpec::Cad {
-                body_id: cad_bat.body_id.clone(),
+            Some(BatteryDeviceSpec {
+                body_id: Some(cad_bat.body_id.clone()),
                 occurrence: cad_bat.occurrence.clone(),
                 model: self.overrides.battery_model,
             })
-        } else if self.overrides.mock_battery {
-            Some(BatteryDeviceSpec::Mock {
+        } else if self.overrides.include_battery {
+            Some(BatteryDeviceSpec {
                 model: self.overrides.battery_model,
+                ..Default::default()
             })
         } else {
             None
         };
 
         let glb_path = Path::new(BUNDLE_DIR).join(&self.manifest.meshes_file);
-        let spec = SimRobotSpec {
+        let mut spec = SimRobotSpec {
+            components: self.overrides.components.clone(),
             schema_version: SIM_SPEC_SCHEMA_VERSION,
             name: self.manifest.name.clone(),
             source: SpecSource::Onshape {
@@ -716,6 +729,8 @@ impl RobotCadBundle {
             start_poses: self.overrides.start_poses.clone(),
         };
 
+        crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)
+            .map_err(SpecError::Validation)?;
         let resolved = match robot {
             Some(robot) => spec.with_project_devices(robot)?,
             None => spec,

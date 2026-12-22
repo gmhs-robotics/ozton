@@ -1,7 +1,7 @@
 //! Local stdio MCP adapter. Connects to the single running Ozton Hub instance
 //! when available (zero re-parse, works on open logs and live USB captures) and
 //! falls back cleanly to standalone CLI dispatch.
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 const SESSION_TOOLS: &[&str] = &[
     "inspect",
@@ -260,6 +260,7 @@ const TOOLS: &[ToolDef] = &[
             ("count", "optional_integer"),
             ("duration_s", "optional_number"),
             ("jitter_mm", "optional_number"),
+            ("heading_jitter_deg","optional_number"),
             ("workers", "optional_integer"),
         ],
     ),
@@ -271,6 +272,7 @@ const TOOLS: &[ToolDef] = &[
             ("log", "string"),
             ("max_iters", "optional_integer"),
             ("out_params_json", "optional_string"),
+            ("camera_json","optional_string"),
         ],
     ),
     (
@@ -439,6 +441,10 @@ fn call(params: &Value) -> Result<Value, String> {
             duration_s,
             jitter_mm,
             workers,
+            match input.get("heading_jitter_deg") {
+                None => "0".into(),
+                Some(v) => format_arg("heading_jitter_deg", "optional_number", v)?,
+            },
         ]);
     }
     if name == "sim_calibrate" {
@@ -462,6 +468,12 @@ fn call(params: &Value) -> Result<Value, String> {
         ];
         if let Some(v) = input.get("out_params_json") {
             args.push(format_arg("out_params_json", "optional_string", v)?);
+        }
+        if let Some(v) = input.get("camera_json") {
+            if args.len() == 4 {
+                args.push(String::new());
+            }
+            args.push(format_arg("camera_json", "optional_string", v)?);
         }
         return crate::agent::dispatch(&args);
     }
@@ -664,12 +676,10 @@ mod tests {
             .iter()
             .find(|t| t["name"] == "inspect")
             .expect("inspect tool");
-        assert!(
-            inspect["inputSchema"]["required"]
-                .as_array()
-                .expect("required array")
-                .is_empty()
-        );
+        assert!(inspect["inputSchema"]["required"]
+            .as_array()
+            .expect("required array")
+            .is_empty());
     }
 
     #[test]
@@ -689,12 +699,10 @@ mod tests {
         });
         let response = message(&request.to_string()).unwrap();
         assert_eq!(response["result"]["isError"], true);
-        assert!(
-            response["result"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("both elapsed origins")
-        );
+        assert!(response["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("both elapsed origins"));
     }
 
     #[test]

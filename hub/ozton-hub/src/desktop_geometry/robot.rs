@@ -116,12 +116,13 @@ impl RobotCache {
 
 #[cfg(test)]
 mod tests {
-    use ozton_sim_core::{CadModelSpec, SIM_SPEC_SCHEMA_VERSION, SpecSource};
+    use ozton_sim_core::{CadModelSpec, SpecSource, SIM_SPEC_SCHEMA_VERSION};
 
     use super::*;
 
     fn test_spec(path: PathBuf) -> SimRobotSpec {
         SimRobotSpec {
+            components: Default::default(),
             schema_version: SIM_SPEC_SCHEMA_VERSION,
             name: "Test".into(),
             source: SpecSource::Custom,

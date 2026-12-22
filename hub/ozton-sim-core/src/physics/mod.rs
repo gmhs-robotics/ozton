@@ -5,11 +5,11 @@ mod mechanics;
 mod sensors;
 #[cfg(test)]
 mod tests;
-mod world;
-
+pub(crate) mod world;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+pub(crate) use world::pose;
 
 use crate::{
     components::{BatteryComponent, BrainComponent},
@@ -93,7 +93,8 @@ pub struct AdiPortState {
 
 #[derive(Clone, Debug, Default)]
 pub struct SensorSnapshot {
-    pub imu: Option<ImuSensorState>,
+    pub encoders: BTreeMap<u8, crate::motor::encoder::EncoderSample>,
+    pub imus: BTreeMap<u8, ImuSensorState>,
     pub distances: BTreeMap<u8, DistanceSensorState>,
     pub rotations: BTreeMap<u8, RotationSensorState>,
 }
@@ -138,12 +139,16 @@ impl PhysicsWorld {
     pub fn from_parts(
         robot: SimRobotSpec,
         field_impl: Box<dyn CompetitionField>,
-        field_spec: FieldSpec,
+        mut field_spec: FieldSpec,
         start_pose: (f64, f64, f64),
         seed: u64,
     ) -> Self {
         let (motors, sensors) = Self::devices(&robot, start_pose);
-        let engine = world::Engine::new(&robot, &field_spec, start_pose);
+        let parts = field_impl.components();
+        if let Some(c) = parts {
+            c.place(&mut field_spec, seed);
+        }
+        let engine = world::Engine::new(&robot, &field_spec, start_pose, parts);
         let battery = BatteryComponent::from_spec(robot.battery.as_ref());
         let brain = BrainComponent::from_spec(robot.brain.as_ref(), &battery);
         let battery_v = battery.terminal_v;
@@ -195,8 +200,15 @@ impl PhysicsWorld {
                 let mut st = MotorState::new(m.gearset);
                 st.mounted_reversed = m.reversed;
                 st.reverse = m.firmware_reversed;
-                st.torque_scale = robot.physics.motor_torque_scale;
-                st.speed_scale = robot.physics.motor_speed_scale;
+                st.configure(
+                    robot
+                        .components
+                        .motors
+                        .get(&m.id)
+                        .copied()
+                        .unwrap_or_default(),
+                    &robot.physics,
+                );
                 motors[(m.port - 1) as usize] = st;
             }
         }
@@ -204,17 +216,20 @@ impl PhysicsWorld {
         for s in &robot.sensors {
             match s.kind {
                 SensorKind::Imu => {
-                    sensors.imu = Some(ImuSensorState {
-                        port: s.port,
-                        heading_zero_rad: start_pose.2,
-                        sampled_heading_rad: start_pose.2,
-                        calib_until_ms: 0,
-                        ready_timestamp_ms: 1,
-                        pitch_rad: 0.0,
-                        roll_rad: 0.0,
-                        gyro_dps: [0.0; 3],
-                        accel_g: [0.0, 0.0, 1.0],
-                    });
+                    sensors.imus.insert(
+                        s.port,
+                        ImuSensorState {
+                            port: s.port,
+                            heading_zero_rad: start_pose.2,
+                            sampled_heading_rad: start_pose.2,
+                            calib_until_ms: 0,
+                            ready_timestamp_ms: 1,
+                            pitch_rad: 0.0,
+                            roll_rad: 0.0,
+                            gyro_dps: [0.0; 3],
+                            accel_g: [0.0, 0.0, 1.0],
+                        },
+                    );
                 }
                 SensorKind::Distance => {
                     sensors.distances.insert(
@@ -269,15 +284,15 @@ impl PhysicsWorld {
         let steps = (dt_s / 0.0005).ceil() as usize;
         let dt = dt_s / steps as f64;
         for _ in 0..steps {
-            self.prepare_step();
             self.step_mechanics(dt);
             self.engine.sim.integration_parameters.dt = dt;
             self.engine.sim.step();
             self.step_contact_surfaces(dt);
-            self.read_world(dt);
+            self.read_world();
             self.read_joints();
-            self.sample_sensors(dt);
+            self.step_power(dt);
             self.sim_time_s += dt;
+            self.sample_sensors(dt);
         }
     }
 
@@ -285,8 +300,7 @@ impl PhysicsWorld {
         self.robot.physics = params;
         self.engine.update_mass(&self.robot);
         for m in &mut self.motors {
-            m.torque_scale = params.motor_torque_scale;
-            m.speed_scale = params.motor_speed_scale;
+            m.calibrate(&params);
             if !params.fidelity.thermal_simulation {
                 m.cool_down();
             }
@@ -361,7 +375,12 @@ impl PhysicsWorld {
         self.brain = BrainComponent::from_spec(self.robot.brain.as_ref(), &self.battery);
         self.battery_v = self.battery.terminal_v;
         self.battery_current_a = self.battery.current_a;
-        self.engine = world::Engine::new(&self.robot, &self.field_spec, pose);
+        self.engine = world::Engine::new(
+            &self.robot,
+            &self.field_spec,
+            pose,
+            self.field_impl.components(),
+        );
         self.chassis = ChassisTruth {
             heading_rad,
             ..Default::default()
@@ -375,17 +394,19 @@ impl PhysicsWorld {
         self.reset_pose(start_pose.0, start_pose.1, start_pose.2);
     }
 
-    pub fn start_imu_calibration(&mut self, now_ms: u32) {
+    pub fn start_imu_calibration(&mut self, port: u8, now_ms: u32) {
         let h = self.chassis.heading_rad;
-        if let Some(imu) = &mut self.sensors.imu {
-            imu.calib_until_ms = now_ms.saturating_add(60);
+        let duration = self.engine.sensors.zero(Some(port), h, true);
+        if let Some(imu) = self.sensors.imus.get_mut(&port) {
+            imu.calib_until_ms = now_ms.saturating_add(duration);
             imu.heading_zero_rad = h;
             imu.sampled_heading_rad = h;
         }
     }
 
     pub fn zero_imu_heading(&mut self, heading_rad: f64) {
-        if let Some(imu) = &mut self.sensors.imu {
+        self.engine.sensors.zero(None, heading_rad, false);
+        for imu in self.sensors.imus.values_mut() {
             imu.heading_zero_rad = heading_rad;
             imu.sampled_heading_rad = heading_rad;
         }

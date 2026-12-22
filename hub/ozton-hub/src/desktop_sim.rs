@@ -198,11 +198,8 @@ impl Sim {
     }
 
     pub fn field_layout(&self) -> crate::scene::FieldLayout {
-        match self.effective_field_id() {
-            "empty" | "calibration_arena" => crate::scene::FieldLayout::Empty,
-            "override_skills" => crate::scene::FieldLayout::Skills,
-            _ => crate::scene::FieldLayout::Match,
-        }
+        crate::sim_events::field_layout(self.effective_field_id())
+            .unwrap_or(crate::scene::FieldLayout::Match)
     }
 
     pub fn refresh_routes(&mut self, root: Option<&Path>) {
