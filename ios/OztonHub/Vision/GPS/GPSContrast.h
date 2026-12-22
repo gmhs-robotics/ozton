@@ -15,6 +15,7 @@ inline float median3(float a, float b, float c) {
 struct ColumnSample {
     float top;
     float bot;
+    float centerContrast;
     float dark;
     float light;
     float sep;
@@ -39,6 +40,10 @@ ColumnSample sampleStripColumn(texture2d<half, access::sample> luma, float3 topC
     if (rowPx < 1.0f || colPx < 1.0f || !inImage(luma, a) || !inImage(luma, b)) return s;
 
     s.opticsOK = true;
+    float centerTop = lumaAt(luma, a), centerBot = lumaAt(luma, b);
+    s.centerContrast = centerBot - centerTop;
+    s.top = centerTop;
+    s.bot = centerBot;
     if (colPx >= 3.0f) {
         float2 t0, t2, b0, b2;
         if (projectGPSPoint(topCenter - 0.18f * column + 0.5f * row, K, t0) &&
@@ -46,20 +51,14 @@ ColumnSample sampleStripColumn(texture2d<half, access::sample> luma, float3 topC
             projectGPSPoint(topCenter - 0.18f * column + 1.5f * row, K, b0) &&
             projectGPSPoint(topCenter + 0.18f * column + 1.5f * row, K, b2) &&
             inImage(luma, t0) && inImage(luma, t2) && inImage(luma, b0) && inImage(luma, b2)) {
-            float tv0 = lumaAt(luma, t0), tv1 = lumaAt(luma, a), tv2 = lumaAt(luma, t2);
-            float bv0 = lumaAt(luma, b0), bv1 = lumaAt(luma, b), bv2 = lumaAt(luma, b2);
+            float tv0 = lumaAt(luma, t0), tv1 = centerTop, tv2 = lumaAt(luma, t2);
+            float bv0 = lumaAt(luma, b0), bv1 = centerBot, bv2 = lumaAt(luma, b2);
             s.top = median3(tv0, tv1, tv2);
             s.bot = median3(bv0, bv1, bv2);
             float topSpread = max(tv0, max(tv1, tv2)) - min(tv0, min(tv1, tv2));
             float botSpread = max(bv0, max(bv1, bv2)) - min(bv0, min(bv1, bv2));
             s.spread = max(topSpread, botSpread);
-        } else {
-            s.top = lumaAt(luma, a);
-            s.bot = lumaAt(luma, b);
         }
-    } else {
-        s.top = lumaAt(luma, a);
-        s.bot = lumaAt(luma, b);
     }
 
     s.dark = min(s.top, s.bot);
@@ -152,6 +151,25 @@ ColumnEvidence classifyColumn(ColumnSample s, LocalContrastModel model, bool exp
         return ColumnEvidence::unreadable;
     }
     return (rawDiff > 0.0f) == expectedDarkTop ? ColumnEvidence::matching : ColumnEvidence::conflicting;
+}
+
+ColumnEvidence readProjectedColumn(thread const ColumnSample *ring, uint columnCount,
+                                    uint index, bool expectedDarkTop) {
+    ColumnSample s = ring[index % kRingSize];
+    if (!s.opticsOK || s.clipped) return ColumnEvidence::unreadable;
+
+    // A clear Manchester pair can sit across a shadow boundary where neither
+    // neighboring window describes it. Preserve that direct measurement when
+    // the center pair agrees with the wider samples. Word verification still
+    // checks the observed polarity against the registered non-repeating code.
+    bool centerDarkTop = s.centerContrast > 0.0f;
+    if (abs(s.centerContrast) >= kGPSMinCodeContrast && s.sep >= kGPSMinCodeContrast &&
+        centerDarkTop == (s.bot > s.top)) {
+        return centerDarkTop == expectedDarkTop
+            ? ColumnEvidence::matching : ColumnEvidence::conflicting;
+    }
+    LocalContrastModel model = selectLocalModel(ring, columnCount, int(index), s);
+    return classifyColumn(s, model, expectedDarkTop, kGPSMinRelativeContrast);
 }
 
 } // namespace

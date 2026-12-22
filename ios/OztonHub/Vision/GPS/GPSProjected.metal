@@ -57,10 +57,8 @@ kernel void gpsProjected(texture2d<half, access::sample> luma [[texture(0)]],
                 luma, start + (float(ahead) + 0.5f) * column, column, row, K
             );
         }
-        ColumnSample current = ring[i % kRingSize];
-        LocalContrastModel model = selectLocalModel(ring, columnCount, int(i), current);
         bool expectedDarkTop = code[(strip.identity.y + i) % 510] != 0;
-        ColumnEvidence evidence = classifyColumn(current, model, expectedDarkTop, kGPSMinRelativeContrast);
+        ColumnEvidence evidence = readProjectedColumn(ring, columnCount, i, expectedDarkTop);
         if (evidence == ColumnEvidence::matching) includeColumns(observed, i, 1);
         matches = (matches << 1) | uint(evidence == ColumnEvidence::matching);
         conflicts = (conflicts << 1) | uint(evidence == ColumnEvidence::conflicting);
