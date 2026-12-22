@@ -42,6 +42,8 @@
 		B40000000000000000000001 /* OztonTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000001 /* OztonTheme.swift */; };
 		B40000000000000000000002 /* CameraPreviewLayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000002 /* CameraPreviewLayerView.swift */; };
 		B40000000000000000000003 /* FieldOverlayCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000003 /* FieldOverlayCanvas.swift */; };
+		B40000000000000000000008 /* FieldOverlayProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000008 /* FieldOverlayProjection.swift */; };
+		B40000000000000000000009 /* ScannerOverlayState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000009 /* ScannerOverlayState.swift */; };
 		B40000000000000000000004 /* FieldScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000004 /* FieldScannerView.swift */; };
 		B40000000000000000000005 /* HubWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000005 /* HubWorkspaceView.swift */; };
 		B40000000000000000000006 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F40000000000000000000006 /* SettingsView.swift */; };
@@ -56,6 +58,7 @@
 		B20000000000000000000006 /* CameraPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000006 /* CameraPublisherTests.swift */; };
 		B20000000000000000000014 /* PoseBatchPublisherTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000014 /* PoseBatchPublisherTests.swift */; };
 		B20000000000000000000012 /* ScannerDiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000012 /* ScannerDiagnosticsTests.swift */; };
+		B20000000000000000000018 /* FieldOverlayProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000018 /* FieldOverlayProjectionTests.swift */; };
 		B20000000000000000000070 /* CameraPoseTrackerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000070 /* CameraPoseTrackerTests.swift */; };
 		B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000007 /* GpsFieldGeometryTests.swift */; };
 		B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20000000000000000000008 /* GpsPoseSolverTests.swift */; };
@@ -141,6 +144,8 @@
 		F40000000000000000000001 /* OztonTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OztonTheme.swift; path = "OztonHub/Theme/OztonTheme.swift"; sourceTree = SOURCE_ROOT; };
 		F40000000000000000000002 /* CameraPreviewLayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreviewLayerView.swift; sourceTree = "<group>"; };
 		F40000000000000000000003 /* FieldOverlayCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldOverlayCanvas.swift; sourceTree = "<group>"; };
+		F40000000000000000000008 /* FieldOverlayProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldOverlayProjection.swift; sourceTree = "<group>"; };
+		F40000000000000000000009 /* ScannerOverlayState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerOverlayState.swift; sourceTree = "<group>"; };
 		F40000000000000000000004 /* FieldScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldScannerView.swift; sourceTree = "<group>"; };
 		F40000000000000000000005 /* HubWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HubWorkspaceView.swift; sourceTree = "<group>"; };
 		F40000000000000000000006 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -155,6 +160,7 @@
 		F20000000000000000000006 /* CameraPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPublisherTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000014 /* PoseBatchPublisherTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PoseBatchPublisherTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000012 /* ScannerDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerDiagnosticsTests.swift; sourceTree = "<group>"; };
+		F20000000000000000000018 /* FieldOverlayProjectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FieldOverlayProjectionTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000070 /* CameraPoseTrackerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPoseTrackerTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000007 /* GpsFieldGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsFieldGeometryTests.swift; sourceTree = "<group>"; };
 		F20000000000000000000008 /* GpsPoseSolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GpsPoseSolverTests.swift; sourceTree = "<group>"; };
@@ -324,6 +330,8 @@
 				F10000000000000000000014 /* CameraPublisherSectionView.swift */,
 				F40000000000000000000002 /* CameraPreviewLayerView.swift */,
 				F40000000000000000000003 /* FieldOverlayCanvas.swift */,
+				F40000000000000000000008 /* FieldOverlayProjection.swift */,
+				F40000000000000000000009 /* ScannerOverlayState.swift */,
 				F40000000000000000000004 /* FieldScannerView.swift */,
 				F71000000000000000000006 /* TripodReferenceView.swift */,
 				F71000000000000000000005 /* TripodSetupView.swift */,
@@ -358,6 +366,7 @@
 				F20000000000000000000006 /* CameraPublisherTests.swift */,
 				F20000000000000000000014 /* PoseBatchPublisherTests.swift */,
 				F20000000000000000000012 /* ScannerDiagnosticsTests.swift */,
+				F20000000000000000000018 /* FieldOverlayProjectionTests.swift */,
 				F20000000000000000000070 /* CameraPoseTrackerTests.swift */,
 				F20000000000000000000007 /* GpsFieldGeometryTests.swift */,
 				F20000000000000000000008 /* GpsPoseSolverTests.swift */,
@@ -527,6 +536,8 @@
 				B40000000000000000000001 /* OztonTheme.swift in Sources */,
 				B40000000000000000000002 /* CameraPreviewLayerView.swift in Sources */,
 				B40000000000000000000003 /* FieldOverlayCanvas.swift in Sources */,
+				B40000000000000000000008 /* FieldOverlayProjection.swift in Sources */,
+				B40000000000000000000009 /* ScannerOverlayState.swift in Sources */,
 				B40000000000000000000004 /* FieldScannerView.swift in Sources */,
 				B71000000000000000000006 /* TripodReferenceView.swift in Sources */,
 				B71000000000000000000005 /* TripodSetupView.swift in Sources */,
@@ -559,6 +570,7 @@
 				B20000000000000000000006 /* CameraPublisherTests.swift in Sources */,
 				B20000000000000000000014 /* PoseBatchPublisherTests.swift in Sources */,
 				B20000000000000000000012 /* ScannerDiagnosticsTests.swift in Sources */,
+				B20000000000000000000018 /* FieldOverlayProjectionTests.swift in Sources */,
 				B20000000000000000000070 /* CameraPoseTrackerTests.swift in Sources */,
 				B20000000000000000000007 /* GpsFieldGeometryTests.swift in Sources */,
 				B20000000000000000000008 /* GpsPoseSolverTests.swift in Sources */,
