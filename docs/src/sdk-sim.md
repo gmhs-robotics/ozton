@@ -9,7 +9,10 @@ Ozton includes a CAD-driven 3D simulator built with Rapier 3D so you can test re
 | `hub/ozton-sim-core` | Canonical `cad/robot.ozcad/` bundle loader/compiler, Rapier 3D physics world, explicit revolute joints & gear relations, V5 11W/5.5W motor & realistic 4S LiFePO4 battery models, anisotropic omniwheel roller contacts, sensors, and game-piece/field layouts. |
 | `hub/ozton-sim-onshape` | Onshape-URL-only REST importer (`bundle.json`, `meshes.glb`, `constraints.json`, `overrides.json`), explicit mate & gear-relation extractor, direct motor-to-revolute auto-detection, and VEX part recognizer. |
 | `hub/ozton-sim-opt` | Real-log physics calibration, Rayon batch runner, and unified recording codec. |
-| `hub/ozton-sim` (`vex-sdk-mock`) | Host C ABI bridge implementing VEX V5 SDK calls (motors, sensors, battery, Brain screen, and USB serial IPC) so robot code runs unmodified on Linux/macOS. |
+| `hub/ozton-sim` (`vex-sdk-mock`) | Host C ABI bridge implementing VEX V5 SDK calls (motors, sensors, battery, Brain screen, and USB serial IPC) so robot code runs unmodified on compatible desktop builds. |
+| `robot/v5-sim` | Optional observations for Rust V5 projects, re-exported as `ozton::sim`. |
+
+See [Robot components and simulation accuracy](sim-components.md) for CAD bindings, non-Ozton projects, physical goals and real-world validation.
 
 ## Standalone 28002A drivetrain example
 
@@ -17,7 +20,7 @@ The repository ships a standalone CAD-driven drivetrain simulation under `exampl
 
 - `Cargo.toml` — depends on `../../robot/ozton` and `vexide = "=0.9.0-beta.1"`.
 - `robot.yaml` — V5 Smart Port wiring (`6` drive motors + IMU) and drivetrain extents relative to the drivetrain origin.
-- `cad/robot.ozcad/` — canonical Onshape CAD bundle storing both meshes (`meshes.glb`) and explicit constraints (`constraints.json`) relative to the Onshape origin `(0, 0, 0)`, plus persisted user overrides (`overrides.json` with mock Brain + Battery and Brain port bindings).
+- `cad/robot.ozcad/` — canonical Onshape CAD bundle storing both meshes (`meshes.glb`) and explicit constraints (`constraints.json`) relative to the Onshape origin `(0, 0, 0)`, plus persisted user overrides (`overrides.json` with added Brain and Battery devices and Brain port bindings).
 - `src/main.rs` — standalone autonomous & driver-control firmware verifying straight drive, reverse, and differential turning on omniwheels.
 
 Enter the simulator shell and build/run headless CLI tooling:
@@ -72,7 +75,7 @@ Run `cargo test --release --manifest-path hub/Cargo.toml --locked -p ozton-sim-c
 1. Save your Onshape API keys to `~/.config/ozton/onshape.json` (or set `ONSHAPE_ACCESS_KEY` and `ONSHAPE_SECRET_KEY`).
 2. Open the robot project folder in Hub, go to **Robot → Simulation**, paste the Onshape assembly URL (`https://cad.onshape.com/documents/<did>/{w|v|m}/<id>/e/<eid>`), and click **Fetch from Onshape**. Hub fetches the assembly definition, element metadata, mass properties, and binary GLB from the same pinned microversion and writes `cad/robot.ozcad/`.
 3. Inspect and override any imported settings in **Robot → Simulation**:
-   - **V5 Brain & Battery (Required)**: Every simulated robot requires a V5 Brain and a V5 Battery. When the CAD assembly does not yet include them, enable **Mock V5 Brain** and **Mock V5 Battery** and configure the realistic battery model (`initial_soc`, capacity, resistance, cutoff).
+   - **V5 Brain & Battery (Required)**: Every simulated robot requires a V5 Brain and a V5 Battery. When the CAD assembly does not yet include them, enable **Add V5 Brain** and **Add V5 Battery** and configure the realistic battery model (`initial_soc`, capacity, resistance, cutoff).
    - **Brain Port Wiring (`robot.yaml`)**: Wires are never modeled in CAD — bind each CAD motor or sensor to its V5 Smart Port in `robot.yaml`.
    - **Coordinate Origins**: The Onshape assembly origin `(0, 0, 0)` is strictly a CAD reference frame; inspect or override the separate **Drivetrain Origin** used for Ozton localization and kinematics.
    - **Motor → Revolute Mate Assignments**: Auto-detection only assigns a motor when a part is directly mated to it with an explicit Onshape `REVOLUTE` mate. Override any motor's assigned revolute mate, cartridge, or direction here.

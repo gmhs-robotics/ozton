@@ -5,12 +5,17 @@
 //! windows, and calibrates `PhysicsParams` using an in-process `PhysicsWorld` rollout
 //! evaluator coupled with Nelder-Mead simplex + bounded coordinate refinement.
 
+mod observations;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::PathBuf,
 };
 
-use ozton_analysis::log::{self, Row, Session};
+pub use observations::CameraReference;
+use ozton_analysis::{
+    log::{self, Row, Session},
+    pose_comparison::CameraTrack,
+};
 use ozton_sim_core::{
     ColliderSurface, MotorBrakeMode, MotorControlMode, PhysicsParams, PhysicsWorld, SimRobotSpec,
 };
@@ -74,6 +79,8 @@ struct MotorDriveCommand {
 
 #[derive(Clone, Debug)]
 struct CalibrationStep {
+    radius_m: f64,
+    camera_velocity: Option<[f64; 2]>,
     dt_s: f64,
     left_mps: f64,
     right_mps: f64,
@@ -120,6 +127,15 @@ pub fn calibrate_from_sessions(
     sessions: &[Session],
     cfg: &CalibrationConfig,
 ) -> Result<CalibrationReport, OptError> {
+    fit(spec, sessions, cfg, None)
+}
+
+fn fit(
+    spec: &SimRobotSpec,
+    sessions: &[Session],
+    cfg: &CalibrationConfig,
+    camera: Option<&CameraTrack>,
+) -> Result<CalibrationReport, OptError> {
     if sessions.is_empty() {
         return Err(OptError::Calibration(
             "no decoded sessions found in input logs".into(),
@@ -132,7 +148,7 @@ pub fn calibrate_from_sessions(
             "CAD SimRobotSpec has no motors mechanically coupled to wheel bodies".into(),
         ));
     }
-    let half_track_m = infer_half_track_m(spec);
+
     let default_wheel_r_m = infer_wheel_radius_m(spec);
 
     let mut all_segments = Vec::new();
@@ -141,12 +157,8 @@ pub fn calibrate_from_sessions(
     let mut used_pulse_rows = false;
 
     for session in sessions {
-        let (mut segs, has_m, has_y, has_p) = extract_segments_from_session(
-            session,
-            &drive_motors,
-            half_track_m,
-            default_wheel_r_m,
-        );
+        let (mut segs, has_m, has_y, has_p) =
+            extract_segments_from_session(session, &drive_motors, camera, default_wheel_r_m);
         used_motor_rows |= has_m;
         used_yaw_rows |= has_y;
         used_pulse_rows |= has_p;
@@ -164,6 +176,25 @@ pub fn calibrate_from_sessions(
         apply_chronological_holdout_split(&mut segments, cfg.holdout_fraction);
     let samples_used = train_count + holdout_count;
 
+    let camera_counts = segments
+        .iter()
+        .flat_map(|s| &s.steps)
+        .filter(|s| s.camera_velocity.is_some())
+        .fold([0usize; 2], |mut totals, s| {
+            totals[usize::from(s.in_holdout)] += 1;
+            totals
+        });
+    let missing_commands = segments.iter().flat_map(|s| &s.steps).any(|s| {
+        s.motor_cmds.len() != drive_motors.len()
+            && !(s.motor_cmds.is_empty()
+                && s.fallback_left_v.is_some()
+                && s.fallback_right_v.is_some())
+    });
+    if camera.is_some()
+        && (camera_counts.contains(&0) || missing_commands || !(used_motor_rows || used_pulse_rows))
+    {
+        return Err(OptError::Calibration("camera fitting requires recorded inputs and trusted aligned camera intervals in training and holdout".into()));
+    }
     let initial_params = spec.physics;
     let x0 = params_to_vec(&initial_params);
     let bounds = param_bounds();
@@ -172,17 +203,17 @@ pub fn calibrate_from_sessions(
         .map_err(OptError::Calibration)?;
 
     let (train_rmse_before, holdout_rmse_before) =
-        evaluate_segments_with_world(&mut world, &initial_params, &segments, half_track_m);
+        evaluate_segments_with_world(&mut world, &initial_params, &segments);
 
     let (best_x, _, _, iterations) =
         optimize_bounded_nelder_mead(&x0, &bounds, cfg.max_iterations.max(1), |x| {
             let cand = vec_to_params(x, &initial_params);
-            evaluate_segments_with_world(&mut world, &cand, &segments, half_track_m).0
+            evaluate_segments_with_world(&mut world, &cand, &segments).0
         });
 
     let fitted_params = vec_to_params(&best_x, &initial_params);
     let (train_rmse_after, holdout_rmse_after) =
-        evaluate_segments_with_world(&mut world, &fitted_params, &segments, half_track_m);
+        evaluate_segments_with_world(&mut world, &fitted_params, &segments);
 
     let mut notes = vec![
         format!(
@@ -206,6 +237,17 @@ pub fn calibrate_from_sessions(
             fitted_params.mu_lat_omni,
         ),
     ];
+    if camera.is_some() {
+        notes.push(format!(
+            "Independent camera velocity intervals include {} training and {} holdout samples.",
+            camera_counts[0], camera_counts[1]
+        ));
+    } else {
+        notes.push("No independent translation reference. Encoder agreement alone cannot validate slip or chassis travel.".into());
+    }
+    if !used_motor_rows && !used_pulse_rows {
+        notes.push("DRIVE-only reconstruction uses feedback as the velocity target. Treat this fit as diagnostic only.".into());
+    }
     if (train_rmse_after - train_rmse_before).abs() < 1e-9 && train_rmse_before > 1e-3 {
         notes.push(
             "Objective remained flat across candidate PhysicsParams perturbations; check that PhysicsWorld::step advances chassis dynamics."
@@ -250,8 +292,12 @@ fn extract_drive_motors(spec: &SimRobotSpec) -> Vec<DriveMotorInfo> {
     let mut adj: BTreeMap<&str, Vec<(&str, f64)>> = BTreeMap::new();
     for c in &spec.connections {
         if let Some(r) = c.kind.signed_ratio_b_per_a() {
-            adj.entry(c.joint_a.as_str()).or_default().push((c.joint_b.as_str(), r));
-            adj.entry(c.joint_b.as_str()).or_default().push((c.joint_a.as_str(), 1.0 / r));
+            adj.entry(c.joint_a.as_str())
+                .or_default()
+                .push((c.joint_b.as_str(), r));
+            adj.entry(c.joint_b.as_str())
+                .or_default()
+                .push((c.joint_a.as_str(), 1.0 / r));
         }
     }
 
@@ -302,23 +348,6 @@ fn extract_drive_motors(spec: &SimRobotSpec) -> Vec<DriveMotorInfo> {
         }
     }
     out
-}
-
-fn infer_half_track_m(spec: &SimRobotSpec) -> f64 {
-    let mut sum = 0.0;
-    let mut count = 0usize;
-    for (_, (pos, _)) in wheel_joint_positions(spec) {
-        let ax = pos[0].abs();
-        if ax > 0.01 {
-            sum += ax;
-            count += 1;
-        }
-    }
-    if count > 0 {
-        (sum / count as f64).clamp(0.08, 0.35)
-    } else {
-        0.16
-    }
 }
 
 fn infer_wheel_radius_m(spec: &SimRobotSpec) -> f64 {
@@ -398,7 +427,11 @@ fn extract_motor_obs(session: &Session, drive_ports: &BTreeSet<u8>) -> BTreeMap<
     by_port
 }
 
-fn extract_drive_obs(session: &Session, drive_motors: &[DriveMotorInfo], wheel_r_m: f64) -> Vec<DriveObs> {
+fn extract_drive_obs(
+    session: &Session,
+    drive_motors: &[DriveMotorInfo],
+    wheel_r_m: f64,
+) -> Vec<DriveObs> {
     let mut raw: Vec<DriveObs> = Vec::new();
 
     let mut rows: Vec<_> = session
@@ -635,7 +668,7 @@ fn nearest_yaw_rate(yaw_obs: &[YawObs], t_s: f64, max_age_s: f64) -> Option<f64>
 fn extract_segments_from_session(
     session: &Session,
     drive_motors: &[DriveMotorInfo],
-    half_track_m: f64,
+    camera: Option<&CameraTrack>,
     default_wheel_r_m: f64,
 ) -> (Vec<CalibrationSegment>, bool, bool, bool) {
     let drive_obs = extract_drive_obs(session, drive_motors, default_wheel_r_m);
@@ -698,10 +731,10 @@ fn extract_segments_from_session(
         let fallback_left_v = pulse_match.map(|p| p.volts);
         let fallback_right_v = pulse_match.map(|p| p.volts);
 
-        let decelerating_cleanly =
-            prev_fwd_mps.abs() > 0.15 && curr.left_mps.abs() <= prev.left_mps.abs() + 0.02
-                && curr.right_mps.abs() <= prev.right_mps.abs() + 0.02
-                && (fwd_mps.abs() < prev_fwd_mps.abs() - 0.005);
+        let decelerating_cleanly = prev_fwd_mps.abs() > 0.15
+            && curr.left_mps.abs() <= prev.left_mps.abs() + 0.02
+            && curr.right_mps.abs() <= prev.right_mps.abs() + 0.02
+            && (fwd_mps.abs() < prev_fwd_mps.abs() - 0.005);
 
         let is_coast = if !motor_cmds.is_empty() {
             all_idle && any_coast_brake && fwd_mps.abs() > 0.05
@@ -720,9 +753,10 @@ fn extract_segments_from_session(
 
         if is_active {
             // If DRIVE-only without MOTOR/PULSE, still synthesize velocity/coast steps
-            let _ = curr.wheel_dia_m.unwrap_or(default_wheel_r_m * 2.0);
-            let _ = half_track_m;
+
             current.push(CalibrationStep {
+                radius_m: curr.wheel_dia_m.map_or(default_wheel_r_m, |d| d * 0.5),
+                camera_velocity: camera.and_then(|track| track.velocity(prev.t_s, curr.t_s)),
                 dt_s,
                 left_mps: curr.left_mps,
                 right_mps: curr.right_mps,
@@ -862,11 +896,9 @@ fn evaluate_segments_with_world(
     world: &mut PhysicsWorld,
     params: &PhysicsParams,
     segments: &[CalibrationSegment],
-    half_track_m: f64,
 ) -> (f64, f64) {
     world.set_physics_params(*params);
     let drive_motors = extract_drive_motors(&world.robot);
-    let wheel_r_m = infer_wheel_radius_m(&world.robot);
 
     let mut train_sq_sum = 0.0_f64;
     let mut train_w_sum = 0.0_f64;
@@ -879,13 +911,20 @@ fn evaluate_segments_with_world(
         let mut prev_obs_v = seg.steps.first().map_or(0.0, |s| s.fwd_mps);
 
         for step in &seg.steps {
-            apply_step_commands(world, step, &drive_motors, wheel_r_m);
+            apply_step_commands(world, step, &drive_motors, step.radius_m);
+            let before = &world.chassis;
+            let (x, y, h) = (before.x_m, before.y_m, before.heading_rad);
             world.step(step.dt_s, false);
-
-            let sim_fwd = world.chassis.v_fwd_mps;
+            let [sim_left, sim_right] =
+                observations::encoder_speeds(world, &drive_motors, step.radius_m);
+            let sim_fwd = 0.5 * (sim_left + sim_right);
             let sim_omega = world.chassis.omega_radps;
-            let sim_left = sim_fwd - half_track_m * sim_omega;
-            let sim_right = sim_fwd + half_track_m * sim_omega;
+            let err_camera = step.camera_velocity.map_or(0., |[right, fwd]| {
+                let (sin, cos) = ((h + world.chassis.heading_rad) * 0.5).sin_cos();
+                let dx = (world.chassis.x_m - x) / step.dt_s;
+                let dy = (world.chassis.y_m - y) / step.dt_s;
+                (dx * cos + dy * sin - right).powi(2) + (dy * cos - dx * sin - fwd).powi(2)
+            });
 
             let err_wheel =
                 0.5 * ((sim_left - step.left_mps).powi(2) + (sim_right - step.right_mps).powi(2));
@@ -894,7 +933,7 @@ fn evaluate_segments_with_world(
                 .yaw_rate_radps
                 .map_or(0.0, |obs_w| 0.20 * (sim_omega - obs_w).powi(2));
 
-            let mut step_err = 0.6 * err_wheel + 0.4 * err_fwd + err_yaw;
+            let mut step_err = 0.6 * err_wheel + 0.4 * err_fwd + err_yaw + err_camera;
             let mut step_weight = 1.0_f64;
 
             if step.is_coast {
@@ -1260,12 +1299,15 @@ mod tests {
                 let v_r = v + half_track * omega;
                 // Simple DC motor torque model matching MotorState parameters
                 let max_v = 12.0;
-                let free_speed = 600.0 * params.motor_speed_scale * gear_ratio * core::f64::consts::TAU
+                let free_speed = 600.0
+                    * params.motor_speed_scale
+                    * gear_ratio
+                    * core::f64::consts::TAU
                     * wheel_r
                     / 60.0;
-                let stall_force_per_side =
-                    3.0 * 0.35 * params.motor_torque_scale / (gear_ratio * wheel_r)
-                        * params.transmission_efficiency;
+                let stall_force_per_side = 3.0 * 0.35 * params.motor_torque_scale
+                    / (gear_ratio * wheel_r)
+                    * params.transmission_efficiency;
 
                 let f_l = if lv.abs() < 0.05 {
                     0.0
@@ -1348,7 +1390,9 @@ mod tests {
                 let sq: f64 = pred
                     .iter()
                     .zip(&target)
-                    .map(|(a, b)| (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + 0.25 * (a.2 - b.2).powi(2))
+                    .map(|(a, b)| {
+                        (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) + 0.25 * (a.2 - b.2).powi(2)
+                    })
                     .sum();
                 (sq / pred.len() as f64).sqrt()
             });
@@ -1372,8 +1416,8 @@ mod tests {
     fn test_component_robot_spec() -> SimRobotSpec {
         use ozton_sim_core::{
             BatteryDeviceSpec, BatteryModelSpec, BodySpec, BrainDeviceSpec, ColliderShape,
-            ColliderSpec, DrivetrainOrigin, FootprintSpec, MotorGearset, MotorSpec, SpecSource,
-            WheelSurfaceKind, SIM_SPEC_SCHEMA_VERSION, add_wheel_assembly,
+            ColliderSpec, DrivetrainOrigin, FootprintSpec, MotorGearset, MotorSpec,
+            SIM_SPEC_SCHEMA_VERSION, SpecSource, WheelSurfaceKind, add_wheel_assembly,
         };
         let mut bodies = vec![BodySpec {
             id: "chassis".into(),
@@ -1387,7 +1431,9 @@ mod tests {
             colliders: vec![ColliderSpec {
                 local_pos_m: [0.0, 0.0, 0.16],
                 local_quat_xyzw: [0.0, 0.0, 0.0, 1.0],
-                shape: ColliderShape::Box { half_extents_m: [0.18, 0.18, 0.12] },
+                shape: ColliderShape::Box {
+                    half_extents_m: [0.18, 0.18, 0.12],
+                },
                 friction: 0.25,
                 restitution: 0.12,
                 is_sensor: false,
@@ -1453,15 +1499,17 @@ mod tests {
             );
         }
         SimRobotSpec {
+            components: Default::default(),
             schema_version: SIM_SPEC_SCHEMA_VERSION,
             name: "Calib Bot".into(),
             source: SpecSource::Custom,
             drivetrain_origin: DrivetrainOrigin::default(),
             footprint: FootprintSpec::default(),
             physics: PhysicsParams::default(),
-            brain: Some(BrainDeviceSpec::Mock { screen: None }),
-            battery: Some(BatteryDeviceSpec::Mock {
+            brain: Some(BrainDeviceSpec::default()),
+            battery: Some(BatteryDeviceSpec {
                 model: BatteryModelSpec::default(),
+                ..Default::default()
             }),
             bodies,
             joints,

@@ -1,4 +1,4 @@
-//! Mandatory Brain & Battery setup (real CAD or virtual/mock) and Brain Smart Port wiring
+//! Mandatory Brain & Battery setup (real CAD or additional) and Brain Smart Port wiring
 //! (`robot.yaml`). Wires are never modeled in CAD.
 
 use std::collections::BTreeMap;
@@ -27,8 +27,8 @@ fn brain_and_battery_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
     let mut edited = false;
     let has_brain = bundle.constraints.detected_brain.is_some();
     let has_battery = bundle.constraints.detected_battery.is_some();
-    let missing_required = (!has_brain && !bundle.overrides.mock_brain)
-        || (!has_battery && !bundle.overrides.mock_battery);
+    let missing_required = (!has_brain && !bundle.overrides.include_brain)
+        || (!has_battery && !bundle.overrides.include_battery);
 
     eg::CollapsingHeader::new("V5 Brain & Battery (Required)")
         .default_open(missing_required)
@@ -39,8 +39,8 @@ fn brain_and_battery_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                 } else {
                     edited |= ui
                         .checkbox(
-                            &mut bundle.overrides.mock_brain,
-                            "Mock V5 Brain (not in CAD)",
+                            &mut bundle.overrides.include_brain,
+                            "Add V5 Brain (not in CAD)",
                         )
                         .changed();
                 }
@@ -50,29 +50,29 @@ fn brain_and_battery_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                 } else {
                     edited |= ui
                         .checkbox(
-                            &mut bundle.overrides.mock_battery,
-                            "Mock V5 Battery (not in CAD)",
+                            &mut bundle.overrides.include_battery,
+                            "Add V5 Battery (not in CAD)",
                         )
                         .changed();
                 }
-                if missing_required && ui.small_button("Enable Mock Brain & Battery").clicked() {
+                if missing_required && ui.small_button("Add Brain & Battery").clicked() {
                     if !has_brain {
-                        bundle.overrides.mock_brain = true;
+                        bundle.overrides.include_brain = true;
                     }
                     if !has_battery {
-                        bundle.overrides.mock_battery = true;
+                        bundle.overrides.include_battery = true;
                     }
                     edited = true;
                 }
             });
 
-            if (!has_brain && bundle.overrides.mock_brain)
-                || (!has_battery && bundle.overrides.mock_battery)
+            if (!has_brain && bundle.overrides.include_brain)
+                || (!has_battery && bundle.overrides.include_battery)
             {
                 edited |= ui
                     .checkbox(
-                        &mut bundle.overrides.include_mock_component_mass,
-                        "Include real VEX mass for Mock Brain (+0.380 kg) & Battery (+0.415 kg)",
+                        &mut bundle.overrides.include_device_mass,
+                        "Include real VEX mass for Brain (+0.380 kg) & Battery (+0.415 kg)",
                     )
                     .changed();
             }

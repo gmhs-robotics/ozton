@@ -123,6 +123,7 @@ fn build_geared_drivetrain(
     }
 
     SimRobotSpec {
+        components: Default::default(),
         schema_version: SIM_SPEC_SCHEMA_VERSION,
         name: "Geared Omni Test Bot".into(),
         source: SpecSource::Custom,
@@ -134,9 +135,10 @@ fn build_geared_drivetrain(
             inertia_diag_kg_m2: [0.03, 0.05, 0.07],
             ..PhysicsParams::default()
         },
-        brain: Some(BrainDeviceSpec::Mock { screen: None }),
-        battery: Some(BatteryDeviceSpec::Mock {
+        brain: Some(BrainDeviceSpec::default()),
+        battery: Some(BatteryDeviceSpec {
             model: battery_model,
+            ..Default::default()
         }),
         bodies,
         joints,
@@ -185,7 +187,7 @@ fn requires_brain_and_battery_to_validate() {
         "missing Brain must fail validation"
     );
 
-    spec.brain = Some(BrainDeviceSpec::Mock { screen: None });
+    spec.brain = Some(BrainDeviceSpec::default());
     spec.battery = None;
     assert!(
         spec.validate().is_err(),
@@ -386,3 +388,4 @@ fn battery_recharge_recovers_dead_battery_and_repowers_brain() {
     assert!((world.battery.capacity_pct() - 100.0).abs() < 1e-6);
     assert!(world.battery_v > 12.5);
 }
+mod components;

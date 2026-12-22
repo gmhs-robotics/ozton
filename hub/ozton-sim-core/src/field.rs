@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, fs, path::Path};
 use serde::{Deserialize, Serialize};
 
 use crate::spec::ColliderShape;
+pub mod setup;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -216,6 +217,9 @@ pub struct ScoreBreakdown {
 
 /// Extensible trait for competition games (Override, future VEX V5 games, custom arenas).
 pub trait CompetitionField: Send + Sync {
+    fn components(&self) -> Option<&setup::FieldComponents> {
+        None
+    }
     fn id(&self) -> &str;
     fn name(&self) -> &str;
     fn build_spec(&self, mode: MatchMode) -> FieldSpec;
@@ -263,20 +267,30 @@ impl FieldRegistry {
             _ => {
                 let path = Path::new(id_or_path);
                 if path.is_file() {
-                    let text = fs::read_to_string(path)
-                        .map_err(|e| format!("failed to read field spec {}: {e}", path.display()))?;
-                    let spec: FieldSpec = if path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml"))
-                    {
-                        serde_yaml_ng::from_str(&text)
-                            .map_err(|e| format!("invalid YAML field spec: {e}"))?
-                    } else {
-                        serde_json::from_str(&text)
-                            .map_err(|e| format!("invalid JSON field spec: {e}"))?
-                    };
-                    Ok((Box::new(crate::fields::CustomField::new(spec.clone())), spec))
+                    let text = fs::read_to_string(path).map_err(|e| {
+                        format!("failed to read field spec {}: {e}", path.display())
+                    })?;
+                    let value: serde_json::Value =
+                        if path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                            e.eq_ignore_ascii_case("yaml") || e.eq_ignore_ascii_case("yml")
+                        }) {
+                            serde_yaml_ng::from_str(&text)
+                                .map_err(|e| format!("invalid YAML field spec: {e}"))?
+                        } else {
+                            serde_json::from_str(&text)
+                                .map_err(|e| format!("invalid JSON field spec: {e}"))?
+                        };
+                    if value.get("layout").is_some() {
+                        return serde_json::from_value::<setup::Setup>(value)
+                            .map_err(|e| format!("invalid field setup: {e}"))?
+                            .resolve();
+                    }
+                    let spec: FieldSpec = serde_json::from_value(value)
+                        .map_err(|e| format!("invalid field spec: {e}"))?;
+                    Ok((
+                        Box::new(crate::fields::CustomField::new(spec.clone())),
+                        spec,
+                    ))
                 } else {
                     Err(format!(
                         "unknown field layout '{id_or_path}'; built-in options: {:?}",

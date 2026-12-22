@@ -3,11 +3,12 @@ use ozton_sim_core::competition::RunMode;
 
 pub(super) fn incomplete_reason(
     mode: RunMode,
+    expects_route: bool,
     route_finished: bool,
     final_us: Option<u64>,
     duration_s: f64,
 ) -> Option<String> {
-    if matches!(mode, RunMode::Autonomous) {
+    if matches!(mode, RunMode::Autonomous) && (expects_route || route_finished) {
         return (!route_finished).then(|| "Timed out before route completion".into());
     }
     let target_us = (duration_s * 1e6).round() as u64;
@@ -29,15 +30,24 @@ mod tests {
     #[test]
     fn practice_and_match_have_their_own_completion_conditions() {
         for mode in [RunMode::Disabled, RunMode::Driver] {
-            assert_eq!(incomplete_reason(mode, false, Some(2_000_000), 2.), None);
-            assert!(incomplete_reason(mode, false, None, 2.).is_some());
+            assert_eq!(
+                incomplete_reason(mode, false, false, Some(2_000_000), 2.),
+                None
+            );
+            assert!(incomplete_reason(mode, false, false, None, 2.).is_some());
         }
         let mode = RunMode::Match(Default::default());
-        assert!(incomplete_reason(mode, true, Some(20_000_000), 20.).is_some());
+        assert!(incomplete_reason(mode, true, true, Some(20_000_000), 20.).is_some());
         assert_eq!(
-            incomplete_reason(mode, false, Some(126_000_000), 126.),
+            incomplete_reason(mode, false, false, Some(126_000_000), 126.),
             None
         );
-        assert!(incomplete_reason(RunMode::Autonomous, false, Some(10_000_000), 10.).is_some());
+        assert_eq!(
+            incomplete_reason(RunMode::Autonomous, false, false, Some(10_000_000), 10.),
+            None
+        );
+        assert!(
+            incomplete_reason(RunMode::Autonomous, true, false, Some(10_000_000), 10.).is_some()
+        );
     }
 }

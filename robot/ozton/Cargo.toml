@@ -17,6 +17,7 @@ workspace = true
 vexide = { workspace = true, features = ["full", "default-sdk"] }
 
 [dependencies]
+v5-sim.workspace = true
 ozton-macros = { version = "0.4.0", path = "../ozton-macros" }
 ozton-field = { workspace = true }
 ozton-ui = { workspace = true }

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::{
-    ConnectionKind, JointKind, SensorKind, SimRobotSpec, SpecError, SIM_SPEC_SCHEMA_VERSION,
+    ConnectionKind, JointKind, SIM_SPEC_SCHEMA_VERSION, SensorKind, SimRobotSpec, SpecError,
 };
 
 impl SimRobotSpec {
@@ -14,6 +14,9 @@ impl SimRobotSpec {
                 self.schema_version
             )));
         }
+        self.components
+            .validate(self)
+            .map_err(SpecError::Validation)?;
         if self.name.trim().is_empty() {
             return Err(SpecError::Validation("robot name must not be empty".into()));
         }
@@ -25,13 +28,13 @@ impl SimRobotSpec {
 
         let brain = self.brain.as_ref().ok_or_else(|| {
             SpecError::Validation(
-                "robot requires a V5 Brain/Cortex (add one in Onshape CAD or enable Mock Brain in overrides)"
+                "robot requires a V5 Brain/Cortex (add one in Onshape CAD or enable Brain in overrides)"
                     .into(),
             )
         })?;
         let battery = self.battery.as_ref().ok_or_else(|| {
             SpecError::Validation(
-                "robot requires a V5 Battery (add one in Onshape CAD or enable Mock Battery in overrides)"
+                "robot requires a V5 Battery (add one in Onshape CAD or enable Battery in overrides)"
                     .into(),
             )
         })?;
@@ -62,6 +65,23 @@ impl SimRobotSpec {
         let body_ids: BTreeSet<&str> = self.bodies.iter().map(|b| b.id.as_str()).collect();
         let joint_ids: BTreeSet<&str> = self.joints.iter().map(|j| j.id.as_str()).collect();
 
+        if body_ids.len() != self.bodies.len() || joint_ids.len() != self.joints.len() {
+            return Err(SpecError::Validation("duplicate body or joint ID".into()));
+        }
+        for (id, path) in [
+            (&brain.body_id, &brain.occurrence),
+            (&battery.body_id, &battery.occurrence),
+        ] {
+            if id
+                .as_ref()
+                .is_some_and(|id| !body_ids.contains(id.as_str()))
+                || (!path.is_empty() && id.is_none())
+            {
+                return Err(SpecError::Validation(
+                    "missing body for installed power device".into(),
+                ));
+            }
+        }
         for j in &self.joints {
             if !body_ids.contains(j.parent_body.as_str())
                 || !body_ids.contains(j.child_body.as_str())
@@ -106,6 +126,12 @@ impl SimRobotSpec {
         }
 
         for s in &self.sensors {
+            if !body_ids.contains(s.body_id.as_str()) {
+                return Err(SpecError::Validation(format!(
+                    "sensor {} has no body {}",
+                    s.id, s.body_id
+                )));
+            }
             if !(1..=21).contains(&s.port) {
                 return Err(SpecError::Validation(format!(
                     "sensor '{}' references invalid smart port {}",
@@ -129,7 +155,16 @@ impl SimRobotSpec {
             }
         }
 
+        let mut ids = BTreeSet::new();
         for c in &self.connections {
+            if !ids.insert(&c.id)
+                || matches!(c.kind,ConnectionKind::Chain{slack_rad,..} if !slack_rad.is_finite() || slack_rad<0.0)
+            {
+                return Err(SpecError::Validation(format!(
+                    "duplicate connection or invalid slack on {}",
+                    c.id
+                )));
+            }
             if !joint_ids.contains(c.joint_a.as_str()) || !joint_ids.contains(c.joint_b.as_str()) {
                 return Err(SpecError::Validation(format!(
                     "gear relation '{}' references missing revolute joint",

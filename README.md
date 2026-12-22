@@ -16,6 +16,7 @@
   <a href="docs/src/sdk-hub.md">Ozton Hub</a> ·
   <a href="docs/src/sdk-ios.md">iOS App</a> ·
   <a href="docs/src/sdk-sim.md">Simulator</a> ·
+  <a href="docs/src/sim-components.md">Robot components</a> ·
   <a href="docs/src/design-system.md">Design System</a>
 </p>
 

@@ -5,14 +5,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    BrainScreenSpec, DrivetrainOrigin, PhysicsParams, StartPoseSpec, WheelSurfaceKind,
-};
-use crate::{
-    battery::BatteryModelSpec,
-    motor::MotorGearset,
-    vex_specs::MassMode,
-};
+use super::{BrainScreenSpec, DrivetrainOrigin, PhysicsParams, StartPoseSpec, WheelSurfaceKind};
+use crate::{battery::BatteryModelSpec, motor::MotorGearset, vex_specs::MassMode};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -75,6 +69,11 @@ const fn default_true() -> bool {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct CadOverrides {
+    #[serde(
+        default,
+        skip_serializing_if = "crate::components::ComponentProfiles::is_empty"
+    )]
+    pub components: crate::components::ComponentProfiles,
     /// Separate drivetrain origin override relative to Onshape origin `(0, 0, 0)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drivetrain_origin: Option<DrivetrainOrigin>,
@@ -93,17 +92,21 @@ pub struct CadOverrides {
     /// Brain port wiring: CAD component ID -> `robot.yaml` device name (never CAD wires).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub device_bindings: BTreeMap<String, String>,
-    /// Enable a virtual/mock V5 Brain when the Onshape CAD does not yet contain one.
+    /// Enable an additional V5 Brain when the Onshape CAD does not yet contain one.
     #[serde(default)]
-    pub mock_brain: bool,
+    #[serde(alias = "mock_brain")]
+    pub include_brain: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mock_brain_screen: Option<BrainScreenSpec>,
-    /// Enable a virtual/mock V5 Battery when the Onshape CAD does not yet contain one.
+    #[serde(alias = "mock_brain_screen")]
+    pub brain_screen: Option<BrainScreenSpec>,
+    /// Enable an additional V5 Battery when the Onshape CAD does not yet contain one.
     #[serde(default)]
-    pub mock_battery: bool,
-    /// When mock Brain or Battery is active, include their real VEX physical mass (`0.380 kg` / `0.415 kg`).
+    #[serde(alias = "mock_battery")]
+    pub include_battery: bool,
+    /// When an additional Brain or Battery is active, include their real VEX physical mass (`0.380 kg` / `0.415 kg`).
     #[serde(default = "default_true")]
-    pub include_mock_component_mass: bool,
+    #[serde(alias = "include_mock_component_mass")]
+    pub include_device_mass: bool,
     /// Mass calculation strategy: hybrid real VEX + material + custom Onshape (default), or Onshape total.
     #[serde(default)]
     pub mass_mode: MassMode,
@@ -118,16 +121,17 @@ pub struct CadOverrides {
 impl Default for CadOverrides {
     fn default() -> Self {
         Self {
+            components: Default::default(),
             drivetrain_origin: None,
             motor_assignments: BTreeMap::new(),
             gear_relations: BTreeMap::new(),
             wheel_friction: BTreeMap::new(),
             sensor_overrides: BTreeMap::new(),
             device_bindings: BTreeMap::new(),
-            mock_brain: false,
-            mock_brain_screen: None,
-            mock_battery: false,
-            include_mock_component_mass: true,
+            include_brain: false,
+            brain_screen: None,
+            include_battery: false,
+            include_device_mass: true,
             mass_mode: MassMode::VexAndOnshapeHybrid,
             battery_model: BatteryModelSpec::default(),
             physics: None,

@@ -85,9 +85,10 @@ pub(crate) fn extract_constraints(
         };
 
         let scoped_id = f.scoped_id();
-        let (anchor_w, mut axis_w) =
-            mirrored_world_anchor_axis(f, &scene.mirrors, &raw_rev_world)
-                .unwrap_or_else(|| entity_world_anchor_axis(&ents[0], &scene.parts[p0], &scene.parts[p1]));
+        let (anchor_w, mut axis_w) = mirrored_world_anchor_axis(f, &scene.mirrors, &raw_rev_world)
+            .unwrap_or_else(|| {
+                entity_world_anchor_axis(&ents[0], &scene.parts[p0], &scene.parts[p1])
+            });
         // Ensure joint angle `theta` (child relative to parent around axis) always matches Onshape's
         // mate coordinate (`entity[0]` relative to `entity[1]` around Z).
         if !e0_is_child {
@@ -143,7 +144,11 @@ pub(crate) fn extract_constraints(
             parent_anchor_m,
             child_anchor_m,
             axis_in_parent,
-            limits_rad: f.data.feature_data.angular_limits.or(f.data.feature_data.limits),
+            limits_rad: f
+                .data
+                .feature_data
+                .angular_limits
+                .or(f.data.feature_data.limits),
             damping: 0.0008,
         });
         joint_part_pairs.push((joint_id, p0, p1, child_b));
@@ -169,10 +174,9 @@ pub(crate) fn extract_constraints(
                 .or_else(|| mate_to_joint.get(m.id()))
                 .cloned()
         };
-        let (Some(joint_a), Some(joint_b)) = (
-            resolve_mate(&rel.mates[0]),
-            resolve_mate(&rel.mates[1]),
-        ) else {
+        let (Some(joint_a), Some(joint_b)) =
+            (resolve_mate(&rel.mates[0]), resolve_mate(&rel.mates[1]))
+        else {
             scene.warnings.push(format!(
                 "Gear relation '{}' references an unresolved revolute mate",
                 f.data.feature_data.name
@@ -270,9 +274,7 @@ pub(crate) fn extract_constraints(
                         .iter()
                         .find(|(_, p0, p1, _)| *p0 == pi || *p1 == pi)
                         .map(|(jid, ..)| jid.clone())
-                        .or_else(|| {
-                            find_shared_shaft_revolute(scene, pi, &joint_part_pairs)
-                        })
+                        .or_else(|| find_shared_shaft_revolute(scene, pi, &joint_part_pairs))
                 } else {
                     None
                 };
@@ -327,13 +329,13 @@ pub(crate) fn extract_constraints(
     }
     if detected_brain.is_none() {
         scene.warnings.push(
-            "No V5 Brain/Cortex detected in CAD; enable Mock Brain in Ozton Hub to simulate".into(),
+            "No V5 Brain/Cortex detected in CAD; enable Brain in Ozton Hub to simulate".into(),
         );
     }
     if detected_battery.is_none() {
-        scene.warnings.push(
-            "No V5 Battery detected in CAD; enable Mock Battery in Ozton Hub to simulate".into(),
-        );
+        scene
+            .warnings
+            .push("No V5 Battery detected in CAD; enable Battery in Ozton Hub to simulate".into());
     }
 
     let auto_assigned_motors = motors

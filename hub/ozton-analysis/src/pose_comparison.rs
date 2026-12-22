@@ -1,4 +1,6 @@
 //! Compare independently recorded robot pose observations on an explicit time basis.
+mod camera;
+pub use camera::CameraTrack;
 mod fusion;
 mod metadata;
 mod recording;
@@ -13,7 +15,7 @@ use fusion::Fusion;
 pub use fusion::FusionOptions;
 use recording::FusionRecording;
 use residuals::Errors;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 pub use sources::sources;
 pub use stream::Recording;
 use stream::{Pose, Sample, Stream};

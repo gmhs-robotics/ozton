@@ -399,7 +399,10 @@ impl Tuning {
             theme::tabs(
                 ui,
                 &mut self.sim_tab,
-                &["Calibrate Physics from Recording", "Parallel Monte Carlo Batch"],
+                &[
+                    "Calibrate Physics from Recording",
+                    "Parallel Monte Carlo Batch",
+                ],
             );
             ui.separator();
 
@@ -420,7 +423,11 @@ impl Tuning {
         p: Palette,
     ) -> Option<PhysicsParams> {
         let mut saved_params = None;
-        let effective_log = self.sim_log_path.as_deref().or(loaded_log).map(Path::to_path_buf);
+        let effective_log = self
+            .sim_log_path
+            .as_deref()
+            .or(loaded_log)
+            .map(Path::to_path_buf);
 
         ui.label("Fit PhysicsParams against real robot MOTOR / DRIVE / IMU / CALIBRATION_PULSE telemetry in a .log recording.");
         ui.horizontal_wrapped(|ui| {
@@ -437,7 +444,10 @@ impl Tuning {
                     self.cal_save_status = None;
                 }
             }
-            if self.sim_log_path.is_some() && loaded_log.is_some() && ui.button("Use currently loaded log").clicked() {
+            if self.sim_log_path.is_some()
+                && loaded_log.is_some()
+                && ui.button("Use currently loaded log").clicked()
+            {
                 self.sim_log_path = None;
                 self.cal_save_status = None;
             }
@@ -526,7 +536,10 @@ impl Tuning {
                             ));
                             ui.end_row();
                             ui.label("Samples / Iterations");
-                            ui.monospace(format!("{} samples · {} iters", rep.samples_used, rep.iterations));
+                            ui.monospace(format!(
+                                "{} samples · {} iters",
+                                rep.samples_used, rep.iterations
+                            ));
                             ui.end_row();
                             ui.label("Fitted Mass / Drag");
                             ui.monospace(format!(
@@ -560,7 +573,10 @@ impl Tuning {
                                                 true,
                                                 format!(
                                                     "Saved fitted PhysicsParams to {}",
-                                                    bundle.bundle_dir.join("overrides.json").display()
+                                                    bundle
+                                                        .bundle_dir
+                                                        .join("overrides.json")
+                                                        .display()
                                                 ),
                                             ));
                                             saved_params = Some(rep.fitted_params);
@@ -742,12 +758,20 @@ impl Tuning {
                                         if o.completed { "PASS" } else { "FAIL" },
                                     );
                                     ui.monospace(format!("{:.2}s", o.duration_s));
-                                    ui.monospace(format!("{:.1} mm", o.max_loc_error_mm));
+                                    ui.monospace(o.max_loc_error_mm.map_or_else(
+                                        || "No estimate".into(),
+                                        |mm| format!("{mm:.1} mm"),
+                                    ));
                                     ui.monospace(format!("{:.2}s", o.collision_time_s));
                                     let score_str = o
                                         .score
                                         .as_ref()
-                                        .map(|s| format!("R{} / B{} / S{}", s.red_score, s.blue_score, s.skills_score))
+                                        .map(|s| {
+                                            format!(
+                                                "R{} / B{} / S{}",
+                                                s.red_score, s.blue_score, s.skills_score
+                                            )
+                                        })
                                         .unwrap_or_else(|| "—".into());
                                     ui.monospace(score_str);
                                     ui.label(

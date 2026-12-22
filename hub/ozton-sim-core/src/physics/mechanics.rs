@@ -5,7 +5,9 @@
 //! Rapier rigid bodies, with generalized momentum-conserving velocity & phase synchronization.
 
 use core::f64::consts::TAU;
-use std::collections::{BTreeMap, VecDeque};
+mod network;
+mod transmission;
+use std::collections::BTreeMap;
 
 use rapier3d_f64::prelude::*;
 
@@ -13,7 +15,7 @@ use super::{
     PhysicsWorld,
     world::{SEAT, hinge_angle},
 };
-use crate::spec::{JointKind, SimRobotSpec};
+use crate::{components::gear::GearMesh, spec::JointKind};
 
 #[derive(Clone, Debug)]
 struct TrainMotor {
@@ -37,132 +39,17 @@ struct GearTrain {
     root_vel: f64,
     motors: Vec<TrainMotor>,
     joints: Vec<TrainJoint>,
-    rotor_inertia_reflected: f64,
 }
 
 #[derive(Default)]
 pub(super) struct MechanicalNetwork {
     trains: Vec<GearTrain>,
+    springs: Vec<(usize, crate::components::spring::Spring)>,
+    meshes: Vec<GearMesh>,
     /// Unassigned motors (not yet mated to any revolute joint) spin free rotor shafts.
     unassigned_motors: Vec<(u8, f64, f64)>,
     /// Per-joint reflected motor rotor inertia share (kg*m^2).
     pub joint_reflected_inertia: Vec<f64>,
-}
-
-impl MechanicalNetwork {
-    pub fn compile(robot: &SimRobotSpec) -> Self {
-        let joint_map: BTreeMap<&str, usize> = robot
-            .joints
-            .iter()
-            .enumerate()
-            .map(|(i, j)| (j.id.as_str(), i))
-            .collect();
-
-        let mut adj: Vec<Vec<(usize, f64, f64)>> = vec![Vec::new(); robot.joints.len()];
-        for conn in &robot.connections {
-            let (Some(&a), Some(&b)) = (
-                joint_map.get(conn.joint_a.as_str()),
-                joint_map.get(conn.joint_b.as_str()),
-            ) else {
-                continue;
-            };
-            let eff = conn.efficiency.clamp(0.4, 1.0);
-            if let Some(ratio) = conn.kind.signed_ratio_b_per_a() {
-                adj[a].push((b, ratio, eff));
-                adj[b].push((a, 1.0 / ratio, eff));
-            }
-        }
-
-        let mut joint_motors: Vec<Vec<u8>> = vec![Vec::new(); robot.joints.len()];
-        let mut unassigned_motors = Vec::new();
-        for m in &robot.motors {
-            if !(1..=21).contains(&m.port) {
-                continue;
-            }
-            if let Some(jid) = &m.joint_id
-                && let Some(&ji) = joint_map.get(jid.as_str())
-            {
-                joint_motors[ji].push(m.port);
-            } else {
-                unassigned_motors.push((m.port, 0.0, 0.0));
-            }
-        }
-
-        let mut visited = vec![false; robot.joints.len()];
-        let mut trains = Vec::new();
-        let mut joint_reflected_inertia = vec![0.0; robot.joints.len()];
-
-        for seed in 0..robot.joints.len() {
-            if visited[seed] {
-                continue;
-            }
-            let has_edges = !adj[seed].is_empty();
-            let has_motor = !joint_motors[seed].is_empty();
-            if !has_edges && !has_motor {
-                visited[seed] = true;
-                continue;
-            }
-
-            let mut queue = VecDeque::new();
-            let mut members = Vec::new();
-            visited[seed] = true;
-            queue.push_back((seed, 1.0_f64, 1.0_f64));
-
-            while let Some((cur, rho, eff)) = queue.pop_front() {
-                members.push((cur, rho, eff));
-                for &(nxt, edge_ratio, edge_eff) in &adj[cur] {
-                    if !visited[nxt] {
-                        visited[nxt] = true;
-                        queue.push_back((nxt, rho * edge_ratio, (eff * edge_eff).clamp(0.35, 1.0)));
-                    }
-                }
-            }
-
-            let mut motors = Vec::new();
-            let mut joints = Vec::new();
-            let mut rotor_inertia_reflected = 0.0;
-
-            for (ji, rho, eff) in members {
-                for &port in &joint_motors[ji] {
-                    motors.push(TrainMotor {
-                        port,
-                        rho,
-                        efficiency: eff,
-                    });
-                    // Reflect V5 motor armature + planetary rotor inertia (~0.00035 kg*m^2).
-                    rotor_inertia_reflected += 0.00035 * rho * rho;
-                }
-                joints.push(TrainJoint {
-                    index: ji,
-                    rho,
-                    efficiency: eff,
-                });
-            }
-
-            if !joints.is_empty() && rotor_inertia_reflected > 0.0 {
-                let share = rotor_inertia_reflected / joints.len() as f64;
-                for j in &joints {
-                    if j.rho.abs() > 1e-9 {
-                        joint_reflected_inertia[j.index] = share / (j.rho * j.rho);
-                    }
-                }
-            }
-
-            trains.push(GearTrain {
-                root_pos: 0.0,
-                root_vel: 0.0,
-                motors,
-                joints,
-                rotor_inertia_reflected,
-            });
-        }
-
-        Self {
-            trains,
-            unassigned_motors,
-            joint_reflected_inertia,
-        }
-    }
 }
 
 impl PhysicsWorld {
@@ -221,7 +108,7 @@ impl PhysicsWorld {
         // 1. Free-spinning unassigned motors (if any).
         for (port, pos_rad, vel_radps) in &mut self.engine.mechanics.unassigned_motors {
             let m = &mut self.motors[usize::from(*port - 1)];
-            let i_rotor = 0.0004;
+            let i_rotor = m.rotor_inertia();
             let tau_mech = i_rotor / m.back_emf_damping().max(1e-9);
             let rpm = *vel_radps * (60.0 / TAU);
             let torque = m.compute_loaded_torque_with_fidelity(
@@ -270,10 +157,8 @@ impl PhysicsWorld {
             train.root_pos = pos_num / w_sum;
             train.root_vel = vel_num / w_sum;
 
-            let i_tot = w_sum
-                + train
-                    .rotor_inertia_reflected
-                    .max(params.shaft_inertia_kg_m2 * 0.25);
+            // The live bodies already include the rotors. Apply the inertia floor once.
+            let i_tot = w_sum.max(params.shaft_inertia_kg_m2);
             let damping_tot: f64 = train
                 .motors
                 .iter()
@@ -335,6 +220,16 @@ impl PhysicsWorld {
             }
         }
 
+        for &(i, spring) in &self.engine.mechanics.springs {
+            let inertia = joint_effective_inertia(
+                &self.engine.sim,
+                &self.engine.links,
+                &self.robot.joints[i],
+            );
+            let state = &self.joints[i];
+            joint_sync_impulses[i] += spring.impulse(state.position, state.velocity, inertia, dt);
+        }
+
         // 3. Passive joint damping & spring stiffness.
         for (j_idx, (spec, state)) in self.robot.joints.iter().zip(&self.joints).enumerate() {
             if spec.damping > 0.0 {
@@ -345,6 +240,10 @@ impl PhysicsWorld {
             if spec.stiffness > 0.0 {
                 joint_efforts[j_idx] -= spec.stiffness * (state.position - spec.home_position);
             }
+        }
+
+        if !self.engine.mechanics.meshes.is_empty() {
+            self.transmit_impulses(dt, &joint_efforts, &mut joint_sync_impulses);
         }
 
         // 4. Apply equal-and-opposite joint torque impulses to parent and child Rapier bodies.

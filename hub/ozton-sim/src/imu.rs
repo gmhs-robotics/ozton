@@ -5,7 +5,7 @@ use core::ffi::c_double;
 use vex_sdk::V5_DeviceT;
 pub use vex_sdk::{V5_DeviceImuAttitude, V5_DeviceImuQuaternion, V5_DeviceImuRaw};
 
-use crate::sim::world;
+use crate::sim::{port_from_handle, world};
 
 const IMU_CALIBRATING: u32 = 0b0_0001;
 const IMU_AUTO_CALIBRATED: u32 = 0b1_0000;
@@ -22,20 +22,23 @@ fn rpy_to_quat(roll: f64, pitch: f64, yaw: f64) -> (f64, f64, f64, f64) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceImuReset(_device: V5_DeviceT) {
+pub extern "C" fn vexDeviceImuReset(device: V5_DeviceT) {
     if let Ok(mut w) = world().lock() {
         let now_ms = w.elapsed_ms();
-        w.physics.start_imu_calibration(now_ms);
+        if let Some(port) = port_from_handle(device) {
+            w.physics.start_imu_calibration(port as u8, now_ms);
+        }
     }
 }
 
 /// Unwrapped clockwise rotation in degrees (vexide: `imu.rotation()`).
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceImuHeadingGet(_device: V5_DeviceT) -> c_double {
+pub extern "C" fn vexDeviceImuHeadingGet(device: V5_DeviceT) -> c_double {
     let Ok(w) = world().lock() else {
         return 0.0;
     };
-    let Some(imu) = &w.physics.sensors.imu else {
+    let Some(imu) = port_from_handle(device).and_then(|p| w.physics.sensors.imus.get(&(p as u8)))
+    else {
         return 0.0;
     };
     let rel_ccw = imu.sampled_heading_rad - imu.heading_zero_rad;
@@ -52,7 +55,7 @@ pub extern "C" fn vexDeviceImuDegreesGet(device: V5_DeviceT) -> c_double {
 /// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceImuQuaternionGet(
-    _device: V5_DeviceT,
+    device: V5_DeviceT,
     data: *mut V5_DeviceImuQuaternion,
 ) {
     if data.is_null() {
@@ -61,7 +64,8 @@ pub unsafe extern "C" fn vexDeviceImuQuaternionGet(
     let Ok(w) = world().lock() else {
         return;
     };
-    let Some(imu) = &w.physics.sensors.imu else {
+    let Some(imu) = port_from_handle(device).and_then(|p| w.physics.sensors.imus.get(&(p as u8)))
+    else {
         return;
     };
     let yaw_cw = -(imu.sampled_heading_rad - imu.heading_zero_rad);
@@ -76,7 +80,7 @@ pub unsafe extern "C" fn vexDeviceImuQuaternionGet(
 /// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceImuAttitudeGet(
-    _device: V5_DeviceT,
+    device: V5_DeviceT,
     data: *mut V5_DeviceImuAttitude,
 ) {
     if data.is_null() {
@@ -85,7 +89,8 @@ pub unsafe extern "C" fn vexDeviceImuAttitudeGet(
     let Ok(w) = world().lock() else {
         return;
     };
-    let Some(imu) = &w.physics.sensors.imu else {
+    let Some(imu) = port_from_handle(device).and_then(|p| w.physics.sensors.imus.get(&(p as u8)))
+    else {
         return;
     };
     let rel_ccw = imu.sampled_heading_rad - imu.heading_zero_rad;
@@ -102,14 +107,15 @@ pub unsafe extern "C" fn vexDeviceImuAttitudeGet(
 /// # Safety
 /// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vexDeviceImuRawGyroGet(_device: V5_DeviceT, data: *mut V5_DeviceImuRaw) {
+pub unsafe extern "C" fn vexDeviceImuRawGyroGet(device: V5_DeviceT, data: *mut V5_DeviceImuRaw) {
     if data.is_null() {
         return;
     }
     let Ok(w) = world().lock() else {
         return;
     };
-    let Some(imu) = &w.physics.sensors.imu else {
+    let Some(imu) = port_from_handle(device).and_then(|p| w.physics.sensors.imus.get(&(p as u8)))
+    else {
         return;
     };
     let [gx, gy, gz] = imu.gyro_dps;
@@ -127,14 +133,15 @@ pub unsafe extern "C" fn vexDeviceImuRawGyroGet(_device: V5_DeviceT, data: *mut 
 /// # Safety
 /// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vexDeviceImuRawAccelGet(_device: V5_DeviceT, data: *mut V5_DeviceImuRaw) {
+pub unsafe extern "C" fn vexDeviceImuRawAccelGet(device: V5_DeviceT, data: *mut V5_DeviceImuRaw) {
     if data.is_null() {
         return;
     }
     let Ok(w) = world().lock() else {
         return;
     };
-    let Some(imu) = &w.physics.sensors.imu else {
+    let Some(imu) = port_from_handle(device).and_then(|p| w.physics.sensors.imus.get(&(p as u8)))
+    else {
         return;
     };
     let [ax, ay, az] = imu.accel_g;
@@ -150,11 +157,12 @@ pub unsafe extern "C" fn vexDeviceImuRawAccelGet(_device: V5_DeviceT, data: *mut
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceImuStatusGet(_device: V5_DeviceT) -> u32 {
+pub extern "C" fn vexDeviceImuStatusGet(device: V5_DeviceT) -> u32 {
     let Ok(w) = world().lock() else {
         return IMU_AUTO_CALIBRATED;
     };
-    let Some(imu) = &w.physics.sensors.imu else {
+    let Some(imu) = port_from_handle(device).and_then(|p| w.physics.sensors.imus.get(&(p as u8)))
+    else {
         return 0;
     };
     if w.elapsed_ms() < imu.calib_until_ms {

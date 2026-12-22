@@ -23,6 +23,7 @@
 - [Ozton Hub (desktop)](sdk-hub.md)
 - [Ozton Hub (iOS)](sdk-ios.md)
 - [3D simulator and Onshape](sdk-sim.md)
+- [Robot components and simulation accuracy](sim-components.md)
 - [Robot description (`robot.yaml`)](sdk-description.md)
 - [Building and deploying (`ozton-v5`)](sdk-deploy.md)
 

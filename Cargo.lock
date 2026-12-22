@@ -237,6 +237,7 @@ dependencies = [
  "ozton-runtime",
  "ozton-tracking",
  "ozton-ui",
+ "v5-sim",
  "vexide",
 ]
 
@@ -330,6 +331,7 @@ dependencies = [
  "ozton-motion",
  "ozton-tracking",
  "ozton-ui",
+ "v5-sim",
  "vexide",
 ]
 
@@ -648,6 +650,10 @@ dependencies = [
  "num-traits",
  "typenum",
 ]
+
+[[package]]
+name = "v5-sim"
+version = "0.1.0"
 
 [[package]]
 name = "vex-sdk"

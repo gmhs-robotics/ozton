@@ -32,8 +32,7 @@ pub const VEX_DISTANCE_MASS_KG: f64 = 0.025;
 pub const VEX_DISTANCE_CURRENT_A: f64 = 0.030;
 pub const VEX_ROTATION_MASS_KG: f64 = 0.024;
 pub const VEX_ROTATION_CURRENT_A: f64 = 0.025;
-pub const VEX_RADIO_MASS_KG: f64 = 0.024;
-pub const VEX_RADIO_CURRENT_A: f64 = 0.060;
+pub use crate::components::electrical::radio::{VEX_RADIO_CURRENT_A, VEX_RADIO_MASS_KG};
 
 /// Engineering material densities (kg/m^3) for real volume-based mass calculation.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -157,7 +156,11 @@ pub fn vex_gear_fallback_mass_kg(series: GearSeries, teeth: u16) -> f64 {
         GearSeries::LowStrength => 0.00635,
     };
     let fill = 0.62;
-    (core::f64::consts::PI * pitch_r_m * pitch_r_m * thickness_m * fill
+    (core::f64::consts::PI
+        * pitch_r_m
+        * pitch_r_m
+        * thickness_m
+        * fill
         * MaterialKind::AcetalDelrin.density_kg_m3())
     .max(0.004)
 }
