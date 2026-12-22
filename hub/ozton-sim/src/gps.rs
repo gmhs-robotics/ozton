@@ -26,6 +26,8 @@ pub extern "C" fn vexDeviceGpsDegreesGet(_device: V5_DeviceT) -> c_double {
     0.0
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceGpsQuaternionGet(
     _device: V5_DeviceT,
@@ -44,6 +46,8 @@ pub unsafe extern "C" fn vexDeviceGpsQuaternionGet(
     }
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceGpsAttitudeGet(
     _device: V5_DeviceT,
@@ -58,6 +62,8 @@ pub unsafe extern "C" fn vexDeviceGpsAttitudeGet(
     }
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceGpsRawGyroGet(_device: V5_DeviceT, data: *mut V5_DeviceGpsRaw) {
     if !data.is_null() {
@@ -68,6 +74,8 @@ pub unsafe extern "C" fn vexDeviceGpsRawGyroGet(_device: V5_DeviceT, data: *mut 
     }
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceGpsRawAccelGet(_device: V5_DeviceT, data: *mut V5_DeviceGpsRaw) {
     if !data.is_null() {
@@ -118,6 +126,8 @@ pub extern "C" fn vexDeviceGpsOriginSet(device: V5_DeviceT, ox: c_double, oy: c_
     }
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDeviceGpsOriginGet(
     device: V5_DeviceT,

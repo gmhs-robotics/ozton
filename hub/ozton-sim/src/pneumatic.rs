@@ -5,6 +5,8 @@ use vex_sdk::V5_DeviceT;
 
 use crate::sim::world;
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDevicePneumaticActuationStatusGet(
     _device: V5_DeviceT,
@@ -31,6 +33,8 @@ pub extern "C" fn vexDevicePneumaticCompressorSet(_device: V5_DeviceT, bState: b
     }
 }
 
+/// # Safety
+/// A non-null control pointer must be aligned and readable as an initialized control value.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexDevicePneumaticCtrlSet(
     _device: V5_DeviceT,

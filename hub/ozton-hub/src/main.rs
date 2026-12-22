@@ -38,7 +38,7 @@ mod sim_events;
 use std::{path::PathBuf, time::Instant};
 
 use desktop_feedback::Feedback;
-use desktop_project::{Preferences, prefs_path, write_json};
+use desktop_project::{prefs_path, write_json, Preferences};
 use desktop_shell::Page;
 use desktop_tasks::Runs;
 use desktop_theme as theme;
@@ -147,7 +147,7 @@ fn main() -> std::process::ExitCode {
         "../../../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
     )) {
         Ok(icon) => viewport = viewport.with_icon(icon),
-        Err(error) => desktop_journal::event("WARN", "hub", &format!("app icon: {error}")),
+        Err(error) => desktop_journal::event("WARN", "hub", format!("app icon: {error}")),
     }
     let options = eframe::NativeOptions {
         viewport,
@@ -176,11 +176,7 @@ fn main() -> std::process::ExitCode {
     match result {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
-            desktop_journal::event(
-                "ERROR",
-                "hub",
-                &format!("eframe exited with error: {error}"),
-            );
+            desktop_journal::event("ERROR", "hub", format!("eframe exited with error: {error}"));
             eprintln!("Ozton Hub failed to start: {error}");
             std::process::ExitCode::FAILURE
         }
@@ -206,7 +202,10 @@ impl eframe::App for App {
             desktop_journal::event(
                 "INFO",
                 "hub",
-                format!("first frame prepared in {} ms", startup.elapsed().as_millis()),
+                format!(
+                    "first frame prepared in {} ms",
+                    startup.elapsed().as_millis()
+                ),
             );
         }
         self.update_sim_input(ctx);

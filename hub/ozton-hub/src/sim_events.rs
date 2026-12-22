@@ -7,8 +7,8 @@
 //! one identical decoding and 3D rendering pipeline.
 
 use ozton_sim_core::{
-    ScoreBreakdown,
     protocol::{BodyPose, ScreenPlane},
+    ScoreBreakdown,
 };
 pub use ozton_sim_opt::recording::*;
 
@@ -161,7 +161,7 @@ pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
 mod tests {
     use ozton_diagnostics::wire::{
         self,
-        transport::{Receiver, wrap},
+        transport::{wrap, Receiver},
     };
     use ozton_sim_core::{TruthSnapshot, WirePiece};
 
@@ -275,8 +275,10 @@ mod tests {
             z_m: 0.0825,
             quat_mq: [0.0, 0.0, 0.0, 1.0],
         }];
-        let mut score = ScoreBreakdown::default();
-        score.blue_score = 18;
+        let score = ScoreBreakdown {
+            blue_score: 18,
+            ..Default::default()
+        };
 
         // 1. Canonical `.log` file roundtrip (exact Replay path)
         let mut log_bytes = wire::FILE_HEADER.to_vec();

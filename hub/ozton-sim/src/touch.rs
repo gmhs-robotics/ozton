@@ -10,6 +10,8 @@ pub extern "C" fn vexTouchUserCallbackSet(
 ) {
 }
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexTouchDataGet(status: *mut V5_TouchStatus) {
     if status.is_null() {

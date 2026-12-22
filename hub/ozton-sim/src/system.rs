@@ -26,9 +26,13 @@ pub extern "C" fn vexSystemTimeGet() -> u32 {
     world().lock().map(|w| w.elapsed_ms()).unwrap_or(0)
 }
 
+/// # Safety
+/// This stub does not dereference the SDK time pointer or initialize its output.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexGettime(_pTime: *mut time) {}
 
+/// # Safety
+/// Each non-null output must be aligned and writable for one value of its pointee type.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vexGetdate(pDate: *mut date) {
     if !pDate.is_null() {
@@ -124,10 +128,14 @@ pub extern "C" fn vexSystemPrefetchAbortInterrupt() {
     std::process::abort();
 }
 
+/// # Safety
+/// Follow the C format and variadic argument contract. This mock returns -1 without accessing buffers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vex_vprintf(_format: *const c_char, _args: VaList) -> i32 {
     -1
 }
+/// # Safety
+/// Follow the C format and variadic argument contract. This mock returns -1 without accessing buffers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vex_vsprintf(
     _out: *mut c_char,
@@ -136,6 +144,8 @@ pub unsafe extern "C" fn vex_vsprintf(
 ) -> i32 {
     -1
 }
+/// # Safety
+/// Follow the C format and variadic argument contract. This mock returns -1 without accessing buffers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vex_vsnprintf(
     _out: *mut c_char,
@@ -145,18 +155,20 @@ pub unsafe extern "C" fn vex_vsnprintf(
 ) -> i32 {
     -1
 }
+/// # Safety
+/// Follow the C format and variadic argument contract. This mock returns -1 without accessing buffers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vex_printf(_format: *const c_char, _args: ...) -> i32 {
     -1
 }
+/// # Safety
+/// Follow the C format and variadic argument contract. This mock returns -1 without accessing buffers.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vex_sprintf(
-    _out: *mut c_char,
-    _format: *const c_char,
-    _args: ...
-) -> i32 {
+pub unsafe extern "C" fn vex_sprintf(_out: *mut c_char, _format: *const c_char, _args: ...) -> i32 {
     -1
 }
+/// # Safety
+/// Follow the C format and variadic argument contract. This mock returns -1 without accessing buffers.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vex_snprintf(
     _out: *mut c_char,
@@ -166,10 +178,14 @@ pub unsafe extern "C" fn vex_snprintf(
 ) -> i32 {
     -1
 }
+/// # Safety
+/// No caller preconditions beyond the SDK system ABI. This stub returns version zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn vexSystemVersion() -> u32 {
     0
 }
+/// # Safety
+/// No caller preconditions beyond the SDK system ABI. This stub returns version zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn vexStdlibVersion() -> u32 {
     0

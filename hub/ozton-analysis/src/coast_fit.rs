@@ -61,7 +61,7 @@ pub fn fit_coast(session: &Session) -> Result<Value, String> {
         let dv = s0.speed_mps.abs() - end.speed_mps.abs();
         if j >= i + 3 && duration >= 0.08 && dv >= 0.15 {
             let decel = dv / duration;
-            if decel >= MIN_DECEL_MPS2 && decel <= 12.0 {
+            if (MIN_DECEL_MPS2..=12.0).contains(&decel) {
                 let travel_m = (end.pos_m - s0.pos_m).abs();
                 let overshoot_m = measure_reversal(&samples, j, sign);
                 reversals.push(overshoot_m);
