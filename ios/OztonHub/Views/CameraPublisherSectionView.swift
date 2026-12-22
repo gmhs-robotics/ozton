@@ -34,12 +34,6 @@ struct CameraPublisherSectionView: View {
             Toggle("Upload camera previews", isOn: $store.includeCameraPreview)
                 .disabled(!store.isConnected)
 
-            if store.publisher.isPublishing && !store.isPoseMapMatched {
-                Text("Phone and Hub field maps must match to send calibrated camera pose.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
             if let cameraID = store.publisher.cameraID {
                 LabeledContent("Publisher ID") {
                     Text(cameraID)

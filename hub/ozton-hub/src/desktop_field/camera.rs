@@ -184,7 +184,7 @@ impl CameraView {
         } else {
             ui.label("Waiting for a field pose");
         }
-        ui.collapsing("Tripod robot reference", |ui| {
+        ui.collapsing("Robot tag pose", |ui| {
             if let Some(sample) = camera.current_reference() {
                 ui.label(format!(
                     "Tag {} · {:.3} m right · {:.3} m forward",
@@ -197,7 +197,7 @@ impl CameraView {
                     sample.reprojection_rmse_px
                 ));
             } else {
-                ui.label("Lock a tripod and observe the chassis tag on the phone.");
+                ui.label("Set up the robot tag on the phone and scan it with the GPS strips in view.");
             }
             if camera.recording_path().is_some() {
                 ui.weak("Open Review capture, then choose Layout → Compare poses in Field.");

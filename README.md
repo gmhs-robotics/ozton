@@ -32,7 +32,7 @@ Ozton unifies robot-facing VEX V5 firmware, desktop telemetry/tuning, CAD-driven
 | [`hub/ozton-cli/`](hub/ozton-cli/) | Headless CLI, JSON-line `serve`, live IPC, and local stdio MCP server (`ozton-cli mcp`) | Rust |
 | [`hub/ozton-analysis/`](hub/ozton-analysis/), [`hub/ozton-robot/`](hub/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Binary log decoding & calibration, shared `robot.yaml` schema, and native V5 build/differential upload/slot control | Rust |
 | [`hub/ozton-sim*`](hub/) | Rapier 3D physics simulator (`ozton-sim-core`), Onshape CAD importer (`ozton-sim-onshape`), parameter optimizer (`ozton-sim-opt`), and `vex-sdk-mock` bridge (`ozton-sim`) | Rust |
-| [`ios/`](ios/) | **Ozton Hub (iOS)**: offline Metal VEX GPS wall-strip scanner, stationary tripod robot reference, private Hub pairing, and JSONL diagnostics | SwiftUI + Metal (Xcode) |
+| [`ios/`](ios/) | **Ozton Hub (iOS)** with offline Metal VEX GPS scanning, robot AprilTag poses, private Hub pairing, and automatic diagnostics | SwiftUI + Metal (Xcode) |
 | [`design/`](design/) | **Ozton Design Contract v2.1**: brand SVG masters (`mark.svg`, `lockup.svg`, `lockup-light.svg`), `tokens.json`, and interactive spec HTML | SVG / JSON / HTML |
 | [`examples/`](examples/) | Standalone example projects (`examples/clawbot-v5` simulation; `robot/ozton/examples/first_robot.rs` firmware) | Rust |
 | [`docs/`](docs/) | Public mdBook (`docs/src/`, `docs/theme/`) and internal cross-machine runbook ([`docs/agent-workflow.md`](docs/agent-workflow.md)) | mdBook |
@@ -117,6 +117,6 @@ Build the book locally with `mdbook build docs` or preview with `mdbook serve do
 
 ## Status and licensing
 
-CI verifies the Rust host/V5 builds, `ozton-hub`, `ozton-cli`, and documentation builds. Physical robot accuracy, live iPhone camera intrinsics/tripod lock, and V5 USB deployment still require validation on real hardware.
+CI verifies the Rust host/V5 builds, `ozton-hub`, `ozton-cli`, and documentation builds. Robot accuracy, live iPhone camera calibration, and V5 USB deployment require validation on real hardware.
 
 Licensed under [MIT](LICENSE-MIT.md) or [Apache 2.0](LICENSE-APACHE.md).

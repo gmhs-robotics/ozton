@@ -101,12 +101,10 @@ struct HubSession: Identifiable, Hashable, Codable, Sendable {
 struct HubStatus: Hashable, Codable, Sendable {
     let schemaVersion: Int
     let sessions: [HubSession]
-    var fieldMap: FieldMapIdentity? = nil
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case sessions
-        case fieldMap = "field_map"
     }
 }
 

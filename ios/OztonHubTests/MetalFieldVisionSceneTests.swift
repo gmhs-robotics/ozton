@@ -25,14 +25,14 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
                 detectRobotTags: false, encodeJPEGForStreaming: false
             ))
             frameIDs.append(frame.id)
-            poses.append(frame.rawAnalysis.pose)
+            poses.append(frame.analysis.pose)
             XCTAssertNil(frame.jpeg)
             if sequence == 4 {
-                XCTAssertNil(frame.rawAnalysis.pose)
-                XCTAssertEqual(frame.rawAnalysis.diagnosticReason, .noDecode)
-                XCTAssertTrue(frame.rawAnalysis.outlines.isEmpty)
+                XCTAssertNil(frame.analysis.pose)
+                XCTAssertEqual(frame.analysis.diagnosticReason, .noDecode)
+                XCTAssertTrue(frame.analysis.outlines.isEmpty)
             } else {
-                let pose = try XCTUnwrap(frame.rawAnalysis.pose)
+                let pose = try XCTUnwrap(frame.analysis.pose)
                 let actual = SIMD3(pose.xM, pose.yM, pose.zM)
                 let expected = SIMD3(spec.camera.position[0], spec.camera.position[1], spec.camera.position[2])
                 XCTAssertLessThan(simd_distance(actual, expected), 0.10)
@@ -62,16 +62,9 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
         for (index, hasObservations) in [true, true, true, false, true, false, true].enumerated() {
             let frame = try XCTUnwrap(processor.process(
                 hasObservations ? visible : obscured, orientation: .up, intrinsics: intrinsics,
-                detectRobotTags: false, encodeJPEGForStreaming: false,
-                trackingTimeUs: UInt64(index) * 33_333
+                detectRobotTags: false, encodeJPEGForStreaming: false
             ))
             XCTAssertEqual(frame.id, UInt64(index + 1))
-            if index < 2 {
-                XCTAssertNotNil(frame.rawAnalysis.pose)
-                XCTAssertNil(frame.analysis.pose)
-                XCTAssertEqual(frame.analysis.status, .acquiring)
-                continue
-            }
             guard hasObservations else {
                 XCTAssertNil(frame.analysis.pose)
                 XCTAssertTrue(frame.analysis.outlines.isEmpty)
@@ -87,7 +80,6 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
                 XCTAssertEqual(pose.xM, reference.xM, accuracy: 1e-9)
                 XCTAssertEqual(pose.yM, reference.yM, accuracy: 1e-9)
                 XCTAssertEqual(pose.zM, reference.zM, accuracy: 1e-9)
-                // Tracked heading is reconstructed from the solver's float optical axes.
                 XCTAssertEqual(pose.headingRad, reference.headingRad, accuracy: 1e-6)
             } else {
                 reference = pose
@@ -375,8 +367,10 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
             let xs = outline.corners.map { $0.x * Double(k.width) }
             let ys = outline.corners.map { (1 - $0.y) * Double(k.height) }
             let left = try XCTUnwrap(xs.min()), bottom = try XCTUnwrap(ys.min())
-            let rect = CGRect(x: left - 12, y: bottom - 8,
-                              width: try XCTUnwrap(xs.max()) - left + 24,
+            // Keep the neighboring cells that let the detector seed the far-wall patch.
+            let horizontalMargin: Double = id == 2 ? 36 : 12
+            let rect = CGRect(x: left - horizontalMargin, y: bottom - 8,
+                              width: try XCTUnwrap(xs.max()) - left + 2 * horizontalMargin,
                               height: try XCTUnwrap(ys.max()) - bottom + 16).integral
             let crop = try XCTUnwrap(camera.createCGImage(image, from: rect))
             return (crop, id == 2 ? rect : rect.offsetBy(dx: 0, dy: -160))
@@ -386,6 +380,9 @@ final class MetalFieldVisionSceneTests: MetalFieldVisionTestCase {
             context.fill(CGRect(x: 0, y: 0, width: k.width, height: k.height))
             for (crop, rect) in patches { context.draw(crop, in: rect) }
         }
+        let observations = vision.analyze(moved, orientation: .up, intrinsics: nil)
+        XCTAssertEqual(observations.outlines.map(\.id), [2, 3],
+                       "The conflicting-patch fixture must expose both strips before pose fitting")
         let analysis = vision.analyze(moved, orientation: .up, intrinsics: calibration)
         XCTAssertEqual(analysis.outlines.map(\.id), [2, 3])
         XCTAssertNil(analysis.pose)

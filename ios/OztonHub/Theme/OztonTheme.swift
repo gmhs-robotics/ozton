@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Matches the Ozton Design Contract v2.1 `#tokens` accent choices.
 enum OztonAccent: String, CaseIterable, Identifiable, Sendable {
-    case overrideGold = "Override"
+    case gold = "Gold"
     case classicCyan = "Cyan"
     case pushBackOrange = "PushBack"
     case highStakesLime = "HighStakes"
@@ -11,7 +11,7 @@ enum OztonAccent: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .overrideGold: "Override"
+        case .gold: "Gold"
         case .classicCyan: "Cyan"
         case .pushBackOrange: "Push Back"
         case .highStakesLime: "High Stakes"
@@ -20,8 +20,8 @@ enum OztonAccent: String, CaseIterable, Identifiable, Sendable {
 
     func color(for scheme: ColorScheme) -> Color {
         switch (scheme, self) {
-        case (.light, .overrideGold): Color(hex: 0x7C6100)
-        case (_, .overrideGold): Color(hex: 0xF5C518)
+        case (.light, .gold): Color(hex: 0x7C6100)
+        case (_, .gold): Color(hex: 0xF5C518)
         case (.light, .classicCyan): Color(hex: 0x076C85)
         case (_, .classicCyan): Color(hex: 0x53CCE9)
         case (.light, .pushBackOrange): Color(hex: 0x9D5100)
@@ -87,7 +87,7 @@ struct OztonPalette: Sendable {
     let dangerPressed: Color
     let onDanger: Color
 
-    init(colorScheme: ColorScheme, accent: OztonAccent = .overrideGold) {
+    init(colorScheme: ColorScheme, accent: OztonAccent = .gold) {
         self.brand = Color(hex: 0xF5C518)
         self.accent = accent.color(for: colorScheme)
         if colorScheme == .light {

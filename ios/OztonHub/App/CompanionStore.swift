@@ -65,7 +65,6 @@ final class CompanionStore {
     private(set) var connectionState: ConnectionState = .disconnected
     private(set) var sessions: [HubSession] = []
     private(set) var schemaVersion: Int?
-    private(set) var hubFieldMap: FieldMapIdentity?
     private(set) var lastStatusUpdatedAt: Date?
     private(set) var statusErrorMessage: String?
 
@@ -162,7 +161,7 @@ final class CompanionStore {
         self.robotTagMount = Self.loadRobotTagMount(from: defaults)
         self.hubURLInput = defaults.string(forKey: Self.savedHubURLKey) ?? ""
         self.selectedAccent = defaults.string(forKey: Self.savedAccentKey)
-            .flatMap(OztonAccent.init(rawValue:)) ?? .overrideGold
+            .flatMap(OztonAccent.init(rawValue:)) ?? .gold
         self.selectedUnits = defaults.string(forKey: Self.savedUnitsKey)
             .flatMap(OztonUnits.init(rawValue:)) ?? .inches
         self.selectedAppearance = defaults.string(forKey: Self.savedAppearanceKey)
@@ -208,11 +207,6 @@ final class CompanionStore {
         sessions.contains { $0.kind == .usb }
     }
 
-    var isPoseMapMatched: Bool {
-        guard let map = liveFrame?.analysis.pose?.fieldMap else { return true }
-        return map == hubFieldMap
-    }
-
     var canConnect: Bool {
         !hubURLInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !pairingTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -239,7 +233,6 @@ final class CompanionStore {
               let exposure = liveFrame?.exposureUnixUs, exposure > (lastOneShotExposure ?? 0) else { return false }
         return isConnected
             && isCurrentPoseFresh(now: now)
-            && isPoseMapMatched
             && sendPoseState != .sending
     }
 
@@ -274,7 +267,6 @@ final class CompanionStore {
 
         hubURLInput = configuration.baseURL.absoluteString
         activeConfiguration = configuration
-        hubFieldMap = nil
         oneShotCameraID = nil
         oneShotPoseSeq = 0
         lastOneShotExposure = nil
@@ -297,7 +289,6 @@ final class CompanionStore {
         activeConfiguration = nil
         sessions = []
         schemaVersion = nil
-        hubFieldMap = nil
         lastStatusUpdatedAt = nil
         statusErrorMessage = nil
         oneShotCameraID = nil
@@ -373,8 +364,7 @@ final class CompanionStore {
               reference.captureUnixUs == exposure,
               reference.isFresh(at: Date()),
               reference.captureUnixUs > (lastSentRobotReferenceUs ?? 0),
-              isConnected,
-              isPoseMapMatched
+              isConnected
         else { return nil }
         lastSentRobotReferenceUs = reference.captureUnixUs
         return reference
@@ -418,7 +408,7 @@ final class CompanionStore {
         do {
             try await publisher.sendManualPose(configuration: configuration, cameraID: cameraID) { [weak self] in
                 guard let self, self.connectionGeneration == generation, self.captureGeneration == captureGeneration,
-                      self.isConnected, pose.fieldMap == self.hubFieldMap,
+                      self.isConnected,
                       (0...0.5).contains(Date().timeIntervalSince(capturedAt)) else { return nil }
                 self.oneShotPoseSeq &+= 1
                 self.lastOneShotExposure = exposure
@@ -493,7 +483,7 @@ final class CompanionStore {
                     )
                 }
                 if self.isConnected, self.publisher.isPublishing, frame.capturedAt >= self.publishRequestedAt {
-                    let pose = frame.analysis.pose.flatMap { $0.fieldMap == self.hubFieldMap ? $0 : nil }
+                    let pose = frame.analysis.pose
                     let reference = frame.robotReference
                     let exposure = frame.exposureUnixUs
                     let takeReference: @MainActor () -> RobotReference? = { [weak self] in
@@ -613,11 +603,6 @@ final class CompanionStore {
             let status = try await client.fetchStatus(configuration: configuration)
             guard connectionGeneration == generation else { return false }
             schemaVersion = status.schemaVersion
-            if hubFieldMap != status.fieldMap {
-                publisher.discardPending()
-                publishRequestedAt = Date()
-            }
-            hubFieldMap = status.fieldMap
             sessions = status.sessions
             lastStatusUpdatedAt = Date()
             statusErrorMessage = nil

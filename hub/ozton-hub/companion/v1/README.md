@@ -50,11 +50,11 @@ shows the latest accepted observation and uses arrival time for freshness.
 
 The optional [robot_reference](robot-reference.json) describes a chassis observed
 in the same exposure. Its `capture_unix_us` equals the outer capture timestamp.
-Use an independent `tag36h11` chassis tag ID in 200–255 and a new lowercase UUID
-for each stationary tripod lock. Its position is the robot origin from the
+Use an independent `tag36h11` chassis tag ID in 200–255. The `lock_id` field
+carries a lowercase UUID for the current tag mount session. Its position is the robot origin from the
 surveyed tag mount. Heading is in [-π, π]. Confidence is a geometry quality
 score in [0, 1] and reprojection RMS is in full capture pixels. Omit the reference
-when the tripod lock, map or tag solution is unavailable. Hub automatically
+when a calibrated camera pose or matching tag pose is unavailable. Hub automatically
 writes `CAMERA_POSE` and camera-sourced `ROBOT_POSE` to the project's `runs/`.
 
 ## Live field viewpoint

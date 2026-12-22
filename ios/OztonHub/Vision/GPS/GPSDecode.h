@@ -28,15 +28,6 @@ uint extractRuns(texture2d<half, access::sample> luma, float2 start, float2 dire
     for (uint step = 1; step <= 960 && count < maxRuns; ++step) {
         float2 p = start + float(step) * direction;
         if (!inImage(luma, p, 3)) break;
-        // Lossless early exit: a valid run is at most 96 px wide, so rays with no
-        // crossing in 96 px, no valid run in 192 px, or a >96 px gap after runs cannot
-        // produce a longer valid Manchester sequence from this seed.
-        if (!crossed && step > 96) break;
-        if (crossed && (float(step) - lastCrossing) > 96.0f) {
-            if (count >= 12) break;
-            count = 0;
-            if (step > 192) break;
-        }
         float contrast = differential(luma, p, offset);
         if ((contrast > 0) != (last > 0)) {
             float crossing = float(step - 1) - last / (contrast - last);

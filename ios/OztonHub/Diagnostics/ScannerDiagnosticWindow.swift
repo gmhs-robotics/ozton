@@ -33,11 +33,10 @@ struct ScannerDiagnosticWindow {
     private var gpuFrames = 0
     private var tagFrames = 0
     private var field = FixCounts()
-    private var rejectedFieldFixes = 0
     private var robot = FixCounts()
 
     mutating func observe(
-        fieldFix: Bool, rawFieldFix: Bool, seesTag: Bool, robotFix: Bool, delivery: CameraDeliveryMetrics,
+        fieldFix: Bool, seesTag: Bool, robotFix: Bool, delivery: CameraDeliveryMetrics,
         frameGPUTimeMs: Double,
         thermalState: () -> ProcessInfo.ThermalState = { ProcessInfo.processInfo.thermalState },
         at now: ContinuousClock.Instant = .now
@@ -53,7 +52,6 @@ struct ScannerDiagnosticWindow {
         }
         if seesTag { tagFrames += 1 }
         field.observe(fieldFix)
-        if rawFieldFix && !fieldFix { rejectedFieldFixes += 1 }
         robot.observe(robotFix)
 
         let elapsed = began.duration(to: now)
@@ -68,7 +66,7 @@ struct ScannerDiagnosticWindow {
         let message = "window_s=\(duration) capture_fps=\(captureFPS) analyzed=\(analyzed) "
             + "field_fixes=\(field.frames) field_fix_losses=\(field.losses) "
             + "tag_frames=\(tagFrames) robot_fixes=\(robot.frames) robot_fix_losses=\(robot.losses) "
-            + "capture_drops=\(drops) analysis_skips=\(skips) field_fixes_rejected=\(rejectedFieldFixes)"
+            + "capture_drops=\(drops) analysis_skips=\(skips)"
             + " gpu_mean_ms=\(meanGPU) thermal_state=\(thermal)"
 
         start = now
@@ -78,7 +76,6 @@ struct ScannerDiagnosticWindow {
         gpuFrames = 0
         tagFrames = 0
         field = FixCounts(present: field.present)
-        rejectedFieldFixes = 0
         robot = FixCounts(present: robot.present)
         return message
     }
