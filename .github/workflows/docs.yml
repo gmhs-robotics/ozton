@@ -17,13 +17,11 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: docs/package-lock.json
-      - run: npm --prefix docs ci --no-audit --no-fund
-      - run: npm --prefix docs run build
+          bun-version: latest
+      - run: bun install --cwd docs --frozen-lockfile
+      - run: bun run --cwd docs build
       - name: Verify rendered pages and search index
         run: |
           test -s docs/dist/index.html

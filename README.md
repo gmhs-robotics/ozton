@@ -95,7 +95,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
    Pin a specific `rev` for robot firmware.
 4. **Build the docs locally:**
    ```sh
-   cd docs && npm install && npm run dev
+   cd docs && bun install && bun run dev
    ```
 
 New to Rust on VEX? Start with the first few chapters of [The Rust Book](https://doc.rust-lang.org/book/) and [vexide’s documentation](https://vexide.dev/docs/).

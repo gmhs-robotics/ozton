@@ -1,8 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "npm --prefix docs ci --no-audit --no-fund",
-  "buildCommand": "npm --prefix docs run build",
+  "installCommand": "bun install --cwd docs --frozen-lockfile",
+  "buildCommand": "bun run --cwd docs build",
   "outputDirectory": "docs/dist",
   "redirects": [
     { "source": "/getting-started.html", "destination": "/docs/getting-started/", "permanent": true },
