@@ -238,12 +238,7 @@ pub struct FieldRegistry;
 
 impl FieldRegistry {
     pub fn list_ids() -> &'static [&'static str] {
-        &[
-            "override_match",
-            "override_skills",
-            "empty",
-            "calibration_arena",
-        ]
+        &["override_match", "override_skills", "empty"]
     }
 
     pub fn resolve(id_or_path: &str) -> Result<(Box<dyn CompetitionField>, FieldSpec), String> {
@@ -259,6 +254,7 @@ impl FieldRegistry {
                 let spec = field.build_spec(MatchMode::CodingSkills);
                 Ok((Box::new(field), spec))
             }
+            // Keep legacy recordings and saved projects readable.
             "empty" | "calibration_arena" | "practice" => {
                 let field = crate::fields::EmptyField;
                 let spec = field.build_spec(MatchMode::Practice);
