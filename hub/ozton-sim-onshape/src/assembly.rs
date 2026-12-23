@@ -63,6 +63,7 @@ pub struct AssemblyInstance {
     pub element_id: String,
     pub configuration: String,
     pub part_id: String,
+    pub mate_connectors: Vec<PartConnector>,
     #[serde(alias = "sku")]
     pub part_number: Option<String>,
     pub suppressed: bool,
@@ -182,7 +183,11 @@ pub struct MateRelationData {
     pub relation_type: String,
     #[serde(alias = "relationRatio", alias = "gearRatio")]
     pub ratio: Option<f64>,
-    #[serde(alias = "mateIds", alias = "relationMates", alias = "mateRelationMates")]
+    #[serde(
+        alias = "mateIds",
+        alias = "relationMates",
+        alias = "mateRelationMates"
+    )]
     pub mates: Vec<RelationMate>,
     pub reverse_direction: bool,
 }
@@ -252,4 +257,62 @@ pub struct MassPropertiesBody {
     #[serde(deserialize_with = "numbers")]
     pub principal_inertia: Vec<f64>,
     pub mass_missing_count: u32,
+}
+
+/// A Part Studio connector is local to the part, with a name stored in the studio's feature list.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PartConnector {
+    pub feature_id: String,
+    pub name: String,
+    #[serde(rename = "mateConnectorCS")]
+    pub cs: Option<MateConnector>,
+}
+
+impl OnshapeAssembly {
+    pub fn resolve_connector_names(
+        &mut self,
+        document: &str,
+        element: &str,
+        features: &[AssemblyFeature],
+    ) {
+        for part in self
+            .parts
+            .iter_mut()
+            .filter(|p| p.document_id == document && p.element_id == element)
+        {
+            for connector in &mut part.mate_connectors {
+                if let Some(f) = features.iter().find(|f| {
+                    !f.suppressed
+                        && f.feature_type.eq_ignore_ascii_case("mateConnector")
+                        && f.id == connector.feature_id
+                }) {
+                    connector.name.clone_from(&f.name);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn studio_connector_feature_ids_are_scoped() {
+        let mut doc:OnshapeAssembly=serde_json::from_str(r#"{"parts":[
+            {"documentId":"d","elementId":"e","mateConnectors":[{"featureId":"f","mateConnectorCS":{"origin":[1,2,3]}}]},
+            {"documentId":"d","elementId":"other","mateConnectors":[{"featureId":"f"}]}
+        ]}"#).unwrap();
+        let features: Vec<AssemblyFeature> = serde_json::from_str(
+            r#"[{"featureId":"f","featureType":"mateConnector","name":"OZTON_RB_ARM"}]"#,
+        )
+        .unwrap();
+        doc.resolve_connector_names("d", "e", &features);
+        assert_eq!(doc.parts[0].mate_connectors[0].name, "OZTON_RB_ARM");
+        assert_eq!(
+            doc.parts[0].mate_connectors[0].cs.as_ref().unwrap().origin,
+            [1., 2., 3.]
+        );
+        assert!(doc.parts[1].mate_connectors[0].name.is_empty());
+    }
 }

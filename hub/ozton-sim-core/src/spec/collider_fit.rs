@@ -28,7 +28,8 @@ pub fn fit_custom_mesh_colliders(
     obb_volume: f64,
     mesh_volume: f64,
 ) -> Option<Vec<ColliderShape>> {
-    if vertices.len() < 4 || triangles.is_empty() || !obb_volume.is_finite() || obb_volume <= 1e-12 {
+    if vertices.len() < 4 || triangles.is_empty() || !obb_volume.is_finite() || obb_volume <= 1e-12
+    {
         return None;
     }
 
@@ -64,9 +65,11 @@ pub fn fit_custom_mesh_colliders(
             },
             ..VHACDParameters::default()
         };
-        let decomp = VHACD::decompose(&params, &scaled_pts, triangles, false);
+        // Use source triangles for the final hulls. Voxel boundaries expand
+        // mating parts into one another, especially at small mechanical stops.
+        let decomp = VHACD::decompose(&params, &scaled_pts, triangles, true);
         let mut hulls = Vec::new();
-        for (hv, _) in decomp.compute_convex_hulls(MAX_VHACD_VERTS_PER_HULL as u32) {
+        for (hv, _) in decomp.compute_exact_convex_hulls(&scaled_pts, triangles) {
             let unscaled: Vec<Vector> = hv
                 .into_iter()
                 .map(|v| {
@@ -187,7 +190,14 @@ fn reduce_hull_vertices(verts: &[Vector], max_verts: usize) -> Vec<[f64; 3]> {
 mod tests {
     use super::*;
 
-    fn box_mesh(hx: f64, hy: f64, hz: f64, ox: f64, oy: f64, oz: f64) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
+    fn box_mesh(
+        hx: f64,
+        hy: f64,
+        hz: f64,
+        ox: f64,
+        oy: f64,
+        oz: f64,
+    ) -> (Vec<[f64; 3]>, Vec<[u32; 3]>) {
         let verts = vec![
             [ox - hx, oy - hy, oz - hz],
             [ox + hx, oy - hy, oz - hz],
@@ -199,12 +209,18 @@ mod tests {
             [ox - hx, oy + hy, oz + hz],
         ];
         let tris = vec![
-            [0, 2, 1], [0, 3, 2],
-            [4, 5, 6], [4, 6, 7],
-            [0, 1, 5], [0, 5, 4],
-            [2, 3, 7], [2, 7, 6],
-            [0, 4, 7], [0, 7, 3],
-            [1, 2, 6], [1, 6, 5],
+            [0, 2, 1],
+            [0, 3, 2],
+            [4, 5, 6],
+            [4, 6, 7],
+            [0, 1, 5],
+            [0, 5, 4],
+            [2, 3, 7],
+            [2, 7, 6],
+            [0, 4, 7],
+            [0, 7, 3],
+            [1, 2, 6],
+            [1, 6, 5],
         ];
         (verts, tris)
     }
@@ -217,14 +233,22 @@ mod tests {
 
         // 2. Triangular wedge (50% of OBB volume, 100% convex) -> 1 tight ConvexPoints hull
         let wv = vec![
-            [0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [0.0, 0.1, 0.0],
-            [0.0, 0.0, 0.02], [0.1, 0.0, 0.02], [0.0, 0.1, 0.02],
+            [0.0, 0.0, 0.0],
+            [0.1, 0.0, 0.0],
+            [0.0, 0.1, 0.0],
+            [0.0, 0.0, 0.02],
+            [0.1, 0.0, 0.02],
+            [0.0, 0.1, 0.02],
         ];
         let wt = vec![
-            [0, 2, 1], [3, 4, 5],
-            [0, 1, 4], [0, 4, 3],
-            [1, 2, 5], [1, 5, 4],
-            [2, 0, 3], [2, 3, 5],
+            [0, 2, 1],
+            [3, 4, 5],
+            [0, 1, 4],
+            [0, 4, 3],
+            [1, 2, 5],
+            [1, 5, 4],
+            [2, 0, 3],
+            [2, 3, 5],
         ];
         let wedge = fit_custom_mesh_colliders(&wv, &wt, 0.0002, 0.0001).expect("wedge hull");
         assert_eq!(wedge.len(), 1);
@@ -234,7 +258,7 @@ mod tests {
         let mut uv = Vec::new();
         let mut ut = Vec::new();
         for (hx, hy, hz, ox, oy, oz) in [
-            (0.06, 0.01, 0.015, 0.0, -0.04, 0.0), // bottom bar
+            (0.06, 0.01, 0.015, 0.0, -0.04, 0.0),  // bottom bar
             (0.01, 0.04, 0.015, -0.05, 0.01, 0.0), // left arm
             (0.01, 0.04, 0.015, 0.05, 0.01, 0.0),  // right arm
         ] {

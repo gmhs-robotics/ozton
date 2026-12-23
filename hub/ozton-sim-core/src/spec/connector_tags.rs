@@ -186,7 +186,7 @@ impl RobotCadBundle {
         for (_norm_id, (user_id, members)) in groups {
             match members.as_slice() {
                 [_only_one] => {
-                    // Single anchor: leave visible in Hub so the user can finish pairing.
+                    report.warnings.push(format!("OZTON_BAND_{user_id} has only one anchor. Add a second connector on the moving body."));
                 }
                 [a, b] => {
                     if a.body_id == b.body_id {
@@ -242,10 +242,10 @@ impl RobotCadBundle {
     pub fn pending_ozton_band_pairs(&self) -> usize {
         let mut groups: BTreeMap<String, Vec<&CadConnector>> = BTreeMap::new();
         for conn in &self.constraints.connectors {
-            if let Some(tag) = conn.ozton_tag() {
-                if tag.kind == OztonConnectorKind::Band {
-                    groups.entry(tag.normalized_id).or_default().push(conn);
-                }
+            if let Some(tag) = conn.ozton_tag()
+                && tag.kind == OztonConnectorKind::Band
+            {
+                groups.entry(tag.normalized_id).or_default().push(conn);
             }
         }
         let existing: HashSet<(String, String)> = self

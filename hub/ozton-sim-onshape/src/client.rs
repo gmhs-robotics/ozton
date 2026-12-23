@@ -171,6 +171,72 @@ impl OnshapeClient {
         }
     }
 
+    // Assembly responses omit Part Studio feature names. Only look up studios in
+    // this document when a band has an unmatched end, once per pinned element.
+    pub(crate) fn resolve_band_connectors(
+        &self,
+        r: &OnshapeRef,
+        doc: &mut OnshapeAssembly,
+    ) -> Vec<String> {
+        let mut counts = std::collections::HashMap::new();
+        for assembly in std::iter::once(&doc.root_assembly).chain(&doc.sub_assemblies) {
+            for f in assembly
+                .features
+                .iter()
+                .filter(|f| !f.suppressed && f.feature_type.eq_ignore_ascii_case("mateConnector"))
+            {
+                let name = if f.feature_data.name.trim().is_empty() {
+                    &f.name
+                } else {
+                    &f.feature_data.name
+                };
+                if let Some(tag) = ozton_sim_core::OztonConnectorTag::parse(name)
+                    && tag.kind == ozton_sim_core::OztonConnectorKind::Band
+                {
+                    *counts.entry(tag.normalized_id).or_insert(0) += 1;
+                }
+            }
+        }
+        if !counts.values().any(|&n| n == 1) {
+            return vec![];
+        }
+        let studios: std::collections::BTreeSet<_> = doc
+            .parts
+            .iter()
+            .filter(|p| {
+                p.document_id == r.document_id
+                    && !p.element_id.is_empty()
+                    && p.mate_connectors.iter().any(|c| c.name.is_empty())
+            })
+            .map(|p| p.element_id.clone())
+            .collect();
+        let mut warnings = Vec::new();
+        for element in studios {
+            let path = format!(
+                "/api/v10/partstudios/d/{}/{}/{}/e/{element}/features",
+                r.document_id, r.wvm_type, r.wvm_id
+            );
+            #[derive(serde::Deserialize)]
+            struct Features {
+                features: Vec<crate::AssemblyFeature>,
+            }
+            match self.get_path(
+                r,
+                &path,
+                "noSketchGeometry=true",
+                "application/json",
+                "json",
+                |b| Ok(serde_json::from_slice::<Features>(b)?),
+            ) {
+                Ok(list) => doc.resolve_connector_names(&r.document_id, &element, &list.features),
+                Err(e) => warnings.push(format!(
+                    "Could not resolve Part Studio connectors in {element}: {e}"
+                )),
+            }
+        }
+        warnings
+    }
+
     pub fn get_assembly(&self, r: &OnshapeRef) -> Result<OnshapeAssembly, ImportError> {
         let path = format!(
             "/api/v10/assemblies/d/{}/{}/{}/e/{}",
@@ -250,7 +316,9 @@ impl OnshapeClient {
         let local = matches!(base_uri.host(), Some("localhost" | "127.0.0.1" | "[::1]"))
             && base_uri.scheme_str() == Some("http");
         if !(local || base_uri.scheme_str() == Some("https"))
-            || base_uri.authority().is_none_or(|a| a.as_str().contains('@'))
+            || base_uri
+                .authority()
+                .is_none_or(|a| a.as_str().contains('@'))
             || base_uri.path() != "/"
             || base_uri.query().is_some()
         {
@@ -338,7 +406,10 @@ impl OnshapeClient {
             })?;
             let status = response.status().as_u16();
             if matches!(status, 301 | 302 | 303 | 307 | 308) {
-                let Some(loc) = response.headers().get("location").and_then(|v| v.to_str().ok())
+                let Some(loc) = response
+                    .headers()
+                    .get("location")
+                    .and_then(|v| v.to_str().ok())
                 else {
                     return Err(ImportError::Api(format!("HTTP {status} without Location")));
                 };
