@@ -45,7 +45,6 @@ fn display() -> &'static Mutex<DisplayState> {
 
 pub(crate) use preview::take_dirty_frame;
 
-
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDisplayForegroundColor(col: u32) {
     if let Ok(mut d) = display().lock() {
