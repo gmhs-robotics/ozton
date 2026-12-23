@@ -117,6 +117,8 @@ pub struct Sim {
     last_view: Option<Arc<std::sync::Mutex<Arc<SimView>>>>,
     behaviors: behaviors::Editor,
     practice: practice::Practice,
+    #[cfg(unix)]
+    sd_directory: Option<PathBuf>,
     load_plan: override_game::DropPlan,
     pads: gamepad::Gamepads,
     ui_controller: ControllerInput,
@@ -145,6 +147,8 @@ impl Default for Sim {
             last_view: None,
             behaviors: Default::default(),
             practice: Default::default(),
+            #[cfg(unix)]
+            sd_directory: None,
             load_plan: Default::default(),
             pads: Default::default(),
             ui_controller: ControllerInput::default(),
@@ -407,49 +411,63 @@ impl Sim {
             .map(|manifest| manifest.name);
         let trace = ozton_sim_core::behavior::Trace::path(&capture_path);
         let profiles = ozton_sim_core::behavior::Library::load(root)?;
-        let bridge = ipc::IpcBridge::bind(socket_path.clone(), capture_path, robot)?;
-        let mut cmd = Command::new(binary);
-        cmd.env_remove("OZTON_SIM_BEHAVIOR_STRESS")
-            .env_remove(ozton_sim_core::behavior::Trace::ENV);
+        let mut settings = ozton_sim_core::launch::Settings::from_environment();
+        settings.remove("OZTON_SIM_BEHAVIOR_STRESS");
+        settings.remove(ozton_sim_core::behavior::Trace::ENV);
         if !profiles.assigned(&self.route).is_empty() {
-            cmd.env(
+            settings.set(
                 ozton_sim_core::behavior::Trace::ENV,
-                std::path::absolute(trace).map_err(|e| e.to_string())?,
+                std::path::absolute(trace)
+                    .map_err(|e| e.to_string())?
+                    .to_string_lossy(),
             );
             if self.behaviors.stress {
-                cmd.env("OZTON_SIM_BEHAVIOR_STRESS", "1");
+                settings.set("OZTON_SIM_BEHAVIOR_STRESS", "1");
             }
         }
         self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
         if let Some(timing) = self.practice.active {
-            cmd.env(
+            settings.set(
                 "OZTON_SIM_TIMING",
                 serde_json::to_string(&timing).map_err(|e| e.to_string())?,
             );
         }
-        cmd.env(
+        settings.set(
             "OZTON_SIM_FIDELITY",
             serde_json::to_string(&self.practice.fidelity).map_err(|e| e.to_string())?,
         );
-        cmd.env_remove("OZTON_SIM_START_POSE");
+        settings.remove("OZTON_SIM_START_POSE");
         if self.practice.custom {
             let [x, y, h] = self.start_pose();
-            cmd.env("OZTON_SIM_START_POSE", format!("{x},{y},{h}"));
+            settings.set("OZTON_SIM_START_POSE", format!("{x},{y},{h}"));
         }
+        settings.set("OZTON_SIM_SOCKET", socket_path.to_string_lossy());
+        settings.set("OZTON_SIM_FIELD", self.effective_field_id());
+        settings.set("OZTON_SIM_ROUTE", &self.route);
+        settings.set(
+            "OZTON_SIM_ALLIANCE",
+            self.practice.alliance.unwrap_or("auto"),
+        );
+        settings.set("OZTON_SIM_MODE", self.mode.env_name());
+        settings.set("OZTON_SIM_SPEED", self.speed.env_name());
+        settings.set("OZTON_SIM_SEED", self.seed.to_string());
+        settings.remove("OZTON_SIM_SD_DIRECTORY");
+        #[cfg(unix)]
+        if let Some(directory) = &self.sd_directory {
+            let path = directory
+                .to_str()
+                .ok_or("SD volume path must be valid UTF-8")?;
+            settings.set("OZTON_SIM_SD_DIRECTORY", path);
+        }
+        let mut cmd = Command::new(binary);
+        settings
+            .configure_child(&mut cmd)
+            .map_err(|e| e.to_string())?;
+        let output =
+            ozton_sim_core::launch::Output::redirect(&mut cmd).map_err(|e| e.to_string())?;
+        let bridge = ipc::IpcBridge::bind(socket_path, capture_path, robot, output)?;
         let child = cmd
             .current_dir(root)
-            .env("OZTON_SIM_SOCKET", &socket_path)
-            .env("OZTON_SIM_FIELD", self.effective_field_id())
-            .env("OZTON_SIM_ROUTE", &self.route)
-            .env(
-                "OZTON_SIM_ALLIANCE",
-                self.practice.alliance.unwrap_or("auto"),
-            )
-            .env("OZTON_SIM_MODE", self.mode.env_name())
-            .env("OZTON_SIM_SPEED", self.speed.env_name())
-            .env("OZTON_SIM_SEED", self.seed.to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("Could not start simulated robot binary: {e}"))?;
@@ -606,6 +624,23 @@ impl Sim {
                 }
             });
             self.mode_and_start(ui);
+            #[cfg(unix)]
+            ui.panel(|ui| {
+                ui.weak("Simulated SD card");
+                ui.row(|ui| {
+                    if ui.action(true, false, "Choose mounted folder…") {
+                        if let Some(directory) = rfd::FileDialog::new().pick_folder() {
+                            self.sd_directory = Some(directory);
+                        }
+                    }
+                    if ui.action(self.sd_directory.is_some(), false, "Eject") {
+                        self.sd_directory = None;
+                    }
+                });
+                if let Some(path) = &self.sd_directory {
+                    ui.weak(path.display().to_string());
+                }
+            });
         }
 
         // 3. Sim settings (speed + physics) tucked cleanly into a collapsible card

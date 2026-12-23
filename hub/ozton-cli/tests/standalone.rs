@@ -3,13 +3,14 @@ use std::{fs, path::Path, process::Command};
 
 use serde_json::Value;
 
-fn run(root: &Path, mode: &str) -> Value {
+fn run(root: &Path, card: &Path, mode: &str) -> Value {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ozton-cli"));
     command
         .arg("sim-run")
         .arg(root)
         .args(["default", "empty", "2", "42"])
         .env("OZTON_SIM_MODE", mode)
+        .env("OZTON_SIM_SD_DIRECTORY", card)
         .env_remove("OZTON_SIM_CONTROLLER_SCRIPT");
     if mode == "driver" {
         command.env("OZTON_SIM_CONTROLLER_SCRIPT", root.join("sticks.json"));
@@ -30,6 +31,7 @@ fn run(root: &Path, mode: &str) -> Value {
 #[ignore = "compiles a separate vexide firmware project with the host toolchain"]
 fn unmodified_firmware_and_native_ozton_telemetry() {
     let project = tempfile::tempdir().unwrap();
+    let card = tempfile::tempdir().unwrap();
     let root = project.path();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -52,14 +54,17 @@ edition="2024"
 
 [dependencies]
 vexide = { version = "=0.9.0-beta.1", features = ["full", "default-sdk"] }
+vex-sdk = "0.29.0"
 "#;
     fs::write(root.join("Cargo.toml"), manifest).unwrap();
     fs::write(root.join("src/main.rs"), src).unwrap();
-    let auto = run(root, "autonomous");
+    let auto = run(root, card.path(), "autonomous");
+    #[cfg(unix)]
+    assert_eq!(fs::read(card.path().join("sd-test.txt")).unwrap(), b"robot");
     assert!(auto["final_true_pose"]["y_m"].as_f64().unwrap() > 0.1);
     assert_eq!(auto["route_completion_observed"], false);
     assert_eq!(auto["metrics"].get("max_loc_error_mm"), Some(&Value::Null));
-    let driver = run(root, "driver");
+    let driver = run(root, card.path(), "driver");
     assert!(
         driver["final_true_pose"]["heading_deg"]
             .as_f64()

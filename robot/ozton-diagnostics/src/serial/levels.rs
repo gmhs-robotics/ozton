@@ -252,17 +252,13 @@ mod usb {
         if queue.bytes.is_empty() {
             return;
         }
-        unsafe extern "C" {
-            fn oztonSimWriteOZLOG(data: *const u8, len: usize) -> i32;
-        }
-        // Simulator IPC accepts the whole bounded batch. A hardware FIFO-sized
-        // write here leaves old pose records queued behind newer physics frames.
+        use std::io::Write;
+
+        let mut stdout = std::io::stdout().lock();
         let bytes = queue.bytes.make_contiguous();
-        let len = bytes.len();
-        // SAFETY: the queue slice remains initialized for the duration of the call.
-        let written = unsafe { oztonSimWriteOZLOG(bytes.as_ptr(), len) };
-        if written > 0 {
-            queue.bytes.drain(..(written as usize).min(len));
+        if let Ok(written) = stdout.write(bytes) {
+            queue.bytes.drain(..written);
+            let _ = stdout.flush();
         }
     }
 

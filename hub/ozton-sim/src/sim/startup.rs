@@ -1,7 +1,10 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    path::PathBuf,
+};
 
 use ozton_sim_core::{
-    PhysicsWorld,
+    PhysicsWorld, RobotCadBundle,
     competition::RunMode,
     field::Alliance,
     protocol::{COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD, ControllerInput},
@@ -9,7 +12,10 @@ use ozton_sim_core::{
 };
 use vex_sdk::{V5_TouchEvent, V5_TouchStatus, V5MotorEncoderUnits};
 
-use super::{PendingTouch, SimWorld, clock, input::load_controller_script, ipc::IpcClient, stats};
+use super::{
+    PendingTouch, SimWorld, clock, input::load_controller_script, ipc::IpcClient, launch::settings,
+    stats,
+};
 
 fn resolve_start_pose<'a>(
     robot: &'a SimRobotSpec,
@@ -48,8 +54,8 @@ pub(super) fn parse_pose_jitter(raw: &str) -> (f64, f64, f64) {
 }
 
 fn resolve_auto_start() -> Option<(f64, RunMode)> {
-    let mode =
-        RunMode::resolve(|key| std::env::var(key).ok()).expect("invalid OZTON_SIM_TIMING JSON");
+    let mode = RunMode::resolve(|key| settings().get(key).map(str::to_owned))
+        .expect("invalid OZTON_SIM_TIMING JSON");
     match mode {
         RunMode::Disabled => None,
         RunMode::Match(_) => Some((0.0, mode)),
@@ -60,16 +66,22 @@ fn resolve_auto_start() -> Option<(f64, RunMode)> {
 impl SimWorld {
     pub(super) fn new() -> Self {
         clock::init();
+        clock::set_speed_mode(clock::configured_speed());
         let started_ns = clock::now_ns();
 
         let cwd = std::env::current_dir().unwrap_or_default();
-        let robot = SimRobotSpec::discover(&cwd).unwrap_or_else(|e| {
-            panic!("[ozton-sim] failed to load CAD robot spec: {e}");
-        });
+        let bundle = settings()
+            .get("OZTON_SIM_ROBOT_BUNDLE")
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir())
+            .unwrap_or_else(|| RobotCadBundle::bundle_dir_for_project(&cwd));
+        let robot = RobotCadBundle::load_from_dir(&bundle, Some(&cwd))
+            .and_then(|bundle| bundle.compile())
+            .unwrap_or_else(|e| panic!("[ozton-sim] failed to load CAD robot spec: {e}"));
 
-        let route = std::env::var("OZTON_SIM_ROUTE").unwrap_or_else(|_| "blue_right".to_string());
-        let (mut start_pose, pose_spec) = resolve_start_pose(&robot, &route);
-        if let Ok(custom_raw) = std::env::var("OZTON_SIM_START_POSE")
+        let route = settings().get("OZTON_SIM_ROUTE").unwrap_or("blue_right");
+        let (mut start_pose, pose_spec) = resolve_start_pose(&robot, route);
+        if let Some(custom_raw) = settings().get("OZTON_SIM_START_POSE")
             && !custom_raw.trim().is_empty()
         {
             let mut parts = custom_raw.split(',').map(|s| s.trim().parse::<f64>().ok());
@@ -82,8 +94,8 @@ impl SimWorld {
                 start_pose = (x, y, h);
             }
         }
-        if let Ok(jitter_raw) = std::env::var("OZTON_SIM_POSE_JITTER") {
-            let (dx, dy, dh) = parse_pose_jitter(&jitter_raw);
+        if let Some(jitter_raw) = settings().get("OZTON_SIM_POSE_JITTER") {
+            let (dx, dy, dh) = parse_pose_jitter(jitter_raw);
             start_pose.0 += dx;
             start_pose.1 += dy;
             start_pose.2 += dh;
@@ -96,8 +108,8 @@ impl SimWorld {
             }
         }
 
-        let field_id = std::env::var("OZTON_SIM_FIELD")
-            .ok()
+        let field_id = settings()
+            .get("OZTON_SIM_FIELD")
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .or_else(|| pose_spec.and_then(|sp| sp.field_id.clone()))
@@ -107,8 +119,8 @@ impl SimWorld {
                     .to_owned()
             });
 
-        let seed = std::env::var("OZTON_SIM_SEED")
-            .ok()
+        let seed = settings()
+            .get("OZTON_SIM_SEED")
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(1);
 
@@ -120,15 +132,15 @@ impl SimWorld {
             });
 
         if physics.field_spec.mode == ozton_sim_core::field::MatchMode::HeadToHead {
-            physics.alliance = match std::env::var("OZTON_SIM_ALLIANCE").as_deref() {
-                Ok("red") => Alliance::Red,
-                Ok("blue") => Alliance::Blue,
+            physics.alliance = match settings().get("OZTON_SIM_ALLIANCE") {
+                Some("red") => Alliance::Red,
+                Some("blue") => Alliance::Blue,
                 _ if route.to_ascii_lowercase().contains("red") => Alliance::Red,
                 _ => physics.alliance,
             };
         }
 
-        if let Ok(params_path) = std::env::var("OZTON_SIM_PARAMS_FILE")
+        if let Some(params_path) = settings().get("OZTON_SIM_PARAMS_FILE")
             && !params_path.trim().is_empty()
             && let Ok(text) = std::fs::read_to_string(params_path.trim())
             && let Ok(params) = serde_json::from_str::<PhysicsParams>(&text)
@@ -136,9 +148,11 @@ impl SimWorld {
             physics.set_physics_params(params);
         }
 
-        // Apply individual physical-limitation overrides from env (e.g., fast headless auton runs).
+        // Apply individual physical-limitation overrides for fast headless runs.
         let env_flag = |key: &str| {
-            std::env::var(key).is_ok_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+            settings()
+                .get(key)
+                .is_some_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
         };
         let mut fidelity = physics.robot.physics.fidelity;
         if env_flag("OZTON_SIM_NO_THERMAL") {
@@ -159,28 +173,28 @@ impl SimWorld {
         if env_flag("OZTON_SIM_NO_DRAG") {
             fidelity.drag_and_stiction = false;
         }
-        if let Ok(raw) = std::env::var("OZTON_SIM_FIDELITY") {
-            fidelity = serde_json::from_str(&raw).expect("invalid OZTON_SIM_FIDELITY JSON");
+        if let Some(raw) = settings().get("OZTON_SIM_FIDELITY") {
+            fidelity = serde_json::from_str(raw).expect("invalid OZTON_SIM_FIDELITY JSON");
         }
         if fidelity != physics.robot.physics.fidelity {
             physics.set_fidelity(fidelity);
         }
 
-        let controller_script = std::env::var("OZTON_SIM_CONTROLLER_SCRIPT")
-            .ok()
+        let controller_script = settings()
+            .get("OZTON_SIM_CONTROLLER_SCRIPT")
             .filter(|s| !s.trim().is_empty())
             .map(|p| load_controller_script(std::path::Path::new(p.trim())))
             .unwrap_or_default();
 
-        let max_duration_s = std::env::var("OZTON_SIM_DURATION_S")
-            .ok()
+        let max_duration_s = settings()
+            .get("OZTON_SIM_DURATION_S")
             .and_then(|s| s.parse::<f64>().ok());
-        let verbose = std::env::var("OZTON_SIM_VERBOSE").is_ok();
+        let verbose = settings().get("OZTON_SIM_VERBOSE").is_some();
         let auto_start = resolve_auto_start();
-        let ipc = IpcClient::connect_from_env();
+        let ipc = IpcClient::connect();
 
         Self {
-            behavior: super::behavior::Session::load(&cwd, &route, seed),
+            behavior: super::behavior::Session::load(&cwd, route, seed),
             started_ns,
             physics,
             start_pose,

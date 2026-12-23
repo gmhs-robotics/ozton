@@ -8,6 +8,7 @@ mod tests;
 
 mod behavior;
 mod input;
+pub(crate) mod launch;
 mod ports;
 mod startup;
 mod telemetry;
@@ -192,7 +193,7 @@ impl SimWorld {
         self.publish_telemetry(now_ms, finished);
 
         if finished {
-            self.ipc.flush_serial();
+            self.ipc.flush_output();
             std::process::exit(0);
         }
     }

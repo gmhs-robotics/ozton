@@ -27,22 +27,36 @@ pub extern "C" fn vexSystemTimeGet() -> u32 {
 }
 
 /// # Safety
-/// This stub does not dereference the SDK time pointer or initialize its output.
+/// A non-null pointer must be aligned and writable for one SDK time value.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vexGettime(_pTime: *mut time) {}
+pub unsafe extern "system" fn vexGettime(output: *mut time) {
+    if !output.is_null() {
+        let now = ::time::OffsetDateTime::now_utc();
+        // SAFETY: The caller supplies a writable SDK time value.
+        unsafe {
+            output.write(time {
+                ti_hour: now.hour(),
+                ti_min: now.minute(),
+                ti_sec: now.second(),
+                ti_hund: (now.millisecond() / 10) as u8,
+            });
+        }
+    }
+}
 
 /// # Safety
-/// Each non-null output must be aligned and writable for one value of its pointee type.
+/// A non-null pointer must be aligned and writable for one SDK date value.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vexGetdate(pDate: *mut date) {
-    if !pDate.is_null() {
-        // SAFETY: caller provides a valid pointer when non-null.
+pub unsafe extern "system" fn vexGetdate(output: *mut date) {
+    if !output.is_null() {
+        let now = ::time::OffsetDateTime::now_utc();
+        // SAFETY: The caller supplies a writable SDK date value.
         unsafe {
-            *pDate = date {
-                da_year: 2026,
-                da_day: 12,
-                da_mon: 12,
-            };
+            output.write(date {
+                da_year: u16::try_from(now.year() - 1980).unwrap_or_default(),
+                da_day: now.day(),
+                da_mon: now.month() as u8,
+            });
         }
     }
 }

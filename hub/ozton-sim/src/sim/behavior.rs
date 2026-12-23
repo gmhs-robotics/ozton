@@ -16,10 +16,11 @@ impl Session {
         if doc.assigned(route).is_empty() {
             return None;
         }
-        let stress = std::env::var("OZTON_SIM_BEHAVIOR_STRESS").as_deref() == Ok("1");
+        let stress = super::launch::settings().get("OZTON_SIM_BEHAVIOR_STRESS") == Some("1");
         let runner = Runner::new(&doc, route, seed, stress).expect("validated behaviors");
-        let trace = std::env::var_os(Trace::ENV)
-            .map(|path| Trace::create(Path::new(&path)).expect("create behavior trace"));
+        let trace = super::launch::settings()
+            .get(Trace::ENV)
+            .map(|path| Trace::create(Path::new(path)).expect("create behavior trace"));
         Some(Self {
             runner,
             trace,

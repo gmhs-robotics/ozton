@@ -156,7 +156,7 @@ impl SimWorld {
                     self.last_stats_ms = now_ms - 250.0;
                 }
                 HubCommand::Quit => {
-                    self.ipc.flush_serial();
+                    self.ipc.flush_output();
                     std::process::exit(0);
                 }
             }

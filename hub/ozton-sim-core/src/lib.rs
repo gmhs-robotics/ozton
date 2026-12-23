@@ -50,6 +50,7 @@ pub use spec::{
 };
 pub use vex_specs::{MassBreakdown, MassMode, MaterialKind};
 
+pub mod launch;
 pub mod local_socket;
 
 /// Engineering defaults compiled from the checked-in simulator catalog.
