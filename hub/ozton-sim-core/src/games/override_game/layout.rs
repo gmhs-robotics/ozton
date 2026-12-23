@@ -128,3 +128,21 @@ pub(super) fn pin(
         nested_in,
     }
 }
+
+pub(super) fn cup(id: usize, pos_m: [f64; 3], q: Rotation, gray_up: bool) -> GamePieceSpec {
+    GamePieceSpec {
+        id: format!("cup_{id}"),
+        kind: GamePieceKind::Cup,
+        variant: u8::from(gray_up),
+        shape: None,
+        static_body: false,
+        pos_m,
+        quat_xyzw: q.to_array(),
+        mass_kg: 0.115,
+        radius_m: 0.0398,
+        half_len_m: 0.0825,
+        pin_halves: None,
+        cup_top_opaque: gray_up,
+        nested_in: None,
+    }
+}

@@ -119,8 +119,13 @@ impl SimWorld {
                     .expect("empty field always resolves")
             });
 
-        if route.to_ascii_lowercase().contains("red") {
-            physics.alliance = Alliance::Red;
+        if physics.field_spec.mode == ozton_sim_core::field::MatchMode::HeadToHead {
+            physics.alliance = match std::env::var("OZTON_SIM_ALLIANCE").as_deref() {
+                Ok("red") => Alliance::Red,
+                Ok("blue") => Alliance::Blue,
+                _ if route.to_ascii_lowercase().contains("red") => Alliance::Red,
+                _ => physics.alliance,
+            };
         }
 
         if let Ok(params_path) = std::env::var("OZTON_SIM_PARAMS_FILE")

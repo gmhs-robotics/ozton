@@ -80,6 +80,8 @@ pub struct DynamicToggleState {
 /// Deterministic match or skills score breakdown.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct ScoreBreakdown {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loaders: Option<super::loaders::Status>,
     #[serde(default)]
     pub referee: Report,
     pub field_id: String,

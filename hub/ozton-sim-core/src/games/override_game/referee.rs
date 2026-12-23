@@ -1,7 +1,7 @@
 //! Per-run findings and period boundaries. The single simulated robot cannot
 //! supply evidence of opponent intent, match impact or a physical inspection.
 use super::{loaders::Stock, *};
-use crate::field::{GamePieceSpec, judging::*};
+use crate::field::judging::*;
 
 #[derive(Default)]
 pub(super) struct Judge {
@@ -9,6 +9,7 @@ pub(super) struct Judge {
     stock: Stock,
     phase: Phase,
     started: bool,
+    skills_mode: Option<MatchMode>,
     auton: Option<ScoreBreakdown>,
     stopped: Option<f64>,
     settled: Option<ScoreBreakdown>,
@@ -77,8 +78,16 @@ impl Referee for Judge {
     }
 
     fn observe(&mut self, f: &Frame) {
+        self.stock.observe(f);
         let skills = is_skills(f.field.mode);
         if self.phase != f.phase {
+            if skills {
+                self.skills_mode = match f.phase {
+                    Phase::Autonomous => Some(MatchMode::CodingSkills),
+                    Phase::Driver => Some(MatchMode::DriverSkills),
+                    Phase::Disabled => self.skills_mode,
+                };
+            }
             if self.phase == Phase::Autonomous && !skills {
                 let mut score = Self::score(f, true);
                 self.apply_faults(&mut score, f.robot.alliance);
@@ -144,6 +153,10 @@ impl Referee for Judge {
                 score.blue_score += a.blue_auton_bonus;
             }
         }
+        if let Some(mode) = self.skills_mode {
+            score.mode = mode;
+        }
+        score.loaders = Some(self.stock.status(f));
         score.referee = Report {
             manual: "V5RC Override v2.2".into(),
             provisional: self.settled.is_none() || self.findings.iter().any(|r| r.rule == "SC1"),
@@ -159,10 +172,23 @@ impl Referee for Judge {
         };
     }
 
-    fn action(&self, id: &str, f: &Frame) -> Result<GamePieceSpec, String> {
-        self.stock.drop_pin(id, f)
+    fn slides(&self, field: &FieldSpec) -> Vec<SlideSpec> {
+        loaders::slides(field)
     }
-    fn action_result(&mut self, id: &str, r: Result<(), &str>) {
-        self.stock.result(id, r)
+    fn slide_target(&self, index: usize) -> f64 {
+        self.stock.target(index)
+    }
+    fn action(&mut self, id: &str, f: &Frame) -> Result<Option<Release>, String> {
+        let result = self.stock.command(id, f);
+        if let Err(e) = &result {
+            self.stock.last = Some(e.clone());
+        }
+        result
+    }
+    fn pending(&self, f: &Frame) -> Option<Release> {
+        self.stock.pending(f)
+    }
+    fn released(&mut self, r: &Release, time: f64, result: Result<(), &str>) {
+        self.stock.released(r.source, time, result);
     }
 }

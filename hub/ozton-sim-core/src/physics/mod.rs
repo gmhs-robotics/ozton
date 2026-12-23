@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 pub(crate) use world::pose;
+pub(crate) const GRAVITY: f64 = world::G;
 
 use crate::{
     components::{BatteryComponent, BrainComponent},
