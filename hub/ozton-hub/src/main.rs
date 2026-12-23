@@ -17,12 +17,14 @@ mod desktop_geometry;
 mod desktop_journal;
 mod desktop_live;
 mod desktop_pages;
+mod desktop_preferences;
 mod desktop_project;
 mod desktop_replay;
 mod desktop_robot;
 mod desktop_shell;
 mod desktop_sim;
 mod desktop_sim_config;
+mod desktop_storage;
 mod desktop_tasks;
 mod desktop_terminal;
 mod desktop_theme;
@@ -35,8 +37,9 @@ mod sim_events;
 use std::path::PathBuf;
 
 use desktop_feedback::Feedback;
-use desktop_project::{prefs_path, write_json, Preferences};
+use desktop_preferences::{prefs_path, Preferences};
 use desktop_shell::{form::Form, Page};
+use desktop_storage::write_json;
 use desktop_tasks::Runs;
 use desktop_theme as theme;
 use ozton_analysis::project::{self, Project};
@@ -79,7 +82,6 @@ struct App {
     diagnostic_filter: String,
     analysis_tab: usize,
     ipc: Option<ozton_workspace::instance::HubServer>,
-    ipc_sig: String,
 }
 
 impl App {

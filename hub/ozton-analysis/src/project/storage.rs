@@ -1,0 +1,125 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use serde_json::{json, Value};
+
+use super::{apply_description, Config, Project};
+
+/// A Rust application directory is the project; metadata is optional.
+pub fn manifest_for(path: &Path) -> PathBuf {
+    if path.is_dir() || path.file_name().is_some_and(|n| n == "Cargo.toml") {
+        let root = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(Path::new("."))
+        };
+        root.join("ozton.json")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// Only IDE/display metadata is persisted when the robot model owns hardware.
+pub fn metadata_value(p: &Project, path: &Path) -> Result<Value, String> {
+    let mut value = serde_json::to_value(p).map_err(|e| e.to_string())?;
+    let root = path.parent().unwrap_or(Path::new("."));
+    if ozton_sim_core::project_description_path(root).is_file() {
+        if let Some(root_obj) = value.as_object_mut() {
+            for key in ["drive", "ports", "geometry_measured"] {
+                root_obj.remove(key);
+            }
+            if let Some(scene) = root_obj.get_mut("scene").and_then(Value::as_object_mut) {
+                for key in [
+                    "robot_width_m",
+                    "robot_length_m",
+                    "robot_height_m",
+                    "robot_center_right_m",
+                    "robot_center_forward_m",
+                    "sensors",
+                    "clockwise_heading",
+                ] {
+                    scene.remove(key);
+                }
+            }
+        }
+    }
+    Ok(value)
+}
+
+pub fn load(path: &Path) -> Result<Project, String> {
+    let path = manifest_for(path);
+    let root = path.parent().unwrap_or(Path::new("."));
+    let mut p: Project = if !path.exists() && path.file_name().is_some_and(|n| n == "ozton.json") {
+        Project::new(crate::deploy::discover(root)?.package)
+    } else {
+        serde_json::from_reader(fs::File::open(&path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?
+    };
+    let description = ozton_sim_core::project_description_path(root);
+    if description.is_file() {
+        let robot = ozton_sim_core::load_project_description(root).map_err(|e| e.to_string())?;
+        apply_description(&mut p, &robot)?;
+    }
+    p.validate()?;
+    Ok(p)
+}
+
+pub fn read_scene(path: &Path) -> Result<Config, String> {
+    if path.is_dir()
+        || path
+            .file_name()
+            .is_some_and(|v| v == "robot.yaml" || v == "ozton.json")
+    {
+        let root = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(Path::new("."))
+        };
+        if ozton_sim_core::project_description_path(root).is_file() {
+            return Ok(load(root)?.scene);
+        }
+    }
+    let data: Value = serde_json::from_reader(fs::File::open(path).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    let mut scene = if data.get("schema_version").is_some() {
+        let p: Project = serde_json::from_value(data).map_err(|e| e.to_string())?;
+        p.validate()?;
+        p.scene
+    } else {
+        serde_json::from_value(data).map_err(|e| e.to_string())?
+    };
+    scene.validate()?;
+    if let Some(dir) = &mut scene.asset_dir {
+        let p = Path::new(dir.as_str());
+        if p.is_relative() {
+            *dir = path
+                .parent()
+                .unwrap_or(Path::new("."))
+                .join(p)
+                .to_string_lossy()
+                .into_owned();
+        }
+    }
+    Ok(scene)
+}
+
+pub fn init(root: &Path, name: String) -> Result<Value, String> {
+    crate::deploy::discover(root)?;
+    let p = Project::new(name);
+    p.validate()?;
+    fs::create_dir_all(root.join("runs")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(root.join("cad")).map_err(|e| e.to_string())?;
+    let path = manifest_for(root);
+    if path.exists() {
+        return Err("Project metadata already exists".into());
+    }
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_writer_pretty(file, &p).map_err(|e| e.to_string())?;
+    Ok(json!({"project": path, "warnings": p.validate()?}))
+}

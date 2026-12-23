@@ -15,7 +15,7 @@ use ozton_sim_core::local_socket::{UnixListener, UnixStream};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceSummary {
     pub project_dir: Option<PathBuf>,
     pub project_name: Option<String>,
@@ -37,6 +37,19 @@ pub struct WorkspaceSummary {
 pub struct HubSnapshot {
     pub summary: WorkspaceSummary,
     pub active_session: Option<Arc<Session>>,
+}
+
+impl HubSnapshot {
+    // Session contents are immutable while shared. A replacement can have
+    // identical duration and row count while containing different readings.
+    fn matches(&self, other: &Self) -> bool {
+        self.summary == other.summary
+            && match (&self.active_session, &other.active_session) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
 }
 
 pub fn runtime_dir() -> PathBuf {
@@ -104,7 +117,9 @@ impl HubServer {
 
     pub fn update(&self, next: HubSnapshot) {
         if let Ok(mut guard) = self.snapshot.write() {
-            *guard = next;
+            if !guard.matches(&next) {
+                *guard = next;
+            }
         }
     }
 }
@@ -215,5 +230,25 @@ pub fn query_session_command(args: &[String]) -> Option<Result<Value, String>> {
             .as_str()
             .unwrap_or("Hub IPC error")
             .to_owned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snapshot_invalidation_covers_metadata_and_session_identity() {
+        let original = HubSnapshot {
+            active_session: Some(Arc::new(Session::default())),
+            ..HubSnapshot::default()
+        };
+        let mut updated = original.clone();
+        assert!(original.matches(&updated));
+        updated.summary.project_name = Some("Renamed".into());
+        assert!(!original.matches(&updated));
+        updated.summary = original.summary.clone();
+        updated.active_session = Some(Arc::new(Session::default()));
+        assert!(!original.matches(&updated));
     }
 }
