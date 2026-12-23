@@ -108,28 +108,24 @@ impl SimWorld {
             }
         }
 
-        let field_id = settings()
-            .get("OZTON_SIM_FIELD")
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .or_else(|| pose_spec.and_then(|sp| sp.field_id.clone()))
-            .unwrap_or_else(|| {
-                ozton_sim_core::games::default_layout(route == "skills")
-                    .id
-                    .to_owned()
-            });
+        let field_id = ozton_sim_core::games::ProjectGame::read(&cwd)
+            .and_then(|game| {
+                game.resolve(
+                    route,
+                    settings().get("OZTON_SIM_FIELD"),
+                    pose_spec.and_then(|p| p.field_id.as_deref()),
+                )
+            })
+            .unwrap_or_else(|e| panic!("[ozton-sim] invalid project game: {e}"))
+            .id;
 
         let seed = settings()
             .get("OZTON_SIM_SEED")
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(1);
 
-        let mut physics = PhysicsWorld::new(robot.clone(), &field_id, start_pose, seed)
-            .unwrap_or_else(|e| {
-                eprintln!("[ozton-sim] warning: failed to resolve field '{field_id}' ({e}); falling back to empty field");
-                PhysicsWorld::new(robot, "empty", start_pose, seed)
-                    .expect("empty field always resolves")
-            });
+        let mut physics = PhysicsWorld::new(robot, field_id, start_pose, seed)
+            .unwrap_or_else(|e| panic!("[ozton-sim] cannot load {field_id}: {e}"));
 
         if physics.field_spec.mode == ozton_sim_core::field::MatchMode::HeadToHead {
             physics.alliance = match settings().get("OZTON_SIM_ALLIANCE") {

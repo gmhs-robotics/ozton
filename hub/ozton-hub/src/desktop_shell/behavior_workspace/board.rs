@@ -17,13 +17,14 @@ impl Hub {
                 p,
                 editor.selected == n.id,
                 active.contains(&n.id),
+                cx,
             ));
         }
         if editor.nodes().is_empty() {
             let msg = if editor.name.is_empty() {
-                "Name a profile and choose Create to begin."
+                "Choose + New profile above to get started."
             } else {
-                "Choose Add node or press Shift+A"
+                "Shift+A → Conditions → Phase, then add a Stack and a Release."
             };
             board = board.child(
                 div()
@@ -40,13 +41,37 @@ impl Hub {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Build a behavior"),
                     )
-                    .child(div().text_color(p.dim).child(msg)),
+                    .child(div().text_color(p.dim).child(msg))
+                    .when(!editor.name.is_empty(), |el| {
+                        el.child(
+                            div()
+                                .id("starter-chain")
+                                .bg(p.accent)
+                                .text_color(p.on_action)
+                                .rounded_md()
+                                .px_3()
+                                .py_2()
+                                .cursor_pointer()
+                                .child("Insert a two-drop example")
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|h, _, _, cx| {
+                                        cx.stop_propagation();
+                                        h.model.behaviors.starter();
+                                        cx.notify()
+                                    }),
+                                ),
+                        )
+                    }),
             );
         }
         for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
             board = board.on_mouse_down(
                 button,
                 cx.listener(move |h, e: &MouseDownEvent, w, cx| {
+                    if button == MouseButton::Right {
+                        cx.stop_propagation();
+                    }
                     h.focus.focus(w, cx);
                     let ed = &mut h.model.behaviors;
                     ed.down(
@@ -103,6 +128,6 @@ impl Hub {
             .min_h_0()
             .overflow_hidden()
             .child(board)
-            .when(view.menu, |el| el.child(self.add_menu(p, cx)))
+            .when_some(view.menu, |el, menu| el.child(self.add_menu(menu, p, cx)))
     }
 }

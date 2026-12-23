@@ -5,6 +5,7 @@ impl Form<'_, '_> {
     #[track_caller]
     pub fn diagram(
         &mut self,
+        view: &crate::render3d::Viewport,
         height: f32,
         paths: Vec<(Vec<[f32; 2]>, Rgba)>,
         labels: Vec<([f32; 2], String, Rgba)>,
@@ -20,6 +21,9 @@ impl Form<'_, '_> {
             .w_full()
             .h(px(height))
             .flex_none()
+            .when_some(view.image.as_ref(), |area, image| {
+                area.child(div().absolute().inset_0().child(image.element()))
+            })
             .child(
                 canvas(
                     move |bounds, _, cx| {
@@ -71,10 +75,13 @@ impl Form<'_, '_> {
             area = area
                 .on_mouse_down(
                     MouseButton::Left,
-                    self.cx.listener(move |hub, _, _, cx| {
-                        hub.fields.held = Some(key);
-                        cx.notify()
-                    }),
+                    self.cx
+                        .listener(move |hub, event: &MouseDownEvent, window, cx| {
+                            hub.focus.focus(window, cx);
+                            hub.fields.diagram_press = Some((key, event.position));
+                            hub.fields.held = Some(key);
+                            cx.notify()
+                        }),
                 )
                 .on_mouse_move(self.cx.listener(move |hub, _, _, cx| {
                     if hub.fields.held == Some(key) {
@@ -83,12 +90,16 @@ impl Form<'_, '_> {
                 }));
         }
         self.push(area);
-        let b = self
-            .fields
-            .pads
-            .get(&key)
-            .filter(|_| self.enabled && self.fields.held == Some(key))?;
-        let pos = self.window.mouse_position() - b.origin;
+        if !self.enabled {
+            return None;
+        }
+        let b = self.fields.pads.get(&key)?;
+        let cursor = match self.fields.diagram_press {
+            Some((id, pt)) if id == key => pt,
+            _ if self.fields.held == Some(key) => self.window.mouse_position(),
+            _ => return None,
+        };
+        let pos = cursor - b.origin;
         Some([
             (pos.x / b.size.width).clamp(0., 1.),
             (pos.y / b.size.height).clamp(0., 1.),

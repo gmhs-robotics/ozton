@@ -54,8 +54,7 @@ fn partner_output_is_exclusive_and_driver_only() {
         {"id":"start","op":{"type":"elapsed","seconds":0.1}},
         {"id":"pad","inputs":["start"],"op":{"type":"partner","axes":[0,75,0,0],"buttons":1}}
     ]));
-    assert!(doc.validate().is_err());
-    doc.profiles.get_mut("operator").unwrap().phases = vec![crate::field::judging::Phase::Driver];
+    doc.validate().unwrap();
     let mut w = PhysicsWorld::new(robot(), "skills", (0., 0., 0.), 5).unwrap();
     let mut r = Runner::new(&doc, "skills", 5, false).unwrap();
     let mut pad = None;

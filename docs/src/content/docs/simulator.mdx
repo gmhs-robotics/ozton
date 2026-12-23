@@ -20,7 +20,7 @@ The repository includes a ready-to-drive 6-motor CAD drivetrain in `examples/dri
 
 1. Launch Hub with `nix run .#hub`.
 2. Open `examples/drivetrain-28002a/Cargo.toml`.
-3. Click **Field → + Source → Simulation** and choose **Empty 12x12**.
+3. Click **Field → + Source → Simulation** and choose **Override Match**.
 4. Click **Driver Control → Run Driver**.
 5. Drive with **W/S** (forward/back) and **←/→** (steer)—or plug in a V5 Controller / gamepad.
 
@@ -51,7 +51,7 @@ cargo build --release --locked --manifest-path hub/Cargo.toml -p ozton-cli
 robot="$PWD/examples/drivetrain-28002a"
 
 OZTON_SIM_MODE=driver OZTON_SIM_CONTROLLER_SCRIPT="$robot/arcade.json" \
-  hub/target/release/ozton-cli sim-run "$robot" default empty 6 42
+  hub/target/release/ozton-cli sim-run "$robot" default override_match 6 42
 ```
 
 Open the returned `log_path` in **Field → + Source → Replay recording…** to watch it back in 3D.
@@ -83,7 +83,7 @@ The simulated Brain’s calendar date and time use the host’s current UTC cloc
 
 ## Referee and field actions
 
-Choose **Override Match** or **Override Skills** in a simulation. Expand **Referee and inspection** to see the measured size, motor budgets and calls from the [Override v2.2 manual](https://manuals.vex.com/pdf/vex-v5-override-game-manual-v2.2.pdf). A red whistle marks a finding. The rule number, time and decision distinguish a measured issue from a request for review.
+A project binds its robot to one game. The current game is Override (`game: "override"` in `ozton.json`). Older projects default to Override. Choose **Override Match** or **Override Skills** for the layout. Hub, the CLI and project simulations reject empty fields and custom field files. Expand **Referee and inspection** to see the measured size, motor budgets and calls from the [Override v2.2 manual](https://manuals.vex.com/pdf/vex-v5-override-game-manual-v2.2.pdf). A red whistle marks a finding. The rule number, time and decision distinguish a measured issue from a request for review.
 
 The field marks the recorded contact point. For a zone entry, a fading curtain connects the intersecting robot part to its clipped footprint. A raised arm can enter Midfield or a Load Zone without touching the floor. The autonomous line rule uses physical contact. The first finding of each kind stays visible for that period in the recording.
 
@@ -103,9 +103,13 @@ Under **Release pose and curve**, set yaw, tilt and roll in degrees. The simulat
 
 ### Program simulated teammates
 
-Open **Behaviors** in the workspace list. Name a profile, choose **Create**, and enable **Autonomous**, **Driver**, or both. Pick a route and choose **Assign to route**. You can reuse a profile on several routes or assign several in order. **Save profiles** writes `behaviors.json` in the robot project. The next simulation loads it. Use **Reload** after an agent edits the file.
+Open **Behaviors** and choose **New profile**. Double-click a tab to rename it or right-click to duplicate or delete it. To try a working graph, select **Insert a two-drop example**. Pick a route and choose **Assign to route**. You can reuse a profile across routes. **Save profiles** writes `behaviors.json` for the next simulation. Use **Reload** after an agent edits the file.
 
-Choose **Add node** or press **Shift+A** on the canvas. Drag a card to move it and select it to edit its settings. Drag between matching sockets in either direction. Connecting to an occupied input replaces its wire. Right-click an input to disconnect it. Drag the background to pan, scroll to zoom, and press **F** to fit the graph. **Arrange** lays out nodes from left to right.
+Press **Shift+A** where you want the node. Choose a category, then a node. Drag the title to move it or use the buttons on the card. Drag between matching sockets in either direction. Connecting to an occupied input replaces its wire. Right-click a socket to disconnect it. Right-click a node for settings, duplication and deletion. Drag the background to pan, scroll to zoom, and press **F** to fit. **Arrange** lays out nodes from left to right.
+
+Profiles run in both enabled periods. Add **Conditions → Phase** and connect its result to **When**, or combine it with other conditions using **And**. A driver-only release can share a graph with an autonomous arrival check. Opening older single-phase profiles converts their restrictions to nodes.
+
+Choose **Robot start** to drag and rotate the robot on the active simulation’s field before starting a run. Select a **Zone** node and click an outlined zone on the field, or drag a **Near** or **Box** target into place.
 
 Open **Field → Simulation → Behavior profiles** to check assignments, enable stress testing, and review events. **Open behavior editor** returns to the same project draft. Green outlines show active nodes during a run. A **Group** references a condition and its inputs in another profile. Each use has its own timers. Groups accept conditions and logic only, with no nested groups.
 
@@ -113,8 +117,8 @@ To feed only after the intake has settled inside a loader zone, build this graph
 
 1. Add **Zone**. Pick the load zone and the robot body that represents the intake. **Fully inside** requires the entire projected collision geometry of the selected body inside the zone. **Overlapping** accepts any intersection. The default tests the whole robot. Use **Box** to draw a smaller target on the map or **Near** for a chassis-center distance check.
 2. Connect **Zone**, **Heading**, and **Stopped** to **And**. Connect **And** to **Stable** and set the continuous hold time. The timer restarts if the robot leaves. To check autonomous arrival even if nothing drops, connect **Stable** directly to an **Assert** with a deadline.
-3. In **Sequence** add pins, cups or nested pairs in order. Choose loader, entry and orientation for each. Ordered lists repeat, shuffle draws without replacement per cycle, and weighted lists sample with replacement.
-4. Connect **Stable**, **Sequence**, then optionally **Curve** to **Release**. Add timed points in metres inward, north and down from the release. Drag targets or edit coordinates. The preview fits one initial velocity to all points by least squares. The field validates velocity and placement. Physics determines the actual flight.
+3. Add **Match loading → Stack** for each drop. Choose a pin, a cup or both. Set which end faces up and which piece goes on top. Connect **Stack chain** to **Previous** on the next Stack. Connect the final Stack to **Pieces** on **Release**. **Play whole chain once** releases the first Stack first. Use **Sequence** for shuffled or weighted lists.
+4. Connect **Stable** to **When** on **Release**. For a custom throw, connect **Curve** to the optional curve input. Choose **Draw path** and drag downward from the piece in the raised loader view. **Move points** adjusts individual targets. The preview fits one initial velocity to all points by least squares. The field validates placement and speed. Physics determines the actual flight.
 5. Set count, interval and obstruction timeout. **Once per entry** requires a fresh transition for each release. Leaving the zone cancels blocked retries. Connect **Release** to **Contact** for a touch or **Capture** for retention. Capture checks that every part center in the latest release stays within a body-local box for the specified time. For a check on every drop, connect **Release** then **Capture** to **Assert**. The next release fails the check if the previous one is still pending.
 
 Conditions sample simulated time at 100 Hz. Each enabled phase starts fresh. Choose **Match → Coding skills** or **Driver skills** to run a timed Skills period. A driver-only **Partner** node can supply the second controller while you drive. It sends neutral input when its condition is false. Only one partner output may be assigned per route. The graph runs on the simulator host and never changes robot firmware.

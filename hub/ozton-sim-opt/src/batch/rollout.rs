@@ -48,6 +48,9 @@ pub(super) fn run_single_rollout_with_profiles(
 ) -> Result<RolloutOutcome, OptError> {
     use ozton_sim_core::local_socket::{UnixListener, UnixStream, temp_root};
 
+    ozton_sim_core::games::ProjectGame::read(req.project_root)
+        .and_then(|game| game.layout(req.field_id))
+        .map_err(OptError::Sim)?;
     if !req.duration_s.is_finite() {
         return Err(OptError::Sim("duration must be finite".into()));
     }

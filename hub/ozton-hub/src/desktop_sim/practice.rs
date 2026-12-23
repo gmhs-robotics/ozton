@@ -30,6 +30,23 @@ impl Sim {
         }
     }
 
+    /// Update the starting pose before the run locks. Returns false if locked or non-finite.
+    pub fn set_start_pose(&mut self, x_m: f64, y_m: f64, heading_rad: f64) -> bool {
+        if self.locked() || !x_m.is_finite() || !y_m.is_finite() || !heading_rad.is_finite() {
+            return false;
+        }
+        let [width, height] = ozton_sim_core::games::ProjectGame::default().half_extents_m();
+        let x = x_m.clamp(-width, width);
+        let y = y_m.clamp(-height, height);
+        let mut h = heading_rad.rem_euclid(std::f64::consts::TAU);
+        if h > std::f64::consts::PI {
+            h -= std::f64::consts::TAU;
+        }
+        self.practice.custom = true;
+        self.practice.pose = [x, y, h.to_degrees()];
+        true
+    }
+
     pub fn match_time_left_s(&self, time_s: f64) -> Option<f64> {
         let timing = self.practice.active?;
         let (_, remaining) = timing.phase((time_s * 1000.0).round() as u64);
@@ -98,11 +115,10 @@ impl Sim {
                 ui.weak(format!("· {active_label}"));
             });
             ui.row(|ui| {
-                for route in &self.available_routes {
+                for route in &self.available_routes.clone() {
                     let selected = !self.practice.custom && &self.route == route;
                     if ui.action(true, selected, route_display_name(route)) {
-                        self.route = route.clone();
-                        self.practice.custom = false;
+                        self.select_route(route);
                         if let Some([x, y, h]) = self.practice.starts.get(route).copied() {
                             self.practice.pose = [x, y, h.to_degrees()];
                         }

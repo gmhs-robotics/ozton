@@ -4,6 +4,7 @@ mod curve;
 pub(crate) mod graph;
 mod inspector;
 mod palette;
+mod preview;
 mod profiles;
 mod session;
 mod spatial;
@@ -19,17 +20,19 @@ pub(crate) struct Editor {
     saved: Library,
     draft: Library,
     pub name: String,
-    new_name: String,
+    pub new_name: String,
+    pub renaming: bool,
     pub selected: String,
     pub open_requested: bool,
     pub hide_properties: bool,
     pub notice: String,
     pub route: String,
     routes: Vec<String>,
+    starts: std::collections::BTreeMap<String, ozton_sim_core::spec::StartPoseSpec>,
     links: Vec<String>,
-    field_id: String,
     field: Option<(String, FieldSpec)>,
     pub view: graph::View,
+    pub preview: preview::Preview,
 }
 impl Editor {
     pub fn dirty(&self) -> bool {
@@ -47,12 +50,13 @@ impl Editor {
             self.load();
         }
     }
-    fn select(&mut self, name: String) {
+    pub fn select(&mut self, name: String) {
+        self.renaming = false;
         self.name = name;
         self.selected.clear();
         self.view = Default::default();
     }
-    fn load(&mut self) {
+    pub fn load(&mut self) {
         let Some(root) = &self.root else { return };
         match Library::load(root) {
             Ok(lib) => {
@@ -60,9 +64,11 @@ impl Editor {
                 self.draft = lib;
                 self.routes.clear();
                 self.links.clear();
+                self.starts.clear();
                 if let Ok(spec) = SimRobotSpec::discover(root) {
                     self.links = spec.bodies.into_iter().map(|b| b.id).collect();
-                    self.routes.extend(spec.start_poses.into_keys());
+                    self.starts = spec.start_poses;
+                    self.routes.extend(self.starts.keys().cloned());
                 }
                 if self.routes.is_empty() {
                     self.routes.extend(super::DEFAULT_ROUTES.map(String::from))

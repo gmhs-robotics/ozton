@@ -153,8 +153,8 @@ fn pose(ui: &mut Form, p: &mut DropPlan) {
     }
 }
 
-pub(super) fn default_item() -> serde_json::Value {
-    serde_json::json!({"pin":"red"})
+pub(super) fn default_item(west: bool) -> serde_json::Value {
+    serde_json::json!({"pin": if west { "red" } else { "blue" }})
 }
 pub(super) fn sequence_item(ui: &mut Form, value: &mut serde_json::Value) {
     let Ok(mut plan) = serde_json::from_value::<DropPlan>(value.clone()) else {
@@ -173,7 +173,12 @@ pub(super) fn sequence_item(ui: &mut Form, value: &mut serde_json::Value) {
             ui.choice(&mut plan.pin, Some(pin), format!("{pin:?}"));
         }
     });
-    ui.toggle(&mut plan.cup, "Cup");
+    if plan.pin.is_none() && original.pin.is_some() {
+        plan.cup = true;
+    }
+    if ui.toggle(&mut plan.cup, "Cup") && !plan.cup && plan.pin.is_none() {
+        plan.pin = Some(Pin::Red);
+    }
     ui.toggle(&mut plan.color_up, "Color up");
     ui.toggle(&mut plan.gray_up, "Gray up");
     ui.toggle(&mut plan.pin_below, "Pin below cup");
@@ -185,4 +190,51 @@ pub(super) fn sequence_item(ui: &mut Form, value: &mut serde_json::Value) {
     if original != plan {
         *value = serde_json::json!(plan)
     }
+}
+
+pub(crate) fn stack_label(item: &serde_json::Value) -> String {
+    let Ok(p) = serde_json::from_value::<DropPlan>(item.clone()) else {
+        return "Invalid load".into();
+    };
+    let pin = p
+        .pin
+        .map(|v| format!("{v:?} {}", if p.color_up { "↑" } else { "↓" }));
+    let cup = p
+        .cup
+        .then(|| format!("Cup {}", if p.gray_up { "↑" } else { "↓" }));
+    let order = if p.pin_below { [cup, pin] } else { [pin, cup] };
+    order.into_iter().flatten().collect::<Vec<_>>().join(" / ")
+}
+
+pub(super) fn adjust_stack(
+    item: &mut serde_json::Value,
+    action: super::behaviors::graph::Adjustment,
+) {
+    use super::behaviors::graph::Adjustment as A;
+    let Ok(mut p) = serde_json::from_value::<DropPlan>(item.clone()) else {
+        return;
+    };
+    match action {
+        A::Pin => {
+            p.pin = match p.pin {
+                Some(Pin::Red) => Some(Pin::Blue),
+                Some(Pin::Blue) => Some(Pin::Yellow),
+                Some(Pin::Yellow) if p.cup => None,
+                _ => Some(Pin::Red),
+            }
+        }
+        A::Cup => {
+            p.cup = !p.cup;
+            if !p.cup && p.pin.is_none() {
+                p.pin = Some(Pin::Red)
+            }
+        }
+        A::Flip => {
+            p.color_up = !p.color_up;
+            p.gray_up = !p.gray_up;
+        }
+        A::Swap => p.pin_below = !p.pin_below,
+        _ => return,
+    }
+    *item = serde_json::json!(p);
 }

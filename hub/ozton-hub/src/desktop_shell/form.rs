@@ -20,6 +20,7 @@ pub(super) struct Fields {
     pub action: Option<u64>,
     pub changed: bool,
     pub(super) held: Option<u64>,
+    diagram_press: Option<(u64, Point<Pixels>)>,
     pads: HashMap<u64, Bounds<Pixels>>,
     expanded: HashMap<u64, bool>,
     unit_choices: HashMap<u64, usize>,
@@ -29,6 +30,7 @@ pub(super) struct Fields {
 impl Fields {
     pub fn finish(&mut self) {
         self.action = None;
+        self.diagram_press = None;
         self.inputs.retain(|key, _| self.used.contains(key));
         self.used.clear();
     }

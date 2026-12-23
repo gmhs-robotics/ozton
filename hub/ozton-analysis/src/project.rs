@@ -30,10 +30,24 @@ pub struct Drive {
     pub wheel_per_motor_rev_by_port: BTreeMap<u8, f64>,
 }
 
+// Import older display settings without allowing them to substitute a different field.
+fn project_scene<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Config, D::Error> {
+    let mut scene = Config::deserialize(data)?;
+    let [w, h] = ozton_sim_core::games::ProjectGame::default().half_extents_m();
+    scene.width_m = (2. * w) as f32;
+    scene.length_m = (2. * h) as f32;
+    scene.override_goals = true;
+    scene.initial_objects = true;
+    Ok(scene)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Project {
+    #[serde(default)]
+    pub game: ozton_sim_core::games::ProjectGame,
     pub schema_version: u32,
     pub name: String,
+    #[serde(deserialize_with = "project_scene")]
     pub scene: Config,
     #[serde(default)]
     pub geometry_measured: bool,
@@ -64,6 +78,7 @@ impl Project {
             ..Config::default()
         };
         Self {
+            game: Default::default(),
             schema_version: 1,
             name,
             scene,
@@ -159,4 +174,19 @@ impl Project {
         cad_joints::validate_simulation(&self.simulation_replay_joints)?;
         Ok(warnings)
     }
+}
+
+#[test]
+fn project_game_owns_the_field_even_for_older_projects() {
+    let project = Project::new("Test".into());
+    let mut data = serde_json::to_value(&project).unwrap();
+    assert_eq!(data["game"], "override");
+    data.as_object_mut().unwrap().remove("game");
+    data["scene"]["width_m"] = 9.0.into();
+    data["scene"]["initial_objects"] = false.into();
+    let loaded: Project = serde_json::from_value(data.clone()).unwrap();
+    assert_eq!(loaded.scene.width_m, project.scene.width_m);
+    assert!(loaded.scene.initial_objects);
+    data["game"] = "other".into();
+    assert!(serde_json::from_value::<Project>(data).is_err());
 }

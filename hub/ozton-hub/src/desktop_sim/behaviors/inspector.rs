@@ -7,8 +7,24 @@ pub(super) fn edit(
     field: Option<&FieldSpec>,
     links: &[String],
     sources: &[(String, String)],
+    preview: &mut preview::Preview,
 ) {
     match op {
+        During { phase } => {
+            ui.weak("Connect to When, or combine with another condition using And.");
+            ui.row(|ui| {
+                ui.choice(phase, Phase::Autonomous, "Autonomous");
+                ui.choice(phase, Phase::Driver, "Driver");
+            });
+        }
+        Stack { item } => {
+            ui.weak(
+                "Pin cycles colors. Flip turns the ends over. Swap changes which piece is on top.",
+            );
+            ui.weak("Connect Stack chain to the next Stack or to Release → Pieces.");
+            preview.show_stack(ui, item);
+            super::super::override_game::sequence_item(ui, item)
+        }
         Group { profile, output } => {
             ui.weak("Reuse a condition and its inputs from another profile.");
             ui.menu(format!("Condition · {profile}/{output}"), |ui| {
@@ -22,7 +38,7 @@ pub(super) fn edit(
         }
 
         Region { .. } | Rect { .. } | Near { .. } | Approaching { .. } => {
-            spatial::edit(ui, op, field, links)
+            spatial::edit(ui, op, field, links, &preview.top)
         }
         Heading { degrees, tolerance } => {
             ui.row(|ui| {
@@ -102,6 +118,22 @@ pub(super) fn edit(
                     ui.choice(order, option, format!("{option:?}"));
                 }
             });
+            if items.is_empty() {
+                ui.weak("Add a piece to start the sequence.")
+            }
+            if !items.is_empty() {
+                preview.piece = preview.piece.min(items.len() - 1);
+                ui.row(|ui| {
+                    if ui.enabled_action(preview.piece > 0, "Previous") {
+                        preview.piece -= 1;
+                    }
+                    ui.label(format!("{} / {}", preview.piece + 1, items.len()));
+                    if ui.enabled_action(preview.piece + 1 < items.len(), "Next") {
+                        preview.piece += 1;
+                    }
+                });
+                preview.show_stack(ui, &items[preview.piece]);
+            }
             let weighted = *order == Order::Weighted || !weights.is_empty();
             if weighted {
                 weights.resize(items.len(), 1.)
@@ -143,13 +175,13 @@ pub(super) fn edit(
                 }
             }
             if ui.button("Add piece") {
-                items.push(super::super::override_game::default_item());
+                items.push(super::super::override_game::default_item(preview.west));
                 if weighted {
                     weights.push(1.);
                 }
             }
         }
-        Curve { points, spread_mps } => curve::edit(ui, points, spread_mps),
+        Curve { points, spread_mps } => curve::edit(ui, points, spread_mps, preview),
         Action {
             count,
             interval_s,
@@ -157,8 +189,16 @@ pub(super) fn edit(
             per_entry,
         } => {
             ui.row(|ui| {
-                ui.number(count, Some(1..=10000), "");
-                ui.label("Releases");
+                let mut once = *count == 0;
+                if ui.toggle(&mut once, "Play whole chain once") {
+                    *count = if once { 0 } else { 1 };
+                }
+            });
+            ui.row(|ui| {
+                if *count > 0 {
+                    ui.number(count, Some(1..=10000), "");
+                    ui.label("Releases");
+                }
             });
             ui.row(|ui| {
                 ui.number(interval_s, Some(0.05..=3600.), "s");

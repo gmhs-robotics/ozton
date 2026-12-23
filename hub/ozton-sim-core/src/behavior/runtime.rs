@@ -19,7 +19,6 @@ struct State {
 }
 struct Instance {
     name: String,
-    phases: Vec<Phase>,
     program: Vec<Instruction>,
     states: Vec<State>,
     failed: bool,
@@ -62,7 +61,6 @@ impl Runner {
             let p = &doc.profiles[name];
             instances.push(Instance {
                 name: name.clone(),
-                phases: p.phases.clone(),
                 program: doc.expand(p)?.compile()?,
                 states: vec![],
                 failed: false,
@@ -136,7 +134,7 @@ impl Runner {
         self.next = time + 0.01;
         *partner = None;
         for inst in &mut self.instances {
-            if inst.failed || !inst.phases.contains(&phase) {
+            if inst.failed {
                 continue;
             }
             let mut tick = Tick {

@@ -72,6 +72,13 @@ impl RobotCadBundle {
         };
         bundle.validate_mesh()?;
         bundle.validate_hardware()?;
+        if let Some(root) = project_root {
+            let game = crate::games::ProjectGame::read(root).map_err(SpecError::Validation)?;
+            for (route, pose) in &bundle.overrides.start_poses {
+                game.resolve(route, None, pose.field_id.as_deref())
+                    .map_err(|e| SpecError::Validation(format!("Start pose {route:?}: {e}")))?;
+            }
+        }
         Ok(bundle)
     }
 

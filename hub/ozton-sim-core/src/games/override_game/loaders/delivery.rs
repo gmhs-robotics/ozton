@@ -128,14 +128,30 @@ impl DropPlan {
         if self.entry == Entry::Back && h < STROKE - 0.003 {
             return None;
         }
-        let side = if west(f) { -1. } else { 1. };
+        Some(self.assembly(west(f), h, f.field.wall_height_m, f.pieces.len(), velocity))
+    }
+
+    /// Use the same nesting, rotations and lip clearance as the physical release.
+    pub fn raised_preview(&self, west: bool, wall_height_m: f64) -> Release {
+        self.assembly(west, STROKE, wall_height_m, 0, Vector::ZERO)
+    }
+
+    fn assembly(
+        &self,
+        west: bool,
+        h: f64,
+        wall_height_m: f64,
+        n: usize,
+        velocity: Vector,
+    ) -> Release {
+        let end = self.loader as usize;
+        let side = if west { -1. } else { 1. };
         let y = if end == 0 { -Y } else { Y };
         let q = Rotation::from_rotation_z(self.yaw_deg.to_radians())
             * Rotation::from_rotation_y(self.tilt_deg.to_radians())
             * Rotation::from_rotation_x(self.roll_deg.to_radians());
         let axis = q * Vector::Z;
         let mut pieces = Vec::with_capacity(2);
-        let n = f.pieces.len();
         if self.cup {
             pieces.push(layout::cup(n, [0.; 3], q, self.gray_up));
         }
@@ -173,7 +189,7 @@ impl DropPlan {
             .fold(f64::INFINITY, f64::min);
         let lip = match self.entry {
             Entry::Top => TOP + h,
-            Entry::Back => f.field.wall_height_m,
+            Entry::Back => wall_height_m,
         };
         let origin = Vector::new(
             side * (X - self.inward_m),
@@ -183,10 +199,10 @@ impl DropPlan {
         for p in &mut pieces {
             p.pos_m = (origin + Vector::from(p.pos_m)).to_array();
         }
-        Some(Release {
+        Release {
             source: end,
             pieces,
             velocity_mps: [-side * velocity.x, velocity.y, velocity.z],
-        })
+        }
     }
 }

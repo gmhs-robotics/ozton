@@ -31,18 +31,21 @@ pub fn pieces(skills: bool) -> Vec<Piece> {
         .pieces
         .into_iter()
         .enumerate()
-        .map(|(index, p)| {
-            let [x_m, y_m, z_m] = p.pos_m.map(|v| v as f32);
-            let [x, y, z, w] = p.quat_xyzw.map(|v| v as f32);
-            Piece {
-                index,
-                is_cup: p.kind == GamePieceKind::Cup,
-                variant: p.variant,
-                x_m,
-                y_m,
-                z_m,
-                q: [x, z, -y, w],
-            }
-        })
+        .map(|(index, p)| Piece::from_spec(index, &p))
         .collect()
+}
+impl Piece {
+    pub fn from_spec(index: usize, p: &ozton_sim_core::field::GamePieceSpec) -> Self {
+        let [x_m, y_m, z_m] = p.pos_m.map(|v| v as f32);
+        let [x, y, z, w] = p.quat_xyzw.map(|v| v as f32);
+        Piece {
+            index,
+            is_cup: p.kind == GamePieceKind::Cup,
+            variant: p.variant,
+            x_m,
+            y_m,
+            z_m,
+            q: [x, z, -y, w],
+        }
+    }
 }

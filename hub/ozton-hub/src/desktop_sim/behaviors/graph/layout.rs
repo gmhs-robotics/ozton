@@ -27,6 +27,7 @@ impl Editor {
             return;
         };
         let mut depths = std::collections::HashMap::new();
+        let mut order = Vec::new();
         for _ in 0..p.nodes.len() {
             let before = depths.len();
             for n in &p.nodes {
@@ -40,11 +41,24 @@ impl Editor {
                         true
                     })
                 }) {
+                    order.push(n);
                     depths.insert(n.id.clone(), depth);
                 }
             }
             if before == depths.len() {
                 break;
+            }
+        }
+        // Keep short branches beside their first consumer so a wire does not
+        // disappear behind a longer branch (e.g. Phase beside the last Stack).
+        let mut next = std::collections::HashMap::new();
+        for n in order.into_iter().rev() {
+            let depth = next.get(&n.id).copied().unwrap_or(depths[&n.id]);
+            depths.insert(n.id.clone(), depth);
+            for input in n.inputs.iter().filter(|id| !id.is_empty()) {
+                next.entry(input)
+                    .and_modify(|d: &mut usize| *d = (*d).min(depth - 1))
+                    .or_insert(depth - 1);
             }
         }
         let mut y = vec![0.; p.nodes.len() + 1];

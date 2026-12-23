@@ -21,6 +21,8 @@ All analysis commands use JSON stdout, schema_version=1, with errors on stderr a
 
 Use `behaviors_read(directory)` to load the version 1 project library. `behaviors_save(directory, document_json)` validates and replaces the full document. Preserve unrelated profiles and assignments. `behaviors_assign(directory, route, names_json)` sets just that route's ordered list. Encode the document and names as JSON strings. CLI equivalents use hyphens. See `examples/drivetrain-28002a/behaviors.json` and the simulator guide for node examples and port order.
 
+Profiles share both enabled phases. Use `{"type":"during","phase":"driver"}` or `autonomous` as a signal. A Stack uses `{"type":"stack","item":{"pin":"red","cup":true,"color_up":true,"pin_below":true}}` with zero inputs or the preceding Stack ID. Connect the last Stack to the second input of an action and use `count: 0` for one pass. The first input is the trigger and the optional third input is the curve. Project runs accept only the project's game layouts, currently `override_match` or `override_skills`.
+
 For a timed skills run, use `sim_run` or `sim_batch` with `field=override_skills`, `duration_s=63` and `mode=coding_skills` or `driver_skills`. Inventory defaults to `regulation`. Use `inventory=stress` for explicitly unlimited supply tests. Report seed, mode, first failure, release and capture counts, and replay path. A release alone says nothing about intake retention.
 
 ## Typical agent workflow

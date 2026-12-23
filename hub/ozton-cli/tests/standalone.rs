@@ -8,7 +8,7 @@ fn run(root: &Path, card: &Path, mode: &str) -> Value {
     command
         .arg("sim-run")
         .arg(root)
-        .args(["default", "empty", "2", "42"])
+        .args(["default", "override_match", "2", "42"])
         .env("OZTON_SIM_MODE", mode)
         .env("OZTON_SIM_SD_DIRECTORY", card)
         .env_remove("OZTON_SIM_CONTROLLER_SCRIPT");
@@ -77,7 +77,7 @@ vex-sdk = "0.29.0"
     let ozton = std::process::Command::new(env!("CARGO_BIN_EXE_ozton-cli"))
         .arg("sim-run")
         .arg(&fixture)
-        .args(["default", "empty", "15", "42"])
+        .args(["default", "override_match", "15", "42"])
         .env("OZTON_SIM_MODE", "autonomous")
         .output()
         .unwrap();

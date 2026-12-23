@@ -15,26 +15,18 @@ use ozton_sim_opt::{
 };
 use serde_json::{json, Value};
 
-fn resolve_field_id(spec: &SimRobotSpec, route: &str, field_opt: Option<&str>) -> String {
-    if let Some(f) = field_opt
-        .map(str::trim)
-        .filter(|f| !f.is_empty() && !f.eq_ignore_ascii_case("auto"))
-    {
-        return if Path::new(f).is_file() {
-            std::path::absolute(f)
-                .map_or_else(|_| f.to_owned(), |p| p.to_string_lossy().into_owned())
-        } else {
-            f.to_owned()
-        };
-    }
-    if let Some(field_id) = spec.start_poses.get(route).and_then(|p| p.field_id.clone()) {
-        return field_id;
-    }
-    if route.to_ascii_lowercase().contains("skills") {
-        ozton_sim_core::games::default_layout(true).id.into()
-    } else {
-        "empty".into()
-    }
+fn resolve_field_id(
+    root: &Path,
+    spec: &SimRobotSpec,
+    route: &str,
+    field: Option<&str>,
+) -> Result<String, String> {
+    let game = ozton_sim_core::games::ProjectGame::read(root)?;
+    let start = spec
+        .start_poses
+        .get(route)
+        .and_then(|p| p.field_id.as_deref());
+    Ok(game.resolve(route, field, start)?.id.into())
 }
 
 pub fn default_route_for_project(project_root: &Path) -> String {
@@ -99,7 +91,7 @@ pub fn run_with_options(
         seed
     };
     let spec = SimRobotSpec::discover(project_root).map_err(|e| e.to_string())?;
-    let field_id = resolve_field_id(&spec, route, field_opt);
+    let field_id = resolve_field_id(project_root, &spec, route, field_opt)?;
     FieldRegistry::resolve(&field_id)?;
 
     let binary = build_host_sim_binary(project_root).map_err(|e| e.to_string())?;
@@ -205,7 +197,7 @@ pub fn batch(
         return Err("Physics simulator requires Unix sockets".into());
     }
     let spec = SimRobotSpec::discover(project_root).map_err(|e| e.to_string())?;
-    let field_id = resolve_field_id(&spec, route, field_opt);
+    let field_id = resolve_field_id(project_root, &spec, route, field_opt)?;
     FieldRegistry::resolve(&field_id)?;
 
     if ![jitter_mm, heading_deg]
@@ -261,10 +253,12 @@ pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, String> {
     }))
 }
 
-/// List available competition fields from `FieldRegistry::list_ids()` (`sim-fields`).
+/// List competition layouts for Hub projects.
 pub fn fields() -> Value {
-    let entries: Vec<Value> = FieldRegistry::list_ids()
+    let entries: Vec<Value> = ozton_sim_core::games::ProjectGame::default()
+        .layouts()
         .iter()
+        .map(|l| &l.id)
         .map(|&id| match FieldRegistry::resolve(id) {
             Ok((_, spec)) => json!({
                 "id": id,

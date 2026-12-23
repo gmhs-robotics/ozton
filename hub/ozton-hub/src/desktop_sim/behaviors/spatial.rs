@@ -17,7 +17,13 @@ pub(super) fn select_link(ui: &mut Form, link: &mut String, links: &[String]) {
         },
     );
 }
-pub(super) fn edit(ui: &mut Form, op: &mut Op, field: Option<&FieldSpec>, links: &[String]) {
+pub(super) fn edit(
+    ui: &mut Form,
+    op: &mut Op,
+    field: Option<&FieldSpec>,
+    links: &[String],
+    top: &crate::render3d::Viewport,
+) {
     let [w, h] = field.map_or([1.8; 2], |f| f.half_extents_m);
     let map = |[x, y]: [f64; 2]| [(0.5 + x / (2. * w)) as f32, (0.5 - y / (2. * h)) as f32];
     let mut paths = Vec::new();
@@ -84,7 +90,28 @@ pub(super) fn edit(ui: &mut Form, op: &mut Op, field: Option<&FieldSpec>, links:
         Op::Approaching { point_m } => labels.push((map(*point_m), "Target".into(), ui.p.accent)),
         _ => {}
     }
-    let drag = ui.diagram(240., paths, labels);
+    let drag = ui.diagram(top, 272., paths, labels);
+    if let (Op::Region { zone, .. }, Some(field)) = (&mut *op, field) {
+        ui.weak("Click an outlined zone to select it.");
+        if let Some([x, y]) = drag {
+            if let Some(hit) = field.zones.iter().find(|z| {
+                let polygon = &z.polygon_xy_m;
+                polygon
+                    .iter()
+                    .zip(polygon.iter().cycle().skip(1))
+                    .filter(|(a, b)| {
+                        let [ax, ay] = map(**a);
+                        let [bx, by] = map(**b);
+                        (ay > y) != (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)
+                    })
+                    .count()
+                    % 2
+                    == 1
+            }) {
+                zone.clone_from(&hit.id)
+            }
+        }
+    }
     if let Op::Rect {
         center_m: point_m, ..
     }

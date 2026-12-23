@@ -372,7 +372,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     Command {
         usage: "sim-fields",
         tool: Some(Tool {
-            description: "List available competition fields from FieldRegistry::list_ids() with dimensions, goals, toggles, and pieces.",
+            description: "List supported project game layouts with dimensions, goals, toggles, and pieces.",
             args: &[],
             session: false,
             read_only: true,

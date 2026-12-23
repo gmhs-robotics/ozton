@@ -24,6 +24,11 @@ impl Tick<'_> {
         else {
             unreachable!()
         };
+        let count = if count == 0 {
+            items.len() as u32
+        } else {
+            count
+        };
         let id = &step.node.id;
         let now = self.elapsed;
         if !high {

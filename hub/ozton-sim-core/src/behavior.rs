@@ -1,5 +1,6 @@
 //! Host-side behavior graphs. Game payloads belong to the field implementation.
 mod groups;
+mod legacy;
 mod program;
 mod runtime;
 mod storage;
@@ -29,9 +30,8 @@ impl Default for Library {
     }
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "legacy::StoredProfile")]
 pub struct Profile {
-    pub phases: Vec<Phase>,
     pub nodes: Vec<Node>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -47,6 +47,13 @@ pub struct Node {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Op {
+    During {
+        phase: Phase,
+    },
+    /// One game-defined assembly, optionally following another Stack.
+    Stack {
+        item: serde_json::Value,
+    },
     Group {
         profile: String,
         output: String,
@@ -121,6 +128,8 @@ pub enum Op {
         spread_mps: f64,
     },
     Action {
+        /// Zero plays the entire connected sequence once.
+        #[serde(default)]
         count: u32,
         interval_s: f64,
         timeout_s: f64,
@@ -178,6 +187,10 @@ pub fn fit(points: &[Point]) -> Result<[f64; 3], String> {
         return Err("Supply increasing, finite curve points".into());
     }
     Ok(velocity)
+}
+/// Time for a point released from rest to descend this distance.
+pub fn fall_time(down_m: f64) -> f64 {
+    (2. * down_m / crate::physics::GRAVITY).sqrt()
 }
 pub fn trajectory(v: [f64; 3], t: f64) -> [f64; 3] {
     [

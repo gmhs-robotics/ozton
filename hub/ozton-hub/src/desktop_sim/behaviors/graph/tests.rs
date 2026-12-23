@@ -5,13 +5,10 @@ fn editor() -> Editor {
         name: "Demo".into(),
         ..Editor::default()
     };
-    editor.draft.profiles.insert(
-        editor.name.clone(),
-        Profile {
-            phases: vec![Phase::Driver],
-            nodes: vec![],
-        },
-    );
+    editor
+        .draft
+        .profiles
+        .insert(editor.name.clone(), Profile { nodes: vec![] });
     editor.view.bounds.size = gpui::size(gpui::px(800.), gpui::px(580.));
     editor
 }
@@ -40,6 +37,8 @@ fn drag_rewire_disconnect_and_reject_cycles() {
     assert_eq!(e.nodes()[2].inputs, ["Invert 1"]);
     e.draft.validate().unwrap();
     e.down(input, false, true);
+    assert_eq!(e.nodes()[1].inputs, ["Start 1"]);
+    e.unlink();
     assert!(e.nodes()[1].inputs.is_empty());
     e.selected = "Invert 1".into();
     e.remove();
@@ -79,7 +78,7 @@ fn zoom_and_drag_use_canvas_coordinates_and_persist() {
 #[test]
 fn optional_and_required_inputs_keep_their_roles() {
     let mut e = editor();
-    for (label, op) in palette() {
+    for (label, op) in palette(false) {
         if matches!(
             label,
             "Elapsed" | "Assert" | "Release" | "Curve" | "Sequence"
@@ -118,4 +117,41 @@ fn deleting_a_source_with_unfilled_earlier_inputs() {
     ports::connect(nodes, "Start 1", "Switch 1", 2).unwrap();
     e.remove();
     assert!(e.nodes()[0].inputs.is_empty());
+}
+
+#[test]
+fn starter_is_a_valid_connected_graph() {
+    let mut e = editor();
+    e.starter();
+    e.draft.validate().unwrap();
+    assert!(matches!(&e.nodes()[1].op, Op::Stack {item} if item["pin"] == "blue"));
+    assert_eq!(e.nodes()[0].xy[0], e.nodes()[2].xy[0]);
+    assert_eq!(e.nodes()[2].inputs, ["Stack 1"]);
+    assert_eq!(e.nodes()[3].inputs, ["Phase 1", "Stack 2"]);
+}
+
+#[test]
+fn add_at_cursor_and_link_stacks_after_zoom() {
+    let mut e = editor();
+    let at = Vec2::new(120., 85.);
+    e.view.zoom_at(Vec2::splat(50.), 1.5);
+    e.view.open_menu(at);
+    let stack = Op::Stack {
+        item: serde_json::json!({"pin":"red"}),
+    };
+    e.add("Stack", stack.clone());
+    assert!(e
+        .view
+        .screen(position(&e.nodes()[0]) + Vec2::new(20., 14.))
+        .abs_diff_eq(at, 0.001));
+    e.quick("Stack 1", Adjustment::Cup);
+    e.quick("Stack 1", Adjustment::Swap);
+    assert!(
+        matches!(&e.nodes()[0].op, Op::Stack{item} if item["cup"]==true && item["pin_below"]==true)
+    );
+    e.add("Stack", stack);
+    let nodes = &mut e.draft.profiles.get_mut("Demo").unwrap().nodes;
+    ports::connect(nodes, "Stack 1", "Stack 2", 0).unwrap();
+    assert!(ports::connect(nodes, "Stack 2", "Stack 1", 0).is_err());
+    e.draft.validate().unwrap();
 }
