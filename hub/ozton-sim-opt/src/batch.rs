@@ -18,9 +18,9 @@ use ozton_sim_core::{
     FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
     competition::RunMode,
     protocol::{
-        CMD_QUIT, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG, MSG_PIECES, MSG_SCORE, MSG_STATS,
-        MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score, decode_stats,
-        encode_frame,
+        CMD_QUIT, FrameDecoder, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG, MSG_PIECES,
+        MSG_SCORE, MSG_STATS, MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score,
+        decode_stats, encode_frame,
     },
 };
 use rayon::prelude::*;
@@ -74,7 +74,7 @@ pub fn pose_jitter_for_seed(
     (dx, dy, dh)
 }
 
-fn build_rayon_pool(workers: usize) -> Result<rayon::ThreadPool, OptError> {
+fn build_rayon_pool(workers: usize, tasks: usize) -> Result<rayon::ThreadPool, OptError> {
     let num_threads = if workers == 0 {
         std::thread::available_parallelism()
             .map(usize::from)
@@ -83,7 +83,7 @@ fn build_rayon_pool(workers: usize) -> Result<rayon::ThreadPool, OptError> {
         workers
     };
     rayon::ThreadPoolBuilder::new()
-        .num_threads(num_threads)
+        .num_threads(num_threads.min(tasks))
         .build()
         .map_err(|e| OptError::Sim(format!("Failed to build Rayon thread pool: {e}")))
 }
@@ -99,7 +99,7 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
     let spec =
         SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
     let binary = build_host_sim_binary(&cfg.project_root)?;
-    let pool = build_rayon_pool(cfg.workers)?;
+    let pool = build_rayon_pool(cfg.workers, cfg.seeds.len())?;
     let mut env = BTreeMap::new();
     if let Some(mode) = &cfg.mode {
         env.insert("OZTON_SIM_MODE".into(), mode.clone());
@@ -127,7 +127,8 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
     let outcomes: Vec<RolloutOutcome> = pool.install(|| {
         cfg.seeds
             .par_iter()
-            .map(|&seed| {
+            .enumerate()
+            .map(|(index, &seed)| {
                 let jitter = if cfg.pose_jitter_m > 0.0 || cfg.heading_jitter_rad > 0.0 {
                     Some(pose_jitter_for_seed(
                         seed,
@@ -137,7 +138,9 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
                 } else {
                     None
                 };
-                let log = captures.as_ref().map(|dir| dir.join(format!("{seed}.log")));
+                let log = captures
+                    .as_ref()
+                    .map(|dir| dir.join(format!("{index}-{seed}.log")));
                 let req = SingleRolloutRequest {
                     binary: &binary,
                     project_root: &cfg.project_root,
@@ -152,7 +155,7 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
                     env_overrides: &env,
                     robot_spec: Some(&spec),
                 };
-                run_single_rollout(&req)
+                rollout::run_single_rollout_with_profiles(&req, &profiles)
             })
             .collect::<Result<Vec<_>, OptError>>()
     })?;

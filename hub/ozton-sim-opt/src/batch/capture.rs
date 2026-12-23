@@ -4,7 +4,7 @@ use super::*;
 pub(super) fn analyze_rollout_capture(
     seed: u64,
     field_id: &str,
-    raw_log_bytes: &[u8],
+    session: &log::Session,
     truth: &[TruthSnapshot],
     score: Option<ScoreBreakdown>,
     completed_event: Option<String>,
@@ -12,7 +12,7 @@ pub(super) fn analyze_rollout_capture(
     duration_s: f64,
     log_path: Option<PathBuf>,
     robot_spec: Option<&SimRobotSpec>,
-) -> Result<RolloutOutcome, OptError> {
+) -> RolloutOutcome {
     let mut max_slip_mps = 0.0_f64;
     let mut collision_time_s = 0.0_f64;
     let mut max_step_jump_mm = 0.0_f64;
@@ -86,81 +86,77 @@ pub(super) fn analyze_rollout_capture(
         .map(|(_, f)| (f.half_extents_m[0] + 0.03, f.half_extents_m[1] + 0.03))
         .unwrap_or((1.81, 1.81));
 
-    if let Ok(sessions) = log::parse(raw_log_bytes)
-        && let Some(session) = sessions.last()
-    {
-        // Firmware indices follow registration order, which can differ from YAML order.
-        for row in session.rows.iter().filter(|r| r.kind == "DISTANCE_PACKET") {
-            if let (Some(index), Some(port)) = (row.num("index"), row.num("port"))
-                && let Some(sensor) = sensors
-                    .iter()
-                    .find(|s| s.port == port as u8 && matches!(s.kind, SensorKind::Distance))
-            {
-                distance_mounts.insert(index as usize, sensor);
-            }
+    // Firmware indices follow registration order, which can differ from YAML order.
+    for row in session.rows.iter().filter(|r| r.kind == "DISTANCE_PACKET") {
+        if let (Some(index), Some(port)) = (row.num("index"), row.num("port"))
+            && let Some(sensor) = sensors
+                .iter()
+                .find(|s| s.port == port as u8 && matches!(s.kind, SensorKind::Distance))
+        {
+            distance_mounts.insert(index as usize, sensor);
         }
-        let origin_s = session.origin * 0.001;
-        for row in &session.rows {
-            if row.kind == "EVENT" {
-                events.push(RolloutEvent {
-                    t_s: row.time,
-                    source: row.text("source").to_owned(),
-                    message: row
-                        .label("message")
-                        .or_else(|| row.label("text"))
-                        .unwrap_or_default()
-                        .to_owned(),
-                });
-            }
+    }
+    let origin_s = session.origin * 0.001;
+    for row in &session.rows {
+        if row.kind == "EVENT" {
+            events.push(RolloutEvent {
+                t_s: row.time,
+                source: row.text("source").to_owned(),
+                message: row
+                    .label("message")
+                    .or_else(|| row.label("text"))
+                    .unwrap_or_default()
+                    .to_owned(),
+            });
+        }
 
-            if let Some(pose) = row
-                .robot_pose()
-                .filter(|pose| pose.method == ozton_log::PoseMethod::Estimated)
+        if let Some(pose) = row
+            .robot_pose()
+            .filter(|pose| pose.method == ozton_log::PoseMethod::Estimated)
+        {
+            if let Some(tr) = row.time.and_then(|t_s| truth_at(t_s + origin_s)) {
+                let err_mm = (pose.x_m - tr.x_m).hypot(pose.y_m - tr.y_m) * 1000.0;
+                max_loc_error_mm = max_loc_error_mm.max(err_mm);
+                sum_loc_err_mm += err_mm;
+                loc_count += 1;
+                let dh = ((pose.heading_rad - tr.heading_rad).to_degrees() + 180.0)
+                    .rem_euclid(360.0)
+                    - 180.0;
+                max_heading_error_deg = max_heading_error_deg.max(dh.abs());
+            }
+        } else if row.kind == "DISTANCE" {
+            if let Some(raw_mm) = row.num("raw_mm")
+                && (20.0..=2000.0).contains(&raw_mm)
             {
-                if let Some(tr) = row.time.and_then(|t_s| truth_at(t_s + origin_s)) {
-                    let err_mm = (pose.x_m - tr.x_m).hypot(pose.y_m - tr.y_m) * 1000.0;
-                    max_loc_error_mm = max_loc_error_mm.max(err_mm);
-                    sum_loc_err_mm += err_mm;
-                    loc_count += 1;
-                    let dh = ((pose.heading_rad - tr.heading_rad).to_degrees() + 180.0)
-                        .rem_euclid(360.0)
-                        - 180.0;
-                    max_heading_error_deg = max_heading_error_deg.max(dh.abs());
-                }
-            } else if row.kind == "DISTANCE" {
-                if let Some(raw_mm) = row.num("raw_mm")
-                    && (20.0..=2000.0).contains(&raw_mm)
+                dsr_samples += 1;
+            }
+        } else if row.kind == "LOCALIZATION_RANGE" {
+            if let (Some(idx), Some(d_m)) = (row.num("index"), row.num("distance_m")) {
+                let st = row
+                    .num("sample_ms")
+                    .map(|ms| (ms + session.tracking_offset_ms.unwrap_or_default()) * 0.001)
+                    .or_else(|| row.time.map(|t| t + origin_s));
+                if (0.02..=2.0).contains(&d_m)
+                    && let (Some(st), Some(sensor)) = (st, distance_mounts.get(&(idx as usize)))
+                    && let Some(tr) = truth_at(st)
                 {
-                    dsr_samples += 1;
-                }
-            } else if row.kind == "LOCALIZATION_RANGE" {
-                if let (Some(idx), Some(d_m)) = (row.num("index"), row.num("distance_m")) {
-                    let st = row
-                        .num("sample_ms")
-                        .map(|ms| (ms + session.tracking_offset_ms.unwrap_or_default()) * 0.001)
-                        .or_else(|| row.time.map(|t| t + origin_s));
-                    if (0.02..=2.0).contains(&d_m)
-                        && let (Some(st), Some(sensor)) = (st, distance_mounts.get(&(idx as usize)))
-                        && let Some(tr) = truth_at(st)
-                    {
-                        let [mr, mf, _] = sensor.mount_m;
-                        let myaw = sensor.mount_rpy_rad[2];
-                        let (s, c) = tr.heading_rad.sin_cos();
-                        let ox = tr.x_m + mr * c - mf * s;
-                        let oy = tr.y_m + mr * s + mf * c;
-                        let (bs, bc) = (tr.heading_rad + myaw).sin_cos();
-                        let hx = ox - bs * d_m;
-                        let hy = oy + bc * d_m;
-                        if hx.abs() > field_hx || hy.abs() > field_hy {
-                            dsr_out_of_field += 1;
-                        }
+                    let [mr, mf, _] = sensor.mount_m;
+                    let myaw = sensor.mount_rpy_rad[2];
+                    let (s, c) = tr.heading_rad.sin_cos();
+                    let ox = tr.x_m + mr * c - mf * s;
+                    let oy = tr.y_m + mr * s + mf * c;
+                    let (bs, bc) = (tr.heading_rad + myaw).sin_cos();
+                    let hx = ox - bs * d_m;
+                    let hy = oy + bc * d_m;
+                    if hx.abs() > field_hx || hy.abs() > field_hy {
+                        dsr_out_of_field += 1;
                     }
                 }
-                if row.text("status") == "accepted" {
-                    dsr_accepted += 1;
-                    if let Some(res) = row.num("residual_m") {
-                        dsr_max_residual_mm = dsr_max_residual_mm.max(res.abs() * 1000.0);
-                    }
+            }
+            if row.text("status") == "accepted" {
+                dsr_accepted += 1;
+                if let Some(res) = row.num("residual_m") {
+                    dsr_max_residual_mm = dsr_max_residual_mm.max(res.abs() * 1000.0);
                 }
             }
         }
@@ -177,7 +173,7 @@ pub(super) fn analyze_rollout_capture(
         .last()
         .map(|t| [t.x_m, t.y_m, t.heading_rad.to_degrees()]);
 
-    Ok(RolloutOutcome {
+    RolloutOutcome {
         success: None,
         behavior: None,
         failed_criteria: vec![],
@@ -201,5 +197,5 @@ pub(super) fn analyze_rollout_capture(
         score,
         log_path,
         stop_reason,
-    })
+    }
 }

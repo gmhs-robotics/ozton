@@ -9,14 +9,20 @@ pub use ozton_sim_core::protocol::{
     MSG_SERIAL, MSG_STATS, MSG_TRUTH, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
     decode_command, encode_display_rgb565, encode_joints, encode_score, encode_stats,
 };
-use ozton_sim_core::{field::ScoreBreakdown, local_socket::UnixStream};
+use ozton_sim_core::{
+    field::ScoreBreakdown,
+    local_socket::UnixStream,
+    protocol::{FrameDecoder, encode_frame_in},
+};
 
 pub struct IpcClient {
     stream: Option<UnixStream>,
     log_file: Option<std::fs::File>,
     stream_display: bool,
+    stream_scene: bool,
     serial_buf: Vec<u8>,
-    rx_buf: Vec<u8>,
+    frames: FrameDecoder,
+    tx_buf: Vec<u8>,
 }
 
 impl IpcClient {
@@ -33,13 +39,19 @@ impl IpcClient {
             stream,
             log_file,
             stream_display: std::env::var("OZTON_SIM_DISPLAY").as_deref() != Ok("0"),
+            stream_scene: std::env::var("OZTON_SIM_SCENE").as_deref() != Ok("0"),
             serial_buf: Vec::with_capacity(4096),
-            rx_buf: Vec::with_capacity(256),
+            frames: FrameDecoder::with_capacity(256),
+            tx_buf: Vec::new(),
         }
     }
 
+    pub fn streams_scene(&self) -> bool {
+        self.stream_scene && self.stream.is_some()
+    }
+
     pub fn streams_display(&self) -> bool {
-        self.stream_display && self.stream.is_some()
+        self.stream_display && self.streams_scene()
     }
 
     pub fn push_serial_byte(&mut self, b: u8) {
@@ -60,13 +72,14 @@ impl IpcClient {
         if self.serial_buf.is_empty() {
             return;
         }
-        let payload = core::mem::take(&mut self.serial_buf);
+        let mut payload = core::mem::take(&mut self.serial_buf);
         if let Some(f) = &mut self.log_file {
             let _ = f.write_all(&payload);
             let _ = f.flush();
         }
         self.send_frame(MSG_SERIAL, &payload);
-        self.serial_buf.clear();
+        payload.clear();
+        self.serial_buf = payload;
     }
 
     pub fn send_ozlog(&mut self, bytes: &[u8]) {
@@ -115,8 +128,7 @@ impl IpcClient {
     }
 
     pub fn send_bodies(&mut self, physics: &ozton_sim_core::PhysicsWorld) {
-        if self.stream_display
-            && self.stream.is_some()
+        if self.streams_display()
             && let Ok(payload) = serde_json::to_vec(&physics.body_poses())
         {
             self.send_frame(ozton_sim_core::protocol::MSG_BODIES, &payload);
@@ -135,12 +147,8 @@ impl IpcClient {
         let Some(stream) = &mut self.stream else {
             return;
         };
-        let mut header = [0u8; 5];
-        header[0] = kind;
-        header[1..5].copy_from_slice(&(payload.len() as u32).to_le_bytes());
-        if write_all_best_effort(stream, &header).is_err()
-            || write_all_best_effort(stream, payload).is_err()
-        {
+        encode_frame_in(&mut self.tx_buf, kind, payload);
+        if write_all_best_effort(stream, &self.tx_buf).is_err() {
             self.stream = None;
         }
     }
@@ -158,7 +166,7 @@ impl IpcClient {
                     out.push(HubCommand::Quit);
                     break;
                 }
-                Ok(n) => self.rx_buf.extend_from_slice(&tmp[..n]),
+                Ok(n) => self.frames.push(&tmp[..n]),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(_) => {
                     self.stream = None;
@@ -166,21 +174,10 @@ impl IpcClient {
                 }
             }
         }
-        while self.rx_buf.len() >= 5 {
-            let kind = self.rx_buf[0];
-            let len = u32::from_le_bytes([
-                self.rx_buf[1],
-                self.rx_buf[2],
-                self.rx_buf[3],
-                self.rx_buf[4],
-            ]) as usize;
-            if self.rx_buf.len() < 5 + len {
-                break;
-            }
-            if let Some(cmd) = decode_command(kind, &self.rx_buf[5..5 + len]) {
+        while let Some((kind, payload)) = self.frames.next_frame() {
+            if let Some(cmd) = decode_command(kind, payload) {
                 out.push(cmd);
             }
-            self.rx_buf.drain(..5 + len);
         }
         out
     }

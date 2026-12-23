@@ -1,8 +1,10 @@
 //! Shared binary IPC protocol between `ozton-sim` and `ozton-hub` / `ozton-cli` / `ozton-sim-opt`.
 
 mod display;
+mod frame;
 
 pub use display::{decode_display_rgba, encode_display_rgb565, rgb565_to_rgba8, rgb888_to_rgb565};
+pub use frame::{FrameDecoder, encode_frame, encode_frame_in};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -426,14 +428,6 @@ pub fn encode_stats(stats: &SimHardwareStats) -> Vec<u8> {
 
 pub fn decode_stats(b: &[u8]) -> Option<SimHardwareStats> {
     serde_json::from_slice(b).ok()
-}
-
-pub fn encode_frame(kind: u8, payload: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(5 + payload.len());
-    out.push(kind);
-    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
-    out.extend_from_slice(payload);
-    out
 }
 
 pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {

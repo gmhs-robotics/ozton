@@ -153,12 +153,13 @@ pub fn optimize_auton(cfg: &AutonOptConfig) -> Result<AutonOptReport, OptError> 
     let spec =
         SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
     let binary = build_host_sim_binary(&cfg.project_root)?;
-    let pool = build_rayon_pool(cfg.workers)?;
-
     let tasks: Vec<(usize, u64)> = (0..candidates.len())
         .flat_map(|c_idx| cfg.seeds.iter().map(move |&seed| (c_idx, seed)))
         .collect();
     let total_evaluations = tasks.len();
+    let pool = build_rayon_pool(cfg.workers, total_evaluations)?;
+    let profiles =
+        ozton_sim_core::behavior::Library::load(&cfg.project_root).map_err(OptError::Sim)?;
 
     let results: Vec<(usize, RolloutOutcome)> = pool.install(|| {
         tasks
@@ -187,7 +188,7 @@ pub fn optimize_auton(cfg: &AutonOptConfig) -> Result<AutonOptReport, OptError> 
                     env_overrides: &candidates[c_idx],
                     robot_spec: Some(&spec),
                 };
-                let outcome = run_single_rollout(&req)?;
+                let outcome = rollout::run_single_rollout_with_profiles(&req, &profiles)?;
                 Ok((c_idx, outcome))
             })
             .collect::<Result<Vec<_>, OptError>>()

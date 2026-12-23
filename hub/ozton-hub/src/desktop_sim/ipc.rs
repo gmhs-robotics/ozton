@@ -13,8 +13,9 @@ use std::{
 use ozton_sim_core::{
     local_socket::{UnixListener, UnixStream},
     protocol::{
-        encode_frame, ControllerInput, SimSpeed, TruthSnapshot, CMD_CONTROLLER, CMD_LOAD_PARAMS,
-        CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH,
+        encode_frame, ControllerInput, FrameDecoder, SimSpeed, TruthSnapshot, CMD_CONTROLLER,
+        CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_SPEED,
+        CMD_TOUCH,
     },
     PhysicsParams, SimFidelity, SimHardwareStats,
 };
@@ -161,7 +162,7 @@ fn run_bridge(
             None
         }
     };
-    let mut rx_buf = Vec::<u8>::with_capacity(16_384);
+    let mut frames = FrameDecoder::with_capacity(16_384);
     let mut tmp = [0u8; 4096];
     let mut last_view = Instant::now();
     let mut telemetry = Telemetry::new();
@@ -245,7 +246,7 @@ fn run_bridge(
                     break;
                 }
                 Ok(n) => {
-                    rx_buf.extend_from_slice(&tmp[..n]);
+                    frames.push(&tmp[..n]);
                     got_data = true;
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
@@ -262,18 +263,9 @@ fn run_bridge(
         }
 
         // 3. Parse complete IPC frames and write every event into the unified binary `.log` stream
-        let mut consumed = 0;
-        while let Some(header) = rx_buf.get(consumed..consumed + 5) {
-            let kind = header[0];
-            let len = u32::from_le_bytes([header[1], header[2], header[3], header[4]]) as usize;
-            let end = consumed + 5 + len;
-            let Some(body) = rx_buf.get(consumed + 5..end) else {
-                break;
-            };
+        while let Some((kind, body)) = frames.next_frame() {
             telemetry.receive(kind, body, &status, &mut capture);
-            consumed = end;
         }
-        rx_buf.drain(..consumed);
 
         // Persist frames already queued when the transport closes or the user stops the sim.
         if eof || quit {
