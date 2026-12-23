@@ -28,7 +28,7 @@ pub use field::{
     ToggleState,
 };
 pub use motor::{MotorBrakeMode, MotorControlMode, MotorGearset, MotorState};
-pub use physics::{ChassisTruth, JointStateSnapshot, PhysicsBackend, PhysicsWorld, SensorSnapshot};
+pub use physics::{ChassisTruth, JointStateSnapshot, PhysicsWorld, SensorSnapshot};
 pub use protocol::{
     ControllerInput, HubCommand, SimHardwareStats, SimSpeed, TruthSnapshot, WireJoint, WirePiece,
 };

@@ -167,11 +167,6 @@ pub(super) fn run_single_rollout_with_profiles(
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 if let Ok(Some(status)) = child.try_wait() {
-                    if let Some(error) =
-                        ozton_sim_core::local_socket::child_failure(socket_dir.path())
-                    {
-                        return Err(OptError::Sim(error));
-                    }
                     return Err(OptError::Sim(format!(
                         "Simulated robot exited ({status}) before connecting to IPC socket"
                     )));
@@ -206,12 +201,7 @@ pub(super) fn run_single_rollout_with_profiles(
     let mut snapshots = crate::recording::SnapshotEncoder::default();
     let mut capture_result = Ok(());
     let start = Instant::now();
-    // A slower-than-realtime host can still be making steady progress.
-    // Extend the watchdog only for advances within the requested horizon.
-    const STALL_TIMEOUT: Duration = Duration::from_secs(5);
-    let mut deadline = start + Duration::from_secs_f64(duration_s) + STALL_TIMEOUT;
-    let target_us = (duration_s * 1e6).round() as u64;
-    let mut progress_us = 0;
+    let deadline = start + Duration::from_secs_f64(duration_s + 5.0);
 
     'capture: loop {
         if Instant::now() >= deadline {
@@ -281,10 +271,6 @@ pub(super) fn run_single_rollout_with_profiles(
                 }
                 MSG_TRUTH => {
                     if let Some(snap) = TruthSnapshot::decode(body) {
-                        if snap.time_us > progress_us && snap.time_us <= target_us {
-                            progress_us = snap.time_us;
-                            deadline = deadline.max(Instant::now() + STALL_TIMEOUT);
-                        }
                         // End on a fixed simulation timestamp, independent of CPU speed
                         // and the number of frames returned by each socket read.
                         if finish_us.is_some_and(|end| snap.time_us >= end) {
@@ -358,9 +344,6 @@ pub(super) fn run_single_rollout_with_profiles(
     let _ = child.wait();
     let sync_result = log_writer.map_or(Ok(()), |mut writer| writer.sync());
     capture_result.and(sync_result)?;
-    if let Some(error) = ozton_sim_core::local_socket::child_failure(socket_dir.path()) {
-        return Err(OptError::Sim(error));
-    }
 
     let wall_elapsed_s = start.elapsed().as_secs_f64();
     let sim_duration_s = truth

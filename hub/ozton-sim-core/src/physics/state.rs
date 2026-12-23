@@ -7,6 +7,15 @@ use super::{
 };
 use crate::{JointKind, ToggleState};
 
+// Active pairs include predictive contacts separated by a positive gap.
+fn touching(pair: &rapier3d_f64::geometry::ContactPair) -> bool {
+    pair.has_any_active_contact()
+        && pair
+            .manifolds()
+            .iter()
+            .any(|m| m.points.iter().any(|p| p.dist <= 0. || p.data.impulse > 0.))
+}
+
 impl PhysicsWorld {
     pub(super) fn initialize_state(&mut self) {
         self.pieces = self
@@ -71,7 +80,7 @@ impl PhysicsWorld {
         for &rb_h in self.robot_physics.links.values() {
             for &c_handle in self.engine.sim.bodies[rb_h].colliders() {
                 for pair in self.engine.sim.narrow_phase.contact_pairs_with(c_handle) {
-                    if !self.solver.touching(pair) {
+                    if !touching(pair) {
                         continue;
                     }
                     let other = if pair.collider1 == c_handle {
@@ -158,7 +167,7 @@ impl PhysicsWorld {
             let mut touched = false;
             for &ch in rb.colliders() {
                 for pair in self.engine.sim.narrow_phase.contact_pairs_with(ch) {
-                    if !self.solver.touching(pair) {
+                    if !touching(pair) {
                         continue;
                     }
                     let other = if pair.collider1 == ch {

@@ -1,6 +1,6 @@
 //! Anisotropic wheel & omniwheel roller contact friction solver.
 //!
-//! Normal support impulses (`J_n`) come from the selected constraint solver; this module
+//! Normal support impulses (`J_n`) come strictly from Rapier's 3D contact solver; this module
 //! computes directional tangential friction directly on active contact manifolds:
 //! - Longitudinal (`t_roll`): Stribeck rubber traction driving the robot forward/reverse and turning.
 //! - Lateral (`t_lat`): low-friction free-spinning omniwheel roller rolling resistance + viscous
@@ -101,11 +101,11 @@ impl PhysicsWorld {
                 let other_material = material(other);
                 let friction = friction_between(wheel_material, other_material);
 
-                for (m, manifold) in pair.manifolds().iter().enumerate() {
+                for manifold in pair.manifolds() {
                     let mut j_n_sum = 0.0;
                     let mut p_weighted = Vector::ZERO;
-                    for (p, pt) in manifold.points.iter().enumerate() {
-                        let imp = self.solver.normal_impulse(pair, m, p).max(0.0);
+                    for pt in &manifold.points {
+                        let imp = pt.data.impulse.max(0.0);
                         if imp > 1e-12 {
                             let lp = if is_c1 { pt.local_p1 } else { pt.local_p2 };
                             let pw = wheel_col_pose.transform_point(lp);
