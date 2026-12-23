@@ -1,4 +1,6 @@
 //! Bake the viewport texture array once. Keep procedural generation off the UI thread.
+#[path = "build/catalog.rs"]
+mod catalog;
 #[path = "src/texture.rs"]
 mod texture;
 fn main() {
@@ -30,5 +32,6 @@ fn main() {
         }
     }
     let dir = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    catalog::compile(&dir);
     std::fs::write(dir.join("surfaces.rgba"), atlas).unwrap();
 }

@@ -1,5 +1,18 @@
 //! A gear is located on a shaft. Compound shafts can carry different gears.
-pub mod hs;
+pub const fn sizes<const N: usize>(rows: [(&'static str, i64); N]) -> [(&'static str, u16); N] {
+    let mut sizes = [("", 0); N];
+    let mut index = 0;
+    while index < N {
+        let (sku, teeth) = rows[index];
+        assert!(teeth > 0 && teeth <= u16::MAX as i64);
+        sizes[index] = (sku, teeth as u16);
+        index += 1;
+    }
+    sizes
+}
+
+mod hs;
+pub use hs::SIZES as HS_SIZES;
 pub mod hs_v2;
 mod install;
 mod spur;

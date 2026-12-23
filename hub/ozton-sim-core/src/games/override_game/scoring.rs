@@ -1,4 +1,6 @@
 //! SC2–SC8 and Skills scoring for a single snapshot.
+use ozton_field::override_game::scoring as rules;
+
 use super::*;
 pub(super) fn score(
     spec: &FieldSpec,
@@ -94,7 +96,7 @@ pub(super) fn score(
                         }
                     };
                     if valid {
-                        score.skills_score += if yellow { 10 } else { 5 };
+                        score.skills_score += rules::half_points(yellow) as i32;
                     }
                     continue;
                 }
@@ -120,35 +122,38 @@ pub(super) fn score(
         {
             if side.is_none_or(|s| s == team) {
                 eligible[i][0] += counts[i];
-                eligible[i][1] += u32::from(counts[i] >= 2);
+                eligible[i][1] += u32::from(rules::counts_for_autonomous_win_point(counts[i]));
             }
         }
     }
     if skills {
         if score.red_midfield_robots + score.blue_midfield_robots > 0 {
-            score.skills_score += 8;
+            score.skills_score += rules::midfield_points(1) as i32;
         }
         return score;
     }
-    // Yellow is included in the scored-half count, with five additional points.
-    score.red_score = (5 * (score.red_scored_halves + score.red_yellow_halves)
-        + 8 * score.red_midfield_robots) as i32;
-    score.blue_score = (5 * (score.blue_scored_halves + score.blue_yellow_halves)
-        + 8 * score.blue_midfield_robots) as i32;
+    score.red_score = rules::match_score(
+        score.red_scored_halves,
+        score.red_yellow_halves,
+        score.red_midfield_robots,
+    );
+    score.blue_score = rules::match_score(
+        score.blue_scored_halves,
+        score.blue_yellow_halves,
+        score.blue_midfield_robots,
+    );
     if auton {
         (score.red_auton_bonus, score.blue_auton_bonus) =
-            match score.red_score.cmp(&score.blue_score) {
-                std::cmp::Ordering::Greater => (12, 0),
-                std::cmp::Ordering::Less => (0, 12),
-                _ => (6, 6),
-            };
+            rules::autonomous_bonus(score.red_score, score.blue_score);
         let awp = |i: usize, team| {
-            eligible[i][0] >= 6
-                && eligible[i][1] >= 2
-                && robots.iter().any(|r| r.alliance == team)
-                && !robots
+            rules::autonomous_win_point(
+                eligible[i][0],
+                eligible[i][1],
+                robots.iter().any(|r| r.alliance == team),
+                robots
                     .iter()
-                    .any(|r| r.alliance == team && r.touching_perimeter)
+                    .any(|r| r.alliance == team && r.touching_perimeter),
+            )
         };
         score.red_awp = awp(0, Alliance::Red);
         score.blue_awp = awp(1, Alliance::Blue);

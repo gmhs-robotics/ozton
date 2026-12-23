@@ -8,6 +8,7 @@ use ozton_sim_core::{
         gears::SpurGear,
         wheels::{WheelSize, fallback_mass_kg},
     },
+    engineering::cad,
 };
 
 use crate::math::{V, X};
@@ -155,9 +156,12 @@ impl Component {
     pub(crate) fn defaults(self) -> (V, f64) {
         use Component::*;
         match self {
-            Motor(MotorGearset::Exp) => ([0.033, 0.046, 0.04], 0.075),
-            Motor(_) => ([0.05, 0.071, 0.051], 0.158),
-            Wheel(kind, r) => ([0.025, 2.0 * r, 2.0 * r], fallback_mass_kg(kind, r)),
+            Motor(MotorGearset::Exp) => cad::EXP_MOTOR_BOX,
+            Motor(_) => cad::V5_MOTOR_BOX,
+            Wheel(kind, r) => (
+                [cad::WHEEL_WIDTH_M, 2.0 * r, 2.0 * r],
+                fallback_mass_kg(kind, r),
+            ),
             Gear(series, teeth) => {
                 let gear = SpurGear { series, teeth };
                 let d = gear.outside_diameter_m();
@@ -166,12 +170,12 @@ impl Component {
                     ozton_sim_core::vex_specs::vex_gear_fallback_mass_kg(series, teeth),
                 )
             }
-            Channel => ([0.03175, 0.3175, 0.0127], 0.104),
-            Shaft => ([0.1, 0.003175, 0.003175], 0.008),
-            Brain => ([0.14, 0.097, 0.035], 0.28),
-            Battery => ([0.132, 0.055, 0.035], 0.36),
-            Sensor(_) => ([0.025, 0.025, 0.03], 0.025),
-            Unknown => ([0.0254; 3], 0.02),
+            Channel => cad::CHANNEL_BOX,
+            Shaft => cad::SHAFT_BOX,
+            Brain => cad::BRAIN_BOX,
+            Battery => cad::BATTERY_BOX,
+            Sensor(_) => cad::SENSOR_BOX,
+            Unknown => cad::UNKNOWN_BOX,
         }
     }
 

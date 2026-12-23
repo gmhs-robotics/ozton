@@ -50,7 +50,7 @@ fn part_numbers_select_each_family_without_a_descriptive_name() {
     }
     for (sizes, series) in [
         (gears::hs_v2::SIZES, GearSeries::HighStrengthV2),
-        (gears::hs::SIZES, GearSeries::HighStrength),
+        (gears::HS_SIZES, GearSeries::HighStrength),
         (gears::standard::SIZES, GearSeries::LowStrength),
     ] {
         for &(id, teeth) in sizes {

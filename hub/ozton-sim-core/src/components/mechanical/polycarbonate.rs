@@ -9,23 +9,23 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ContactMaterial, SimRobotSpec, spec::INCH_M};
+use crate::{ContactMaterial, SimRobotSpec, materials::sheet, spec::INCH_M};
 
 /// VEX V5RC maximum legal custom polycarbonate thickness: `0.070"` (`1.778 mm`).
-pub const VEX_MAX_LEGAL_THICKNESS_IN: f64 = 0.070;
+pub const VEX_MAX_LEGAL_THICKNESS_IN: f64 = sheet::VEX_MAX_LEGAL_THICKNESS_IN;
 pub const VEX_MAX_LEGAL_THICKNESS_M: f64 = VEX_MAX_LEGAL_THICKNESS_IN * INCH_M;
 
 /// Common VEX polycarbonate sheet gauges in metres.
-pub const THICKNESS_1_32_IN_M: f64 = 0.03125 * INCH_M;
-pub const THICKNESS_1_16_IN_M: f64 = 0.0625 * INCH_M;
+pub const THICKNESS_1_32_IN_M: f64 = sheet::THICKNESS_1_32_IN * INCH_M;
+pub const THICKNESS_1_16_IN_M: f64 = sheet::THICKNESS_1_16_IN * INCH_M;
 pub const THICKNESS_0_070_IN_M: f64 = VEX_MAX_LEGAL_THICKNESS_M;
 
 /// Standard engineering properties for Makrolon / Lexan polycarbonate sheet.
-pub const DENSITY_KG_M3: f64 = 1200.0;
-pub const YOUNGS_MODULUS_PA: f64 = 2.35e9;
-pub const POISSON_RATIO: f64 = 0.37;
-pub const DEFAULT_RESTITUTION: f64 = 0.15;
-pub const DEFAULT_IOR: f64 = 1.585;
+pub const DENSITY_KG_M3: f64 = crate::MaterialKind::POLYCARBONATE.density_kg_m3();
+pub const YOUNGS_MODULUS_PA: f64 = sheet::YOUNGS_MODULUS_PA;
+pub const POISSON_RATIO: f64 = sheet::POISSON_RATIO;
+pub const DEFAULT_RESTITUTION: f64 = sheet::RESTITUTION;
+pub const DEFAULT_IOR: f64 = sheet::IOR;
 
 /// Visual and optical finish of a polycarbonate sheet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,7 +78,7 @@ fn default_density_kg_m3() -> f64 {
     DENSITY_KG_M3
 }
 fn default_contact_material() -> ContactMaterial {
-    ContactMaterial::Polycarbonate
+    ContactMaterial::POLYCARBONATE
 }
 fn default_restitution() -> f64 {
     DEFAULT_RESTITUTION
@@ -141,7 +141,7 @@ impl Default for Polycarbonate {
             thickness_m: VEX_MAX_LEGAL_THICKNESS_M,
             finish: PolycarbonateFinish::Clear,
             density_kg_m3: DENSITY_KG_M3,
-            material: ContactMaterial::Polycarbonate,
+            material: ContactMaterial::POLYCARBONATE,
             restitution: DEFAULT_RESTITUTION,
             youngs_modulus_pa: YOUNGS_MODULUS_PA,
             area_m2: None,

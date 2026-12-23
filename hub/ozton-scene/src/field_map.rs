@@ -1,25 +1,23 @@
 //! Shared stock VEX GPS field reference in field right, forward, up coordinates.
 
-use std::sync::LazyLock;
+use std::borrow::Cow;
 
+use ozton_field::catalog::vision;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Identity {
-    pub id: String,
+    pub id: Cow<'static, str>,
     pub revision: u32,
 }
 
-#[derive(Deserialize)]
 pub struct FieldMap {
     pub schema_version: u32,
-    #[serde(flatten)]
     pub identity: Identity,
     pub gps: Gps,
     pub apriltag: AprilTags,
 }
 
-#[derive(Deserialize)]
 pub struct Gps {
     pub inner_wall_m: f32,
     pub strip_top_m: f32,
@@ -30,7 +28,6 @@ pub struct Gps {
     pub strips: [Strip; 4],
 }
 
-#[derive(Deserialize)]
 pub struct Strip {
     pub id: u8,
     pub phase: usize,
@@ -39,22 +36,20 @@ pub struct Strip {
     pub inward_normal: [f32; 3],
 }
 
-#[derive(Deserialize)]
 pub struct AprilTags {
-    pub family: String,
+    pub family: &'static str,
     pub robot_id_range: [u16; 2],
     pub width_at_border: u8,
     pub total_width: u8,
-    pub bit_cells: Vec<[u8; 2]>,
-    pub tags: Vec<Tag>,
+    pub bit_cells: [[u8; 2]; 36],
+    pub tags: &'static [Tag],
 }
 
-#[derive(Deserialize)]
 pub struct Tag {
     #[allow(dead_code)]
     pub id: u16,
     #[allow(dead_code)]
-    code: String,
+    code: &'static str,
     #[allow(dead_code)]
     pub corners_m: [[f32; 3]; 4],
 }
@@ -73,29 +68,87 @@ impl Gps {
     }
 }
 
-pub fn field_map() -> &'static FieldMap {
-    static MAP: LazyLock<FieldMap> = LazyLock::new(|| {
-        let map: FieldMap =
-            serde_json::from_str(include_str!("../../../assets/field-map/v1.json"))
-                .expect("valid bundled field map");
-        assert_eq!(map.schema_version, 1);
-        assert_eq!(map.apriltag.family, "tag36h11");
-        assert_eq!(map.apriltag.width_at_border, 8);
-        assert_eq!(map.apriltag.total_width, 10);
-        assert_eq!(map.apriltag.bit_cells.len(), 36);
-        assert!(
-            map.apriltag.tags.is_empty(),
-            "active field map uses stock GPS strips without field AprilTags"
-        );
-        for (index, strip) in map.gps.strips.iter().enumerate() {
-            assert_eq!(strip.id as usize, index + 1);
-            let norm_sq: f32 = strip.inward_normal.iter().map(|v| v * v).sum();
-            assert!((norm_sq - 1.0).abs() < 1e-5);
+const fn strips() -> [Strip; 4] {
+    let mut result = [const {
+        Strip {
+            id: 0,
+            phase: 0,
+            start_top_corner_m: [0.0; 3],
+            column_tangent: [0.0; 3],
+            inward_normal: [0.0; 3],
         }
-        let [first_robot_id, last_robot_id] = map.apriltag.robot_id_range;
-        assert!(first_robot_id <= last_robot_id);
-        map
-    });
+    }; 4];
+    let mut index = 0;
+    while index < result.len() {
+        let (id, phase, start, tangent, inward) = vision::STRIPS[index];
+        assert!(id == index as i64 + 1 && phase >= 0 && phase < 510);
+        assert!(norm_squared(inward) == 1.0 && norm_squared(tangent) == 1.0);
+        result[index] = Strip {
+            id: id as u8,
+            phase: phase as usize,
+            start_top_corner_m: vector(start),
+            column_tangent: vector(tangent),
+            inward_normal: vector(inward),
+        };
+        index += 1;
+    }
+    result
+}
+
+const fn norm_squared([x, y, z]: [f64; 3]) -> f64 {
+    x * x + y * y + z * z
+}
+
+const fn vector([x, y, z]: [f64; 3]) -> [f32; 3] {
+    [x as f32, y as f32, z as f32]
+}
+
+const fn cells() -> [[u8; 2]; 36] {
+    let mut cells = [[0; 2]; 36];
+    let mut index = 0;
+    while index < cells.len() {
+        let [x, y] = vision::BIT_CELLS[index];
+        assert!(x > 0 && x < vision::WIDTH_AT_BORDER - 1);
+        assert!(y > 0 && y < vision::WIDTH_AT_BORDER - 1);
+        cells[index] = [x as u8, y as u8];
+        index += 1;
+    }
+    cells
+}
+
+static MAP: FieldMap = {
+    assert!(vision::SCHEMA_VERSION == 1);
+    assert!(vision::STRIPS.len() == 4 && vision::BIT_CELLS.len() == 36);
+    assert!(vision::WIDTH_AT_BORDER == 8 && vision::TOTAL_WIDTH == 10);
+    let [first, last] = vision::ROBOT_ID_RANGE;
+    assert!(first >= 0 && first <= last && last <= u16::MAX as i64);
+    FieldMap {
+        schema_version: vision::SCHEMA_VERSION as u32,
+        identity: Identity {
+            id: Cow::Borrowed(vision::ID),
+            revision: vision::REVISION as u32,
+        },
+        gps: Gps {
+            inner_wall_m: vision::INNER_WALL_M as f32,
+            strip_top_m: vision::STRIP_TOP_M as f32,
+            row_height_m: vision::ROW_HEIGHT_M as f32,
+            columns_per_strip: vision::COLUMNS_PER_STRIP as usize,
+            lfsr_seed: vision::LFSR_SEED as u8,
+            lfsr_tap_mask: vision::LFSR_TAP_MASK as u8,
+            strips: strips(),
+        },
+        apriltag: AprilTags {
+            family: vision::FAMILY,
+            robot_id_range: [first as u16, last as u16],
+            width_at_border: vision::WIDTH_AT_BORDER as u8,
+            total_width: vision::TOTAL_WIDTH as u8,
+            bit_cells: cells(),
+            tags: &[],
+        },
+    }
+};
+
+pub fn field_map() -> &'static FieldMap {
     &MAP
 }
 

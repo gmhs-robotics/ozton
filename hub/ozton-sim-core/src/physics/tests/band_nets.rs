@@ -51,7 +51,7 @@ fn each_loop_uses_opposite_grooves_and_has_gripping_return_strips() {
         assert!((a + b - Vector::Z * 0.13).length() < 1e-12);
         assert!((a.y.atan2(a.x) - pitch * tooth).abs() < 1e-12);
         for strip in strips {
-            assert_eq!(strip.contact_material(), ContactMaterial::TractionRubber);
+            assert_eq!(strip.contact_material(), ContactMaterial::TRACTION_RUBBER);
             assert!(!strip.is_sensor);
         }
     }
@@ -114,7 +114,7 @@ fn an_installed_band_grips_a_sliding_object() {
             collider_material(
                 ColliderBuilder::cuboid(0.01, 0.008, 0.01),
                 PIECE,
-                ContactMaterial::Acrylic,
+                ContactMaterial::ACRYLIC,
                 false,
             ),
             Some(block),

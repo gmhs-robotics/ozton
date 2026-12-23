@@ -2205,6 +2205,9 @@ name = "glam"
 version = "0.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8babf46d4c1c9d92deac9f7be466f76dfc4482b6452fc5024b5e8daf6ffeb3ee"
+dependencies = [
+ "libm",
+]
 
 [[package]]
 name = "glam"
@@ -4961,6 +4964,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozton-field"
+version = "0.4.0"
+dependencies = [
+ "ozton-math",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "ozton-hub"
 version = "0.1.0"
 dependencies = [
@@ -5019,6 +5030,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozton-math"
+version = "0.4.0"
+dependencies = [
+ "glam 0.29.3",
+ "libm",
+ "rand 0.8.8",
+ "uom",
+]
+
+[[package]]
 name = "ozton-robot"
 version = "0.2.0"
 dependencies = [
@@ -5035,6 +5056,7 @@ dependencies = [
  "glam 0.29.3",
  "gltf",
  "ozton-analysis",
+ "ozton-field",
  "ozton-log",
  "ozton-sim-core",
  "ozton-sim-onshape",
@@ -5048,6 +5070,7 @@ dependencies = [
 name = "ozton-sim-core"
 version = "0.1.0"
 dependencies = [
+ "ozton-field",
  "ozton-robot",
  "rapier3d-f64",
  "serde",
@@ -5055,6 +5078,7 @@ dependencies = [
  "serde_yaml_ng",
  "tempfile",
  "thiserror 2.0.21",
+ "toml 0.8.23",
  "uds_windows",
 ]
 
@@ -7315,6 +7339,16 @@ name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+
+[[package]]
+name = "uom"
+version = "0.38.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a739f83872836c82a4f2527d4e54b37007b3de68cafe7edde95fd695968bf4b9"
+dependencies = [
+ "num-traits",
+ "typenum",
+]
 
 [[package]]
 name = "ureq"

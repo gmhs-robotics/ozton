@@ -2,6 +2,7 @@
 mod delivery;
 mod stock;
 pub use delivery::{DropPlan, Entry, Flight, Lift, Loader, Pin};
+use ozton_field::override_game::LoaderId;
 use rapier3d_f64::math::Rotation;
 use serde::{Deserialize, Serialize};
 pub(super) use stock::Stock;
@@ -9,6 +10,7 @@ pub(super) use stock::Stock;
 use super::*;
 use crate::{
     ColliderShape,
+    engineering::loader,
     field::{
         StaticObstacleSpec,
         judging::{Frame, Phase, SlideSpec},
@@ -33,31 +35,24 @@ pub struct Controls {
 
 // Loader centers and lip from the supplied mesh. The estimated stroke
 // keeps the upper carriage roller (97 mm) below the rail stop (307 mm).
-const X: f64 = 1.7342;
-const Y: f64 = 1.4926;
-const FRONT: f64 = 1.692;
-const HALF_WIDTH: f64 = 0.048;
-const TOP: f64 = 0.372865;
-const STROKE: f64 = 0.210;
-const ZONES: [&str; 4] = [
-    "load_west_south",
-    "load_west_north",
-    "load_east_south",
-    "load_east_north",
-];
-
+const X: f64 = loader::X;
+const Y: f64 = loader::Y;
+const FRONT: f64 = loader::FRONT;
+const HALF_WIDTH: f64 = loader::HALF_WIDTH;
+const TOP: f64 = loader::TOP;
+const STROKE: f64 = loader::STROKE;
 pub(super) fn install(field: &mut FieldSpec) {
-    for (i, id) in ZONES.iter().enumerate() {
-        let x = if i < 2 { -X } else { X };
-        let y = if i % 2 == 0 { -Y } else { Y };
+    for station in LoaderId::ALL {
+        let id = station.zone_id();
+        let [x, y] = station.center_m();
         let mut guide = |pos_m, half_extents_m| {
             field.static_obstacles.push(StaticObstacleSpec {
                 id: format!("{id}_{}", field.static_obstacles.len()),
                 pos_m,
                 quat_xyzw: Rotation::IDENTITY.to_array(),
                 shape: ColliderShape::Box { half_extents_m },
-                material: crate::ContactMaterial::FieldPlastic,
-                restitution: 0.14,
+                material: crate::ContactMaterial::FIELD_PLASTIC,
+                restitution: crate::engineering::field::PIECE_RESTITUTION,
             });
         };
         for side in [-1., 1.] {
@@ -77,17 +72,17 @@ pub(super) fn install(field: &mut FieldSpec) {
 pub(super) fn slides(field: &FieldSpec) -> Vec<SlideSpec> {
     // Estimated hand-operated mechanism, critically damped with a finite
     // force limit so a piece or a mechanism can physically block descent.
-    ZONES
+    LoaderId::ALL
         .iter()
-        .map(|id| SlideSpec {
+        .map(|station| SlideSpec {
             parts: field
                 .static_obstacles
                 .iter()
                 .enumerate()
-                .filter_map(|(i, o)| o.id.starts_with(id).then_some(i))
+                .filter_map(|(i, o)| o.id.starts_with(station.zone_id()).then_some(i))
                 .collect(),
             travel_m: STROKE,
-            mass_kg: 0.5,
+            mass_kg: loader::CARRIAGE_MASS_KG,
             max_force_n: 12.,
             response_rad_s: 14.,
         })

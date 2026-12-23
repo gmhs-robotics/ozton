@@ -194,7 +194,7 @@ fn polycarbonate_preserves_restitution_and_optical_transmittance() {
                 shape: ColliderShape::Box {
                     half_extents_m: [0.08, 0.00089, 0.05],
                 },
-                material: Some(ContactMaterial::Polycarbonate),
+                material: Some(ContactMaterial::POLYCARBONATE),
                 restitution: crate::components::polycarbonate::DEFAULT_RESTITUTION,
                 is_sensor: false,
                 surface: ColliderSurface::Standard,
@@ -256,7 +256,7 @@ fn polycarbonate_preserves_restitution_and_optical_transmittance() {
     );
     assert_eq!(
         crate::physics::contact_materials::material(&clear.engine.sim.colliders[flap_col]),
-        ContactMaterial::Polycarbonate
+        ContactMaterial::POLYCARBONATE
     );
     // Clear polycarbonate transmits the normal-incidence 940 nm ToF beam past the 200 mm flap.
     assert!(

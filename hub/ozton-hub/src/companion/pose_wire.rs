@@ -1,6 +1,6 @@
 //! Decode the native phone upload into the live camera model. Recording retains the raw frames.
 use axum::http::StatusCode;
-use ozton_log::{self as wire, flat, Packet, PoseMethod};
+use ozton_log::{self as wire, Packet, PoseMethod, flat};
 
 use super::{Pose, Projection, RobotReference};
 use crate::field_map::Identity;
@@ -57,7 +57,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Vec<Pose>, StatusCode> {
 
 fn identity(map: flat::FieldMap<'_>) -> Option<Identity> {
     Some(Identity {
-        id: map.id().into(),
+        id: map.id().to_owned().into(),
         revision: map.revision().try_into().ok()?,
     })
 }

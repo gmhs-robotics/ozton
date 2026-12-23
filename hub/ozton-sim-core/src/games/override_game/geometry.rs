@@ -3,12 +3,12 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use rapier3d_f64::prelude::*;
 
-use crate::{GamePieceKind, GamePieceSpec, GoalSpec};
+use crate::{GamePieceKind, GamePieceSpec, GoalSpec, engineering::field};
 
 impl GoalSpec {
     pub(crate) fn colliders(&self) -> [ColliderBuilder; 2] {
         let [x, y] = self.center_m;
-        let base = self.riser_m + 0.002;
+        let base = self.riser_m + field::GOAL_BASE_THICKNESS_M;
         [
             ring(0., self.housing_half_m, base * 0.5).translation(Vector::new(x, y, base * 0.5)),
             ring(
@@ -63,19 +63,30 @@ impl GamePieceSpec {
         match p.kind {
             GamePieceKind::Cup => {
                 // Hollow double-sided hexagonal rim + central divider (fast narrowphase & true pin nesting).
-                let mut shapes = vec![cylinder(0.002, r * 0.9)];
+                let mut shapes = vec![cylinder(
+                    field::PIECE_DIVIDER_HALF_THICKNESS_M,
+                    r * field::CUP_WALL_RADIUS_RATIO,
+                )];
                 for i in 0..6 {
                     let q = Rotation::from_rotation_z(i as f64 * TAU / 6.0);
                     shapes.push((
-                        Pose::from_parts(q * Vector::X * (r * 0.9), q),
-                        SharedShape::cuboid(r * 0.11, r * 0.48, h),
+                        Pose::from_parts(q * Vector::X * (r * field::CUP_WALL_RADIUS_RATIO), q),
+                        SharedShape::cuboid(
+                            r * field::CUP_WALL_HALF_THICKNESS_RATIO,
+                            r * field::CUP_WALL_HALF_WIDTH_RATIO,
+                            h,
+                        ),
                     ));
                 }
                 ColliderBuilder::compound(shapes)
             }
-            GamePieceKind::Pin => {
-                ColliderBuilder::compound(vec![cylinder(h, r), cylinder(0.002, r * 1.95)])
-            }
+            GamePieceKind::Pin => ColliderBuilder::compound(vec![
+                cylinder(h, r),
+                cylinder(
+                    field::PIECE_DIVIDER_HALF_THICKNESS_M,
+                    r * field::PIN_DIVIDER_RADIUS_RATIO,
+                ),
+            ]),
             _ => ColliderBuilder::cylinder(h, r).position(Pose::from_parts(Vector::ZERO, z_up)),
         }
     }

@@ -7,7 +7,7 @@ use ozton_math::{
     uom::si::f64::{Angle, Length},
 };
 
-use crate::{MotionMap, SurfaceMap};
+use crate::{MotionMap, SurfaceMap, catalog::perimeter};
 
 /// Competition setup mode (determines field scoring piece placements).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
@@ -42,8 +42,16 @@ pub enum Perimeter {
 impl Perimeter {
     pub fn dimensions(self) -> (Length, Length, Length) {
         match self {
-            Self::Portable => (qty!(140.40 in), qty!(140.40 in), qty!(11.54 in)),
-            Self::Metal => (qty!(140.50 in), qty!(140.50 in), qty!(11.50 in)),
+            Self::Portable => (
+                crate::portable::WIDTH,
+                crate::portable::LENGTH,
+                crate::portable::WALL_HEIGHT,
+            ),
+            Self::Metal => (
+                qty!((perimeter::METAL_WIDTH_IN) in),
+                qty!((perimeter::METAL_WIDTH_IN) in),
+                qty!((perimeter::METAL_HEIGHT_IN) in),
+            ),
             Self::Custom {
                 width,
                 length,

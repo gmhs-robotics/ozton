@@ -226,7 +226,7 @@ impl Stock {
                 .as_ref()
                 .is_some_and(|j| j.plan.entry == Entry::Back);
             // Keep the chute open through a hand-off and avoid cycling at a zone edge.
-            if back || f.robot.in_zone(ZONES[i]) {
+            if back || f.robot.in_zone(LoaderId::ALL[i].zone_id()) {
                 self.hold_until[end] = f.time_s + HOLD_S;
             }
             let up = match self.lifts[end] {

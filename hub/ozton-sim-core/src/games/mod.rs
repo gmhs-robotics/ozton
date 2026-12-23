@@ -3,7 +3,10 @@
 pub mod override_game;
 pub use override_game::wire;
 
-use crate::field::{CompetitionField, FieldSpec, MatchMode};
+use crate::{
+    engineering::field,
+    field::{CompetitionField, FieldSpec, MatchMode},
+};
 
 /// A selectable layout. Aliases also resolve recordings and old projects.
 pub struct Layout {
@@ -57,12 +60,12 @@ impl CompetitionField for EmptyField {
             id: "empty".into(),
             name: self.name().into(),
             mode,
-            half_extents_m: [1.7832, 1.7832],
-            wall_height_m: 11.54 * 0.0254,
-            wall_thickness_m: 0.04,
-            floor_material: crate::ContactMaterial::EvaFoam,
-            wall_material: crate::ContactMaterial::FieldPlastic,
-            floor_restitution: 0.15,
+            half_extents_m: [ozton_field::portable::HALF_SPAN.value; 2],
+            wall_height_m: ozton_field::portable::WALL_HEIGHT.value,
+            wall_thickness_m: field::WALL_THICKNESS_M,
+            floor_material: crate::ContactMaterial::EVA_FOAM,
+            wall_material: crate::ContactMaterial::FIELD_PLASTIC,
+            floor_restitution: field::EMPTY_FLOOR_RESTITUTION,
             static_obstacles: Vec::new(),
             goals: Vec::new(),
             toggles: Vec::new(),
@@ -121,5 +124,27 @@ mod tests {
         let ov = override_game::OverrideCompetitionField;
         let ov_spec = ov.build_spec(MatchMode::HeadToHead);
         assert!(ov.evaluate_score(&ov_spec, &[], &[], &[], false).is_some());
+    }
+
+    #[test]
+    fn override_uses_firmware_contact_bounds_and_goal_centers() {
+        use ozton_field::override_game::OverrideField;
+
+        for (mode, layout) in [
+            (MatchMode::HeadToHead, OverrideField::MATCH_PORTABLE),
+            (MatchMode::CodingSkills, OverrideField::SKILLS_PORTABLE),
+        ] {
+            let spec = override_game::OverrideCompetitionField.build_spec(mode);
+            assert_eq!(
+                Some(spec.half_extents_m),
+                layout
+                    .contact_bounds()
+                    .map(|bounds| bounds.half_extents().to_array())
+            );
+            for (goal, shared) in spec.goals.iter().zip(layout.goals()) {
+                assert_eq!(goal.id, shared.id.as_str());
+                assert_eq!(goal.center_m, shared.center.to_array());
+            }
+        }
     }
 }

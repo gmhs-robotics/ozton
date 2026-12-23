@@ -5,20 +5,25 @@ use std::time::Duration;
 use ozton_diagnostics::log_event;
 #[cfg(feature = "logging")]
 use ozton_diagnostics::log_row;
-use ozton_math::uom::si::f64::{Angle as UomAngle, Length};
+use ozton_math::{
+    localization::{observation::RangeModel, range::RangeGate},
+    qty,
+    uom::si::f64::{Angle as UomAngle, Length},
+};
 use vexide::{prelude::DistanceSensor, smart::SmartDevice, time::LowResolutionTime};
 
 use crate::{
     mount::Vec3,
     range::{RangeObservation, RangeRoles, RangeSensorConfig},
+    sensor_catalog::v5_distance as hardware,
 };
 
 mod compat;
 use compat::read_object;
 
 // Poll for packet edges faster than the sensor's roughly 33 ms update interval.
-const RANGE_POLL_PERIOD: Duration = Duration::from_millis(10);
-const MAX_POLL_GAP: Duration = Duration::from_millis(40);
+const RANGE_POLL_PERIOD: Duration = Duration::from_millis(hardware::POLL_PERIOD_MS);
+const MAX_POLL_GAP: Duration = Duration::from_millis(hardware::MAX_POLL_GAP_MS);
 
 /// An owned distance sensor and its surveyed right/forward/up mounting point.
 pub struct DistanceTracker {
@@ -43,7 +48,28 @@ impl DistanceTracker {
             packet_report: PacketReport::default(),
             latency: Duration::ZERO,
             cached: None,
-            config: RangeSensorConfig::at_mount((position, bearing)),
+            config: RangeSensorConfig {
+                model: Some(RangeModel {
+                    min_range: qty!((hardware::MIN_M) m),
+                    max_range: qty!((hardware::MAX_M) m),
+                    accuracy_floor: qty!((hardware::ACCURACY_FLOOR_M) m),
+                    accuracy_fraction: hardware::ACCURACY_FRACTION,
+                    short_confidence_sentinel: Some((
+                        qty!((hardware::SHORT_CONFIDENCE_MAX_M) m),
+                        hardware::SHORT_CONFIDENCE,
+                    )),
+                }),
+                gate: RangeGate {
+                    min_range: qty!((hardware::LOCALIZATION_MIN_M) m),
+                    max_range: qty!((hardware::MAX_M) m),
+                    min_confidence: hardware::MIN_CONFIDENCE,
+                    max_age: qty!((hardware::MAX_AGE_S) s),
+                    min_incidence: hardware::MIN_INCIDENCE,
+                    edge_margin: qty!((hardware::EDGE_MARGIN_M) m),
+                },
+                sigma: qty!((hardware::OBSERVATION_SIGMA_M) m),
+                ..RangeSensorConfig::at_mount((position, bearing))
+            },
         }
     }
 

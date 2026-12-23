@@ -1,17 +1,18 @@
 use super::*;
+use crate::engineering::motor;
 
 // Red cartridge points digitized from VEX's torque and current curves:
 // https://www.vexforum.com/t/v5-smart-motor-estimating-performance-parameters/135200
-const V5_STALL_A: f64 = 4.686;
-const V5_RED_CURRENT_SLOPE_A_PER_RPM: f64 = 0.0376;
-const V5_FREE_A: f64 = 0.14;
+const V5_STALL_A: f64 = motor::V5_STALL_A;
+const V5_RED_CURRENT_SLOPE_A_PER_RPM: f64 = motor::V5_RED_CURRENT_SLOPE_A_PER_RPM;
+const V5_FREE_A: f64 = motor::V5_FREE_A;
 
 // 5.5 W full-drive torque anchors from the independent flywheel plot:
 // https://www.vexforum.com/t/11w-5-5w-v5-motor-torque-speed-curves-based-on-real-world-data/145625
-const EXP_STALL_NM: f64 = 0.47;
-const EXP_KNEE_RPM: f64 = 190.;
-const EXP_KNEE_NM: f64 = 0.26;
-const EXP_FREE_RPM: f64 = 305.;
+const EXP_STALL_NM: f64 = motor::EXP_STALL_NM;
+const EXP_KNEE_RPM: f64 = motor::EXP_KNEE_RPM;
+const EXP_KNEE_NM: f64 = motor::EXP_KNEE_NM;
+const EXP_FREE_RPM: f64 = motor::EXP_FREE_RPM;
 
 impl MotorState {
     fn no_load_current_a(&self) -> f64 {

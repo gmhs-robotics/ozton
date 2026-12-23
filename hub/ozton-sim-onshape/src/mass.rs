@@ -6,6 +6,7 @@
 
 use ozton_sim_core::{
     components::mechanical::{gears::SpurGear, wheels::WheelSize},
+    engineering::cad,
     vex_specs::{
         MaterialKind, VEX_BATTERY_MASS_KG, VEX_BRAIN_MASS_KG, vex_cad_sensor_mass_kg,
         vex_motor_mass_kg,
@@ -55,7 +56,7 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
     // Explicit material keywords take highest precedence.
     if has(&["stainless"]) {
         return (
-            MaterialKind::StainlessSteel,
+            MaterialKind::STAINLESS_STEEL,
             if is_vex_part(&text) {
                 MassCategory::Steel
             } else {
@@ -64,19 +65,19 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
         );
     }
     if has(&["brass"]) {
-        return (MaterialKind::Brass, MassCategory::CustomOnshape);
+        return (MaterialKind::BRASS, MassCategory::CustomOnshape);
     }
     if has(&["titanium"]) {
-        return (MaterialKind::Titanium, MassCategory::CustomOnshape);
+        return (MaterialKind::TITANIUM, MassCategory::CustomOnshape);
     }
     if has(&["zinc"]) {
-        return (MaterialKind::Zinc, MassCategory::Steel);
+        return (MaterialKind::ZINC, MassCategory::Steel);
     }
     if has(&["carbon fiber", "carbon-fiber", "cfrp"]) {
-        return (MaterialKind::CarbonFiber, MassCategory::CustomOnshape);
+        return (MaterialKind::CARBON_FIBER, MassCategory::CustomOnshape);
     }
     if has(&["steel"]) {
-        return (MaterialKind::Steel, MassCategory::Steel);
+        return (MaterialKind::STEEL, MassCategory::Steel);
     }
     if has(&[
         "aluminum",
@@ -87,10 +88,10 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
         "c channel",
     ]) || matches!(p.component, Component::Channel)
     {
-        return (MaterialKind::Aluminum6061, MassCategory::Aluminum);
+        return (MaterialKind::ALUMINUM6061, MassCategory::Aluminum);
     }
     if has(&["standoff"]) && !has(&["nylon", "plastic", "delrin"]) {
-        return (MaterialKind::Aluminum6061, MassCategory::Aluminum);
+        return (MaterialKind::ALUMINUM6061, MassCategory::Aluminum);
     }
     if matches!(p.component, Component::Shaft)
         || has(&[
@@ -105,17 +106,17 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
             "retainer",
         ])
     {
-        return (MaterialKind::Steel, MassCategory::Steel);
+        return (MaterialKind::STEEL, MassCategory::Steel);
     }
     if has(&["nylon"]) {
-        return (MaterialKind::Nylon, MassCategory::PlasticsAndGears);
+        return (MaterialKind::NYLON, MassCategory::PlasticsAndGears);
     }
     if let Component::Gear(series, teeth) = p.component {
         let gear = SpurGear { series, teeth };
-        if !has(&["acetal", "delrin", "pom", "plastic"]) && gear.material() == MaterialKind::Steel {
-            return (MaterialKind::Steel, MassCategory::Steel);
+        if !has(&["acetal", "delrin", "pom", "plastic"]) && gear.material() == MaterialKind::STEEL {
+            return (MaterialKind::STEEL, MassCategory::Steel);
         }
-        return (MaterialKind::AcetalDelrin, MassCategory::PlasticsAndGears);
+        return (MaterialKind::ACETAL_DELRIN, MassCategory::PlasticsAndGears);
     }
     if has(&[
         "acetal",
@@ -127,30 +128,30 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
         "shaft adapter",
         "sprocket",
     ]) {
-        return (MaterialKind::AcetalDelrin, MassCategory::PlasticsAndGears);
+        return (MaterialKind::ACETAL_DELRIN, MassCategory::PlasticsAndGears);
     }
     if has(&["spacer"]) {
-        return (MaterialKind::Nylon, MassCategory::PlasticsAndGears);
+        return (MaterialKind::NYLON, MassCategory::PlasticsAndGears);
     }
     if has(&["polycarb", "lexan", "acrylic", "plexiglas", "pmma"]) {
-        return (MaterialKind::Polycarbonate, MassCategory::CustomOnshape);
+        return (MaterialKind::POLYCARBONATE, MassCategory::CustomOnshape);
     }
     if has(&["petg"]) {
-        return (MaterialKind::Petg, MassCategory::CustomOnshape);
+        return (MaterialKind::PETG, MassCategory::CustomOnshape);
     }
     if has(&["pla"]) {
-        return (MaterialKind::Pla, MassCategory::CustomOnshape);
+        return (MaterialKind::PLA, MassCategory::CustomOnshape);
     }
     if has(&["abs"]) {
-        return (MaterialKind::Abs, MassCategory::CustomOnshape);
+        return (MaterialKind::ABS, MassCategory::CustomOnshape);
     }
     if p.is_flex || has(&["rubber", "tpu", "silicone", "flex"]) {
-        return (MaterialKind::RubberTpu, MassCategory::PlasticsAndGears);
+        return (MaterialKind::RUBBER_TPU, MassCategory::PlasticsAndGears);
     }
 
     // Custom Onshape part without an explicit material label: default to polycarbonate/plastic
     // density unless Onshape provided direct mass properties.
-    (MaterialKind::Polycarbonate, MassCategory::CustomOnshape)
+    (MaterialKind::POLYCARBONATE, MassCategory::CustomOnshape)
 }
 
 impl Mass {
@@ -206,7 +207,8 @@ impl Mass {
         } else if let Component::Gear(series, teeth) = p.component {
             SpurGear { series, teeth }.fallback_volume_m3() * material.density_kg_m3()
         } else {
-            (p.size.iter().product::<f64>() * material.density_kg_m3() * 0.35).max(1e-4)
+            (p.size.iter().product::<f64>() * material.density_kg_m3() * cad::BOUNDING_BOX_FILL)
+                .max(1e-4)
         };
 
         (

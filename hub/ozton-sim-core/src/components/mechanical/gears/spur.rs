@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use super::{hs, hs_v2, standard};
-use crate::{CadGearMeta, GearSeries, MaterialKind, spec::INCH_M};
+use crate::{CadGearMeta, GearSeries, MaterialKind, engineering::gear, spec::INCH_M};
 
 /// VEX spur gears use 24 teeth per inch of pitch diameter.
-const MODULE_M: f64 = INCH_M / 24.0;
+const MODULE_M: f64 = INCH_M / gear::DIAMETRAL_PITCH_PER_IN;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -81,13 +81,13 @@ impl SpurGear {
         match self.series {
             GearSeries::HighStrength => hs::material(self.teeth),
             GearSeries::HighStrengthV2 => hs_v2::material(self.teeth),
-            GearSeries::LowStrength => MaterialKind::AcetalDelrin,
+            GearSeries::LowStrength => MaterialKind::ACETAL_DELRIN,
         }
     }
 
     /// Approximate web fill only when no mesh or CAD volume is available.
     pub fn fallback_volume_m3(self) -> f64 {
-        const WEB_FILL: f64 = 0.62;
+        const WEB_FILL: f64 = gear::WEB_FILL;
         std::f64::consts::PI * self.pitch_radius_m().powi(2) * self.face_width_m() * WEB_FILL
     }
 }

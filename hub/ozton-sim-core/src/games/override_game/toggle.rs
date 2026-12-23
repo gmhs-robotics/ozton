@@ -4,7 +4,7 @@ use core::f64::consts::{FRAC_PI_6, PI, TAU};
 
 use rapier3d_f64::prelude::*;
 
-use crate::{ToggleSpec, ToggleState};
+use crate::{ToggleSpec, ToggleState, engineering::toggle};
 
 const SEAT: f64 = TAU / 3.;
 impl ToggleState {
@@ -29,15 +29,15 @@ impl ToggleState {
 // Cross section from the Override manual, Appendix A, p. 136. The axle
 // is 30.2 mm below the tip and 51.6 - 30.2 mm above the opposite flat.
 // The rounded triangle is an equilateral core swept by a circular arc.
-pub(super) const FACE_WIDTH_M: f64 = 0.0522;
-const TIP: f64 = 0.0302;
-const FLAT: f64 = 0.0516 - TIP;
+pub(super) const FACE_WIDTH_M: f64 = toggle::FACE_WIDTH_M;
+const TIP: f64 = toggle::TIP;
+const FLAT: f64 = toggle::SECTION_HEIGHT_M - TIP;
 const CORE: f64 = 2. * (TIP - FLAT);
 const ROUND: f64 = TIP - CORE;
 // Measured in the local frame of override.glb toggle_mount. The ends of
 // the axle slot differ by 12.1 mm vertically and 2.1 mm outboard.
-const RISE: f64 = 0.0121;
-const RUN: f64 = 0.0021;
+const RISE: f64 = toggle::RISE;
+const RUN: f64 = toggle::RUN;
 
 impl ToggleSpec {
     // Preserve the proportions of the field extrusion if the face width changes.
@@ -54,16 +54,20 @@ impl ToggleSpec {
         // The bracket top faces span 279.4..310.4 mm along either end
         // and slope down 30 degrees towards the outside of the field.
         let seat = self.frame() * Rotation::from_rotation_x(-FRAC_PI_6);
-        let half_thickness = 0.0025 / 2.;
+        let half_thickness = toggle::SEAT_THICKNESS_M / 2.;
         let center = Vector::from(self.center_m);
         [-1., 1.].map(|side| {
             let local = Vector::new(
-                side * (self.length_m * 0.5 - 0.0332),
-                0.0069,
+                side * (self.length_m * 0.5 - toggle::SEAT_END_OFFSET_M),
+                toggle::SEAT_OUTBOARD_OFFSET_M,
                 -FLAT * self.section_scale() - half_thickness,
             );
-            ColliderBuilder::cuboid(0.0155, 0.0291, half_thickness)
-                .position(Pose::from_parts(center + seat * local, seat))
+            ColliderBuilder::cuboid(
+                toggle::SEAT_HALF_LENGTH_M,
+                toggle::SEAT_HALF_WIDTH_M,
+                half_thickness,
+            )
+            .position(Pose::from_parts(center + seat * local, seat))
         })
     }
 
@@ -93,8 +97,8 @@ impl ToggleSpec {
         // Rapier computes mass from the inner triangle only. Model the
         // hollow extrusion with the 3 mm wall measured in toggle_bar.
         let (outer_area, outer_j) = section(ROUND);
-        let (inner_area, inner_j) = section(ROUND - 0.003);
-        let mass = 0.36; // Existing nominal assembly mass, not a measured value.
+        let (inner_area, inner_j) = section(ROUND - toggle::SHELL_THICKNESS_M);
+        let mass = toggle::MASS_KG; // Existing nominal assembly mass, not a measured value.
         let axial = mass * scale.powi(2) * (outer_j - inner_j) / (outer_area - inner_area);
         let transverse = axial * 0.5 + mass * self.length_m.powi(2) / 12.;
         let inertia = MassProperties::with_principal_inertia_frame(

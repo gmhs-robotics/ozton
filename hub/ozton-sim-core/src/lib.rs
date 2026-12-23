@@ -51,3 +51,10 @@ pub use spec::{
 pub use vex_specs::{MassBreakdown, MassMode, MaterialKind};
 
 pub mod local_socket;
+
+/// Engineering defaults compiled from the checked-in simulator catalog.
+pub mod engineering {
+    include!(concat!(env!("OUT_DIR"), "/parameters.rs"));
+    pub use ozton_field::catalog::{field, loader, override_field, perimeter, toggle};
+    include!(concat!(env!("OUT_DIR"), "/sensor_parameters.rs"));
+}

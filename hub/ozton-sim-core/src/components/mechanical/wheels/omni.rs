@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{Contact, WheelSize};
-use crate::{PhysicsParams, WheelSurfaceKind::Omni};
+use crate::{PhysicsParams, WheelSurfaceKind::Omni, engineering::wheel};
 
 /// The 2-inch wheel is also identified by its individual kit part number.
 pub(super) fn product_sku(sku: &str) -> &str {
@@ -13,16 +13,11 @@ pub(super) fn product_sku(sku: &str) -> &str {
     }
 }
 
-pub const SIZES: &[WheelSize] = &[
-    WheelSize::new("276-9044", Omni, 2., 90.),
-    WheelSize::new("276-8106", Omni, 2.75, 70.),
-    WheelSize::new("276-8026", Omni, 3.25, 60.),
-    WheelSize::new("276-8107", Omni, 4., 105.),
-];
+pub const SIZES: &[WheelSize] = &WheelSize::table(Omni, wheel::OMNI_SIZES);
 
 /// Provisional rolling resistance and bearing drag in N/(m/s).
-pub const DEFAULT_RESISTANCE: f64 = 0.07;
-pub const DEFAULT_VISCOUS_DRAG: f64 = 0.15;
+pub const DEFAULT_RESISTANCE: f64 = wheel::DEFAULT_RESISTANCE;
+pub const DEFAULT_VISCOUS_DRAG: f64 = wheel::DEFAULT_VISCOUS_DRAG;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

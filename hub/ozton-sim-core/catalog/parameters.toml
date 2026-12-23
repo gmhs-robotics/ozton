@@ -1,0 +1,272 @@
+# Engineering defaults compiled as typed Rust constants.
+
+[vex]
+vex_brain_mass_kg = 0.38
+vex_brain_idle_draw_a = 0.45
+vex_battery_mass_kg = 0.415
+vex_motor_11w_mass_kg = 0.155
+vex_motor_5_5w_mass_kg = 0.095
+vex_imu_mass_kg = 0.026
+vex_imu_current_a = 0.035
+vex_distance_mass_kg = 0.025
+vex_distance_current_a = 0.03
+vex_rotation_mass_kg = 0.024
+vex_rotation_current_a = 0.025
+vex_radio_mass_kg = 0.024
+vex_radio_current_a = 0.06
+
+[motor]
+v5_stall_a = 4.686
+v5_red_current_slope_a_per_rpm = 0.0376
+v5_free_a = 0.14
+exp_stall_nm = 0.47
+exp_knee_rpm = 190.0
+exp_knee_nm = 0.26
+exp_free_rpm = 305.0
+motor_ambient_temp_c = 25.0
+motor_max_temp_c = 80.0
+rotor_inertia_kg_m2 = 0.00035
+red_max_rpm = 100.0
+green_exp_max_rpm = 200.0
+blue_max_rpm = 600.0
+red_stall_torque_nm = 2.1
+green_stall_torque_nm = 1.05
+blue_stall_torque_nm = 0.35
+exp_stall_torque_nm = 0.525
+exp_nominal_voltage_v = 8.0
+red_green_blue_nominal_voltage_v = 12.0
+exp_rated_current_a = 1.2
+red_green_blue_rated_current_a = 2.5
+exp_max_power_w = 5.5
+red_green_blue_max_power_w = 11.0
+red_ticks_per_rev = 1800.0
+green_exp_ticks_per_rev = 900.0
+blue_ticks_per_rev = 300.0
+thermal_thresholds_c = [55.0, 60.0, 65.0, 70.0]
+thermal_current_scales = [1.0, 0.50, 0.25, 0.125, 0.0]
+# Heat capacity (J/°C), thermal resistance (°C/W), fraction of power heating the motor.
+exp_thermal_model = [10.0, 17.0, 0.48]
+v5_thermal_model = [16.0, 12.0, 0.42]
+current_flag_threshold = 0.98
+
+[wheel]
+traction_sizes = [
+    ["276-8098", 2.75, 44.0],
+    ["276-7771", 3.25, 58.0],
+    ["276-8103", 4.0, 74.0],
+    ["276-1496", 2.75, 50.0],
+    ["276-1497", 4.0, 90.0],
+]
+omni_sizes = [
+    ["276-9044", 2.0, 90.0],
+    ["276-8106", 2.75, 70.0],
+    ["276-8026", 3.25, 60.0],
+    ["276-8107", 4.0, 105.0],
+]
+default_rolling_resistance = 0.035
+default_resistance = 0.07
+default_viscous_drag = 0.15
+
+[chassis]
+com_offset_m = [0.0, 0.0, 0.06]
+inertia_diag_kg_m2 = [0.08, 0.1, 0.14]
+viscous_lin_drag = 0.25
+viscous_yaw_drag = 0.12
+contact_scrub_radius_m = 0.0025
+transmission_efficiency = 0.9
+bearing_stiction_nm = 0.008
+shaft_inertia_kg_m2 = 0.001
+motor_torque_scale = 1.0
+motor_speed_scale = 1.0
+restitution = 0.1
+imu_gyro_noise_dps = 0.0
+distance_noise_m = 0.0
+mass_lb = 12.0
+footprint_half_width_in = 7.5
+footprint_height_m = 0.25
+
+[battery]
+capacity_wh = 14.08
+initial_soc = 1.0
+internal_resistance_ohm = 0.065
+idle_draw_a = 0.45
+cutoff_v = 10.0
+ambient_temp_c = 24.0
+open_circuit_curve = [
+    [0.0, 9.8],
+    [0.03, 11.2],
+    [0.1, 12.15],
+    [0.2, 12.6],
+    [0.5, 12.82],
+    [0.85, 12.95],
+    [0.95, 13.15],
+    [1.0, 13.4],
+]
+nominal_voltage_v = 12.8
+current_ceiling_a = 25.0
+cooling_per_s = 0.015
+heating_c_per_j = 0.04
+resistance_knee_soc = 0.15
+resistance_knee_gain = 1.5
+
+[cable]
+monofilament_diameter_in = 0.035
+monofilament_modulus_pa = 1940000000.0
+monofilament_breaking_load_lbf = 80.0
+
+[gear]
+standard_sizes = [["276-2169-001", 12], ["276-2169-002", 36], ["276-2169-003", 60], ["276-2169-004", 84]]
+hs_v2_steel_teeth = 24
+hs_v2_sizes = [
+    ["276-7572", 24],
+    ["276-7747", 36],
+    ["276-7573", 48],
+    ["276-7748", 60],
+    ["276-7574", 72],
+    ["276-7749", 84],
+]
+hs_steel_teeth = 12
+hs_sizes = [["276-2251", 12], ["276-5034", 36], ["276-5035", 60], ["276-3438", 84]]
+diametral_pitch_per_in = 24.0
+web_fill = 0.62
+hs_face_width_in = 0.5
+hs_v2_face_width_in = 0.5
+standard_face_width_in = 0.25
+
+
+[cad]
+bounding_box_fill = 0.35
+damping = 0.0008
+transmission_efficiency = 0.92
+wheel_restitution = 0.05
+structure_restitution = 0.1
+floor_clearance_m = 0.004
+# Each CAD fallback contains a box [x, y, z] in meters and mass in kg.
+exp_motor_box = [[0.033, 0.046, 0.04], 0.075]
+v5_motor_box = [[0.05, 0.071, 0.051], 0.158]
+wheel_width_m = 0.025
+channel_box = [[0.03175, 0.3175, 0.0127], 0.104]
+shaft_box = [[0.1, 0.003175, 0.003175], 0.008]
+brain_box = [[0.14, 0.097, 0.035], 0.28]
+battery_box = [[0.132, 0.055, 0.035], 0.36]
+sensor_box = [[0.025, 0.025, 0.03], 0.025]
+unknown_box = [[0.0254, 0.0254, 0.0254], 0.02]
+
+[sensor]
+rotation_counts_per_rev = 4096
+imu_calibration_ms = 60
+
+[flex]
+sizes = [
+    ["217-6350", 1.625, 30],
+    ["276-8877", 1.625, 30],
+    ["217-6351", 1.625, 40],
+    ["276-8878", 1.625, 40],
+    ["217-6352", 1.625, 60],
+    ["276-8879", 1.625, 60],
+    ["217-6353", 2.0, 30],
+    ["276-8880", 2.0, 30],
+    ["276-8823", 2.0, 30],
+    ["217-6354", 2.0, 40],
+    ["276-8881", 2.0, 40],
+    ["217-6355", 2.0, 60],
+    ["276-8882", 2.0, 60],
+    ["217-6447", 3.0, 30],
+    ["217-6448", 3.0, 40],
+    ["217-6449", 3.0, 60],
+    ["217-6450", 4.0, 30],
+    ["217-6451", 4.0, 40],
+    ["217-6452", 4.0, 60],
+]
+modulus_scale_pa = 98100.0
+modulus_offset = 56.0
+modulus_slope = 7.62336
+modulus_divisor = 0.137505
+modulus_denominator_offset = 254.0
+modulus_denominator_slope = 2.54
+large_hub_threshold_in = 1.5
+large_hub_diameter_in = 1.125
+small_hub_width_in = 0.5
+
+
+
+[bands]
+net_restitution = 0.0
+standard_gauge_in = 0.03125
+heavy_gauge_in = 0.0625
+crepe_c1_mpa = 0.145
+crepe_c2_mpa = 0.075
+crepe_gent_jm = 75.0
+crepe_max_working_stretch = 4.0
+vex32_synthetic_flat_length_in = 3.125
+vex32_synthetic_width_in = 0.125
+vex32_synthetic_c1_mpa = 0.16
+vex32_synthetic_c2_mpa = 0.09
+vex32_synthetic_gent_jm = 55.0
+vex32_synthetic_max_working_stretch = 3.5
+vex32_epdm_flat_length_in = 3.125
+vex32_epdm_width_in = 0.125
+vex32_epdm_c1_mpa = 0.21
+vex32_epdm_c2_mpa = 0.11
+vex32_epdm_gent_jm = 38.0
+vex32_epdm_max_working_stretch = 3.0
+vex32_silicone_flat_length_in = 3.125
+vex32_silicone_width_in = 0.125
+vex32_silicone_c1_mpa = 0.14
+vex32_silicone_c2_mpa = 0.05
+vex32_silicone_gent_jm = 45.0
+vex32_silicone_max_working_stretch = 3.0
+vex64_synthetic_flat_length_in = 3.5
+vex64_synthetic_width_in = 0.25
+vex64_synthetic_c1_mpa = 0.16
+vex64_synthetic_c2_mpa = 0.09
+vex64_synthetic_gent_jm = 55.0
+vex64_synthetic_max_working_stretch = 3.5
+vex64_epdm_flat_length_in = 3.5
+vex64_epdm_width_in = 0.25
+vex64_epdm_c1_mpa = 0.21
+vex64_epdm_c2_mpa = 0.11
+vex64_epdm_gent_jm = 38.0
+vex64_epdm_max_working_stretch = 3.0
+vex64_silicone_flat_length_in = 3.5
+vex64_silicone_width_in = 0.25
+vex64_silicone_c1_mpa = 0.14
+vex64_silicone_c2_mpa = 0.05
+vex64_silicone_gent_jm = 45.0
+vex64_silicone_max_working_stretch = 3.0
+office_depot_10_length_in = 1.25
+office_depot_10_width_in = 0.0625
+office_depot_12_length_in = 1.75
+office_depot_12_width_in = 0.0625
+office_depot_14_length_in = 2.0
+office_depot_14_width_in = 0.0625
+office_depot_16_length_in = 2.5
+office_depot_16_width_in = 0.0625
+office_depot_18_length_in = 3.0
+office_depot_18_width_in = 0.0625
+office_depot_19_length_in = 3.5
+office_depot_19_width_in = 0.0625
+office_depot_31_length_in = 2.5
+office_depot_31_width_in = 0.125
+office_depot_32_length_in = 3.0
+office_depot_32_width_in = 0.125
+office_depot_33_length_in = 3.5
+office_depot_33_width_in = 0.125
+office_depot_62_length_in = 2.5
+office_depot_62_width_in = 0.25
+office_depot_64_length_in = 3.5
+office_depot_64_width_in = 0.25
+office_depot_82_length_in = 2.5
+office_depot_82_width_in = 0.5
+office_depot_84_length_in = 3.5
+office_depot_84_width_in = 0.5
+office_depot_94_length_in = 3.5
+office_depot_94_width_in = 0.75
+office_depot_105_length_in = 5.0
+office_depot_105_width_in = 0.625
+office_depot_107_length_in = 7.0
+office_depot_107_width_in = 0.625
+office_depot_117a_length_in = 7.0
+office_depot_117a_width_in = 0.0625
+office_depot_117b_length_in = 7.0
+office_depot_117b_width_in = 0.125

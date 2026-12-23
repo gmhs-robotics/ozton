@@ -15,6 +15,7 @@ on:
       - 'flake.nix'
       - '.cargo/**'
       - 'robot/**'
+      - 'common/**'
   pull_request:
     paths:
       - 'hub/**'
@@ -23,6 +24,7 @@ on:
       - 'design/mark.svg'
       - 'examples/drivetrain-28002a/cad/**'
       - 'robot/**'
+      - 'common/**'
       - '.github/workflows/robot-hub.yml'
       - '.cargo/**'
       - 'Cargo.toml'

@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use ozton_sim_core::{
     CadBatterySpec, CadBrainSpec, CadConstraints, CadGearMeta, CadGearRelation, CadMotorSpec,
     CadRevoluteJoint, CadSensorKind, CadSensorSpec, ColliderSurface, MotorGearset,
-    RotationalDofChain, RotationalDofMember, quat_from_z_to,
+    RotationalDofChain, RotationalDofMember, engineering::cad, quat_from_z_to,
 };
 
 use crate::{
@@ -163,7 +163,7 @@ pub(crate) fn extract_constraints(
                 .feature_data
                 .angular_limits
                 .or(f.data.feature_data.limits),
-            damping: 0.0008,
+            damping: cad::DAMPING,
         });
         joint_part_pairs.push((joint_id, p0, p1, child_b));
     }
@@ -229,7 +229,7 @@ pub(crate) fn extract_constraints(
             joint_b,
             ratio_b_per_a: ratio,
             reverse_direction: rel.reverse_direction,
-            efficiency: 0.92,
+            efficiency: cad::TRANSMISSION_EFFICIENCY,
         });
     }
 

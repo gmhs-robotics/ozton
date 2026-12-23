@@ -7,9 +7,12 @@ pub mod traction;
 pub use catalog::{WheelSize, fallback_mass_kg};
 use serde::{Deserialize, Serialize};
 
-use crate::{FrictionPair, PhysicsParams, WheelSurfaceKind, materials::DEFAULT_PEAK_SLIP_MPS};
+use crate::{
+    FrictionPair, PhysicsParams, WheelSurfaceKind, engineering::wheel,
+    materials::DEFAULT_PEAK_SLIP_MPS,
+};
 
-pub const DEFAULT_ROLLING_RESISTANCE: f64 = 0.035;
+pub const DEFAULT_ROLLING_RESISTANCE: f64 = wheel::DEFAULT_ROLLING_RESISTANCE;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

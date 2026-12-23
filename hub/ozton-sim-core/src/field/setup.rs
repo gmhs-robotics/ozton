@@ -1,6 +1,6 @@
 //! A reusable physical setup around an existing competition layout and its scoring rules.
 use super::*;
-use crate::SimRng;
+use crate::{SimRng, engineering::field};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,8 +19,8 @@ pub struct PieceMaterial {
 impl Default for PieceMaterial {
     fn default() -> Self {
         Self {
-            material: crate::ContactMaterial::FieldPlastic,
-            restitution: 0.14,
+            material: crate::ContactMaterial::FIELD_PLASTIC,
+            restitution: field::PIECE_RESTITUTION,
         }
     }
 }

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{ColliderShape, ContactMaterial, GamePieceSpec};
 
-pub(super) const G: f64 = 9.80665;
+pub(super) const G: f64 = crate::engineering::imu::STANDARD_GRAVITY_M_S2;
 
 pub(super) const ROBOT: u128 = 1;
 pub(super) const FLOOR: u128 = 2;
@@ -178,7 +178,7 @@ impl PhysicsScene {
                     collider_material(
                         builder,
                         GOAL + i as u128,
-                        ContactMaterial::FieldPlastic,
+                        ContactMaterial::FIELD_PLASTIC,
                         false,
                     ),
                     None,
@@ -190,7 +190,7 @@ impl PhysicsScene {
             // of the perimeter body. Keep the seats separate from that body.
             for seat in t.seats() {
                 self.sim.insert_collider(
-                    collider_material(seat, WALL, ContactMaterial::Steel, false),
+                    collider_material(seat, WALL, ContactMaterial::STEEL, false),
                     None,
                 );
             }
@@ -200,7 +200,7 @@ impl PhysicsScene {
                 collider_material(
                     shape,
                     TOGGLE_BASE + i as u128,
-                    ContactMaterial::FieldPlastic,
+                    ContactMaterial::FIELD_PLASTIC,
                     false,
                 ),
             );

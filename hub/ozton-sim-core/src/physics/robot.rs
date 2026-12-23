@@ -78,7 +78,7 @@ impl RobotPhysics {
                         .collision_groups(groups),
                     ROBOT,
                     if flex.is_some() {
-                        crate::ContactMaterial::TractionRubber
+                        crate::ContactMaterial::TRACTION_RUBBER
                     } else {
                         c.contact_material()
                     },
