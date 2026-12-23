@@ -83,7 +83,7 @@ impl PhysicsScene {
         e.sim.integration_parameters.num_solver_iterations = 8;
         // Resolve sub-millimetre clearances at mechanical stops. The default 5 mm
         // penetration allowance exceeds the radius of common VEX standoffs.
-        e.sim.integration_parameters.normalized_allowed_linear_error = 0.0001;
+        e.sim.integration_parameters.normalized_allowed_linear_error = super::CONTACT_TOLERANCE_M;
         e.sim.integration_parameters.normalized_prediction_distance = 0.002;
         e.sim
             .integration_parameters
@@ -186,6 +186,14 @@ impl PhysicsScene {
             }
         }
         for (i, t) in f.toggles.iter().enumerate() {
+            // The bar can touch its seats but is constrained to the slots
+            // of the perimeter body. Keep the seats separate from that body.
+            for seat in t.seats() {
+                self.sim.insert_collider(
+                    collider_material(seat, WALL, ContactMaterial::Steel, false),
+                    None,
+                );
+            }
             let (body, shape, hinge) = t.builders();
             let (bar, _) = self.sim.insert(
                 body,

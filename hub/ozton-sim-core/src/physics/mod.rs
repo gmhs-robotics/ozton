@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 pub(crate) use world::pose;
+pub(crate) const CONTACT_TOLERANCE_M: f64 = 0.0001;
 pub(crate) const GRAVITY: f64 = world::G;
 
 use crate::{

@@ -112,7 +112,9 @@ Set `OZTON_SIM_CONTROLLER_SCRIPT` to a JSON file. Times include the countdown an
 
 Omit `pin` for a cup alone. Use `"cancel": true` with a loader name to stop its queue. Existing short commands such as `"north_blue"` still work. For a complete headless match, use `OZTON_SIM_MODE=match` and allow 127 seconds including settling. For Driver Skills, use the Skills field, `OZTON_SIM_TIMING='{"ready_s":3,"autonomous_s":0,"intermission_s":0,"driver_s":60}'` and 64 seconds. Swap the two enabled durations for Coding Skills.
 
-The single-robot referee estimates standard event scores. It flags situations that require human judgment, including possession, intent, preloads and uncertain end states. It cannot certify physical parts, determine opponent interference or issue disqualifications. Inspection uses the solid colliders and motor connections in the model. The 210 mm loader travel is estimated from the field model. Actuator force and response, guide clearances, toggle detents, contact materials and settling tolerances still need physical validation.
+The Override toggle bar can rotate and lift in its end slots. Contact with the inclined supports and gravity determine which face comes to rest. The referee awards ownership only after the robot releases the bar and the axle and face have settled. A fast approach can turn the bar through several faces.
+
+The single-robot referee estimates standard event scores. It flags situations that require human judgment, including possession, intent, preloads and uncertain end states. It cannot certify physical parts, determine opponent interference or issue disqualifications. Inspection uses the solid colliders and motor connections in the model. The 210 mm loader travel is estimated from the field model. Actuator force and response, guide clearances, toggle mass and friction, contact materials and settling tolerances still need physical validation.
 
 ### Adding a game
 

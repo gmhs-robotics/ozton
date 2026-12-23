@@ -74,6 +74,11 @@ pub struct DynamicToggleState {
     pub angle_rad: f64,
     #[serde(default)]
     pub angular_speed_radps: f64,
+    /// World-frame offset from the seated axle position.
+    #[serde(default)]
+    pub axle_offset_m: [f64; 3],
+    #[serde(default)]
+    pub axle_speed_mps: f64,
     pub touched_by_robot: bool,
 }
 
@@ -101,6 +106,8 @@ pub struct ScoreBreakdown {
     pub blue_midfield_robots: u32,
     pub placed_pins: u32,
     pub placed_cups: u32,
+    #[serde(default)]
+    pub toggle_offsets_m: BTreeMap<String, [f64; 3]>,
     #[serde(default)]
     pub toggle_angles_rad: BTreeMap<String, f64>,
     pub toggle_states: BTreeMap<String, ToggleState>,

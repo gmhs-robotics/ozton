@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use rapier3d_f64::prelude::*;
 
-use super::{PhysicsWorld, world::hinge_angle};
+use super::PhysicsWorld;
 use crate::{components::gear::GearMesh, spec::JointKind};
 
 #[derive(Clone, Debug)]
@@ -255,16 +255,6 @@ impl PhysicsWorld {
                     total_imp,
                 );
             }
-        }
-
-        // 5. Field toggle detents (when simulating on a competition field).
-        for (i, &th) in self.engine.toggles.iter().enumerate() {
-            let axis = Vector::from(self.field_spec.toggles[i].hinge_axis).normalize_or(Vector::X);
-            let rb = &mut self.engine.sim.bodies[th];
-            let angle = hinge_angle(rb.position().rotation, axis);
-            let w_ax = rb.angvel().dot(axis);
-            let tau = self.field_spec.toggles[i].torque(angle, w_ax);
-            rb.apply_torque_impulse(axis * (tau * dt), true);
         }
     }
 }
