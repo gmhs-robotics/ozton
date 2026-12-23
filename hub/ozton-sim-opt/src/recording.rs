@@ -5,7 +5,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use ozton_diagnostics::wire::{self, JointPosition, JointSource, JointUnit, Value};
 use ozton_sim_core::{
     ScoreBreakdown, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
-    protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH},
+    protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH},
 };
 
 mod clock;
@@ -23,7 +23,7 @@ pub const KIND_SIM_BODIES: &str = "SIM_BODIES";
 // Base64 leaves ample room for the event header and metadata in a 4096-byte packet.
 pub const RECORDING_CHUNK_BYTES: usize = 2_880;
 pub const MAX_DISPLAY_CHUNKS: usize =
-    (5 + 3 * DISPLAY_WIDTH as usize * DISPLAY_HEIGHT as usize).div_ceil(RECORDING_CHUNK_BYTES);
+    (5 + 3 * DISPLAY_WIDTH as usize * DISPLAY_LCD_HEIGHT as usize).div_ceil(RECORDING_CHUNK_BYTES);
 
 pub fn encode_display_frames(
     out: &mut Vec<u8>,

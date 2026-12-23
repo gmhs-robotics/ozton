@@ -1,4 +1,4 @@
-use super::{DisplayState, H, PIXELS, W, font::ascii_glyph_8x8, rgb888_to_rgb565};
+use super::{DisplayState, H, PIXELS, W, glyphs::TextStyle, rgb888_to_rgb565};
 
 impl DisplayState {
     pub(super) fn new() -> Self {
@@ -6,8 +6,9 @@ impl DisplayState {
             fg_rgb: 0x00FF_FFFF,
             bg_rgb: 0x0000_0000,
             pen_size: 1,
-            text_num: 1,
-            text_den: 3, // FontSize::MEDIUM (~16 px tall)
+            text_style: TextStyle::default(),
+            glyph_mask: Vec::new(),
+            glyph_resizer: fast_image_resize::Resizer::new(),
             clip: [0, 0, (W - 1) as i32, (H - 1) as i32],
             double_buffered: false,
             back: vec![0u16; PIXELS],
@@ -206,59 +207,5 @@ impl DisplayState {
             }
         }
         self.commit_immediate();
-    }
-
-    pub(super) fn glyph_metrics(&self) -> (i32, i32) {
-        let scale = f64::from(self.text_num.max(1)) / f64::from(self.text_den.max(1));
-        let h = (48.0 * scale).round().clamp(8.0, 64.0) as i32;
-        let w = (f64::from(h) * 0.625).round().clamp(5.0, 40.0) as i32;
-        (w, h)
-    }
-
-    pub(super) fn draw_text_scaled(
-        &mut self,
-        x0: i32,
-        y0: i32,
-        opaque: bool,
-        text: &str,
-        char_w: i32,
-        char_h: i32,
-    ) {
-        let fg = rgb888_to_rgb565(self.fg_rgb);
-        let bg = rgb888_to_rgb565(self.bg_rgb);
-        let mut cx = x0;
-        let mut cy = y0;
-        for ch in text.chars() {
-            if ch == '\n' {
-                cx = x0;
-                cy += char_h + 2;
-                continue;
-            }
-            if ch == '\r' {
-                cx = x0;
-                continue;
-            }
-            let glyph = ascii_glyph_8x8(ch);
-            for py in 0..char_h {
-                let gy = ((py * 8) / char_h.max(1)).clamp(0, 7) as usize;
-                let bits = glyph[gy];
-                for px in 0..char_w {
-                    let gx = ((px * 8) / char_w.max(1)).clamp(0, 7) as usize;
-                    let on = ((bits >> (7 - gx)) & 1) != 0;
-                    if on {
-                        self.put_px(cx + px, cy + py, fg);
-                    } else if opaque {
-                        self.put_px(cx + px, cy + py, bg);
-                    }
-                }
-            }
-            cx += char_w;
-        }
-        self.commit_immediate();
-    }
-
-    pub(super) fn draw_text(&mut self, x0: i32, y0: i32, opaque: bool, text: &str) {
-        let (cw, ch) = self.glyph_metrics();
-        self.draw_text_scaled(x0, y0, opaque, text, cw, ch);
     }
 }
