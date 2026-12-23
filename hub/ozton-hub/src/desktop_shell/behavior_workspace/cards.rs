@@ -1,9 +1,11 @@
+mod summary;
+use summary::subtitle;
 use Op::*;
 
 use super::*;
 pub(super) fn tint(op: &Op, p: Palette) -> Rgba {
     match op {
-        Sequence { .. } | Curve { .. } => p.yellow,
+        Stack { .. } | Sequence { .. } | Curve { .. } => p.yellow,
         Op::Action { .. } | Partner { .. } => p.green,
         Assert { .. } | Fail { .. } => p.danger,
         Group { .. }
@@ -26,47 +28,14 @@ pub(super) fn color(k: Kind, p: Palette) -> Rgba {
         Kind::Flight => p.blue,
     }
 }
-fn subtitle(op: &Op) -> String {
-    match op {
-        Region { zone, inside, .. } => {
-            format!("{} · {zone}", if *inside { "Inside" } else { "Overlap" })
-        }
-        Rect { half_m: [x, y], .. } => format!("Box · {:.2} × {:.2} m", 2. * x, 2. * y),
-        Near { radius_m, .. } => format!("Near · {radius_m} m"),
-        Approaching { .. } => "Approaching point".into(),
-        Heading { degrees, tolerance } => format!("Heading · {degrees}° ± {tolerance}°"),
-        Stationary { mps, .. } => format!("Stopped · ≤ {mps} m/s"),
-        Contact { link } => format!("Contact · {}", if link.is_empty() { "Robot" } else { link }),
-        Capture { dwell_s, .. } => format!("Capture · {dwell_s} s"),
-        Elapsed { seconds } => format!("After {seconds} s"),
-        Group { profile, output } => format!("{profile} / {output}"),
-        All => "All conditions".into(),
-        Any => "Any condition".into(),
-        Not => "Invert signal".into(),
-        Branch => "Select by condition".into(),
-        Edge => "Rising edge".into(),
-        Stable { seconds, .. } => format!("Hold · {seconds} s"),
-        Cooldown { seconds } => format!("Cooldown · {seconds} s"),
-        Count { target } => format!("Count · {target}"),
-        Sequence { items, order, .. } => format!(
-            "{order:?} · {} {}",
-            items.len(),
-            if items.len() == 1 { "piece" } else { "pieces" }
-        ),
-        Curve { points, .. } => format!(
-            "Curve · {} {}",
-            points.len(),
-            if points.len() == 1 { "point" } else { "points" }
-        ),
-        Op::Action {
-            count, interval_s, ..
-        } => format!("Release × {count} · {interval_s} s"),
-        Assert { timeout_s, .. } => format!("Assert within {timeout_s} s"),
-        Fail { message } => format!("Fail · {message}"),
-        Partner { .. } => "Partner controller".into(),
-    }
-}
-pub(super) fn card(n: &Node, view: &graph::View, p: Palette, selected: bool, live: bool) -> Div {
+pub(super) fn card(
+    n: &Node,
+    view: &graph::View,
+    p: Palette,
+    selected: bool,
+    live: bool,
+    cx: &Context<Hub>,
+) -> Div {
     let at = view.screen(graph::position(n));
     let z = view.zoom;
     let unit = |x: f32| px(x * z);
@@ -127,6 +96,40 @@ pub(super) fn card(n: &Node, view: &graph::View, p: Palette, selected: bool, liv
                 .text_color(p.muted)
                 .child(div().truncate().child(subtitle(&n.op))),
         );
+    let mut row = div()
+        .absolute()
+        .bottom(unit(6.))
+        .left(unit(7.))
+        .right(unit(7.))
+        .h(unit(23.))
+        .flex()
+        .gap(unit(3.))
+        .text_size(unit(11.));
+    for &(label, action) in graph::controls(&n.op) {
+        let id = n.id.clone();
+        row = row.child(
+            div()
+                .id(SharedString::from(format!("quick-{id}-{label}")))
+                .flex_1()
+                .flex()
+                .justify_center()
+                .items_center()
+                .rounded(unit(4.))
+                .cursor_pointer()
+                .bg(p.raised)
+                .hover(move |s| s.bg(tint.alpha(0.3)))
+                .child(label)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |h, _, _, cx| {
+                        cx.stop_propagation();
+                        h.model.behaviors.quick(&id, action);
+                        cx.notify();
+                    }),
+                ),
+        );
+    }
+    card = card.child(row);
     let inputs = ports::inputs(n);
     for (socket, (kind, title)) in ports::output(n)
         .map(|o| (Socket::Out, o))

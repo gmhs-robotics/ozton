@@ -17,6 +17,7 @@ pub enum Kind {
 pub fn output(n: &Node) -> Option<(Kind, &'static str)> {
     use Kind::*;
     Some(match n.op {
+        Stack { .. } => (Items, "Stack chain"),
         Sequence { .. } => (Items, "Pieces"),
         Curve { .. } => (Flight, "Trajectory"),
         Action { .. } => (Release, "Released"),
@@ -31,6 +32,7 @@ pub fn output(n: &Node) -> Option<(Kind, &'static str)> {
 pub fn inputs(n: &Node) -> Vec<(Kind, &'static str)> {
     use Kind::*;
     match n.op {
+        Stack { .. } => vec![(Items, "Previous · optional")],
         Action { .. } => vec![
             (Signal, "When"),
             (Items, "Pieces"),
@@ -80,6 +82,10 @@ pub fn connect(nodes: &mut [Node], source: &str, dest: &str, i: usize) -> Result
     let (kind, _) = find(source).and_then(output).ok_or("Choose an output")?;
     let node = find(dest).ok_or("Choose an input")?;
     let &(target, _) = inputs(node).get(i).ok_or("Choose an input")?;
+    if matches!(node.op, Stack { .. }) && !matches!(find(source).map(|n| &n.op), Some(Stack { .. }))
+    {
+        return Err("Connect a Stack to Previous. A Sequence connects directly to Release.");
+    }
     if target != kind && !(target == Kind::Signal && kind == Kind::Release) {
         return Err("These sockets use different types");
     }

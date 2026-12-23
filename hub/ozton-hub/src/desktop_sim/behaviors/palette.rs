@@ -1,13 +1,25 @@
 use Op::*;
 
 use super::*;
-pub(crate) fn palette() -> Vec<(&'static str, Op)> {
+pub(crate) fn palette(west: bool) -> Vec<(&'static str, Op)> {
     vec![
         (
             "Group",
             Group {
                 profile: String::new(),
                 output: String::new(),
+            },
+        ),
+        (
+            "Phase",
+            During {
+                phase: Phase::Autonomous,
+            },
+        ),
+        (
+            "Stack",
+            Stack {
+                item: super::super::override_game::default_item(west),
             },
         ),
         ("Elapsed", Elapsed { seconds: 0. }),
@@ -85,7 +97,7 @@ pub(crate) fn palette() -> Vec<(&'static str, Op)> {
         (
             "Release",
             Action {
-                count: 1,
+                count: 0,
                 interval_s: 1.,
                 timeout_s: 2.,
                 per_entry: false,

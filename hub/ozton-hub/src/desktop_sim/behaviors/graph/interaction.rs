@@ -37,23 +37,21 @@ impl Editor {
         self.view.hint.clear();
         let hit = self.hit(pt).map(|(n, s)| (n.id.clone(), s, position(n)));
         if right {
-            if let Some((id, Some(Socket::In(i)), _)) = hit {
-                if let Some(n) = self
-                    .draft
-                    .profiles
-                    .get_mut(&self.name)
-                    .and_then(|p| p.nodes.iter_mut().find(|n| n.id == id))
-                {
-                    if let Some(index) =
-                        (0..n.inputs.len()).find(|&idx| ports::socket_index(n, idx) == i)
-                    {
-                        ports::disconnect(n, index)
-                    }
+            if !self.name.is_empty() {
+                self.view.open_menu(pt);
+                let menu = self.view.menu.as_mut().unwrap();
+                menu.context = true;
+                if let Some((id, socket, _)) = hit {
+                    self.selected = id;
+                    menu.socket = socket;
+                } else {
+                    self.selected.clear();
                 }
-            } else if !self.name.is_empty() {
-                self.view.menu = true
             }
             return;
+        }
+        if !pan && hit.is_some() {
+            self.preview.start = false;
         }
         if pan || hit.is_none() {
             if !pan {
@@ -104,5 +102,56 @@ impl Editor {
                 Err(e) => self.view.hint = e.into(),
             }
         }
+    }
+}
+
+impl Editor {
+    pub fn unlink(&mut self) {
+        let port = self.view.menu.and_then(|m| m.socket);
+        self.view.cancel();
+        let Some(p) = self.draft.profiles.get_mut(&self.name) else {
+            return;
+        };
+        for n in &mut p.nodes {
+            if n.id == self.selected && port != Some(Socket::Out) {
+                if let Some(socket) = port {
+                    if let Some(i) = (0..n.inputs.len())
+                        .find(|&i| socket == Socket::In(ports::socket_index(n, i)))
+                    {
+                        ports::disconnect(n, i);
+                    }
+                } else {
+                    n.inputs.clear()
+                }
+            } else if !matches!(port, Some(Socket::In(_))) {
+                while let Some(i) = n.inputs.iter().rposition(|id| *id == self.selected) {
+                    ports::disconnect(n, i)
+                }
+            }
+        }
+    }
+    pub fn duplicate(&mut self) {
+        let Some(node) = self.nodes().iter().find(|n| n.id == self.selected).cloned() else {
+            return;
+        };
+        self.view.cancel();
+        let dest = self
+            .view
+            .screen(position(&node) + Vec2::new(WIDTH + 44., 28.));
+        self.view.open_menu(dest);
+        self.add(
+            node.id
+                .rsplit_once(' ')
+                .map_or(&node.id, |(label, _)| label),
+            node.op,
+        );
+        self.draft
+            .profiles
+            .get_mut(&self.name)
+            .unwrap()
+            .nodes
+            .last_mut()
+            .unwrap()
+            .inputs = node.inputs;
     }
 }

@@ -121,13 +121,17 @@ impl Hub {
                 (false, "delete" | "backspace") if m.page == Page::Behaviors => {
                     m.behaviors.remove()
                 }
+                (false, "d") if k.modifiers.shift && m.page == Page::Behaviors => {
+                    m.behaviors.duplicate()
+                }
                 (false, "home" | "f") if m.page == Page::Behaviors => m.behaviors.fit(),
                 (false, "a")
                     if k.modifiers.shift
                         && m.page == Page::Behaviors
                         && !m.behaviors.name.is_empty() =>
                 {
-                    m.behaviors.view.menu = true
+                    let view = &mut m.behaviors.view;
+                    view.open_menu(view.local(window.mouse_position()))
                 }
                 (false, "home") => {
                     let id = if m.page == Page::Robot {

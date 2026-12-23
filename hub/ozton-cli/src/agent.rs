@@ -222,7 +222,7 @@ mod tests {
         let fields = res["result"]["fields"].as_array().expect("fields array");
         assert!(fields.iter().any(|f| f["id"] == "override_match"));
         assert!(fields.iter().any(|f| f["id"] == "override_skills"));
-        assert!(fields.iter().any(|f| f["id"] == "empty"));
+        assert_eq!(fields.len(), 2);
     }
 
     #[test]

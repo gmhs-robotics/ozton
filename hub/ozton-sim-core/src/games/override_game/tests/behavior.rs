@@ -1,3 +1,4 @@
+mod chain;
 mod state;
 
 use serde_json::json;

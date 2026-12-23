@@ -237,11 +237,7 @@ impl Replay {
         }
         crate::theme::inspector_control_row(ui, "Field", |ui| {
             ui.menu(self.layout.label(), |ui| {
-                for mode in [
-                    scene::FieldLayout::Match,
-                    scene::FieldLayout::Skills,
-                    scene::FieldLayout::Empty,
-                ] {
+                for mode in [scene::FieldLayout::Match, scene::FieldLayout::Skills] {
                     ui.choice(&mut self.layout, mode, mode.label());
                 }
             });

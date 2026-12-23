@@ -42,9 +42,10 @@ pub struct Obstacle {
 
 impl Default for Config {
     fn default() -> Self {
+        let [w, h] = ozton_sim_core::games::ProjectGame::default().half_extents_m();
         Self {
-            width_m: 3.5664,
-            length_m: 3.5664,
+            width_m: (2. * w) as f32,
+            length_m: (2. * h) as f32,
             robot_width_m: 0.38,
             robot_length_m: 0.38,
             robot_height_m: 0.35,

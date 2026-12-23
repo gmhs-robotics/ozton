@@ -4,7 +4,7 @@ pub(crate) mod behaviors;
 mod dashboard;
 mod gamepad;
 mod ipc;
-mod override_game;
+pub(crate) mod override_game;
 mod practice;
 mod referee;
 mod timing;
@@ -99,9 +99,8 @@ impl SimSpeed {
 }
 
 pub struct Sim {
-    pub field_id: String,
-    pub use_custom_field: bool,
-    pub custom_field_path: String,
+    skills_layout: bool,
+    route_layouts: std::collections::BTreeMap<String, bool>,
     pub route: String,
     pub available_routes: Vec<String>,
     routes_root: Option<PathBuf>,
@@ -129,9 +128,8 @@ pub struct Sim {
 impl Default for Sim {
     fn default() -> Self {
         Self {
-            field_id: "empty".into(),
-            use_custom_field: false,
-            custom_field_path: String::new(),
+            skills_layout: false,
+            route_layouts: Default::default(),
             route: "default".into(),
             available_routes: DEFAULT_ROUTES.iter().map(|s| (*s).to_owned()).collect(),
             routes_root: None,
@@ -179,17 +177,38 @@ impl Sim {
         }
     }
 
+    pub fn locked(&self) -> bool {
+        self.building() || self.running()
+    }
+
     pub fn effective_field_id(&self) -> &str {
-        if self.use_custom_field && !self.custom_field_path.trim().is_empty() {
-            self.custom_field_path.trim()
-        } else {
-            &self.field_id
-        }
+        ozton_sim_core::games::default_layout(self.skills_layout).id
+    }
+
+    pub fn west_loader(&self) -> bool {
+        self.skills_layout
+            || self.practice.alliance.map_or_else(
+                || self.route.to_ascii_lowercase().contains("red"),
+                |a| a == "red",
+            )
     }
 
     pub fn field_layout(&self) -> crate::scene::FieldLayout {
         crate::sim_events::field_layout(self.effective_field_id())
             .unwrap_or(crate::scene::FieldLayout::Match)
+    }
+
+    pub fn select_route(&mut self, route: &str) {
+        self.route = route.to_owned();
+        self.practice.custom = false;
+        let layout = ozton_sim_core::games::ProjectGame::default().for_route(route);
+        self.skills_layout = self
+            .route_layouts
+            .get(route)
+            .copied()
+            .unwrap_or(layout.id == ozton_sim_core::games::override_game::SKILLS.id);
+        self.practice.timing =
+            timing::preset(ozton_sim_core::games::default_layout(self.skills_layout).mode);
     }
 
     pub fn refresh_routes(&mut self, root: Option<&Path>) {
@@ -209,11 +228,22 @@ impl Sim {
             self.build_rx = None;
         }
         self.routes_root = root.map(Path::to_path_buf);
+        self.route_layouts.clear();
         let discovered: Vec<String> = root
             .and_then(|r| SimRobotSpec::discover(r).ok())
             .map(|spec| {
                 if changed_project {
                     self.practice.fidelity = spec.physics.fidelity;
+                }
+
+                let game = ozton_sim_core::games::ProjectGame::default();
+                for (name, sp) in &spec.start_poses {
+                    if let Ok(layout) = game.resolve(name, None, sp.field_id.as_deref()) {
+                        self.route_layouts.insert(
+                            name.clone(),
+                            layout.id == ozton_sim_core::games::override_game::SKILLS.id,
+                        );
+                    }
                 }
                 self.practice.starts = spec
                     .start_poses
@@ -237,6 +267,9 @@ impl Sim {
             } else if let Some(first) = self.available_routes.first() {
                 self.route = first.clone();
             }
+        }
+        if changed_project {
+            self.select_route(&self.route.clone());
         }
     }
 
@@ -594,33 +627,15 @@ impl Sim {
         // 2. When stopped, show clear Field, Mode, and Start Position cards!
         if !self.running() && !self.building() {
             ui.panel(|ui| {
-                ui.weak("Field");
+                ui.weak("Override layout");
                 ui.row(|ui| {
-                    for &id in FieldRegistry::list_ids() {
-                        let selected = !self.use_custom_field && self.field_id == id;
-                        if ui.action(true, selected, field_display_name(id)) {
-                            if !selected {
-                                if let Some(layout) = FieldRegistry::builtin(id) {
-                                    self.practice.timing = timing::preset(layout.mode);
-                                }
-                            }
-                            self.use_custom_field = false;
-                            self.field_id = id.to_owned();
-                        }
-                    }
-                    if ui.action(true, self.use_custom_field, "Custom…") {
-                        self.use_custom_field = true;
-                        if let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Field spec", &["json", "yaml", "yml"])
-                            .pick_file()
-                        {
-                            self.custom_field_path = path.display().to_string();
+                    for skills in [false, true] {
+                        let layout = ozton_sim_core::games::default_layout(skills);
+                        if ui.choice(&mut self.skills_layout, skills, layout.label) {
+                            self.practice.timing = timing::preset(layout.mode);
                         }
                     }
                 });
-                if self.use_custom_field {
-                    ui.text(&mut self.custom_field_path, "Field JSON/YAML path…");
-                }
             });
             self.mode_and_start(ui);
             #[cfg(unix)]
@@ -784,9 +799,6 @@ fn hold_button(ui: &mut Form, label: &str, active: bool, _: Palette) -> bool {
 }
 fn stick_pad(ui: &mut Form, title: &str, _: i8, _: i8, _: Palette) -> (i8, i8) {
     ui.stick(title)
-}
-fn field_display_name(id: &str) -> &str {
-    FieldRegistry::builtin(id).map_or(id, |layout| layout.label)
 }
 
 fn route_display_name(route: &str) -> String {

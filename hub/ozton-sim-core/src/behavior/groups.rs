@@ -59,10 +59,7 @@ impl Library {
                 }
             }
         }
-        Ok(Profile {
-            phases: source.phases.clone(),
-            nodes,
-        })
+        Ok(Profile { nodes })
     }
 }
 impl Op {
@@ -70,7 +67,8 @@ impl Op {
         use Op::*;
         matches!(
             self,
-            Elapsed { .. }
+            During { .. }
+                | Elapsed { .. }
                 | Region { .. }
                 | Rect { .. }
                 | Near { .. }

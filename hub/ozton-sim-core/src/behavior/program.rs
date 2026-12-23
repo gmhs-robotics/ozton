@@ -7,12 +7,8 @@ pub(super) struct Instruction {
 }
 impl Profile {
     pub(super) fn compile(&self) -> Result<Vec<Instruction>, String> {
-        if self.phases.is_empty()
-            || self.phases.contains(&Phase::Disabled)
-            || self.nodes.is_empty()
-            || self.nodes.len() > 256
-        {
-            return Err("Select enabled phases and add 1–256 nodes".into());
+        if self.nodes.is_empty() || self.nodes.len() > 256 {
+            return Err("Add 1–256 nodes".into());
         }
         let mut ids = BTreeSet::new();
         for n in &self.nodes {
@@ -21,7 +17,8 @@ impl Profile {
             }
         }
         let mut indices = BTreeMap::new();
-        let mut program = Vec::new();
+        let mut stacks = BTreeSet::new();
+        let mut program: Vec<Instruction> = Vec::new();
         while program.len() < self.nodes.len() {
             let before = program.len();
             for n in &self.nodes {
@@ -36,12 +33,39 @@ impl Profile {
                 else {
                     continue;
                 };
-                if !valid(n, &program, &args, self) {
+                // Lower linked stacks once. The normal release path owns retries, timing and inventory.
+                let mut compiled = n.clone();
+                if let Op::Stack { item } = &n.op {
+                    let mut items = match args.as_slice() {
+                        [] => vec![],
+                        [prev] if stacks.contains(prev) => {
+                            let Op::Sequence { items, .. } = &program[*prev].node.op else {
+                                unreachable!()
+                            };
+                            items.clone()
+                        }
+                        _ => return Err(format!("{}: connect a Stack to Previous", n.id)),
+                    };
+                    stacks.insert(program.len());
+                    items.push(item.clone());
+                    compiled.op = Op::Sequence {
+                        items,
+                        order: Order::Ordered,
+                        weights: vec![],
+                    };
+                    compiled.inputs.clear();
+                }
+                let args = if matches!(n.op, Op::Stack { .. }) {
+                    vec![]
+                } else {
+                    args
+                };
+                if !valid(&compiled, &program, &args) {
                     return Err(format!("{}: invalid parameters or input types", n.id));
                 }
                 indices.insert(&n.id, program.len());
                 program.push(Instruction {
-                    node: n.clone(),
+                    node: compiled,
                     args,
                 });
             }
@@ -52,7 +76,7 @@ impl Profile {
         Ok(program)
     }
 }
-fn valid(n: &Node, program: &[Instruction], args: &[usize], profile: &Profile) -> bool {
+fn valid(n: &Node, program: &[Instruction], args: &[usize]) -> bool {
     use Op::*;
     let input = |i: usize| &program[args[i]].node.op;
     let len = args.len();
@@ -64,7 +88,8 @@ fn valid(n: &Node, program: &[Instruction], args: &[usize], profile: &Profile) -
     });
     let time = |t: f64| (0.0..=3600.).contains(&t);
     match &n.op {
-        Group { .. } => false,
+        Group { .. } | Stack { .. } => false,
+        During { phase } => len == 0 && *phase != Phase::Disabled,
         Action {
             count,
             interval_s,
@@ -78,7 +103,7 @@ fn valid(n: &Node, program: &[Instruction], args: &[usize], profile: &Profile) -
                 )
                 && matches!(input(1), Sequence { .. })
                 && (len == 2 || matches!(input(2), Curve { .. }))
-                && (1..=10000).contains(count)
+                && *count <= 10000
                 && time(*timeout_s)
                 && time(*interval_s)
                 && *interval_s >= 0.05
@@ -125,11 +150,6 @@ fn valid(n: &Node, program: &[Instruction], args: &[usize], profile: &Profile) -
             len == 1 && time(*seconds) && *jitter_s >= 0. && *jitter_s <= *seconds
         }
         Assert { timeout_s, .. } => (1..=2).contains(&len) && time(*timeout_s),
-        Partner { axes, buttons } => {
-            len == 1
-                && profile.phases == [Phase::Driver]
-                && !axes.contains(&i8::MIN)
-                && *buttons < 4096
-        }
+        Partner { axes, buttons } => len == 1 && !axes.contains(&i8::MIN) && *buttons < 4096,
     }
 }

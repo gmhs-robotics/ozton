@@ -2,6 +2,7 @@
 mod board;
 mod cards;
 mod menu;
+mod tabs;
 mod wires;
 use glam::Vec2;
 use navigator::button;
@@ -27,7 +28,10 @@ impl Hub {
             return div();
         };
         let busy = self.model.busy();
-        let sim = self
+        self.model.prepare_preview();
+        self.model.behaviors.preview.top.poll(cx);
+        self.model.behaviors.preview.side.poll(cx);
+        let mut sim = self
             .model
             .field
             .active
@@ -38,9 +42,38 @@ impl Hub {
             });
         let editor = &mut self.model.behaviors;
         editor.load_once(&root);
+        let rename = editor.renaming.then(|| {
+            let mut form = Form::new("rename-profile", p, &mut self.fields, w, cx);
+            editor.rename_form(&mut form);
+            form.finish()
+        });
         let mut active = vec![];
         let mut form = Form::new("behavior-properties", p, &mut self.fields, w, cx);
-        editor.sidebar(&mut form, sim.as_ref().map(|s| s.effective_field_id()));
+        editor.set_field(
+            sim.as_ref()
+                .map_or_else(|| editor.layout().id, |s| s.effective_field_id()),
+        );
+        let mut create_sim = false;
+        if !editor.hide_properties {
+            editor.render_preview(
+                &self.model.preview_geometry,
+                sim.as_deref().map(|s| s.as_ref()),
+                &mut self.scenes,
+                &mut form,
+            );
+            if editor.preview.start {
+                if let Some(s) = sim.as_deref_mut() {
+                    editor.preview.place(&mut form, s);
+                } else {
+                    form.strong("Robot start");
+                    form.diagram(&editor.preview.top, 272., vec![], vec![]);
+                    form.weak("Open a simulation to place its robot.");
+                    create_sim = form.primary("New simulation");
+                }
+            } else {
+                editor.sidebar(&mut form);
+            }
+        }
         if let Some(sim) = sim {
             let path = sim.capture_path().map(ToOwned::to_owned);
             sim.behaviors.refresh(path.as_deref());
@@ -53,6 +86,12 @@ impl Hub {
                     .cloned()
                     .unwrap_or_default();
             }
+        }
+        if create_sim {
+            let mut simulation = Box::<crate::desktop_sim::Sim>::default();
+            simulation.refresh_routes(Some(&root));
+            simulation.select_route(&editor.route);
+            self.model.field.add(Source::Simulation(simulation));
         }
         let properties = form.finish();
         let dirty = editor.dirty();
@@ -67,7 +106,7 @@ impl Hub {
         let hint = if !editor.view.hint.is_empty() {
             editor.view.hint.clone()
         } else {
-            "Drag sockets to connect   ·   Right-click input to disconnect   ·   Scroll to zoom"
+            "Shift+A  Add   ·   Drag between matching dots   ·   Right-click for options   ·   Scroll to zoom"
                 .into()
         };
         let bar = div()
@@ -93,7 +132,11 @@ impl Hub {
                 el.child(
                     button("add-node", "plus", "Add node", p, cx, |h| {
                         let v = &mut h.model.behaviors.view;
-                        v.menu = !v.menu
+                        if v.menu.is_some() {
+                            v.cancel()
+                        } else {
+                            v.open_menu(v.size() * 0.5)
+                        }
                     })
                     .bg(p.raised),
                 )
@@ -110,6 +153,35 @@ impl Hub {
                         .child(format!("{:.0}%", zoom * 100.)),
                 )
             })
+            .child(
+                button("save-graphs", "check", "Save profiles", p, cx, |h| {
+                    if !h.model.busy() && h.model.behaviors.dirty() {
+                        h.model.behaviors.save()
+                    }
+                })
+                .when(dirty && !busy, |el| {
+                    el.bg(p.accent)
+                        .text_color(p.on_action)
+                        .hover(move |el| el.bg(p.accent))
+                })
+                .when(!dirty || busy, |el| el.opacity(0.55)),
+            )
+            .child(button(
+                "start-position",
+                "corner",
+                if editor.preview.start {
+                    "Edit node"
+                } else {
+                    "Robot start"
+                },
+                p,
+                cx,
+                |h| {
+                    let e = &mut h.model.behaviors;
+                    e.preview.start = !e.preview.start;
+                    e.hide_properties = false;
+                },
+            ))
             .child(button("properties", "side", "", p, cx, |h| {
                 let e = &mut h.model.behaviors;
                 e.hide_properties = !e.hide_properties
@@ -141,19 +213,6 @@ impl Hub {
                             } else {
                                 "Properties"
                             }),
-                    )
-                    .child(
-                        button("save-graphs", "check", "Save profiles", p, cx, |h| {
-                            if !h.model.busy() && h.model.behaviors.dirty() {
-                                h.model.behaviors.save()
-                            }
-                        })
-                        .when(dirty && !busy, |el| {
-                            el.bg(p.accent)
-                                .text_color(p.on_action)
-                                .hover(move |el| el.bg(p.accent))
-                        })
-                        .when(!dirty || busy, |el| el.opacity(0.55)),
                     ),
             )
             .child(
@@ -165,6 +224,7 @@ impl Hub {
                     .p_3()
                     .child(properties),
             );
+        let tabs = self.behavior_tabs(p, cx);
         let board = self.graph_board(p, &active, cx);
         div()
             .flex()
@@ -177,6 +237,10 @@ impl Hub {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
+                    .child(tabs)
+                    .when_some(rename, |el, row| {
+                        el.child(div().bg(p.panel).p_2().child(row))
+                    })
                     .child(bar)
                     .child(board)
                     .child(

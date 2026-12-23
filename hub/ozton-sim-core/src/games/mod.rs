@@ -1,7 +1,9 @@
 //! Built-in and custom competition field implementations.
 
 pub mod override_game;
+mod project;
 pub use override_game::wire;
+pub use project::ProjectGame;
 
 use crate::{
     engineering::field,
