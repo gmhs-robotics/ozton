@@ -277,29 +277,3 @@
   color: var(--fg-muted);
   line-height: 1.45;
 }
-
-/* Palette swatches */
-.swatches {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
-  margin: 1rem 0 1.5rem;
-}
-
-.swatch {
-  background: var(--bg-panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: hidden;
-  font-size: 0.82rem;
-}
-
-.swatch-chip {
-  height: 44px;
-  border-bottom: 1px solid var(--border);
-}
-
-.swatch-meta {
-  padding: 8px 10px;
-  line-height: 1.35;
-}
