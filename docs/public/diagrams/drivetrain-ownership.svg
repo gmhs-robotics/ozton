@@ -46,6 +46,6 @@
   <text x="686" y="125" text-anchor="middle" fill="#8B8D95" font-size="9.5">Basic · Boomerang · Paths</text>
 
   <rect x="580" y="166" width="212" height="58" rx="5" fill="#1B1D22" stroke="#3A3C43"/>
-  <text x="686" y="190" text-anchor="middle" fill="#ECECEE" font-size="11" font-weight="600">DriveAssists</text>
+  <text x="686" y="190" text-anchor="middle" fill="#ECECEE" font-size="11" font-weight="600">AssistedDriver</text>
   <text x="686" y="207" text-anchor="middle" fill="#8B8D95" font-size="9.5">HeadingHold · AntiTip · Arcade</text>
 </svg>

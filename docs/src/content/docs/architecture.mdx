@@ -19,7 +19,8 @@ Ozton keeps robot firmware, desktop tools, physics simulation, and the iOS compa
 | Folder | What lives there | Runs on |
 | --- | --- | --- |
 | `robot/` | Framework crates (`ozton`, drivetrain, tracking, localization, motion, field, UI, diagnostics) | VEX V5 Brain |
-| `hub/ozton-hub/` | **Ozton Hub** desktop workspace (3D replay, robot setup, tuning, uploads) | Linux & macOS |
+| `hub/ozton-hub/` | **Ozton Hub** desktop workspace (3D replay, robot setup, diagnostics, uploads) | Linux & macOS |
+| `hub/ozton-workspace/` | Shared recording queries and local IPC | Host tooling |
 | `hub/ozton-cli/` | Headless CLI, JSON-line server, and local MCP server | Linux & macOS |
 | `hub/ozton-sim*` | Rapier 3D simulator, Onshape CAD importer, optimizer, and V5 SDK bridge | Linux & macOS |
 | `hub/ozton-robot/` | Shared `robot.yaml` hardware config schema | Host tooling |
@@ -34,7 +35,7 @@ Ozton keeps robot firmware, desktop tools, physics simulation, and the iOS compa
 1. **One owner per device.** Each motor or sensor belongs to one struct. Driver control always owns the chassis when enabled.
 2. **Real units, checked by Rust.** Write `qty!(24 in)` or `qty!(90 deg)` instead of raw numbers. Mixing distance and speed fails to compile instead of crashing on the field.
 3. **Explicit wiring.** You connect your sensors, field map, and controllers directly in code—no hidden globals or guessed robot sizes.
-4. **Heavy tools stay off the Brain.** 3D rendering, CAD imports, log analysis, and curve fitting run on your laptop in `hub/`. Firmware in `robot/` stays lean.
+4. **Heavy tools stay off the Brain.** 3D rendering, CAD imports, log analysis, and replay run on your laptop in `hub/`. Firmware in `robot/` stays lean.
 5. **Zero-cost logging.** Default standard builds emit no logs. Turn on `--features logging` only when collecting data.
 
 ## How a control loop flows

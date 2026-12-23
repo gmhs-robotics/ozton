@@ -38,13 +38,13 @@ nix run .#hub
 
 The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and CAD references. The Robot workspace opens on the configured chassis and sensor directions. Use **Field** to show the event field around the robot. The Field workspace uses the same match summary as the CLI.
 
-## Calibration and tuning
+## Recording analysis
 
 - `tracking-error`: time-aligned reference/measurement error.
 - `step`: observed rise time, overshoot, settling.
 - `query`, `series`, `decode`: paginated records/series for agent analysis.
 
-See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Do not use computed coefficients as automatically safe robot settings. All analysis and decoding live in the Hub; use `ozton-cli export LOG jsonl|text` for export.
+See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Use `ozton-cli export LOG jsonl|text` for export.
 
 
 ## Launch without Nix

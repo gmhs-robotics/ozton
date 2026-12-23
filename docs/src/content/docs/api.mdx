@@ -27,9 +27,9 @@ cargo doc -p ozton --no-deps --open
 | `ozton::tracking` | `Tracking`, `DifferentialTracking`, `TrackingWheel`, `InertialSensorTracking`, `DistanceTracker`, `MountFrame` |
 | `ozton::localization` | `Localization`, `LocalizationBuilder`, `LocalizationEstimate`, `VelocityConfig` |
 | `ozton::field` | `Field`, `SurfaceMap`, `MotionMap`, `Surface`, `Wall`, `Alliance`, `Side`, `FieldTransform` |
-| `ozton::motion` | `Basic`, `Boomerang`, `PurePursuit`, `Ramsete`, `LtvLqr`, `Holonomic`, `MotionChain`, `DriveAssists` |
+| `ozton::motion` | `Basic`, `Boomerang`, `PurePursuit`, `Ramsete`, `LtvLqr`, `Holonomic`, `MotionOps`, `AssistedDriver` |
 | `ozton::math` / `control` | `Pose`, `DVec2`, `Pid`, `Direction`, `deadzone`, `qty!`, `position_xyzh!`, `PathBuilder` |
-| `ozton::runtime` | `Runtime`, `Route`, `RunContext`, `TaskSlot`, `MotorHealth` |
+| `ozton::runtime` | `Runtime`, `Route`, `RunContext`, `task::TaskSlot`, `MotorHealth` |
 | `ozton::ui` | `Ui` Brain touchscreen route selector |
 | `ozton::diagnostics` | Robot telemetry producers, SD and USB sinks, and `PROFILE` stage timing |
 | `ozton-log` | Shared OZLOG v5 types and binary codec |
@@ -40,13 +40,15 @@ cargo doc -p ozton --no-deps --open
 | Crate | Purpose |
 | --- | --- |
 | `ozton-hub` | Native 3D desktop workspace (`GPUI` + `wgpu`) |
-| `ozton-cli` | Headless CLI, JSON-line `serve`, IPC, and stdio MCP server |
+| `ozton-cli` | Headless CLI, JSON-line `serve`, and stdio MCP server |
+| `ozton-workspace` | Session queries and local IPC shared by Hub and CLI |
+| `ozton-scene` | Shared field and scene data |
 | `ozton-analysis` | Binary log decoder, tracking metrics, and project manager |
 | `ozton-robot` | `robot.yaml` parser, validator, and SI unit types |
 | `ozton-v5` | V5 USB/Controller serial, differential upload, and slot control |
 | `ozton-sim-core` | Rapier 3D physics world, components, sensors, and field layouts |
 | `ozton-sim-onshape` | Onshape REST importer, mate extractor, and VEX part recognizer |
-| `ozton-sim-opt` | Parallel batch runner, and recording codec |
+| `ozton-sim-opt` | Parallel batch runner and recording codec |
 | `ozton-sim` | Host V5 SDK C ABI bridge (`vex-sdk-mock`) |
 
 ## Companion & design

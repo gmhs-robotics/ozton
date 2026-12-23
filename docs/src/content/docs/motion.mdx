@@ -8,10 +8,10 @@ Pick the simplest command that does the job:
 
 | Goal | Use |
 | --- | --- |
-| Drive forward or backward a set distance | `Basic::drive_distance` |
-| Turn in place to a field angle | `Basic::turn_to_heading` |
-| Drive to an `(x, y)` spot (any final angle) | `Basic::move_to_point` |
-| Arrive at `(x, y)` facing an exact angle | `Boomerang::move_to_pose` (smooth) or `Basic::move_to_pose` (turn-drive-turn) |
+| Drive forward or backward a set distance | `Basic::distance` |
+| Turn in place to a field angle | `Basic::to_heading` |
+| Drive to an `(x, y)` spot (any final angle) | `Basic::to_point` |
+| Arrive at `(x, y)` facing an exact angle | `Boomerang::to_pose` (smooth) or `Basic::to_pose` (turn-drive-turn) |
 | Follow a precomputed curved path | `PurePursuit`, `Ramsete`, or `LtvLqr` |
 
 ## Your first autonomous moves
@@ -27,13 +27,14 @@ let motion = Basic::new().with_settling(
         .with_heading_tolerance(qty!(2 deg)),
 );
 
-motion.drive_distance(&mut drivetrain, qty!(12 in)).await?;
-motion.turn_to_heading(&mut drivetrain, qty!(90 deg)).await?;
-motion.move_to_point(&mut drivetrain, position_xy!(8 in, 12 in)).await?;
+motion.distance(qty!(12 in)).run(&mut drivetrain).await?;
+motion.to_heading(qty!(90 deg)).run(&mut drivetrain).await?;
+motion.to_point(position_xy!(8 in, 12 in)).run(&mut drivetrain).await?;
 
 Boomerang::new()
     .with_config(motion.config())
-    .move_to_pose(&mut drivetrain, position_xyh!(0 in, 0 in, 0 deg))
+    .to_pose(position_xyh!(0 in, 0 in, 0 deg))
+    .run(&mut drivetrain)
     .await?;
 ```
 
@@ -70,27 +71,29 @@ To slow down one delicate move, tweak a copy of `MOTION` for just that line—no
 For complex curves, generate trajectory samples on your computer using `Waypoint` and `PathBuilder`, then load and run them on the Brain:
 
 ```rust
-use ozton::motion::{PurePursuit, prepare_path};
+use ozton::prelude::*;
 
 let path = prepare_path(&drivetrain, MOTION, SAMPLES, GENERATED_LIMITS)?;
 PurePursuit::new()
     .with_config(MOTION)
-    .run(&mut drivetrain, &path)
-    .await?;
-```
-
-You can also stitch multiple segments together cleanly with `MotionChain`:
-
-```rust
-MotionChain::new()
-    .then(PurePursuit::new().with_config(MOTION).follow(&path_a))
-    .then(Ramsete::new().with_config(MOTION).follow(&path_b))
-    .then_stop(Boomerang::new().with_config(MOTION).to_pose(goal))
+    .follow(&path)
     .run(&mut drivetrain)
     .await?;
 ```
 
-Add `.with_actions(...)` to trigger intakes or lifts at specific points along a path without pausing the drivetrain.
+Use `MotionOps::then` to run multiple segments in order.
+
+```rust
+PurePursuit::new()
+    .with_config(MOTION)
+    .follow(&path_a)
+    .then(Ramsete::new().with_config(MOTION).follow(&path_b))
+    .then(Boomerang::new().with_config(MOTION).to_pose(goal))
+    .run(&mut drivetrain)
+    .await?;
+```
+
+Use `then_action` or `then_async` for mechanism actions between segments.
 
 > [!NOTE]
 > Ozton motion controllers never silently reroute around obstacles or ignore errors. If a move times out, loses tracking, or gets cancelled, it returns an `Err` and actively brakes the motors.
