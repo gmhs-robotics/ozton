@@ -1,9 +1,7 @@
 //! Observed tracking and step-response metrics; all intervals and channel units are explicit.
 use serde_json::{json, Value};
 
-use crate::{
-    log::Session,
-};
+use crate::log::Session;
 fn channel<'a>(s: &'a Session, k: &str) -> Result<&'a [[f64; 2]], String> {
     s.series
         .get(k)

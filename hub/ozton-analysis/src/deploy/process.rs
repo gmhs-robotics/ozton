@@ -1,0 +1,108 @@
+use super::*;
+
+// Cargo updates progress with carriage returns, not newlines.
+fn read_output(
+    reader: &mut impl BufRead,
+    mut emit: impl FnMut(String) -> bool,
+) -> std::io::Result<()> {
+    let mut line = Vec::new();
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            if !line.is_empty() {
+                emit(String::from_utf8_lossy(&line).into_owned());
+            }
+            return Ok(());
+        }
+        let end = buf.iter().position(|b| matches!(b, b'\r' | b'\n'));
+        let n = end.unwrap_or(buf.len());
+        line.extend_from_slice(&buf[..n]);
+        reader.consume(n + usize::from(end.is_some()));
+        if end.is_some() && !line.is_empty() {
+            let value = String::from_utf8_lossy(&line).into_owned();
+            line.clear();
+            if !emit(value) {
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// Actual counts printed by Cargo's progress renderer.
+pub fn cargo_progress(line: &str) -> Option<(u32, u32)> {
+    let (_, tail) = line.split_once("Building [")?;
+    let (_, tail) = tail.split_once(']')?;
+    let counts = tail.split_whitespace().next()?.trim_end_matches(':');
+    let (done, total) = counts.split_once('/')?;
+    let done = done.parse().ok()?;
+    let total = total.parse().ok()?;
+    (total > 0 && done <= total).then_some((done, total))
+}
+
+pub(super) fn run(
+    mut cmd: Command,
+    cancel: Option<&Arc<AtomicBool>>,
+    mut on_line: impl FnMut(bool, &str),
+) -> Result<bool, String> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Could not launch command: {e}"))?;
+    let (tx, rx) = mpsc::channel();
+    let stdout = child.stdout.take().ok_or("Missing stdout")?;
+    let stderr = child.stderr.take().ok_or("Missing stderr")?;
+    let a = tx.clone();
+    let b = tx;
+    let reader = |stream: Box<dyn Read + Send>, error: bool, tx: mpsc::Sender<(bool, String)>| {
+        std::thread::spawn(move || {
+            let mut r = BufReader::new(stream);
+            let _ = read_output(&mut r, |line| tx.send((error, line)).is_ok());
+        })
+    };
+    let r1 = reader(Box::new(stdout), false, a);
+    let r2 = reader(Box::new(stderr), true, b);
+    for (e, line) in rx {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Operation cancelled".into());
+        }
+        on_line(e, &line);
+    }
+    let _ = r1.join();
+    let _ = r2.join();
+    Ok(child.wait().map_err(|e| e.to_string())?.success())
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+
+    #[test]
+    fn carriage_return_progress_is_streamed() {
+        let mut input = BufReader::with_capacity(3, &b"one\rtwo\r\nthree\nfour"[..]);
+        let mut rows = Vec::new();
+        read_output(&mut input, |line| {
+            rows.push(line);
+            true
+        })
+        .unwrap();
+        assert_eq!(rows, ["one", "two", "three", "four"]);
+    }
+
+    #[test]
+    fn parses_only_valid_cargo_counts() {
+        assert_eq!(
+            cargo_progress("    Building [====>    ] 17/42: ozton"),
+            Some((17, 42))
+        );
+        assert_eq!(
+            cargo_progress("\x1b[K    Building [==] 42/42"),
+            Some((42, 42))
+        );
+        assert_eq!(cargo_progress("Building [=] 7/2"), None);
+        assert_eq!(cargo_progress("Building [=] 0/0"), None);
+    }
+}

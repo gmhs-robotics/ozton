@@ -102,8 +102,7 @@ fn save_physics_params(path: &Path, params: &PhysicsParams) -> Result<(), OptErr
     {
         std::fs::create_dir_all(parent)?;
     }
-    let json =
-        serde_json::to_string_pretty(params)?;
+    let json = serde_json::to_string_pretty(params)?;
     std::fs::write(path, json)?;
     Ok(())
 }
