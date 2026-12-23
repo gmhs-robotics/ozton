@@ -24,6 +24,12 @@ The repository includes a ready-to-drive 6-motor CAD drivetrain in `examples/dri
 4. Click **Driver Control → Run Driver**.
 5. Drive with **W/S** (forward/back) and **←/→** (steer)—or plug in a V5 Controller / gamepad.
 
+### Two controllers
+
+In the running simulation’s controls panel, assign pads under **Primary controller** and **Partner controller**. Automatic assignment keeps each pad in its slot throughout the session. To drive with the keyboard and use one gamepad for mechanisms, choose **Keyboard / virtual** for Primary and assign the pad to Partner.
+
+Firmware reads the same controller slots in simulation and on a V5 Brain. With `#[ozton::main("robot.yaml")]`, use `hw.controller` for Primary and `hw.partner_controller` for Partner. With Vexide `Peripherals`, use `p.primary_controller` and `p.partner_controller`.
+
 ### Reading the colors in the 3D view
 
 - **Cyan (solid robot)** — simulated physical ground truth.
