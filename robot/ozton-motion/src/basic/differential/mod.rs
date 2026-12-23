@@ -192,7 +192,7 @@ impl DifferentialFeedback {
 
     /// Returns wheel speeds in metres per second and whether the latest sample
     /// meets all arrival tolerances. The caller applies the required settle time.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn step(
         &mut self,
         target: DifferentialTarget,

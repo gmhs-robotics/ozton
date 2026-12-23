@@ -45,13 +45,6 @@ fn display() -> &'static Mutex<DisplayState> {
 
 pub(crate) use preview::take_dirty_frame;
 
-#[cfg(test)]
-pub(crate) fn snapshot_front_buffer() -> Vec<u16> {
-    display()
-        .lock()
-        .map(|d| d.visible().to_vec())
-        .unwrap_or_else(|_| vec![0u16; PIXELS])
-}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDisplayForegroundColor(col: u32) {

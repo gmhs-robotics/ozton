@@ -4,13 +4,13 @@ use ozton_analysis::log::Row;
 use ozton_log::Packet;
 
 #[derive(Clone, Default)]
-pub(in crate::desktop_sim) struct HardwareReadings {
+pub(crate) struct HardwareReadings {
     pub battery_capacity: Option<f64>,
     pub motors: BTreeMap<u8, MotorReading>,
 }
 
 #[derive(Clone)]
-pub(in crate::desktop_sim) struct MotorReading {
+pub(crate) struct MotorReading {
     pub temperature_c: Option<f64>,
     pub current_a: Option<f64>,
     pub rpm: Option<f64>,

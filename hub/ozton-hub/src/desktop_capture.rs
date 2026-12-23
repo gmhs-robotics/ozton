@@ -20,7 +20,6 @@ mod window;
 pub struct View {
     pub rows: u64,
     pub bytes: u64,
-    pub rejected: u64,
     pub session: Arc<crate::log::Session>,
     pub report: Arc<serde_json::Value>,
     pub live_scene: Option<Arc<crate::log::Session>>,
