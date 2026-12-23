@@ -1,6 +1,6 @@
 //! Native host autonomous and driver physics simulator runner.
 
-mod behaviors;
+pub(crate) mod behaviors;
 mod dashboard;
 mod gamepad;
 mod ipc;
@@ -115,7 +115,7 @@ pub struct Sim {
     last_capture: Option<PathBuf>,
     last_error: Option<String>,
     last_view: Option<Arc<std::sync::Mutex<Arc<SimView>>>>,
-    behaviors: behaviors::Editor,
+    pub(crate) behaviors: behaviors::Session,
     practice: practice::Practice,
     #[cfg(unix)]
     sd_directory: Option<PathBuf>,
@@ -215,7 +215,6 @@ impl Sim {
                 if changed_project {
                     self.practice.fidelity = spec.physics.fidelity;
                 }
-                self.behaviors.links = spec.bodies.iter().map(|b| b.id.clone()).collect();
                 self.practice.starts = spec
                     .start_poses
                     .iter()
@@ -479,7 +478,12 @@ impl Sim {
         Ok(())
     }
 
-    pub fn toolbar(&mut self, ui: &mut Form, root: Option<&Path>) -> Option<PathBuf> {
+    pub fn toolbar(
+        &mut self,
+        ui: &mut Form,
+        root: Option<&Path>,
+        editor: &mut behaviors::Editor,
+    ) -> Option<PathBuf> {
         self.refresh_routes(root);
         let p = ui.p;
         let mut review_capture = None;
@@ -580,15 +584,10 @@ impl Sim {
         if let Some(root) = root {
             let capture = self.capture_path().map(Path::to_owned);
             let field = self.effective_field_id().to_string();
-            self.behaviors.panel(
-                ui,
-                root,
-                &self.route,
-                &field,
-                capture.as_deref(),
-                self.running(),
-            );
-            review_capture = self.test_panel(ui, root, &field);
+            editor.load_once(root);
+            self.behaviors
+                .panel(ui, editor, &self.route, capture.as_deref(), self.running());
+            review_capture = self.test_panel(ui, root, &field, editor);
         }
         self.referee_panel(ui);
 

@@ -1,7 +1,7 @@
 use Op::*;
 
 use super::*;
-pub(super) fn palette() -> Vec<(&'static str, Op)> {
+pub(crate) fn palette() -> Vec<(&'static str, Op)> {
     vec![
         (
             "Group",

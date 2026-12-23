@@ -1,7 +1,145 @@
+//! Graph coordinates stay independent of window size and zoom.
 use super::*;
+mod interaction;
+mod layout;
+pub(crate) mod ports;
+#[cfg(test)]
+mod tests;
+use glam::Vec2;
+pub(crate) use ports::{Kind, Socket};
+pub const WIDTH: f32 = 184.;
+pub const ROW: f32 = 23.;
+pub const OUTPUT: f32 = 66.;
+pub fn position(n: &Node) -> Vec2 {
+    Vec2::from(n.xy) * 1000.
+}
+pub fn height(n: &Node) -> f32 {
+    OUTPUT + ROW * ports::inputs(n).len() as f32 + 17.
+}
+pub fn endpoint(n: &Node, port: Socket) -> Vec2 {
+    position(n)
+        + match port {
+            Socket::Out => Vec2::new(WIDTH, OUTPUT),
+            Socket::In(i) => Vec2::new(0., OUTPUT + ROW * (i + 1) as f32),
+        }
+}
+
+#[derive(Clone)]
+enum Drag {
+    Pan(Vec2),
+    Move(Vec2),
+    Wire(String, Socket, Vec2),
+}
+pub struct View {
+    pub bounds: gpui::Bounds<gpui::Pixels>,
+    pub offset: Vec2,
+    pub zoom: f32,
+    pub menu: bool,
+    pub fitted: bool,
+    drag: Option<Drag>,
+    pub hint: String,
+}
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            bounds: Default::default(),
+            offset: Vec2::ZERO,
+            zoom: 1.,
+            menu: false,
+            fitted: false,
+            drag: None,
+            hint: String::new(),
+        }
+    }
+}
+impl View {
+    pub fn size(&self) -> Vec2 {
+        Vec2::new(
+            self.bounds.size.width.into(),
+            self.bounds.size.height.into(),
+        )
+    }
+    pub fn local(&self, pt: gpui::Point<gpui::Pixels>) -> Vec2 {
+        let delta = pt - self.bounds.origin;
+        Vec2::new(delta.x.into(), delta.y.into())
+    }
+    pub fn screen(&self, v: Vec2) -> Vec2 {
+        v * self.zoom + self.offset
+    }
+    pub fn world(&self, v: Vec2) -> Vec2 {
+        (v - self.offset) / self.zoom
+    }
+    pub fn zoom_at(&mut self, pt: Vec2, factor: f32) {
+        let pivot = self.world(pt);
+        self.zoom = (self.zoom * factor).clamp(0.08, 2.5);
+        self.offset = pt - pivot * self.zoom;
+    }
+    pub fn wire(&self) -> Option<(&str, Socket, Vec2)> {
+        if let Some(Drag::Wire(name, port, pos)) = &self.drag {
+            Some((name, *port, *pos))
+        } else {
+            None
+        }
+    }
+    pub fn stop_drag(&mut self) {
+        self.drag = None
+    }
+    pub fn cancel(&mut self) {
+        self.drag = None;
+        self.menu = false;
+    }
+}
 impl Editor {
-    pub(super) fn graph(&mut self, ui: &mut Form) {
-        let sources: Vec<_> = self
+    pub fn add(&mut self, label: &str, op: Op) {
+        self.view.cancel();
+        let Some(p) = self.draft.profiles.get_mut(&self.name) else {
+            return;
+        };
+        let id = (1..)
+            .map(|i| format!("{label} {i}"))
+            .find(|s| !p.nodes.iter().any(|n| n.id == *s))
+            .unwrap();
+        let mut n = Node {
+            id: id.clone(),
+            xy: [0.; 2],
+            inputs: vec![],
+            op,
+        };
+        let center = self.view.size() * 0.5;
+        let mut at = self.view.world(center) - Vec2::new(WIDTH, height(&n)) * 0.5;
+        while p.nodes.iter().any(|other| {
+            let delta = at - position(other);
+            delta.x.abs() < WIDTH + 12.
+                && delta.y < height(other) + 12.
+                && delta.y > -height(&n) - 12.
+        }) {
+            at.y += height(&n) + 16.;
+        }
+        n.xy = (at / 1000.).to_array();
+        if self.view.screen(at).y + height(&n) * self.view.zoom > self.view.size().y {
+            self.view.offset = center - (at + Vec2::new(WIDTH, height(&n)) * 0.5) * self.view.zoom;
+        }
+        self.selected = id;
+        p.nodes.push(n);
+    }
+    pub fn remove(&mut self) {
+        if self.selected.is_empty() {
+            return;
+        }
+        let Some(p) = self.draft.profiles.get_mut(&self.name) else {
+            return;
+        };
+        p.nodes.retain(|n| n.id != self.selected);
+        for n in &mut p.nodes {
+            while let Some(i) = n.inputs.iter().rposition(|id| *id == self.selected) {
+                ports::disconnect(n, i)
+            }
+        }
+        self.selected.clear();
+        self.view.cancel();
+    }
+    pub(super) fn properties(&mut self, ui: &mut Form) {
+        let sources = self
             .draft
             .profiles
             .iter()
@@ -12,147 +150,17 @@ impl Editor {
                     .filter(|n| n.op.group_condition())
                     .map(move |n| (name.clone(), n.id.clone()))
             })
-            .collect();
-        let profile = self.draft.profiles.get_mut(&self.name).unwrap();
-        ui.row(|ui| {
-            for phase in [Phase::Autonomous, Phase::Driver] {
-                let mut enabled = profile.phases.contains(&phase);
-                if ui.toggle(&mut enabled, format!("{phase:?}")) {
-                    if enabled {
-                        profile.phases.push(phase)
-                    } else {
-                        profile.phases.retain(|p| *p != phase)
-                    }
-                }
-            }
-        });
-        let nodes = &mut profile.nodes;
-        ui.menu("Add node", |ui| {
-            for (label, op) in palette::palette() {
-                if ui.button(label) {
-                    let id = (1..)
-                        .map(|i| format!("{label} {i}"))
-                        .find(|s| !nodes.iter().any(|n| n.id == *s))
-                        .unwrap();
-                    let xy = [
-                        0.04 + 0.49 * (nodes.len() % 2) as f32,
-                        0.04 + 0.12 * ((nodes.len() / 2) % 8) as f32,
-                    ];
-                    self.selected = id.clone();
-                    nodes.push(Node {
-                        id,
-                        inputs: vec![],
-                        xy,
-                        op,
-                    });
-                }
-            }
-        });
-        if nodes.is_empty() {
-            ui.weak("Add a condition or a sequence to get started.");
-            return;
-        }
-        let active = self.report.active.get(&self.name);
-        let mut lines = vec![];
-        let mut labels = vec![];
-        for n in nodes.iter() {
-            let live = active.is_some_and(|v| v.contains(&n.id));
-            let color = if self.selected == n.id {
-                ui.p.accent
-            } else if live {
-                ui.p.green
-            } else {
-                ui.p.outline
-            };
-            labels.push((
-                n.xy,
-                format!("{}{}", if live { "● " } else { "" }, n.id),
-                color,
-            ));
-            for source in &n.inputs {
-                if let Some(parent) = nodes.iter().find(|k| k.id == *source) {
-                    let [x, y] = parent.xy;
-                    let [a, b] = n.xy;
-                    let mid = (x + a) * 0.5;
-                    lines.push((
-                        vec![
-                            [x, y + 0.03],
-                            [mid, y + 0.03],
-                            [mid, b + 0.03],
-                            [a, b + 0.03],
-                        ],
-                        if active.is_some_and(|v| v.contains(source)) {
-                            ui.p.green
-                        } else {
-                            ui.p.outline
-                        },
-                    ));
-                }
-            }
-        }
-        if let Some([x, y]) = ui.diagram(360., lines, labels) {
-            if self.drag.is_none() {
-                if let Some(n) = nodes.iter().rev().find(|n| {
-                    x >= n.xy[0] && x < n.xy[0] + 0.33 && y >= n.xy[1] && y < n.xy[1] + 0.075
-                }) {
-                    self.selected = n.id.clone();
-                    self.drag = Some((n.id.clone(), [x - n.xy[0], y - n.xy[1]]));
-                    if let Some(from) = self.wire.take().filter(|from| *from != self.selected) {
-                        nodes
-                            .iter_mut()
-                            .find(|n| n.id == self.selected)
-                            .unwrap()
-                            .inputs
-                            .push(from);
-                    }
-                }
-            } else if let Some((id, [dx, dy])) = &self.drag {
-                if let Some(n) = nodes.iter_mut().find(|n| n.id == *id) {
-                    n.xy = [(x - dx).clamp(0., 0.8), (y - dy).clamp(0., 0.92)];
-                }
-            }
-        } else {
-            self.drag = None
-        }
-        ui.weak("Drag nodes to move them. Connect an output, then select its destination.");
-        ui.menu("Select node", |ui| {
-            for n in nodes.iter_mut() {
-                if ui.choice(&mut self.selected, n.id.clone(), &n.id) {
-                    if let Some(from) = self.wire.take().filter(|from| *from != n.id) {
-                        n.inputs.push(from);
-                    }
-                }
-            }
-        });
-        let Some(idx) = nodes.iter().position(|n| n.id == self.selected) else {
+            .collect::<Vec<_>>();
+        let Some(n) = self
+            .draft
+            .profiles
+            .get_mut(&self.name)
+            .and_then(|p| p.nodes.iter_mut().find(|n| n.id == self.selected))
+        else {
+            ui.weak("Select a node to edit its settings.");
             return;
         };
-        if let Some(from) = &self.wire {
-            if ui.button(format!("Cancel connection from {from}")) {
-                self.wire = None
-            }
-        } else if ui.button(format!("Connect from {}", self.selected)) {
-            self.wire = Some(self.selected.clone())
-        }
-        if ui.button("Remove node") {
-            nodes.remove(idx);
-            for n in nodes {
-                n.inputs.retain(|i| i != &self.selected)
-            }
-            self.wire = None;
-            return;
-        }
-        let n = &mut nodes[idx];
         ui.strong(&n.id);
-        let mut remove = None;
-        for (i, id) in n.inputs.iter().enumerate() {
-            if ui.button(format!("Disconnect input {} · {id}", i + 1)) {
-                remove = Some(i)
-            }
-        }
-        if let Some(i) = remove {
-            n.inputs.remove(i);
-        }
         ui.scope(&n.id, |ui| {
             inspector::edit(
                 ui,
@@ -162,5 +170,8 @@ impl Editor {
                 &sources,
             )
         });
+        if ui.button("Remove node") {
+            self.remove()
+        }
     }
 }

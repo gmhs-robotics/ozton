@@ -61,6 +61,7 @@ struct App {
     themes: theme::ThemeCatalog,
     page: Page,
     field: desktop_field::Workspace,
+    behaviors: desktop_sim::behaviors::Editor,
     project: Option<Project>,
     manifest: Option<PathBuf>,
     dirty: bool,
@@ -99,7 +100,10 @@ impl App {
     }
 
     fn has_changes(&self) -> bool {
-        self.dirty || self.description.has_changes() || self.sim_config.has_changes()
+        self.behaviors.dirty()
+            || self.dirty
+            || self.description.has_changes()
+            || self.sim_config.has_changes()
     }
 
     fn busy(&self) -> bool {

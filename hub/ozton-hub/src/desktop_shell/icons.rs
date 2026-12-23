@@ -29,6 +29,7 @@ fn icon_path(name: &str) -> &'static str {
         "terminal" => "M4 6l6 6-6 6m8 0h8",
         "side" => "M3 4h18v16H3zM15 4v16",
         "robot" => "M5 7h14v12H5zM12 3v4M3 11v4m18-4v4M9 11v2m6-2v2m-6 3h6",
+        "nodes" => "M2 3h7v6H2zM15 15h7v6h-7zM9 6c7 0-1 12 6 12M2 16h5v4H2zM7 18h8",
         "field" => "m2 12 10-8 10 8-10 8zM7 8l10 8m0-8L7 16",
         "record" => "M4 3h16v18H4zM8 7v10l8-5z",
         "pulse" => "M2 12h5l3-8 4 16 3-8h5",

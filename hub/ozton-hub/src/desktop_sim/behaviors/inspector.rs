@@ -25,8 +25,14 @@ pub(super) fn edit(
             spatial::edit(ui, op, field, links)
         }
         Heading { degrees, tolerance } => {
-            ui.number(degrees, None, "° heading");
-            ui.number(tolerance, Some(0.0..=180.), "° tolerance");
+            ui.row(|ui| {
+                ui.number(degrees, None, "°");
+                ui.label("Heading");
+            });
+            ui.row(|ui| {
+                ui.number(tolerance, Some(0.0..=180.), "°");
+                ui.label("Tolerance");
+            });
         }
         Stationary { mps, deg_s } => {
             ui.number(mps, None, "m/s");
@@ -71,11 +77,20 @@ pub(super) fn edit(
             ui.number(seconds, None, "s");
         }
         Stable { seconds, jitter_s } => {
-            ui.number(seconds, None, "s continuous");
-            ui.number(jitter_s, None, "± s");
+            ui.row(|ui| {
+                ui.number(seconds, None, "s");
+                ui.label("Continuous hold");
+            });
+            ui.row(|ui| {
+                ui.number(jitter_s, None, "s");
+                ui.label("Jitter (±)");
+            });
         }
         Count { target } => {
-            ui.number(target, None, "rising edges");
+            ui.row(|ui| {
+                ui.number(target, None, "");
+                ui.label("Rising edges");
+            });
         }
         Sequence {
             items,
@@ -141,15 +156,25 @@ pub(super) fn edit(
             timeout_s,
             per_entry,
         } => {
-            ui.weak("Inputs in order · condition, sequence, optional curve");
-            ui.number(count, Some(1..=10000), "releases");
-            ui.number(interval_s, Some(0.05..=3600.), "s interval");
-            ui.number(timeout_s, None, "s blocked timeout");
+            ui.row(|ui| {
+                ui.number(count, Some(1..=10000), "");
+                ui.label("Releases");
+            });
+            ui.row(|ui| {
+                ui.number(interval_s, Some(0.05..=3600.), "s");
+                ui.label("Interval");
+            });
+            ui.row(|ui| {
+                ui.number(timeout_s, None, "s");
+                ui.label("Blocked timeout");
+            });
             ui.toggle(per_entry, "Once per entry");
         }
         Assert { timeout_s, message } => {
-            ui.weak("Inputs · optional start event, then required condition");
-            ui.number(timeout_s, None, "s timeout");
+            ui.row(|ui| {
+                ui.number(timeout_s, None, "s");
+                ui.label("Timeout");
+            });
             ui.text(message, "Failure message");
         }
         Fail { message } => {
@@ -163,7 +188,10 @@ pub(super) fn edit(
             {
                 ui.number(v, Some(-127..=127), label);
             }
-            ui.number(buttons, Some(0..=4095), "button mask");
+            ui.row(|ui| {
+                ui.number(buttons, Some(0..=4095), "");
+                ui.label("Button mask");
+            });
         }
         Branch => ui.weak("Inputs · condition, true signal, false signal"),
         All | Any => ui.weak("Connect one or more condition outputs."),

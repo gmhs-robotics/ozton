@@ -31,7 +31,11 @@ impl App {
         ui.scope(id, |ui| {
             let mut select = None;
             if let Source::Simulation(sim) = &mut tab.source {
-                review = sim.toolbar(ui, root.as_deref());
+                review = sim.toolbar(ui, root.as_deref(), &mut self.behaviors);
+                if self.behaviors.open_requested {
+                    self.behaviors.open_requested = false;
+                    self.page = crate::Page::Behaviors;
+                }
             } else {
                 ui.row(|ui| match &mut tab.source {
                     Source::Usb(live) => {

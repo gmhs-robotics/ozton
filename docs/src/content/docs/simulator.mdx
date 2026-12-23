@@ -103,9 +103,11 @@ Under **Release pose and curve**, set yaw, tilt and roll in degrees. The simulat
 
 ### Program simulated teammates
 
-Open **Field → Simulation → Behavior profiles**. Select a route, name a profile, choose **Create**, and select the enabled phases. **Assign** attaches a profile to the selected route. You can reuse a profile on several routes, or assign several in order. **Save profiles** writes `behaviors.json` in the robot project. The next simulation loads it. Use **Reload** after an agent edits the file.
+Open **Behaviors** in the workspace list. Name a profile, choose **Create**, and enable **Autonomous**, **Driver**, or both. Pick a route and choose **Assign to route**. You can reuse a profile on several routes or assign several in order. **Save profiles** writes `behaviors.json` in the robot project. The next simulation loads it. Use **Reload** after an agent edits the file.
 
-Use **Add node**, drag blocks to arrange them, then select a source and choose **Connect from** followed by its destination. Connect inputs in the order shown in the inspector. Click an input to disconnect it. Green shows active signals. A **Group** references a condition and its inputs in another profile. Each use has its own timers. Groups accept conditions and logic only, with no nested groups.
+Choose **Add node** or press **Shift+A** on the canvas. Drag a card to move it and select it to edit its settings. Drag between matching sockets in either direction. Connecting to an occupied input replaces its wire. Right-click an input to disconnect it. Drag the background to pan, scroll to zoom, and press **F** to fit the graph. **Arrange** lays out nodes from left to right.
+
+Open **Field → Simulation → Behavior profiles** to check assignments, enable stress testing, and review events. **Open behavior editor** returns to the same project draft. Green outlines show active nodes during a run. A **Group** references a condition and its inputs in another profile. Each use has its own timers. Groups accept conditions and logic only, with no nested groups.
 
 To feed only after the intake has settled inside a loader zone, build this graph.
 

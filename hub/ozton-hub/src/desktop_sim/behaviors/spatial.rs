@@ -76,7 +76,10 @@ pub(super) fn edit(ui: &mut Form, op: &mut Op, field: Option<&FieldSpec>, links:
                     .collect(),
                 ui.p.accent,
             ));
-            ui.number(r, None, "m radius");
+            ui.row(|ui| {
+                ui.number(r, None, "m");
+                ui.label("Radius");
+            });
         }
         Op::Approaching { point_m } => labels.push((map(*point_m), "Target".into(), ui.p.accent)),
         _ => {}
@@ -98,8 +101,14 @@ pub(super) fn edit(ui: &mut Form, op: &mut Op, field: Option<&FieldSpec>, links:
         });
     }
     if let Op::Rect { half_m, .. } = op {
-        ui.number(&mut half_m[0], None, "m half-width");
-        ui.number(&mut half_m[1], None, "m half-depth");
+        ui.row(|ui| {
+            ui.number(&mut half_m[0], None, "m");
+            ui.label("Half-width");
+        });
+        ui.row(|ui| {
+            ui.number(&mut half_m[1], None, "m");
+            ui.label("Half-depth");
+        });
     }
     if let Op::Region { link, inside, .. } | Op::Rect { link, inside, .. } = op {
         ui.row(|ui| {

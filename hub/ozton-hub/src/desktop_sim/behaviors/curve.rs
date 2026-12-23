@@ -53,12 +53,11 @@ pub(super) fn edit(ui: &mut Form, points: &mut Vec<Point>, spread: &mut f64) {
                     remove = Some(i)
                 }
             });
-            for (v, unit) in point
-                .offset_m
-                .iter_mut()
-                .zip(["inward m", "north m", "down m"])
-            {
-                ui.number(v, None, unit);
+            for (v, unit) in point.offset_m.iter_mut().zip(["Inward", "North", "Down"]) {
+                ui.row(|ui| {
+                    ui.number(v, None, "m");
+                    ui.label(unit);
+                });
             }
         });
     }
@@ -72,5 +71,8 @@ pub(super) fn edit(ui: &mut Form, points: &mut Vec<Point>, spread: &mut f64) {
             offset_m: trajectory(fit(points).unwrap_or([0.; 3]), t),
         });
     }
-    ui.number(spread, Some(0.0..=1.), "± m/s per axis");
+    ui.row(|ui| {
+        ui.number(spread, Some(0.0..=1.), "m/s");
+        ui.label("Spread per axis (±)");
+    });
 }

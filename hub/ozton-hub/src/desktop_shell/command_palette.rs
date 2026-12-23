@@ -2,8 +2,8 @@
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 
-use super::{Hub, Page, icons::icon};
-use crate::theme::{ColorScheme, Palette, mono_font, ui_px};
+use super::{icons::icon, Hub, Page};
+use crate::theme::{mono_font, ui_px, ColorScheme, Palette};
 
 #[derive(Default)]
 pub(super) struct PaletteState {
@@ -82,6 +82,15 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             shortcut: &[],
             enabled: true,
             run: |h| nav_page(h, Page::Field),
+        },
+        PaletteItem {
+            group: Group::Navigate,
+            glyph: "nodes",
+            title: "Go to Behaviors".into(),
+            subtitle: Some("Edit simulated teammate profiles and route assignments".into()),
+            shortcut: &[],
+            enabled: has_project,
+            run: |h| nav_page(h, Page::Behaviors),
         },
         PaletteItem {
             group: Group::Navigate,
@@ -188,7 +197,7 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             title: "New robot project…".into(),
             subtitle: None,
             shortcut: &[],
-            enabled: !m.busy() && !m.dirty && !m.description.has_changes(),
+            enabled: !m.busy() && !m.dirty && !m.description.has_changes() && !m.behaviors.dirty(),
             run: |h| h.model.new_project(),
         },
         PaletteItem {

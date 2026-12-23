@@ -52,11 +52,12 @@ impl Sim {
         ui: &mut Form,
         root: &Path,
         field: &str,
+        editor: &Editor,
     ) -> Option<PathBuf> {
         let mut replay = None;
         let ready = !self.running() && !self.building() && self.mode != SimMode::Disabled;
-        let saved = self.behaviors.saved == self.behaviors.draft;
-        let assigned = !self.behaviors.saved.assigned(&self.route).is_empty();
+        let saved = !editor.dirty();
+        let assigned = !editor.saved.assigned(&self.route).is_empty();
         let sweep = &mut self.behaviors.batch;
         if !assigned && !sweep.running() && sweep.report.is_none() {
             return None;

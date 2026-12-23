@@ -45,6 +45,7 @@ impl App {
         self.recordings = Runs::default();
         self.runs.clear();
         self.field.reset_project();
+        self.behaviors = Default::default();
         self.editor = Default::default();
         self.sim_config = Default::default();
         self.description = Default::default();
@@ -53,6 +54,10 @@ impl App {
     }
 
     pub(crate) fn open_project(&mut self, path: PathBuf) {
+        if self.behaviors.dirty() {
+            self.fail("Save or reload behavior profiles before switching projects");
+            return;
+        }
         if self.description.has_changes() {
             self.fail("Save or reload the robot description before switching projects");
             return;
@@ -93,7 +98,7 @@ impl App {
     }
 
     pub(crate) fn close_project(&mut self) {
-        if self.description.has_changes() || self.dirty {
+        if self.behaviors.dirty() || self.description.has_changes() || self.dirty {
             self.fail("Save or discard edits before closing the project");
             return;
         }
