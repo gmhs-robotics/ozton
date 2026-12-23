@@ -306,6 +306,18 @@ impl Frame {
             }
         }
 
+        // The opaque LCD writes scene depth before translucent meshes blend over it.
+        for (tex_id, vb, ib, count) in &tex_bufs {
+            let Some(cached_tex) = renderer.textures.get(tex_id) else {
+                continue;
+            };
+            rpass.set_pipeline(&renderer.textured_pipe);
+            rpass.set_bind_group(1, &cached_tex.bind_group, &[]);
+            rpass.set_vertex_buffer(0, vb.slice(..));
+            rpass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);
+            rpass.draw_indexed(0..*count, 0, 0..1);
+        }
+
         if self.pass.grid.is_some() {
             if let Some(vb) = target.grid_buf.buffer() {
                 rpass.set_pipeline(&renderer.grid_pipe);
@@ -359,17 +371,6 @@ impl Frame {
                 rpass.set_vertex_buffer(0, vb.slice(..));
                 rpass.draw(0..6, 0..self.pass.lines.len() as u32);
             }
-        }
-
-        for (tex_id, vb, ib, count) in &tex_bufs {
-            let Some(cached_tex) = renderer.textures.get(tex_id) else {
-                continue;
-            };
-            rpass.set_pipeline(&renderer.textured_pipe);
-            rpass.set_bind_group(1, &cached_tex.bind_group, &[]);
-            rpass.set_vertex_buffer(0, vb.slice(..));
-            rpass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint16);
-            rpass.draw_indexed(0..*count, 0, 0..1);
         }
 
         drop(rpass);
