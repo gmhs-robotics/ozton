@@ -11,17 +11,23 @@ permissions:
   contents: read
 
 jobs:
-  book:
+  site:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           persist-credentials: false
-      - run: sh docs/install-mdbook.sh
-      - run: docs/.bin/mdbook build docs
-      - name: Verify rendered chapters and search
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - run: npm --prefix docs ci --no-audit --no-fund
+      - run: npm --prefix docs run build
+      - name: Verify rendered pages and search index
         run: |
-          test -s docs/book/index.html
-          test -s docs/book/getting-started.html
-          test -s docs/book/recording.html
-          find docs/book -maxdepth 1 -name 'searchindex*' -size +0c | grep .
+          test -s docs/dist/index.html
+          test -s docs/dist/docs/index.html
+          test -s docs/dist/docs/getting-started/index.html
+          test -s docs/dist/docs/recording/index.html
+          test -s docs/dist/search-index.json

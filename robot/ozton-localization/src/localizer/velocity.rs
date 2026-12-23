@@ -4,7 +4,7 @@
 //! acceleration a, x = [v, b], F = [[1, -dt], [0, 1]], B = [dt, 0].
 //! Without acceleration the model is a random walk in velocity. The measurement
 //! is a direct rate when available, otherwise an odometry increment divided by dt.
-//! See docs/src/localization.md for units and noise calibration.
+//! See docs/src/content/docs/localization.mdx for units and noise calibration.
 use glam::DVec2;
 
 #[derive(Debug, Clone, Copy, Default)]

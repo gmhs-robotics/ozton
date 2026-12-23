@@ -1,0 +1,61 @@
+---
+title: "Ozton Hub (iOS)"
+description: "Offline Metal scanner on iPhone for VEX GPS wall strips, robot AprilTags, and private Hub pose sharing."
+section: "Tools and apps"
+---
+
+import Figure from "../../components/Figure.astro";
+
+**Ozton Hub (iOS)** (`ios/Ozton Hub.xcodeproj`) turns an iPhone into an offline overhead field scanner built with **SwiftUI + Metal**. No internet or cloud account is required—poses are solved right on the phone’s GPU.
+
+<Figure
+  src="/images/gps-scanner-fixture.jpg"
+  alt="Synthetic VEX GPS field perimeter wall-strip fixture frame"
+  caption="Synthetic VEX GPS test fixture used to verify Ozton’s offline Metal scanner pipeline."
+/>
+
+## Key features
+
+- **Offline VEX GPS scanning** (**Tools → Field scan**) — reads stock perimeter wall strips on the GPU using live camera intrinsics. Solid lines show observed strip sections; dashed lines show the mapped outline.
+- **Optional robot AprilTags** — detects `tag36h11` markers (IDs `200`–`255`) in an independent Metal pipeline that stays unloaded until you turn it on.
+- **On-phone robot pose** — when a single exposure sees both GPS strips and your robot’s mounted tag, the phone computes the robot’s field pose automatically.
+- **Private local pairing** — scan the desktop Hub’s QR code over Wi-Fi, USB hotspot, or Tailscale. Tokens stay in memory only.
+- **Optional video preview** — toggle **Upload camera previews** to send JPEG frames alongside poses (up to 5 fps, 1280 px max).
+
+## Set up a robot AprilTag
+
+1. Open **Tools → Field scan** and toggle **Scan tags** on.
+2. Tap **Set up tag** and enter your measured mount:
+   - Tag ID (`200`–`255`, from `tag36h11`)
+   - Outer black border size (metres)
+   - Height above the floor (metres)
+   - Right and forward offsets from the robot origin (metres)
+   - Direction the printed top edge faces (degrees, positive left)
+3. Point the camera at the field walls and tap **Share live pose**.
+
+> [!TIP]
+> The tag mount lives locally on the phone. If a tag is missing or ambiguous, robot pose is withheld cleanly without disrupting GPS camera tracking.
+
+## Open & test in Xcode
+
+Requires macOS with Xcode 27.2+ and the Metal Toolchain:
+
+```sh
+open "ios/Ozton Hub.xcodeproj"
+```
+
+To build or test from the command line:
+
+```sh
+# Simulator build
+xcodebuild -project "ios/Ozton Hub.xcodeproj" \
+  -scheme "Ozton Hub" -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' build
+
+# Run simulator tests (check -showdestinations for your SIMULATOR_ID)
+xcodebuild -project "ios/Ozton Hub.xcodeproj" \
+  -scheme "Ozton Hub" -configuration Debug \
+  -destination 'platform=iOS Simulator,id=SIMULATOR_ID' test
+```
+
+See `ios/README.md` and `hub/ozton-hub/companion/v1/README.md` for full protocol details.

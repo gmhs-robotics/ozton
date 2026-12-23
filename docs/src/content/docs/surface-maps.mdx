@@ -1,0 +1,74 @@
+---
+title: "Surface maps"
+description: "Model field walls and goals so distance sensors know what they are looking at."
+section: "Robot framework"
+---
+
+Start from an empty `SurfaceMap::new()` and add only **real, fixed** objects—walls, goal housings, and raised structures. Every coordinate is in field-centered SI metres with height measured up from the floor.
+
+```rust
+use ozton_math::{
+    geometry::DVec2,
+    localization::surface::{MotionMap, Surface, SurfaceMap},
+    qty,
+};
+
+let mut map = SurfaceMap::new();
+map.add_perimeter(-DVec2::ONE, DVec2::ONE, qty!(0.3 m));
+map.add(
+    Surface::rectangle(DVec2::new(-0.2, 0.3), DVec2::new(0.2, 0.5), qty!(0.25 m))
+        .unwrap(),
+);
+
+// Optional separate map for host-side clearance checks
+let mut motion = MotionMap::from_localization(&map);
+motion.add(Surface::wall(DVec2::new(-1.0, 0.0), DVec2::new(1.0, 0.0), qty!(0.1 m)).unwrap());
+```
+
+- **`SurfaceMap`** is used by **optical localization** (MCL, EKF, DSR). Up to 128 faces.
+- **`MotionMap`** is separate and used only for optional host-side clearance checks—it never changes sensor readings or enables automatic obstacle avoidance.
+- Use `.with_base_height(...)` for elevated fixtures so sensors shooting underneath them ignore them.
+
+## VEX V5 Override presets
+
+Ozton ships ready-to-use layouts for **Override** Match and Robot Skills (`OVERRIDE` and `OVERRIDE_SKILLS`), based on the [official field drawings](https://manuals.vex.com/v5/override/v2.1/appendix-a/):
+
+```rust
+use ozton::{
+    drivetrain::Footprint,
+    localization::{
+        LocalizationBuilder,
+        field::{Field, OVERRIDE_SKILLS},
+    },
+    qty,
+};
+
+let field = Field::PORTABLE;
+let layout = OVERRIDE_SKILLS;
+let bounds = field.contact_bounds().unwrap();
+
+let builder = LocalizationBuilder::new()
+    .with_surface_map(layout.surface_map(field).unwrap())
+    .with_contact_bounds(bounds);
+
+let footprint = Footprint::new(qty!(38 cm), qty!(38 cm)).unwrap();
+let clearance = layout
+    .motion_map()
+    .unwrap()
+    .clearance(footprint, bounds.half_extents(), qty!(1 in))
+    .unwrap();
+```
+
+Pick individual goals by name instead of array index:
+
+```rust
+use ozton::localization::field::{GoalId, OverrideField};
+
+let field = OverrideField::MATCH_PORTABLE;
+let blue_goal = field.goal(GoalId::NorthEast);
+let target = blue_goal.center;
+let docking = field.initial_motion_map_for_docking(GoalId::NorthEast).unwrap();
+```
+
+> [!NOTE]
+> Scoring elements and other robots move during matches, so they are intentionally excluded from the optical `SurfaceMap`.

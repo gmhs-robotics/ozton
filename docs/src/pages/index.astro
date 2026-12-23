@@ -1,0 +1,248 @@
+---
+import { Code } from "astro:components";
+import PageLayout from "../layouts/PageLayout.astro";
+import CodeWindow from "../components/CodeWindow.astro";
+
+const heroCode = `use std::time::Duration;
+use ozton::prelude::*;
+use vexide::{prelude::*, smart::PortError};
+
+struct Robot {
+    drive: Differential,
+    controller: Controller,
+}
+
+impl Robot {
+    async fn forward(&mut self, _ctx: RunContext) -> Result<(), PortError> {
+        self.drive.drive_vector(DVec2::new(0.0, 0.25), 0.0)?;
+        sleep(Duration::from_millis(500)).await;
+        self.drive.stop_now()
+    }
+}
+
+#[ozton::main]
+async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
+    let robot = Robot {
+        drive: Differential::new(
+            [Motor::new(p.port_1, Gearset::Green, Direction::Reverse)],
+            [Motor::new(p.port_2, Gearset::Green, Direction::Forward)],
+        ),
+        controller: p.primary_controller,
+    };
+    let ui = Ui::builder(p.display).build();
+    Ok(Runtime::new(robot)
+        .with_ui(ui)
+        .routes([Route::new("Forward", Robot::forward)]))
+}`;
+---
+
+<PageLayout
+  title="Ozton"
+  description="Open-source VEX V5 robotics framework, native 3D desktop Hub, CAD-driven simulator, and offline iOS companion in Rust."
+>
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <div class="hero-eyebrow">
+          <span class="hero-dot" aria-hidden="true"></span>
+          <span>Built on vexide · VEX V5 in Rust</span>
+        </div>
+        <h1>Open-source robotics stack for VEX V5.</h1>
+        <p class="hero-lead">
+          Write reliable robot firmware, test it in a 3D simulator built from your Onshape CAD,
+          and inspect every run in one monorepo.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="/docs/getting-started/">Get Started</a>
+          <a class="btn btn-outline" href="/docs/">Read the Docs</a>
+        </div>
+        <div class="hero-meta">
+          <span>MIT / Apache-2.0</span>
+          <span>·</span>
+          <span>Rust 2024</span>
+          <span>·</span>
+          <span>Linux · macOS · iOS</span>
+        </div>
+      </div>
+
+      <CodeWindow title="src/main.rs">
+        <Code
+          code={heroCode}
+          lang="rust"
+          themes={{ dark: "github-dark-default", light: "github-light-default" }}
+          defaultColor={false}
+        />
+      </CodeWindow>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="section-header">
+        <h2>Everything your team needs, in one repo.</h2>
+        <p>
+          Start with a two-motor robot and add tracking, simulation, or phone pose capture only
+          when you need them.
+        </p>
+      </div>
+
+      <div class="feature-grid">
+        <a class="feature-card" href="/docs/getting-started/">
+          <span class="feature-tag">robot/</span>
+          <h3>V5 Firmware Framework</h3>
+          <p>
+            Drivetrains, sensors, route selection, and autonomous motion with typed units so
+            inches and metres never mix.
+          </p>
+        </a>
+
+        <a class="feature-card" href="/docs/hub/">
+          <span class="feature-tag">hub/</span>
+          <h3>Ozton Hub (Desktop)</h3>
+          <p>
+            Native 3D workspace for robot setup, live USB telemetry, replay timelines, tuning,
+            and fast differential uploads.
+          </p>
+        </a>
+
+        <a class="feature-card" href="/docs/simulator/">
+          <span class="feature-tag">hub/ozton-sim*</span>
+          <h3>CAD-Driven 3D Sim</h3>
+          <p>
+            Import an Onshape assembly URL, bind smart ports, and run your real firmware against
+            physics and battery sag.
+          </p>
+        </a>
+
+        <a class="feature-card" href="/docs/ios/">
+          <span class="feature-tag">ios/</span>
+          <h3>Ozton Hub (iPhone)</h3>
+          <p>
+            Offline Metal scanner for VEX GPS wall strips and robot AprilTags. Pair over Wi-Fi
+            or USB with a QR code.
+          </p>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container split-section">
+      <div class="split-copy">
+        <h2>No robot on the table? Simulate it first.</h2>
+        <p>
+          Ozton runs your actual robot code on your computer using Rapier 3D physics. Practice
+          driving with a keyboard or controller, test autonomous routes, and inspect motor
+          current and battery sag before field testing.
+        </p>
+        <ul class="check-list">
+          <li>Real Onshape mates, gear ratios, and omniwheel friction</li>
+          <li>Same binary <code>.log</code> format as physical V5 runs</li>
+          <li>Headless CLI runs for repeatable batch testing</li>
+        </ul>
+        <a class="btn btn-outline" href="/docs/simulator/">Explore the Simulator →</a>
+      </div>
+
+      <figure class="split-visual" style="margin:0">
+        <img
+          src="/diagrams/sim-telemetry.svg"
+          alt="Real wheel speed and battery voltage telemetry plotted from the 28002A drivetrain simulation run"
+        />
+        <figcaption>
+          Real output plotted from examples/drivetrain-28002a/runs/ via ozton-cli.
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container split-section reverse">
+      <div class="split-copy">
+        <h2>One format from Brain to replay.</h2>
+        <p>
+          When autonomous drifts, stop guessing. Turn on the <code>logging</code> feature to
+          record compact, CRC-checked binary logs to the SD card or stream them live over USB
+          into Ozton Hub.
+        </p>
+        <ul class="check-list">
+          <li>Compare firmware pose against simulation truth or iPhone camera</li>
+          <li>Click any diagnostic event to jump to that exact moment in 3D</li>
+          <li>Zero logging overhead in standard builds when disabled</li>
+        </ul>
+        <a class="btn btn-outline" href="/docs/recording/">See Recording &amp; Replay →</a>
+      </div>
+
+      <figure class="split-visual" style="margin:0">
+        <img
+          src="/diagrams/architecture.svg"
+          alt="Ozton monorepo architecture connecting robot firmware, OZLOG v4 binary logs, desktop Hub, simulator, and iOS companion"
+        />
+        <figcaption>
+          Shared OZLOG v4 schema across firmware, desktop Hub, simulator, and iOS.
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container split-section">
+      <div class="split-copy">
+        <h2>Check real-world drift with an iPhone.</h2>
+        <p>
+          Mount an AprilTag on your robot and scan the field’s VEX GPS wall strips on-device.
+          The iOS companion calculates poses completely offline on the GPU and streams them to
+          Hub over a private local connection.
+        </p>
+        <ul class="check-list">
+          <li>Private QR pairing over Wi-Fi, USB hotspot, or Tailscale</li>
+          <li>No cloud required — tokens stay in memory</li>
+          <li>Built-in Metal test fixtures for repeatable CI verification</li>
+        </ul>
+        <a class="btn btn-outline" href="/docs/ios/">Set up the iOS App →</a>
+      </div>
+
+      <figure class="split-visual" style="margin:0">
+        <img
+          src="/images/gps-scanner-fixture.jpg"
+          alt="Synthetic VEX GPS field perimeter wall-strip fixture frame used to test the offline Metal scanner"
+        />
+        <figcaption>
+          Synthetic VEX GPS test fixture frame from hub/ozton-hub/companion/fixtures/.
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" style="border-bottom:none">
+    <div class="container">
+      <div class="section-header">
+        <h2>Ready to try it?</h2>
+        <p>Go from a fresh checkout to a moving robot or simulation in three steps.</p>
+      </div>
+
+      <div class="onboard-steps">
+        <div class="onboard-step">
+          <div class="step-num">STEP 01</div>
+          <h3>Clone the monorepo</h3>
+          <p>Everything—framework, Hub, simulator, CLI, and iOS app—lives in one repository.</p>
+          <pre><code>git clone https://github.com/gmhs-robotics/ozton.git
+cd ozton</code></pre>
+        </div>
+
+        <div class="onboard-step">
+          <div class="step-num">STEP 02</div>
+          <h3>Launch Ozton Hub</h3>
+          <p>Open the desktop workspace and load the included 28002A CAD simulation example.</p>
+          <pre><code>nix run .#hub</code></pre>
+        </div>
+
+        <div class="onboard-step">
+          <div class="step-num">STEP 03</div>
+          <h3>Write your first robot</h3>
+          <p>Follow the 5-minute guide to wire motors, add a route selector, and drive.</p>
+          <a class="btn btn-primary btn-sm" href="/docs/getting-started/">Start Tutorial →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</PageLayout>

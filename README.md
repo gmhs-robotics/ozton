@@ -1,123 +1,113 @@
-<p align="center">
+<h1 align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="design/lockup.svg">
     <source media="(prefers-color-scheme: light)" srcset="design/lockup-light.svg">
-    <img alt="Ozton" src="design/lockup.svg" width="292">
+    <img alt="Ozton" src="design/lockup.svg" width="260">
   </picture>
+</h1>
+
+<p align="center">
+  <a href="https://ozton.eli.best"><img alt="Documentation" src="https://img.shields.io/badge/Docs-ozton.eli.best-F5C518?style=flat-square&labelColor=1B1D22"></a>
+  <a href="https://github.com/gmhs-robotics/ozton/actions"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/gmhs-robotics/ozton/rust.yml?style=flat-square&label=CI&labelColor=1B1D22"></a>
+  <a href="https://vexide.dev/"><img alt="Built on vexide" src="https://img.shields.io/badge/built%20on-vexide%200.9-53CCE9?style=flat-square&labelColor=1B1D22"></a>
+  <a href="LICENSE-MIT.md"><img alt="License" src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-8B8D95?style=flat-square&labelColor=1B1D22"></a>
 </p>
 
 <p align="center">
-  <strong>Event robotics framework, native 3D desktop Hub, 3D simulator, and offline Metal iOS companion for VEX V5 in Rust.</strong>
+  Open-source VEX V5 robotics framework, native 3D desktop Hub, CAD-driven simulator, and offline iOS companion in Rust.
 </p>
-
-<p align="center">
-  <a href="https://ozton.eli.best">Documentation</a> ·
-  <a href="docs/src/getting-started.md">First Robot</a> ·
-  <a href="docs/src/sdk-hub.md">Ozton Hub</a> ·
-  <a href="docs/src/sdk-ios.md">iOS App</a> ·
-  <a href="docs/src/sdk-sim.md">Simulator</a> ·
-  <a href="docs/src/sim-components.md">Robot components</a> ·
-  <a href="docs/src/design-system.md">Design System</a>
-</p>
-
----
-
-Ozton unifies robot-facing VEX V5 firmware, desktop telemetry/tuning, CAD-driven 3D simulation, and an offline iOS GPS wall-strip scanner in one repository built on [vexide](https://vexide.dev/).
-
-## Repository layout
-
-| Path | Role | Tech |
-| --- | --- | --- |
-| [`robot/`](robot/) | Robot-facing VEX V5 framework crates (`ozton` facade, drivetrain, tracking, localization, motion, field, diagnostics, UI, runtime) | Rust (`no_std`-friendly, `thumbv7a-vex-v5`) |
-| [`hub/ozton-hub/`](hub/ozton-hub/) | **Ozton Hub** desktop app: robot setup, live USB telemetry, 3D field replay, diagnostics, tuning, deploy, and private companion listener | Rust (`eframe` + `wgpu`) |
-| [`hub/ozton-cli/`](hub/ozton-cli/) | Headless CLI, JSON-line `serve`, live IPC, and local stdio MCP server (`ozton-cli mcp`) | Rust |
-| [`hub/ozton-analysis/`](hub/ozton-analysis/), [`hub/ozton-robot/`](hub/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Binary log decoding & calibration, shared `robot.yaml` schema, and native V5 build/differential upload/slot control | Rust |
-| [`hub/ozton-sim*`](hub/) | Rapier 3D physics simulator (`ozton-sim-core`), Onshape CAD importer (`ozton-sim-onshape`), parameter optimizer (`ozton-sim-opt`), and `vex-sdk-mock` bridge (`ozton-sim`) | Rust |
-| [`ios/`](ios/) | **Ozton Hub (iOS)** with offline Metal VEX GPS scanning, robot AprilTag poses, private Hub pairing, and automatic diagnostics | SwiftUI + Metal (Xcode) |
-| [`design/`](design/) | **Ozton Design Contract v2.1**: brand SVG masters (`mark.svg`, `lockup.svg`, `lockup-light.svg`), `tokens.json`, and interactive spec HTML | SVG / JSON / HTML |
-| [`examples/`](examples/) | Standalone example projects ([28002A practice guide](docs/src/sdk-sim.md#driver-practice); `robot/ozton/examples/first_robot.rs` firmware) | Rust |
-| [`docs/`](docs/) | Public mdBook (`docs/src/`, `docs/theme/`) | mdBook |
-
-## Quick start
-
-### 1. VEX V5 robot firmware
-
-Create a vexide project using the pinned nightly in [`rust-toolchain.toml`](rust-toolchain.toml) (`vexide 0.9.0-beta.1`), then add Ozton:
-
-```toml
-[dependencies]
-ozton = { git = "https://github.com/gmhs-robotics/ozton", branch = "main" }
-```
-
-Pin a tested commit for robot firmware.
 
 ```rust
+use std::time::Duration;
 use ozton::prelude::*;
+use vexide::{prelude::*, smart::PortError};
 
-// drivetrain is an assembled, localized differential drive inside an enabled autonomous route.
-let motion = Basic::new()
-    .with_limits(
-        MotionLimits::new()
-            .with_wheel_speed(qty!(1.2 m/s))
-            .with_angular_acceleration(qty!(12 rad/s^2)),
-    )
-    .with_settling(
-        SettlingConfig::new()
-            .with_position_tolerance(qty!(0.75 in))
-            .with_heading_tolerance(qty!(2 deg)),
-    );
+struct Robot {
+    drive: Differential,
+    controller: Controller,
+}
 
-motion
-    .move_to_pose(&mut drivetrain, position_xyh!(0 in, 24 in, 0 deg))
-    .await?;
+impl Robot {
+    async fn forward(&mut self, _ctx: RunContext) -> Result<(), PortError> {
+        self.drive.drive_vector(DVec2::new(0.0, 0.25), 0.0)?;
+        sleep(Duration::from_millis(500)).await;
+        self.drive.stop_now()
+    }
+}
+
+#[ozton::main]
+async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
+    let robot = Robot {
+        drive: Differential::new(
+            [Motor::new(p.port_1, Gearset::Green, Direction::Reverse)],
+            [Motor::new(p.port_2, Gearset::Green, Direction::Forward)],
+        ),
+        controller: p.primary_controller,
+    };
+    let ui = Ui::builder(p.display).build();
+    Ok(Runtime::new(robot)
+        .with_ui(ui)
+        .routes([Route::new("Forward", Robot::forward)]))
+}
 ```
 
-See [Your first robot](docs/src/getting-started.md) and [`robot/ozton/examples/first_robot.rs`](robot/ozton/examples/first_robot.rs).
+## What is Ozton?
 
-### 2. Ozton Hub (desktop) & CLI
+Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everything a VEX V5 team needs under one roof—from compiling reliable Rust firmware to simulating your Onshape CAD in 3D and replaying real runs.
 
-Run from a Git checkout on Linux or macOS with Nix and flakes enabled.
+### Highlights
 
-```sh
-git clone https://github.com/gmhs-robotics/ozton.git
-cd ozton
-nix run .#hub
-```
+- **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion, autonomous route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
+- **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, tune controllers, and push fast differential uploads.
+- **CAD-driven 3D simulator (`hub/ozton-sim*`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, and battery sag.
+- **Offline iPhone GPS scanner (`ios/`):** Solve VEX GPS wall-strip and robot AprilTag poses on-device with Metal and stream them to Hub over a private local QR-paired connection.
+- **One shared log format:** Brain SD card, Controller USB, simulator, and iPhone all write CRC-checked `OZLOG v4` binary recordings. Zero overhead in standard builds when `logging` is off.
 
-To connect a phone, follow [Pair an iPhone](docs/src/sdk-hub.md#pair-an-iphone).
+## Monorepo layout
 
-Build the headless CLI once for fast log inspection, calibration, or agent MCP access:
-
-```sh
-nix develop .#hub -c cargo build --release --manifest-path hub/Cargo.toml -p ozton-cli
-./hub/target/release/ozton-cli inspect 1.log
-```
-
-Enable the `logging` feature in firmware to write compact binary logs (`1.log`, `2.log`, …) to an SD card or live USB stream. See [Ozton Hub](docs/src/sdk-hub.md) and [Logging and profiling](docs/src/recording.md).
-
-### 3. Ozton Hub (iOS)
-
-On macOS with Xcode 27.2+:
-
-```sh
-open "ios/Ozton Hub.xcodeproj"
-```
-
-Select the **Ozton Hub** scheme and run on an iPhone simulator (UI/protocol/Metal fixture tests) or physical iPhone (live camera intrinsics and GPS wall-strip scanning). See [Ozton Hub (iOS)](docs/src/sdk-ios.md) and [`ios/README.md`](ios/README.md).
-
-## Documentation map
-
-| Topic | Guide |
+| Path | Role |
 | --- | --- |
-| Start here | [Introduction](docs/src/introduction.md) · [Architecture](docs/src/architecture.md) · [Your first robot](docs/src/getting-started.md) · [Coordinates & units](docs/src/coordinates.md) |
-| Robot framework | [Drivetrains & assists](docs/src/drivetrain.md) · [Tracking & localization](docs/src/localization.md) · [Surface maps](docs/src/surface-maps.md) · [Motion commands](docs/src/motion.md) · [Routes](docs/src/routes.md) · [Programmed autonomous](docs/src/programmed.md) · [Mechanisms](docs/src/mechanisms.md) |
-| Hub, iOS & Simulator | [Ozton Hub](docs/src/sdk-hub.md) · [Ozton Hub (iOS)](docs/src/sdk-ios.md) · [3D Simulator](docs/src/sdk-sim.md) · [`robot.yaml`](docs/src/sdk-description.md) · [Building & deploying](docs/src/sdk-deploy.md) |
-| Testing & design | [Calibration](docs/src/calibration.md) · [Logging & profiling](docs/src/recording.md) · [Design system](docs/src/design-system.md) · [API map](docs/src/api.md) · [Development](docs/src/development.md) |
+| [`robot/`](robot/) | VEX V5 framework crates (`ozton` facade, drivetrain, tracking, localization, motion, field, UI, runtime, diagnostics) |
+| [`hub/ozton-hub/`](hub/ozton-hub/) | Native 3D desktop workspace (`eframe` + `wgpu`) |
+| [`hub/ozton-cli/`](hub/ozton-cli/) | Headless CLI, JSON-line server, and local stdio MCP server |
+| [`hub/ozton-sim*`](hub/) | Rapier 3D simulator, Onshape importer, optimizer, and `vex-sdk-mock` bridge |
+| [`hub/ozton-analysis/`](hub/ozton-analysis/), [`hub/ozton-robot/`](hub/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
+| [`ios/`](ios/) | SwiftUI + Metal iPhone companion (`Ozton Hub.xcodeproj`) |
+| [`design/`](design/) | Ozton Design Contract v2.1 (vector masters, `tokens.json`, spec HTML) |
+| [`examples/`](examples/) | Standalone sample projects (including the 28002A CAD drivetrain) |
+| [`docs/`](docs/) | Public documentation website (Astro) |
 
-Build the book locally with `mdbook build docs` or preview with `mdbook serve docs --open` (or `sh docs/install-mdbook.sh && docs/.bin/mdbook build docs` on Linux x86_64).
+## Getting Started
 
-## Status and licensing
+1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [Your first robot](docs/src/content/docs/getting-started.mdx).
+2. **Try the desktop Hub & simulator:**
+   ```sh
+   git clone https://github.com/gmhs-robotics/ozton.git
+   cd ozton
+   nix run .#hub
+   ```
+   Open `examples/drivetrain-28002a/Cargo.toml`, pick **Field → + Source → Simulation**, and drive with **W/S** and **←/→**.
+3. **Add Ozton to a vexide project:**
+   ```toml
+   [dependencies]
+   ozton = { git = "https://github.com/gmhs-robotics/ozton", branch = "main" }
+   ```
+   Pin a specific `rev` for robot firmware.
+4. **Build the docs locally:**
+   ```sh
+   cd docs && npm install && npm run dev
+   ```
 
-CI verifies the Rust host/V5 builds, `ozton-hub`, `ozton-cli`, and documentation builds. Robot accuracy, live iPhone camera calibration, and V5 USB deployment require validation on real hardware.
+New to Rust on VEX? Start with the first few chapters of [The Rust Book](https://doc.rust-lang.org/book/) and [vexide’s documentation](https://vexide.dev/docs/).
 
-Licensed under [MIT](LICENSE-MIT.md) or [Apache 2.0](LICENSE-APACHE.md).
+## Hardware & Status
+
+CI verifies the Rust framework, Hub, CLI, simulator builds, and documentation site. Physical V5 accuracy, live iPhone camera calibration, and USB deployment require validation on real hardware.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local verification commands and guidelines.
+
+## License
+
+Dual-licensed under [MIT](LICENSE-MIT.md) or [Apache-2.0](LICENSE-APACHE.md).

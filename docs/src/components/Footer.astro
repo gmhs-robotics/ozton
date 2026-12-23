@@ -1,0 +1,54 @@
+---
+import { SITE } from "../config";
+---
+
+<footer class="site-footer">
+  <div class="footer-grid">
+    <div class="footer-brand">
+      <a href="/" aria-label="Ozton home" style="display:inline-block">
+        <img class="logo-dark" src="/assets/lockup.svg" alt="Ozton" width="132" />
+        <img class="logo-light" src="/assets/lockup-light.svg" alt="Ozton" width="132" />
+      </a>
+      <p>
+        Event robotics framework, native 3D desktop Hub, CAD-driven simulator, and offline iOS companion for VEX V5 in Rust.
+      </p>
+    </div>
+
+    <div class="footer-col">
+      <h4>Documentation</h4>
+      <ul>
+        <li><a href="/docs/">Introduction</a></li>
+        <li><a href="/docs/getting-started/">Your first robot</a></li>
+        <li><a href="/docs/coordinates/">Coordinates &amp; units</a></li>
+        <li><a href="/docs/motion/">Autonomous motion</a></li>
+        <li><a href="/docs/api/">API &amp; crate map</a></li>
+      </ul>
+    </div>
+
+    <div class="footer-col">
+      <h4>Tools</h4>
+      <ul>
+        <li><a href="/docs/hub/">Ozton Hub (desktop)</a></li>
+        <li><a href="/docs/simulator/">3D simulator &amp; Onshape</a></li>
+        <li><a href="/docs/ios/">Ozton Hub (iOS)</a></li>
+        <li><a href="/docs/deploy/">Building &amp; uploading</a></li>
+        <li><a href="/docs/recording/">Recording &amp; replay</a></li>
+      </ul>
+    </div>
+
+    <div class="footer-col">
+      <h4>Open source</h4>
+      <ul>
+        <li><a href={SITE.repo} target="_blank" rel="noreferrer">GitHub repository</a></li>
+        <li><a href="/docs/contributing/">Contributing</a></li>
+        <li><a href="/docs/design-system/">Design system</a></li>
+        <li><a href="https://vexide.dev/" target="_blank" rel="noreferrer">Built on vexide</a></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="footer-bottom">
+    <span>Licensed under MIT or Apache-2.0.</span>
+    <span>Part of the gmhs-robotics/ozton monorepo.</span>
+  </div>
+</footer>

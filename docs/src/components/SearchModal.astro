@@ -1,0 +1,127 @@
+<dialog id="search-dialog" class="search-dialog" aria-label="Search documentation">
+  <div class="search-input-wrap">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--fg-dim);flex-shrink:0">
+      <circle cx="11" cy="11" r="7"></circle>
+      <path d="m20 20-3.5-3.5"></path>
+    </svg>
+    <input
+      id="search-input"
+      class="search-input"
+      type="search"
+      placeholder="Search guides, Hub, simulator, API…"
+      autocomplete="off"
+    />
+    <kbd style="font-size:0.7rem;padding:2px 6px;border:1px solid var(--border);border-radius:3px;color:var(--fg-dim)">Esc</kbd>
+  </div>
+  <div id="search-results" class="search-results">
+    <div class="search-empty">Type to search Ozton documentation.</div>
+  </div>
+</dialog>
+
+<script is:inline>
+  (() => {
+    const dialog = document.getElementById("search-dialog");
+    const openBtn = document.getElementById("search-open");
+    const input = document.getElementById("search-input");
+    const results = document.getElementById("search-results");
+    if (!dialog || !input || !results) return;
+
+    let index = null;
+
+    async function loadIndex() {
+      if (index) return index;
+      const res = await fetch("/search-index.json");
+      index = await res.json();
+      return index;
+    }
+
+    function escapeHtml(s) {
+      return s
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function render(q) {
+      const data = await loadIndex();
+      const query = q.trim().toLowerCase();
+      if (!query) {
+        results.innerHTML = data
+          .slice(0, 8)
+          .map(
+            (item) => `
+          <a class="search-result" href="${escapeHtml(item.href)}">
+            <div class="search-result-title">${escapeHtml(item.title)}<span class="search-result-section">${escapeHtml(item.section || "")}</span></div>
+            <div class="search-result-desc">${escapeHtml(item.description)}</div>
+          </a>`
+          )
+          .join("");
+        return;
+      }
+
+      const terms = query.split(/\s+/).filter(Boolean);
+      const matches = data
+        .map((item) => {
+          const hayTitle = item.title.toLowerCase();
+          const hayDesc = item.description.toLowerCase();
+          const hayBody = item.body.toLowerCase();
+          let score = 0;
+          for (const t of terms) {
+            if (hayTitle.includes(t)) score += 10;
+            else if (hayDesc.includes(t)) score += 5;
+            else if (hayBody.includes(t)) score += 1;
+            else return null;
+          }
+          return { item, score };
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 12);
+
+      if (!matches.length) {
+        results.innerHTML = `<div class="search-empty">No results for "${escapeHtml(q)}".</div>`;
+        return;
+      }
+
+      results.innerHTML = matches
+        .map(
+          ({ item }) => `
+        <a class="search-result" href="${escapeHtml(item.href)}">
+          <div class="search-result-title">${escapeHtml(item.title)}<span class="search-result-section">${escapeHtml(item.section || "")}</span></div>
+          <div class="search-result-desc">${escapeHtml(item.description)}</div>
+        </a>`
+        )
+        .join("");
+    }
+
+    function openSearch() {
+      if (!dialog.open) dialog.showModal();
+      input.focus();
+      input.select();
+      render(input.value);
+    }
+
+    if (openBtn) openBtn.addEventListener("click", openSearch);
+    dialog.addEventListener("click", (e) => {
+      if (e.target === dialog) dialog.close();
+    });
+    input.addEventListener("input", () => render(input.value));
+
+    document.addEventListener("keydown", (e) => {
+      const target = e.target;
+      const typing =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openSearch();
+      } else if (!typing && e.key === "/") {
+        e.preventDefault();
+        openSearch();
+      }
+    });
+  })();
+</script>

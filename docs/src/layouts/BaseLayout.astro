@@ -1,0 +1,83 @@
+---
+import "../styles/global.css";
+import SearchModal from "../components/SearchModal.astro";
+import { SITE } from "../config";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const { title, description = SITE.tagline } = Astro.props;
+const fullTitle = title === SITE.name ? `${SITE.name} — ${SITE.tagline}` : `${title} | ${SITE.name}`;
+---
+
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#121317" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <title>{fullTitle}</title>
+    <script is:inline>
+      (() => {
+        const stored = localStorage.getItem("ozton-theme");
+        if (stored === "light" || stored === "dark") {
+          document.documentElement.setAttribute("data-theme", stored);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="skip-link" href="#content">Skip to content</a>
+    <slot />
+    <SearchModal />
+    <script is:inline>
+      (() => {
+        const toggle = document.getElementById("theme-toggle");
+        if (toggle) {
+          toggle.addEventListener("click", () => {
+            const next =
+              document.documentElement.getAttribute("data-theme") === "light"
+                ? "dark"
+                : "light";
+            document.documentElement.setAttribute("data-theme", next);
+            localStorage.setItem("ozton-theme", next);
+          });
+        }
+
+        // Copy buttons on markdown code blocks
+        for (const pre of document.querySelectorAll(".prose pre")) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "copy-btn";
+          btn.textContent = "Copy";
+          btn.addEventListener("click", async () => {
+            const code = pre.querySelector("code");
+            const text = code ? code.innerText : pre.innerText;
+            try {
+              await navigator.clipboard.writeText(text);
+              btn.textContent = "Copied";
+              btn.classList.add("copied");
+              setTimeout(() => {
+                btn.textContent = "Copy";
+                btn.classList.remove("copied");
+              }, 1500);
+            } catch {
+              btn.textContent = "Error";
+            }
+          });
+          pre.appendChild(btn);
+        }
+      })();
+    </script>
+  </body>
+</html>

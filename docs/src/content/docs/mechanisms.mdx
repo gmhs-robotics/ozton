@@ -1,0 +1,46 @@
+---
+title: "Mechanisms and tasks"
+description: "Keep lifts, intakes, and scoring subsystems clean, reusable, and safe across mode changes."
+section: "Robot framework"
+---
+
+Put each mechanism (intake, lift, clamp, shooter) in its own struct that owns its motors, sensors, and limits. That way your autonomous routines can drive and run mechanisms at the same time cleanly.
+
+## Safe async rules
+
+- Use Ozton’s scoped `TaskSlot` for background work—it stops automatically when robot modes change. (Raw detached vexide tasks do **not**.)
+- **Never** hold a mutable `RefCell` borrow across an `.await`.
+- Use `stop` for disabled/fault cleanup and `mode_changed` to reset software state.
+- In driver control, always command every output your robot owns explicitly.
+
+## Hardware-agnostic device traits
+
+Ozton provides simple unit-bearing traits in `ozton::runtime::device` so the same mechanism code works on real V5 hardware, encoders, and simulation:
+
+| Trait | What it does |
+| --- | --- |
+| `VoltageOutput` | Set voltage using `qty!(... V)` |
+| `ReadPosition` / `SetPosition` | Read or tare position |
+| `ReadVelocity` / `ReadTorque` | Read speed or torque |
+| `HasBraking` | Switch `Coast`, `Brake`, or `Hold` |
+| `MotorOutput` | Combines `VoltageOutput` + `HasBraking` |
+
+## Minimal mechanism example
+
+```rust
+use ozton::runtime::device::{HasBraking, VoltageOutput};
+
+pub struct Intake<M> {
+    motor: M,
+}
+
+impl<M: VoltageOutput + HasBraking> Intake<M> {
+    pub fn set_percent(&mut self, effort: f64) -> Result<(), M::Error> {
+        self.motor.set_voltage(qty!((12.0 * effort.clamp(-1.0, 1.0)) V))
+    }
+
+    pub fn stop(&mut self) -> Result<(), M::Error> {
+        self.motor.set_voltage(qty!(0 V))
+    }
+}
+```

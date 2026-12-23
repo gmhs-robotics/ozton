@@ -1,0 +1,67 @@
+---
+title: "Coordinates and units"
+description: "Which way is +X, +Y, and +heading—and how to write lengths, angles, and speeds with zero guesswork."
+section: "Start here"
+---
+
+import Figure from "../../components/Figure.astro";
+
+Picture looking straight down at your robot from above. Every part of Ozton—firmware, `robot.yaml`, Ozton Hub, the simulator, and the iOS app—uses the exact same rules:
+
+- **+X** points **right**
+- **+Y** points **forward**
+- **+Z** points **up** (used for sensor mounts above the floor)
+- **0° heading** faces **forward (+Y)**
+- **Positive heading** turns **left (counterclockwise)**
+
+<Figure
+  src="/diagrams/coordinates.svg"
+  alt="Top-down diagram of Ozton field coordinates and robot sensor mount coordinates"
+  caption="Left: where the robot is on the field. Right: where a sensor sits on the robot."
+/>
+
+> [!IMPORTANT]
+> **Field pose** says where the robot is on the 12×12 ft field (origin at field center). **Sensor mount** says where a sensor sits relative to the robot’s center. Do not mix them up.
+
+## Writing numbers with units
+
+Instead of guessing whether a function expects inches, metres, degrees, or radians, write the unit right next to the number with `qty!`:
+
+```rust
+use ozton::{qty, position_xy, position_xyh, position_xyzh};
+
+let distance = qty!(24 in);
+let turn     = qty!(90 deg);
+let speed    = qty!(1.2 m/s);
+let voltage  = qty!(6 V);
+
+let point = position_xy!(12 in, 24 in);               // X, Y (no heading)
+let pose  = position_xyh!(12 in, 24 in, 90 deg);      // X, Y, heading
+let mount = position_xyzh!(0 in, 6 in, 4 in, 0 deg);  // X, Y, Z, yaw
+```
+
+If you accidentally pass a distance where a speed is expected, Rust catches it before you even build.
+
+### Common units
+
+| Category | Shorthands |
+| --- | --- |
+| Length | `mm`, `cm`, `m`, `in`, `ft` |
+| Angle | `deg`, `rad` |
+| Speed | `m/s`, `in/s`, `rad/s`, `deg/s`, `rpm` |
+| Acceleration | `m/s^2`, `rad/s^2`, `deg/s^2` |
+| Electrical & Force | `V`, `A`, `W`, `kg`, `N`, `N*m` |
+| Time | `s`, `ms` *(scheduling APIs use `std::time::Duration`)* |
+
+For calculated values, wrap the expression in parentheses:
+
+```rust
+let radius = qty!((wheel_diameter / 2.0) in);
+```
+
+## Quick sign check before driving
+
+1. Place the robot at its measured start pose facing forward (`0°`).
+2. Drive forward gently — **Y should go up**.
+3. Turn left — **heading should go up** (positive).
+4. If either sign is backwards, fix the motor direction or IMU orientation once at setup—never patch individual autonomous routes.

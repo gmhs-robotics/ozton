@@ -1,0 +1,57 @@
+---
+title: "Development & contributing"
+description: "How to build, check, and contribute to the gmhs-robotics/ozton monorepo."
+section: "Reference"
+---
+
+Contributions are welcome! Because Ozton keeps firmware, Hub, simulator, iOS, and docs in one monorepo, please run the checks for the areas you touch before opening a pull request.
+
+## Framework checks (`robot/`)
+
+```sh
+cargo fmt --all --check
+cargo check --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked --features ozton/logging -- -D warnings
+cargo check -p ozton --locked --all-features
+cargo check -p ozton --locked --no-default-features
+cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
+```
+
+## Desktop Hub & simulator checks (`hub/`)
+
+```sh
+nix develop .#hub -c cargo check --manifest-path hub/Cargo.toml --workspace --all-targets
+nix develop .#hub -c cargo test --manifest-path hub/Cargo.toml -p ozton-analysis --lib
+nix develop .#hub -c cargo fmt --manifest-path hub/Cargo.toml -- --check
+```
+
+## Documentation site (`docs/`)
+
+This site is built with [Astro](https://astro.build/).
+
+```sh
+cd docs
+npm install
+npm run dev      # live preview at http://localhost:4321
+npm run build    # static production build in docs/dist/
+```
+
+Vercel builds `docs/dist` automatically on pushes using `vercel.json`.
+
+## iOS companion (`ios/`)
+
+On macOS with Xcode 27.2+:
+
+```sh
+xcodebuild -project "ios/Ozton Hub.xcodeproj" \
+  -scheme "Ozton Hub" -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' build
+```
+
+## Contribution guidelines
+
+- **Keep robot-specific data out of Ozton.** Ports, wheel sizes, and tuned gains belong in your robot project, not in library defaults.
+- **Keep files focused.** Split files approaching ~200 lines into sibling modules when responsibilities diverge.
+- **Use conventional commits.** Prefix messages with `feat:`, `fix:`, `docs:`, `refactor:`, or `chore:`.
+- **Be honest about hardware testing.** Note clearly in your PR when physical V5, iPhone, or field validation has not yet been run.
+- **Keep docs simple.** Lead with working examples and tuck deep implementation math inside `<details>` blocks.

@@ -1,0 +1,48 @@
+---
+title: "How Ozton fits together"
+description: "A plain-English tour of the gmhs-robotics/ozton monorepo and how data moves through it."
+section: "Start here"
+---
+
+import Figure from "../../components/Figure.astro";
+
+Ozton keeps robot firmware, desktop tools, physics simulation, and the iOS companion in **one monorepo** (`gmhs-robotics/ozton`). That way, shared binary formats, hardware schemas, and design tokens stay in sync automatically.
+
+<Figure
+  src="/diagrams/architecture.svg"
+  alt="Ozton monorepo diagram showing robot/, hub/, ios/, and OZLOG v4 binary format"
+  caption="One shared log format (OZLOG v4) connects every part of the stack."
+/>
+
+## Monorepo map
+
+| Folder | What lives there | Runs on |
+| --- | --- | --- |
+| `robot/` | Framework crates (`ozton`, drivetrain, tracking, localization, motion, field, UI, diagnostics) | VEX V5 Brain |
+| `hub/ozton-hub/` | **Ozton Hub** desktop workspace (3D replay, robot setup, tuning, uploads) | Linux & macOS |
+| `hub/ozton-cli/` | Headless CLI, JSON-line server, and local MCP server | Linux & macOS |
+| `hub/ozton-sim*` | Rapier 3D simulator, Onshape CAD importer, optimizer, and V5 SDK bridge | Linux & macOS |
+| `hub/ozton-robot/` | Shared `robot.yaml` hardware config schema | Host tooling |
+| `hub/ozton-v5/` | Native V5 build, compression, differential upload, and slot control | Linux & macOS |
+| `ios/` | **Ozton Hub (iOS)** offline Metal GPS & AprilTag scanner | iPhone |
+| `design/` | Brand SVGs, color tokens (`tokens.json`), and design spec v2.1 | All apps & docs |
+| `examples/` | Runnable sample projects (including the 28002A CAD drivetrain) | Brain or Sim |
+| `docs/` | This documentation website (Astro) | Web |
+
+## Five design principles
+
+1. **One owner per device.** Each motor or sensor belongs to one struct. Driver control always owns the chassis when enabled.
+2. **Real units, checked by Rust.** Write `qty!(24 in)` or `qty!(90 deg)` instead of raw numbers. Mixing distance and speed fails to compile instead of crashing on the field.
+3. **Explicit wiring.** You connect your sensors, field map, and controllers directly in code—no hidden globals or guessed robot sizes.
+4. **Heavy tools stay off the Brain.** 3D rendering, CAD imports, log analysis, and curve fitting run on your laptop in `hub/`. Firmware in `robot/` stays lean.
+5. **Zero-cost logging.** Default standard builds emit no logs. Turn on `--features logging` only when collecting data.
+
+## How a control loop flows
+
+```text
+Motors & sensors  →  Tracking  →  Localization  →  Drivetrain
+                                                     ├── Autonomous motion
+                                                     └── Driver control + assists
+```
+
+When `logging` is enabled, each step writes compact records to the SD card (`1.log`, `2.log`, …) and over USB. **Ozton Hub** reads the exact same file format for both live viewing and replay.

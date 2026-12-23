@@ -1,0 +1,72 @@
+---
+title: "Robot config (robot.yaml)"
+description: "Describe your robot’s size, smart ports, and sensor mounts in one clean YAML file."
+section: "Tools and apps"
+---
+
+`robot.yaml` (`hub/ozton-robot`) stores your **physical measurements and wiring** so Ozton Hub, the 3D preview, and the simulator all agree. Robot behavior and autonomous routines stay in Rust.
+
+## Example `robot.yaml`
+
+```yaml
+schema_version: 1
+name: MyRobot
+geometry:
+  left: !in 7.5
+  right: !in 7.5
+  rear: !in 7.25
+  front: !in 7.75
+  height: !mm 340.0
+  tracking_origin:
+    - !mm 0.0
+    - !mm 0.0
+    - !mm 0.0
+devices:
+  front_left:
+    port: 1
+    kind: motor
+    gearset: blue
+    reversed: true
+    label: Front Left
+  front_right:
+    port: 2
+    kind: motor
+    gearset: blue
+    label: Front Right
+  imu:
+    port: 10
+    kind: inertial
+    label: Chassis IMU
+  front_range:
+    port: 14
+    kind: distance
+    label: Front Range
+    mount:
+      right: !mm 0.0
+      forward: !mm 155.0
+      up: !mm 95.0
+      yaw: !deg 0.0
+  radio:
+    port: 21
+    kind: radio
+    label: Radio
+```
+
+## Supported device kinds
+
+| `kind` | Device | Options |
+| --- | --- | --- |
+| `motor` | V5 Smart Motor | `gearset` (`red`, `green`, `blue`, `exp`), `reversed`, optional `mount` |
+| `rotation` | Rotation Sensor | `reversed`, optional `mount` |
+| `inertial` | Inertial Sensor (IMU) | optional `mount` |
+| `distance` | Distance Sensor | optional `mount` |
+| `radio` | V5 Radio | optional `mount` |
+
+> [!TIP]
+> You can edit `robot.yaml` visually inside Ozton Hub’s **Robot** tab—it validates unique ports (`1`–`21`) and switches display units (`in`, `mm`, `cm`, `m`, `ft`, `deg`, `rad`) live.
+
+## Geometry rules
+
+- `left`, `right`, `rear`, and `front` are non-negative distances from the survey origin.
+- `tracking_origin` shifts the reported pose center (`up` must be `0`).
+- Mount coordinates follow Ozton’s standard frame: **right, forward, up**, with **yaw turning left from forward**. See [Coordinates and units](/docs/coordinates/).
