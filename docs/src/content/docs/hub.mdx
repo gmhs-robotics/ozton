@@ -1,0 +1,107 @@
+---
+title: "Ozton Hub (desktop)"
+description: "Your native 3D workspace for robot setup, live telemetry, replay, simulation, tuning, and uploads."
+section: "Tools and apps"
+---
+
+**Ozton Hub** (`hub/ozton-hub`) is a fast native desktop app built with `eframe` and `wgpu`. Its command-line twin, **`ozton-cli`** (`hub/ozton-cli`), powers scripting, CI, and local MCP integrations.
+
+## Launch in one command
+
+With Nix and flakes installed on Linux or macOS:
+
+```sh
+git clone https://github.com/gmhs-robotics/ozton.git
+cd ozton
+nix run .#hub
+```
+
+To build the headless CLI instead:
+
+```sh
+nix develop .#hub -c cargo build --release --manifest-path hub/Cargo.toml -p ozton-cli
+```
+
+> [!TIP]
+> On NixOS, you can add `inputs.ozton.packages.${pkgs.stdenv.hostPlatform.system}.hub` to `environment.systemPackages` so Ozton Hub shows up right in your app menu with `ozton-cli` on your `PATH`.
+
+## Workspaces overview
+
+Open any robot project folder to unlock all tabs. Toggle the built-in terminal anytime with `Ctrl+\``.
+
+| Tab | What you do there |
+| --- | --- |
+| **Robot** | 3D robot preview paired with `robot.yaml`. Add motors and sensors in 3 clicks (type → port → mount). Import Onshape CAD or GLB models. |
+| **Field** | Start USB, Replay, Simulation, or iPhone camera sessions from **+ Source**. Tile multiple sessions side by side with **Layout**. |
+| **Recordings** | Browse, filter, import, open, and clean up `.log` files in your project’s `runs/` folder. |
+| **Diagnostics** | Event timeline, range counters, per-stage timing, and run comparisons. Click any timestamp to jump straight to that moment in **Field**. |
+| **Tuning** | *(under More)* Fit drivetrain response, coast behavior, and geometry from real logged runs. |
+| **Firmware** | Build standard or logging profiles, inspect staged builds in `.ozton/builds`, upload to slots `1`–`8`, and start/stop slots. |
+| **Settings** | *(under More)* Switch theme, accent color, UI scale, and copy the `ozton-cli mcp` command. |
+
+## Pair an iPhone
+
+Both Wi-Fi and USB tethering work—no cloud needed.
+
+1. Connect the iPhone and computer to the same private Wi-Fi (or plug in via USB with **Personal Hotspot** turned on).
+2. In Hub, open **Field → + Source → Phone camera**.
+3. Pick the reachable interface under **Choose network interface** (default port `8710`).
+4. Click **Start private listener**, then **Show pairing QR**.
+5. On iPhone, open **Ozton Hub → Hub → Scan pairing QR** and point at the screen.
+6. Open **Tools → Field scan** on iPhone and tap **Share live pose**.
+
+> [!NOTE]
+> Keep your pairing QR private—it grants access while the listener is running. If you restart the listener or force-quit the iPhone app, scan the new QR code.
+
+<details>
+<summary>Optional NixOS iPhone companion module</summary>
+
+Add `inputs.ozton.nixosModules.iphoneCompanion` to your system configuration to auto-configure `usbmuxd`, rename the USB tether to `oztoniphone`, and open port `8710`:
+
+```nix
+services.ozton-iphone-companion = {
+  enable = true;
+  interfaces = [ "wlan0" ];
+  port = 8710;
+};
+```
+
+Omit `interfaces` for USB only.
+
+</details>
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+K` / `Ctrl+P` / `F1` | Quick actions palette |
+| `Ctrl+\`` | Toggle Terminal / Output panel |
+| `Ctrl+O` | Open `.log` recording(s) |
+| `Ctrl+S` | Save project changes |
+| `Ctrl+Shift+B` | Build and stage firmware |
+| `Ctrl+Shift+U` | Build and upload |
+| `Ctrl+Shift+R` | Build, upload, and run |
+| `F5` | Play / open recording |
+
+## Compare poses (Robot vs. Sim or iPhone)
+
+1. Open both recordings via **Field → + Source → Replay recording…**.
+2. Choose **Layout → Compare poses**.
+3. Select **Robot** on the left and **Simulation** (or the camera’s robot tag) on the right.
+4. For the same simulator recording, pick **Shared clock**. For separate Brain + iPhone logs, pause both at a visible shared event and click **Use cursor**.
+5. Click **Compare** to see error distributions and jump straight to the worst mismatch.
+
+## Headless CLI & MCP
+
+Every `ozton-cli` command outputs clean JSON (`schema_version: 1`):
+
+```sh
+ozton-cli capabilities
+ozton-cli inspect /path/to/1.log
+ozton-cli channels /path/to/1.log 0
+ozton-cli events /path/to/1.log 0 0 200
+ozton-cli export /path/to/1.log jsonl > telemetry.jsonl
+ozton-cli compare-poses robot.log 0 robot camera.log 0 camera 0.2 1.1 0.5 9.2 8.6
+```
+
+To connect an AI or editor tool via stdio MCP, point it at your `ozton-cli` binary with args `["mcp"]`.

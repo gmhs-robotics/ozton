@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 220" width="820" height="220" font-family="JetBrains Mono, ui-monospace, monospace">
+  <defs>
+    <marker id="cl-gold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#F5C518"/>
+    </marker>
+    <marker id="cl-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#4FBF62"/>
+    </marker>
+    <marker id="cl-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FF7B82"/>
+    </marker>
+  </defs>
+  <rect width="820" height="220" rx="8" fill="#121317"/>
+  <rect x="0.5" y="0.5" width="819" height="219" rx="7.5" fill="none" stroke="#2E3138"/>
+
+  <text x="28" y="34" fill="#ECECEE" font-size="13" font-weight="600">Robot mode lifecycle</text>
+  <text x="28" y="51" fill="#8B8D95" font-size="10.5">Ozton starts, switches, cancels, and safely stops your robot when field control changes.</text>
+
+  <!-- Startup -->
+  <rect x="28" y="92" width="140" height="62" rx="6" fill="#1B1D22" stroke="#3A3C43"/>
+  <text x="98" y="118" text-anchor="middle" fill="#ECECEE" font-size="11.5" font-weight="600">Startup</text>
+  <text x="98" y="135" text-anchor="middle" fill="#8B8D95" font-size="9.5">Init IMU &amp; UI</text>
+
+  <!-- Disabled -->
+  <rect x="212" y="92" width="166" height="62" rx="6" fill="#1B1D22" stroke="#434750"/>
+  <text x="295" y="118" text-anchor="middle" fill="#ECECEE" font-size="11.5" font-weight="600">Disabled</text>
+  <text x="295" y="135" text-anchor="middle" fill="#8B8D95" font-size="9.5">Pick route on Brain</text>
+
+  <!-- Autonomous -->
+  <rect x="430" y="72" width="176" height="50" rx="6" fill="#22242A" stroke="#F5C518"/>
+  <text x="518" y="94" text-anchor="middle" fill="#F5C518" font-size="11.5" font-weight="600">Autonomous</text>
+  <text x="518" y="110" text-anchor="middle" fill="#B7BAC4" font-size="9.5">Runs selected route</text>
+
+  <!-- Driver -->
+  <rect x="430" y="136" width="176" height="50" rx="6" fill="#22242A" stroke="#4FBF62"/>
+  <text x="518" y="158" text-anchor="middle" fill="#4FBF62" font-size="11.5" font-weight="600">Driver Control</text>
+  <text x="518" y="174" text-anchor="middle" fill="#B7BAC4" font-size="9.5">Owns sticks &amp; outputs</text>
+
+  <!-- Stop / Cleanup -->
+  <rect x="652" y="92" width="140" height="62" rx="6" fill="#1B1D22" stroke="#FF7B82"/>
+  <text x="722" y="118" text-anchor="middle" fill="#FF7B82" font-size="11.5" font-weight="600">on_stop()</text>
+  <text x="722" y="135" text-anchor="middle" fill="#B7BAC4" font-size="9.5">Cancels &amp; zeroes</text>
+
+  <!-- Arrows -->
+  <line x1="168" y1="123" x2="206" y2="123" stroke="#F5C518" stroke-width="1.6" marker-end="url(#cl-gold)"/>
+  <line x1="378" y1="112" x2="424" y2="98" stroke="#F5C518" stroke-width="1.6" marker-end="url(#cl-gold)"/>
+  <line x1="378" y1="134" x2="424" y2="158" stroke="#4FBF62" stroke-width="1.6" marker-end="url(#cl-green)"/>
+  <line x1="606" y1="98" x2="646" y2="112" stroke="#FF7B82" stroke-width="1.6" marker-end="url(#cl-red)"/>
+  <line x1="606" y1="160" x2="646" y2="136" stroke="#FF7B82" stroke-width="1.6" marker-end="url(#cl-red)"/>
+</svg>

@@ -1,0 +1,126 @@
+---
+import BaseLayout from "./BaseLayout.astro";
+import Navigation from "../components/Navigation.astro";
+import Footer from "../components/Footer.astro";
+import { SIDEBAR, SITE, flatSidebar } from "../config";
+
+interface Heading {
+  depth: number;
+  slug: string;
+  text: string;
+}
+
+interface Props {
+  title: string;
+  description: string;
+  slug: string;
+  headings: Heading[];
+  editPath: string;
+}
+
+const { title, description, slug, headings, editPath } = Astro.props;
+const currentHref = slug === "index" ? "/docs/" : `/docs/${slug}/`;
+const items = flatSidebar();
+const idx = items.findIndex((i) => i.href === currentHref);
+const prev = idx > 0 ? items[idx - 1] : null;
+const next = idx >= 0 && idx < items.length - 1 ? items[idx + 1] : null;
+const group = SIDEBAR.find((g) => g.items.some((i) => i.href === currentHref));
+const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
+---
+
+<BaseLayout title={title} description={description}>
+  <Navigation showSidebarToggle={true} />
+  <div class="docs-shell">
+    <aside class="docs-sidebar" id="docs-sidebar" aria-label="Documentation navigation">
+      {
+        SIDEBAR.map((section) => (
+          <div class="sidebar-group">
+            <div class="sidebar-title">{section.title}</div>
+            <ul class="sidebar-list">
+              {section.items.map((item) => (
+                <li>
+                  <a
+                    href={item.href}
+                    class:list={["sidebar-link", { active: item.href === currentHref }]}
+                    aria-current={item.href === currentHref ? "page" : undefined}
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </aside>
+
+    <main id="content" class="docs-main">
+      <article class="docs-article">
+        {group && <div class="docs-breadcrumb">{group.title}</div>}
+        <h1>{title}</h1>
+        <p class="docs-desc">{description}</p>
+        <div class="prose">
+          <slot />
+        </div>
+
+        <div class="docs-meta">
+          <a href={`${SITE.editBase}/${editPath}`} target="_blank" rel="noreferrer">
+            Edit this page on GitHub →
+          </a>
+          <span>Ozton Docs</span>
+        </div>
+
+        {(prev || next) && (
+          <nav class="docs-pager" aria-label="Page navigation">
+            {prev ? (
+              <a class="pager-link prev" href={prev.href}>
+                <span class="pager-dir">← Previous</span>
+                <span class="pager-label">{prev.label}</span>
+              </a>
+            ) : (
+              <div />
+            )}
+            {next && (
+              <a class="pager-link next" href={next.href}>
+                <span class="pager-dir">Next →</span>
+                <span class="pager-label">{next.label}</span>
+              </a>
+            )}
+          </nav>
+        )}
+      </article>
+    </main>
+
+    <aside class="docs-toc" aria-label="On this page">
+      {toc.length > 0 && (
+        <>
+          <div class="toc-title">On this page</div>
+          <ul class="toc-list">
+            {toc.map((h) => (
+              <li>
+                <a class:list={["toc-link", `depth-${h.depth}`]} href={`#${h.slug}`}>
+                  {h.text.replace(/#$/, "").trim()}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </aside>
+  </div>
+  <Footer />
+  <script is:inline>
+    (() => {
+      const btn = document.getElementById("sidebar-toggle");
+      const sb = document.getElementById("docs-sidebar");
+      if (btn && sb) {
+        btn.addEventListener("click", () => {
+          sb.classList.toggle("open");
+        });
+        sb.addEventListener("click", (e) => {
+          if (e.target.closest("a")) sb.classList.remove("open");
+        });
+      }
+    })();
+  </script>
+</BaseLayout>

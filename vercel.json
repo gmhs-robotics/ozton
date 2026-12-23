@@ -1,7 +1,30 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "sh docs/install-mdbook.sh",
-  "buildCommand": "docs/.bin/mdbook build docs",
-  "outputDirectory": "docs/book"
+  "installCommand": "npm --prefix docs ci --no-audit --no-fund",
+  "buildCommand": "npm --prefix docs run build",
+  "outputDirectory": "docs/dist",
+  "redirects": [
+    { "source": "/getting-started.html", "destination": "/docs/getting-started/", "permanent": true },
+    { "source": "/introduction.html", "destination": "/docs/", "permanent": true },
+    { "source": "/architecture.html", "destination": "/docs/architecture/", "permanent": true },
+    { "source": "/coordinates.html", "destination": "/docs/coordinates/", "permanent": true },
+    { "source": "/drivetrain.html", "destination": "/docs/drivetrain/", "permanent": true },
+    { "source": "/motion.html", "destination": "/docs/motion/", "permanent": true },
+    { "source": "/localization.html", "destination": "/docs/localization/", "permanent": true },
+    { "source": "/surface-maps.html", "destination": "/docs/surface-maps/", "permanent": true },
+    { "source": "/routes.html", "destination": "/docs/routes/", "permanent": true },
+    { "source": "/mechanisms.html", "destination": "/docs/mechanisms/", "permanent": true },
+    { "source": "/sdk-hub.html", "destination": "/docs/hub/", "permanent": true },
+    { "source": "/sdk-ios.html", "destination": "/docs/ios/", "permanent": true },
+    { "source": "/sdk-sim.html", "destination": "/docs/simulator/", "permanent": true },
+    { "source": "/sim-components.html", "destination": "/docs/sim-components/", "permanent": true },
+    { "source": "/sdk-description.html", "destination": "/docs/robot-yaml/", "permanent": true },
+    { "source": "/sdk-deploy.html", "destination": "/docs/deploy/", "permanent": true },
+    { "source": "/calibration.html", "destination": "/docs/calibration/", "permanent": true },
+    { "source": "/recording.html", "destination": "/docs/recording/", "permanent": true },
+    { "source": "/design-system.html", "destination": "/docs/design-system/", "permanent": true },
+    { "source": "/api.html", "destination": "/docs/api/", "permanent": true },
+    { "source": "/development.html", "destination": "/docs/contributing/", "permanent": true }
+  ]
 }

@@ -2,7 +2,7 @@
 
 This runbook describes how T3 Code, Git, and Basic Memory coordinate work across build and test environments.
 
-For repository rules see [AGENTS.md](../AGENTS.md). For build/test commands see [docs/src/development.md](src/development.md), [hub/ozton-hub/AGENTS.md](../hub/ozton-hub/AGENTS.md), [docs/src/sdk-hub.md](src/sdk-hub.md), and [ios/README.md](../ios/README.md).
+For repository rules see [AGENTS.md](../AGENTS.md). For build/test commands see [docs/src/content/docs/contributing.mdx](src/content/docs/contributing.mdx), [hub/ozton-hub/AGENTS.md](../hub/ozton-hub/AGENTS.md), [docs/src/content/docs/hub.mdx](src/content/docs/hub.mdx), and [ios/README.md](../ios/README.md).
 
 ## Source of truth
 

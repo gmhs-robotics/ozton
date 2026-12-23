@@ -1,0 +1,76 @@
+---
+title: "3D simulator & Onshape"
+description: "Run your real VEX V5 firmware against CAD-driven 3D physics before touching the robot."
+section: "Tools and apps"
+---
+
+import Figure from "../../components/Figure.astro";
+
+Ozton’s simulator runs your real robot code on your laptop using **Rapier 3D**, explicit Onshape mates and gear ratios, battery sag, and omniwheel roller friction. It writes the exact same `.log` files as a physical V5 Brain.
+
+<Figure
+  src="/diagrams/sim-telemetry.svg"
+  alt="Real wheel speed and battery voltage curves plotted from examples/drivetrain-28002a/runs/"
+  caption="Real telemetry from the included 6-second 28002A drivetrain simulation (wheel speed + battery sag)."
+/>
+
+## Try it in 60 seconds
+
+The repository includes a ready-to-drive 6-motor CAD drivetrain in `examples/drivetrain-28002a/`:
+
+1. Launch Hub with `nix run .#hub`.
+2. Open `examples/drivetrain-28002a/Cargo.toml`.
+3. Click **Field → + Source → Simulation** and choose **Empty 12x12**.
+4. Click **Driver Control → Run Driver**.
+5. Drive with **W/S** (forward/back) and **←/→** (steer)—or plug in a V5 Controller / gamepad.
+
+### Reading the colors in the 3D view
+
+- **Cyan (solid robot)** — simulated physical ground truth.
+- **Yellow (translucent robot)** — your firmware’s pose estimate. The gap between them is real drift.
+- **White line** — planned path or target pose from your autonomous code.
+- **Green marker** — starting position.
+
+## Repeat a run from the CLI
+
+Run the included scripted arcade run without opening the GUI:
+
+```sh
+nix develop .#hub
+cargo build --release --locked --manifest-path hub/Cargo.toml -p ozton-cli
+robot="$PWD/examples/drivetrain-28002a"
+
+OZTON_SIM_MODE=driver OZTON_SIM_CONTROLLER_SCRIPT="$robot/arcade.json" \
+  hub/target/release/ozton-cli sim-run "$robot" default empty 6 42
+```
+
+Open the returned `log_path` in **Field → + Source → Replay recording…** to watch it back in 3D.
+
+### Handy environment toggles
+
+| Variable | What it does |
+| --- | --- |
+| `OZTON_SIM_MODE` | `auton` (default), `disabled`, `driver`, or `match` |
+| `OZTON_SIM_START_POSE` | Override start pose as `'x_m,y_m,heading_rad'` |
+| `OZTON_SIM_NO_THERMAL=1` | Skip motor heating |
+| `OZTON_SIM_NO_BATTERY_SAG=1` | Hold battery voltage steady |
+| `OZTON_SIM_NO_WHEEL_SLIP=1` | Disable longitudinal slip cap |
+| `OZTON_SIM_NO_SENSOR_NOISE=1` | Ideal noiseless sensors |
+| `OZTON_SIM_NO_CURRENT_LIMIT=1` | Disable normal current limit |
+| `OZTON_SIM_NO_DRAG=1` | Disable rolling drag and stiction |
+
+## Import your own Onshape robot
+
+1. Save your Onshape API keys (`access_key` and `secret_key`) in `~/.config/ozton/onshape.json` with `chmod 600`. *(Or set `ONSHAPE_ACCESS_KEY` and `ONSHAPE_SECRET_KEY`.)*
+2. Open your robot project in Hub and go to **Robot → Simulation**.
+3. Paste your Onshape assembly URL and click **Fetch from Onshape**.
+4. Review the Brain & Battery (add mocks if not in CAD yet), Smart Port wiring (`robot.yaml`), drivetrain origin, and motor-to-joint assignments.
+5. Click **Save Overrides** and launch **Field → + Source → Simulation**.
+
+> [!NOTE]
+> Wires are never modeled in CAD—all Smart Port wiring lives in `robot.yaml` and `cad/robot.ozcad/overrides.json`.
+
+> [!WARNING]
+> Simulation catches logic, gearing, and control bugs early, but it does **not** replace physical calibration or field testing on the real robot.
+
+Next: see [Simulation components](/docs/sim-components/) for gears, omniwheels, rubber bands, and running non-Ozton vexide projects.

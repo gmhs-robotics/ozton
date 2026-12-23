@@ -1,0 +1,105 @@
+---
+title: "Drivetrains and controls"
+description: "Wire up differential or mecanum motors, read controller sticks, and add driver assists."
+section: "Robot framework"
+---
+
+import Figure from "../../components/Figure.astro";
+
+Ozton splits driving into three clear pieces so you can upgrade sensors or tweak driver feel without rewriting your whole robot.
+
+<Figure
+  src="/diagrams/drivetrain-ownership.svg"
+  alt="Diagram showing Differential/Mecanum, Tracking, and Localization feeding Drivetrain::new, which powers Motion controllers and DriveAssists"
+  caption="Swap tracking sensors or localization without changing how your motors are wired."
+/>
+
+## 1. Pick your drivetrain model
+
+### Differential (tank / arcade)
+
+Most VEX robots use left and right motor groups:
+
+```rust
+use ozton::prelude::*;
+use vexide::prelude::*;
+
+let drive = Differential::new(
+    [
+        Motor::new(p.port_1, Gearset::Blue, Direction::Reverse),
+        Motor::new(p.port_2, Gearset::Blue, Direction::Reverse),
+        Motor::new(p.port_3, Gearset::Blue, Direction::Forward),
+    ],
+    [
+        Motor::new(p.port_4, Gearset::Blue, Direction::Forward),
+        Motor::new(p.port_5, Gearset::Blue, Direction::Forward),
+        Motor::new(p.port_6, Gearset::Blue, Direction::Reverse),
+    ],
+);
+```
+
+> [!TIP]
+> If you also want drive-motor encoders for odometry, wrap each side in `shared_motors!` so both `Differential` and `DifferentialTracking` share the exact same motors.
+
+### Mecanum / X-drive
+
+For robots that strafe sideways, use `Mecanum`. It implements `LateralDrive`, so sideways commands flow smoothly through both driver control and autonomous.
+
+## 2. Basic driver control
+
+Every drivetrain supports `drive_vector(DVec2::new(strafe, forward), turn)` using values from `-1.0` to `1.0`. On a `Differential` drive, `strafe` is simply ignored.
+
+```rust
+use ozton::prelude::*;
+
+let deadband = 0.05;
+let forward = deadzone(input.left_stick.y(), deadband);
+let turn = deadzone(input.right_stick.x(), deadband);
+
+drivetrain.drive_vector(DVec2::new(0.0, forward), turn)?;
+```
+
+Always call `drivetrain.stop_now()?` if the controller disconnects or a routine ends.
+
+## 3. Combine sensors into a full `Drivetrain`
+
+When you are ready for autonomous movement, plug your model, tracking sensors, and localization together:
+
+```rust
+let tracking = Tracking::builder()
+    .with_drive(drive_encoders)
+    .with_orientation(imu)
+    .build()
+    .await?;
+
+let localization = Localization::builder()
+    .with_surface_map(Field::PORTABLE.surface_map())
+    .build(&tracking)?;
+
+let mut drivetrain = Drivetrain::new(drive, tracking, localization);
+```
+
+## 4. Optional driver assists
+
+Want straighter driving or anti-tip protection during driver control? Layer assists on top of your drivetrain without modifying your chassis code:
+
+```rust
+use ozton::{
+    assist::{AntiTipAssist, DriveAssists, HeadingHoldAssist, TiltAxis},
+    drivetrain::Drive,
+};
+
+let mut assists = DriveAssists::new((
+    HeadingHoldAssist::new(1.5, 0.2),
+    AntiTipAssist::new(TiltAxis::Pitch, anti_tip_controller),
+));
+
+let mut drive = assists.apply_to(&mut drivetrain);
+drive.arcade(forward, turn)?;
+```
+
+Other built-in helpers include `Drive::tank`, `CurvatureDrive`, `MotorBalanceAssist`, and `deadzone` / `button_edge`.
+
+## Braking modes
+
+Use `BrakeMode::Coast`, `BrakeMode::Brake`, or `BrakeMode::Hold` to switch stopping behavior explicitly between autonomous and driver control.

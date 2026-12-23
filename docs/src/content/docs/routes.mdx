@@ -1,0 +1,69 @@
+---
+title: "Autonomous routes"
+description: "Register multiple autonomous routines and display a touchscreen selector on the V5 Brain."
+section: "Robot framework"
+---
+
+import Figure from "../../components/Figure.astro";
+
+VEX matches cycle through three states: **Disabled**, **Autonomous**, and **Driver Control**. Ozton handles switching between them, cancelling finished or interrupted routines, and stopping your motors safely.
+
+<Figure
+  src="/diagrams/robot-mode-lifecycle.svg"
+  alt="Robot mode lifecycle diagram from Startup to Disabled, Autonomous, Driver Control, and on_stop"
+  caption="Select your route while disabled. Ozton runs it when Autonomous starts and cleans up on exit."
+/>
+
+## Register routes with `route!`
+
+Implement `OztonCompete` on your robot struct and list every autonomous routine you want on the Brain screen:
+
+```rust
+use ozton::{route, runtime::competition::RobotRoute};
+
+const ROUTES: &'static [RobotRoute<Self>] = &[
+    route!("Forward", Self::forward),
+    route!("Skills", Self::skills),
+    route!("Disable", async |_| Ok(())),
+];
+```
+
+- Routes appear on the Brain screen **in order** and default to the first entry.
+- Add an explicit `"Disable"` no-op route if you want a safe option when you do not want autonomous to run.
+- Omit `ROUTES` for driver-only test programs.
+
+## Match vs. Skills field layouts
+
+If your robot switches field maps between Match and Skills, implement `FieldRoutes` and tag each route:
+
+```rust
+use ozton::runtime::competition::{FieldRoutes, RouteField};
+
+const ROUTES: &'static [RobotRoute<Self>] = &[
+    route!("Disable", async |_| Ok(())),
+    route!("Match", field = RouteField::Match, Self::match_auton),
+    route!("Skills", field = RouteField::Skills, Self::skills),
+];
+```
+
+Ozton calls `prepare_route_field` before running the route. If you swap the `SurfaceMap` while stopped, re-register your starting pose before moving.
+
+## Attach the Brain screen UI
+
+```rust
+use ozton::prelude::*;
+
+let mut ui = Ui::builder(display).build();
+ui.show_initializing("Initializing robot - keep stationary");
+let robot = initialize_hardware().await?;
+Ok(Runtime::new(robot).with_ui(ui))
+```
+
+Customize colors with `.with_theme(...)` or pass a custom background with `.with_background(...)`.
+
+## Switching modes safely
+
+- Leaving Autonomous automatically cancels the running route and scoped `TaskSlot` tasks.
+- Always take explicit ownership of motor outputs in driver control—do not assume a previous autonomous command was cleared on a direct auton → driver transition.
+- Use `mode_changed` to clear software flags without firing old motor commands.
+- Propagate motion errors instead of silently ignoring failed moves.

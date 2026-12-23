@@ -1,0 +1,144 @@
+---
+title: "Your first robot"
+description: "Go from zero to a drivable V5 robot with a Brain route selector in about five minutes."
+section: "Start here"
+---
+
+import Figure from "../../components/Figure.astro";
+
+Start with a V5 Brain, a controller, and at least one motor on each side. Keep the wheels off the ground for your first bench test.
+
+## Prerequisites
+
+- **Rust** (pinned nightly in `rust-toolchain.toml` if building inside the monorepo)
+- **Nix with flakes** *(recommended for Linux & macOS)* — gives you Ozton Hub, the simulator, and matching toolchains with one command
+- A **vexide 0.9.0-beta.1** project (or clone `gmhs-robotics/ozton` to run the included examples right away)
+
+> [!NOTE]
+> Never used Rust on VEX before? Create a basic project using the [vexide docs](https://vexide.dev/docs/prerequisites/) first, then add Ozton as a dependency below.
+
+## 1. Add Ozton to `Cargo.toml`
+
+```toml
+[package]
+name = "my-robot"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ozton = { git = "https://github.com/gmhs-robotics/ozton", branch = "main" }
+vexide = { version = "=0.9.0-beta.1", features = ["macros", "startup", "allocator", "default-sdk"] }
+
+[features]
+logging = ["ozton/logging"]
+
+[package.metadata.v5]
+upload-strategy = "differential"
+slot = 1
+icon = "robot"
+compress = true
+```
+
+> [!TIP]
+> For robot firmware, pin a tested commit with `rev = "<sha>"` so unexpected updates never change robot behavior right before a match.
+
+If you keep your robot folder next to a local clone of Ozton, you can use a path dependency instead:
+
+```toml
+ozton = { path = "../ozton/robot/ozton" }
+```
+
+## 2. Write a minimal `src/main.rs`
+
+Adjust the port numbers, gearset, and motor direction to match your wiring:
+
+```rust
+use std::time::Duration;
+
+use ozton::prelude::*;
+use vexide::{prelude::*, smart::PortError};
+
+struct Robot {
+    drive: Differential,
+    controller: Controller,
+}
+
+impl Robot {
+    async fn forward(&mut self, _ctx: RunContext) -> Result<(), PortError> {
+        self.drive.drive_vector(DVec2::new(0.0, 0.25), 0.0)?;
+        sleep(Duration::from_millis(500)).await;
+        self.drive.stop_now()
+    }
+
+    async fn driver(&mut self, _ctx: RunContext) -> Result<(), PortError> {
+        loop {
+            if let Ok(input) = self.controller.state() {
+                self.drive
+                    .drive_vector(DVec2::new(0.0, input.left_stick.y()), input.right_stick.x())?;
+            } else {
+                self.drive.stop_now()?;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+#[ozton::main]
+async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
+    let robot = Robot {
+        drive: Differential::new(
+            [Motor::new(p.port_1, Gearset::Green, Direction::Reverse)],
+            [Motor::new(p.port_2, Gearset::Green, Direction::Forward)],
+        ),
+        controller: p.primary_controller,
+    };
+    let ui = Ui::builder(p.display).build();
+    Ok(Runtime::new(robot)
+        .with_ui(ui)
+        .on_stop(|r| {
+            let _ = r.drive.stop_now();
+        })
+        .driver(Robot::driver)
+        .routes([Route::new("Forward", Robot::forward)]))
+}
+```
+
+### Quick breakdown
+
+- `Differential::new(left, right)` owns your left and right drive motors.
+- `drive_vector(DVec2::new(0.0, forward), turn)` takes normalized values from `-1.0` to `1.0`. `0.25` means 25% voltage.
+- `#[ozton::main]` sets up vexide and attaches build info when logging is enabled.
+- `Runtime::new(robot)` connects your touchscreen menu, autonomous routes, driver loop, and safe stopping.
+
+<Figure
+  src="/diagrams/robot-mode-lifecycle.svg"
+  alt="Robot mode lifecycle diagram showing Startup, Disabled, Autonomous, Driver Control, and on_stop"
+  caption="Ozton automatically cancels routes and calls on_stop() when field control changes modes."
+/>
+
+## 3. Build and upload
+
+### Option A: Ozton Hub (recommended)
+
+```sh
+nix run .#hub
+```
+
+Open your robot folder in **Ozton Hub**, open **Firmware**, pick slot `1`–`8`, and click **Build & Run**. Toggle **Enable logging** whenever you want live USB data or SD card recordings.
+
+### Option B: Command line
+
+Test-build the included example directly from the Ozton repo:
+
+```sh
+cargo build -p ozton --example first_robot --release --target thumbv7a-vex-v5
+```
+
+## 4. First bench test
+
+1. Select **Forward** on the Brain screen while disabled.
+2. Switch to driver control and gently push the left stick forward.
+3. If the robot spins instead of driving straight, flip `Direction::Reverse` / `Direction::Forward` on the backwards side.
+4. Test the autonomous route in the air first, then on the field.
+
+Next: learn [Coordinates and units](/docs/coordinates/) so your turns and distances always go the right way.

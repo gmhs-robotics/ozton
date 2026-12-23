@@ -1,0 +1,107 @@
+---
+title: "Autonomous motion"
+description: "Drive straight, turn to headings, reach poses, and follow smooth paths using simple building blocks."
+section: "Robot framework"
+---
+
+Pick the simplest command that does the job:
+
+| Goal | Use |
+| --- | --- |
+| Drive forward or backward a set distance | `Basic::drive_distance` |
+| Turn in place to a field angle | `Basic::turn_to_heading` |
+| Drive to an `(x, y)` spot (any final angle) | `Basic::move_to_point` |
+| Arrive at `(x, y)` facing an exact angle | `Boomerang::move_to_pose` (smooth) or `Basic::move_to_pose` (turn-drive-turn) |
+| Follow a precomputed curved path | `PurePursuit`, `Ramsete`, or `LtvLqr` |
+
+## Your first autonomous moves
+
+Once your `drivetrain` has calibrated encoders, localization, and a registered start pose:
+
+```rust
+use ozton::prelude::*;
+
+let motion = Basic::new().with_settling(
+    SettlingConfig::new()
+        .with_position_tolerance(qty!(0.75 in))
+        .with_heading_tolerance(qty!(2 deg)),
+);
+
+motion.drive_distance(&mut drivetrain, qty!(12 in)).await?;
+motion.turn_to_heading(&mut drivetrain, qty!(90 deg)).await?;
+motion.move_to_point(&mut drivetrain, position_xy!(8 in, 12 in)).await?;
+
+Boomerang::new()
+    .with_config(motion.config())
+    .move_to_pose(&mut drivetrain, position_xyh!(0 in, 0 in, 0 deg))
+    .await?;
+```
+
+- Pass a negative distance (like `qty!(-12 in)`) to drive backward.
+- Add `.with_travel(TravelDirection::Backward)` to approach a point or pose in reverse.
+- All headings are absolute field angles (`0°` forward, positive left).
+
+## Define tuning once with `const`
+
+Store your PID gains and speed limits in a reusable constant so every autonomous route shares the same settings:
+
+```rust
+use ozton::{
+    math::control::Pid,
+    motion::{Basic, DriveTuning, MotionConfig, MotionLimits},
+    qty,
+};
+
+const MOTION: MotionConfig = MotionConfig::new()
+    .with_tuning(
+        DriveTuning::new()
+            .with_linear_controller(Pid::new(4.25, 0.0, 0.50, None))
+            .with_angular_controller(Pid::new(3.0, 0.0, 0.22, None)),
+    )
+    .with_limits(MotionLimits::new().with_wheel_speed(qty!(1.2 m/s)));
+
+const BASIC: Basic = Basic::new().with_config(MOTION);
+```
+
+To slow down one delicate move, tweak a copy of `MOTION` for just that line—no global variables needed.
+
+## Following smooth paths
+
+For complex curves, generate trajectory samples on your computer using `Waypoint` and `PathBuilder`, then load and run them on the Brain:
+
+```rust
+use ozton::motion::{PurePursuit, prepare_path};
+
+let path = prepare_path(&drivetrain, MOTION, SAMPLES, GENERATED_LIMITS)?;
+PurePursuit::new()
+    .with_config(MOTION)
+    .run(&mut drivetrain, &path)
+    .await?;
+```
+
+You can also stitch multiple segments together cleanly with `MotionChain`:
+
+```rust
+MotionChain::new()
+    .then(PurePursuit::new().with_config(MOTION).follow(&path_a))
+    .then(Ramsete::new().with_config(MOTION).follow(&path_b))
+    .then_stop(Boomerang::new().with_config(MOTION).to_pose(goal))
+    .run(&mut drivetrain)
+    .await?;
+```
+
+Add `.with_actions(...)` to trigger intakes or lifts at specific points along a path without pausing the drivetrain.
+
+> [!NOTE]
+> Ozton motion controllers never silently reroute around obstacles or ignore errors. If a move times out, loses tracking, or gets cancelled, it returns an `Err` and actively brakes the motors.
+
+<details>
+<summary>Under the hood: path speed limits &amp; follower choices</summary>
+
+- **Pure Pursuit** follows a fixed lookahead circle along the path (`Lookahead::fixed(qty!(0.23 m))`). Great default for most teams.
+- **Ramsete** and **LTV-LQR** track the timed path profile directly.
+- When building paths, Ozton runs a forward/backward wheel-acceleration pass so both left and right sides stay within `MotionLimits::with_wheel_acceleration` through turns.
+- `MotionConfig` groups settings cleanly into `DriveTuning`, `MotionLimits`, `RateFilters`, `SettlingConfig`, `MotionTiming`, `PathConfig`, and `ApproachConfig`.
+- `Swing` turns require both `MotionExecution` and `WheelActuation`.
+
+</details>

@@ -10,7 +10,7 @@ nix run .#hub
 
 Use the launcher to open a project or go directly to **Field sessions**. Field tabs support independent USB captures, replays, simulations, and camera feeds. Turn on **Tile** and pin the sessions you want to see together. Standard field meshes ship inside the Hub, and projects can supply their own assets.
 
-See the [Hub guide](../../docs/src/sdk-hub.md) for workspace controls and private companion setup. See the [verification notes](companion/verification.md) for a loopback camera smoke test. The headless `ozton-cli` uses the same Rust analysis and binary log reader.
+See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls and private companion setup. See the [verification notes](companion/verification.md) for a loopback camera smoke test. The headless `ozton-cli` uses the same Rust analysis and binary log reader.
 
 ## Agent CLI
 

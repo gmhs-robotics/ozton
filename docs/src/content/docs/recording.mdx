@@ -1,0 +1,59 @@
+---
+title: "Recording and replay"
+description: "Capture binary telemetry from the Brain, USB, simulator, or iPhone and inspect every run in 3D."
+section: "Testing and tuning"
+---
+
+import Figure from "../../components/Figure.astro";
+
+Turn on the `logging` feature in firmware to record compact, CRC-checked **OZLOG v4** (`.log`) files. Default standard builds have logging off for zero overhead.
+
+<Figure
+  src="/diagrams/sim-telemetry.svg"
+  alt="Real telemetry plot of left/right wheel speed and battery voltage from a 6-second simulation run"
+  caption="Every producer—Brain SD, Controller USB, Simulator, and iPhone—writes the same binary format."
+/>
+
+## Where recordings come from
+
+| Source | Default location | What it records |
+| --- | --- | --- |
+| **VEX Brain SD card** | `1.log`, `2.log`, … | Pose, robot mode, motor/sensor feedback, mechanisms, diagnostics |
+| **Hub over Controller USB** | `<project>/runs/usb-*.log` | Same firmware packets live without needing an SD card |
+| **3D Simulator** | `<project>/runs/` | Ground truth, CAD joints, game pieces, plus firmware logs |
+| **iPhone Companion** | `<project>/runs/camera-*.log` | Camera GPS pose and robot AprilTag pose |
+
+Open any file in Hub via **Field → + Source → Replay recording…**, or inspect it from the terminal:
+
+```sh
+ozton-cli inspect 1.log
+ozton-cli channels 1.log 0
+ozton-cli export 1.log jsonl > run.jsonl
+```
+
+## Live capture over Controller USB
+
+1. Pair the V5 Controller with the Brain and plug it into your computer.
+2. Start logging-enabled firmware.
+3. In Hub, go to **Field → + Source → USB robot**, pick the Controller, and click **Connect**.
+4. Click **Stop & review** before uploading new firmware so the uploader can use the USB port.
+
+> [!TIP]
+> On a Brain SD card, keep `index.bin` and `index.bin.bak` so run numbering stays sequential. Wait roughly a second after stopping before pulling the card so batched writes finish flushing.
+
+## Key streams at a glance
+
+- `ROBOT_POSE` — `x_m`, `y_m`, `heading_rad` (from `robot`, `simulation`, `camera`, or `fusion`)
+- `CAMERA_POSE` — iPhone camera’s field position and heading
+- `JOINT_POSITION` — named mechanism travel (metres or radians) for 3D CAD animation
+- `COMPETITION_STATUS` — `disabled`, `autonomous`, or `driver_control`
+- `BUILD` & `PROFILE` — git commit provenance and per-stage timing summaries
+
+<details>
+<summary>Under the hood: OZLOG v4 binary format &amp; journals</summary>
+
+- Header: `OZLOG` + version byte `04`. Each record has sync marker `D3 04`, little-endian length, payload (up to 4,096 bytes), and CRC-16/CCITT-FALSE checksum.
+- Readers automatically recover after damaged frames and report counts under `recording_integrity` in CLI/MCP.
+- Desktop Hub, CLI, and MCP also write process JSONL journals under the Hub settings `logs/` folder (find it via `ozton-cli diagnostics-path` or `OZTON_HUB_LOG_DIR`). Paired iPhone scanner summaries flow into that journal every ~5 seconds.
+
+</details>

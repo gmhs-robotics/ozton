@@ -1,0 +1,17 @@
+---
+interface Props {
+  title?: string;
+}
+const { title = "src/main.rs" } = Astro.props;
+---
+
+<div class="code-window">
+  <div class="code-window-bar">
+    <div class="window-dots" aria-hidden="true">
+      <span></span><span></span><span></span>
+    </div>
+    <span>{title}</span>
+    <span style="width:39px" aria-hidden="true"></span>
+  </div>
+  <slot />
+</div>

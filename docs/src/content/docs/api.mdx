@@ -1,0 +1,54 @@
+---
+title: "API and crate map"
+description: "Quick reference to every crate in the Ozton monorepo and how to generate full rustdoc."
+section: "Reference"
+---
+
+Most robot projects only need **one** dependency (`ozton`) and one import:
+
+```rust
+use ozton::prelude::*;
+use vexide::prelude::*;
+```
+
+## Generate exact rustdoc locally
+
+For complete type and method documentation matching your checked-out commit:
+
+```sh
+cargo doc -p ozton --no-deps --open
+```
+
+## Robot framework crates (`robot/`)
+
+| Crate / module | Key types |
+| --- | --- |
+| `ozton::drivetrain` | `Drive`, `LateralDrive`, `Drivetrain`, `Differential`, `Mecanum`, `SharedMotors`, `Footprint`, `BrakeMode`, `WheelGearing` |
+| `ozton::tracking` | `Tracking`, `DifferentialTracking`, `TrackingWheel`, `InertialSensorTracking`, `DistanceTracker`, `MountFrame` |
+| `ozton::localization` | `Localization`, `LocalizationBuilder`, `LocalizationEstimate`, `VelocityConfig` |
+| `ozton::field` | `Field`, `SurfaceMap`, `MotionMap`, `Surface`, `Wall`, `Alliance`, `Side`, `FieldTransform` |
+| `ozton::motion` | `Basic`, `Boomerang`, `PurePursuit`, `Ramsete`, `LtvLqr`, `Holonomic`, `MotionChain`, `DriveAssists` |
+| `ozton::math` / `control` | `Pose`, `DVec2`, `Pid`, `Direction`, `deadzone`, `qty!`, `position_xyzh!`, `PathBuilder` |
+| `ozton::runtime` | `Runtime`, `Route`, `RunContext`, `TaskSlot`, `MotorHealth` |
+| `ozton::ui` | `Ui` Brain touchscreen route selector |
+| `ozton::diagnostics` | Shared OZLOG v4 binary format and `PROFILE` stage timing |
+| `ozton::main` | `#[ozton::main]` entrypoint macro |
+
+## Host Hub & simulator crates (`hub/`)
+
+| Crate | Purpose |
+| --- | --- |
+| `ozton-hub` | Native 3D desktop workspace (`eframe` + `wgpu`) |
+| `ozton-cli` | Headless CLI, JSON-line `serve`, IPC, and stdio MCP server |
+| `ozton-analysis` | Binary log decoder, curve fitting, calibration, and project manager |
+| `ozton-robot` | `robot.yaml` parser, validator, and SI unit types |
+| `ozton-v5` | V5 USB/Controller serial, differential upload, and slot control |
+| `ozton-sim-core` | Rapier 3D physics world, components, sensors, and field layouts |
+| `ozton-sim-onshape` | Onshape REST importer, mate extractor, and VEX part recognizer |
+| `ozton-sim-opt` | Physics calibration, parallel batch runner, and recording codec |
+| `ozton-sim` | Host V5 SDK C ABI bridge (`vex-sdk-mock`) |
+
+## Companion & design
+
+- `ios/` — SwiftUI + Metal iPhone app (`Ozton Hub.xcodeproj`)
+- `design/` — Ozton Design Contract v2.1 (`mark.svg`, `lockup.svg`, `tokens.json`)

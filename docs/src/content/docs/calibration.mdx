@@ -1,0 +1,37 @@
+---
+title: "Calibrating a robot"
+description: "A practical 4-step checklist to make your robot drive straight, turn accurately, and settle cleanly."
+section: "Testing and tuning"
+---
+
+Good PID gains cannot fix wrong measurements. Always verify wiring, gear ratios, wheel diameter, track width, and sensor directions **before** tuning.
+
+## Step 1: Test basic odometry
+
+1. Switch to `Estimator::Odometry` on an open floor with mechanisms stowed.
+2. Keep someone ready at the disable button.
+3. Drive forward/back a measured distance and turn left/right 90° and 180°.
+4. Compare the real tape-measure result against what your logs report. Fix any sign or scale error first.
+
+## Step 2: Fit parameters from logs
+
+Enable `--features logging` during test runs, then open them in Hub’s **Tuning** tab or run `ozton-cli`:
+
+```sh
+./hub/target/release/ozton-cli calibrate trials.csv
+./hub/target/release/ozton-cli step /path/to/1.log 0
+./hub/target/release/ozton-cli fit-response /path/to/1.log 0
+./hub/target/release/ozton-cli fit-feedforward /path/to/1.log 0
+./hub/target/release/ozton-cli tracking-error /path/to/1.log 0
+```
+
+> [!WARNING]
+> Treat fitted gains as **starting suggestions** to test carefully at low speed—never as validated event settings straight out of a script.
+
+## Step 3: Turn on wall localization separately
+
+Once odometry looks honest, measure each distance sensor’s mount with `position_xyzh!`, enable MCL or DSR on a walled field, and compare reported pose against a measured position. If readings are rejected, inspect the mount or wiring instead of loosening safety gates.
+
+## Step 4: Check repeatability
+
+Run the same route 3–5 times while noting battery voltage, settle time, overshoot, and final error. Check `PROFILE` timing in [Recording and replay](/docs/recording/) before chasing small gain tweaks.
