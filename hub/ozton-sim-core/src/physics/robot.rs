@@ -23,6 +23,7 @@ pub(super) struct RobotPhysics {
     pub joint_positions: Vec<f64>,
     pub joint_velocities: Vec<f64>,
     pub mechanics: MechanicalNetwork,
+    pub cables: BTreeMap<String, crate::components::mechanical::cable::InstalledCable>,
     pub rubber_bands: Vec<InstalledBand>,
     pub wheel_colliders: Vec<AnisotropicCollider>,
     pub sensors: super::sensors::Sampling,
@@ -172,6 +173,17 @@ impl RobotPhysics {
             });
         }
         physics.install_rubber_bands(robot);
+        for slide in robot.components.slides.values() {
+            slide.install(robot, &physics.links, sim);
+        }
+        for (id, cable) in &robot.components.cables {
+            let line = crate::components::mechanical::cable::InstalledCable::new(
+                cable,
+                robot,
+                &physics.links,
+            );
+            physics.cables.insert(id.clone(), line);
+        }
         physics
     }
 
