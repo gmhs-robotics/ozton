@@ -6,3 +6,5 @@
 /hub/ozton-v5/target/
 /hub/ozton-robot/target/
 /hub/ozton-robot/Cargo.lock
+.vercel
+.env*
