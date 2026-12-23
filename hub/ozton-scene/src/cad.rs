@@ -1,0 +1,132 @@
+//! Preserve source mesh references and full Onshape paths independent of a particular GPU.
+use std::{collections::HashSet, path::Path};
+
+use glam::Mat4;
+use serde::Deserialize;
+
+#[derive(Debug)]
+pub struct Instance {
+    pub mesh: usize,
+    pub transform: Mat4,
+    pub path: Vec<String>,
+    pub nodes: Vec<usize>,
+}
+pub struct Variant {
+    pub source_mesh: usize,
+    pub slots: Vec<String>,
+}
+pub struct Assembly {
+    pub variants: Vec<Variant>,
+    pub instances: Vec<Instance>,
+    pub unmatched: Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Override {
+    occurrence: Vec<String>,
+    slots: Vec<String>,
+}
+/// Optional, project-owned materials.json sits next to the GLB. Paths are arrays
+/// because Onshape IDs can contain slashes. Never edit the signed CAD bundle.
+pub fn load(doc: &gltf::Gltf, path: &Path) -> Result<Assembly, String> {
+    let overrides: Vec<Override> = match std::fs::read(path.with_file_name("materials.json")) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("materials.json: {e}"))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
+        Err(e) => return Err(e.to_string()),
+    };
+    resolve(doc, &overrides)
+}
+fn resolve(doc: &gltf::Gltf, overrides: &[Override]) -> Result<Assembly, String> {
+    let lib = crate::materials::library()?;
+    let scene = doc
+        .default_scene()
+        .or_else(|| doc.scenes().next())
+        .ok_or("No GLB scene")?;
+    let mut stack: Vec<_> = scene
+        .nodes()
+        .map(|n| (n, Mat4::IDENTITY, vec![], vec![], vec![]))
+        .collect();
+    let mut visited = HashSet::new();
+    let mut used = HashSet::new();
+    let mut variants = Vec::<Variant>::new();
+    let mut instances = vec![];
+    let mut unmatched = vec![];
+    while let Some((node, parent, mut path, mut nodes, mut names)) = stack.pop() {
+        if !visited.insert(node.index()) {
+            return Err("GLB scene contains a cycle or shared node".into());
+        }
+        if let Some(ids) = ozton_sim_onshape::resolve_node_occurrence(&node, !path.is_empty()) {
+            path = ids;
+        }
+        nodes.push(node.index());
+        let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+        let name = node.name().unwrap_or_default();
+        if let Some(mesh) = node.mesh() {
+            let label = if name.is_empty() {
+                mesh.name().unwrap_or("unnamed")
+            } else {
+                name
+            };
+            let colors: Vec<_> = mesh
+                .primitives()
+                .map(|p| {
+                    let [r, g, b, _] = p.material().pbr_metallic_roughness().base_color_factor();
+                    u32::from_be_bytes([0., r, g, b].map(|v| (v * 255.).round() as u8))
+                })
+                .collect();
+            let count = colors.len();
+            let slots = if let Some(rule) = overrides
+                .iter()
+                .find(|r| !path.is_empty() && r.occurrence == path)
+            {
+                if rule.slots.len() != count {
+                    return Err(format!("Wrong slot count for {label}"));
+                }
+                for id in &rule.slots {
+                    lib.get(id)?;
+                }
+                used.insert(path.clone());
+                rule.slots.clone()
+            } else if let Some(ids) = lib.slots(label, &names, &colors) {
+                ids
+            } else {
+                unmatched.push(format!("{label} ({count} surfaces)"));
+                vec![]
+            };
+            let index = variants
+                .iter()
+                .position(|v| v.source_mesh == mesh.index() && v.slots == slots)
+                .unwrap_or_else(|| {
+                    variants.push(Variant {
+                        source_mesh: mesh.index(),
+                        slots,
+                    });
+                    variants.len() - 1
+                });
+            instances.push(Instance {
+                mesh: index,
+                transform,
+                path: path.clone(),
+                nodes: nodes.clone(),
+            });
+        }
+        names.push(name.to_owned());
+        stack.extend(
+            node.children()
+                .map(|child| (child, transform, path.clone(), nodes.clone(), names.clone())),
+        );
+    }
+    if used.len() != overrides.len() {
+        return Err("materials.json has duplicate or unknown occurrences".into());
+    }
+    unmatched.sort();
+    unmatched.dedup();
+    Ok(Assembly {
+        variants,
+        instances,
+        unmatched,
+    })
+}
+
+#[cfg(test)]
+mod tests;

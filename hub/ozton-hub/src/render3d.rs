@@ -1,4 +1,6 @@
 //! WebGPU-backed 3D scene recording and viewport painting for Ozton Hub.
+pub(crate) mod lod;
+mod textures;
 mod wgpu_pass;
 
 use std::{
@@ -59,7 +61,7 @@ pub struct Vertex {
     pub normal: [f32; 3],
     pub uv: Vec2,
     pub color: [u8; 4],
-    pub material: [f32; 2],
+    pub material: [f32; 4],
 }
 
 impl Vertex {
@@ -69,7 +71,7 @@ impl Vertex {
             normal: [0.0, 0.0, 0.0],
             uv,
             color: color.to_rgba8(),
-            material: [0.0, 1.0],
+            material: [0.0, 1.0, 0., 1.],
         }
     }
 
@@ -79,7 +81,7 @@ impl Vertex {
             normal: normal.to_array(),
             uv: Vec2::ZERO,
             color: color.to_rgba8(),
-            material: [metallic, roughness],
+            material: [metallic, roughness, 0., 1.],
         }
     }
 }
@@ -203,6 +205,7 @@ pub(crate) struct TexturedDraw {
 pub(crate) struct ScenePass {
     pub view_proj: Mat4,
     pub camera_pos: Vec3,
+    pub effects: Effects,
     pub static_draws: Vec<(Arc<GpuMeshData>, Mat4, Option<Color>)>,
     pub triangles: Vec<GpuVertex>,
     pub lines: Vec<GpuVertex>,
@@ -210,10 +213,11 @@ pub(crate) struct ScenePass {
 }
 
 impl ScenePass {
-    fn new(view_proj: Mat4, camera_pos: Vec3) -> Self {
+    fn new(view_proj: Mat4, camera_pos: Vec3, effects: Effects) -> Self {
         Self {
             view_proj,
             camera_pos,
+            effects,
             static_draws: Vec::new(),
             triangles: Vec::new(),
             lines: Vec::new(),
@@ -226,11 +230,28 @@ thread_local! {
     static ACTIVE_PASS: RefCell<Option<ScenePass>> = const { RefCell::new(None) };
 }
 
-pub fn set_camera(camera: &dyn Camera) {
+#[derive(Clone, Copy, Default)]
+pub struct Effects {
+    pub detail: bool,
+    pub reflections: bool,
+    pub full_cad: bool,
+}
+
+/// Encode the grain direction in the high bits of the texture layer.
+pub fn surface_params(f: ozton_scene::materials::Finish, axis: usize) -> [f32; 4] {
+    [
+        f.metal,
+        f.rough,
+        (f.surface as usize + 8 * axis) as f32,
+        f.surface.repeat_m().recip(),
+    ]
+}
+
+pub fn set_camera(camera: &dyn Camera, effects: Effects) {
     let vp = camera.matrix();
     let eye = camera.eye();
     ACTIVE_PASS.with(|cell| {
-        *cell.borrow_mut() = Some(ScenePass::new(vp, eye));
+        *cell.borrow_mut() = Some(ScenePass::new(vp, eye, effects));
     });
 }
 
@@ -371,14 +392,21 @@ pub fn draw_sphere(center: Vec3, radius: f32, _texture: Option<&Texture2D>, colo
     });
 }
 
-pub fn paint_viewport(ui: &eg::Ui, rect: eg::Rect, bg: eg::Color32, record: impl FnOnce()) {
+pub fn paint_viewport(
+    ui: &eg::Ui,
+    rect: eg::Rect,
+    bg: eg::Color32,
+    record: impl FnOnce(),
+) -> (usize, usize) {
     if rect.width() < 2.0 || rect.height() < 2.0 {
-        return;
+        return (0, 0);
     }
     ACTIVE_PASS.with(|cell| *cell.borrow_mut() = None);
     record();
-    let Some(pass) = take_scene_pass() else {
-        return;
+    let Some(mut pass) = take_scene_pass() else {
+        return (0, 0);
     };
+    let stats = lod::select(&mut pass, rect.size() * ui.ctx().pixels_per_point().max(1.));
     wgpu_pass::paint_pass(ui, rect, bg, pass);
+    stats
 }

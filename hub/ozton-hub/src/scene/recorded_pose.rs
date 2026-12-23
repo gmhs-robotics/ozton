@@ -1,53 +1,17 @@
 //! Field poses from camera observations and offline fusion.
-use super::{Config, Pose, Session, Trail, ground, line};
-use crate::{
-    log::Row,
-    render3d::{Color, ORANGE, SKYBLUE},
-};
+use ozton_scene::poses::{Source as Stream, MAX_AGE_S};
 
-const MAX_AGE_S: f64 = 0.5;
+use super::{ground, line, Config, Pose, Session, Trail};
+use crate::render3d::{Color, ORANGE, SKYBLUE};
 
 #[derive(Clone, Copy)]
-pub(super) enum Source {
-    Camera,
-    Fusion,
-}
-
+pub(super) struct Source(pub Stream);
 impl Source {
-    fn stream(self) -> &'static str {
-        match self {
-            Self::Camera => "ROBOT_POSE [source=camera]",
-            Self::Fusion => "ROBOT_POSE [source=fusion]",
-        }
-    }
-
     fn color(self) -> Color {
-        match self {
-            Self::Camera => SKYBLUE,
-            Self::Fusion => ORANGE,
+        match self.0 {
+            Stream::Camera => SKYBLUE,
+            Stream::Fusion => ORANGE,
         }
-    }
-
-    fn pose(self, row: &Row) -> Option<Pose> {
-        let identity = &crate::field_map::field_map().identity;
-        let id = row.text("field_map_id");
-        let revision = row.num("field_map_revision");
-        let compatible = match self {
-            Self::Camera => id == identity.id && revision == Some(f64::from(identity.revision)),
-            Self::Fusion => {
-                (id.is_empty() || id == identity.id)
-                    && revision.is_none_or(|revision| revision == f64::from(identity.revision))
-            }
-        };
-        compatible.then(|| Pose::read(row)).flatten()
-    }
-
-    pub(super) fn at(self, session: &Session, time: f64) -> Option<Pose> {
-        let row = session.latest(self.stream(), time)?;
-        if time - row.time? > MAX_AGE_S {
-            return None;
-        }
-        self.pose(row)
     }
 
     pub(super) fn draw(
@@ -58,8 +22,8 @@ impl Source {
         model: Option<&crate::models::RobotModel>,
     ) {
         let mut previous = None;
-        for (at, row) in trail.rows(session, self.stream()) {
-            let Some(position) = self.pose(row) else {
+        for (at, row) in trail.rows(session, self.0.stream()) {
+            let Some(position) = self.0.pose(row).map(Pose::from) else {
                 previous = None;
                 continue;
             };
@@ -80,7 +44,7 @@ impl Source {
             }
             previous = Some((at, identity, position));
         }
-        if let Some(position) = self.at(session, trail.cursor) {
+        if let Some(position) = self.0.at(session, trail.cursor).map(Pose::from) {
             super::chassis(position, cfg, model);
             super::outline(position, cfg, 0.028, self.color());
         }

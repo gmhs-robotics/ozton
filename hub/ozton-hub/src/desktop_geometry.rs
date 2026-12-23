@@ -154,13 +154,7 @@ fn load_field(
         return None;
     }
     if let Some(directory) = directory {
-        match models::Assets::load(
-            directory,
-            cfg.width_m,
-            cfg.length_m,
-            cfg.override_goals,
-            cfg.initial_objects,
-        ) {
+        match models::Assets::load(directory, cfg.width_m, cfg.length_m, cfg.override_goals) {
             Ok(assets) => return Some(assets),
             Err(error) => feedback.error(format!("Using the bundled CAD field. {error}")),
         }

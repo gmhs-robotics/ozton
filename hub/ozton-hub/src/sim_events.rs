@@ -1,156 +1,6 @@
-//! Unified binary event codec and time-indexed queries for simulation records
-//! (`ROBOT_POSE`, `JOINT_POSITION`, `SIM_PIECES`, `SIM_SCORE`) stored in the standard
-//! `ozton-diagnostics::wire` binary `.log` format.
-//!
-//! Because USB, Replay, and Simulation all share the same binary event stream,
-//! scrubbing live simulations or replaying saved simulation `.log` files uses
-//! one identical decoding and 3D rendering pipeline.
+pub use ozton_scene::simulation::*;
 
-use ozton_sim_core::{
-    protocol::{BodyPose, ScreenPlane},
-    ScoreBreakdown,
-};
-pub use ozton_sim_opt::recording::*;
-
-use crate::{
-    log::{Row, Session},
-    scene::{DynamicPiece, TruthPose3D},
-};
-
-#[derive(Clone, Copy, Debug)]
-pub struct SessionTruth {
-    pub pose: TruthPose3D,
-    pub v_right_mps: f32,
-    pub v_fwd_mps: f32,
-    pub omega_radps: f32,
-    pub slip_left_mps: f32,
-    pub slip_right_mps: f32,
-    pub colliding: bool,
-    pub battery_v: f32,
-    pub battery_current_a: f32,
-    pub battery_capacity_pct: f32,
-}
-
-fn read_truth_row(r: &Row) -> Option<SessionTruth> {
-    Some(SessionTruth {
-        pose: TruthPose3D {
-            x: r.num("x_m")? as f32,
-            y: r.num("y_m")? as f32,
-            z: r.num("z_m").unwrap_or(0.0) as f32,
-            heading: r.num("heading_rad")? as f32,
-            pitch: r.num("pitch_rad").unwrap_or(0.0) as f32,
-            roll: r.num("roll_rad").unwrap_or(0.0) as f32,
-        },
-        v_right_mps: r.num("vx_mps").unwrap_or(0.0) as f32,
-        v_fwd_mps: r.num("vy_mps").unwrap_or(0.0) as f32,
-        omega_radps: r.num("omega_radps").unwrap_or(0.0) as f32,
-        slip_left_mps: r.num("slip_left_mps").unwrap_or(0.0) as f32,
-        slip_right_mps: r.num("slip_right_mps").unwrap_or(0.0) as f32,
-        colliding: r.text("colliding") == "true" || r.num("colliding").is_some_and(|v| v > 0.5),
-        battery_v: r.num("battery_v").unwrap_or(12.8) as f32,
-        battery_current_a: r.num("battery_current_a").unwrap_or(0.0) as f32,
-        battery_capacity_pct: r.num("battery_capacity_pct").unwrap_or(100.0) as f32,
-    })
-}
-
-/// Interpolated 3D simulator truth at timestamp `t` (works for both live Simulation and saved Replay!).
-pub fn sim_truth_at(s: &Session, t: f64) -> Option<SessionTruth> {
-    let indices = s.streams.get(SIM_POSE_STREAM)?;
-    if indices.is_empty() {
-        return None;
-    }
-    let end = indices.partition_point(|&i| s.rows[i].time.is_some_and(|v| v <= t));
-    let before = end.checked_sub(1).and_then(|idx| {
-        let row = &s.rows[indices[idx]];
-        Some((row.time?, read_truth_row(row)?))
-    });
-    let after = indices.get(end).and_then(|&i| {
-        let row = &s.rows[i];
-        Some((row.time?, read_truth_row(row)?))
-    });
-    match (before, after) {
-        (Some((t0, a)), Some((t1, b))) if t1 > t0 + 1e-6 && t1 - t0 < 0.5 => {
-            let u = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32;
-            let dh = (b.pose.heading - a.pose.heading + std::f32::consts::PI)
-                .rem_euclid(std::f32::consts::TAU)
-                - std::f32::consts::PI;
-            Some(SessionTruth {
-                pose: TruthPose3D {
-                    x: a.pose.x + (b.pose.x - a.pose.x) * u,
-                    y: a.pose.y + (b.pose.y - a.pose.y) * u,
-                    z: a.pose.z + (b.pose.z - a.pose.z) * u,
-                    heading: a.pose.heading + dh * u,
-                    pitch: a.pose.pitch + (b.pose.pitch - a.pose.pitch) * u,
-                    roll: a.pose.roll + (b.pose.roll - a.pose.roll) * u,
-                },
-                ..a
-            })
-        }
-        (Some((_, a)), _) => Some(a),
-        (None, Some((_, b))) => Some(b),
-        (None, None) => None,
-    }
-}
-
-pub fn screen_plane_at(s: &Session, t: f64) -> Option<ScreenPlane> {
-    let plane: ScreenPlane =
-        serde_json::from_str(s.latest(SIM_POSE_STREAM, t)?.text("screen_plane")).ok()?;
-    plane.is_valid().then_some(plane)
-}
-
-pub fn display_chunks_at(s: &Session, t: f64) -> Option<Vec<&str>> {
-    chunks_at(s, KIND_SIM_DISPLAY, t, MAX_DISPLAY_CHUNKS)
-}
-
-pub fn sim_bodies_at(s: &Session, t: f64) -> Option<std::collections::BTreeMap<String, BodyPose>> {
-    let chunks = chunks_at(s, KIND_SIM_BODIES, t, usize::MAX)?;
-    serde_json::from_slice(&decode_chunks(chunks)?).ok()
-}
-
-fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&'a str>> {
-    let indices = s.streams.get(kind)?;
-    let end = indices.partition_point(|&i| s.rows[i].time.is_some_and(|time| time <= t));
-    let last = &s.rows[*indices.get(end.checked_sub(1)?)?];
-    let count = last.num("chunks")? as usize;
-    if !(1..=max).contains(&count) {
-        return None;
-    }
-    indices
-        .get(end.checked_sub(count)?..end)?
-        .iter()
-        .enumerate()
-        .map(|(i, &row)| {
-            let row = &s.rows[row];
-            (row.timestamp_us == last.timestamp_us
-                && row.num("chunk") == Some(i as f64)
-                && row.num("chunks") == Some(count as f64))
-            .then(|| row.text("b64"))
-        })
-        .collect()
-}
-
-pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
-    let row = s.latest(KIND_SIM_PIECES, t)?;
-    let b64 = row.label("b64")?;
-    let list = decode_pieces(b64)?;
-    if list.is_empty() {
-        return None;
-    }
-    Some(
-        list.into_iter()
-            .filter(|p| p.active)
-            .map(|p| DynamicPiece {
-                is_cup: p.kind_code == 1,
-                variant: p.variant,
-                x_m: p.x_m,
-                y_m: p.y_m,
-                z_m: p.z_m,
-                q: p.quat_mq,
-            })
-            .collect(),
-    )
-}
-
+use crate::log::Session;
 pub fn field_layout(id: &str) -> Option<crate::scene::FieldLayout> {
     use crate::scene::FieldLayout;
     match id {
@@ -167,21 +17,16 @@ pub fn recorded_layout(session: &Session) -> Option<crate::scene::FieldLayout> {
     field_layout(&score.field_id)
 }
 
-pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
-    let row = s.latest(KIND_SIM_SCORE, t)?;
-    let text = row.label("json")?;
-    serde_json::from_str(text).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use ozton_diagnostics::wire::{
         self,
         transport::{wrap, Receiver},
     };
-    use ozton_sim_core::{TruthSnapshot, WirePiece};
+    use ozton_sim_core::{protocol::BodyPose, ScoreBreakdown, TruthSnapshot, WirePiece};
 
     use super::*;
+    use crate::log::Row;
 
     #[test]
     fn body_poses_follow_the_cursor_in_recordings() {
@@ -281,16 +126,22 @@ mod tests {
             velocity: 0.1,
             is_prismatic: true,
         }];
-        let pieces = vec![WirePiece {
-            kind_code: 1,
-            variant: 0,
-            active: true,
-            moved: true,
-            x_m: 0.6,
-            y_m: 0.6,
-            z_m: 0.0825,
-            quat_mq: [0.0, 0.0, 0.0, 1.0],
-        }];
+        let pieces = vec![
+            WirePiece {
+                active: false,
+                ..Default::default()
+            },
+            WirePiece {
+                kind_code: 1,
+                variant: 0,
+                active: true,
+                moved: true,
+                x_m: 0.6,
+                y_m: 0.6,
+                z_m: 0.0825,
+                quat_mq: [0.0, 0.0, 0.0, 1.0],
+            },
+        ];
         let score = ScoreBreakdown {
             field_id: "empty".into(),
             blue_score: 18,
@@ -339,6 +190,13 @@ mod tests {
         let ps = sim_pieces_at(session, 0.0).expect("pieces decoded from .log");
         assert_eq!(ps.len(), 1);
         assert!(ps[0].is_cup);
+        assert_eq!(ps[0].index, 1);
+        let cursor = ozton_scene::replay::Frame::at(session, 0.0);
+        assert_eq!(cursor.joints().count(), 1);
+        assert!(cursor.robot_relative().is_none());
+        assert!(ozton_scene::replay::Frame::at(session, -0.1)
+            .truth()
+            .is_none());
 
         let sc = sim_score_at(session, 0.0).expect("score decoded from .log");
         assert_eq!(sc.blue_score, 18);

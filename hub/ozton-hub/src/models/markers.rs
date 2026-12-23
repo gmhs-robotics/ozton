@@ -1,8 +1,7 @@
 //! Optical references mounted on the native CAD geometry.
 
+use super::{rgb, Model};
 use crate::render3d::*;
-
-use super::{Model, rgb};
 
 /// Black cells, left to right, in the five Override tagCircle21h7 targets.
 /// The full 9-cell grid includes the reversed border used by this family.
@@ -134,7 +133,7 @@ mod tests {
 
     #[test]
     fn cad_goal_mounts_accept_full_size_tag_faces() {
-        let game = Model::bundled(include_bytes!("../../models/override.glb")).unwrap();
+        let game = Model::bundled(ozton_scene::field::FIXTURES).unwrap();
         for root in ["goal_short", "goal_alliance", "goal_tall"] {
             let mesh = goal_tags(&game, root, Vec3::ZERO, 0).unwrap();
             assert_eq!(mesh.indices.len(), 4 * 9 * 9 * 6);

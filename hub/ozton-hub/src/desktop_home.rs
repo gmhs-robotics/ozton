@@ -141,13 +141,15 @@ impl App {
                     .inner_margin(eg::Margin::symmetric(13, 7))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new(title).strong());
+                            ui.label(RichText::new(title).strong()).on_hover_text(hint);
                             ui.with_layout(eg::Layout::right_to_left(eg::Align::Center), |ui| {
-                                if ui.small_button("Reset view").on_hover_text(hint).clicked() {
+                                if ui
+                                    .toggle_value(&mut self.preview_field, "Field")
+                                    .on_hover_text("Show the competition field around the robot")
+                                    .changed()
+                                {
                                     self.preview.reset_camera();
                                 }
-                                ui.toggle_value(&mut self.preview_field, "Field")
-                                    .on_hover_text("Show the competition field around the robot");
                             });
                         });
                     });
@@ -159,8 +161,14 @@ impl App {
                 let visible_rect = rect.intersect(ui.clip_rect());
                 if visible_rect.is_positive() {
                     self.viewport = Some(visible_rect);
-                    self.preview.camera_input(ui, &response, rect);
+                    let view = if self.preview_field {
+                        crate::desktop_replay::SceneView::Field
+                    } else {
+                        crate::desktop_replay::SceneView::Robot
+                    };
+                    self.preview.scene_camera_input(ui, &response, rect, view);
                     self.paint_robot_preview(ui, &response, rect);
+                    self.preview.navigation(ui, visible_rect);
                 }
             });
     }

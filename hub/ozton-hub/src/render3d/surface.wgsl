@@ -1,0 +1,134 @@
+struct FrameUniforms {
+    view_proj: mat4x4<f32>,
+    camera_pos: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> frame: FrameUniforms;
+
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) material: vec4<f32>,
+    @location(4) local: vec3<f32>,
+};
+
+@vertex
+fn vs_static(
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) material: vec4<f32>,
+    @location(4) m0: vec4<f32>,
+    @location(5) m1: vec4<f32>,
+    @location(6) m2: vec4<f32>,
+    @location(7) m3: vec4<f32>,
+    @location(8) n0: vec3<f32>,
+    @location(9) n1: vec3<f32>,
+    @location(10) n2: vec3<f32>,
+    @location(11) tint: vec4<f32>,
+) -> VsOut {
+    let model = mat4x4<f32>(m0, m1, m2, m3);
+    let normal_mat = mat3x3<f32>(n0, n1, n2);
+    let world_p = model * vec4<f32>(pos, 1.0);
+    var out: VsOut;
+    out.pos = frame.view_proj * world_p;
+    out.world_pos = world_p.xyz;
+    let n_len = length(normal);
+    if (n_len > 0.05) {
+        out.world_normal = normalize(normal_mat * normal);
+    } else {
+        out.world_normal = vec3<f32>(0.0, 0.0, 0.0);
+    }
+    out.color = select(color, tint, tint.a > 0.0);
+    out.local = pos;
+    out.material = material;
+    return out;
+}
+
+@vertex
+fn vs_dynamic(
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec4<f32>,
+    @location(3) material: vec4<f32>,
+) -> VsOut {
+    var out: VsOut;
+    out.pos = frame.view_proj * vec4<f32>(pos, 1.0);
+    out.world_pos = pos;
+    let n_len = length(normal);
+    if (n_len > 0.05) {
+        out.world_normal = normalize(normal);
+    } else {
+        out.world_normal = vec3<f32>(0.0, 0.0, 0.0);
+    }
+    out.color = color;
+    out.local = pos;
+    out.material = material;
+    return out;
+}
+
+@group(0) @binding(1) var tiles: texture_2d_array<f32>;
+@group(0) @binding(2) var tile_sampler: sampler;
+
+// Project in the original mesh's metre coordinates. Keep the longest axis
+// along U on the sides of extrusions and use the cross section on end caps.
+fn project(p: vec3<f32>, axis: u32, face: vec3<f32>) -> vec2<f32> {
+    if face.x > max(face.y,face.z) { return select(p.yz,p.zy,axis==2u); }
+    if face.y > face.z { return select(p.xz,p.zx,axis==2u); }
+    return select(p.xy,p.yx,axis==1u);
+}
+
+// Analytic softboxes. Widen the lobes and conserve their integrated brightness
+// as the finish gets rougher. No screen-space or secondary scene pass.
+fn studio(r: vec3<f32>, rough: f32) -> vec3<f32> {
+    let blur = rough*rough;
+    let sky = mix(vec3(0.16,0.15,0.14),vec3(0.67,0.72,0.80),smoothstep(-0.25-blur,0.35+blur,r.y));
+    let spread = 0.045+blur*blur;
+    let key = exp((dot(r,normalize(vec3(-0.52,0.78,0.36)))-1.0)/spread);
+    let strip = exp(-(r.x-0.68)*(r.x-0.68)/(0.006+spread*0.18))*max(r.y,0.0);
+    return sky + vec3(0.19*key/spread + 0.12*strip/spread);
+}
+
+@fragment
+fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let flags = u32(frame.camera_pos.w);
+    var albedo = in.color.rgb;
+    var rough = in.material.y;
+    var n = normalize(in.world_normal) * select(-1.0,1.0,front);
+    if (flags & 1u) != 0u {
+        let layer = u32(round(in.material.z));
+        let face = abs(cross(dpdx(in.local),dpdy(in.local)));
+        let uv = project(in.local,layer>>3u,face)*in.material.w;
+        let du = dpdx(uv);
+        let dv = dpdy(uv);
+        let dx = dpdx(in.world_pos);
+        let dy = dpdy(in.world_pos);
+        if (layer & 7u) != 0u {
+            let tile = textureSampleGrad(tiles,tile_sampler,uv,i32(layer & 7u),du,dv)-vec4(0.5);
+            let t = cross(dy,n)*du.x + cross(n,dx)*dv.x;
+            let b = cross(dy,n)*du.y + cross(n,dx)*dv.y;
+            let scale = inverseSqrt(max(max(dot(t,t),dot(b,b)),1e-18));
+            n = normalize(n + scale*(t*tile.r+b*tile.g));
+            rough = clamp(rough+tile.b,0.08,1.0);
+            albedo *= 1.0+tile.a;
+        }
+    }
+    if dot(in.world_normal,in.world_normal)<0.01 {return in.color;}
+    let key = max(dot(n,normalize(vec3(-0.52,0.78,0.36))),0.0);
+    let fill = max(dot(n,normalize(vec3(0.77,0.34,-0.54))),0.0);
+    let light = 0.52 + 0.13*n.y + 0.52*key + 0.28*fill;
+    if (flags & 2u)==0u {
+        return vec4(albedo*sqrt(light),in.color.a);
+    }
+    let linear = pow(max(albedo,vec3(0.0)),vec3(2.2));
+    let v = normalize(frame.camera_pos.xyz-in.world_pos);
+    let metal = in.material.x;
+    let f0 = mix(vec3(0.04),linear,metal);
+    let fresnel = f0 + (max(vec3(1.0-rough),f0)-f0)*pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
+    let specular = studio(reflect(-v,n),rough)*fresnel;
+    let diffuse = linear*(1.0-metal)*(vec3(1.0)-fresnel)*light;
+    let lit = diffuse+specular;
+    let display = lit/(vec3(1.0)+max(lit-vec3(0.8),vec3(0.0)));
+    return vec4(pow(display,vec3(1.0/2.2)),in.color.a);
+}

@@ -1,0 +1,27 @@
+# Metres. Offsets align the visual mesh origins to the competition field.
+span = 3.5668
+tile_pitch = 0.598058
+tile_height = 0.000711
+tape_height = 0.0015
+loader = [1.7342, 1.4926]
+toggle_offset = 0.0318
+pins = [["yellow","yellow"],["blue","yellow"],["red","yellow"],["blue","red"],["red","blue"]]
+cups = [["grey","clear"],["clear","grey"]]
+
+[tags]
+north_west = 4
+north_east = 3
+west_north = 1
+east_north = 2
+midfield = 0
+west_south = 2
+east_south = 1
+south_west = 3
+south_east = 4
+
+[bindings]
+mount = "graphite"
+goal = "graphite"
+alliance = "graphite"
+toggle = "yellow"
+perimeter = "aluminum"

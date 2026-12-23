@@ -104,11 +104,13 @@ Use the `LOCALIZATION_RANGE` index for the scene's sensor key. `override_goals` 
 
 ## Vsim reference audit
 
-The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340,784-byte stylesheet. The HTML identifies Three.js r186; the entry point references dynamically loaded boot, state, store, GLTFLoader, and ModelLoader modules not present in the archive. The stylesheet contains replay transport, camera selection, event rail, speed controls, and autonomous editor/inspector selectors. It does not contain field or robot meshes, field textures, replay logic, or physics implementation. The independent replay UI uses the useful interaction concepts (camera modes, timeline, event navigation, inspector), not their proprietary implementation. A subsequent HAR and boot module supplied the 23 captured models; the user states redistribution is authorized. The 11 field-only native-ready GLBs are committed to models/; the robot models are excluded. The loader uses standard GLB only, no Vsim code, encryption, physics, or network requests.
+The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340,784-byte stylesheet. The HTML identifies Three.js r186; the entry point references dynamically loaded boot, state, store, GLTFLoader, and ModelLoader modules not present in the archive. The stylesheet contains replay transport, camera selection, event rail, speed controls, and autonomous editor/inspector selectors. It does not contain field or robot meshes, field textures, replay logic, or physics implementation. The independent replay UI uses the useful interaction concepts (camera modes, timeline, event navigation, inspector), not their proprietary implementation. A subsequent HAR and boot module supplied the 23 captured models; the user states redistribution is authorized. The field pack retains the original mesh attribution and only the parts used by Override.
 
-## Detailed model pack
+## Scene assets
 
-The checked-in `models/` directory contains 11 field and scoring-object GLBs and `SHA256SUMS`. The viewer bundles `field.glb` and `override.glb` for the field, goals, and fixtures.
+The shared scene library loads field geometry and layout from `assets/fields/override/` and assigns CAD finishes from `assets/parts/vex.toml` and `assets/materials/catalog.toml`. Robot geometry stays in the project CAD bundle. See [ozton-scene](../ozton-scene/README.md) for the asset format.
+
+Click a cube face, edge, or corner to align the view. Drag the cube to orbit. Double-click it or press Home over the viewport to frame the scene. The top-right controls pan, zoom and toggle surface detail and studio reflections. The dropdown also offers **Full CAD geometry** to override automatic mesh detail at all distances. All three options start off.
 
 In **Robot setup**, select a numbered device marker in the 3D preview to edit the smart port and surveyed mount. Save hardware changes to `robot.yaml`. The **Simulation** tab imports the canonical Onshape CAD bundle (`cad/robot.ozcad/`) from an Onshape assembly URL and persists manual overrides in `cad/robot.ozcad/overrides.json`. Use **Model & field** to bind replay joints to Onshape occurrences.
 

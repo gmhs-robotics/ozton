@@ -1,0 +1,32 @@
+# Ozton scene
+
+A Rust library for field placement, CAD materials and playback. Hub owns GPU buffers, cameras and viewport controls. The library reads the original CAD and decoded sessions without a graphics context.
+
+## Assets
+
+- `assets/fields/override/` contains the base geometry, game fixtures and layout. GLB root names identify reusable parts. The layout binds their surfaces to catalog IDs. Match and skills placements come from the simulation field specification.
+- `assets/materials/catalog.toml` defines sRGB swatches, linear roughness and metallic factors, optional opacity, transmission, index of refraction and surface type. These values approximate the visible finishes. They have no effect on physics.
+- `assets/parts/vex.toml` maps VEX numbers, cleaned Onshape labels and assembly-specific feature names. Multi-surface parts use the source GLB color factors as identifiers within that part. Unrecognized assignments keep the source appearance and appear in the Hub journal.
+- `texture::Surface::tile` produces repeatable 512 × 512 linear RGBA8 tiles. Subtract 0.5 from each channel to read tangent slopes in RG, roughness offset in B and relative albedo variation in A. Use `repeat_m()` for the physical repeat distance. Hub embeds filtered mip levels starting at 256 × 256.
+
+## Robot geometry
+
+Keep the full-resolution GLB in the project CAD bundle. Each instance references a source mesh and retains its node chain, occurrence path and transform. Materials are assigned before Hub builds viewport levels of detail. A specific occurrence can use a different finish without changing other copies of the mesh.
+
+An optional `materials.json` beside `meshes.glb` contains an array of overrides. Use the complete occurrence path and one catalog ID for each original primitive in GLB order.
+
+```json
+[
+  {"occurrence": ["assembly-id", "part-id"], "slots": ["aluminum"]}
+]
+```
+
+Duplicate or missing paths, unknown materials and incorrect slot counts produce load errors. Reload the project after editing the file. Keep a copy of local overrides when replacing the CAD bundle.
+
+## Playback
+
+Sample `replay::Frame::at(session, seconds)` on the recording timeline. Query pose, joint, simulator body and piece tracks independently. Missing tracks remain absent. Robot-relative body playback uses the chassis pose at the body snapshot timestamp. A piece retains its original index even when other pieces go inactive.
+
+Robot and field data use metres, right / forward / up, and radians. The glTF view maps these coordinates to (right, up, −forward). Piece quaternions are XYZW in view coordinates. Apply the project CAD alignment and unit scale before placing the assembly.
+
+Run `cargo test --manifest-path hub/Cargo.toml --locked -p ozton-scene -p ozton-hub` from the repository root to check the catalog against the drivetrain example, playback, viewport shaders and detail selection.

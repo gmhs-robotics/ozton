@@ -4,7 +4,7 @@ use std::sync::{
     Arc,
 };
 
-use crate::render3d::{self, Mat4, Mesh};
+use crate::render3d::{self, Mat4, Mesh, Vec3};
 
 static NEXT_MESH_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -14,7 +14,7 @@ pub struct GpuVertex {
     pub pos: [f32; 3],
     pub normal: [f32; 3],
     pub color: [f32; 4],
-    pub material: [f32; 2], // [metallic, roughness]
+    pub material: [f32; 4],
 }
 
 impl GpuVertex {
@@ -29,7 +29,7 @@ impl GpuVertex {
             pos,
             normal,
             color,
-            material: [metallic, roughness],
+            material: [metallic, roughness, 0., 1.],
         }
     }
 
@@ -38,12 +38,18 @@ impl GpuVertex {
             pos,
             normal: [0.0, 0.0, 0.0],
             color,
-            material: [0.0, 1.0],
+            material: [0.0, 1.0, 0., 1.],
         }
     }
 }
 
+pub(crate) struct Detail {
+    pub center: Vec3,
+    pub half: Vec3,
+    pub levels: Vec<(f32, Arc<GpuMeshData>)>,
+}
 pub(crate) struct GpuMeshData {
+    pub detail: Option<Detail>,
     pub id: u64,
     pub cull_back: bool,
     pub has_transparency: bool,
@@ -62,6 +68,7 @@ impl GpuMesh {
         let has_transparency = vertices.iter().any(|v| v.color[3] < 0.99);
         Ok(Self {
             data: Arc::new(GpuMeshData {
+                detail: None,
                 id: NEXT_MESH_ID.fetch_add(1, Ordering::Relaxed),
                 cull_back,
                 has_transparency,
@@ -72,21 +79,33 @@ impl GpuMesh {
     }
 
     /// Stores indexed geometry once so repeated CAD parts share GPU buffers.
-    pub fn from_indexed(vertices: &[GpuVertex], indices: &[u32]) -> Result<Self, String> {
+    pub fn from_indexed(vertices: Vec<GpuVertex>, indices: Vec<u32>) -> Self {
         let has_transparency = vertices.iter().any(|v| v.color[3] < 0.99);
-        Ok(Self {
+        Self {
             data: Arc::new(GpuMeshData {
+                detail: None,
                 id: NEXT_MESH_ID.fetch_add(1, Ordering::Relaxed),
                 cull_back: false,
                 has_transparency,
-                vertices: vertices.to_vec(),
-                indices: indices.to_vec(),
+                vertices,
+                indices,
             }),
-        })
+        }
+    }
+    pub fn triangles(&self) -> usize {
+        self.data.indices.len() / 3
+    }
+    pub fn with_levels(mut self, min: Vec3, max: Vec3, levels: Vec<(f32, Self)>) -> Self {
+        Arc::get_mut(&mut self.data).expect("new mesh").detail = Some(Detail {
+            center: (min + max) * 0.5,
+            half: (max - min) * 0.5,
+            levels: levels.into_iter().map(|(e, m)| (e, m.data)).collect(),
+        });
+        self
     }
 
     /// Converts CPU meshes into persistent GPU-backed mesh buffers.
-    pub fn from_mq_meshes(meshes: &[Mesh]) -> Result<Self, String> {
+    pub fn from_meshes(meshes: &[Mesh]) -> Result<Self, String> {
         let total_indices: usize = meshes.iter().map(|m| m.indices.len()).sum();
         let mut verts = Vec::with_capacity(total_indices);
         for mesh in meshes {

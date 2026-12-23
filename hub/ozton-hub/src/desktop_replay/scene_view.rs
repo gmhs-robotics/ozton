@@ -64,22 +64,13 @@ impl Replay {
         robot: &models::RobotModel,
     ) {
         self.draw_robot_stage(rect, cfg, Some(robot));
-        // Body poses hold until the next snapshot. Use the chassis pose at the
-        // snapshot's timestamp too, so translating the robot cannot move parts
-        // relative to the chassis while the bodies are held.
-        let snapshot = session
-            .latest(sim_events::KIND_SIM_BODIES, self.t)
-            .and_then(|row| row.time)
-            .and_then(|time| {
-                sim_events::sim_truth_at(session, time)
-                    .zip(sim_events::sim_bodies_at(session, time))
-            });
-        if let Some((truth, bodies)) = snapshot {
-            let chassis = truth.pose.world_transform();
+        let frame = ozton_scene::replay::Frame::at(session, self.t);
+        if let Some((pose, bodies)) = frame.robot_relative() {
+            let chassis = pose.world_transform();
             robot.draw_sim_in_frame(Mat4::IDENTITY, Some(&bodies), chassis.inverse(), None);
             return;
         }
-        robot.draw_recorded(Mat4::IDENTITY, mechanism_playback::at(session, self.t));
+        robot.draw_recorded(Mat4::IDENTITY, frame.joints());
     }
 }
 

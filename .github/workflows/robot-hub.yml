@@ -4,6 +4,8 @@ on:
     branches: [main, 'integration/**', 'feat/**']
     paths:
       - 'hub/**'
+      - 'assets/**'
+      - 'examples/drivetrain-28002a/cad/**'
       - '.github/workflows/robot-hub.yml'
       - 'robot/ozton-diagnostics/**'
       - 'robot/ozton-math/**'
@@ -16,6 +18,8 @@ on:
   pull_request:
     paths:
       - 'hub/**'
+      - 'assets/**'
+      - 'examples/drivetrain-28002a/cad/**'
       - 'robot/**'
       - '.github/workflows/robot-hub.yml'
   workflow_dispatch:
@@ -47,6 +51,7 @@ jobs:
       - run: cargo check --locked -p ozton-hub
       - run: cargo test -p ozton-analysis --lib
       - run: cargo test --locked -p ozton-sim-onshape
+      - run: cargo test --locked -p ozton-scene
       - run: cargo test --locked -p ozton-hub --bin ozton-hub
       - run: cargo run --quiet -p ozton-cli -- capabilities
       - run: |

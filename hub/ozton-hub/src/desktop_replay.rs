@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use eframe::egui as eg;
 pub(crate) use scene_view::SceneView;
 
-use crate::{models, render3d::*, scene};
+use crate::{render3d::*, scene};
 
 const DEFAULT_CAMERA_DISTANCE: f32 = 5.2;
 const DEFAULT_CAMERA_AZIMUTH: f32 = 0.65;
@@ -19,6 +19,7 @@ pub struct Replay {
     pub(crate) show_plots: bool,
     pub(crate) show_statistics: bool,
     pub(crate) brain_screen: crate::brain_screen::BrainScreen,
+    effects: Effects,
     play: bool,
     speed: f64,
     top: bool,
@@ -54,6 +55,7 @@ impl Default for Replay {
             show_plots: false,
             show_statistics: false,
             brain_screen: Default::default(),
+            effects: Default::default(),
             play: false,
             speed: 1.0,
             top: false,
@@ -128,9 +130,7 @@ impl Replay {
             self.pitch.sin(),
             self.pitch.cos() * self.az.cos(),
         );
-        let forward = -dir_to_cam;
-        let right = forward.cross(Vec3::Y).normalize();
-        let up = right.cross(forward);
+        let (right, up) = self.axes();
 
         let mut needed = 0.5_f32;
         for sx in [-FIELD_HALF_M, FIELD_HALF_M] {
@@ -225,10 +225,6 @@ impl Replay {
                 if ui.checkbox(&mut self.follow, "Follow robot").changed() {
                     self.pan = Vec3::ZERO;
                 }
-                if ui.button("Reset camera").clicked() {
-                    self.reset_camera();
-                    ui.close_menu();
-                }
             });
         });
         if let Some(layout) = layout {
@@ -320,6 +316,16 @@ impl Replay {
         ui.checkbox(&mut self.future, "Future trail")
             .on_hover_text("Show the next 30 seconds, or the rest of the run with Full trail.");
     }
+    fn zoom_factor(&self) -> f32 {
+        if self.top {
+            1.
+        } else {
+            2. * 22.5f32.to_radians().tan()
+        }
+    }
+    fn pan_scale(&self, rect: eg::Rect) -> f32 {
+        self.distance * self.zoom_factor() / rect.height().max(1.)
+    }
     pub fn camera_input(&mut self, ui: &eg::Ui, response: &eg::Response, rect: eg::Rect) -> bool {
         self.scene_camera_input(ui, response, rect, SceneView::Field)
     }
@@ -340,12 +346,8 @@ impl Replay {
         }
         let before = self.orbit();
         let (right, up) = self.axes();
-        let zoom_factor = if self.top {
-            1.0
-        } else {
-            2.0 * (22.5_f32.to_radians()).tan()
-        };
-        let scale = self.distance * zoom_factor / rect.height().max(1.0);
+        let zoom_factor = self.zoom_factor();
+        let scale = self.pan_scale(rect);
 
         // 1. Touchscreen multi-touch (Macroquad native touches: 1-finger orbit/pan, 2-finger pinch+pan).
         let touch = self.touch.sample(rect);
@@ -374,7 +376,8 @@ impl Replay {
                 self.pan += (-right * touch.one_delta.x + up * touch.one_delta.y) * scale;
             } else {
                 self.az -= touch.one_delta.x * 0.008;
-                self.pitch = (self.pitch + touch.one_delta.y * 0.008).clamp(0.12, 1.54);
+                self.pitch = (self.pitch + touch.one_delta.y * 0.008)
+                    .clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
             }
             self.mouse = None;
             let changed = self.orbit() != before;
@@ -446,7 +449,8 @@ impl Replay {
                     self.pan += (-right * dx + up * dy) * scale;
                 } else if (right_button || primary) && !self.top {
                     self.az -= dx * 0.008;
-                    self.pitch = (self.pitch + dy * 0.008).clamp(0.12, 1.54);
+                    self.pitch = (self.pitch + dy * 0.008)
+                        .clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
                 }
             }
         }
@@ -495,33 +499,29 @@ impl Replay {
 
 mod inspector;
 mod joints;
+mod navigation;
 mod recording_timing;
 mod scene_view;
 mod timeline;
 mod viewport;
 
-pub(crate) fn draw_fps_overlay(
-    ui: &eg::Ui,
-    rect: eg::Rect,
-    robot_model: Option<&models::RobotModel>,
-) {
+pub(crate) fn draw_fps_overlay(ui: &eg::Ui, rect: eg::Rect, stats: (usize, usize)) {
     let dt = ui.ctx().input(|i| i.stable_dt);
     let fps = if dt > 1e-4 {
         (1.0 / dt).round() as i32
     } else {
         0
     };
-    let label = match robot_model {
-        Some(m) => {
-            let tris = m.triangles;
+    let label = match stats {
+        (tris, batches) if batches > 0 => {
             let tri_text = if tris >= 1_000 {
                 format!("{:.0}k tris", tris as f32 / 1000.0)
             } else {
                 format!("{tris} tris")
             };
-            format!("{fps} FPS · {tri_text} · {} batches", m.draw_calls())
+            format!("{fps} FPS · {tri_text} · {batches} batches")
         }
-        None => format!("{fps} FPS"),
+        _ => format!("{fps} FPS"),
     };
     let pos = rect.left_top() + eg::vec2(10.0, 10.0);
     let font = eg::FontId::monospace(11.5);
