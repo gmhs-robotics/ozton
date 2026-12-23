@@ -167,10 +167,11 @@ fn raised_arm_records_only_the_clipped_load_zone_intersection() {
     assert!(mark.outline.iter().all(|p| p[0] <= -1.495273 + 1e-8));
     assert!(mark.outline.iter().any(|p| (p[0] + 1.495273).abs() < 1e-8));
     let mut old = serde_json::to_value(&score).unwrap();
-    for k in ["referee", "toggle_angles_rad"] {
+    for k in ["referee", "toggle_angles_rad", "toggle_offsets_m"] {
         old.as_object_mut().unwrap().remove(k);
     }
     let old: ScoreBreakdown = serde_json::from_value(old).unwrap();
+    assert!(old.toggle_offsets_m.is_empty());
     assert!(old.referee.findings.is_empty() && old.toggle_angles_rad.is_empty());
 }
 

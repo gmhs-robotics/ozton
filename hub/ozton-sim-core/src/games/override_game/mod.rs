@@ -10,6 +10,7 @@ mod scoring;
 mod stacks;
 #[cfg(test)]
 mod tests;
+mod toggle;
 pub mod wire;
 use stacks::Stacks;
 

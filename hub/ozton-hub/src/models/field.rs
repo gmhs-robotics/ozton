@@ -172,7 +172,13 @@ impl Assets {
                 ToggleState::Red => 1,
                 ToggleState::Blue => 2,
             };
-            bars.faces[index].draw(*mount * Mat4::from_rotation_x(angle as f32));
+            let [x, y, z] = score
+                .and_then(|s| s.toggle_offsets_m.get(key))
+                .copied()
+                .unwrap_or_default()
+                .map(|v| v as f32);
+            let shift = Mat4::from_translation(crate::scene::ground(x, y, z));
+            bars.faces[index].draw(shift * *mount * Mat4::from_rotation_x(angle as f32));
         }
     }
 

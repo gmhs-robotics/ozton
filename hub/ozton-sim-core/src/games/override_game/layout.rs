@@ -67,10 +67,11 @@ pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
             center_m: [
                 x * (WALL + TOGGLE_OFFSET),
                 y * (WALL + TOGGLE_OFFSET),
-                0.3176,
+                // Override v2.2, Appendix A p. 136, tile surface to axle.
+                0.3353,
             ],
             length_m: 0.6562,
-            face_width_m: 0.0522,
+            face_width_m: super::toggle::FACE_WIDTH_M,
             hinge_axis: [y, -x, 0.],
             initial_state: ToggleState::Neutral,
         });

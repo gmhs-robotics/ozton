@@ -19,8 +19,14 @@ pub(super) fn score(
         score
             .toggle_angles_rad
             .insert(toggle.quadrant.clone(), toggle.angle_rad);
+        score
+            .toggle_offsets_m
+            .insert(toggle.quadrant.clone(), toggle.axle_offset_m);
         let angle = toggle.state.angle().to_degrees();
         let seated = !toggle.touched_by_robot
+            // Allow a single solver clearance at the bottom of the slots.
+            && toggle.axle_offset_m.iter().all(|x| x.abs() <= crate::physics::CONTACT_TOLERANCE_M)
+            && toggle.axle_speed_mps < 0.001
             && toggle.angular_speed_radps.abs().to_degrees() < 1.
             && (toggle.angle_rad.to_degrees() - angle).abs() <= 1.;
         score.toggle_states.insert(

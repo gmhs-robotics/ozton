@@ -53,47 +53,69 @@ impl PhysicsWorld {
                         });
                     }
                 }
-                for pair in sim.narrow_phase.contact_pairs_with(ch) {
-                    if !pair.has_any_active_contact() {
-                        continue;
-                    }
-                    let first = pair.collider1 == ch;
-                    let id = tag(&sim.colliders[if first {
-                        pair.collider2
-                    } else {
-                        pair.collider1
-                    }]);
-                    if id == world::ROBOT {
-                        continue;
-                    }
-                    let index = (id as u32) as usize;
-                    for m in pair.manifolds() {
-                        for pt in &m.points {
-                            if pt.dist > 0. && pt.data.impulse <= 0. {
-                                continue;
-                            }
-                            let p = c.position().transform_point(if first {
-                                pt.local_p1
-                            } else {
-                                pt.local_p2
-                            });
-                            r.contacts.push((
-                                match id {
-                                    world::FLOOR => Contact::Floor([p.x, p.y]),
-                                    world::WALL => Contact::Wall([p.x, p.y]),
-                                    world::PIECE.. => Contact::Piece(index),
-                                    world::TOGGLE_BASE.. => Contact::Toggle(index),
-                                    world::GOAL.. => Contact::Goal(index),
-                                    world::OBSTACLE.. => Contact::Obstacle(index),
-                                    _ => continue,
-                                },
-                                p.to_array(),
-                            ));
-                        }
-                    }
-                }
+                self.collider_contacts(ch, |who, point| r.contacts.push((who, point)));
             }
         }
         r.size_m = lo.is_finite().then(|| (hi - lo).to_array());
+    }
+
+    /// Inspect the same contact points used by the referee, with their robot
+    /// link IDs. A single link can have several contact points on one object.
+    pub fn visit_robot_contacts(&self, mut visit: impl FnMut(&str, Contact, [f64; 3])) {
+        let sim = &self.engine.sim;
+        for (id, &handle) in &self.robot_physics.links {
+            for &ch in sim.bodies[handle].colliders() {
+                let collider = &sim.colliders[ch];
+                if collider.is_enabled() && !collider.is_sensor() {
+                    self.collider_contacts(ch, |who, point| visit(id, who, point));
+                }
+            }
+        }
+    }
+
+    fn collider_contacts(
+        &self,
+        ch: rapier3d_f64::prelude::ColliderHandle,
+        mut visit: impl FnMut(Contact, [f64; 3]),
+    ) {
+        let sim = &self.engine.sim;
+        let c = &sim.colliders[ch];
+        for pair in sim.narrow_phase.contact_pairs_with(ch) {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            let first = pair.collider1 == ch;
+            let id = tag(&sim.colliders[if first {
+                pair.collider2
+            } else {
+                pair.collider1
+            }]);
+            if id == world::ROBOT {
+                continue;
+            }
+            let index = (id as u32) as usize;
+            for m in pair.manifolds() {
+                for pt in &m.points {
+                    if pt.dist > 0. && pt.data.impulse <= 0. {
+                        continue;
+                    }
+                    let p =
+                        c.position()
+                            .transform_point(if first { pt.local_p1 } else { pt.local_p2 });
+                    visit(
+                        match id {
+                            world::FLOOR => Contact::Floor([p.x, p.y]),
+                            world::WALL => Contact::Wall([p.x, p.y]),
+                            world::PIECE.. => Contact::Piece(index),
+                            world::TOGGLE_BASE.. => Contact::Toggle(index),
+                            world::GOAL.. => Contact::Goal(index),
+                            world::OBSTACLE.. => Contact::Obstacle(index),
+                            _ => continue,
+                        },
+                        p.to_array(),
+                    );
+                }
+            }
+        }
     }
 }

@@ -61,15 +61,37 @@ fn skills_only_uses_red_loaders_and_has_no_auton_awards() {
 
 #[test]
 fn collision_with_an_overhanging_finger_rotates_a_free_bar() {
+    let mut world = strike(1.53, 0.22, [0., 3.0, 0.]);
+    let (contact, angle, height) = observe_strike(&mut world);
+    assert!(contact && angle > std::f64::consts::FRAC_PI_3);
+    assert!(height > 0.008 && height < 0.013);
+    assert_eq!(
+        world.evaluate_score(false).unwrap().toggle_states[&world.toggles[0].quadrant],
+        ToggleState::Red
+    );
+    assert!(world.toggles[1..].iter().all(|t| t.angle_rad.abs() < 1e-6));
+}
+
+#[test]
+fn pressing_into_the_support_cannot_drive_the_axle_through_the_seat() {
+    let mut world = strike(1.56, 0.27, [0., 0., -7.]);
+    let (contact, angle, _) = observe_strike(&mut world);
+    assert!(contact && angle < std::f64::consts::FRAC_PI_3);
+    assert_eq!(
+        world.evaluate_score(false).unwrap().toggle_states[&world.toggles[0].quadrant],
+        ToggleState::Neutral
+    );
+}
+
+fn strike(y: f64, height: f64, velocity: [f64; 3]) -> PhysicsWorld {
     let mut bot = robot();
-    // A downward strike on the inboard edge. Only the robot receives
-    // an impulse. The bar must coast across the crest and seat itself.
+    // Only the robot receives an impulse. The bar must lift through contact.
     bot.bodies[0].initial_pos_local_m[2] = 0.12;
     let mut finger = bot.bodies[0].colliders[0].clone();
     finger.shape = ColliderShape::Box {
         half_extents_m: [0.02, 0.01, 0.007],
     };
-    finger.local_pos_m = [0., 0.224, 0.27];
+    finger.local_pos_m = [0., 0.224, height];
     bot.bodies[0].colliders.push(finger);
     let mut spec = OverrideCompetitionField.build_spec(MatchMode::HeadToHead);
     spec.pieces.clear();
@@ -77,30 +99,32 @@ fn collision_with_an_overhanging_finger_rotates_a_free_bar() {
         bot,
         Box::new(OverrideCompetitionField),
         spec,
-        (0., 1.56, 0.),
+        (0., y, 0.),
         1,
     );
 
     assert!(world.toggles.iter().all(|t| t.angle_rad.abs() < 1e-6));
     let mass = world.robot.physics.mass_kg;
-    world.apply_chassis_impulse_world([0., 0., -mass * 7.]);
+    world.apply_chassis_impulse_world(velocity.map(|v| mass * v));
+    world
+}
+
+fn observe_strike(world: &mut PhysicsWorld) -> (bool, f64, f64) {
+    let mut height = 0_f64;
     let mut contact = false;
     let mut angle = 0_f64;
     for _ in 0..500 {
         world.step(0.0005, false);
         let t = &world.toggles[0];
-        contact |= t.touched_by_robot;
+        if t.touched_by_robot && !contact {
+            world.visit_robot_contacts(|_, item, _| {
+                contact |= matches!(item, crate::field::judging::Contact::Toggle(0));
+            });
+        }
         angle = angle.max(t.angle_rad.abs());
+        height = height.max(t.axle_offset_m[2]);
     }
-    assert!(
-        contact && angle > std::f64::consts::FRAC_PI_3,
-        "contact {contact} and rotation {angle}"
-    );
-    assert_eq!(
-        world.evaluate_score(false).unwrap().toggle_states[&world.toggles[0].quadrant],
-        ToggleState::Blue
-    );
-    assert!(world.toggles[1..].iter().all(|t| t.angle_rad.abs() < 1e-6));
+    (contact, angle, height)
 }
 
 #[test]
@@ -114,6 +138,14 @@ fn a_touched_or_rotating_bar_grants_no_ownership() {
     w.toggles[0].touched_by_robot = true;
     assert_eq!(w.evaluate_score(false).unwrap().blue_score, 0);
     w.toggles[0].touched_by_robot = false;
+    w.toggles[0].axle_offset_m[2] = 0.005;
+    let score = w.evaluate_score(false).unwrap();
+    assert_eq!(score.blue_score, 0);
+    assert_eq!(score.toggle_offsets_m[&w.toggles[0].quadrant][2], 0.005);
+    w.toggles[0].axle_offset_m[2] = 0.;
+    w.toggles[0].axle_speed_mps = 0.2;
+    assert_eq!(w.evaluate_score(false).unwrap().blue_score, 0);
+    w.toggles[0].axle_speed_mps = 0.;
     w.toggles[0].angular_speed_radps = 1.;
     assert_eq!(w.evaluate_score(false).unwrap().blue_score, 0);
     w.toggles[0].angular_speed_radps = 0.;

@@ -36,6 +36,8 @@ impl PhysicsWorld {
                 state: t.initial_state,
                 angle_rad: t.initial_state.angle(),
                 angular_speed_radps: 0.,
+                axle_offset_m: [0.; 3],
+                axle_speed_mps: 0.,
                 touched_by_robot: false,
             })
             .collect();
@@ -158,6 +160,9 @@ impl PhysicsWorld {
             let angle = angle.sin().atan2(angle.cos());
             tog_state.angle_rad = angle;
             tog_state.angular_speed_radps = rb.angvel().dot(axis);
+            let center = Vector::from(self.field_spec.toggles[i].center_m);
+            tog_state.axle_offset_m = (rb.translation() - center).to_array();
+            tog_state.axle_speed_mps = rb.linvel().length();
             tog_state.state = ToggleState::nearest(angle);
             let mut touched = false;
             for &ch in rb.colliders() {
