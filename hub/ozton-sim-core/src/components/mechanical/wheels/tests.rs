@@ -26,6 +26,7 @@ fn patch(v: f64) -> Contact {
         peak: None,
         lateral: Some(0.),
         normal_impulse: 1.,
+        surface_cap: f64::INFINITY,
         long_slip: 0.,
         lateral_slip: v,
         inv_mass_long: 1.,
