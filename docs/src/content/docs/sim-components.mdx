@@ -83,6 +83,15 @@ Assigned polycarbonate parts render with dielectric Fresnel translucency (`IOR 1
 4. Measure the unstretched spacing (mm) and pulling force (N) at a few points across the pod’s travel.
 5. Click **Keep band → Save Robot Model** and run a new simulation.
 
+## Build a sprocket rubber-band net
+
+1. Fasten two equal-sized sprockets with aligned grooves to the same rotor in Onshape. Use an even tooth count so each loop can use diametrically opposite grooves.
+2. At the assembly level, place two part-owned mate connectors on each sprocket’s outside face at the bottoms of opposite grooves. For a 30-tooth pair, name them `OZTON_SPROCKET_LEFT_30_A`, `OZTON_SPROCKET_LEFT_30_B`, `OZTON_SPROCKET_RIGHT_30_A`, and `OZTON_SPROCKET_RIGHT_30_B`. Reimport the assembly.
+3. In **Mechanics & Rubber Bands → Sprocket band nets**, choose the two sprockets, a catalog band, and the number of loops. Set the shaft clearance radius to the maximum distance from the axle center to the protruding shaft or hub.
+4. Click **Apply net**, save the robot model, and start a new simulation.
+
+Each closed loop runs along two opposite grooves and returns across both outside faces. Ozton spaces loops as evenly as the available grooves permit. For example, five loops occupy ten grooves per sprocket. The visible bands use the catalog width and thickness and share their geometry with rubber contact surfaces. Grip uses the simulator’s traction-rubber profile. The model treats the taut net as part of the rotor and approximates the path around the shaft with straight sections. Band deflection, slippage out of grooves, and hardware-specific grip require physical validation.
+
 ## Route a cable through a cascading lift
 
 1. Make each stage a separate rigid body. Add named Onshape **Mate connectors** at the ties, drum outlet and pulley contact points. Put pulley connectors on the bracket that carries the axle so they follow the stage without spinning with the sheave. Reimport the assembly.

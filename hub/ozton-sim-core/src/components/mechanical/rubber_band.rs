@@ -6,6 +6,7 @@ use crate::{CadConnector, SimRobotSpec};
 
 mod installed;
 pub mod models;
+pub mod net;
 pub(crate) use installed::InstalledBand;
 pub use models::{RubberBandBrand, RubberBandCatalogEntry, RubberBandModel, RubberBandSpec};
 

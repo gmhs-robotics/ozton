@@ -26,6 +26,8 @@ pub struct ComponentProfiles {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub rubber_bands: BTreeMap<String, super::mechanical::rubber_band::RubberBand>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub rubber_band_nets: BTreeMap<String, super::mechanical::rubber_band::net::RubberBandNet>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub polycarbonates: BTreeMap<String, super::polycarbonate::Polycarbonate>,
     pub chains: BTreeMap<String, super::mechanical::chain::Chain>,
     pub gears: BTreeMap<String, Gear>,
@@ -52,6 +54,11 @@ impl ComponentProfiles {
                 .map_err(|error| format!("rubber band {id}: {error}"))?;
             band.attachment_points(robot)
                 .map_err(|error| format!("rubber band {id}: {error}"))?;
+        }
+        for (id, net) in &self.rubber_band_nets {
+            net.geometry(robot)
+                .and_then(|geometry| net.validate_installation(&geometry))
+                .map_err(|error| format!("rubber band net {id}: {error}"))?;
         }
         super::polycarbonate::Polycarbonate::validate_all(&self.polycarbonates, robot)?;
         for (id, spring) in &self.springs {

@@ -1,9 +1,36 @@
-use rapier3d_f64::prelude::{RigidBodySet, Vector};
+use rapier3d_f64::prelude::{PhysicsWorld, RigidBodySet, Vector};
 
-use super::robot::RobotPhysics;
+use super::{
+    contact_materials::robot_collider_material,
+    robot::RobotPhysics,
+    world::{ROBOT, collider, pose},
+};
 use crate::{SimRobotSpec, components::mechanical::rubber_band::InstalledBand};
 
 impl RobotPhysics {
+    pub(super) fn install_band_nets(&self, robot: &SimRobotSpec, sim: &mut PhysicsWorld) {
+        for net in robot.components.rubber_band_nets.values() {
+            let geometry = net
+                .geometry(robot)
+                .expect("validated sprocket net geometry");
+            let body = self.links[geometry.body_id];
+            let groups = crate::components::contact::groups(
+                &robot.components.self_contacts,
+                geometry.body_id,
+            );
+            for strip in geometry.strips {
+                let shape = collider(&strip.shape, pose(strip.local_pos_m, strip.local_quat_xyzw))
+                    .density(0.0)
+                    .restitution(strip.restitution)
+                    .collision_groups(groups);
+                sim.insert_collider(
+                    robot_collider_material(shape, ROBOT, strip.contact_material(), false, false),
+                    Some(body),
+                );
+            }
+        }
+    }
+
     pub(super) fn install_rubber_bands(&mut self, robot: &SimRobotSpec) {
         self.rubber_bands = robot
             .components
