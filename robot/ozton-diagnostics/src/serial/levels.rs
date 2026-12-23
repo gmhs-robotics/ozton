@@ -244,6 +244,29 @@ mod usb {
             }
         }
     }
+    #[cfg(all(feature = "sim", not(target_os = "vexos")))]
+    pub(super) fn flush() {
+        let Ok(mut queue) = QUEUE.try_lock() else {
+            return;
+        };
+        if queue.bytes.is_empty() {
+            return;
+        }
+        unsafe extern "C" {
+            fn oztonSimWriteOZLOG(data: *const u8, len: usize) -> i32;
+        }
+        // Simulator IPC accepts the whole bounded batch. A hardware FIFO-sized
+        // write here leaves old pose records queued behind newer physics frames.
+        let bytes = queue.bytes.make_contiguous();
+        let len = bytes.len();
+        // SAFETY: the queue slice remains initialized for the duration of the call.
+        let written = unsafe { oztonSimWriteOZLOG(bytes.as_ptr(), len) };
+        if written > 0 {
+            queue.bytes.drain(..(written as usize).min(len));
+        }
+    }
+
+    #[cfg(not(all(feature = "sim", not(target_os = "vexos"))))]
     pub(super) fn flush() {
         if let Ok(mut queue) = QUEUE.try_lock() {
             let bytes = queue.bytes.as_slices().0;
@@ -251,9 +274,7 @@ mod usb {
             #[cfg(target_os = "vexos")]
             // SAFETY: querying channel 1 USB FIFO capacity has no memory safety preconditions.
             let free = unsafe { vex_sdk::vexSerialWriteFree(1) }.max(0) as usize;
-            #[cfg(all(feature = "sim", not(target_os = "vexos")))]
-            let free = 4096;
-            #[cfg(all(not(feature = "sim"), not(target_os = "vexos")))]
+            #[cfg(not(target_os = "vexos"))]
             // SAFETY: host simulator (`vex-sdk-mock`) exports this C ABI symbol.
             let free = {
                 unsafe extern "C" {
@@ -271,15 +292,7 @@ mod usb {
                 // SAFETY: `bytes.as_ptr()` is valid for `len` bytes.
                 unsafe { vex_sdk::vexSerialWriteBuffer(1, bytes.as_ptr(), len as u32) }
             };
-            #[cfg(all(feature = "sim", not(target_os = "vexos")))]
-            let written = {
-                unsafe extern "C" {
-                    fn oztonSimWriteOZLOG(data: *const u8, len: usize) -> i32;
-                }
-                // SAFETY: the borrowed queue slice contains at least len bytes.
-                unsafe { oztonSimWriteOZLOG(bytes.as_ptr(), len) }
-            };
-            #[cfg(all(not(feature = "sim"), not(target_os = "vexos")))]
+            #[cfg(not(target_os = "vexos"))]
             let written = {
                 unsafe extern "C" {
                     fn vexSerialWriteChar(channel: u32, c: u8) -> i32;

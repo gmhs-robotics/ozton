@@ -2,26 +2,32 @@
 
 use std::{
     fs::File,
-    io::{self, Read},
+    io,
     path::Path,
     sync::{Arc, Condvar, Mutex},
     thread::{self, JoinHandle},
+    time::Duration,
 };
 
 use ozton_analysis::log::RecordingFile;
-use ozton_log::{self as wire, Decoder};
+use ozton_log as wire;
 
+mod live_scene;
+mod reader;
 mod window;
-use window::Window;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct View {
     pub rows: u64,
     pub bytes: u64,
     pub rejected: u64,
     pub session: Arc<crate::log::Session>,
     pub report: Arc<serde_json::Value>,
+    pub live_scene: Option<Arc<crate::log::Session>>,
 }
+
+// Playback and diagnostic plots can coalesce updates independently of the live scene.
+const SIM_HISTORY_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Checkpoint {
@@ -41,7 +47,7 @@ pub(super) struct Recording {
     file: RecordingFile,
     written: Checkpoint,
     publication: Publication,
-    inspector: Option<JoinHandle<()>>,
+    inspectors: Vec<JoinHandle<io::Result<()>>>,
     source: &'static str,
 }
 
@@ -52,33 +58,77 @@ impl Recording {
         source: &'static str,
         metadata_frames: &[u8],
     ) -> io::Result<Self> {
+        Self::start(path, view, source, metadata_frames, false)
+    }
+
+    pub fn open_simulation(
+        path: &Path,
+        view: Arc<Mutex<Arc<View>>>,
+        metadata_frames: &[u8],
+    ) -> io::Result<Self> {
+        Self::start(path, view, "sim", metadata_frames, true)
+    }
+
+    fn start(
+        path: &Path,
+        view: Arc<Mutex<Arc<View>>>,
+        source: &'static str,
+        metadata_frames: &[u8],
+        simulation: bool,
+    ) -> io::Result<Self> {
         let file = RecordingFile::create(path, metadata_frames)?;
-        // The inspector needs its own file offset. Cloning the writer handle shares its offset.
-        let reader = File::open(path)?;
-        let publication = Publication::default();
-        let progress = Arc::clone(&publication);
-        let recorded_path = path.to_path_buf();
-        let inspector = thread::Builder::new()
-            .name(format!("ozton-{source}-inspector"))
-            .spawn(move || {
-                if let Err(error) = follow(reader, progress, view) {
-                    crate::desktop_journal::event(
-                        "ERROR",
-                        source,
-                        format!("inspecting {}: {error}", recorded_path.display()),
-                    );
-                }
-            })?;
-        Ok(Self {
+        let mut recording = Self {
             file,
             written: Checkpoint {
                 bytes: (wire::FILE_HEADER.len() + metadata_frames.len()) as u64,
                 rejected: 0,
             },
-            publication,
-            inspector: Some(inspector),
+            publication: Publication::default(),
+            inspectors: Vec::new(),
             source,
-        })
+        };
+        let interval = if simulation {
+            SIM_HISTORY_INTERVAL
+        } else {
+            Duration::ZERO
+        };
+        recording.spawn_reader(path, "history", {
+            let view = Arc::clone(&view);
+            move |reader, progress| reader::follow(reader, progress, view, interval)
+        })?;
+        if simulation {
+            recording.spawn_reader(path, "scene", move |reader, progress| {
+                reader::follow_scene(reader, progress, view)
+            })?;
+        }
+        Ok(recording)
+    }
+
+    fn spawn_reader(
+        &mut self,
+        path: &Path,
+        role: &'static str,
+        run: impl FnOnce(File, Publication) -> io::Result<()> + Send + 'static,
+    ) -> io::Result<()> {
+        // Each reader needs its own file offset.
+        let reader = File::open(path)?;
+        let progress = Arc::clone(&self.publication);
+        let recorded_path = path.to_path_buf();
+        let source = self.source;
+        self.inspectors.push(
+            thread::Builder::new()
+                .name(format!("ozton-{source}-{role}"))
+                .spawn(move || {
+                    run(reader, progress).inspect_err(|error| {
+                        crate::desktop_journal::event(
+                            "ERROR",
+                            source,
+                            format!("reading {role} of {}: {error}", recorded_path.display()),
+                        );
+                    })
+                })?,
+        );
+        Ok(())
     }
 
     pub fn append(&mut self, frames: &[u8]) -> io::Result<()> {
@@ -113,7 +163,7 @@ impl Recording {
         let mut progress = progress.lock().unwrap();
         if progress.latest != self.written {
             progress.latest = self.written;
-            changed.notify_one();
+            changed.notify_all();
         }
     }
 
@@ -123,24 +173,27 @@ impl Recording {
     }
 
     pub fn finish(&mut self) -> io::Result<()> {
-        let result = self.sync();
-        self.close_inspector();
-        if let Some(inspector) = self.inspector.take() {
-            let _ = inspector.join();
+        let mut result = self.sync();
+        self.close_readers();
+        for inspector in self.inspectors.drain(..) {
+            let read = inspector
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("recording reader panicked")));
+            result = result.and(read);
         }
         result
     }
 
-    fn close_inspector(&self) {
+    fn close_readers(&self) {
         let (progress, changed) = &*self.publication;
         progress.lock().unwrap().closed = true;
-        changed.notify_one();
+        changed.notify_all();
     }
 }
 
 impl Drop for Recording {
     fn drop(&mut self) {
-        if self.inspector.is_some() {
+        if !self.inspectors.is_empty() {
             if let Err(error) = self.sync() {
                 crate::desktop_journal::event(
                     "ERROR",
@@ -148,62 +201,7 @@ impl Drop for Recording {
                     format!("final recording checkpoint: {error}"),
                 );
             }
-            self.close_inspector();
-        }
-    }
-}
-
-fn follow(
-    mut reader: File,
-    publication: Publication,
-    view: Arc<Mutex<Arc<View>>>,
-) -> io::Result<()> {
-    let mut header = [0; wire::FILE_HEADER.len()];
-    reader.read_exact(&mut header)?;
-    if header != *wire::FILE_HEADER {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid OZLOG header",
-        ));
-    }
-    let mut published = Checkpoint::default();
-    let mut offset = header.len() as u64;
-    let mut decoder = Decoder::default();
-    let mut history = Window::default();
-    let mut buffer = [0; 16 * 1024];
-    let (progress, changed) = &*publication;
-    loop {
-        let state = changed
-            .wait_while(progress.lock().unwrap(), |p| {
-                !p.closed && p.latest == published
-            })
-            .unwrap();
-        let (checkpoint, closed) = (state.latest, state.closed);
-        drop(state);
-
-        if checkpoint != published {
-            while offset < checkpoint.bytes {
-                let len = (checkpoint.bytes - offset).min(buffer.len() as u64) as usize;
-                reader.read_exact(&mut buffer[..len])?;
-                offset += len as u64;
-                decoder.push(&buffer[..len]);
-                for packet in decoder.by_ref() {
-                    history.push(&packet);
-                }
-            }
-            if decoder.discarded_bytes() != 0 || decoder.trailing() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "invalid OZLOG frame",
-                ));
-            }
-            let next = Arc::new(history.snapshot(checkpoint));
-            let old = std::mem::replace(&mut *view.lock().unwrap(), next);
-            drop(old);
-            published = checkpoint;
-        }
-        if closed {
-            return Ok(());
+            self.close_readers();
         }
     }
 }

@@ -14,18 +14,19 @@ impl Replay {
         let cfg = &geometry.cfg;
         let assets = geometry.assets.as_deref();
         let robot = geometry.robot();
-        if let Some(session) = &data.session {
+        if let Some(session) = data.scene_session(self.follow_live) {
             let frame = ozton_scene::replay::Frame::at(session, self.t);
             if let Some(truth) = frame.truth() {
                 self.render_sim(
                     rect,
-                    Some(session),
+                    data.session.as_deref(),
                     cfg,
                     assets,
                     robot,
                     data.layout,
                     frame.pieces().as_deref(),
                     Some(truth.pose),
+                    scene::registered_estimate(session, self.t),
                     frame.bodies().as_ref(),
                     sim_events::sim_score_at(session, self.t).as_ref(),
                     sim_events::screen_plane_at(session, self.t),

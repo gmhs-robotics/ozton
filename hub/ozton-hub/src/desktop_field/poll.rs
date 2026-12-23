@@ -63,7 +63,7 @@ impl Workspace {
                 tab.telemetry().map(Data::Telemetry)
             };
             if let Some(Data::Telemetry(data)) = &tab.data {
-                if let Some(session) = &data.session {
+                if let Some(session) = data.scene_session(tab.replay.follow_live) {
                     tab.replay.advance(session.duration, data.streaming, dt);
                     if tab.replay.is_playing()
                         || Some(tab.id) == self.active
