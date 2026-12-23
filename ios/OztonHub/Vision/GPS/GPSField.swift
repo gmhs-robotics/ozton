@@ -1,10 +1,7 @@
 import Foundation
 import simd
 
-/// Typed Swift constants for the portable VEX GPS field perimeter and stock
-/// black-and-white Manchester LFSR strip hardware geometry.
-/// Replaces the bundled JSON landmark map; AprilTag family data lives separately
-/// in `RobotTagFamily`.
+/// GPS strip geometry and decoding. The portable map is generated in FieldMap.generated.swift.
 struct GPSField: Sendable {
     struct Strip: Identifiable, Sendable {
         let id: UInt32
@@ -69,48 +66,4 @@ struct GPSField: Sendable {
         }
         return UInt32(minimum)
     }
-
-    /// Stock portable VEX GPS field perimeter (`ozton-vex-gps` revision 1).
-    /// Measurements match Ozton's field coordinate frame (`+x` right, `+y` forward, `+z` up, meters).
-    static let portable = GPSField(
-        schemaVersion: 1,
-        id: "ozton-vex-gps",
-        revision: 1,
-        innerWallM: 1.78295,
-        stripTopM: 0.290,
-        rowHeightM: 0.029,
-        columnsPerStrip: 127,
-        lfsrSeed: 22,
-        lfsrTapMask: 195,
-        strips: [
-            Strip(
-                id: 1,
-                phase: 80,
-                startTopCornerM: SIMD3(1.78260, 1.78295, 0.290),
-                columnTangent: SIMD3(0, -1, 0),
-                inwardNormal: SIMD3(-1, 0, 0)
-            ),
-            Strip(
-                id: 2,
-                phase: 207,
-                startTopCornerM: SIMD3(1.78295, -1.78260, 0.290),
-                columnTangent: SIMD3(-1, 0, 0),
-                inwardNormal: SIMD3(0, 1, 0)
-            ),
-            Strip(
-                id: 3,
-                phase: 334,
-                startTopCornerM: SIMD3(-1.78260, -1.78295, 0.290),
-                columnTangent: SIMD3(0, 1, 0),
-                inwardNormal: SIMD3(1, 0, 0)
-            ),
-            Strip(
-                id: 4,
-                phase: 461,
-                startTopCornerM: SIMD3(-1.78295, 1.78260, 0.290),
-                columnTangent: SIMD3(1, 0, 0),
-                inwardNormal: SIMD3(0, -1, 0)
-            ),
-        ]
-    )
 }

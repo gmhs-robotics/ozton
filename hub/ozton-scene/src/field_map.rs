@@ -12,7 +12,7 @@ pub struct Identity {
 
 #[derive(Deserialize)]
 pub struct FieldMap {
-    schema_version: u32,
+    pub schema_version: u32,
     #[serde(flatten)]
     pub identity: Identity,
     pub gps: Gps,
@@ -22,10 +22,11 @@ pub struct FieldMap {
 #[derive(Deserialize)]
 pub struct Gps {
     pub inner_wall_m: f32,
+    pub strip_top_m: f32,
     pub row_height_m: f32,
     pub columns_per_strip: usize,
-    lfsr_seed: u8,
-    lfsr_tap_mask: u8,
+    pub lfsr_seed: u8,
+    pub lfsr_tap_mask: u8,
     pub strips: [Strip; 4],
 }
 
@@ -41,10 +42,10 @@ pub struct Strip {
 #[derive(Deserialize)]
 pub struct AprilTags {
     pub family: String,
-    robot_id_range: [u16; 2],
+    pub robot_id_range: [u16; 2],
     pub width_at_border: u8,
     pub total_width: u8,
-    bit_cells: Vec<[u8; 2]>,
+    pub bit_cells: Vec<[u8; 2]>,
     pub tags: Vec<Tag>,
 }
 
