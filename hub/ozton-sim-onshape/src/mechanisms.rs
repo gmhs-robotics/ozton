@@ -6,7 +6,7 @@
 //!   explicit `REVOLUTE` mate powers/reads that revolute mate (supporting a shaft mated to BOTH
 //!   a motor AND a rotation sensor simultaneously).
 //!
-//! ZERO geometric gear inference, ZERO coaxial shaft clustering, ZERO fallback welds.
+//! Pitch geometry validates reciprocal ratios, but never creates new gear relations.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -25,10 +25,13 @@ use crate::{
     vex_catalog::Component,
 };
 
+mod mesh;
+mod screen;
 pub(crate) fn extract_constraints(
     scene: &mut Scene<'_>,
     mut built: BuiltBodies,
     robot_name: &str,
+    meshes: &[crate::geometry::TriangleMesh],
 ) -> (CadConstraints, ImportReport) {
     // 1. Pre-index every raw revolute mate's Onshape-world `(anchor, axis)` so mirrored mates
     //    can derive exact reflected geometry from their seed mate.
@@ -102,18 +105,29 @@ pub(crate) fn extract_constraints(
         let axis_in_parent = unit(rot(inverse(parent_pose), axis_w));
         let axis_in_child = unit(rot(inverse(child_pose), axis_w));
 
-        // Align any wheel collider & wheel metadata on `child_body` to this exact explicit revolute axis.
+        // Only a coaxial revolute is a wheel axle. A tread fastened to a
+        // pivoting arm instead has rigid rubber contact at an offset.
+        let coaxial = |center| norm(cross(sub(center, child_anchor_m), axis_in_child)) < 1e-4;
         for col in &mut built.bodies[child_b].colliders {
             if let ColliderSurface::AnisotropicWheel {
-                spin_axis_local, ..
+                spin_axis_local,
+                kind,
+                ..
             } = &mut col.surface
             {
+                if !coaxial(col.local_pos_m) {
+                    col.material = Some(kind.contact_material());
+                    col.surface = ColliderSurface::Standard;
+                    continue;
+                }
                 *spin_axis_local = axis_in_child;
                 col.local_quat_xyzw = quat_from_z_to(axis_in_child);
             }
         }
         for w in &mut built.wheels {
-            if w.body_id == built.bodies[child_b].id {
+            if w.body_id == built.bodies[child_b].id
+                && coaxial(point(inverse(child_pose), w.center_onshape_m))
+            {
                 w.spin_axis_onshape = axis_w;
             }
         }
@@ -219,9 +233,6 @@ pub(crate) fn extract_constraints(
         });
     }
 
-    // 4. Derive explicit coupled Rotational DOF chains from the Onshape gear-relation graph.
-    let rotational_dofs = compute_rotational_dofs(&joints, &gear_relations);
-
     // 5. Auto-detect ONLY direct motor-to-revolute and rotation-sensor-to-revolute attachments.
     let mut motors = Vec::new();
     let mut sensors = Vec::new();
@@ -301,7 +312,13 @@ pub(crate) fn extract_constraints(
                     name: p.path_label.clone(),
                     occurrence: p.path.clone(),
                     position_onshape_m: p.position(),
-                    screen: None,
+                    screen: p.mesh.and_then(|i| {
+                        screen::from_mesh(
+                            &meshes[i],
+                            mul(inverse(built.body_frames[p.body]), p.pose),
+                            &built.bodies[p.body].id,
+                        )
+                    }),
                 });
             }
             Component::Battery if detected_battery.is_none() => {
@@ -316,6 +333,8 @@ pub(crate) fn extract_constraints(
         }
     }
 
+    mesh::resolve_ratios(&mut gear_relations, &joints, &gears, &mut scene.warnings);
+    let rotational_dofs = compute_rotational_dofs(&joints, &gear_relations);
     // 6. Report any genuinely unmated rigid bodies (NEVER auto-weld them!).
     let reachable = reachable_bodies(&built.bodies, &joints);
     for (idx, body) in built.bodies.iter().enumerate() {

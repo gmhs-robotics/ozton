@@ -58,6 +58,7 @@ impl PreparedImport {
                 "Onshape assembly mass properties unavailable ({error}); using geometry estimates"
             )),
         };
+        let connector_warnings = client.resolve_band_connectors(&revision, &mut doc);
         let glb = client.export_glb(&revision)?;
         let source = OnshapeSource {
             url: reference.canonical_url(&config.base_url),
@@ -73,6 +74,7 @@ impl PreparedImport {
         };
         let mut prepared = Self::from_onshape_snapshot(&doc, glb, source, project_root)?;
         prepared.report.warnings.extend(mass_warning);
+        prepared.report.warnings.extend(connector_warnings);
         Ok(prepared)
     }
 
@@ -91,7 +93,10 @@ impl PreparedImport {
             ));
         }
         let meshes = geometry::decode_gltf(&glb)?;
+        let (resolved, warnings) = crate::derived::resolve(doc);
+        let doc = resolved.as_ref();
         let mut scene = traversal::traverse(doc, &meshes)?;
+        scene.warnings.extend(warnings);
         let name = if !doc.name.trim().is_empty() {
             doc.name.trim().to_owned()
         } else if !doc.root_assembly.name.trim().is_empty() {
@@ -101,7 +106,8 @@ impl PreparedImport {
         };
 
         let built = bodies::build(&mut scene, doc, &meshes);
-        let (constraints, mut report) = mechanisms::extract_constraints(&mut scene, built, &name);
+        let (constraints, mut report) =
+            mechanisms::extract_constraints(&mut scene, built, &name, &meshes);
 
         let occurrences: HashSet<&[String]> = constraints
             .bodies

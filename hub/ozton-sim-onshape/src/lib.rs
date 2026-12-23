@@ -9,6 +9,7 @@ pub mod assembly;
 mod bodies;
 pub mod client;
 mod connectors;
+mod derived;
 pub mod geometry;
 mod mass;
 mod math;
@@ -17,10 +18,6 @@ mod project_import;
 mod traversal;
 pub mod vex_catalog;
 
-use ozton_sim_core::RobotCadBundle;
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
-
 pub use assembly::{
     AssemblyFeature, AssemblyInstance, MassPropertiesBody, MateConnector, MateEntity,
     MateFeatureData, MateRelationData, Occurrence, OnshapeAssembly, OnshapeMassProperties,
@@ -28,7 +25,10 @@ pub use assembly::{
 };
 pub use client::{OnshapeClient, OnshapeConfig, sign_request};
 pub use geometry::{Bounds, TriangleMesh, onshape_occurrence, resolve_node_occurrence};
+use ozton_sim_core::RobotCadBundle;
 pub use project_import::PreparedImport;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
 pub use vex_catalog::clean_display_name;
 
 #[derive(Debug, Error)]

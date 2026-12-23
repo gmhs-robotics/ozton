@@ -81,6 +81,18 @@ impl PhysicsScene {
         let mut e = Self::default();
         e.sim.gravity = -Vector::Z * G;
         e.sim.integration_parameters.num_solver_iterations = 8;
+        // Resolve sub-millimetre clearances at mechanical stops. The default 5 mm
+        // penetration allowance exceeds the radius of common VEX standoffs.
+        e.sim.integration_parameters.normalized_allowed_linear_error = 0.0001;
+        e.sim.integration_parameters.normalized_prediction_distance = 0.002;
+        e.sim
+            .integration_parameters
+            .contact_softness
+            .natural_frequency = 200.0;
+        e.sim
+            .integration_parameters
+            .static_contact_softness
+            .natural_frequency = 200.0;
         e.build_field(
             field,
             parts.map(|c| &c.pieces).unwrap_or(&Default::default()),

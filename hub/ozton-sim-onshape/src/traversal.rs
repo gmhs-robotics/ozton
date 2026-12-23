@@ -83,10 +83,17 @@ impl MirrorBinding {
 
 pub(crate) struct Scene<'a> {
     pub parts: Vec<Part>,
+    pub part_connectors: Vec<(usize, &'a PartConnector)>,
     pub features: Vec<Feature<'a>>,
     pub warnings: Vec<String>,
     pub paths: HashMap<Vec<String>, std::ops::Range<usize>>,
     pub suppressed_paths: HashSet<Vec<String>>,
+    pub patterns: HashMap<Vec<String>, Vec<usize>>,
+    pub wheel_assemblies: Vec<(
+        std::ops::Range<usize>,
+        Matrix,
+        ozton_sim_core::components::wheel::WheelSize,
+    )>,
     pub rigid: Vec<std::ops::Range<usize>>,
     pub mirrors: Vec<MirrorBinding>,
 }
@@ -104,7 +111,12 @@ fn compatible(a: &str, b: &str) -> bool {
     a.is_empty() || b.is_empty() || a == b
 }
 
-fn matches_definition(i: &AssemblyInstance, doc: &str, element: &str, config: &str) -> bool {
+pub(crate) fn matches_definition(
+    i: &AssemblyInstance,
+    doc: &str,
+    element: &str,
+    config: &str,
+) -> bool {
     i.element_id == element
         && compatible(&i.document_id, doc)
         && compatible(&i.configuration, config)
@@ -220,6 +232,14 @@ impl<'a> Walker<'a> {
                     continue;
                 };
                 self.walk(sub, &path, &next_labels, pose, grounded)?;
+                if let Some(size) = crate::vex_catalog::wheel_by_sku(
+                    &i.name,
+                    i.part_number.as_deref().unwrap_or_default(),
+                ) {
+                    self.scene
+                        .wheel_assemblies
+                        .push((first..self.scene.parts.len(), pose, size));
+                }
             } else {
                 self.leaf(i, path.clone(), &next_labels, pose, grounded);
             }
@@ -232,6 +252,31 @@ impl<'a> Walker<'a> {
                 return Err(ImportError::Invalid("duplicate instance path".into()));
             }
         }
+        // A mate group can refer to a pattern feature instead of listing every copy.
+        // Keep the seed independent unless the group also names it.
+        for pattern in assembly
+            .parametric_instances
+            .iter()
+            .filter(|p| !p.suppressed)
+        {
+            let members: Vec<_> = pattern
+                .children
+                .iter()
+                .flat_map(|c| &c.instance_ids)
+                .filter_map(|id| {
+                    self.scene
+                        .paths
+                        .get(&[prefix, std::slice::from_ref(id)].concat())
+                })
+                .flat_map(|range| range.clone())
+                .collect();
+            if !members.is_empty() {
+                self.scene.patterns.insert(
+                    [prefix, std::slice::from_ref(&pattern.id)].concat(),
+                    members,
+                );
+            }
+        }
         if assembly.is_rigid && start < self.scene.parts.len() {
             self.scene.rigid.push(start..self.scene.parts.len());
         }
@@ -240,7 +285,7 @@ impl<'a> Walker<'a> {
 
     fn leaf(
         &mut self,
-        i: &AssemblyInstance,
+        i: &'a AssemblyInstance,
         path: Vec<String>,
         labels: &[String],
         pose: Matrix,
@@ -298,6 +343,13 @@ impl<'a> Walker<'a> {
             .unwrap_or(&name)
             .to_lowercase();
         let axis = i.axis.or(info.axis).unwrap_or_else(|| component.axis(size));
+        for connector in &info.mate_connectors {
+            if !connector.name.trim().is_empty() && !connector.feature_id.is_empty() {
+                self.scene
+                    .part_connectors
+                    .push((self.scene.parts.len(), connector));
+            }
+        }
         self.scene.parts.push(Part {
             path,
             path_label,
@@ -395,9 +447,12 @@ pub(crate) fn traverse<'a>(
         scene: Scene {
             parts: vec![],
             features: vec![],
+            part_connectors: vec![],
             warnings: vec![],
             paths: HashMap::new(),
             suppressed_paths: HashSet::new(),
+            patterns: HashMap::new(),
+            wheel_assemblies: vec![],
             rigid: vec![],
             mirrors: vec![],
         },

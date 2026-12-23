@@ -22,6 +22,8 @@ use crate::{
     vex_catalog::Component,
 };
 
+mod composite_wheels;
+
 struct UnionFind(Vec<usize>);
 impl UnionFind {
     fn find(&mut self, mut i: usize) -> usize {
@@ -101,6 +103,10 @@ fn cluster_explicit(scene: &mut Scene<'_>, masses: &[Mass]) -> Vec<Vec<usize>> {
                 } else {
                     ids.extend(range.clone());
                 }
+            } else if kind != "FASTENED"
+                && let Some(members) = scene.patterns.get(&key)
+            {
+                ids.extend(members);
             } else if !is_suppressed_path(&scene.suppressed_paths, &key) {
                 scene.warnings.push(format!(
                     "{} '{}' refers to missing occurrence {}",
@@ -229,11 +235,7 @@ fn part_min_z(p: &Part, meshes: &[TriangleMesh]) -> f64 {
 fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64) -> ColliderSpec {
     let center_local = point(local, p.center);
     let spin_axis_local = unit(rot(local, p.axis));
-    let width_m = p
-        .size
-        .into_iter()
-        .fold(f64::INFINITY, f64::min)
-        .clamp(0.014, 0.05);
+    let width_m = p.size.into_iter().fold(f64::INFINITY, f64::min);
     ColliderSpec {
         local_pos_m: center_local,
         local_quat_xyzw: quat_from_z_to(spin_axis_local),
@@ -260,12 +262,13 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
     // steel/aluminum/nylon mass and inertia to the rigid body).
     let lower = p.raw_name.to_ascii_lowercase();
     let is_fastener = [
-        "screw", "nut", "washer", "spacer", "standoff", "bearing", "insert", "adapter", "collar",
-        "retainer",
+        "screw", "nut", "washer", "bearing", "insert", "adapter", "collar", "retainer",
     ]
     .iter()
     .any(|k| lower.contains(k));
-    if is_fastener || (matches!(p.component, Component::Unknown) && max_dim < 0.03) {
+    let round_stock = lower.contains("spacer") || lower.contains("standoff");
+    if is_fastener || (!round_stock && matches!(p.component, Component::Unknown) && max_dim < 0.03)
+    {
         return Vec::new();
     }
 
@@ -282,6 +285,43 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
         MaterialKind::Polycarbonate => ContactMaterial::Polycarbonate,
         _ => ContactMaterial::FieldPlastic,
     };
+
+    if round_stock
+        && let Some(mesh) = p.mesh.map(|i| &meshes[i])
+        && let Some(bounds) = mesh.aabb()
+    {
+        // Turned stock has a pair of flat end faces. Identify their normal
+        // from the vertices on the two support planes, even for square aspect.
+        let planes = |i: usize| {
+            mesh.vertices
+                .iter()
+                .filter(|v| {
+                    (v[i] - bounds.min[i]).abs() < 1e-6 || (v[i] - bounds.max[i]).abs() < 1e-6
+                })
+                .count()
+        };
+        let axis = (0..3).max_by_key(|&i| planes(i)).unwrap();
+        let mut direction = [0.; 3];
+        direction[axis] = 1.;
+        let dims = bounds.size();
+        let radius_m = 0.25 * (dims[(axis + 1) % 3] + dims[(axis + 2) % 3]);
+        if radius_m > 0. && dims[axis] > 0. {
+            return vec![ColliderSpec {
+                local_pos_m: point(local, bounds.center()),
+                local_quat_xyzw: quat_from_z_to(unit(rot(local, direction))),
+                shape: ColliderShape::Cylinder {
+                    half_height_m: dims[axis] * 0.5,
+                    radius_m,
+                },
+                material: Some(material),
+                restitution: 0.1,
+                is_sensor: false,
+                surface: ColliderSurface::Standard,
+                occurrence: p.path.clone(),
+                optically_clear: false,
+            }];
+        }
+    }
 
     // For custom/non-boxy Onshape parts (curved gussets, cutouts, brackets, scoops), fit a tight
     // convex hull or precomputed VHACD convex decomposition once at import time. Boxy VEX parts
@@ -368,6 +408,8 @@ pub(crate) fn build(
     let groups = cluster_explicit(scene, &masses);
     let global_bounds = parts_bounds(&scene.parts, meshes, 0..scene.parts.len());
 
+    let wheel_children = composite_wheels::identify(scene, meshes, &groups, cad_to_z_up);
+
     // Compute exact wheel contact plane & default DrivetrainOrigin separately from Onshape (0,0,0).
     let wheel_infos: Vec<(V, f64)> = scene
         .parts
@@ -386,7 +428,11 @@ pub(crate) fn build(
     let default_drivetrain_origin = if !wheel_infos.is_empty() {
         let mut min_xy = [f64::INFINITY; 2];
         let mut max_xy = [f64::NEG_INFINITY; 2];
-        for (c, _) in &wheel_infos {
+        for (c, radius) in &wheel_infos {
+            // Exclude elevated rollers and mechanisms from the ground support polygon.
+            if c[2] - radius > wheel_contact_z_onshape_m + 0.001 {
+                continue;
+            }
             min_xy[0] = min_xy[0].min(c[0]);
             max_xy[0] = max_xy[0].max(c[0]);
             min_xy[1] = min_xy[1].min(c[1]);
@@ -475,36 +521,29 @@ pub(crate) fn build(
             let local = mul(inverse(frame_pose), p.pose);
             items.push(masses[i].transform(local));
 
-            if let Some(wi) = primary_wheel {
-                if i == wi
-                    && let Component::Wheel(wkind, radius_m) = p.component
-                {
-                    colliders.push(wheel_collider(p, local, wkind, radius_m));
-                    let width_m = p
-                        .size
-                        .into_iter()
-                        .fold(f64::INFINITY, f64::min)
-                        .clamp(0.014, 0.05);
-                    wheels.push(CadWheelSpec {
-                        body_id: id.clone(),
-                        name: p.path_label.clone(),
-                        occurrence: p.path.clone(),
-                        center_onshape_m: p.position(),
-                        spin_axis_onshape: unit(rot(p.pose, p.axis)),
-                        radius_m,
-                        width_m,
-                        default_kind: wkind,
-                    });
-                }
+            if wheel_children[i] {
+                continue;
+            }
+            if let Component::Wheel(wkind, radius_m) = p.component {
+                colliders.push(wheel_collider(p, local, wkind, radius_m));
+                let width_m = p.size.into_iter().fold(f64::INFINITY, f64::min);
+                wheels.push(CadWheelSpec {
+                    body_id: id.clone(),
+                    name: p.path_label.clone(),
+                    occurrence: p.path.clone(),
+                    center_onshape_m: p.position(),
+                    spin_axis_onshape: unit(rot(p.pose, p.axis)),
+                    radius_m,
+                    width_m,
+                    default_kind: wkind,
+                });
             } else if index == 0 {
                 // Only emit chassis structural colliders that clear the wheel contact plane.
                 if part_min_z(p, meshes) >= floor_clearance_z {
                     colliders.extend(structural_colliders(p, local, meshes));
                 }
-            } else if primary_gear.is_none()
-                && !matches!(p.component, Component::Gear(..) | Component::Shaft)
-            {
-                // Moving non-wheel, non-gear structural mechanisms (arms, clamps, scoops) receive
+            } else if !matches!(p.component, Component::Gear(..) | Component::Shaft) {
+                // Structural parts on rotating shafts and wheel-carrying arms receive
                 // full box/convex/VHACD colliders too while interior gear trains remain snag-free.
                 colliders.extend(structural_colliders(p, local, meshes));
             }
@@ -515,18 +554,8 @@ pub(crate) fn build(
         } else {
             Mass::combine(&items)
         };
-        let inertia = if index == 0 {
-            let d = m.diag();
-            [d[0].max(0.005), d[1].max(0.005), d[2].max(0.005)]
-        } else {
-            let d = m.diag();
-            [d[0].max(0.0005), d[1].max(0.0005), d[2].max(0.0005)]
-        };
-        let com = if primary_wheel.is_some() {
-            [0.0; 3]
-        } else {
-            m.com
-        };
+        let inertia = m.diag();
+        let com = m.com;
 
         bodies.push(CadBodySpec {
             id,

@@ -49,5 +49,22 @@ pub(crate) fn extract(scene: &Scene<'_>, built: &BuiltBodies) -> Vec<CadConnecto
                     position_body_m,
                 })
         })
+        .chain(scene.part_connectors.iter().filter_map(|&(i, connector)| {
+            let part = &scene.parts[i];
+            let position_body_m = point(
+                inverse(built.body_frames[part.body]),
+                point(part.pose, connector.cs.as_ref()?.origin),
+            );
+            position_body_m
+                .iter()
+                .all(|v| v.is_finite())
+                .then(|| CadConnector {
+                    id: format!("{}/{}", part.path.join("/"), connector.feature_id),
+                    name: connector.name.trim().to_owned(),
+                    owner: part.path_label.clone(),
+                    body_id: built.bodies[part.body].id.clone(),
+                    position_body_m,
+                })
+        }))
         .collect()
 }

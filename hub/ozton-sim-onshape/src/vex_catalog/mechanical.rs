@@ -72,6 +72,7 @@ pub(super) fn recognize(s: &str, dimensions: Option<V>) -> Option<Component> {
         "worm gear",
         "worm wheel",
         "rack gear",
+        "sprocket",
     ]) {
         return None;
     }
@@ -79,7 +80,9 @@ pub(super) fn recognize(s: &str, dimensions: Option<V>) -> Option<Component> {
         let radius = diameter_inches(s)
             .map(|d| d * INCH_M / 2.)
             .unwrap_or_else(|| if round { d * 0.5 } else { 1.375 * INCH_M });
-        let kind = if has(&["traction", "grip", "anti-static", "anti static"]) && !has(&["omni"]) {
+        let kind = if has(&["traction", "flex", "grip", "anti-static", "anti static"])
+            && !has(&["omni"])
+        {
             WheelSurfaceKind::Traction
         } else {
             WheelSurfaceKind::Omni
@@ -106,4 +109,20 @@ pub(super) fn recognize(s: &str, dimensions: Option<V>) -> Option<Component> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn flex_tread_is_not_an_omniwheel() {
+        assert!(matches!(
+            recognize("2 inch 30a straight flex wheel", None),
+            Some(Component::Wheel(WheelSurfaceKind::Traction, _))
+        ));
+        assert!(matches!(
+            recognize("2 inch omni wheel", None),
+            Some(Component::Wheel(WheelSurfaceKind::Omni, _))
+        ));
+    }
 }
