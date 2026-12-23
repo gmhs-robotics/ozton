@@ -1,9 +1,8 @@
 //! Simulator LCD at the shared timeline cursor.
 use eframe::egui as eg;
-use crate::render3d::*;
-use ozton_sim_core::protocol::{ScreenPlane, DISPLAY_HEIGHT, DISPLAY_WIDTH};
+use ozton_sim_core::protocol::{DISPLAY_HEIGHT, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH, ScreenPlane};
 
-use crate::{log::Session, scene, sim_events};
+use crate::{log::Session, render3d::*, scene, sim_events};
 
 #[derive(Default)]
 pub struct BrainScreen {
@@ -11,6 +10,7 @@ pub struct BrainScreen {
     panel: Option<eg::TextureHandle>,
     surface: Option<Texture2D>,
     visible: bool,
+    frame_height: u16,
 }
 
 impl BrainScreen {
@@ -25,9 +25,10 @@ impl BrainScreen {
             else {
                 return;
             };
-            if (width, height) != (DISPLAY_WIDTH, DISPLAY_HEIGHT) {
+            if width != DISPLAY_WIDTH || !matches!(height, DISPLAY_HEIGHT | DISPLAY_LCD_HEIGHT) {
                 return;
             }
+            self.frame_height = height;
             let image =
                 eg::ColorImage::from_rgba_unmultiplied([width.into(), height.into()], &rgba);
             if let Some(panel) = &mut self.panel {
@@ -51,7 +52,7 @@ impl BrainScreen {
         let width = ui.available_width().min(f32::from(DISPLAY_WIDTH));
         let size = eg::vec2(
             width,
-            width * f32::from(DISPLAY_HEIGHT) / f32::from(DISPLAY_WIDTH),
+            width * f32::from(self.frame_height) / f32::from(DISPLAY_WIDTH),
         );
         let mut image = eg::Image::new((panel.id(), size));
         if interactive {
@@ -64,7 +65,8 @@ impl BrainScreen {
         let uv = (response.interact_pointer_pos()? - response.rect.min) / response.rect.size();
         let pixel =
             |v: f32, extent: u16| (v * f32::from(extent)).clamp(0.0, f32::from(extent - 1)) as i16;
-        Some((pixel(uv.x, DISPLAY_WIDTH), pixel(uv.y, DISPLAY_HEIGHT)))
+        let y = pixel(uv.y, self.frame_height) - (self.frame_height - DISPLAY_HEIGHT) as i16;
+        (y >= 0).then(|| (pixel(uv.x, DISPLAY_WIDTH), y))
     }
 
     pub fn draw(&self, plane: ScreenPlane) {

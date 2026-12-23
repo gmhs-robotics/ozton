@@ -1,10 +1,12 @@
 //! Virtual VEX V5 Brain LCD framebuffer (480x240 RGB565) for simulator-only display rendering.
 //!
 //! Renders `vexDisplay*` primitives (fills, strokes, lines, circles, pixels, scrolls, blits,
-//! and scaled ASCII text) into a double-buffered RGB565 framebuffer that `ozton-sim` streams
+//! and antialiased text) into a double-buffered RGB565 framebuffer that `ozton-sim` streams
 //! to Ozton Hub over `MSG_DISPLAY`.
 
 mod font;
+mod glyphs;
+mod preview;
 mod raster;
 mod text;
 
@@ -24,8 +26,9 @@ struct DisplayState {
     fg_rgb: u32,
     bg_rgb: u32,
     pen_size: u32,
-    text_num: u32,
-    text_den: u32,
+    text_style: glyphs::TextStyle,
+    glyph_mask: Vec<u8>,
+    glyph_resizer: fast_image_resize::Resizer,
     clip: [i32; 4], // [x1, y1, x2, y2] inclusive
     double_buffered: bool,
     back: Vec<u16>,
@@ -40,21 +43,7 @@ fn display() -> &'static Mutex<DisplayState> {
     DISPLAY.get_or_init(|| Mutex::new(DisplayState::new()))
 }
 
-/// If the V5 Brain screen framebuffer has changed since the last read, returns a snapshot
-/// of the 480x240 RGB565 front buffer and clears the dirty flag.
-pub(crate) fn take_dirty_frame() -> Option<Vec<u16>> {
-    let mut d = display().lock().ok()?;
-    if !d.dirty {
-        return None;
-    }
-    d.dirty = false;
-    if d.visible() == d.last_sent {
-        return None;
-    }
-    let pixels = d.visible().to_vec();
-    d.last_sent.clone_from(&pixels);
-    Some(pixels)
-}
+pub(crate) use preview::take_dirty_frame;
 
 #[cfg(test)]
 pub(crate) fn snapshot_front_buffer() -> Vec<u16> {
@@ -215,13 +204,23 @@ pub extern "C" fn vexDisplayCircleFill(xc: i32, yc: i32, radius: i32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDisplayTextSize(n: u32, d: u32) {
     if let Ok(mut disp) = display().lock() {
-        disp.text_num = n.max(1);
-        disp.text_den = d.max(1);
+        disp.text_style.set_scale(n, d);
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDisplayFontNamedSet(_pFontName: *const c_char) {}
+/// # Safety
+/// A non-null pointer must point to a readable NUL-terminated font name.
+pub unsafe extern "C" fn vexDisplayFontNamedSet(name: *const c_char) {
+    if !name.is_null()
+        && let Ok(mut display) = display().lock()
+    {
+        let name = unsafe { CStr::from_ptr(name) };
+        if let Ok(name) = name.to_str() {
+            display.text_style.select_font(name);
+        }
+    }
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDisplayForegroundColorGet() -> u32 {
@@ -244,9 +243,7 @@ pub unsafe extern "C" fn vexDisplayStringWidthGet(pString: *const c_char) -> i32
     let Ok(d) = display().lock() else {
         return 0;
     };
-    let (cw, _) = d.glyph_metrics();
-    let max_chars = text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
-    max_chars as i32 * cw
+    d.text_style.width(&text)
 }
 
 /// # Safety
@@ -260,9 +257,7 @@ pub unsafe extern "C" fn vexDisplayStringHeightGet(pString: *const c_char) -> i3
     let Ok(d) = display().lock() else {
         return 0;
     };
-    let (_, ch) = d.glyph_metrics();
-    let lines = text.lines().count().max(1);
-    lines as i32 * ch
+    d.text_style.height(&text)
 }
 
 #[unsafe(no_mangle)]

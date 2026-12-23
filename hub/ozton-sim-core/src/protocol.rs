@@ -27,7 +27,10 @@ pub struct BodyPose {
 }
 
 pub const DISPLAY_WIDTH: u16 = 480;
+/// Height of the firmware drawing area and legacy display frames.
 pub const DISPLAY_HEIGHT: u16 = 240;
+pub const DISPLAY_HEADER_HEIGHT: u16 = 32;
+pub const DISPLAY_LCD_HEIGHT: u16 = DISPLAY_HEIGHT + DISPLAY_HEADER_HEIGHT;
 
 pub const CMD_SET_COMP: u8 = 0x10;
 pub const CMD_TOUCH: u8 = 0x11;
