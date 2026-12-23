@@ -107,6 +107,7 @@ fn expand_yaml(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<TokenStr
         pub struct #hw_ident {
             pub display: ::vexide::display::Display,
             pub controller: ::vexide::controller::Controller,
+            pub partner_controller: ::vexide::controller::Controller,
             pub footprint: ::ozton::math::path::clearance::Footprint,
             pub tracking_origin: ::ozton::math::units::Vec3<::ozton::math::uom::si::f64::Length>,
             pub ports: &'static [::ozton::ui::menu::ExpectedPort],
@@ -136,6 +137,7 @@ fn expand_yaml(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<TokenStr
             Ok(#hw_ident {
                 display: __p.display,
                 controller: __p.primary_controller,
+                partner_controller: __p.partner_controller,
                 footprint,
                 tracking_origin,
                 ports: __OZTON_PORTS,

@@ -129,6 +129,21 @@ impl Default for ControllerInput {
 }
 
 impl ControllerInput {
+    pub fn idle(id: u8) -> Self {
+        Self {
+            id,
+            connected: id == 0,
+            ..Self::default()
+        }
+    }
+
+    pub fn released(self) -> Self {
+        Self {
+            connected: self.connected,
+            ..Self::idle(self.id)
+        }
+    }
+
     pub fn encode(&self) -> [u8; 8] {
         let mut buf = [0u8; 8];
         buf[0] = self.id;

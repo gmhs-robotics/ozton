@@ -343,18 +343,7 @@ impl SimWorld {
             physics,
             start_pose,
             motor_units: [V5MotorEncoderUnits::kMotorEncoderCounts; 21],
-            controllers: [
-                ControllerInput {
-                    id: 0,
-                    connected: true,
-                    ..ControllerInput::default()
-                },
-                ControllerInput {
-                    id: 1,
-                    connected: false,
-                    ..ControllerInput::default()
-                },
-            ],
+            controllers: [ControllerInput::idle(0), ControllerInput::idle(1)],
             controller_lines: Default::default(),
             optical_cfg: BTreeMap::new(),
             gps_cfg: BTreeMap::new(),
@@ -397,13 +386,18 @@ impl SimWorld {
         (clock::now_ns().saturating_sub(self.started_ns) / 1_000_000) as u32
     }
 
+    fn apply_controller_input(&mut self, input: ControllerInput) {
+        if let Some(slot) = self.controllers.get_mut(usize::from(input.id)) {
+            *slot = input;
+        }
+    }
+
     fn apply_controller_keyframes(&mut self) {
         let now_s = self.physics.sim_time_s;
         while let Some(front) = self.controller_script.front() {
             if now_s + 1e-9 >= front.at_s {
                 let kf = self.controller_script.pop_front().expect("checked front");
-                let idx = usize::from(kf.input.id.min(1));
-                self.controllers[idx] = kf.input;
+                self.apply_controller_input(kf.input);
             } else {
                 break;
             }
@@ -489,7 +483,7 @@ impl SimWorld {
                 HubCommand::SetCompetition(flags) => {
                     self.auto_start = None;
                     if flags & (COMP_DISABLED | COMP_AUTONOMOUS) != 0 {
-                        self.controllers[0] = ControllerInput::default();
+                        self.controllers = self.controllers.map(ControllerInput::released);
                     }
                     self.comp_status = flags;
                 }
@@ -508,8 +502,7 @@ impl SimWorld {
                     clock::set_speed_mode(speed);
                 }
                 HubCommand::Controller(input) => {
-                    let idx = usize::from(input.id.min(1));
-                    self.controllers[idx] = input;
+                    self.apply_controller_input(input);
                 }
                 HubCommand::LoadParams(params) => {
                     self.physics.set_physics_params(*params);
