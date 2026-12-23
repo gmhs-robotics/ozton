@@ -144,7 +144,7 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
     if has(&["abs"]) {
         return (MaterialKind::Abs, MassCategory::CustomOnshape);
     }
-    if has(&["rubber", "tpu", "silicone", "flex"]) {
+    if p.is_flex || has(&["rubber", "tpu", "silicone", "flex"]) {
         return (MaterialKind::RubberTpu, MassCategory::PlasticsAndGears);
     }
 
@@ -174,6 +174,7 @@ impl Mass {
         // 1. Official VEX component weights (internal motors/cells/rollers aren't solid single-density CAD).
         let vex_mass = match p.component {
             Component::Motor(gs) => Some(vex_motor_mass_kg(gs)),
+            Component::Wheel(..) if p.is_flex => None,
             Component::Wheel(kind, r) => p
                 .wheel_size
                 .or_else(|| WheelSize::nominal(kind, r))

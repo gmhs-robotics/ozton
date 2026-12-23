@@ -25,6 +25,7 @@ pub(super) struct RobotPhysics {
     pub mechanics: MechanicalNetwork,
     pub cables: BTreeMap<String, crate::components::mechanical::cable::InstalledCable>,
     pub rubber_bands: Vec<InstalledBand>,
+    pub flex: super::flex::Treads,
     pub wheel_colliders: Vec<AnisotropicCollider>,
     pub sensors: super::sensors::Sampling,
 
@@ -65,7 +66,12 @@ impl RobotPhysics {
             }
             physics.links.insert(link.id.clone(), handle);
             for c in &link.colliders {
-                let is_aniso = matches!(c.surface, ColliderSurface::AnisotropicWheel { .. });
+                let flex = robot
+                    .components
+                    .flex_wheels
+                    .get(&crate::components::wheel::FlexWheel::key(&c.occurrence));
+                let is_aniso =
+                    flex.is_none() && matches!(c.surface, ColliderSurface::AnisotropicWheel { .. });
                 let cb = robot_collider_material(
                     collider(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
                         .restitution(c.restitution)
@@ -73,11 +79,34 @@ impl RobotPhysics {
                         .sensor(c.is_sensor)
                         .collision_groups(groups),
                     ROBOT,
-                    c.contact_material(),
+                    if flex.is_some() {
+                        crate::ContactMaterial::TractionRubber
+                    } else {
+                        c.contact_material()
+                    },
                     is_aniso,
                     c.optically_clear,
                 );
                 let col_h = sim.insert_collider(cb, Some(handle));
+                if let Some(wheel) = flex
+                    && let crate::ColliderShape::Cylinder {
+                        radius_m,
+                        half_height_m,
+                    } = c.shape
+                {
+                    physics.flex.insert(
+                        col_h,
+                        c.occurrence.clone(),
+                        wheel.tread(radius_m, 2. * half_height_m),
+                        robot
+                            .components
+                            .wheels
+                            .get(&link.id)
+                            .copied()
+                            .unwrap_or_default(),
+                    );
+                    continue;
+                }
                 if let ColliderSurface::AnisotropicWheel {
                     kind,
                     spin_axis_local,

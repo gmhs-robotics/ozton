@@ -21,10 +21,21 @@ pub const MSG_STATS: u8 = 0x08;
 pub const MSG_OZLOG: u8 = 0x09;
 
 /// Rigid body pose in the simulator's Z-up field frame.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BodyPose {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tread_patches: Vec<TreadPatch>,
     pub position_m: [f32; 3],
     pub rotation_xyzw: [f32; 4],
+}
+
+/// Plane of a flattened tread, expressed in the owning rigid body's frame.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TreadPatch {
+    pub occurrence: Vec<String>,
+    pub outward: [f32; 3],
+    pub plane_m: f32,
+    pub compression_m: f32,
 }
 
 pub const DISPLAY_WIDTH: u16 = 480;

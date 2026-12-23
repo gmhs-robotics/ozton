@@ -4,6 +4,15 @@ use crate::{
     vex_specs::{MassMode, VEX_BATTERY_MASS_KG, VEX_BRAIN_MASS_KG},
 };
 
+fn local_point(body: &super::CadBodySpec, point: [f64; 3]) -> [f64; 3] {
+    use rapier3d_f64::prelude::{Rotation, Vector};
+    if body.is_chassis {
+        return point;
+    }
+    let q = Rotation::from_array(body.initial_quat_onshape_xyzw);
+    (q.inverse() * (Vector::from(point) - Vector::from(body.initial_pos_onshape_m))).into()
+}
+
 fn collider_centroid_local(col: &ColliderSpec) -> [f64; 3] {
     match &col.shape {
         ColliderShape::ConvexPoints { points_m } if !points_m.is_empty() => {
@@ -80,6 +89,30 @@ impl RobotCadBundle {
                     }
                 }
             }
+            // Early imports stored paths on wheels only. Recover the binding only
+            // for a unique cylinder at the same CAD center and radius (within 1 µm).
+            for wheel in self
+                .constraints
+                .wheels
+                .iter()
+                .filter(|w| w.body_id == cb.id && w.is_flex_wheel())
+            {
+                if colliders.iter().any(|c| c.occurrence == wheel.occurrence) {
+                    continue;
+                }
+                let center = local_point(cb, wheel.center_onshape_m);
+                let mut candidates = colliders.iter_mut().filter(|c| {
+                    c.occurrence.is_empty()
+                    && matches!(c.surface, ColliderSurface::AnisotropicWheel { .. })
+                    && matches!(c.shape, ColliderShape::Cylinder { radius_m, .. } if (radius_m - wheel.radius_m).abs() <= 1e-6)
+                    && sq_dist(c.local_pos_m, center) <= 1e-12
+                });
+                if let Some(c) = candidates.next()
+                    && candidates.next().is_none()
+                {
+                    c.occurrence.clone_from(&wheel.occurrence);
+                }
+            }
             let mut poly_mass_delta_kg = 0.0;
             for poly in self
                 .overrides
@@ -101,22 +134,7 @@ impl RobotCadBundle {
                 // Legacy bundles imported before per-collider occurrence tags: bind the closest
                 // untagged standard collider near the polycarbonate part's Onshape centroid.
                 if !matched && let Some(hint_onshape) = poly.collider_hint_onshape_m {
-                    let hint_local = if cb.is_chassis {
-                        hint_onshape
-                    } else {
-                        let q = rapier3d_f64::prelude::Rotation::from_xyzw(
-                            cb.initial_quat_onshape_xyzw[0],
-                            cb.initial_quat_onshape_xyzw[1],
-                            cb.initial_quat_onshape_xyzw[2],
-                            cb.initial_quat_onshape_xyzw[3],
-                        );
-                        let rel = rapier3d_f64::prelude::Vector::new(
-                            hint_onshape[0] - cb.initial_pos_onshape_m[0],
-                            hint_onshape[1] - cb.initial_pos_onshape_m[1],
-                            hint_onshape[2] - cb.initial_pos_onshape_m[2],
-                        );
-                        (q.inverse() * rel).into()
-                    };
+                    let hint_local = local_point(cb, hint_onshape);
                     if let Some((_, col)) = colliders
                         .iter_mut()
                         .filter(|c| {

@@ -1,10 +1,9 @@
 //! Manual overrides for motor -> revolute mate assignments, explicit gear relations,
 //! and wheel / omniwheel roller friction surfaces.
 
-use ozton_sim_core::{
-    GearRelationOverride, MotorGearset, RobotCadBundle, WheelFrictionOverride, WheelSurfaceKind,
-};
+use ozton_sim_core::{GearRelationOverride, MotorGearset, RobotCadBundle};
 
+mod treads;
 use super::compact_cad_label;
 use crate::{theme::Palette, Form};
 
@@ -12,7 +11,7 @@ pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bo
     let mut edited = false;
     edited |= motor_assignments_ui(ui, bundle, p);
     edited |= gear_relations_ui(ui, bundle);
-    edited |= wheel_friction_ui(ui, bundle);
+    edited |= treads::wheel_friction_ui(ui, bundle);
     edited
 }
 
@@ -208,64 +207,11 @@ fn gear_relations_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
     edited
 }
 
-fn wheel_friction_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
-    let mut edited = false;
-    let header = format!("Wheel Treads ({})", bundle.constraints.wheels.len());
-    ui.section(header, false, |ui| {
-        ui.label("Wheel grip comes from the tread material and the surface it contacts.");
-        ui.table("wheel_friction_override_grid", |ui| {
-            ui.strong("Wheel");
-            ui.strong("Type");
-            ui.strong("");
-            ui.end_row();
-
-            for wheel in &bundle.constraints.wheels {
-                let ov = bundle.overrides.wheel_friction.get(&wheel.body_id).cloned();
-                let mut kind = ov
-                    .as_ref()
-                    .and_then(|o| o.kind)
-                    .unwrap_or(wheel.default_kind);
-                ui.label(format!(
-                    "{} ({:.2}\")",
-                    compact_cad_label(&wheel.name),
-                    wheel.radius_m * 2.0 / 0.0254
-                ));
-                let prev_kind = kind;
-                ui.menu(wheel_kind_label(kind), |ui| {
-                    ui.choice(&mut kind, WheelSurfaceKind::Omni, "Omni");
-                    ui.choice(&mut kind, WheelSurfaceKind::Traction, "Traction");
-                });
-                if kind != prev_kind {
-                    bundle.overrides.wheel_friction.insert(
-                        wheel.body_id.clone(),
-                        WheelFrictionOverride { kind: Some(kind) },
-                    );
-                    edited = true;
-                }
-                let has_ov = bundle.overrides.wheel_friction.contains_key(&wheel.body_id);
-                if ui.enabled_action(has_ov, "Reset") {
-                    bundle.overrides.wheel_friction.remove(&wheel.body_id);
-                    edited = true;
-                }
-                ui.end_row();
-            }
-        });
-    });
-    edited
-}
-
 fn gearset_label(gs: MotorGearset) -> &'static str {
     match gs {
         MotorGearset::Red => "Red (100)",
         MotorGearset::Green => "Green (200)",
         MotorGearset::Blue => "Blue (600)",
         MotorGearset::Exp => "5.5W (200)",
-    }
-}
-
-fn wheel_kind_label(kind: WheelSurfaceKind) -> &'static str {
-    match kind {
-        WheelSurfaceKind::Omni => "Omni",
-        WheelSurfaceKind::Traction => "Traction",
     }
 }

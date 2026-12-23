@@ -528,6 +528,13 @@ pub(crate) fn build(
                 colliders.push(wheel_collider(p, local, wkind, radius_m));
                 let width_m = p.size.into_iter().fold(f64::INFINITY, f64::min);
                 wheels.push(CadWheelSpec {
+                    flex_shore_a: p.flex_shore_a,
+                    rubber_volume_m3: p
+                        .mesh
+                        .filter(|_| p.is_flex)
+                        .and_then(|i| meshes[i].volume_and_centroid())
+                        .map(|(v, _)| v)
+                        .filter(|&v| v > 0.),
                     body_id: id.clone(),
                     name: p.path_label.clone(),
                     occurrence: p.path.clone(),

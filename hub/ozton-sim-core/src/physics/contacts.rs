@@ -32,7 +32,7 @@ impl PhysicsWorld {
     pub(super) fn step_contact_surfaces(&mut self, dt: f64) {
         let params = self.robot.physics;
         let fidelity = params.fidelity;
-        if self.robot_physics.wheel_colliders.is_empty() {
+        if self.robot_physics.wheel_colliders.is_empty() && self.robot_physics.flex.is_empty() {
             return;
         }
 

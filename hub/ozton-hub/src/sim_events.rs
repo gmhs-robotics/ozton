@@ -42,9 +42,9 @@ pub fn override_score_at(
 
 #[cfg(test)]
 mod tests {
-    use ozton_diagnostics::transport::{Receiver, wrap};
+    use ozton_diagnostics::transport::{wrap, Receiver};
     use ozton_log as wire;
-    use ozton_sim_core::{ScoreBreakdown, TruthSnapshot, WirePiece, protocol::BodyPose};
+    use ozton_sim_core::{protocol::BodyPose, ScoreBreakdown, TruthSnapshot, WirePiece};
 
     use super::*;
     use crate::log::Row;
@@ -60,6 +60,16 @@ mod tests {
                     (
                         format!("body_{i:03}"),
                         BodyPose {
+                            tread_patches: if i == 79 && angle > 0. {
+                                vec![ozton_sim_core::protocol::TreadPatch {
+                                    occurrence: vec!["roller".into()],
+                                    outward: [0., 0., -1.],
+                                    plane_m: 0.02,
+                                    compression_m: 0.002,
+                                }]
+                            } else {
+                                Vec::new()
+                            },
                             position_m: [0.0, 0.0, 0.1],
                             rotation_xyzw: [0.0, angle.sin(), 0.0, angle.cos()],
                         },
@@ -77,6 +87,13 @@ mod tests {
         }
         let sessions = crate::log::parse(std::io::Cursor::new(bytes)).unwrap();
         let session = &sessions[0];
+        assert!(sim_bodies_at(session, 0.04).unwrap()["body_079"]
+            .tread_patches
+            .is_empty());
+        assert_eq!(
+            sim_bodies_at(session, 0.15).unwrap()["body_079"].tread_patches[0].compression_m,
+            0.002
+        );
         assert_eq!(
             sim_bodies_at(session, 0.04).unwrap()["body_079"].rotation_xyzw,
             [0.0, 0.0, 0.0, 1.0]
@@ -212,11 +229,9 @@ mod tests {
         let cursor = ozton_scene::replay::Frame::at(session, 0.0);
         assert_eq!(cursor.joints().count(), 1);
         assert!(cursor.robot_relative().is_none());
-        assert!(
-            ozton_scene::replay::Frame::at(session, -0.1)
-                .truth()
-                .is_none()
-        );
+        assert!(ozton_scene::replay::Frame::at(session, -0.1)
+            .truth()
+            .is_none());
 
         let sc = sim_score_at(session, 0.0).expect("score decoded from .log");
         assert_eq!(sc.blue_score, 18);

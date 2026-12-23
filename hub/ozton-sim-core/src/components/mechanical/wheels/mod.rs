@@ -1,4 +1,7 @@
 mod catalog;
+mod flex;
+pub use flex::FlexWheel;
+pub(crate) use flex::Tread;
 pub mod omni;
 pub mod traction;
 pub use catalog::{WheelSize, fallback_mass_kg};
