@@ -137,7 +137,7 @@ impl Hub {
             .child(caption("WORKSPACE", p));
         for (page, glyph) in Page::ALL
             .into_iter()
-            .zip(["robot", "field", "record", "pulse", "tune", "chip", "gear"])
+            .zip(["robot", "field", "record", "chip", "gear"])
         {
             let selected = page == self.model.page;
             nav = nav.child(

@@ -81,6 +81,7 @@ struct Active {
 #[derive(Default)]
 pub struct Runs {
     pub comparison: Option<Value>,
+    pub show_comparison: bool,
     active: Option<Active>,
 }
 
@@ -269,6 +270,10 @@ impl App {
         let Some((run, _)) = self.field.recording() else {
             return;
         };
+        self.export_recording_report(&Arc::clone(run));
+    }
+
+    pub(crate) fn export_recording_report(&mut self, run: &Loaded) {
         if let Some(path) = rfd::FileDialog::new()
             .set_file_name("run-report.json")
             .add_filter("JSON", &["json"])
@@ -312,12 +317,16 @@ impl App {
                         }
                     }
                     self.page = Page::Field;
+                    self.field.hide_sidebar = false;
+                    self.field.show_inspector_drawer = true;
                     self.succeed("Recording loaded");
                 }
                 Ok(Completed::Compared(report)) => {
                     self.recordings.comparison = Some(report);
-                    self.analysis_tab = 5;
-                    self.page = Page::Analysis;
+                    self.recordings.show_comparison = true;
+                    self.page = Page::Field;
+                    self.field.hide_sidebar = false;
+                    self.field.show_inspector_drawer = true;
                     self.succeed("Comparison ready");
                 }
                 Ok(Completed::Imported { count, errors }) => {

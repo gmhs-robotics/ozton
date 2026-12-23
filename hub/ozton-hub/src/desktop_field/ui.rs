@@ -7,6 +7,7 @@ use crate::{App, Form, Page};
 
 impl App {
     pub(crate) fn field_inspector(&mut self, ui: &mut Form) {
+        self.run_comparison_ui(ui);
         if self.field.comparison.open {
             if let Some((id, time)) = self.field.comparison.ui(ui, &self.field.tabs) {
                 self.field.focus(id);
@@ -20,6 +21,7 @@ impl App {
             ui.scope(id, |ui| {
                 // 1. Primary actions, competition mode & start position FIRST
                 self.source_controls(ui, id);
+                self.replay_diagnostics(ui, id);
                 if let Some(tab) = self.field.tab_mut(id) {
                     // 2. Compact 3-column pose summary
                     tab.summary_inspector(ui);
