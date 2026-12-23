@@ -1,5 +1,6 @@
 //! GPU-resident CAD robot with Onshape occurrence bindings to Rapier rigid bodies.
 use ozton_scene::articulation::Articulation;
+mod band_nets;
 mod glb;
 mod simplify;
 
@@ -36,6 +37,7 @@ pub struct RobotModel {
     bounds: (Vec3, Vec3),
     bindings: Vec<Option<Binding>>,
     articulation: Articulation,
+    band_nets: Vec<band_nets::Net>,
 }
 
 struct Binding {
@@ -136,7 +138,7 @@ impl RobotModel {
             }
             articulation
         });
-        Ok(Self::new(
+        let mut model = Self::new(
             assembly,
             z_up_to_view() * rebase,
             rebase,
@@ -144,7 +146,9 @@ impl RobotModel {
             articulation,
             path,
             started,
-        ))
+        );
+        model.band_nets = band_nets::Net::load(spec);
+        Ok(model)
     }
 
     fn new(
@@ -168,6 +172,7 @@ impl RobotModel {
             rebase,
             bindings,
             articulation,
+            band_nets: Vec::new(),
         };
         crate::desktop_journal::event(
             "INFO",
@@ -369,6 +374,9 @@ impl RobotModel {
             } else {
                 mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
             }
+        }
+        for net in &self.band_nets {
+            net.draw(chassis_in_view, body_to_view, body_poses, tint);
         }
     }
 }

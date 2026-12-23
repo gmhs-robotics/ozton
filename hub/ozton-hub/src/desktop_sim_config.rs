@@ -22,6 +22,7 @@ use crate::{
 };
 
 mod assignments;
+mod band_nets;
 mod cables;
 mod device_bindings;
 mod imports;
@@ -44,6 +45,7 @@ pub struct SimConfigPanel {
     status_msg: Option<(bool, String)>,
     dirty: bool,
     band_editor: rubber_bands::Editor,
+    band_net_editor: band_nets::Editor,
     cable_editor: cables::Editor,
     poly_editor: polycarbonate::Editor,
 }
@@ -108,6 +110,7 @@ impl SimConfigPanel {
         self.revision += 1;
         self.dirty = false;
         self.band_editor = rubber_bands::Editor::default();
+        self.band_net_editor = band_nets::Editor::default();
         self.cable_editor = cables::Editor::default();
         self.poly_editor = polycarbonate::Editor::default();
         self.loaded_root = Some(root.to_path_buf());
@@ -402,6 +405,7 @@ impl SimConfigPanel {
                 self.revision += 1;
                 self.dirty = false;
                 self.band_editor = rubber_bands::Editor::default();
+                self.band_net_editor = band_nets::Editor::default();
                 self.cable_editor = cables::Editor::default();
                 for warning in &result.report.warnings {
                     desktop_journal::event("WARN", "cad_import", warning);
@@ -463,12 +467,14 @@ impl SimConfigPanel {
             let mut edited = false;
             let poly_edited = self.poly_editor.show(ui, bundle, p, interaction);
             edited |= poly_edited;
+            let nets_edited = self.band_net_editor.show(ui, bundle);
+            edited |= nets_edited;
             edited |= self.band_editor.show(ui, bundle, p, interaction);
             edited |= self.cable_editor.show(ui, bundle, self.spec.as_ref());
             edited |= assignments::show(ui, bundle, p);
             if edited {
                 self.dirty = true;
-                if poly_edited {
+                if poly_edited || nets_edited {
                     self.revision += 1;
                 }
                 let snapshot = bundle.clone();

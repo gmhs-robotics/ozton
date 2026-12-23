@@ -201,6 +201,7 @@ impl RobotPhysics {
             });
         }
         physics.install_rubber_bands(robot);
+        physics.install_band_nets(robot, sim);
         for slide in robot.components.slides.values() {
             slide.install(robot, &physics.links, sim);
         }

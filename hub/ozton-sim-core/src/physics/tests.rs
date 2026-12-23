@@ -1,6 +1,7 @@
 //! Physics unit tests: explicit gear relations, omniwheel roller lateral glide, traction vs.
 //! omni friction, real V5 battery discharge/brownout, shared motor+rotation shaft, and origin frames.
 
+mod band_nets;
 mod cables;
 
 use core::f64::consts::TAU;

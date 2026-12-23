@@ -423,18 +423,23 @@ pub fn draw_mesh(mesh: &Mesh) {
 }
 
 pub fn draw_cube(position: Vec3, size: Vec3, _texture: Option<&Texture2D>, color: Color) {
+    draw_box(Mat4::from_translation(position), size, color);
+}
+
+pub fn draw_box(transform: Mat4, size: Vec3, color: Color) {
     let h = size * 0.5;
     let c = color.to_f32_array();
     let corners = [
-        position + vec3(-h.x, -h.y, -h.z),
-        position + vec3(h.x, -h.y, -h.z),
-        position + vec3(h.x, h.y, -h.z),
-        position + vec3(-h.x, h.y, -h.z),
-        position + vec3(-h.x, -h.y, h.z),
-        position + vec3(h.x, -h.y, h.z),
-        position + vec3(h.x, h.y, h.z),
-        position + vec3(-h.x, h.y, h.z),
-    ];
+        vec3(-h.x, -h.y, -h.z),
+        vec3(h.x, -h.y, -h.z),
+        vec3(h.x, h.y, -h.z),
+        vec3(-h.x, h.y, -h.z),
+        vec3(-h.x, -h.y, h.z),
+        vec3(h.x, -h.y, h.z),
+        vec3(h.x, h.y, h.z),
+        vec3(-h.x, h.y, h.z),
+    ]
+    .map(|p| transform.transform_point3(p));
     const FACES: [([usize; 6], [f32; 3]); 6] = [
         ([4, 5, 6, 4, 6, 7], [0.0, 0.0, 1.0]),
         ([1, 0, 3, 1, 3, 2], [0.0, 0.0, -1.0]),
@@ -447,10 +452,13 @@ pub fn draw_cube(position: Vec3, size: Vec3, _texture: Option<&Texture2D>, color
         if let Some(pass) = cell.borrow_mut().as_mut() {
             pass.triangles.reserve(36);
             for (face, normal) in FACES {
+                let normal = transform
+                    .transform_vector3(Vec3::from_array(normal))
+                    .normalize();
                 for idx in face {
                     pass.triangles.push(GpuVertex::lit(
                         corners[idx].to_array(),
-                        normal,
+                        normal.to_array(),
                         c,
                         0.12,
                         0.45,
