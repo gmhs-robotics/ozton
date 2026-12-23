@@ -10,11 +10,10 @@ use std::{
 };
 
 use fs2::FileExt;
+use ozton_analysis::log::Session;
 use ozton_sim_core::local_socket::{UnixListener, UnixStream};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-
-use crate::log::Session;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WorkspaceSummary {
@@ -177,7 +176,7 @@ fn handle_request(request: &Value, shared: &Arc<RwLock<HubSnapshot>>) -> Value {
                 .unwrap_or_else(|| "<live>".into());
             let session_index = guard.summary.session_index;
             drop(guard);
-            match crate::agent::dispatch_on_session(&args, &session, &path, session_index) {
+            match crate::session::dispatch_on_session(&args, &session, &path, session_index) {
                 Ok(value) => json!({"ok": true, "result": value}),
                 Err(error) => json!({"ok": false, "error": error}),
             }

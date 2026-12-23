@@ -1,8 +1,6 @@
-use ozton_analysis::recording_timing;
+use ozton_analysis::{analysis, log::Session, recording_timing};
 use serde::Serialize;
-use serde_json::{Value, json};
-
-use crate::{analysis, log::Session};
+use serde_json::{json, Value};
 
 #[derive(Serialize)]
 struct NamedTiming<'a> {

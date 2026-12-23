@@ -48,7 +48,7 @@ impl App {
             .unwrap_or_default();
         let mut app = Self {
             prefs,
-            ipc: ozton_cli::instance::HubServer::start(),
+            ipc: ozton_workspace::instance::HubServer::start(),
             ..Self::default()
         };
         if let Some(path) = app.prefs.last_project.clone() {

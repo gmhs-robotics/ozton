@@ -1,4 +1,4 @@
-//! General-purpose headless 3D physics simulator runner, batch sweep, 
+//! General-purpose headless 3D physics simulator runner, batch sweep,
 //! Onshape CAD robot spec import, and competition field registry helpers.
 
 use std::{
@@ -10,8 +10,8 @@ use std::{
 
 use ozton_sim_core::{FieldRegistry, SimRng, SimRobotSpec};
 use ozton_sim_opt::{
-    build_host_sim_binary, run_parallel_batch, run_single_rollout,
-    BatchRolloutConfig, SingleRolloutRequest,
+    build_host_sim_binary, run_parallel_batch, run_single_rollout, BatchRolloutConfig,
+    SingleRolloutRequest,
 };
 use serde_json::{json, Value};
 

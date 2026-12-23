@@ -42,7 +42,7 @@ subtle = "2"
 
 ozton-scene = { path = "../ozton-scene" }
 ozton-analysis = { path = "../ozton-analysis" }
-ozton-cli = { path = "../ozton-cli" }
+ozton-workspace = { path = "../ozton-workspace" }
 ozton-robot = { path = "../ozton-robot" }
 ozton-diagnostics = { path = "../../robot/ozton-diagnostics" }
 ozton-sim-core = { path = "../ozton-sim-core" }
