@@ -308,7 +308,7 @@ fn origin_acceleration(planar: DVec2, arm: DVec3, rate: DVec3, alpha: DVec3) -> 
 // accelerometer reports specific force including the static gravity projection.
 // Sensor X points right and Y forward for the zero-bearing flat mount.
 fn planar_acceleration(raw_g: glam::DVec2, pitch: f64, roll: f64, bearing: f64) -> glam::DVec2 {
-    const STANDARD_GRAVITY: f64 = 9.80665;
+    const STANDARD_GRAVITY: f64 = crate::sensor_catalog::imu::STANDARD_GRAVITY_M_S2;
     let gravity = glam::DVec2::new(pitch.sin(), roll.sin() * pitch.cos());
     let a = (raw_g - gravity) * STANDARD_GRAVITY;
     let (sin, cos) = bearing.sin_cos();

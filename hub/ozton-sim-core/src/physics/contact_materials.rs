@@ -27,7 +27,7 @@ pub(super) fn robot_collider_material(
     optically_clear: bool,
 ) -> ColliderBuilder {
     debug_assert!(tag <= u64::MAX as u128);
-    let mut data = tag | (material as u128) << MATERIAL_SHIFT;
+    let mut data = tag | u128::from(material.index()) << MATERIAL_SHIFT;
     if wheel {
         data |= WHEEL_FLAG;
     }
@@ -45,7 +45,7 @@ pub(super) fn tag(collider: &Collider) -> u128 {
 
 pub(super) fn material(collider: &Collider) -> ContactMaterial {
     let index = (collider.user_data >> MATERIAL_SHIFT) as u8;
-    ContactMaterial::ALL[index as usize]
+    ContactMaterial::from_index(index)
 }
 
 pub(super) fn is_wheel(collider: &Collider) -> bool {
@@ -124,7 +124,7 @@ mod tests {
                 collider_material(
                     ColliderBuilder::cuboid(0.1, 0.1, 0.1),
                     2,
-                    ContactMaterial::OmniwheelRubber,
+                    ContactMaterial::OMNIWHEEL_RUBBER,
                     false,
                 ),
             );
@@ -134,8 +134,8 @@ mod tests {
             world.bodies[handle].linvel().x
         };
 
-        let foam = slide(ContactMaterial::EvaFoam);
-        let acetal = slide(ContactMaterial::Acetal);
+        let foam = slide(ContactMaterial::EVA_FOAM);
+        let acetal = slide(ContactMaterial::ACETAL);
         assert!((0.7..0.9).contains(&foam), "foam sliding speed {foam}");
         assert!(acetal > foam + 0.3, "acetal sliding speed {acetal}");
     }

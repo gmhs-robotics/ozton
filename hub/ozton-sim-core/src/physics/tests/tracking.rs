@@ -36,8 +36,8 @@ fn floor_material_changes_wheel_slip_against_the_perimeter() {
         world.motors[0].velocity_rpm.abs()
     };
 
-    let low_grip_rpm = run(crate::ContactMaterial::Acetal);
-    let high_grip_rpm = run(crate::ContactMaterial::EvaFoam);
+    let low_grip_rpm = run(crate::ContactMaterial::ACETAL);
+    let high_grip_rpm = run(crate::ContactMaterial::EVA_FOAM);
     assert!(
         low_grip_rpm > high_grip_rpm + 100.,
         "motor speed at the wall: {low_grip_rpm:.1} RPM on low grip, {high_grip_rpm:.1} RPM on high grip"
@@ -62,7 +62,7 @@ fn wheel_slip_causes_measurable_drift_and_imu_reduces_estimation_error() {
     let run_maneuver = |spec: SimRobotSpec| -> (f64, f64, f64, f64) {
         let (field, mut geometry) = crate::field::FieldRegistry::resolve("empty").unwrap();
         // Use the same low-grip floor for both runs to force slip in the open field.
-        geometry.floor_material = crate::ContactMaterial::Acetal;
+        geometry.floor_material = crate::ContactMaterial::ACETAL;
         let mut world = PhysicsWorld::from_parts(spec, field, geometry, (0., 0., 0.), 42);
         for _ in 0..40 {
             world.step(0.001, true);

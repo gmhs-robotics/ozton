@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 
 use ozton_sim_core::{
     CadBodySpec, CadWheelSpec, ColliderShape, ColliderSpec, ColliderSurface, ContactMaterial,
-    DrivetrainOrigin, MassBreakdown, MaterialKind, WheelSurfaceKind, fit_custom_mesh_colliders,
-    quat_from_z_to,
+    DrivetrainOrigin, MassBreakdown, MaterialKind, WheelSurfaceKind, engineering::cad,
+    fit_custom_mesh_colliders, quat_from_z_to,
 };
 
 use crate::{
@@ -244,7 +244,7 @@ fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64
             radius_m,
         },
         material: None,
-        restitution: 0.05,
+        restitution: cad::WHEEL_RESTITUTION,
         is_sensor: false,
         surface: ColliderSurface::AnisotropicWheel {
             kind,
@@ -276,14 +276,11 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
     let is_acrylic = ["acrylic", "plexiglass", "plexiglas", "pmma"]
         .iter()
         .any(|name| material_name.contains(name) || lower.contains(name));
-    let material = match crate::mass::classify_material(p).0 {
-        MaterialKind::Aluminum6061 => ContactMaterial::Aluminum,
-        MaterialKind::Steel | MaterialKind::StainlessSteel => ContactMaterial::Steel,
-        MaterialKind::AcetalDelrin => ContactMaterial::Acetal,
-        MaterialKind::Nylon => ContactMaterial::Nylon,
-        MaterialKind::Polycarbonate if is_acrylic => ContactMaterial::Acrylic,
-        MaterialKind::Polycarbonate => ContactMaterial::Polycarbonate,
-        _ => ContactMaterial::FieldPlastic,
+    let bulk = crate::mass::classify_material(p).0;
+    let material = if bulk == MaterialKind::POLYCARBONATE && is_acrylic {
+        ContactMaterial::ACRYLIC
+    } else {
+        bulk.contact_material()
     };
 
     if round_stock
@@ -314,7 +311,7 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
                     radius_m,
                 },
                 material: Some(material),
-                restitution: 0.1,
+                restitution: cad::STRUCTURE_RESTITUTION,
                 is_sensor: false,
                 surface: ColliderSurface::Standard,
                 occurrence: p.path.clone(),
@@ -342,7 +339,7 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
                         local_quat_xyzw: quat(local),
                         shape,
                         material: Some(material),
-                        restitution: 0.10,
+                        restitution: cad::STRUCTURE_RESTITUTION,
                         is_sensor: false,
                         surface: ColliderSurface::Standard,
                         occurrence: p.path.clone(),
@@ -363,7 +360,7 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
         local_quat_xyzw: quat(pose),
         shape: ColliderShape::Box { half_extents_m },
         material: Some(material),
-        restitution: 0.10,
+        restitution: cad::STRUCTURE_RESTITUTION,
         is_sensor: false,
         surface: ColliderSurface::Standard,
         occurrence: p.path.clone(),
@@ -474,7 +471,7 @@ pub(crate) fn build(
         .filter(|&m| m.is_finite() && m > 0.0);
     breakdown.onshape_mass_missing_count = total.mass_missing_count;
 
-    let floor_clearance_z = wheel_contact_z_onshape_m + 0.004;
+    let floor_clearance_z = wheel_contact_z_onshape_m + cad::FLOOR_CLEARANCE_M;
     let mut body_frames = Vec::with_capacity(groups.len());
     let mut bodies = Vec::with_capacity(groups.len());
     let mut wheels = Vec::new();

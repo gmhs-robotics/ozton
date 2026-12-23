@@ -1,13 +1,15 @@
 //! Inspection of modeled geometry and the declared mechanical graph.
 use std::collections::HashSet;
 
+use ozton_field::override_game::rules::Rules;
+
 use super::referee::Judge;
 use crate::{
     ColliderSurface, SimRobotSpec,
     field::{RobotScorePose, judging::*},
 };
 
-pub(super) const START: f64 = 0.4572;
+pub(super) const START: f64 = Rules::STARTING_SPAN_M;
 // A span beyond the square's diagonal cannot fit at any yaw. In the
 // intermediate range a rotated sizing box may fit, so request inspection.
 pub(super) fn horizontal(span: f64, limit: f64, excess: Decision) -> Decision {
@@ -40,10 +42,11 @@ pub(super) fn inspect(judge: &mut Judge, robot: &SimRobotSpec, r: &RobotScorePos
                 horizontal(x.max(y), START, Fail)
             },
             format!(
-                "Modeled size {:.1} × {:.1} × {:.1} mm (457.2 mm limit)",
+                "Modeled size {:.1} × {:.1} × {:.1} mm ({:.1} mm limit)",
                 x * 1000.,
                 y * 1000.,
-                z * 1000.
+                z * 1000.,
+                START * 1000.,
             ),
         );
     } else {
@@ -57,7 +60,7 @@ pub(super) fn inspect(judge: &mut Judge, robot: &SimRobotSpec, r: &RobotScorePos
     let mut base = 0.;
     let mut incomplete = false;
     for motor in &robot.motors {
-        let watts = if motor.gearset.is_exp() { 5.5 } else { 11. };
+        let watts = motor.gearset.max_power_w();
         total += watts;
         match motor.joint_id.as_deref() {
             Some(j) if drive.contains(j) => base += watts,
@@ -66,28 +69,30 @@ pub(super) fn inspect(judge: &mut Judge, robot: &SimRobotSpec, r: &RobotScorePos
             _ => {}
         }
     }
+    let total_limit = Rules::TOTAL_MOTOR_LIMIT_W;
+    let drivetrain_limit = Rules::DRIVETRAIN_MOTOR_LIMIT_W;
     record(
         "R10",
-        if total > 88. {
+        if total > total_limit {
             Fail
         } else if total == 0. {
             Review
         } else {
             Pass
         },
-        format!("Declared motors {total} W / 88 W"),
+        format!("Declared motors {total} W / {total_limit} W"),
     );
     record(
         "R11",
-        if base > 55. {
+        if base > drivetrain_limit {
             Fail
-        } else if incomplete || base == 0. || base + raised > 55. {
+        } else if incomplete || base == 0. || base + raised > drivetrain_limit {
             Review
         } else {
             Pass
         },
         format!(
-            "Floor wheel motors {base} W / 55 W. Raised wheel motors {raised} W. Verify deployable and shared drives."
+            "Floor wheel motors {base} W / {drivetrain_limit} W. Raised wheel motors {raised} W. Verify deployable and shared drives."
         ),
     );
     record(

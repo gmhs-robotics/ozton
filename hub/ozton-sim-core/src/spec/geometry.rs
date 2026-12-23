@@ -94,11 +94,11 @@ pub struct FootprintSpec {
 impl Default for FootprintSpec {
     fn default() -> Self {
         Self {
-            left_m: 7.5 * INCH_M,
-            right_m: 7.5 * INCH_M,
-            rear_m: 7.5 * INCH_M,
-            front_m: 7.5 * INCH_M,
-            height_m: 0.25,
+            left_m: crate::engineering::chassis::FOOTPRINT_HALF_WIDTH_IN * INCH_M,
+            right_m: crate::engineering::chassis::FOOTPRINT_HALF_WIDTH_IN * INCH_M,
+            rear_m: crate::engineering::chassis::FOOTPRINT_HALF_WIDTH_IN * INCH_M,
+            front_m: crate::engineering::chassis::FOOTPRINT_HALF_WIDTH_IN * INCH_M,
+            height_m: crate::engineering::chassis::FOOTPRINT_HEIGHT_M,
             tracking_origin_m: [0.0; 3],
         }
     }

@@ -2,6 +2,8 @@
 //! Positions are authored on the supports, so a pulley may ride on another stage.
 use serde::{Deserialize, Serialize};
 
+use crate::engineering::cable;
+
 mod installed;
 mod route;
 mod slide;
@@ -26,7 +28,11 @@ impl Rope {
     /// The preset's modulus is an estimate. See the simulator component guide.
     pub fn properties(self) -> (f64, f64, f64) {
         match self {
-            Self::Monofilament80lb => (0.035 * 0.0254, 1.94e9, 80.0 * 4.448_221_615_260_5),
+            Self::Monofilament80lb => (
+                cable::MONOFILAMENT_DIAMETER_IN * crate::spec::INCH_M,
+                cable::MONOFILAMENT_MODULUS_PA,
+                cable::MONOFILAMENT_BREAKING_LOAD_LBF * 4.448_221_615_260_5,
+            ),
             Self::Custom {
                 diameter_m,
                 young_modulus_pa,

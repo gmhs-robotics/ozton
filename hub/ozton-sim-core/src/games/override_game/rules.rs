@@ -1,14 +1,18 @@
+use ozton_field::{games::GameRules, override_game::rules::Rules};
+
 use super::{referee::Judge, *};
 use crate::field::judging::{Decision::*, *};
 
-// White tape boundaries in field coordinates, including the neutral
-// Midfield diamond. In x±y coordinates a circle projects to sqrt(2) r.
-pub(super) fn shared([x, y]: [f64; 2], radius: f64) -> bool {
-    let margin = std::f64::consts::SQRT_2 * radius;
-    (x + y).abs() <= 0.045 + margin || x.abs() + y.abs() <= 0.6114 + margin
+pub(super) fn shared(point: [f64; 2], radius: f64) -> bool {
+    Rules.overlaps_shared_area(point, radius)
 }
-fn side(team: Alliance, [x, y]: [f64; 2]) -> f64 {
-    (x + y) * if team == Alliance::Blue { 1. } else { -1. }
+
+fn side(team: Alliance, point: [f64; 2]) -> f64 {
+    let team = match team {
+        Alliance::Red => ozton_field::Alliance::Red,
+        Alliance::Blue => ozton_field::Alliance::Blue,
+    };
+    Rules.autonomous_side(team, point)
 }
 fn opponent_zone(r: &RobotScorePose) -> Option<&Projection> {
     let end = if r.alliance == Alliance::Blue {
@@ -88,17 +92,26 @@ impl Judge {
 
     pub(super) fn live(&mut self, f: &Frame) {
         let r = f.robot;
+        let limits = Rules.robot_limits();
         if let Some([x, y, z]) = r.size_m {
-            if x.max(y) > 0.6096 + 1e-9 {
+            if x.max(y) > limits.horizontal_span_m + 1e-9 {
                 self.record(
                     f,
                     "SG2",
-                    inspection::horizontal(x.max(y), 0.6096, Violation),
-                    "Chassis-aligned horizontal span exceeds 609.6 mm.",
+                    inspection::horizontal(x.max(y), limits.horizontal_span_m, Violation),
+                    &format!(
+                        "Chassis-aligned horizontal span exceeds {} mm.",
+                        limits.horizontal_span_m * 1000.
+                    ),
                 );
             }
-            if z > 1.27 + 1e-9 {
-                self.record(f, "SG3", Violation, "Vertical span exceeds 1270 mm.");
+            if z > limits.height_m + 1e-9 {
+                self.record(
+                    f,
+                    "SG3",
+                    Violation,
+                    &format!("Vertical span exceeds {} mm.", limits.height_m * 1000.),
+                );
             }
         }
         let skills = is_skills(f.field.mode);

@@ -12,6 +12,11 @@ mod measurement;
 pub mod mount;
 pub mod odometric;
 pub mod range;
+
+#[cfg(feature = "vex")]
+mod sensor_catalog {
+    include!(concat!(env!("OUT_DIR"), "/sensors.rs"));
+}
 pub mod sampling;
 pub mod sensor;
 

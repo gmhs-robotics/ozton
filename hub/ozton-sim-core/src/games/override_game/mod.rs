@@ -12,9 +12,11 @@ mod stacks;
 mod tests;
 mod toggle;
 pub mod wire;
+use ozton_field::{Field, override_game::OverrideField, portable};
 use stacks::Stacks;
 
 use super::Layout;
+use crate::engineering::field;
 pub const MATCH: Layout = Layout {
     id: "override_match",
     label: "Override Match",
@@ -56,6 +58,12 @@ impl CompetitionField for OverrideCompetitionField {
     }
 
     fn build_spec(&self, mode: MatchMode) -> FieldSpec {
+        let layout = if is_skills(mode) {
+            OverrideField::SKILLS_PORTABLE
+        } else {
+            OverrideField::MATCH_PORTABLE
+        };
+        let (_, _, height) = layout.perimeter().dimensions();
         let mut field = FieldSpec {
             id: match mode {
                 MatchMode::CodingSkills | MatchMode::DriverSkills => SKILLS.id.into(),
@@ -63,19 +71,19 @@ impl CompetitionField for OverrideCompetitionField {
             },
             name: self.name().into(),
             mode,
-            half_extents_m: [1.7832, 1.7832],
-            wall_height_m: 11.54 * 0.0254,
-            wall_thickness_m: 0.04,
-            floor_material: crate::ContactMaterial::EvaFoam,
-            wall_material: crate::ContactMaterial::FieldPlastic,
-            floor_restitution: 0.18,
+            half_extents_m: [portable::HALF_SPAN.value; 2],
+            wall_height_m: height.value,
+            wall_thickness_m: field::WALL_THICKNESS_M,
+            floor_material: crate::ContactMaterial::EVA_FOAM,
+            wall_material: crate::ContactMaterial::FIELD_PLASTIC,
+            floor_restitution: field::FLOOR_RESTITUTION,
             static_obstacles: Vec::new(),
             goals: Vec::new(),
             toggles: Vec::new(),
             zones: Vec::new(),
             pieces: Vec::new(),
         };
-        layout::populate(&mut field, is_skills(mode));
+        layout::populate(&mut field, layout);
         loaders::install(&mut field);
         field
     }

@@ -1,16 +1,16 @@
 //! Structured polycarbonate sheet editor in the Robot Mechanics sidebar.
 use ozton_sim_core::{
+    ContactMaterial, Polycarbonate, PolycarbonateFinish, RobotCadBundle,
     components::polycarbonate::{
         DENSITY_KG_M3, THICKNESS_0_070_IN_M, THICKNESS_1_16_IN_M, THICKNESS_1_32_IN_M,
     },
-    ContactMaterial, Polycarbonate, PolycarbonateFinish, RobotCadBundle,
 };
 
 use crate::{
+    Form,
     desktop_robot::{RobotInteraction, RobotSelection},
     desktop_shell::form::units::LengthUnit,
     theme::Palette,
-    Form,
 };
 
 #[derive(Default)]
@@ -166,9 +166,9 @@ fn edit_polycarbonate(ui: &mut Form, poly: &mut Polycarbonate, palette: Palette)
     ui.row(|ui| {
         ui.weak("Contact");
         for (mat, label) in [
-            (ContactMaterial::Polycarbonate, "Polycarb"),
-            (ContactMaterial::Acrylic, "Acrylic"),
-            (ContactMaterial::FieldPlastic, "Plastic"),
+            (ContactMaterial::POLYCARBONATE, "Polycarb"),
+            (ContactMaterial::ACRYLIC, "Acrylic"),
+            (ContactMaterial::FIELD_PLASTIC, "Plastic"),
         ] {
             if ui.choice(&mut poly.material, mat, label) {
                 changed = true;

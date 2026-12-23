@@ -1,7 +1,7 @@
 //! Absolute magnetic encoder attached to a shaft. Velocity is observed between reports.
 use serde::{Deserialize, Serialize};
 
-use crate::components::smart_port::Report;
+use crate::{components::smart_port::Report, engineering::sensor};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -14,7 +14,7 @@ pub struct RotationSensor {
 impl Default for RotationSensor {
     fn default() -> Self {
         Self {
-            counts_per_rev: 4096,
+            counts_per_rev: sensor::ROTATION_COUNTS_PER_REV as u32,
             shaft_clearance_rad: 0.,
         }
     }

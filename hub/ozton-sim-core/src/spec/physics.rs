@@ -1,4 +1,5 @@
 use super::*;
+use crate::engineering::chassis;
 
 /// Toggleable physical limitations for trading simulation fidelity against speed or
 /// isolating control algorithms from hardware degradation (e.g., disabling thermal
@@ -96,23 +97,23 @@ pub struct PhysicsParams {
 impl Default for PhysicsParams {
     fn default() -> Self {
         Self {
-            mass_kg: 12.0 * LBS_TO_KG,
-            com_offset_m: [0.0, 0.0, 0.06],
-            inertia_diag_kg_m2: [0.08, 0.10, 0.14],
+            mass_kg: chassis::MASS_LB * LBS_TO_KG,
+            com_offset_m: chassis::COM_OFFSET_M,
+            inertia_diag_kg_m2: chassis::INERTIA_DIAG_KG_M2,
             roller_resistance: omni::DEFAULT_RESISTANCE,
             roller_viscous_drag: omni::DEFAULT_VISCOUS_DRAG,
             rolling_resistance_coeff: wheels::DEFAULT_ROLLING_RESISTANCE,
-            viscous_lin_drag: 0.25,
-            viscous_yaw_drag: 0.12,
-            contact_scrub_radius_m: 0.0025,
-            transmission_efficiency: 0.90,
-            bearing_stiction_nm: 0.008,
-            shaft_inertia_kg_m2: 0.0010,
-            motor_torque_scale: 1.0,
-            motor_speed_scale: 1.0,
-            restitution: 0.10,
-            imu_gyro_noise_dps: 0.0,
-            distance_noise_m: 0.0,
+            viscous_lin_drag: chassis::VISCOUS_LIN_DRAG,
+            viscous_yaw_drag: chassis::VISCOUS_YAW_DRAG,
+            contact_scrub_radius_m: chassis::CONTACT_SCRUB_RADIUS_M,
+            transmission_efficiency: chassis::TRANSMISSION_EFFICIENCY,
+            bearing_stiction_nm: chassis::BEARING_STICTION_NM,
+            shaft_inertia_kg_m2: chassis::SHAFT_INERTIA_KG_M2,
+            motor_torque_scale: chassis::MOTOR_TORQUE_SCALE,
+            motor_speed_scale: chassis::MOTOR_SPEED_SCALE,
+            restitution: chassis::RESTITUTION,
+            imu_gyro_noise_dps: chassis::IMU_GYRO_NOISE_DPS,
+            distance_noise_m: chassis::DISTANCE_NOISE_M,
             fidelity: SimFidelity::default(),
         }
     }

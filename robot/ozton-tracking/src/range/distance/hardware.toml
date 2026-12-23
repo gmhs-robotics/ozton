@@ -1,0 +1,16 @@
+# V5 Distance Sensor (276-4852). https://kb.vex.com/hc/en-us/articles/360050696511-Using-the-Distance-Sensor-with-VEX-V5
+[v5_distance]
+min_m = 0.02
+max_m = 2.0
+accuracy_floor_m = 0.015
+accuracy_fraction = 0.05
+short_confidence_max_m = 0.2
+short_confidence = 0.15873015873015872
+localization_min_m = 0.05
+min_confidence = 0.5
+max_age_s = 0.08
+min_incidence = 0.6
+edge_margin_m = 0.1
+observation_sigma_m = 0.025
+poll_period_ms = 10
+max_poll_gap_ms = 40

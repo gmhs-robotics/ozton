@@ -4,8 +4,16 @@
 extern crate alloc;
 
 #[cfg(feature = "override")]
-pub mod override_game;
+pub use games::override_game;
+
+/// Compile-time field dimensions and rules shared by firmware and Hub.
+#[allow(clippy::type_complexity)] // Compound catalog rows are converted to named domain types.
+pub mod catalog {
+    include!(concat!(env!("OUT_DIR"), "/engineering.rs"));
+}
+pub mod games;
 mod perimeter;
+pub mod portable;
 mod transform;
 
 pub use ozton_math::localization::surface::{MotionMap, Surface, SurfaceMap};

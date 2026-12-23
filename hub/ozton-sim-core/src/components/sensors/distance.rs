@@ -1,7 +1,7 @@
 use rapier3d_f64::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{SimRng, physics::DistanceSensorState};
+use crate::{SimRng, engineering::v5_distance, physics::DistanceSensorState};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -47,7 +47,7 @@ impl Distance {
                 let (distance, normal, piece) = cast(dir)?;
                 let cos = dir.dot(normal).abs().min(1.);
                 let signal = cos / distance.powi(2);
-                ((0.02..=2.).contains(&distance)
+                ((v5_distance::MIN_M..=v5_distance::MAX_M).contains(&distance)
                     && cos >= self.min_incidence_cos
                     && signal > 0.
                     && signal > 0.
@@ -64,7 +64,7 @@ impl Distance {
                     d += sigma * rng.next_gaussian();
                 }
             }
-            if (0.02..=2.).contains(&d) {
+            if (v5_distance::MIN_M..=v5_distance::MAX_M).contains(&d) {
                 let range = ((d - 0.5) / 1.5).clamp(0., 1.);
                 out.distance_mm = (d * 1000.).round() as u32;
                 out.confidence = (63. - 16. * range - 12. * (1. - cos))

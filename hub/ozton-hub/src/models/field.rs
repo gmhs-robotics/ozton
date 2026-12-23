@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, path::Path};
 
 use ozton_scene::field::{self, Layout, Piece, Placement};
 
-use super::{gpu::GpuMesh, markers, Model};
+use super::{Model, gpu::GpuMesh, markers};
 use crate::{render3d::*, scene::FieldLayout};
 
 pub struct Assets {
@@ -117,7 +117,7 @@ impl Assets {
             });
             initial = [field::pieces(false), field::pieces(true)];
         }
-        let variants = |kind: &str, pairs: &[[String; 2]]| {
+        let variants = |kind: &str, pairs: &[[&str; 2]]| {
             pairs
                 .iter()
                 .map(|[lower, upper]| {

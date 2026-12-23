@@ -6,6 +6,8 @@ section: "Tools and apps"
 
 In Ozton’s simulator, each bolted assembly shares one rigid physics body, while independently moving parts (wheels, arms, spinning shafts) get their own rotating joints.
 
+Ozton compiles its simulator material and component catalogs from TOML when you build Hub. Saved projects refer to materials by stable string IDs. Keep an ID when updating its properties so existing projects resolve to the same material.
+
 ## Supported VEX gear & wheel families
 
 | Family | Sizes | Notes |

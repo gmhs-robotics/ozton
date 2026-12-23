@@ -3,7 +3,7 @@ mod catalog;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CadWheelSpec, ColliderShape, SimRobotSpec, spec::INCH_M};
+use crate::{CadWheelSpec, ColliderShape, SimRobotSpec, engineering::flex, spec::INCH_M};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,7 +77,9 @@ impl FlexWheel {
         let fill = self.rubber_volume_m3.map_or(1., |v| (v / annulus).min(1.));
         // Gent's indentation correlation, converted from MPa to Pa.
         let s = f64::from(self.shore_a);
-        let modulus = 98_100. * (56. + 7.62336 * s) / (0.137505 * (254. - 2.54 * s));
+        let modulus = flex::MODULUS_SCALE_PA * (flex::MODULUS_OFFSET + flex::MODULUS_SLOPE * s)
+            / (flex::MODULUS_DIVISOR
+                * (flex::MODULUS_DENOMINATOR_OFFSET - flex::MODULUS_DENOMINATOR_SLOPE * s));
         // Approximate the slotted web as bending-dominated in its plane
         // (beam stiffness varies with the cube of ligament thickness).
         let stroke = radius - hub;
@@ -92,10 +94,10 @@ impl FlexWheel {
 
 // Small wheels accept a 1/2" hex adapter. Large wheels fit the 1-1/8" VersaHub.
 fn hub_radius(radius: f64) -> f64 {
-    if radius >= 1.5 * INCH_M {
-        1.125 * INCH_M / 2.
+    if radius >= flex::LARGE_HUB_THRESHOLD_IN * INCH_M {
+        flex::LARGE_HUB_DIAMETER_IN * INCH_M / 2.
     } else {
-        0.5 * INCH_M / 3_f64.sqrt()
+        flex::SMALL_HUB_WIDTH_IN * INCH_M / 3_f64.sqrt()
     }
 }
 

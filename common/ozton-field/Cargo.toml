@@ -13,5 +13,8 @@ override = []
 [dependencies]
 ozton-math.workspace = true
 
+[build-dependencies]
+toml = "0.8"
+
 [lints]
 workspace = true

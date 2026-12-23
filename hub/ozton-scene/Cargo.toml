@@ -7,10 +7,10 @@ publish = false
 
 [dependencies]
 ozton-log = { path = "../../robot/ozton-log" }
+ozton-field = { path = "../../common/ozton-field" }
 glam = "0.29"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = "0.8"
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extensions"] }
 ozton-sim-onshape = { path = "../ozton-sim-onshape" }
 ozton-sim-core = { path = "../ozton-sim-core" }
@@ -21,4 +21,5 @@ ozton-sim-opt = { path = "../ozton-sim-opt" }
 warnings = "deny"
 
 [build-dependencies]
+toml = "0.8"
 serde = { version = "1", features = ["derive"] }

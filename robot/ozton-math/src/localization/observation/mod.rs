@@ -14,7 +14,7 @@ mod range;
 pub use absolute::PoseObservation;
 pub use capabilities::*;
 pub use orientation::Orientation;
-pub use range::{MAX_RANGES, RangeObservation, RangeRoles, RangeSensorConfig};
+pub use range::{MAX_RANGES, RangeModel, RangeObservation, RangeRoles, RangeSensorConfig};
 
 /// Observations captured on the same tick, in source order.
 pub struct SensorSample<'a> {

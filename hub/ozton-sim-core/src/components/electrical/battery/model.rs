@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::engineering::battery;
+
 /// Configurable parameters for a VEX V5 4S LiFePO4 Smart Battery.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -21,12 +23,12 @@ pub struct BatteryModelSpec {
 impl Default for BatteryModelSpec {
     fn default() -> Self {
         Self {
-            capacity_wh: 14.08,
-            initial_soc: 1.0,
-            internal_resistance_ohm: 0.065,
-            idle_draw_a: 0.45,
-            cutoff_v: 10.0,
-            ambient_temp_c: 24.0,
+            capacity_wh: battery::CAPACITY_WH,
+            initial_soc: battery::INITIAL_SOC,
+            internal_resistance_ohm: battery::INTERNAL_RESISTANCE_OHM,
+            idle_draw_a: battery::IDLE_DRAW_A,
+            cutoff_v: battery::CUTOFF_V,
+            ambient_temp_c: battery::AMBIENT_TEMP_C,
         }
     }
 }

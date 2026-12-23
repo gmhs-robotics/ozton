@@ -25,6 +25,20 @@ impl WheelSize {
         }
     }
 
+    pub(super) const fn table<const N: usize>(
+        kind: WheelSurfaceKind,
+        rows: [(&'static str, f64, f64); N],
+    ) -> [Self; N] {
+        let mut sizes = [Self::new("", kind, 0., 0.); N];
+        let mut index = 0;
+        while index < N {
+            let (sku, inches, grams) = rows[index];
+            sizes[index] = Self::new(sku, kind, inches, grams);
+            index += 1;
+        }
+        sizes
+    }
+
     pub fn by_sku(sku: &str) -> Option<Self> {
         let sku = omni::product_sku(sku);
         omni::SIZES

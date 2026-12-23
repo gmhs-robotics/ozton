@@ -1,5 +1,5 @@
 use super::*;
-use crate::PhysicsParams;
+use crate::{PhysicsParams, engineering::motor};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -28,7 +28,8 @@ impl Default for MotorProfile {
 impl MotorProfile {
     /// Effective inertia at the cartridge output shaft.
     pub(crate) fn rotor_inertia(self) -> f64 {
-        self.rotor_inertia_kg_m2.unwrap_or(0.00035)
+        self.rotor_inertia_kg_m2
+            .unwrap_or(motor::ROTOR_INERTIA_KG_M2)
     }
 
     pub(crate) fn valid(self) -> bool {

@@ -48,7 +48,7 @@ fn settle(shore_a: u8, mass: f64) -> f64 {
         collider_material(
             ColliderBuilder::cuboid(1., 1., 0.1).translation(-Vector::Z * 0.1),
             1,
-            ContactMaterial::Acetal,
+            ContactMaterial::ACETAL,
             false,
         ),
         None,
@@ -64,7 +64,7 @@ fn settle(shore_a: u8, mass: f64) -> f64 {
                 .density(0.)
                 .restitution(0.1),
             2,
-            ContactMaterial::TractionRubber,
+            ContactMaterial::TRACTION_RUBBER,
             false,
         ),
     );
@@ -107,13 +107,13 @@ fn spinning_flex_tread_transfers_tangential_momentum_in_both_directions() {
             collider_material(
                 ColliderBuilder::cylinder(WIDTH / 2., R),
                 1,
-                ContactMaterial::TractionRubber,
+                ContactMaterial::TRACTION_RUBBER,
                 false,
             ),
         );
         let (piece, _) = sim.insert(
             RigidBodyBuilder::dynamic().translation(Vector::Z * (2. * R - 0.001)),
-            collider_material(ColliderBuilder::ball(R), 2, ContactMaterial::Acetal, false),
+            collider_material(ColliderBuilder::ball(R), 2, ContactMaterial::ACETAL, false),
         );
         let mut treads = Treads::default();
         treads.insert(c, vec!["roller".into()], web(30), Default::default());

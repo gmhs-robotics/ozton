@@ -2,7 +2,7 @@
 
 use core::ops::{Deref, DerefMut};
 
-use crate::{BatteryDeviceSpec, vex_specs::VEX_BATTERY_MASS_KG};
+use crate::{BatteryDeviceSpec, engineering::battery, vex_specs::VEX_BATTERY_MASS_KG};
 /// VEX V5 Battery component wrapping realistic 4S LiFePO4 electrochemistry and real pack mass.
 #[derive(Clone, Copy, Debug)]
 pub struct BatteryComponent {
@@ -112,10 +112,11 @@ impl BatteryState {
             return;
         }
         if !battery_sim_enabled {
-            let total_a = (self.spec.idle_draw_a + motor_current_a.max(0.0)).clamp(0.0, 25.0);
+            let total_a = (self.spec.idle_draw_a + motor_current_a.max(0.0))
+                .clamp(0.0, battery::CURRENT_CEILING_A);
             self.soc = 1.0;
-            self.open_circuit_v = 12.8;
-            self.terminal_v = 12.8;
+            self.open_circuit_v = battery::NOMINAL_VOLTAGE_V;
+            self.terminal_v = battery::NOMINAL_VOLTAGE_V;
             self.current_a = total_a;
             self.temperature_c = self.spec.ambient_temp_c;
             self.is_dead = false;
@@ -126,14 +127,15 @@ impl BatteryState {
             self.terminal_v = 0.0;
             if thermal_enabled {
                 self.temperature_c +=
-                    (self.spec.ambient_temp_c - self.temperature_c) * 0.015 * dt_s;
+                    (self.spec.ambient_temp_c - self.temperature_c) * battery::COOLING_PER_S * dt_s;
             } else {
                 self.temperature_c = self.spec.ambient_temp_c;
             }
             return;
         }
 
-        let total_a = (self.spec.idle_draw_a + motor_current_a.max(0.0)).clamp(0.0, 25.0);
+        let total_a = (self.spec.idle_draw_a + motor_current_a.max(0.0))
+            .clamp(0.0, battery::CURRENT_CEILING_A);
         let ocv = ocv_for_soc(self.soc);
         let r_eff = effective_resistance(self.spec.internal_resistance_ohm, self.soc);
         let v_term = (ocv - total_a * r_eff).max(0.0);
@@ -144,8 +146,9 @@ impl BatteryState {
         self.open_circuit_v = ocv_for_soc(self.soc);
 
         if thermal_enabled {
-            let heat_rate_c_per_s = total_a * total_a * r_eff * 0.04;
-            let cool_rate_c_per_s = (self.temperature_c - self.spec.ambient_temp_c) * 0.015;
+            let heat_rate_c_per_s = total_a * total_a * r_eff * battery::HEATING_C_PER_J;
+            let cool_rate_c_per_s =
+                (self.temperature_c - self.spec.ambient_temp_c) * battery::COOLING_PER_S;
             self.temperature_c = (self.temperature_c
                 + (heat_rate_c_per_s - cool_rate_c_per_s) * dt_s)
                 .clamp(-10.0, 75.0);
@@ -168,32 +171,24 @@ impl BatteryState {
 
 /// 4S LiFePO4 open-circuit discharge curve (flat 12.8 V plateau, steep knee below 15%).
 fn ocv_for_soc(soc: f64) -> f64 {
-    const CURVE: [(f64, f64); 8] = [
-        (0.00, 9.80),
-        (0.03, 11.20),
-        (0.10, 12.15),
-        (0.20, 12.60),
-        (0.50, 12.82),
-        (0.85, 12.95),
-        (0.95, 13.15),
-        (1.00, 13.40),
-    ];
+    let curve = battery::OPEN_CIRCUIT_CURVE;
     let s = soc.clamp(0.0, 1.0);
-    for pair in CURVE.windows(2) {
-        let (s0, v0) = pair[0];
-        let (s1, v1) = pair[1];
+    for pair in curve.windows(2) {
+        let [s0, v0] = pair[0];
+        let [s1, v1] = pair[1];
         if s <= s1 {
             let t = ((s - s0) / (s1 - s0).max(1e-9)).clamp(0.0, 1.0);
             return v0 + t * (v1 - v0);
         }
     }
-    CURVE[CURVE.len() - 1].1
+    curve[curve.len() - 1][1]
 }
 
 /// Internal resistance rises sharply in the lower discharge knee.
 fn effective_resistance(base_ohm: f64, soc: f64) -> f64 {
-    let knee = ((0.15 - soc.clamp(0.0, 1.0)).max(0.0)) / 0.15;
-    base_ohm.max(0.0) * (1.0 + 1.5 * knee * knee)
+    let knee = ((battery::RESISTANCE_KNEE_SOC - soc.clamp(0.0, 1.0)).max(0.0))
+        / battery::RESISTANCE_KNEE_SOC;
+    base_ohm.max(0.0) * (1.0 + battery::RESISTANCE_KNEE_GAIN * knee * knee)
 }
 
 #[cfg(test)]

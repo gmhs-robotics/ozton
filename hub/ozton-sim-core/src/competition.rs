@@ -1,4 +1,8 @@
 //! Field switch timing in simulated milliseconds, shared by Hub and headless runs.
+use ozton_field::{
+    games::{GameField, GameRules, MatchFormat},
+    override_game::OverrideField,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::{COMP_AUTONOMOUS, COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD};
@@ -18,22 +22,33 @@ pub struct MatchTiming {
 
 impl Default for MatchTiming {
     fn default() -> Self {
+        let phases = OverrideField::MATCH_PORTABLE
+            .rules()
+            .phase_durations(MatchFormat::HeadToHead);
         Self {
             ready_s: 3,
-            autonomous_s: 15,
+            autonomous_s: phases.autonomous_s,
             intermission_s: 3,
-            driver_s: 105,
+            driver_s: phases.driver_s,
         }
     }
 }
 
 impl MatchTiming {
     pub fn skills(driver: bool) -> Self {
+        let format = if driver {
+            MatchFormat::DriverSkills
+        } else {
+            MatchFormat::AutonomousSkills
+        };
+        let phases = OverrideField::SKILLS_PORTABLE
+            .rules()
+            .phase_durations(format);
         Self {
             ready_s: 3,
-            autonomous_s: if driver { 0 } else { 60 },
+            autonomous_s: phases.autonomous_s,
             intermission_s: 0,
-            driver_s: if driver { 60 } else { 0 },
+            driver_s: phases.driver_s,
         }
     }
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::engineering::cad;
 
 /// Helper to construct a wheel rigid body + explicit revolute joint for physics tests.
 #[allow(clippy::too_many_arguments)]
@@ -36,7 +37,7 @@ pub fn add_wheel_assembly(
         i_ax * ax[2].abs() + i_tr * (1.0 - ax[2].abs()),
     ];
     let material = matches!(surface, ColliderSurface::Standard)
-        .then_some(crate::ContactMaterial::TractionRubber);
+        .then_some(crate::ContactMaterial::TRACTION_RUBBER);
     bodies.push(BodySpec {
         id: body_id.clone(),
         name: name.into(),
@@ -54,7 +55,7 @@ pub fn add_wheel_assembly(
                 radius_m: radius_m.max(0.008),
             },
             material,
-            restitution: 0.05,
+            restitution: cad::WHEEL_RESTITUTION,
             is_sensor: false,
             surface,
             occurrence: Vec::new(),
@@ -74,7 +75,7 @@ pub fn add_wheel_assembly(
         },
         parent_anchor_m: anchor_in_parent_m,
         child_anchor_m: [0.0; 3],
-        damping: 0.0008,
+        damping: cad::DAMPING,
         stiffness: 0.0,
         home_position: 0.0,
     });

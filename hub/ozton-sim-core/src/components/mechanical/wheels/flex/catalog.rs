@@ -1,4 +1,5 @@
 use super::{FlexWheel, INCH_M};
+use crate::engineering::flex;
 
 // Old straight Flex Wheels and https://www.vexrobotics.com/compression-wheels.html
 // VEX relabeled medium 45A stock as 40A. A measured override always wins.
@@ -6,21 +7,10 @@ fn product(label: &str) -> Option<(f64, u8)> {
     label
         .split(|c: char| !c.is_ascii_digit() && c != '-')
         .find_map(|sku| {
-            Some(match sku.trim_matches('-') {
-                "217-6350" | "276-8877" => (1.625, 30),
-                "217-6351" | "276-8878" => (1.625, 40),
-                "217-6352" | "276-8879" => (1.625, 60),
-                "217-6353" | "276-8880" | "276-8823" => (2., 30),
-                "217-6354" | "276-8881" => (2., 40),
-                "217-6355" | "276-8882" => (2., 60),
-                "217-6447" => (3., 30),
-                "217-6448" => (3., 40),
-                "217-6449" => (3., 60),
-                "217-6450" => (4., 30),
-                "217-6451" => (4., 40),
-                "217-6452" => (4., 60),
-                _ => return None,
-            })
+            flex::SIZES
+                .iter()
+                .find(|row| row.0 == sku.trim_matches('-'))
+                .and_then(|&(_, diameter, shore)| Some((diameter, u8::try_from(shore).ok()?)))
         })
 }
 
