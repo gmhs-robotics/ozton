@@ -60,6 +60,7 @@ fn resolve_auto_start() -> Option<(f64, RunMode)> {
 impl SimWorld {
     pub(super) fn new() -> Self {
         clock::init();
+        let started_ns = clock::now_ns();
 
         let cwd = std::env::current_dir().unwrap_or_default();
         let robot = SimRobotSpec::discover(&cwd).unwrap_or_else(|e| {
@@ -111,16 +112,12 @@ impl SimWorld {
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(1);
 
-        let physics = PhysicsWorld::new(robot.clone(), &field_id, start_pose, seed)
+        let mut physics = PhysicsWorld::new(robot.clone(), &field_id, start_pose, seed)
             .unwrap_or_else(|e| {
                 eprintln!("[ozton-sim] warning: failed to resolve field '{field_id}' ({e}); falling back to empty field");
                 PhysicsWorld::new(robot, "empty", start_pose, seed)
                     .expect("empty field always resolves")
             });
-
-        let mut physics = ozton_sim_core::PhysicsBackend::from_env()
-            .and_then(|backend| physics.with_backend(backend))
-            .unwrap_or_else(|error| super::physics_failed(error));
 
         if physics.field_spec.mode == ozton_sim_core::field::MatchMode::HeadToHead {
             physics.alliance = match std::env::var("OZTON_SIM_ALLIANCE").as_deref() {
@@ -184,7 +181,7 @@ impl SimWorld {
 
         Self {
             behavior: super::behavior::Session::load(&cwd, &route, seed),
-            started_ns: clock::now_ns(),
+            started_ns,
             physics,
             start_pose,
             motor_units: [V5MotorEncoderUnits::kMotorEncoderCounts; 21],

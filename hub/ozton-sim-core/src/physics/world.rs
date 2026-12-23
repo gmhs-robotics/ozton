@@ -4,7 +4,10 @@ use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use rapier3d_f64::prelude::*;
 
-use super::{FieldSpec, contact_materials::collider_material};
+use super::{
+    FieldSpec,
+    contact_materials::{MaterialHooks, collider_material},
+};
 use crate::{ColliderShape, ContactMaterial, GamePieceSpec};
 
 pub(super) const G: f64 = 9.80665;
@@ -96,6 +99,11 @@ impl PhysicsScene {
         );
 
         e
+    }
+
+    pub(super) fn step(&mut self, dt: f64, flex: &super::flex::Treads) {
+        self.sim.integration_parameters.dt = dt;
+        self.sim.step_with_events(&MaterialHooks(flex), &());
     }
 
     pub(super) fn insert_piece(

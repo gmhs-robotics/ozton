@@ -14,7 +14,7 @@ path = "src/lib.rs"
 
 [dependencies]
 vex-sdk = "0.29.0"
-ozton-sim-core = { path = "../ozton-sim-core", features = ["gpu"] }
+ozton-sim-core = { path = "../ozton-sim-core" }
 serde_json = "1"
 ab_glyph = "0.2"
 fast_image_resize = "=6.1.0"
