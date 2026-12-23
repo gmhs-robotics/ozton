@@ -4942,14 +4942,13 @@ dependencies = [
 name = "ozton-cli"
 version = "0.1.0"
 dependencies = [
- "fs2",
  "ozton-analysis",
  "ozton-log",
  "ozton-robot",
  "ozton-sim-core",
  "ozton-sim-onshape",
  "ozton-sim-opt",
- "serde",
+ "ozton-workspace",
  "serde_json",
  "tempfile",
 ]
@@ -4984,7 +4983,6 @@ dependencies = [
  "naga",
  "nix 0.31.4",
  "ozton-analysis",
- "ozton-cli",
  "ozton-diagnostics",
  "ozton-log",
  "ozton-robot",
@@ -4993,6 +4991,7 @@ dependencies = [
  "ozton-sim-onshape",
  "ozton-sim-opt",
  "ozton-v5",
+ "ozton-workspace",
  "pollster",
  "qrcode",
  "rcgen",
@@ -5105,6 +5104,17 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "vex-v5-serial",
+]
+
+[[package]]
+name = "ozton-workspace"
+version = "0.1.0"
+dependencies = [
+ "fs2",
+ "ozton-analysis",
+ "ozton-sim-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

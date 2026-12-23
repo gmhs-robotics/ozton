@@ -1,21 +1,12 @@
 //! Agent-facing interface. One request and one JSON result; never starts a GUI.
-mod channels;
+use std::path::Path;
 
-use std::{collections::HashSet, path::Path, sync::OnceLock};
+use serde_json::{json, Value};
 
-use serde_json::{Value, json};
-
-use crate::{analysis, log, project, tuning};
+use crate::{analysis, commands::COMMANDS, log, project};
 pub fn capabilities() -> Value {
     json!({"name":"ozton-hub","schema_version":1,"protocol":"CLI JSON or newline-delimited JSON over stdio (serve) or local MCP (mcp)",
-        "commands":[
-        "capabilities","workspace-state","diagnostics-path","inspect LOG","compare LOG LOG ...",crate::pose_comparison::USAGE,crate::pose_comparison::FUSION_USAGE,"channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
-        "query LOG SESSION KIND START_S END_S OFFSET LIMIT","series LOG SESSION CHANNEL START_S END_S OFFSET LIMIT",
-        "session MANIFEST START_US END_US","session-compare MANIFEST INPUT SOURCE INPUT SOURCE GAP_S","session-fuse MANIFEST INPUT SOURCE INPUT SOURCE GAP_S OPTIONS_JSON NEW_LOG",
-        "decode LOG SESSION OFFSET LIMIT","export LOG jsonl|text (CLI only; streaming output)",
-        "tracking-error LOG SESSION TARGET MEASURED START_S END_S MAX_AGE_S",
-        "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION",
-        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS] [HEADING_JITTER_DEG]","sim-import-onshape ONSHAPE_URL PROJECT_DIR","sim-fields","init DIRECTORY NAME","validate DIRECTORY","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
+        "commands":COMMANDS.iter().map(|entry| entry.usage).collect::<Vec<_>>(),
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "pose_comparison":crate::pose_comparison::help(),
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
@@ -23,37 +14,14 @@ pub fn capabilities() -> Value {
 }
 
 pub fn command_name(args: &[String]) -> &str {
-    static COMMANDS: OnceLock<HashSet<String>> = OnceLock::new();
-    let names = COMMANDS.get_or_init(|| {
-        capabilities()["commands"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|value| {
-                value
-                    .as_str()?
-                    .split_ascii_whitespace()
-                    .next()
-                    .map(str::to_owned)
-            })
-            .collect()
-    });
     match args.first().map(String::as_str) {
         None | Some("--help" | "-h") => "capabilities",
-        Some(command) if names.contains(command) => command,
+        Some(command) if COMMANDS.iter().any(|entry| entry.name() == command) => command,
         _ => "unknown-command",
     }
 }
-fn arg(a: &[String], i: usize) -> Result<&str, String> {
-    a.get(i)
-        .map(String::as_str)
-        .ok_or_else(|| format!("Missing argument {i}; run capabilities"))
-}
-fn num<T: std::str::FromStr>(a: &[String], i: usize) -> Result<T, String> {
-    arg(a, i)?
-        .parse()
-        .map_err(|_| format!("Invalid numeric argument {i}"))
-}
+pub use ozton_workspace::session::dispatch_on_session;
+use ozton_workspace::session::{arg, num};
 fn sessions(path: &str) -> Result<Vec<log::Session>, String> {
     let s = log::read(Path::new(path)).map_err(|e| e.to_string())?;
     if s.is_empty() {
@@ -72,99 +40,6 @@ fn session(a: &[String]) -> Result<log::Session, String> {
     }
     Ok(s.swap_remove(index))
 }
-fn page<'a, T>(items: impl Iterator<Item = T>, offset: usize, limit: usize) -> Result<Value, String>
-where
-    T: serde::Serialize + 'a,
-{
-    if limit == 0 || limit > 10000 {
-        return Err("limit must be 1..10000".into());
-    }
-    let mut iter = items.skip(offset);
-    let data: Vec<_> = iter.by_ref().take(limit).collect();
-    let next = iter.next().map(|_| offset + data.len());
-    Ok(json!({"offset":offset,"count":data.len(),"next_offset":next,"items":data}))
-}
-fn window(a: &[String], start: usize) -> Result<(f64, f64), String> {
-    let lo: f64 = num(a, start)?;
-    let hi: f64 = num(a, start + 1)?;
-    if !lo.is_finite() || !hi.is_finite() || lo < 0.0 || hi < lo {
-        return Err("Invalid interval".into());
-    }
-    Ok((lo, hi))
-}
-/// Execute a session-scoped analysis command directly on an already-decoded session.
-/// Used by both the standalone CLI/MCP and the running Hub's local IPC server.
-pub fn dispatch_on_session(
-    a: &[String],
-    s: &log::Session,
-    path: &str,
-    session_index: usize,
-) -> Result<Value, String> {
-    let cmd = a.first().map(String::as_str).unwrap_or("");
-    let result = match cmd {
-        "inspect" => json!({
-            "path": path,
-            "session_index": session_index,
-            "source": "hub_live_memory",
-            "sessions": [analysis::summary(s)]
-        }),
-        "channels" => channels::describe(s),
-        "events" => {
-            let offset = if a.len() > 3 { num(a, 3)? } else { 0 };
-            let limit = if a.len() > 4 { num(a, 4)? } else { 200 };
-            page(
-                s.event_indices.iter().map(|&i| analysis::row(&s.rows[i])),
-                offset,
-                limit,
-            )?
-        }
-        "decode" => page(s.rows.iter().map(analysis::row), num(a, 3)?, num(a, 4)?)?,
-        "query" => {
-            let kind = arg(a, 3)?;
-            let (lo, hi) = window(a, 4)?;
-            page(
-                s.rows
-                    .iter()
-                    .filter(|r| {
-                        (r.kind == kind || r.identity() == kind)
-                            && r.time.is_some_and(|t| t >= lo && t <= hi)
-                    })
-                    .map(analysis::row),
-                num(a, 6)?,
-                num(a, 7)?,
-            )?
-        }
-        "series" => {
-            let data = s.series.get(arg(a, 3)?).ok_or("Unknown channel")?;
-            let (lo, hi) = window(a, 4)?;
-            page(
-                data.iter().filter(|p| p[0] >= lo && p[0] <= hi),
-                num(a, 6)?,
-                num(a, 7)?,
-            )?
-        }
-        "tracking-error" => tuning::error(
-            s,
-            arg(a, 3)?,
-            arg(a, 4)?,
-            num(a, 5)?,
-            num(a, 6)?,
-            num(a, 7)?,
-        )?,
-        "step" => tuning::step(
-            s,
-            arg(a, 3)?,
-            num(a, 4)?,
-            num(a, 5)?,
-            num(a, 6)?,
-            num(a, 7)?,
-            num(a, 8)?,
-        )?,
-        _ => return Err(format!("Command {cmd} is not session-scoped")),
-    };
-    Ok(json!({"schema_version": 1, "command": cmd, "result": result}))
-}
-
 pub fn dispatch(a: &[String]) -> Result<Value, String> {
     let cmd = a.first().map(String::as_str).unwrap_or("capabilities");
     let result = match cmd {
@@ -194,67 +69,9 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             crate::synchronized::dispatch(cmd, &a[1..])?
         }
         "fuse-poses" => crate::pose_comparison::dispatch(&a[1..], true)?,
-        "channels" => channels::describe(&session(a)?),
-        "events" => {
-            let s = session(a)?;
-            let offset = if a.len() > 3 { num(a, 3)? } else { 0 };
-            let limit = if a.len() > 4 { num(a, 4)? } else { 200 };
-            page(
-                s.rows
-                    .iter()
-                    .filter(|r| analysis::event(r))
-                    .map(analysis::row),
-                offset,
-                limit,
-            )?
+        "channels" | "events" | "decode" | "query" | "series" | "tracking-error" | "step" => {
+            return dispatch_on_session(a, &session(a)?, arg(a, 1)?, num(a, 2)?);
         }
-        "decode" => {
-            let s = session(a)?;
-            page(s.rows.iter().map(analysis::row), num(a, 3)?, num(a, 4)?)?
-        }
-        "query" => {
-            let s = session(a)?;
-            let kind = arg(a, 3)?;
-            let (lo, hi) = window(a, 4)?;
-            page(
-                s.rows
-                    .iter()
-                    .filter(|r| {
-                        (r.kind == kind || r.identity() == kind)
-                            && r.time.is_some_and(|t| t >= lo && t <= hi)
-                    })
-                    .map(analysis::row),
-                num(a, 6)?,
-                num(a, 7)?,
-            )?
-        }
-        "series" => {
-            let s = session(a)?;
-            let data = s.series.get(arg(a, 3)?).ok_or("Unknown channel")?;
-            let (lo, hi) = window(a, 4)?;
-            page(
-                data.iter().filter(|p| p[0] >= lo && p[0] <= hi),
-                num(a, 6)?,
-                num(a, 7)?,
-            )?
-        }
-        "tracking-error" => tuning::error(
-            &session(a)?,
-            arg(a, 3)?,
-            arg(a, 4)?,
-            num(a, 5)?,
-            num(a, 6)?,
-            num(a, 7)?,
-        )?,
-        "step" => tuning::step(
-            &session(a)?,
-            arg(a, 3)?,
-            num(a, 4)?,
-            num(a, 5)?,
-            num(a, 6)?,
-            num(a, 7)?,
-            num(a, 8)?,
-        )?,
         "description-read" => {
             let root = Path::new(arg(a, 1)?);
             json!(ozton_sim_core::load_project_description(root).map_err(|e| e.to_string())?)
@@ -365,12 +182,7 @@ mod tests {
     fn dispatch_capabilities_lists_sim_commands() {
         let caps = dispatch(&["capabilities".into()]).expect("capabilities dispatch");
         let cmds = caps["commands"].as_array().expect("commands array");
-        for expected in [
-            "sim-run",
-            "sim-batch",
-            "sim-import-onshape",
-            "sim-fields",
-        ] {
+        for expected in ["sim-run", "sim-batch", "sim-import-onshape", "sim-fields"] {
             assert!(
                 cmds.iter()
                     .filter_map(Value::as_str)

@@ -4,7 +4,7 @@ use super::{Data, Source};
 
 impl crate::App {
     pub(crate) fn sync_ipc(&mut self) {
-        use ozton_cli::instance::{HubSnapshot, WorkspaceSummary};
+        use ozton_workspace::instance::{HubSnapshot, WorkspaceSummary};
 
         let Some(ipc) = self.ipc.as_ref() else { return };
         let selected = if self.page == crate::desktop_shell::Page::Field {

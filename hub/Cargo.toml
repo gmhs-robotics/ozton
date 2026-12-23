@@ -7,6 +7,7 @@ members = [
     "ozton-sim-core",
     "ozton-sim-onshape",
     "ozton-sim-opt",
+    "ozton-workspace",
     "ozton-cli",
     "ozton-scene",
     "ozton-hub",
