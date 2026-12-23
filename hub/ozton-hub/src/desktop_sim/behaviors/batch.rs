@@ -1,6 +1,6 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-use ozton_sim_opt::{run_parallel_batch, BatchReport, BatchRolloutConfig};
+use ozton_sim_opt::{run_parallel_batch_with_backend, BatchReport, BatchRolloutConfig};
 
 use super::{
     super::{Sim, SimMode},
@@ -116,8 +116,11 @@ impl Sim {
                 let (tx, rx) = mpsc::channel();
                 sweep.running = Some(rx);
                 sweep.report = None;
+                let backend = self.backend;
                 std::thread::spawn(move || {
-                    let _ = tx.send(run_parallel_batch(&cfg).map_err(|e| e.to_string()));
+                    let _ = tx.send(
+                        run_parallel_batch_with_backend(&cfg, backend).map_err(|e| e.to_string()),
+                    );
                 });
             }
             let Some(report) = &sweep.report else { return };

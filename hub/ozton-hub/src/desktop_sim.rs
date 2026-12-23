@@ -20,7 +20,7 @@ use std::{
 pub use ipc::{SimStatus, SimView};
 use ozton_sim_core::{
     protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
-    FieldRegistry, PhysicsParams, SimRobotSpec,
+    FieldRegistry, PhysicsBackend, PhysicsParams, SimRobotSpec,
 };
 
 use crate::{theme::Palette, Form};
@@ -107,6 +107,7 @@ pub struct Sim {
     routes_root: Option<PathBuf>,
     pub mode: SimMode,
     pub speed: SimSpeed,
+    backend: PhysicsBackend,
     pub seed: u64,
     build_rx: Option<mpsc::Receiver<Result<PathBuf, String>>>,
     child: Option<Child>,
@@ -135,6 +136,7 @@ impl Default for Sim {
             routes_root: None,
             mode: SimMode::Autonomous,
             speed: SimSpeed::Realtime,
+            backend: PhysicsBackend::default(),
             seed: 0x2800_2A00_CAFE_BABE,
             build_rx: None,
             child: None,
@@ -323,6 +325,14 @@ impl Sim {
                 if let Some(b) = &self.bridge {
                     self.last_capture = Some(b.capture_path.clone());
                 }
+                if let Some(error) = self
+                    .socket_dir
+                    .as_ref()
+                    .and_then(|dir| ozton_sim_core::local_socket::child_failure(dir.path()))
+                {
+                    self.last_error = Some(error.clone());
+                    return Some(Err(error));
+                }
             }
         }
 
@@ -391,6 +401,15 @@ impl Sim {
         }
     }
 
+    // A synchronous GPU readback can take longer than the 0.5 ms substep.
+    // Keep firmware on the simulation clock and preserve the user's CPU speed.
+    fn run_speed(&self) -> SimSpeed {
+        match self.backend {
+            PhysicsBackend::Cpu => self.speed,
+            PhysicsBackend::Gpu => SimSpeed::Sprint,
+        }
+    }
+
     fn spawn_binary(&mut self, root: &Path, binary: &Path) -> Result<(), String> {
         let runs_dir = root.join("runs");
         std::fs::create_dir_all(&runs_dir)
@@ -438,6 +457,7 @@ impl Sim {
         }
         let child = cmd
             .current_dir(root)
+            .env(PhysicsBackend::ENV, self.backend.as_str())
             .env("OZTON_SIM_SOCKET", &socket_path)
             .env("OZTON_SIM_FIELD", self.effective_field_id())
             .env("OZTON_SIM_ROUTE", &self.route)
@@ -446,7 +466,7 @@ impl Sim {
                 self.practice.alliance.unwrap_or("auto"),
             )
             .env("OZTON_SIM_MODE", self.mode.env_name())
-            .env("OZTON_SIM_SPEED", self.speed.env_name())
+            .env("OZTON_SIM_SPEED", self.run_speed().env_name())
             .env("OZTON_SIM_SEED", self.seed.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -610,16 +630,29 @@ impl Sim {
 
         // 3. Sim settings (speed + physics) tucked cleanly into a collapsible card
         ui.card_section("Sim settings", false, |ui| {
-            ui.weak("Speed");
-            let prev_speed = self.speed;
-            ui.segmented(|ui| {
-                for s in SimSpeed::ALL {
-                    ui.seg(&mut self.speed, s, s.label(), p.accent, p.on_action);
-                }
-            });
-            if self.speed != prev_speed {
-                if let Some(bridge) = &self.bridge {
-                    bridge.send(ipc::SimCommand::SetSpeed(self.speed.to_protocol()));
+            ui.weak("Physics backend");
+            if self.running() || self.building() {
+                ui.label(self.backend.as_str().to_uppercase());
+            } else {
+                ui.segmented(|ui| {
+                    ui.seg(&mut self.backend, PhysicsBackend::Cpu, "CPU", p.accent, p.on_action);
+                    ui.seg(&mut self.backend, PhysicsBackend::Gpu, "GPU", p.accent, p.on_action);
+                });
+            }
+            if self.backend == PhysicsBackend::Gpu {
+                ui.weak("Experimental GPU solver with CPU collision detection. Uses Sprint timing. Results and speed may differ.");
+            } else {
+                ui.weak("Speed");
+                let prev_speed = self.speed;
+                ui.segmented(|ui| {
+                    for s in SimSpeed::ALL {
+                        ui.seg(&mut self.speed, s, s.label(), p.accent, p.on_action);
+                    }
+                });
+                if self.speed != prev_speed {
+                    if let Some(bridge) = &self.bridge {
+                        bridge.send(ipc::SimCommand::SetSpeed(self.speed.to_protocol()));
+                    }
                 }
             }
             ui.separator();

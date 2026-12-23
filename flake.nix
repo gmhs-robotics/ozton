@@ -132,6 +132,7 @@
             ++ pkgs.lib.optionals isLinux [ pkgs.udev (pkgs.lib.getDev pkgs.udev) ];
           shellHook = ''
             ${pkgs.lib.optionalString isLinux ''
+              export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [ pkgs.vulkan-loader ]}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
               export PKG_CONFIG_PATH="${pkgs.lib.makeSearchPath "lib/pkgconfig" [ (pkgs.lib.getDev pkgs.udev) ]}''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
             ''}
             export OZTON_SIM_SDK_PATH="$PWD/hub/ozton-sim"

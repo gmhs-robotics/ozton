@@ -36,7 +36,7 @@ pub(super) fn robot_collider_material(
     }
     collider
         .user_data(data)
-        .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+        .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS)
 }
 
 pub(super) fn tag(collider: &Collider) -> u128 {

@@ -28,6 +28,17 @@ pub use ports::{
 };
 use vex_sdk::{V5_TouchStatus, V5MotorEncoderUnits};
 
+fn physics_failed(error: String) -> ! {
+    let message = format!("Simulation physics failed: {error}");
+    if let Some(socket) = std::env::var_os("OZTON_SIM_SOCKET") {
+        let path = std::path::Path::new(&socket)
+            .with_file_name(ozton_sim_core::local_socket::FAILURE_FILE);
+        let _ = std::fs::write(path, &message);
+    }
+    eprintln!("{message}");
+    std::process::exit(1)
+}
+
 const FIXED_DT_S: f64 = 0.001; // 1000 Hz physics substep
 
 #[derive(Clone, Copy)]
@@ -155,7 +166,9 @@ impl SimWorld {
         }
         let disabled = self.comp_status & COMP_DISABLED != 0;
         let t0 = stats::real_wall_ns();
-        self.physics.step(FIXED_DT_S, disabled);
+        self.physics
+            .try_step(FIXED_DT_S, disabled)
+            .unwrap_or_else(|error| physics_failed(error));
         self.profiler
             .record_step_duration_ns(stats::real_wall_ns().saturating_sub(t0));
     }

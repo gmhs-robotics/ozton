@@ -225,8 +225,22 @@ fn requires_brain_and_battery_to_validate() {
 
 #[test]
 fn motor_drives_explicit_gear_relations_wheels_and_shared_rotation_sensor() {
+    check_drivetrain(super::PhysicsBackend::Cpu);
+}
+
+#[cfg(feature = "gpu")]
+#[test]
+#[ignore = "requires a hardware compute adapter"]
+fn gpu_drivetrain() {
+    check_drivetrain(super::PhysicsBackend::Gpu);
+}
+
+fn check_drivetrain(backend: super::PhysicsBackend) {
     let spec = build_geared_drivetrain(WheelSurfaceKind::Omni, BatteryModelSpec::default());
-    let mut world = PhysicsWorld::new(spec, "empty", (0.0, 0.0, 0.0), 7).unwrap();
+    let mut world = PhysicsWorld::new(spec, "empty", (0.0, 0.0, 0.0), 7)
+        .unwrap()
+        .with_backend(backend)
+        .unwrap();
 
     for _ in 0..80 {
         world.step(0.001, true);

@@ -24,6 +24,15 @@ The repository includes a ready-to-drive 6-motor CAD drivetrain in `examples/dri
 4. Click **Driver Control → Run Driver**.
 5. Drive with **W/S** (forward/back) and **←/→** (steer)—or plug in a V5 Controller / gamepad.
 
+### Choosing a physics backend
+
+Open **Field → Simulation → Sim settings → Physics backend** before starting a run. The choice applies to the live simulation and each seed in **Run tests**.
+
+- **CPU** (default) uses Rapier’s double-precision solver. Use this for repeatable comparisons, real-time driving and large sweeps.
+- **GPU** (experimental) solves rigid contacts and joints in single precision on a hardware compute adapter. Hub uses **Sprint** so firmware advances with physics even when a step takes longer than real time. A missing adapter or unsupported joint stops the run with an error.
+
+Both modes use the same Rapier collision detection, wheel traction, motors, sensors and scoring. The GPU returns velocities and contact impulses to the CPU every 0.5 ms of simulated time. Each batch worker runs a separate world and submits its own work. This overhead can make GPU runs slower, and trajectories can diverge. Keep the backend fixed when comparing runs.
+
 ### Two controllers
 
 In the running simulation’s controls panel, assign pads under **Primary controller** and **Partner controller**. Automatic assignment keeps each pad in its slot throughout the session. To drive with the keyboard and use one gamepad for mechanisms, choose **Keyboard / virtual** for Primary and assign the pad to Partner.
@@ -60,6 +69,7 @@ Open the returned `log_path` in **Field → + Source → Replay recording…** t
 
 | Variable | What it does |
 | --- | --- |
+| `OZTON_SIM_PHYSICS` | Select `cpu` (default) or `gpu` for `sim-run` and `sim-batch`. |
 | `OZTON_SIM_MODE` | `auton` (default), `disabled`, `driver`, or `match` |
 | `OZTON_SIM_ALLIANCE` | `red` or `blue` for head-to-head play. Defaults to the route and field. |
 | `OZTON_SIM_START_POSE` | Override start pose as `'x_m,y_m,heading_rad'` |
