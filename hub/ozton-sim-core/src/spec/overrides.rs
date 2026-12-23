@@ -1,22 +1,23 @@
-//! User-editable manual overrides persisted cleanly alongside immutable Onshape CAD truth
-//! in `cad/robot.ozcad/overrides.json` and preserved across Onshape re-imports.
+//! Authored physics and mechanical configuration in the robot model.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use super::{BrainScreenSpec, DrivetrainOrigin, PhysicsParams, StartPoseSpec, WheelSurfaceKind};
-use crate::{battery::BatteryModelSpec, motor::MotorGearset, vex_specs::MassMode};
+use crate::{battery::BatteryModelSpec, vex_specs::MassMode};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct MotorOverride {
     /// Manual override of the auto-detected revolute joint ID (`Some(Some(id))` = assign,
     /// `Some(None)` = explicitly detach, `None` = keep auto-detected assignment).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_joint_override"
+    )]
     pub joint_id: Option<Option<String>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub gearset: Option<MotorGearset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversed: Option<bool>,
 }
@@ -47,7 +48,11 @@ pub struct WheelFrictionOverride {
 #[serde(default)]
 pub struct SensorOverride {
     /// Manual override for a Rotation sensor's revolute joint assignment.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "read_joint_override"
+    )]
     pub joint_id: Option<Option<String>>,
     /// Manual override for a Distance/IMU mount position relative to Onshape origin `(0, 0, 0)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -56,6 +61,12 @@ pub struct SensorOverride {
     pub rpy_onshape_rad: Option<[f64; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reversed: Option<bool>,
+}
+
+fn read_joint_override<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
 }
 
 const fn is_false(v: &bool) -> bool {
@@ -77,7 +88,7 @@ pub struct CadOverrides {
     /// Separate drivetrain origin override relative to Onshape origin `(0, 0, 0)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drivetrain_origin: Option<DrivetrainOrigin>,
-    /// Manual overrides for auto-detected motor -> revolute mate assignments, gearsets, and direction.
+    /// Manual overrides for auto-detected motor to revolute mate assignments and direction.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub motor_assignments: BTreeMap<String, MotorOverride>,
     /// Manual overrides for imported Onshape gear relations.
@@ -89,9 +100,6 @@ pub struct CadOverrides {
     /// Manual overrides for future sensors (Distance laser origin, Rotation revolute joint, IMU).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub sensor_overrides: BTreeMap<String, SensorOverride>,
-    /// Brain port wiring: CAD component ID -> `robot.yaml` device name (never CAD wires).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub device_bindings: BTreeMap<String, String>,
     /// Enable an additional V5 Brain when the Onshape CAD does not yet contain one.
     #[serde(default)]
     #[serde(alias = "mock_brain")]
@@ -127,7 +135,6 @@ impl Default for CadOverrides {
             gear_relations: BTreeMap::new(),
             wheel_friction: BTreeMap::new(),
             sensor_overrides: BTreeMap::new(),
-            device_bindings: BTreeMap::new(),
             include_brain: false,
             brain_screen: None,
             include_battery: false,

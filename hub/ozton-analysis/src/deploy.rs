@@ -5,8 +5,9 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
+        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc,
     },
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -321,10 +322,13 @@ pub fn build_cancellable(
         }
     }
     let _guard = lock(&root.join(".ozton/build.lock"))?;
-    let yaml = ozton_robot::source_path(&root);
-    if yaml.is_file() {
-        ozton_robot::Robot::read(&yaml).map_err(|e| e.to_string())?;
-        log(&format!("Validated configuration: {}", yaml.display()));
+    let description = ozton_sim_core::project_description_path(&root);
+    if description.is_file() {
+        ozton_sim_core::load_project_description(&root).map_err(|e| e.to_string())?;
+        log(&format!(
+            "Validated configuration: {}",
+            description.display()
+        ));
     }
     let (source_revision, source_dirty) = revision(&root);
     let (ozton_revision, ozton_dirty) = revision(&root.join("../ozton"));

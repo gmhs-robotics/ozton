@@ -1,17 +1,16 @@
 //! Onshape-URL-only bundle importer producing canonical `cad/robot.ozcad/` bundles
-//! (`bundle.json`, `meshes.glb`, `constraints.json`, and preserved `overrides.json`).
+//! with one robot model and a binary mesh asset.
 
 use std::{
     collections::HashSet,
     fs,
-    io::{ErrorKind, Write},
+    io::Write,
     path::{Path, PathBuf},
 };
 
 use ozton_sim_core::{
-    BUNDLE_CONSTRAINTS_FILE, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE, BUNDLE_OVERRIDES_FILE,
-    BUNDLE_SCHEMA_VERSION, BundleManifest, CadConstraints, CadOverrides, OnshapeSource,
-    RobotCadBundle,
+    Attachment, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE, BUNDLE_SCHEMA_VERSION, BundleManifest,
+    OnshapeSource, RobotCadBundle,
 };
 use sha2::{Digest, Sha256};
 
@@ -21,17 +20,16 @@ use crate::{
 };
 
 pub struct PreparedImport {
-    manifest: BundleManifest,
-    constraints: CadConstraints,
-    overrides: CadOverrides,
+    bundle: RobotCadBundle,
+    previous: Option<RobotCadBundle>,
     glb: Vec<u8>,
     report: ImportReport,
-    bundle_dir: PathBuf,
+    project_root: PathBuf,
 }
 
 impl PreparedImport {
     /// Fetch and validate a live Onshape assembly URL, preparing an atomic install into
-    /// `<project_root>/cad/robot.ozcad/`. Existing manual overrides in `overrides.json` are preserved.
+    /// `<project_root>/cad/robot.ozcad/`. Existing authored configuration is preserved for matching IDs.
     pub fn from_onshape(
         config: &OnshapeConfig,
         reference: &OnshapeRef,
@@ -127,24 +125,48 @@ impl PreparedImport {
         }
 
         let bundle_dir = RobotCadBundle::bundle_dir_for_project(project_root);
-        let overrides = load_preserved_overrides(&bundle_dir, &constraints, &mut report.warnings);
-
-        let manifest = BundleManifest {
-            schema_version: BUNDLE_SCHEMA_VERSION,
-            name,
-            onshape: source,
-            meshes_file: BUNDLE_MESHES_FILE.to_owned(),
-            meshes_sha256: format!("{:x}", Sha256::digest(&glb)),
-            meshes_bytes: glb.len() as u64,
+        let previous = load_previous(&bundle_dir, project_root)?;
+        let meshes_sha256 = format!("{:x}", Sha256::digest(&glb));
+        let meshes_file = match &previous {
+            Some(bundle) if bundle.manifest.meshes_sha256 == meshes_sha256 => {
+                bundle.manifest.meshes_file.clone()
+            }
+            Some(_) => format!("meshes-{meshes_sha256}.glb"),
+            None => BUNDLE_MESHES_FILE.to_owned(),
         };
+        let mut bundle = RobotCadBundle {
+            manifest: BundleManifest {
+                schema_version: BUNDLE_SCHEMA_VERSION,
+                name,
+                onshape: source,
+                meshes_file,
+                meshes_sha256,
+                meshes_bytes: glb.len() as u64,
+            },
+            constraints,
+            overrides: Default::default(),
+            hardware: Default::default(),
+            groups: Default::default(),
+            bundle_dir,
+        };
+        if let Some(old) = &previous {
+            preserve_configuration(&mut bundle, old, &mut report.warnings);
+        } else {
+            let yaml = ozton_robot::source_path(project_root);
+            if yaml.is_file() {
+                let robot =
+                    ozton_robot::Robot::read(&yaml).map_err(ozton_sim_core::SpecError::from)?;
+                bundle.import_legacy_hardware(robot, Default::default())?;
+            }
+        }
+        bundle.validate_hardware()?;
 
         Ok(Self {
-            manifest,
-            constraints,
-            overrides,
+            bundle,
+            previous,
             glb,
             report,
-            bundle_dir,
+            project_root: project_root.to_owned(),
         })
     }
 
@@ -152,29 +174,17 @@ impl PreparedImport {
         &self.report
     }
 
-    /// Atomically persist the canonical `cad/robot.ozcad/` bundle (meshes + constraints + overrides).
+    /// Stage the mesh, then atomically publish the robot model that refers to it.
     pub fn save(self) -> Result<ImportResult, ImportError> {
-        fs::create_dir_all(&self.bundle_dir)?;
-        write_bytes_atomic(&self.bundle_dir.join(BUNDLE_MESHES_FILE), &self.glb)?;
-        write_bytes_atomic(
-            &self.bundle_dir.join(BUNDLE_CONSTRAINTS_FILE),
-            &serde_json::to_vec_pretty(&self.constraints)?,
-        )?;
-        write_bytes_atomic(
-            &self.bundle_dir.join(BUNDLE_OVERRIDES_FILE),
-            &serde_json::to_vec_pretty(&self.overrides)?,
-        )?;
-        write_bytes_atomic(
-            &self.bundle_dir.join(BUNDLE_MANIFEST_FILE),
-            &serde_json::to_vec_pretty(&self.manifest)?,
-        )?;
-
-        let bundle = RobotCadBundle {
-            manifest: self.manifest,
-            constraints: self.constraints,
-            overrides: self.overrides,
-            bundle_dir: self.bundle_dir,
-        };
+        let bundle = self.bundle;
+        if load_previous(&bundle.bundle_dir, &self.project_root)? != self.previous {
+            return Err(ImportError::Invalid(
+                "Robot CAD changed during import; reopen the project and reimport".into(),
+            ));
+        }
+        fs::create_dir_all(&bundle.bundle_dir)?;
+        write_bytes_atomic(&bundle.meshes_path(), &self.glb)?;
+        bundle.save()?;
         Ok(ImportResult {
             bundle,
             report: self.report,
@@ -182,31 +192,38 @@ impl PreparedImport {
     }
 }
 
-fn load_preserved_overrides(
-    bundle_dir: &Path,
-    constraints: &CadConstraints,
-    warnings: &mut Vec<String>,
-) -> CadOverrides {
-    let path = bundle_dir.join(BUNDLE_OVERRIDES_FILE);
-    let mut ov: CadOverrides = match fs::read_to_string(&path) {
-        Ok(text) => match serde_json::from_str(&text) {
-            Ok(parsed) => parsed,
-            Err(err) => {
-                warnings.push(format!(
-                    "Could not parse existing overrides.json ({err}); starting with fresh overrides"
-                ));
-                return CadOverrides::default();
-            }
-        },
-        Err(err) if err.kind() == ErrorKind::NotFound => return CadOverrides::default(),
-        Err(err) => {
-            warnings.push(format!(
-                "Could not read existing overrides.json ({err}); starting with fresh overrides"
-            ));
-            return CadOverrides::default();
-        }
-    };
+fn load_previous(
+    directory: &Path,
+    project_root: &Path,
+) -> Result<Option<RobotCadBundle>, ImportError> {
+    if directory.join(BUNDLE_MANIFEST_FILE).try_exists()? {
+        Ok(Some(RobotCadBundle::load_from_dir(
+            directory,
+            Some(project_root),
+        )?))
+    } else {
+        Ok(None)
+    }
+}
 
+fn preserve_configuration(
+    bundle: &mut RobotCadBundle,
+    previous: &RobotCadBundle,
+    warnings: &mut Vec<String>,
+) {
+    let same_assembly = previous.manifest.onshape.document_id
+        == bundle.manifest.onshape.document_id
+        && previous.manifest.onshape.element_id == bundle.manifest.onshape.element_id;
+    bundle.manifest.name.clone_from(&previous.manifest.name);
+    bundle.overrides = previous.overrides.clone();
+    bundle.hardware = previous.hardware.clone();
+    bundle.groups = previous.groups.clone();
+    if !same_assembly {
+        warnings
+            .push("Imported a different assembly; review all CAD-dependent configuration".into());
+    }
+    let constraints = &bundle.constraints;
+    let ov = &mut bundle.overrides;
     let motor_ids: HashSet<&str> = constraints.motors.iter().map(|m| m.id.as_str()).collect();
     let joint_ids: HashSet<&str> = constraints.joints.iter().map(|j| j.id.as_str()).collect();
     let rel_ids: HashSet<&str> = constraints
@@ -218,7 +235,7 @@ fn load_preserved_overrides(
     let sensor_ids: HashSet<&str> = constraints.sensors.iter().map(|s| s.id.as_str()).collect();
 
     ov.motor_assignments.retain(|mid, mov| {
-        if !motor_ids.contains(mid.as_str()) {
+        if !same_assembly || !motor_ids.contains(mid.as_str()) {
             warnings.push(format!(
                 "Dropped saved motor override for removed CAD motor '{mid}'"
             ));
@@ -234,9 +251,24 @@ fn load_preserved_overrides(
         }
         true
     });
-    ov.gear_relations.retain(|rid, _| rel_ids.contains(rid.as_str()));
-    ov.wheel_friction.retain(|bid, _| body_ids.contains(bid.as_str()));
-    ov.sensor_overrides.retain(|sid, _| sensor_ids.contains(sid.as_str()));
+    ov.gear_relations
+        .retain(|rid, _| same_assembly && rel_ids.contains(rid.as_str()));
+    ov.wheel_friction
+        .retain(|bid, _| same_assembly && body_ids.contains(bid.as_str()));
+    ov.sensor_overrides.retain(|sid, sensor| {
+        if !same_assembly || !sensor_ids.contains(sid.as_str()) {
+            return false;
+        }
+        if let Some(Some(joint)) = &sensor.joint_id
+            && !joint_ids.contains(joint.as_str())
+        {
+            warnings.push(format!(
+                "Cleared sensor '{sid}' joint override '{joint}' because that mate was removed"
+            ));
+            sensor.joint_id = None;
+        }
+        true
+    });
     for (id, band) in &ov.components.rubber_bands {
         let [a, b] = band.anchors.each_ref().map(|id| {
             constraints
@@ -250,16 +282,39 @@ fn load_preserved_overrides(
             ));
         }
     }
-    ov.device_bindings.retain(|cid, dev| {
-        let keep = motor_ids.contains(cid.as_str()) || sensor_ids.contains(cid.as_str());
-        if !keep {
-            warnings.push(format!(
-                "Review Brain port binding for '{dev}': CAD component '{cid}' was removed"
-            ));
+    bundle.hardware.components.retain(|id, part| match &part.attachment {
+        Attachment::Cad => {
+            let keep = same_assembly && constraints.component_kind(id) == Some(part.kind);
+            if !keep {
+                warnings.push(format!("Removed hardware configuration for CAD component '{id}' (Smart Port {:?}): occurrence was removed or changed kind", part.smart_port));
+            }
+            keep
         }
-        keep
+        Attachment::Surveyed { body, joint } => {
+            let still_attached = same_assembly && body_ids.contains(body.as_str())
+                && joint.as_ref().is_none_or(|id| constraints.joints.iter().any(|candidate| {
+                    candidate.id == *id && (candidate.parent_body == *body || candidate.child_body == *body)
+                }));
+            if !still_attached {
+                warnings.push(format!("Surveyed component '{id}' lost its CAD attachment; kept its hardware configuration"));
+                part.attachment = Attachment::Unmodeled;
+            }
+            true
+        }
+        Attachment::Unmodeled => true,
     });
-    ov
+    let mut groups = std::mem::take(&mut bundle.groups);
+    for (id, group) in &mut groups {
+        group.members.retain(|member| {
+            let keep = bundle.has_member(member) && (same_assembly || matches!(member,
+                ozton_sim_core::GroupMember::Component(id) if bundle.hardware.components.contains_key(id)));
+            if !keep {
+                warnings.push(format!("Group '{id}' lost member {member:?} during import"));
+            }
+            keep
+        });
+    }
+    bundle.groups = groups;
 }
 
 fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), ImportError> {

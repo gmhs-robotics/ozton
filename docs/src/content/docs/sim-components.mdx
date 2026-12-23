@@ -15,10 +15,10 @@ In Ozton’s simulator, each bolted assembly shares one rigid physics body, whil
 | Omni wheels | 2, 2.75, 3.25, 4 in | Lateral rollers spin freely with optional per-roller inertia |
 | Traction wheels | 2.75, 3.25, 4 in | Continuous tread resists sideways motion |
 
-To customize backlash, friction, motor resistance, or sensor limits without editing CAD meshes, merge entries under `"components"` in `cad/robot.ozcad/overrides.json`.
+To customize backlash, friction, motor resistance, or sensor limits without editing CAD meshes, merge entries under `configuration.components` in `cad/robot.ozcad/bundle.json`.
 
 <details>
-<summary>Example <code>overrides.json</code> component entries</summary>
+<summary>Example <code>configuration</code> component entries</summary>
 
 ```json
 {
@@ -46,7 +46,7 @@ To customize backlash, friction, motor resistance, or sensor limits without edit
 2. Reimport the assembly in Hub.
 3. Open **Simulation & Onshape CAD → Rubber bands → Add rubber band** and pick both connectors.
 4. Measure the unstretched spacing (mm) and pulling force (N) at a few points across the pod’s travel.
-5. Click **Keep band → Save Overrides** and run a new simulation.
+5. Click **Keep band → Save Robot Model** and run a new simulation.
 
 ## What to verify first (priority guide)
 
@@ -82,4 +82,4 @@ ozton-cli sim-batch examples/drivetrain-28002a default empty 20 12 5 4 1.5
 
 ## Running vexide projects without Ozton
 
-You can point Hub or `ozton-cli sim-run` at **any** host-buildable `vexide 0.9.0-beta.1` project with a `robot.yaml` and CAD bundle. Enable the `ozton/sim` feature to stream the same OZLOG records used for on-robot diagnostics. A project can forward this as `sim = ["ozton/sim"]`. Hub can still drive and render a plain Vexide program using the simulated SDK and physics state.
+You can point Hub or `ozton-cli sim-run` at **any** host-buildable `vexide 0.9.0-beta.1` project with a wired CAD model. Enable the `ozton/sim` feature to stream the same OZLOG records used for on-robot diagnostics. A project can forward this as `sim = ["ozton/sim"]`. Hub can still drive and render a plain Vexide program using the simulated SDK and physics state.

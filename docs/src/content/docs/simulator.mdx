@@ -28,7 +28,7 @@ The repository includes a ready-to-drive 6-motor CAD drivetrain in `examples/dri
 
 In the running simulation’s controls panel, assign pads under **Primary controller** and **Partner controller**. Automatic assignment keeps each pad in its slot throughout the session. To drive with the keyboard and use one gamepad for mechanisms, choose **Keyboard / virtual** for Primary and assign the pad to Partner.
 
-Firmware reads the same controller slots in simulation and on a V5 Brain. With `#[ozton::main("robot.yaml")]`, use `hw.controller` for Primary and `hw.partner_controller` for Partner. With Vexide `Peripherals`, use `p.primary_controller` and `p.partner_controller`.
+Firmware reads the same controller slots in simulation and on a V5 Brain. With `#[ozton::main("cad/robot.ozcad")]` or `#[ozton::main("robot.yaml")]`, use `hw.controller` for Primary and `hw.partner_controller` for Partner. With Vexide `Peripherals`, use `p.primary_controller` and `p.partner_controller`.
 
 ### Reading the colors in the 3D view
 
@@ -74,11 +74,11 @@ Open the returned `log_path` in **Field → + Source → Replay recording…** t
 1. Save your Onshape API keys (`access_key` and `secret_key`) in `~/.config/ozton/onshape.json` with `chmod 600`. *(Or set `ONSHAPE_ACCESS_KEY` and `ONSHAPE_SECRET_KEY`.)*
 2. Open your robot project in Hub and go to **Robot → Simulation**.
 3. Paste your Onshape assembly URL and click **Fetch from Onshape**.
-4. Review the Brain & Battery (add mocks if not in CAD yet), Smart Port wiring (`robot.yaml`), drivetrain origin, and motor-to-joint assignments.
-5. Click **Save Overrides** and launch **Field → + Source → Simulation**.
+4. Review the Brain & Battery (add mocks if not in CAD yet), direct Smart Port assignments, drivetrain origin, and motor-to-joint assignments.
+5. Click **Save Robot Model** and launch **Field → + Source → Simulation**.
 
 > [!NOTE]
-> Wires are never modeled in CAD—all Smart Port wiring lives in `robot.yaml` and `cad/robot.ozcad/overrides.json`.
+> Assign Smart Ports to individual components under **Simulation → Brain Smart Ports**. Hub saves the wiring, mechanical constraints, and calibration in `cad/robot.ozcad/bundle.json`.
 
 > [!WARNING]
 > Simulation catches logic, gearing, and control bugs early, but it does **not** replace physical calibration or field testing on the real robot.

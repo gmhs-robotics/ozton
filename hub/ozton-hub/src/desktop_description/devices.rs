@@ -1,4 +1,6 @@
 //! VEXcode-inspired device list and 3-step Add / Edit flow for Ozton devices.
+use std::collections::BTreeSet;
+
 use ozton_robot::{self as d, Angle, Device, DeviceKind, Length, MotorKind, Robot};
 
 use super::{
@@ -79,9 +81,9 @@ fn slugify(input: &str) -> String {
     out
 }
 
-pub(super) fn devices_ui(ui: &mut Form, r: &mut Robot, wizard: &mut Option<Wizard>) -> bool {
+pub(super) fn devices_ui(ui: &mut Form, r: &mut Robot, wizard: &mut Option<Wizard>, reserved: Option<&BTreeSet<String>>) -> bool {
     if let Some(state) = wizard.take() {
-        let (new, changed) = wizard_ui(ui, r, state);
+        let (new, changed) = wizard_ui(ui, r, state, reserved);
         *wizard = new;
         return changed;
     }
@@ -104,7 +106,7 @@ pub(super) fn devices_ui(ui: &mut Form, r: &mut Robot, wizard: &mut Option<Wizar
     }
     false
 }
-fn wizard_ui(ui: &mut Form, r: &mut Robot, state: Wizard) -> (Option<Wizard>, bool) {
+fn wizard_ui(ui: &mut Form, r: &mut Robot, state: Wizard, reserved: Option<&BTreeSet<String>>) -> (Option<Wizard>, bool) {
     let mut changed = false;
     let mut next = Some(state.clone());
     ui.panel(|ui| match state {
@@ -264,6 +266,16 @@ fn wizard_ui(ui: &mut Form, r: &mut Robot, state: Wizard) -> (Option<Wizard>, bo
                 device.port = port;
                 device.label = (!trimmed.is_empty()).then(|| trimmed.to_owned());
                 let key = editing_key.unwrap_or_else(|| {
+                    if let Some(reserved) = reserved {
+                        let mut number = 1;
+                        loop {
+                            let id = format!("surveyed:{number}");
+                            if !reserved.contains(&id) && !r.devices.contains_key(&id) {
+                                return id;
+                            }
+                            number += 1;
+                        }
+                    }
                     let base = slugify(trimmed);
                     if !base.is_empty() && !r.devices.contains_key(&base) {
                         base

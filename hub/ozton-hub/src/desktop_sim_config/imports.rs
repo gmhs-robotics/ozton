@@ -21,7 +21,7 @@ impl SimConfigPanel {
                     "https://cad.onshape.com/documents/…/w/…/e/…",
                 );
                 if ui.enabled_action(
-                    !busy && !self.onshape_url.trim().is_empty(),
+                    !busy && !self.dirty && !self.onshape_url.trim().is_empty(),
                     "Fetch from Onshape",
                 ) {
                     let project_root = root.to_path_buf();
@@ -36,7 +36,7 @@ impl SimConfigPanel {
                         Err(error) => self.status_msg = Some((false, error.to_string())),
                     }
                 }
-                if ui.button("Reload bundle") && !busy {
+                if ui.button(if self.dirty { "Discard model edits" } else { "Reload model" }) && !busy {
                     self.status_msg = None;
                     self.reload(root);
                 }

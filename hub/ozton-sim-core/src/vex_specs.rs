@@ -102,7 +102,7 @@ pub enum MassMode {
     OnshapeReported,
 }
 
-/// Transparent mass accounting stored in `constraints.json` so users can inspect exact VEX,
+/// Transparent mass accounting stored in `the robot model’s CAD constraints` so users can inspect exact VEX,
 /// material, custom-part, and Onshape-reported masses side by side.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]

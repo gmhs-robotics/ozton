@@ -37,13 +37,7 @@ fn unmodified_firmware_and_native_ozton_telemetry() {
         .unwrap();
     let fixture = repo.join("examples/drivetrain-28002a");
     fs::create_dir_all(root.join("cad/robot.ozcad")).unwrap();
-    for file in [
-        "robot.yaml",
-        "cad/robot.ozcad/bundle.json",
-        "cad/robot.ozcad/constraints.json",
-        "cad/robot.ozcad/overrides.json",
-        "cad/robot.ozcad/meshes.glb",
-    ] {
+    for file in ["cad/robot.ozcad/bundle.json", "cad/robot.ozcad/meshes.glb"] {
         fs::copy(fixture.join(file), root.join(file)).unwrap();
     }
     fs::write(root.join("sticks.json"),r#"[{"at_s":0.1,"input":{"id":0,"connected":true,"left_x":0,"left_y":50,"right_x":16,"right_y":0,"buttons":0}}]"#).unwrap();

@@ -1516,7 +1516,6 @@ mod tests {
             motors,
             connections: Vec::new(),
             sensors: Vec::new(),
-            device_bindings: Default::default(),
             cad: None,
             start_poses: BTreeMap::new(),
         }

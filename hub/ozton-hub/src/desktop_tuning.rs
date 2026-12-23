@@ -527,11 +527,11 @@ impl Tuning {
                         ui.label(note);
                     }
                     if let Some(project_root) = root {
-                        if ui.primary("Save to CAD overrides") {
+                        if ui.primary("Save to robot model") {
                             match RobotCadBundle::load_from_project(project_root) {
                                 Ok(mut bundle) => {
                                     bundle.overrides.physics = Some(rep.fitted_params);
-                                    match bundle.save_overrides() {
+                                    match bundle.save() {
                                         Ok(()) => {
                                             self.cal_save_status = Some((
                                                 true,
@@ -539,7 +539,7 @@ impl Tuning {
                                                     "Saved fitted PhysicsParams to {}",
                                                     bundle
                                                         .bundle_dir
-                                                        .join("overrides.json")
+                                                        .join(ozton_sim_core::BUNDLE_MANIFEST_FILE)
                                                         .display()
                                                 ),
                                             ));

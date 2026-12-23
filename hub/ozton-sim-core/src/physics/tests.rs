@@ -197,7 +197,6 @@ fn build_geared_drivetrain(
                 },
             },
         ],
-        device_bindings: BTreeMap::new(),
         cad: None,
         start_poses: BTreeMap::new(),
     }

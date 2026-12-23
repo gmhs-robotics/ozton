@@ -1,9 +1,5 @@
-//! Mandatory Brain & Battery setup (real CAD or additional) and Brain Smart Port wiring
-//! (`robot.yaml`). Wires are never modeled in CAD.
+//! Brain, battery, and direct V5 Smart Port assignments for CAD components.
 
-use std::collections::BTreeMap;
-
-use ozton_robot::{DeviceKind, Robot};
 use ozton_sim_core::{BatteryModelSpec, CadSensorKind, RobotCadBundle};
 
 use super::compact_cad_label;
@@ -12,12 +8,11 @@ use crate::{theme::Palette, Form};
 pub(super) fn show(
     ui: &mut Form,
     bundle: &mut RobotCadBundle,
-    hardware: Option<&Robot>,
     p: Palette,
 ) -> bool {
     let mut edited = false;
     edited |= brain_and_battery_ui(ui, bundle, p);
-    edited |= port_wiring_ui(ui, bundle, hardware, p);
+    edited |= port_wiring_ui(ui, bundle);
     edited |= sensor_overrides_ui(ui, bundle);
     edited
 }
@@ -99,53 +94,36 @@ fn brain_and_battery_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) 
     edited
 }
 
-fn port_wiring_ui(
-    ui: &mut Form,
-    bundle: &mut RobotCadBundle,
-    hardware: Option<&Robot>,
-    p: Palette,
-) -> bool {
-    let mut edited = false;
-    ui.section("Brain Port Wiring (robot.yaml)",true,|ui| {
-            ui.label(
-                "Wires are never modeled in CAD. Assign each CAD motor or sensor to its V5 Smart Port in robot.yaml.",
-            );
-            let Some(hardware) = hardware else {
-                ui.colored_label(
-                    p.dim,
-                    "Create or open robot.yaml in Hardware to wire CAD components to V5 Smart Ports.",
-                );
-                return;
-            };
-            ui.table("cad_device_bindings",|ui| {
-                    for motor in &bundle.constraints.motors {
-                        edited |= row(
-                            ui,
-                            &motor.id,
-                            &motor.name,
-                            DeviceKind::Motor,
-                            hardware,
-                            &mut bundle.overrides.device_bindings,
-                        );
-                    }
-                    for sensor in &bundle.constraints.sensors {
-                        let kind = match sensor.kind {
-                            CadSensorKind::Radio => DeviceKind::Radio,
-                            CadSensorKind::Imu => DeviceKind::Inertial,
-                            CadSensorKind::Distance => DeviceKind::Distance,
-                            CadSensorKind::Rotation => DeviceKind::Rotation,
-                        };
-                        edited |= row(
-                            ui,
-                            &sensor.id,
-                            &sensor.name,
-                            kind,
-                            hardware,
-                            &mut bundle.overrides.device_bindings,
-                        );
+fn port_wiring_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
+    let mut changes = Vec::new();
+    ui.section("Brain Smart Ports", true, |ui| {
+        ui.table("cad_ports", |ui| {
+            let components = bundle.constraints.motors.iter().map(|motor| (&motor.id, &motor.name))
+                .chain(bundle.constraints.sensors.iter().map(|sensor| (&sensor.id, &sensor.name)));
+            for (id, name) in components {
+                let original = bundle.hardware.components.get(id).and_then(|part| part.smart_port);
+                let mut selected = original;
+                let label = original.map_or_else(|| "Unwired".into(), |port| format!("Port {port}"));
+                ui.label(compact_cad_label(name));
+                ui.menu(label, |ui| {
+                    ui.choice(&mut selected, None, "Unwired");
+                    for port in 1..=21 {
+                        if bundle.can_wire_cad_port(id, port) {
+                            ui.choice(&mut selected, Some(port), format!("Port {port}"));
+                        }
                     }
                 });
+                ui.end_row();
+                if selected != original {
+                    changes.push((id.clone(), selected));
+                }
+            }
         });
+    });
+    let edited = !changes.is_empty();
+    for (id, port) in changes {
+        bundle.wire_cad_component(&id, port);
+    }
     edited
 }
 
@@ -196,50 +174,4 @@ fn sensor_overrides_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
         }
     });
     edited
-}
-
-fn row(
-    ui: &mut Form,
-    id: &str,
-    component: &str,
-    kind: DeviceKind,
-    hardware: &Robot,
-    bindings: &mut BTreeMap<String, String>,
-) -> bool {
-    let mut bound = bindings.get(id).cloned();
-    let label = bound.as_ref().map_or_else(
-        || "Unwired (auto port)".into(),
-        |key| match hardware.devices.get(key) {
-            Some(device) => format!("{} · port {}", device.display_label(key), device.port),
-            None => format!("Missing device '{key}'"),
-        },
-    );
-    ui.label(compact_cad_label(component));
-    let original = bound.clone();
-    ui.menu(label, |ui| {
-        ui.choice(&mut bound, None, "Unwired (auto port)");
-        for (key, device) in &hardware.devices {
-            if device.kind == kind
-                && !bindings
-                    .iter()
-                    .any(|(owner, used)| owner != id && used == key)
-            {
-                ui.choice(
-                    &mut bound,
-                    Some(key.clone()),
-                    format!("{} · port {}", device.display_label(key), device.port),
-                );
-            }
-        }
-    });
-    ui.end_row();
-    if bound != original {
-        if let Some(key) = bound {
-            bindings.insert(id.to_owned(), key);
-        } else {
-            bindings.remove(id);
-        }
-        return true;
-    }
-    false
 }

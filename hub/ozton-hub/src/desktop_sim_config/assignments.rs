@@ -55,9 +55,9 @@ fn motor_assignments_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) 
                             None => motor.auto_revolute_joint_id.clone(),
                         };
                         let mut selected_joint = effective_joint.clone();
-                        let mut gearset = existing
-                            .as_ref()
-                            .and_then(|o| o.gearset)
+                        let mut gearset = bundle.hardware.components.get(&motor.id)
+                            .and_then(|part| part.gearset)
+                            .map(MotorGearset::from_robot_kind)
                             .unwrap_or(motor.default_gearset);
                         let mut reversed = existing
                             .as_ref()
@@ -118,12 +118,10 @@ fn motor_assignments_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) 
                             edited = true;
                         }
                         if gearset != prev_gearset {
-                            let entry = bundle
-                                .overrides
-                                .motor_assignments
-                                .entry(motor.id.clone())
-                                .or_default();
-                            entry.gearset = Some(gearset);
+                            let part = bundle.hardware.components.entry(motor.id.clone()).or_insert_with(|| {
+                                ozton_sim_core::HardwareComponent::unwired_cad(ozton_robot::DeviceKind::Motor, None)
+                            });
+                            part.gearset = Some(gearset.robot_kind());
                             edited = true;
                         }
                         if reversed != prev_rev {

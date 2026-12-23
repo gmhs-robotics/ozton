@@ -4928,6 +4928,7 @@ dependencies = [
  "fs2",
  "ozton-log",
  "ozton-robot",
+ "ozton-sim-core",
  "ozton-v5",
  "serde",
  "serde_json",
@@ -5022,6 +5023,7 @@ name = "ozton-robot"
 version = "0.2.0"
 dependencies = [
  "serde",
+ "serde_json",
  "serde_yaml_ng",
  "thiserror 2.0.21",
 ]

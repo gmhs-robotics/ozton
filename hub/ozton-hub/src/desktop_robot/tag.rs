@@ -62,7 +62,7 @@ mod tests {
         let path = root.path().join("ozton.json");
         let robot = ozton_robot::Robot::draft("Test".into());
         std::fs::write(
-            ozton_robot::source_path(root.path()),
+            ozton_sim_core::project_description_path(root.path()),
             robot.to_yaml().unwrap(),
         )
         .unwrap();

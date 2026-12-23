@@ -112,7 +112,7 @@ The shared scene library loads field geometry and layout from `assets/fields/ove
 
 Click a cube face, edge, or corner to align the view. Drag the cube to orbit. Double-click it or press Home over the viewport to frame the scene. Shift-drag to pan and scroll to zoom. The top-right toolbar toggles surface detail, reflections, full CAD geometry and render statistics. All four start off. Automatic mesh detail adapts to projected size until you enable full CAD.
 
-In **Robot setup**, select a numbered device marker in the 3D preview to edit the smart port and surveyed mount. Save hardware changes to `robot.yaml`. The **Simulation** tab imports the canonical Onshape CAD bundle (`cad/robot.ozcad/`) from an Onshape assembly URL and persists manual overrides in `cad/robot.ozcad/overrides.json`. Use **Model & field** to bind replay joints to Onshape occurrences.
+In **Robot setup**, select a numbered device marker in the 3D preview to edit the smart port and surveyed mount. The **Simulation** tab imports the Onshape model into `cad/robot.ozcad/` and assigns Smart Ports directly to recognized CAD components. Hub saves wiring, geometry, and simulation settings in the same `bundle.json`. Projects without CAD can use `robot.yaml`. Use **Model & field** to bind replay joints to Onshape occurrences.
 
 Use **AprilTag** to survey an optional flat tag36h11 on the robot. Enter the ID (200–255), black-square side, height above the field floor, center offset from the tracking origin, and orientation of the tag top. **Save project settings** records the tag and model configuration in `ozton.json`.
 
