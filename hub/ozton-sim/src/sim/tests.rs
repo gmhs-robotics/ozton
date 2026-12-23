@@ -15,7 +15,9 @@ use ozton_sim_core::{
 };
 use vex_sdk::{V5_DeviceType, V5MotorBrakeMode, V5MotorEncoderUnits, V5MotorGearset};
 
-use super::{INTERNAL_ADI_PORT, handle_from_index, parse_pose_jitter, port_device_type_for_spec};
+use super::{
+    INTERNAL_ADI_PORT, handle_from_index, port_device_type_for_spec, startup::parse_pose_jitter,
+};
 use crate::{
     battery::{
         vexBatteryCapacityGet, vexBatteryCurrentGet, vexBatteryTemperatureGet, vexBatteryVoltageGet,
