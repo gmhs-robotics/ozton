@@ -1,0 +1,120 @@
+---
+const views = [
+  { label: "Isometric", src: "/images/28002a.webp" },
+  { label: "Top", src: "/images/28002a-top.webp" },
+  { label: "Side", src: "/images/28002a-side.webp" },
+];
+---
+
+<figure class="drivetrain">
+  <img
+    src={views[0].src}
+    width="1600"
+    height="1280"
+    alt="Isometric view of the 28002A drivetrain"
+    fetchpriority="high"
+  />
+  <figcaption>
+    <a href="/docs/simulator/">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+        <path d="m12 2 10 5.5v10L12 23 2 17.5v-10L12 2Zm0 21V13L2 7.5M12 13l10-5.5" />
+      </svg>
+      28002A
+    </a>
+    <div role="group" aria-label="Drivetrain view" hidden>
+      {views.map(({ label, src }, index) => (
+        <button type="button" aria-pressed={index === 0} data-src={src}>{label}</button>
+      ))}
+    </div>
+  </figcaption>
+</figure>
+
+<script>
+  const model = document.querySelector(".drivetrain img") as HTMLImageElement;
+  const controls = document.querySelector<HTMLElement>(".drivetrain [role=group]")!;
+  const buttons = controls.querySelectorAll("button");
+  for (const button of buttons) {
+    button.addEventListener("click", () => {
+      model.src = button.dataset.src!;
+      model.alt = `${button.textContent} view of the 28002A drivetrain`;
+      for (const view of buttons) view.setAttribute("aria-pressed", String(view === button));
+    });
+  }
+  controls.hidden = false;
+</script>
+
+<style>
+  .drivetrain {
+    position: relative;
+    isolation: isolate;
+    margin: 0;
+  }
+
+  .drivetrain::before {
+    content: "";
+    position: absolute;
+    inset: -22% -38% -16% -18%;
+    z-index: -1;
+    background-image:
+      linear-gradient(23deg, transparent calc(50% - .5px), var(--grid-line) 50%, transparent calc(50% + .5px)),
+      linear-gradient(-43deg, transparent calc(50% - .5px), var(--grid-line) 50%, transparent calc(50% + .5px));
+    background-size: 96px 41px, 64px 60px;
+    mask-image: radial-gradient(ellipse 46% 52% at 46% 50%, black 25%, transparent 100%);
+  }
+
+  .drivetrain:has(button:not(:first-child)[aria-pressed="true"])::before {
+    background-image:
+      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+    background-size: 32px 32px;
+    opacity: 0.5;
+  }
+
+  img {
+    width: 100%;
+    height: auto;
+    filter: drop-shadow(0 18px 10px #0004);
+  }
+
+  figcaption, a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  figcaption {
+    margin: 0 4%;
+    justify-content: space-between;
+    font: 0.78rem var(--font-mono);
+    color: var(--fg-dim);
+  }
+
+  a {
+    color: var(--fg-muted);
+    text-decoration: none;
+  }
+
+  button {
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    padding: 12px 8px;
+    background: none;
+    border: 0;
+  }
+
+  @media (max-width: 380px) {
+    figcaption { margin: 0; font-size: 0.72rem; }
+    button { padding-inline: 6px; }
+  }
+
+  button:hover, a:hover {
+    color: var(--fg);
+  }
+
+  button[aria-pressed="true"] {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 6px;
+  }
+</style>

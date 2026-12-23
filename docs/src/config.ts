@@ -1,6 +1,6 @@
 export const SITE = {
   name: "Ozton",
-  tagline: "Open-source VEX V5 framework, 3D simulator, and Hub in Rust.",
+  tagline: "The definitive robotics platform for VEX V5.",
   url: "https://ozton.eli.best",
   repo: "https://github.com/gmhs-robotics/ozton",
   editBase: "https://github.com/gmhs-robotics/ozton/edit/main/docs/src/content/docs",
