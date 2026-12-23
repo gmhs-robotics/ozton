@@ -80,7 +80,7 @@ struct App {
     preview_geometry: desktop_geometry::Geometry,
 
     diagnostic_filter: String,
-    analysis_tab: usize,
+    diagnostic_tab: usize,
     ipc: Option<ozton_workspace::instance::HubServer>,
 }
 
