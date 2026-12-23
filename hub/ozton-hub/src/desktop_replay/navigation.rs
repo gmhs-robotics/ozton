@@ -84,19 +84,40 @@ const UNIT: f32 = 23.;
 const CENTER: f32 = 44.;
 
 impl Replay {
-    pub(crate) fn drag(&mut self, d: emath::Vec2, pan: bool, rect: emath::Rect) {
-        if pan {
-            let (right, up) = self.axes();
-            self.pan += (-right * d.x + up * d.y) * self.pan_scale(rect);
-        } else {
-            self.rotate(d * 0.009);
-        }
-    }
-    pub(crate) fn zoom(&mut self, cursor: emath::Vec2, rect: emath::Rect, wheel: f32, field: bool) {
+    pub(crate) fn begin_navigation(&mut self, rect: emath::Rect, field: bool) {
         if !self.user_adjusted && field {
             self.distance = self.fit_field_distance(rect.aspect_ratio());
         }
         self.user_adjusted = true;
+    }
+
+    pub(crate) fn orbit_offset(&self, surface: Option<(Vec3, f32)>, field: bool) -> Vec3 {
+        match surface {
+            Some((offset, _)) if field => offset,
+            Some((offset, distance)) if distance > 0. => offset * (self.distance / distance),
+            _ => -self.pan,
+        }
+    }
+
+    pub(crate) fn orbit(&mut self, angle: emath::Vec2, pivot: &mut Vec3) {
+        let basis = |view: &Self| {
+            let (right, up) = view.axes();
+            glam::Mat3::from_cols(right, up, right.cross(up))
+        };
+        let before = basis(self);
+        self.rotate(angle);
+        let rotated = basis(self) * before.transpose() * *pivot;
+        self.pan += *pivot - rotated;
+        *pivot = rotated;
+    }
+
+    pub(crate) fn pan_by(&mut self, delta: emath::Vec2, rect: emath::Rect) {
+        let (right, up) = self.axes();
+        self.pan += (-right * delta.x + up * delta.y) * self.pan_scale(rect);
+    }
+
+    pub(crate) fn zoom(&mut self, cursor: emath::Vec2, rect: emath::Rect, wheel: f32, field: bool) {
+        self.begin_navigation(rect, field);
         // Optical zoom around the cursor. Scale clip space about the pointer,
         // keeping the eye, near plane and orbit pivot fixed at every depth.
         let anchor = glam::vec2(
@@ -111,7 +132,7 @@ impl Replay {
         let (right, up) = self.axes();
         let eye = right.cross(up);
         if let Some(dir) = pick((right * offset.x - up * offset.y) / UNIT, eye) {
-            self.snap(if eye.dot(dir) > 0.99999 { -dir } else { dir });
+            self.snap(dir);
         }
     }
     pub(crate) fn cube(&self) -> Div {

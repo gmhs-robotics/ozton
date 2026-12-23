@@ -12,18 +12,72 @@ impl Keys {
     }
 }
 
+fn rotation_step(modifiers: Modifiers) -> f32 {
+    if modifiers.shift {
+        90_f32.to_radians()
+    } else if modifiers.control {
+        5_f32.to_radians()
+    } else {
+        15_f32.to_radians()
+    }
+}
+
 impl Hub {
-    pub(super) fn release_pad(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        for v in self.views.values_mut() {
-            v.drag = None;
-            v.cube_drag = None;
+    pub(super) fn viewport_focused(&self, window: &Window) -> bool {
+        self.views.values().any(|view| {
+            view.focus
+                .as_ref()
+                .is_some_and(|focus| focus.is_focused(window))
+        })
+    }
+
+    pub(super) fn viewport_key(&mut self, id: u64, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        if self.model.modal_open() || key.modifiers.alt || key.modifiers.platform {
+            return;
         }
+        let direction = match key.key.as_str() {
+            "left" => emath::vec2(-1., 0.),
+            "right" => emath::vec2(1., 0.),
+            "up" => emath::vec2(0., -1.),
+            "down" => emath::vec2(0., 1.),
+            "f" if !key.modifiers.modified() => {
+                if !event.is_held {
+                    self.camera(id, |r, _, _| r.fit_view());
+                    cx.notify();
+                }
+                cx.stop_propagation();
+                return;
+            }
+            "home" if !key.modifiers.modified() => {
+                self.camera(id, |r, _, _| r.reset_camera());
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            _ => return,
+        };
+        self.camera(id, |r, bounds, field| {
+            r.begin_navigation(bounds, field);
+            if key.modifiers.control && key.modifiers.shift {
+                r.pan_by(-direction * 24., bounds);
+            } else {
+                let mut pivot = glam::Vec3::ZERO;
+                r.orbit(direction * rotation_step(key.modifiers), &mut pivot);
+            }
+        });
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    pub(super) fn release_pad(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.fields.held.take().is_some() {
             cx.notify();
         }
     }
     pub(super) fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &e.keystroke;
+        let viewport_focused = self.viewport_focused(window);
         let m = &mut self.model;
         if k.key == "escape" {
             self.menu = None;
@@ -31,7 +85,7 @@ impl Hub {
             m.show_new = false;
             self.focus.focus(window, cx);
         }
-        if !self.focus.is_focused(window) || m.modal_open() {
+        if !(self.focus.is_focused(window) || viewport_focused) || m.modal_open() {
             return;
         }
         self.keys.pressed.insert(k.key.clone());

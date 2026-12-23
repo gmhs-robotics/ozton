@@ -10,8 +10,9 @@ use crate::{
 pub(super) struct Pane {
     pub dirty: bool,
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
-    pub drag: Option<Point<Pixels>>,
-    pub cube_drag: Option<Point<Pixels>>,
+    pub drag: Option<super::gestures::CameraDrag>,
+    pub focus: Option<FocusHandle>,
+    image_bounds: Rc<Cell<Bounds<Pixels>>>,
     gpu: Viewport,
     matrix: Option<glam::Mat4>,
     pending_matrix: Option<glam::Mat4>,
@@ -21,6 +22,21 @@ pub(super) struct Pane {
     video: Option<Arc<RenderImage>>,
 }
 impl Pane {
+    pub fn picked_offset(&self, position: Point<Pixels>) -> Option<(glam::Vec3, f32)> {
+        let frame = self.gpu.picking.as_ref()?;
+        let target = frame.target?;
+        let bounds = self.image_bounds.get();
+        let d = position - bounds.center();
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        if width < 2. || height < 2. {
+            return None;
+        }
+        let pointer = glam::vec2(2. * f32::from(d.x) / width, -2. * f32::from(d.y) / height);
+        let hit = frame.surface_at(pointer)?;
+        Some((hit - target, frame.eye.distance(target)))
+    }
+
     pub fn pending(&self) -> bool {
         self.gpu.pending()
     }
@@ -82,6 +98,7 @@ impl Hub {
     ) -> Div {
         let tools = self.scene_tools(id, p, cx);
         let pane = self.views.entry(id).or_default();
+        let focus = pane.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if pane.gpu.poll(cx) {
             pane.matrix = pane.pending_matrix.take();
         }
@@ -175,7 +192,15 @@ impl Hub {
             });
         }
         let measurement = pane.bounds.clone();
-        let mut image = div().relative().w(px(size[0])).h(px(size[1]));
+        let image_measurement = pane.image_bounds.clone();
+        let mut image = div().relative().w(px(size[0])).h(px(size[1])).child(
+            canvas(
+                move |bounds, _, _| image_measurement.set(bounds),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
+        );
         if let Some(frame) = &pane.gpu.image {
             image = image.child(frame.element());
         }
@@ -223,7 +248,7 @@ impl Hub {
         }
         let cube = replay.cube();
         let matrix = pane.matrix;
-        scene = scene.child(self.gestures(id, cx));
+        scene = scene.child(self.gestures(id, &focus, cx));
         if let Some(matrix) = matrix.filter(|_| id == 0) {
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
             scene = self.overlay_markers(scene, matrix, rect, p, cx);

@@ -6,13 +6,14 @@ use std::{
 
 use super::{
     lod,
+    picking::Picking,
     presentation::Image,
     take_scene_pass,
     wgpu_pass::{Frame, SceneRenderer},
     ACTIVE_PASS,
 };
 
-type Output = Result<(Image, (usize, usize)), String>;
+type Output = Result<(Image, (usize, usize), Picking), String>;
 enum Job {
     Draw(Box<Frame>, Sender<Output>),
     Release(u64),
@@ -28,6 +29,7 @@ pub(crate) struct Scenes {
 pub(crate) struct Viewport {
     pending: Option<Receiver<Output>>,
     pub image: Option<Image>,
+    pub picking: Option<Picking>,
     pub stats: (usize, usize),
     pub error: Option<String>,
 }
@@ -98,7 +100,8 @@ impl Viewport {
         };
         self.pending = None;
         match result {
-            Ok((image, stats)) => {
+            Ok((image, stats, picking)) => {
+                self.picking = Some(picking);
                 if let Some(previous) = self.image.replace(image) {
                     if self.image.as_ref().map(|next| next.key.id) != Some(previous.key.id) {
                         cx.drop_image(previous.key, None);
@@ -183,6 +186,6 @@ impl Gpu {
         let [w, h] = frame.size;
         let stats = lod::select(&mut frame.pass, emath::vec2(w as f32, h as f32));
         let image = frame.draw(&self.device, &self.queue, &mut self.renderer)?;
-        Ok((image, stats))
+        Ok((image, stats, Picking::from_pass(frame.pass)))
     }
 }

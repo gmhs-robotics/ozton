@@ -139,7 +139,7 @@ impl Render for Hub {
         self.last = Instant::now();
         self.keys.active = window.is_window_active();
         self.keys.modifiers = window.modifiers();
-        self.keys.typing = !self.focus.is_focused(window);
+        self.keys.typing = !(self.focus.is_focused(window) || self.viewport_focused(window));
         if !self.keys.active || self.keys.typing {
             self.keys.pressed.clear();
             self.fields.held = None;

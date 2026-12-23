@@ -48,7 +48,7 @@ impl Replay {
         optical_camera: Option<&dyn Camera>,
     ) {
         if let Some(camera) = optical_camera {
-            set_camera(camera, self.effects);
+            record_camera(camera, self.effects, Some(self.pan));
             scene::set_camera_scale(camera.eye(), None);
         } else if !self.activate_camera(rect, self.pan, 1.0, true) {
             return;
@@ -340,5 +340,34 @@ fn lens_zoom_keeps_eye_and_pointer_fixed_for_both_projections() {
             .build_camera(rect, replay.pan, 1., true)
             .matrix()
             .abs_diff_eq(before.matrix(), 1e-5));
+    }
+}
+
+#[test]
+fn orbit_keeps_the_grabbed_surface_fixed_under_the_pointer() {
+    let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(560., 900.));
+    for orthographic in [false, true] {
+        for (field, scale) in [(true, 1.), (false, 0.22)] {
+            let mut view = Replay {
+                orthographic,
+                ..Replay::default()
+            };
+            let center = vec3(0., 0.25, 0.);
+            view.zoom(emath::vec2(70., -90.), rect, 2., field);
+            let before = view.build_camera(rect, center, scale, field);
+            let hit = vec3(0.16, 0.2, 0.04);
+            let mut pivot = view.orbit_offset(
+                Some((hit - center, before.position.distance(center))),
+                field,
+            );
+            for angle in [emath::vec2(0.3, -0.2), emath::vec2(-0.1, 0.4)] {
+                view.orbit(angle, &mut pivot);
+                let after = view.build_camera(rect, center + view.pan * scale, scale, field);
+                assert!(after
+                    .matrix()
+                    .project_point3(hit)
+                    .abs_diff_eq(before.matrix().project_point3(hit), 1e-5,));
+            }
+        }
     }
 }

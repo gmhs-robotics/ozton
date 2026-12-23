@@ -61,7 +61,7 @@ impl Default for Replay {
             play: false,
             speed: 1.0,
             top: false,
-            orthographic: false,
+            orthographic: true,
             magnification: 1.,
             lens_shift: Vec2::ZERO,
             follow: false,
@@ -112,12 +112,9 @@ impl Replay {
     pub fn reset_camera(&mut self) {
         self.az = DEFAULT_CAMERA_AZIMUTH;
         self.pitch = DEFAULT_CAMERA_PITCH;
-        self.distance = DEFAULT_CAMERA_DISTANCE;
-        self.reset_lens();
-        self.pan = Vec3::ZERO;
         self.top = false;
-        self.follow = false;
-        self.user_adjusted = false;
+        self.orthographic = true;
+        self.fit_view();
     }
 
     /// Computes the camera distance required to fit the entire VEX field (walls included)
@@ -260,8 +257,11 @@ impl Replay {
         ui.toggle(&mut self.full_trail, "Full trail");
         ui.toggle(&mut self.future, "Future trail");
     }
-    fn reset_lens(&mut self) {
-        self.orthographic = false;
+    pub(crate) fn fit_view(&mut self) {
+        self.pan = Vec3::ZERO;
+        self.follow = false;
+        self.distance = DEFAULT_CAMERA_DISTANCE;
+        self.user_adjusted = false;
         self.magnification = 1.;
         self.lens_shift = Vec2::ZERO;
     }
@@ -273,7 +273,10 @@ impl Replay {
     }
 
     pub fn orbit_from_camera(&mut self, eye: Vec3, forward: Vec3) {
-        self.reset_lens();
+        self.orthographic = false;
+        self.magnification = 1.;
+        self.lens_shift = Vec2::ZERO;
+        self.top = false;
         let distance_to_floor = -eye.y / forward.y;
         // A ray grazing the floor can hit far beyond the field. Pivot in front of
         // the camera in that case, preserving its position and viewing direction.
