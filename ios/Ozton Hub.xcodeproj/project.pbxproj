@@ -11,6 +11,8 @@
 		B100000000000000000000FD /* FlatBuffers in Frameworks */ = {isa = PBXBuildFile; productRef = C100000000000000000000FB /* FlatBuffers */; };
 		B10000000000000000000001 /* OztonHubApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* OztonHubApp.swift */; };
 		B10000000000000000000002 /* CompanionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* CompanionStore.swift */; };
+		B10000000000000000000AB2 /* RobotReferenceGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AB2 /* RobotReferenceGate.swift */; };
+		B10000000000000000000AB1 /* RobotTagMountStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000AB1 /* RobotTagMountStorage.swift */; };
 		B10000000000000000000003 /* CompanionProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* CompanionProtocol.swift */; };
 		B10000000000000000000051 /* CompanionPairingCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000051 /* CompanionPairingCode.swift */; };
 		B10000000000000000000052 /* PairingQRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000052 /* PairingQRScanner.swift */; };
@@ -113,6 +115,8 @@
 		A10000000000000000000002 /* Ozton Hub Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Ozton Hub Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F10000000000000000000001 /* OztonHubApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OztonHubApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* CompanionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionStore.swift; sourceTree = "<group>"; };
+		F10000000000000000000AB2 /* RobotReferenceGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotReferenceGate.swift; sourceTree = "<group>"; };
+		F10000000000000000000AB1 /* RobotTagMountStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RobotTagMountStorage.swift; sourceTree = "<group>"; };
 		F10000000000000000000003 /* CompanionProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionProtocol.swift; sourceTree = "<group>"; };
 		F10000000000000000000051 /* CompanionPairingCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionPairingCode.swift; sourceTree = "<group>"; };
 		F10000000000000000000052 /* PairingQRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingQRScanner.swift; sourceTree = "<group>"; };
@@ -262,6 +266,8 @@
 			children = (
 				F10000000000000000000001 /* OztonHubApp.swift */,
 				F10000000000000000000002 /* CompanionStore.swift */,
+				F10000000000000000000AB2 /* RobotReferenceGate.swift */,
+				F10000000000000000000AB1 /* RobotTagMountStorage.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -574,6 +580,8 @@
 				B30000000000000000000002 /* MetalFieldVision.swift in Sources */,
 				B10000000000000000000001 /* OztonHubApp.swift in Sources */,
 				B10000000000000000000002 /* CompanionStore.swift in Sources */,
+				B10000000000000000000AB2 /* RobotReferenceGate.swift in Sources */,
+				B10000000000000000000AB1 /* RobotTagMountStorage.swift in Sources */,
 				B10000000000000000000003 /* CompanionProtocol.swift in Sources */,
 				B10000000000000000000051 /* CompanionPairingCode.swift in Sources */,
 				B10000000000000000000004 /* CompanionModels.swift in Sources */,

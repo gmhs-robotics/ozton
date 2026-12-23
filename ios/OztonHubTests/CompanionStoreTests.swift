@@ -4,6 +4,25 @@ import XCTest
 
 @MainActor
 final class CompanionStoreTests: XCTestCase {
+    func testReferenceGateConsumesOnlyFreshMatchingExposures() {
+        let session = UUID()
+        let timestamp: Int64 = 1_700_000_000_000_000
+        let now = Date(timeIntervalSince1970: Double(timestamp) / 1_000_000)
+        let reference = RobotReference(
+            lockID: session.uuidString.lowercased(), tagID: 205, captureUnixUs: timestamp,
+            xM: 0, yM: 0, headingRad: 0, confidence: 1, reprojectionRMSEPx: 0
+        )
+        var gate = RobotReferenceGate()
+        XCTAssertNil(gate.take(reference, exposure: timestamp, sessionID: nil, now: now))
+        XCTAssertNil(gate.take(reference, exposure: timestamp, sessionID: UUID(), now: now))
+        XCTAssertNil(gate.take(reference, exposure: timestamp + 1, sessionID: session, now: now))
+        XCTAssertNil(gate.take(reference, exposure: timestamp, sessionID: session, now: now.addingTimeInterval(1)))
+        XCTAssertEqual(gate.take(reference, exposure: timestamp, sessionID: session, now: now), reference)
+        XCTAssertNil(gate.take(reference, exposure: timestamp, sessionID: session, now: now))
+        gate.reset()
+        XCTAssertEqual(gate.take(reference, exposure: timestamp, sessionID: session, now: now), reference)
+    }
+
     func testScanConnectsWithoutEnteringCredentials() async throws {
         let suite = "CompanionStoreTests.qr.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
