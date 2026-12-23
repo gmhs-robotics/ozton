@@ -64,7 +64,7 @@ impl App {
                             "{} records · {:.1} KiB · {} corrupt",
                             view.rows,
                             view.bytes as f64 / 1024.0,
-                            view.rejected
+                            view.session.skipped
                         ));
                     }
                 }
