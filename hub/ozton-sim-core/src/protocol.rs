@@ -194,6 +194,9 @@ pub enum HubCommand {
 /// Simulator model state and host resource usage.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SimHardwareStats {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub cables:
+        std::collections::BTreeMap<String, crate::components::mechanical::cable::CableState>,
     pub time_us: u64,
     pub cpu_usage_pct: f32,
     pub memory_rss_kib: u64,

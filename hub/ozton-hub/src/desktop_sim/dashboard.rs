@@ -14,6 +14,21 @@ impl Sim {
         hardware: &HardwareReadings,
     ) {
         let p = ui.p;
+        for (id, cable) in &stats.cables {
+            ui.row(|ui| {
+                ui.strong(id);
+                if cable.broken {
+                    ui.colored_label(p.red, "Broken");
+                } else if cable.slack_m > 0.0 {
+                    ui.colored_label(p.yellow, format!("{:.1} mm slack", cable.slack_m * 1000.0));
+                } else {
+                    ui.monospace(format!("{:.2} N", cable.tension_n));
+                }
+                for n in &cable.derailed {
+                    ui.colored_label(p.red, format!("Off pulley {n}"));
+                }
+            });
+        }
         let low = stats.battery_dead || !stats.brain_powered;
         let over_temp = hardware.motors.values().any(|m| m.over_temp);
         let limited = hardware.motors.values().any(|m| m.current_limited);

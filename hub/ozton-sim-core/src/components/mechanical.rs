@@ -1,3 +1,4 @@
+pub mod cable;
 pub mod chain;
 pub mod chassis;
 pub mod contact;

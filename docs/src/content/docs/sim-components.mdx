@@ -1,6 +1,6 @@
 ---
 title: "Simulation components"
-description: "Configure gears, wheels, rubber bands, sensors, and accuracy checks in the 3D simulator."
+description: "Configure gears, wheels, cables, rubber bands, sensors, and accuracy checks in the 3D simulator."
 section: "Tools and apps"
 ---
 
@@ -59,6 +59,60 @@ To customize backlash, rolling resistance, motor resistance, or sensor limits wi
 3. Open **Simulation & Onshape CAD → Rubber bands → Add rubber band** and pick both connectors.
 4. Measure the unstretched spacing (mm) and pulling force (N) at a few points across the pod’s travel.
 5. Click **Keep band → Save Robot Model** and run a new simulation.
+
+## Route a cable through a cascading lift
+
+1. Make each stage a separate rigid body. Add named Onshape **Mate connectors** at the ties, drum outlet and pulley contact points. Put pulley connectors on the bracket that carries the axle so they follow the stage without spinning with the sheave. Reimport the assembly.
+2. Open **Simulation & Onshape CAD → Cables and lift rails → Add rail**. Pick the lower and upper stops on the frame and a carriage pin on stage 1. Click **Apply**. Repeat with stops on stage 1 and a pin on stage 2. The pin’s projection along the rail sets its travel. Hub preserves the lateral offset and orientation.
+3. **Add cable** for the drive. Start on the drum support, enable **Wind on a drum**, choose its revolute joint and enter the winding radius. Positive rotation winds in line unless you reverse it. Add a pulley at the top of the frame and end on stage 1. Choose **Fit to path** for zero initial slack or enter the measured unstretched length outside the drum. Click **Apply**.
+4. Add a second continuous line from a low frame tie, over a **moving pulley on stage 1**, down to a tie on stage 2. Leave the drum off. With parallel vertical spans and a taut line, raising stage 1 by 50 mm raises stage 2 by about 100 mm relative to the frame, less any additional stretch.
+5. To assist the lift, add a rubber band from the top of the frame to the carriage using its measured force curve. **Save Robot Model** and start a new run. Compare cable tension with and without the band. Too much assistance can lift the carriage faster than the drum winds and create slack.
+
+Each **Add pulley** inserts a guide in routing order. A single entry connector models a point guide. For a **Fixed wrap**, pick the two tangent points on the same bracket and enter the arc length along the groove. A half turn uses π times the radius to the line center. The path includes each free span and each wrap. The model uses a constant drum radius and massless line with equal tension across frictionless pulleys.
+
+### Test a dropped line
+
+Pulleys retain the line by default. On an exposed pulley, enable **Can fall off when slack**. Set **Release slack** to the excess length of the entire line at which it can leave that pulley and **Time above threshold** to the measured delay. A shorter excursion resets the timer. Once released, the line runs directly between the neighboring points, so it no longer pulls on that pulley. It can tighten again on the shorter route. The dashboard shows slack in mm, tension in N, **Off pulley** with the original pulley number, or **Broken**. Reset the simulation to restore the routing.
+
+This is a repeatable failure scenario. Measure the release settings on your own mechanism. Ozton does not compute a hanging line’s shape, contact with flanges, or the likelihood of escape from groove geometry.
+
+### Choose the line
+
+**80 lb monofilament** uses a [0.035 in (0.889 mm) diameter and 80 lb rating](https://www.sportsmans.com/fishing-gear-supplies/fishing-line/berkley-trilene-big-game-monofilament-fishing-line/p/1779893) (about 356 N). The 1.94 GPa modulus is an estimate from a [study of thinner nylon fishing line](https://ejournal.unib.ac.id/kumparan_fisika/article/view/12046). For **Custom rope**, enter diameter, effective Young’s modulus and breaking force. To estimate the modulus in the working range, divide the change in tension by cross-sectional area and by the change in strain. Measure breaking force with your knots and terminations.
+
+The line only pulls when stretched. Axial stiffness is modulus times circular cross-sectional area divided by unstretched length outside the drum. Reaching the breaking force permanently removes tension for the run.
+
+<details>
+<summary>Example cable and rail in the CAD bundle</summary>
+
+Merge these entries into `configuration.components` in `cad/robot.ozcad/bundle.json`. Replace the example connector and joint IDs with those from the assembly. The lengths, material properties and release settings are illustrative. Omit `rope` to use the preset.
+
+```json
+{
+  "slides": {
+    "first": { "lower": "bottom", "upper": "out", "carriage": "load" }
+  },
+  "cables": {
+    "drive": {
+      "start": "base",
+      "winch": { "joint": "drum", "radius_m": 0.01 },
+      "pulleys": [
+        {
+          "entry": "in", "exit": "out", "wrap_m": 0.03,
+          "release": { "slack_m": 0.01, "duration_s": 0.02 }
+        }
+      ],
+      "end": "load",
+      "length_m": 0.63,
+      "rope": {
+        "custom": { "diameter_m": 0.001, "young_modulus_pa": 1e9, "breaking_force_n": 100 }
+      }
+    }
+  }
+}
+```
+
+</details>
 
 ## What to verify first (priority guide)
 

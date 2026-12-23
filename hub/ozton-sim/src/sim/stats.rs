@@ -64,6 +64,7 @@ impl ResourceProfiler {
         }
 
         SimHardwareStats {
+            cables: physics.cable_states(),
             time_us,
             cpu_usage_pct: self.last_cpu_pct,
             memory_rss_kib: read_process_rss_kib(),

@@ -289,6 +289,13 @@ impl PhysicsWorld {
             self.step_mechanics(dt);
             self.robot_physics
                 .step_rubber_bands(&mut self.engine.sim.bodies, dt);
+            for cable in self.robot_physics.cables.values_mut() {
+                cable.step(
+                    &mut self.engine.sim.bodies,
+                    &self.robot_physics.joint_positions,
+                    dt,
+                );
+            }
             self.engine.step(dt);
             self.step_contact_surfaces(dt);
             self.read_chassis();
@@ -496,6 +503,16 @@ impl PhysicsWorld {
                     p.quat_xyzw[3] as f32,
                 ],
             })
+            .collect()
+    }
+
+    pub fn cable_states(
+        &self,
+    ) -> BTreeMap<String, crate::components::mechanical::cable::CableState> {
+        self.robot_physics
+            .cables
+            .iter()
+            .map(|(id, cable)| (id.clone(), cable.state.clone()))
             .collect()
     }
 

@@ -16,6 +16,10 @@ pub struct ComponentProfiles {
     pub rotations: BTreeMap<String, super::rotation::RotationSensor>,
     pub distances: BTreeMap<String, Distance>,
     pub smart_ports: BTreeMap<String, SmartPort>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub cables: BTreeMap<String, super::mechanical::cable::Cable>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub slides: BTreeMap<String, super::mechanical::cable::LinearSlide>,
     pub springs: BTreeMap<String, super::spring::Spring>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub rubber_bands: BTreeMap<String, super::mechanical::rubber_band::RubberBand>,
@@ -29,6 +33,16 @@ impl ComponentProfiles {
     }
 
     pub(crate) fn validate(&self, robot: &SimRobotSpec) -> Result<(), String> {
+        for (id, cable) in &self.cables {
+            cable
+                .validate(robot)
+                .map_err(|e| format!("cable {id}: {e}"))?;
+        }
+        for (id, slide) in &self.slides {
+            slide
+                .validate(robot)
+                .map_err(|e| format!("slide {id}: {e}"))?;
+        }
         for (id, band) in &self.rubber_bands {
             band.validate_curve()
                 .map_err(|error| format!("rubber band {id}: {error}"))?;
