@@ -1,5 +1,10 @@
+mod cache;
+mod patch;
+#[cfg(test)]
+mod tests;
+mod transfer;
+
 use std::{
-    io::Write,
     path::Path,
     sync::{
         Arc,
@@ -8,40 +13,26 @@ use std::{
     time::{Duration, Instant},
 };
 
-use flate2::{Compression, GzBuilder};
+use cache::{read_cached_base, save_cached_base};
+pub use patch::build_patch;
+use patch::{DIFF_MAX_SIZE, gzip_compress, validate_diff_size};
 use tokio::time::sleep;
+use transfer::{brain_file_metadata, upload_file_chunked};
 use vex_v5_serial::{
-    Connection, ConnectionType,
     commands::file::USER_PROGRAM_LOAD_ADDR,
-    protocol::{
-        FixedString, VEX_CRC32,
-        cdc2::{
-            Cdc2Ack,
-            file::{
-                FileDataWritePacket, FileDataWritePayload, FileDataWriteReplyPacket,
-                FileExitAction, FileInitOption, FileLinkPacket, FileLinkPayload,
-                FileLinkReplyPacket, FileMetadataPacket, FileMetadataPayload,
-                FileMetadataReplyPacket, FileMetadataReplyPayload, FileTransferExitPacket,
-                FileTransferExitReplyPacket, FileTransferInitializePacket,
-                FileTransferInitializePayload, FileTransferInitializeReplyPacket,
-                FileTransferOperation, FileTransferTarget, FileVendor,
-            },
-        },
-    },
+    protocol::{VEX_CRC32, cdc2::file::FileExitAction},
     serial::SerialConnection,
 };
 
 use crate::{
     connection::open_device,
     error::{V5Error, V5Result},
-    metadata::{AfterUpload, UploadStrategy, V5Metadata, file_metadata, fixed_name},
+    metadata::{AfterUpload, UploadStrategy, V5Metadata, fixed_name},
     radio::switch_to_download_channel_on,
 };
 
 const DIFF_LOAD_ADDR: u32 = 0x07A0_0000;
-const DIFF_MAX_SIZE: usize = 0x0020_0000;
 const DUMMY_PATCH_HEADER: u32 = 0x0000_B2DF;
-const MAX_WRITE_CHUNK: u16 = 4096;
 
 /// Coarse stage indicator reported alongside byte progress.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,21 +88,6 @@ pub struct UploadSummary {
     pub used_patch: bool,
     pub bytes_uploaded: usize,
     pub elapsed: Duration,
-}
-
-/// Builds a vexide differential patch with the 12-byte offset-8 header splice.
-pub fn build_patch(old: &[u8], new: &[u8]) -> V5Result<Vec<u8>> {
-    let mut patch = Vec::new();
-    bidiff::simple_diff(old, new, &mut patch)?;
-    let total_len = u32::try_from(patch.len().saturating_add(12))
-        .map_err(|_| V5Error::PatchTooLarge(patch.len()))?;
-    let old_len = u32::try_from(old.len()).map_err(|_| V5Error::ProgramTooLarge(old.len()))?;
-    let new_len = u32::try_from(new.len()).map_err(|_| V5Error::ProgramTooLarge(new.len()))?;
-    patch.reserve(12);
-    patch.splice(8..8, total_len.to_le_bytes());
-    patch.splice(12..12, old_len.to_le_bytes());
-    patch.splice(16..16, new_len.to_le_bytes());
-    Ok(patch)
 }
 
 /// Connects to USB/controller, switches to download channel if needed, and uploads `bin_path`.
@@ -368,209 +344,10 @@ async fn upload_once(
     })
 }
 
-async fn brain_file_metadata(
-    conn: &mut SerialConnection,
-    file_name: FixedString<23>,
-) -> V5Result<Option<FileMetadataReplyPayload>> {
-    let reply = conn
-        .handshake::<FileMetadataReplyPacket>(
-            Duration::from_secs(1),
-            2,
-            FileMetadataPacket::new(FileMetadataPayload {
-                vendor: FileVendor::User,
-                reserved: 0,
-                file_name,
-            }),
-        )
-        .await?;
-    match reply.payload {
-        Ok(meta) => Ok(meta),
-        Err(Cdc2Ack::NackProgramFile) => Ok(None),
-        Err(err) => Err(V5Error::Nack(err)),
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn upload_file_chunked(
-    conn: &mut SerialConnection,
-    stage: UploadStage,
-    file_name: &str,
-    ext: &str,
-    data: &[u8],
-    load_address: u32,
-    linked_file: Option<&str>,
-    after_upload: FileExitAction,
-    cancel: Option<&Arc<AtomicBool>>,
-    on_event: &mut impl FnMut(UploadEvent),
-) -> V5Result<usize> {
-    check_cancel(cancel)?;
-    let total_bytes = data.len();
-    let total_u32 =
-        u32::try_from(total_bytes).map_err(|_| V5Error::ProgramTooLarge(total_bytes))?;
-    let init = conn
-        .handshake::<FileTransferInitializeReplyPacket>(
-            Duration::from_millis(800),
-            5,
-            FileTransferInitializePacket::new(FileTransferInitializePayload {
-                operation: FileTransferOperation::Write,
-                target: FileTransferTarget::Qspi,
-                vendor: FileVendor::User,
-                options: FileInitOption::Overwrite,
-                file_size: total_u32,
-                write_file_crc: VEX_CRC32.checksum(data),
-                load_address,
-                metadata: file_metadata(ext)?,
-                file_name: fixed_name(file_name)?,
-            }),
-        )
-        .await?
-        .payload?;
-
-    if let Some(link) = linked_file {
-        conn.handshake::<FileLinkReplyPacket>(
-            Duration::from_millis(800),
-            5,
-            FileLinkPacket::new(FileLinkPayload {
-                vendor: FileVendor::User,
-                reserved: 0,
-                required_file: fixed_name(link)?,
-            }),
-        )
-        .await?
-        .payload?;
-    }
-
-    let chunk_size = usize::from(match conn.connection_type() {
-        ConnectionType::Bluetooth => 224u16,
-        _ => init.window_size.clamp(1, MAX_WRITE_CHUNK),
-    });
-
-    let xfer_start = Instant::now();
-    let mut offset = 0usize;
-    for chunk in data.chunks(chunk_size) {
-        check_cancel(cancel)?;
-        let mut padded = chunk.to_vec();
-        if padded.len() < chunk_size && padded.len() % 4 != 0 {
-            padded.resize(padded.len() + (4 - padded.len() % 4), 0);
-        }
-
-        let offset_u32 = u32::try_from(offset).map_err(|_| V5Error::ProgramTooLarge(offset))?;
-        let packet = FileDataWritePacket::new(FileDataWritePayload {
-            address: load_address.saturating_add(offset_u32) as i32,
-            chunk_data: padded,
-        });
-
-        if conn.connection_type() == ConnectionType::Bluetooth {
-            conn.send(packet).await?;
-        } else {
-            conn.handshake::<FileDataWriteReplyPacket>(Duration::from_millis(750), 5, packet)
-                .await?
-                .payload?;
-        }
-
-        offset = offset.saturating_add(chunk.len());
-        let elapsed = xfer_start.elapsed().as_secs_f64().max(0.001);
-        let speed_bps = (offset as f64) / elapsed;
-        let remaining = total_bytes.saturating_sub(offset) as f64;
-        let eta_secs = if speed_bps > 1.0 {
-            remaining / speed_bps
-        } else {
-            0.0
-        };
-        on_event(UploadEvent {
-            stage,
-            file_name: file_name.to_owned(),
-            bytes_sent: offset,
-            total_bytes,
-            speed_bps,
-            eta_secs,
-            note: None,
-        });
-    }
-
-    conn.handshake::<FileTransferExitReplyPacket>(
-        Duration::from_millis(1200),
-        5,
-        FileTransferExitPacket::new(after_upload),
-    )
-    .await?
-    .payload?;
-
-    Ok(total_bytes)
-}
-
-async fn read_cached_base(path: &Path) -> Option<(Vec<u8>, u32)> {
-    let mut bytes = tokio::fs::read(path).await.ok()?;
-    if bytes.len() < 4 {
-        return None;
-    }
-    let crc_bytes: [u8; 4] = bytes.split_off(bytes.len() - 4).try_into().ok()?;
-    Some((bytes, u32::from_le_bytes(crc_bytes)))
-}
-
-async fn save_cached_base(path: &Path, raw: &[u8], uploaded_crc: u32) -> V5Result<()> {
-    let mut out = Vec::with_capacity(raw.len() + 4);
-    out.extend_from_slice(raw);
-    out.extend_from_slice(&uploaded_crc.to_le_bytes());
-    tokio::fs::write(path, out).await?;
-    Ok(())
-}
-
-fn gzip_compress(data: &[u8]) -> V5Result<Vec<u8>> {
-    let mut encoder = GzBuilder::new().write(Vec::new(), Compression::best());
-    encoder.write_all(data)?;
-    Ok(encoder.finish()?)
-}
-
-fn validate_diff_size(base_len: usize, new_len: usize) -> V5Result<()> {
-    if base_len > DIFF_MAX_SIZE {
-        return Err(V5Error::ProgramTooLarge(base_len));
-    }
-    if new_len > DIFF_MAX_SIZE {
-        return Err(V5Error::ProgramTooLarge(new_len));
-    }
-    Ok(())
-}
-
 fn check_cancel(cancel: Option<&Arc<AtomicBool>>) -> V5Result<()> {
     if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
         Err(V5Error::Cancelled)
     } else {
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn build_patch_writes_offset_8_metadata_header() -> Result<(), V5Error> {
-        let old = vec![1u8; 256];
-        let mut new = old.clone();
-        new[100] = 99;
-        let patch = build_patch(&old, &new)?;
-        let len_bytes: [u8; 4] = patch[8..12]
-            .try_into()
-            .map_err(|_| V5Error::PatchTooLarge(0))?;
-        let old_bytes: [u8; 4] = patch[12..16]
-            .try_into()
-            .map_err(|_| V5Error::PatchTooLarge(0))?;
-        let new_bytes: [u8; 4] = patch[16..20]
-            .try_into()
-            .map_err(|_| V5Error::PatchTooLarge(0))?;
-        assert_eq!(
-            usize::try_from(u32::from_le_bytes(len_bytes)).unwrap_or(0),
-            patch.len()
-        );
-        assert_eq!(u32::from_le_bytes(old_bytes), 256);
-        assert_eq!(u32::from_le_bytes(new_bytes), 256);
-        Ok(())
-    }
-
-    #[test]
-    fn cancel_flag_aborts_immediately() {
-        let flag = Arc::new(AtomicBool::new(true));
-        assert!(matches!(check_cancel(Some(&flag)), Err(V5Error::Cancelled)));
     }
 }
