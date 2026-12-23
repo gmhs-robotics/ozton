@@ -21,23 +21,23 @@ pub struct Replay {
     pub(crate) brain_screen: crate::brain_screen::BrainScreen,
     effects: Effects,
     play: bool,
-    speed: f64,
-    top: bool,
+    pub(crate) speed: f64,
+    pub(crate) top: bool,
     pub(crate) orthographic: bool,
     magnification: f32,
     lens_shift: Vec2,
-    follow: bool,
+    pub(crate) follow: bool,
     future: bool,
     full_trail: bool,
     ranges: bool,
     reference: bool,
     layers: [bool; 5],
     layout: scene::FieldLayout,
-    scene_view: Option<SceneView>,
+    pub(crate) scene_view: Option<SceneView>,
     az: f32,
     pitch: f32,
     distance: f32,
-    pan: Vec3,
+    pub(crate) pan: Vec3,
     user_adjusted: bool,
 
     tab: usize,
@@ -232,10 +232,10 @@ impl Replay {
     fn driver_views(&mut self, ui: &mut Form) {
         // Eye height and clearance beyond the 12 ft field are practice defaults.
         for (name, eye) in [
-            ("Red driver · west", vec3(-2.35, 1.6, 0.0)),
-            ("Blue driver · east", vec3(2.35, 1.6, 0.0)),
-            ("Red driver · south", vec3(0.0, 1.6, 2.35)),
-            ("Blue driver · north", vec3(0.0, 1.6, -2.35)),
+            ("Red W", vec3(-2.35, 1.6, 0.0)),
+            ("Blue E", vec3(2.35, 1.6, 0.0)),
+            ("Red S", vec3(0.0, 1.6, 2.35)),
+            ("Blue N", vec3(0.0, 1.6, -2.35)),
         ] {
             if ui.button(name) {
                 self.scene_view = Some(SceneView::Field);

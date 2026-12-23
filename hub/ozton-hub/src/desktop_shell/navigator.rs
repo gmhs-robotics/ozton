@@ -79,7 +79,7 @@ impl Hub {
                     .items_center()
                     .gap_2()
                     .px_1()
-                    .child(brand(self.model.prefs.light, 28.)),
+                    .child(brand(self.model.prefs.light, 20.)),
             )
             .child(div().mx_2().h(px(20.)).w_px().bg(p.border))
             .child(
@@ -201,7 +201,15 @@ impl Hub {
                         hub.model.page = Page::Field;
                         hub.model.field.focus(id);
                         cx.notify();
-                    })),
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
+                            cx.stop_propagation();
+                            let items = hub.tab_menu_items(id);
+                            hub.open_context_menu(e.position, items, w, cx);
+                        }),
+                    ),
             );
         }
         nav

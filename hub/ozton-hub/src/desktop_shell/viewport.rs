@@ -11,6 +11,7 @@ pub(super) struct Pane {
     pub dirty: bool,
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
     pub drag: Option<super::gestures::CameraDrag>,
+    pub right_down: Option<Point<Pixels>>,
     pub focus: Option<FocusHandle>,
     image_bounds: Rc<Cell<Bounds<Pixels>>>,
     gpu: Viewport,
@@ -253,6 +254,10 @@ impl Hub {
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
             scene = self.overlay_markers(scene, matrix, rect, p, cx);
         }
+        let scoreboard = (id != 0).then(|| self.scoreboard(id, p, cx)).flatten();
+        let brain_overlay = (id != 0)
+            .then(|| self.brain_corner_overlay(id, p, cx))
+            .flatten();
         let mut body = div()
             .flex()
             .flex_col()
@@ -261,17 +266,31 @@ impl Hub {
             .min_h_0()
             .overflow_hidden()
             .child(
-                scene.child(
-                    div()
-                        .absolute()
-                        .top_2()
-                        .right_2()
-                        .flex()
-                        .flex_col()
-                        .items_end()
-                        .child(tools)
-                        .child(self.cube(id, cube, cx)),
-                ),
+                scene
+                    .when_some(scoreboard, |el, bar| {
+                        el.child(
+                            div()
+                                .absolute()
+                                .top_2()
+                                .left_0()
+                                .right_0()
+                                .flex()
+                                .justify_center()
+                                .child(bar),
+                        )
+                    })
+                    .when_some(brain_overlay, |el, overlay| el.child(overlay))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_2()
+                            .right_2()
+                            .flex()
+                            .flex_col()
+                            .items_end()
+                            .child(tools)
+                            .child(self.cube(id, cube, cx)),
+                    ),
             );
         if let Some((duration, live)) = telemetry.filter(|_| !self.model.field.hide_timeline) {
             body = body.child(self.transport(id, duration, live, p, cx));

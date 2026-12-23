@@ -81,6 +81,7 @@ impl Hub {
         let m = &mut self.model;
         if k.key == "escape" {
             self.menu = None;
+            self.context_menu = None;
             m.command = None;
             m.show_new = false;
             self.focus.focus(window, cx);

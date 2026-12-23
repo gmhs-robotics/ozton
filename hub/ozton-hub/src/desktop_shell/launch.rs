@@ -91,7 +91,7 @@ impl Hub {
                 .w(px(720.))
                 .max_w_full()
                 .px_6()
-                .child(brand(self.model.prefs.light, 40.).mb_8())
+                .child(brand(self.model.prefs.light, 32.).mb_8())
                 .child(
                     div()
                         .flex()

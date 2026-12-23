@@ -28,6 +28,7 @@ impl Render for Detached {
                     .flex()
                     .bg(p.bg)
                     .text_color(p.text)
+                    .font_family(crate::theme::ui_font())
                     .text_size(px(13.))
                     .child(hub.pane(id, p, w, cx))
             })

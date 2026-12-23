@@ -59,8 +59,9 @@ impl Form<'_, '_> {
         entry.model = value.clone();
         self.push(
             div()
-                .w(px(if numeric { 108. } else { 240. }))
+                .w(px(if numeric { 86. } else { 240. }))
                 .max_w_full()
+                .when(numeric, |el| el.font_family(crate::theme::mono_font()))
                 .child(Input::new(&editor).disabled(!self.enabled)),
         );
         changed
