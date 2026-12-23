@@ -1,14 +1,31 @@
-//! Project hardware configuration and metadata.
+//! Project hardware configuration, mechanics, AprilTags, and model setup.
 use std::path::Path;
 
 use ozton_sim_core::SimRobotSpec;
 
-use crate::{project, theme, App, Form};
+use crate::{project, App, Form};
 
 mod preview;
+pub(crate) mod state;
 mod tag;
 
+pub(crate) use state::{PickedCadPart, RobotInteraction, RobotSection, RobotSelection};
+
 impl App {
+    pub(crate) fn selected_cad_occurrence(&self) -> Option<Vec<String>> {
+        match &self.robot_ui.selection {
+            Some(RobotSelection::CadPart(part)) => Some(part.occurrence.clone()),
+            Some(RobotSelection::Polycarbonate(id)) => self
+                .sim_config
+                .bundle()?
+                .overrides
+                .components
+                .polycarbonates
+                .get(id)
+                .map(|p| p.occurrence.clone()),
+            _ => None,
+        }
+    }
     pub(crate) fn poll_robot_sim_config(&mut self) {
         if let Some(root) = self.root().map(Path::to_path_buf) {
             if let Some(spec) = self.sim_config.poll(&root) {
@@ -18,93 +35,170 @@ impl App {
         }
     }
 
+    pub(crate) fn robot_has_unsaved_changes(&self) -> bool {
+        self.dirty || self.description.has_changes() || self.sim_config.has_changes()
+    }
+
+    pub(crate) fn save_robot_changes(&mut self) {
+        let Some(root) = self.root().map(Path::to_path_buf) else {
+            return;
+        };
+        if self.deployment.busy()
+            || self.sim_config.importing()
+            || self.description.editing_device()
+        {
+            return;
+        }
+        let sim_running = self.field.sims().any(|sim| sim.running());
+        let mut saved_any = false;
+
+        if self.sim_config.bundle().is_some()
+            && (self.sim_config.has_changes() || self.description.has_changes())
+        {
+            let desc_override = self
+                .description
+                .has_changes()
+                .then(|| self.description.draft().cloned())
+                .flatten();
+            match self
+                .sim_config
+                .save_bundle(&root, desc_override.as_ref(), sim_running)
+            {
+                Ok(Some((spec, hot_push))) => {
+                    self.description.open(&root);
+                    self.refresh_robot_sim(&root, spec, hot_push);
+                    saved_any = true;
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    self.fail(error);
+                    return;
+                }
+            }
+        } else if self.description.has_changes() {
+            match self.description.save_draft() {
+                Ok(robot) => {
+                    if let Some(project) = &mut self.project {
+                        if let Err(error) = project::apply_description(project, &robot) {
+                            self.fail(error);
+                            return;
+                        }
+                    }
+                    self.preview_geometry = Default::default();
+                    self.sim_config.reload(&root);
+                    saved_any = true;
+                }
+                Err(error) => {
+                    self.fail(error);
+                    return;
+                }
+            }
+        }
+
+        if self.dirty {
+            self.save();
+            saved_any = true;
+        }
+
+        if saved_any {
+            self.succeed("Robot configuration saved");
+        }
+    }
+
+    pub(crate) fn reload_robot_changes(&mut self) {
+        let Some(root) = self.root().map(Path::to_path_buf) else {
+            return;
+        };
+        self.description.reload();
+        self.sim_config.reload(&root);
+        self.robot_ui.clear_modes();
+        self.preview_geometry = Default::default();
+        self.succeed("Reloaded robot configuration");
+    }
+
     pub(crate) fn robot_ui(&mut self, ui: &mut Form) {
         let Some(root) = self.root().map(Path::to_path_buf) else {
             return;
         };
-        theme::section(
-            ui,
-            "Robot setup",
-            "Configure the chassis, devices, and model.",
-        );
         if self.deployment.busy() {
-            ui.label("Finish the active build or transfer before editing hardware configuration.");
+            ui.panel(|ui| {
+                ui.weak("Finish the active build or transfer before editing robot configuration.");
+            });
             return;
         }
 
-        ui.enabled(!self.description.editing_device(), |ui| {
-            theme::tabs(
-                ui,
-                &mut self.editor.section,
-                &["Hardware", "Model & field", "AprilTag", "Simulation"],
-            );
-        });
-        match self.editor.section {
-            0 => self.robot_hardware_ui(ui, &root),
-            1 => {
+        match self.robot_ui.section {
+            RobotSection::Chassis => {
+                if self.description.active() {
+                    self.description.geometry_ui(ui);
+                } else {
+                    self.no_description_banner(ui, &root);
+                }
+                self.sim_config.origins_ui(ui, &root);
+            }
+            RobotSection::Hardware => {
+                self.sim_config.hardware_ui(ui, &root, &mut self.robot_ui);
+                if self.description.active() {
+                    let title = if self.description.is_cad() {
+                        "Extra / Surveyed Devices"
+                    } else {
+                        "Smart Port Devices"
+                    };
+                    let open = !self.description.is_cad() || self.description.editing_device();
+                    ui.card_section(title, open, |ui| {
+                        self.description.devices_ui(ui);
+                    });
+                } else {
+                    self.no_description_banner(ui, &root);
+                }
+            }
+            RobotSection::Mechanics => {
+                self.sim_config.mechanics_ui(ui, &root, &mut self.robot_ui);
+            }
+            RobotSection::AprilTags => {
+                let companion_status = self.field.companion_sync_status();
+                let bundle = self.sim_config.bundle();
+                if let Some(project) = &mut self.project {
+                    self.dirty |=
+                        tag::ui(ui, project, bundle, &mut self.robot_ui, companion_status);
+                }
+            }
+            RobotSection::Model => {
+                let sim_running = self.field.sims().any(|sim| sim.running());
+                if let Some((spec, hot_push)) =
+                    self.sim_config.cad_and_physics_ui(ui, &root, sim_running)
+                {
+                    self.refresh_robot_sim(&root, spec, hot_push);
+                }
                 let (spec, _) = self.sim_config.robot_spec(&root);
                 let sim_cad = spec
                     .and_then(|spec| spec.cad.as_ref())
                     .filter(|cad| root.join(&cad.glb_path).is_file());
                 if let Some(project) = &mut self.project {
                     self.dirty |= self.editor.cad_ui(ui, project, &root, sim_cad);
-                    ui.separator();
-                    ui.section("Field settings", false, |ui| {
+                    ui.card_section("Field defaults", false, |ui| {
                         self.dirty |= self.editor.metadata_ui(ui, project);
                     });
                 }
-                self.robot_settings_save(ui);
-            }
-            2 => {
-                if let Some(project) = &mut self.project {
-                    self.dirty |= tag::ui(ui, &mut project.robot_tag);
-                }
-                self.robot_settings_save(ui);
-            }
-            _ => {
-                let sim_running = self.field.sims().any(|sim| sim.running());
-                if let Some((spec, hot_push)) = self.sim_config.ui(ui, &root, sim_running) {
-                    self.refresh_robot_sim(&root, spec, hot_push);
-                }
             }
         }
     }
 
-    fn robot_settings_save(&mut self, ui: &mut Form) {
-        if ui.enabled_action(self.dirty, "Save project settings") {
-            self.save();
-        }
-    }
-
-    fn robot_hardware_ui(&mut self, ui: &mut Form, root: &Path) {
-        if self.sim_config.has_changes() {
-            ui.label("Save or discard your Simulation edits before editing Hardware.");
-            return;
-        }
-        if self.description.active() {
-            if let Some(robot) = self.description.ui(ui) {
-                if let Some(project) = &mut self.project {
-                    if let Err(error) = project::apply_description(project, &robot) {
-                        self.fail(error);
-                    } else {
-                        self.preview_geometry = Default::default();
-                        self.sim_config.reload(root);
-                        self.succeed("Robot description saved");
+    fn no_description_banner(&mut self, ui: &mut Form, root: &Path) {
+        if let Some(project) = &self.project {
+            ui.panel(|ui| {
+                if !self.description.message().is_empty() {
+                    ui.colored_label(ui.p.red, self.description.message());
+                    if ui.button("Reload robot model") {
+                        self.description.open(root);
                     }
+                    return;
                 }
-            }
-        } else if let Some(project) = &self.project {
-            if !self.description.message().is_empty() {
-                ui.colored_label(ui.p.red, self.description.message());
-                if ui.button("Reload robot model") {
-                    self.description.open(root);
+                ui.weak("Create robot.yaml for a project without Onshape CAD, or import an Onshape URL under CAD & Physics.");
+                if ui.primary("Create robot.yaml") {
+                    self.description.create(root, project.name.clone());
                 }
-                return;
-            }
-            ui.label("Create robot.yaml to configure smart ports and mount positions for a project without CAD.");
-            if ui.primary("Create robot.yaml") {
-                self.description.create(root, project.name.clone());
-            }
+            });
         }
     }
 

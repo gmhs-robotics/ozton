@@ -1,57 +1,14 @@
 use super::*;
 
-pub(super) fn outline(p: Pose, cfg: &Config, h: f32, c: Color) {
-    let a = cfg.robot_width_m / 2.0;
-    let b = cfg.robot_length_m / 2.0;
-    let corners = [(-a, -b), (a, -b), (a, b), (-a, b)];
-    for i in 0..4 {
-        let (x, y) = corners[i];
-        let (u, v) = corners[(i + 1) % 4];
-        line(
-            p.at(
-                x + cfg.robot_center_right_m,
-                y + cfg.robot_center_forward_m,
-                h,
-                cfg,
-            ),
-            p.at(
-                u + cfg.robot_center_right_m,
-                v + cfg.robot_center_forward_m,
-                h,
-                cfg,
-            ),
-            c,
-        );
-    }
-    line(
-        p.at(0.0, 0.0, h, cfg),
-        p.at(
-            cfg.robot_center_right_m,
-            b + cfg.robot_center_forward_m + 0.12,
-            h,
-            cfg,
-        ),
+pub(super) fn outline(p: Pose, cfg: &Config, h: f32, c: Color, primary: bool) {
+    overlays::footprint(
+        |right, forward| p.at(right, forward, h, cfg),
+        cfg.robot_center_right_m,
+        cfg.robot_center_forward_m,
+        cfg.robot_width_m / 2.0,
+        cfg.robot_length_m / 2.0,
         c,
-    );
-    line(
-        p.at(0.0, b + 0.12, h, cfg),
-        p.at(
-            cfg.robot_center_right_m - 0.06,
-            b + cfg.robot_center_forward_m + 0.03,
-            h,
-            cfg,
-        ),
-        c,
-    );
-    line(
-        p.at(0.0, b + 0.12, h, cfg),
-        p.at(
-            cfg.robot_center_right_m + 0.06,
-            b + cfg.robot_center_forward_m + 0.03,
-            h,
-            cfg,
-        ),
-        c,
+        primary,
     );
 }
 pub(super) fn center_markers(p: Pose, cfg: &Config) {
@@ -62,26 +19,14 @@ pub(super) fn center_markers(p: Pose, cfg: &Config) {
         cfg,
     );
     let origin = p.at(0.0, 0.0, 0.016, cfg);
-    draw_sphere(
-        center,
-        screen_radius(center, 0.0045, 0.0015, 0.022),
-        None,
-        WHITE,
-    );
-    if (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4) {
-        draw_sphere(
-            origin,
-            screen_radius(origin, 0.0045, 0.0015, 0.022),
-            None,
-            YELLOW,
-        );
-        line(origin, center, YELLOW);
-    }
+    let show_offset =
+        (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4);
+    overlays::center_markers(origin, center, show_offset);
 }
 pub(super) fn chassis(p: Pose, cfg: &Config, robot_model: Option<&crate::models::RobotModel>) {
     if let Some(model) = robot_model {
         model.draw(p.world_transform(cfg));
-        outline(p, cfg, 0.008, WHITE);
+        outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
         center_markers(p, cfg);
         return;
     }
@@ -121,8 +66,14 @@ pub(super) fn chassis(p: Pose, cfg: &Config, robot_model: Option<&crate::models:
         texture: None,
     });
     for i in 0..4 {
-        line(point(i), point(i + 4), WHITE);
+        overlays::stroke(
+            point(i),
+            point(i + 4),
+            1.2,
+            Color::new(0.95, 0.96, 0.98, 0.65),
+            false,
+        );
     }
-    outline(p, cfg, h + 0.001, WHITE);
+    outline(p, cfg, h + 0.001, Color::new(0.95, 0.96, 0.98, 0.95), true);
     center_markers(p, cfg);
 }

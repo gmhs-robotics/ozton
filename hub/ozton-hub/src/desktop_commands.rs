@@ -17,6 +17,7 @@ enum Action {
     Export,
     Build,
     Run,
+    Settings,
     Workspace(Page),
 }
 
@@ -42,6 +43,7 @@ impl Action {
             Self::Export => "Export run report…",
             Self::Build => "Build and stage firmware",
             Self::Run => "Run recording",
+            Self::Settings => "Open Settings",
             Self::Workspace(page) => page.label(),
         }
     }
@@ -57,6 +59,7 @@ impl Action {
             }
             Self::Export => app.project.is_some() && app.field.recording().is_some(),
             Self::Build => app.build_blocked().is_none(),
+            Self::Settings => true,
             Self::Workspace(_) => app.project.is_some(),
         }
     }
@@ -74,6 +77,7 @@ impl Action {
             Self::Export => app.export_report(),
             Self::Build => app.start_build(),
             Self::Run => app.run_recording(),
+            Self::Settings => app.open_settings_requested = true,
             Self::Workspace(page) => app.page = page,
         }
     }
@@ -166,7 +170,7 @@ impl App {
                 .into_iter()
                 .map(Action::Workspace)
                 .chain(Action::FILE)
-                .chain([Action::Build, Action::Run])
+                .chain([Action::Build, Action::Run, Action::Settings])
             {
                 if action.label().to_lowercase().contains(&filter)
                     && action.enabled(self)

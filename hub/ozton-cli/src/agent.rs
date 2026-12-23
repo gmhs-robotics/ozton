@@ -87,12 +87,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
                 "competition" => false,
                 _ => return Err("Expected competition or logging".into()),
             };
-            json!(crate::deploy::build(
-                root,
-                logging,
-                a.get(3).is_some_and(|v| v == "nix"),
-                |s| eprintln!("{s}")
-            )?)
+            json!(crate::deploy::build(root, logging, |s| eprintln!("{s}"))?)
         }
         "builds" => json!(crate::deploy::artifacts(Path::new(arg(a, 1)?))?),
         "verify-build" => json!(crate::deploy::verify(Path::new(arg(a, 1)?), arg(a, 2)?)?),

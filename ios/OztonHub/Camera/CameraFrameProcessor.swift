@@ -85,6 +85,7 @@ final class CameraFrameProcessor {
         capturedAt callbackTime: Date = Date(),
         collectDiagnostics: Bool = false,
         robotTagMount: ChassisTagMount? = nil,
+        robotTagMounts: [ChassisTagMount] = [],
         robotTagSessionID: UUID? = nil,
         exposureUnixUs: Int64? = nil,
         delivery: CameraDeliveryMetrics? = nil
@@ -98,25 +99,32 @@ final class CameraFrameProcessor {
         lastCaptureUnixUs = monotonicUnixUs
         nextID &+= 1
 
+        let effectiveMounts: [ChassisTagMount] = if !robotTagMounts.isEmpty {
+            robotTagMounts
+        } else if let mount = robotTagMount {
+            [mount]
+        } else {
+            []
+        }
+
         let analysis = vision?.analyze(
             buffer,
             orientation: orientation,
             intrinsics: intrinsics,
             detectRobotTags: detectRobotTags,
             collectDiagnostics: collectDiagnostics,
-            robotTagMount: detectRobotTags ? robotTagMount : nil
+            robotTagMounts: detectRobotTags ? effectiveMounts : []
         ) ?? .unavailable
 
         let robotReference: RobotReference?
         if detectRobotTags,
            let fit = analysis.robotFit,
-           let mount = robotTagMount,
            let sessionID = robotTagSessionID,
            let exposureUnixUs,
            exposureUnixUs > 0, exposureUnixUs <= (1 << 53) {
             robotReference = RobotReference(
                 lockID: sessionID.uuidString.lowercased(),
-                tagID: mount.id,
+                tagID: fit.tagID,
                 captureUnixUs: exposureUnixUs,
                 xM: fit.xM,
                 yM: fit.yM,

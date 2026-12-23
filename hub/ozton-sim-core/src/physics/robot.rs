@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use rapier3d_f64::prelude::{PhysicsWorld as RapierWorld, *};
 
 use super::{
-    contact_materials::collider_material,
+    contact_materials::robot_collider_material,
     contacts::AnisotropicCollider,
     mechanics::MechanicalNetwork,
     world::{ROBOT, collider, pose},
@@ -66,7 +66,7 @@ impl RobotPhysics {
             physics.links.insert(link.id.clone(), handle);
             for c in &link.colliders {
                 let is_aniso = matches!(c.surface, ColliderSurface::AnisotropicWheel { .. });
-                let cb = collider_material(
+                let cb = robot_collider_material(
                     collider(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
                         .restitution(c.restitution)
                         .density(0.0)
@@ -75,6 +75,7 @@ impl RobotPhysics {
                     ROBOT,
                     c.contact_material(),
                     is_aniso,
+                    c.optically_clear,
                 );
                 let col_h = sim.insert_collider(cb, Some(handle));
                 if let ColliderSurface::AnisotropicWheel {
@@ -189,13 +190,29 @@ impl RobotPhysics {
 
     pub fn update_mass(&mut self, sim: &mut RapierWorld, robot: &SimRobotSpec) {
         let p = robot.physics;
+        let default_restitution = crate::PhysicsParams::default().restitution;
         let mass = crate::components::chassis::mass_properties(robot);
         let b = &mut sim.bodies[self.chassis];
         b.set_additional_mass_properties(mass, true);
         b.recompute_mass_properties_from_colliders(&sim.colliders);
-        for &handle in self.links.values() {
-            for &c in sim.bodies[handle].colliders() {
-                sim.colliders[c].set_restitution(p.restitution);
+        for body_spec in &robot.bodies {
+            let Some(&handle) = self.links.get(&body_spec.id) else {
+                continue;
+            };
+            for (&c_handle, c_spec) in sim.bodies[handle]
+                .colliders()
+                .iter()
+                .zip(&body_spec.colliders)
+            {
+                // Preserve per-component authored restitution (e.g. wheels 0.05, polycarbonate 0.15),
+                // while allowing global `PhysicsParams.restitution` tuning on default structural parts.
+                let use_global = (c_spec.restitution - default_restitution).abs() < 1e-6;
+                let target = if use_global {
+                    p.restitution
+                } else {
+                    c_spec.restitution
+                };
+                sim.colliders[c_handle].set_restitution(target);
             }
         }
     }

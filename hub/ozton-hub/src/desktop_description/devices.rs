@@ -3,11 +3,7 @@ use std::collections::BTreeSet;
 
 use ozton_robot::{self as d, Angle, Device, DeviceKind, Length, MotorKind, Robot};
 
-use super::{
-    angle,
-    icons::{device_title, motor_ratio_label},
-    length,
-};
+use super::icons::{device_title, motor_ratio_label};
 use crate::Form;
 const OZTON_DEVICE_KINDS: [DeviceKind; 5] = [
     DeviceKind::Motor,
@@ -81,7 +77,12 @@ fn slugify(input: &str) -> String {
     out
 }
 
-pub(super) fn devices_ui(ui: &mut Form, r: &mut Robot, wizard: &mut Option<Wizard>, reserved: Option<&BTreeSet<String>>) -> bool {
+pub(super) fn devices_ui(
+    ui: &mut Form,
+    r: &mut Robot,
+    wizard: &mut Option<Wizard>,
+    reserved: Option<&BTreeSet<String>>,
+) -> bool {
     if let Some(state) = wizard.take() {
         let (new, changed) = wizard_ui(ui, r, state, reserved);
         *wizard = new;
@@ -106,7 +107,12 @@ pub(super) fn devices_ui(ui: &mut Form, r: &mut Robot, wizard: &mut Option<Wizar
     }
     false
 }
-fn wizard_ui(ui: &mut Form, r: &mut Robot, state: Wizard, reserved: Option<&BTreeSet<String>>) -> (Option<Wizard>, bool) {
+fn wizard_ui(
+    ui: &mut Form,
+    r: &mut Robot,
+    state: Wizard,
+    reserved: Option<&BTreeSet<String>>,
+) -> (Option<Wizard>, bool) {
     let mut changed = false;
     let mut next = Some(state.clone());
     ui.panel(|ui| match state {
@@ -224,17 +230,18 @@ fn wizard_ui(ui: &mut Form, r: &mut Robot, state: Wizard, reserved: Option<&BTre
             let mut mounted = device.mount.is_some();
             if ui.toggle(&mut mounted, "Surveyed mount") {
                 device.mount = mounted.then_some(d::Mount {
-                    right: Length::Mm(0.0),
-                    forward: Length::Mm(0.0),
-                    up: Length::Mm(0.0),
+                    right: Length::In(0.0),
+                    forward: Length::In(0.0),
+                    up: Length::In(0.0),
                     yaw: Angle::Deg(0.0),
                 });
             }
             if let Some(m) = &mut device.mount {
-                length(ui, "Right", &mut m.right);
-                length(ui, "Forward", &mut m.forward);
-                length(ui, "Up", &mut m.up);
-                angle(ui, "Yaw CCW from forward", &mut m.yaw);
+                let mut pos = [m.right, m.forward, m.up];
+                if ui.vec3_length("Mount (Right, Forward, Up)", &mut pos, ["R", "F", "U"]) {
+                    [m.right, m.forward, m.up] = pos;
+                }
+                ui.angle_field("Yaw (CCW)", &mut m.yaw);
             }
 
             ui.separator();

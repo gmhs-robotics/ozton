@@ -73,8 +73,8 @@ final class CameraCaptureService: @unchecked Sendable {
     func setOrientation(_ orientation: CGImagePropertyOrientation) { delivery.setOrientation(orientation) }
     func setDetectRobotTags(_ enabled: Bool) { delivery.setDetectRobotTags(enabled) }
     func setCollectDiagnostics(_ enabled: Bool) { delivery.setCollectDiagnostics(enabled) }
-    func setRobotTagMount(_ mount: ChassisTagMount?, sessionID: UUID?) {
-        delivery.setRobotTagMount(mount, sessionID: sessionID)
+    func setRobotTagMounts(_ mounts: [ChassisTagMount], sessionID: UUID?) {
+        delivery.setRobotTagMounts(mounts, sessionID: sessionID)
     }
     func setStreamingEnabled(_ enabled: Bool) { delivery.setStreamingEnabled(enabled) }
 

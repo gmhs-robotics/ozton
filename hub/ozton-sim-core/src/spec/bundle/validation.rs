@@ -86,6 +86,9 @@ impl RobotCadBundle {
                 .iter()
                 .any(|relation| relation.id == *id),
             GroupMember::RubberBand(id) => self.overrides.components.rubber_bands.contains_key(id),
+            GroupMember::Polycarbonate(id) => {
+                self.overrides.components.polycarbonates.contains_key(id)
+            }
         }
     }
 }

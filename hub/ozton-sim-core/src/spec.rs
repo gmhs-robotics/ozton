@@ -6,6 +6,7 @@
 
 mod bundle;
 mod collider_fit;
+mod connector_tags;
 mod overrides;
 mod validation;
 
@@ -20,6 +21,7 @@ pub use bundle::{
     project_description_path,
 };
 pub use collider_fit::fit_custom_mesh_colliders;
+pub use connector_tags::{AutoConnectReport, OztonConnectorKind, OztonConnectorTag};
 pub use overrides::{
     CadOverrides, GearRelationOverride, MotorOverride, SensorOverride, WheelFrictionOverride,
 };

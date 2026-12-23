@@ -125,3 +125,13 @@ pub fn stop_slot(slot: u8) -> Result<String, String> {
     rt.block_on(ozton_v5::stop_slot_over_usb(None, slot))
         .map_err(|e| e.to_string())
 }
+
+pub fn erase_slot(slot: u8) -> Result<String, String> {
+    let _guard = upload_lock()?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    rt.block_on(ozton_v5::erase_slot_over_usb(None, slot))
+        .map_err(|e| e.to_string())
+}

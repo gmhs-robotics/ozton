@@ -5,8 +5,9 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
+        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc,
     },
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -17,17 +18,17 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod discovery;
-pub use discovery::{discover, Firmware};
+pub use discovery::{Firmware, discover};
 mod process;
 pub use process::cargo_progress;
 use process::run;
 mod build;
 pub use build::{build, build_cancellable};
 mod artifacts;
-use artifacts::directory;
-pub use artifacts::{artifacts, clean_artifacts, delete_artifact, verify, Artifact};
+pub use artifacts::{Artifact, artifacts, clean_artifacts, delete_artifact, verify};
+use artifacts::{directory, make_build_id};
 mod upload;
-pub use upload::{run_slot, stop_slot, upload, upload_with_after, upload_with_events};
+pub use upload::{erase_slot, run_slot, stop_slot, upload, upload_with_after, upload_with_events};
 fn git(root: &Path, args: &[&str]) -> Option<String> {
     let o = Command::new("git")
         .current_dir(root)

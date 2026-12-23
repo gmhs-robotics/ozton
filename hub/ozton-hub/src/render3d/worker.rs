@@ -120,6 +120,7 @@ impl Viewport {
         scenes: &mut Scenes,
         id: u64,
         size: [u32; 2],
+        scale_factor: f32,
         bg: gpui::Rgba,
         record: impl FnOnce(),
     ) {
@@ -134,6 +135,7 @@ impl Viewport {
         let frame = Frame {
             target_key: id,
             size,
+            scale_factor: scale_factor.max(1.0),
             pass,
             bg: [bg.r.into(), bg.g.into(), bg.b.into(), 1.],
         };

@@ -1,5 +1,8 @@
 //! Preserve source mesh references and full Onshape paths independent of a particular GPU.
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::Path,
+};
 
 use glam::Mat4;
 use serde::Deserialize;
@@ -10,6 +13,7 @@ pub struct Instance {
     pub transform: Mat4,
     pub path: Vec<String>,
     pub nodes: Vec<usize>,
+    pub label: String,
 }
 pub struct Variant {
     pub source_mesh: usize,
@@ -29,14 +33,29 @@ struct Override {
 /// Optional, project-owned materials.json sits next to the GLB. Paths are arrays
 /// because Onshape IDs can contain slashes. Never edit the signed CAD bundle.
 pub fn load(doc: &gltf::Gltf, path: &Path) -> Result<Assembly, String> {
+    load_with_materials(doc, path, &BTreeMap::new())
+}
+
+/// Resolve CAD finishes with optional per-occurrence component material assignments
+/// (e.g. user-configured polycarbonate parts in `bundle.json`). Explicit `materials.json`
+/// entries take priority over component assignments, which take priority over catalog rules.
+pub fn load_with_materials(
+    doc: &gltf::Gltf,
+    path: &Path,
+    component_materials: &BTreeMap<Vec<String>, String>,
+) -> Result<Assembly, String> {
     let overrides: Vec<Override> = match std::fs::read(path.with_file_name("materials.json")) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("materials.json: {e}"))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![],
         Err(e) => return Err(e.to_string()),
     };
-    resolve(doc, &overrides)
+    resolve(doc, &overrides, component_materials)
 }
-fn resolve(doc: &gltf::Gltf, overrides: &[Override]) -> Result<Assembly, String> {
+fn resolve(
+    doc: &gltf::Gltf,
+    overrides: &[Override],
+    component_materials: &BTreeMap<Vec<String>, String>,
+) -> Result<Assembly, String> {
     let lib = crate::materials::library()?;
     let scene = doc
         .default_scene()
@@ -67,6 +86,7 @@ fn resolve(doc: &gltf::Gltf, overrides: &[Override]) -> Result<Assembly, String>
             } else {
                 name
             };
+            let clean_label = ozton_sim_onshape::clean_display_name(label);
             let colors: Vec<_> = mesh
                 .primitives()
                 .map(|p| {
@@ -87,6 +107,12 @@ fn resolve(doc: &gltf::Gltf, overrides: &[Override]) -> Result<Assembly, String>
                 }
                 used.insert(path.clone());
                 rule.slots.clone()
+            } else if let Some(material_id) = (!path.is_empty())
+                .then(|| component_materials.get(&path))
+                .flatten()
+            {
+                lib.get(material_id)?;
+                vec![material_id.clone(); count]
             } else if let Some(ids) = lib.slots(label, &names, &colors) {
                 ids
             } else {
@@ -108,6 +134,7 @@ fn resolve(doc: &gltf::Gltf, overrides: &[Override]) -> Result<Assembly, String>
                 transform,
                 path: path.clone(),
                 nodes: nodes.clone(),
+                label: clean_label,
             });
         }
         names.push(name.to_owned());

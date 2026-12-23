@@ -11,7 +11,7 @@ fn channel(source: &str) -> Result<String, String> {
         .ok_or("Missing toolchain.channel".into())
 }
 
-fn firmware_command(root: &Path, nix: bool) -> Result<(Command, String), String> {
+fn firmware_command(root: &Path) -> Result<(Command, String), String> {
     let pin = channel(TOOLCHAIN_FILE)?;
     for path in [
         root.join("rust-toolchain.toml"),
@@ -27,11 +27,7 @@ fn firmware_command(root: &Path, nix: bool) -> Result<(Command, String), String>
             }
         }
     }
-    let mut cmd = if nix {
-        let mut c = Command::new("nix");
-        c.args(["develop", ".", "-c", "cargo"]);
-        c
-    } else if Command::new("rustup")
+    let mut cmd = if Command::new("rustup")
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success())
@@ -39,11 +35,15 @@ fn firmware_command(root: &Path, nix: bool) -> Result<(Command, String), String>
         let mut c = Command::new("rustup");
         c.args(["run", &pin, "cargo"]);
         c
-    } else if std::env::var_os("IN_NIX_SHELL").is_some() {
+    } else if Command::new("cargo")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
         Command::new("cargo")
     } else {
         return Err(format!(
-            "No rustup or Nix toolchain found; firmware requires {pin}. Launch Hub using its Nix app or install the pinned Rust toolchain."
+            "No Rust toolchain found; firmware requires {pin}. Install rustup and the pinned Rust toolchain."
         ));
     };
     for key in [
@@ -63,19 +63,13 @@ fn firmware_command(root: &Path, nix: bool) -> Result<(Command, String), String>
     Ok((cmd, pin))
 }
 
-pub fn build(
-    root: &Path,
-    logging: bool,
-    nix: bool,
-    log: impl FnMut(&str),
-) -> Result<Artifact, String> {
-    build_cancellable(root, logging, nix, None, log)
+pub fn build(root: &Path, logging: bool, log: impl FnMut(&str)) -> Result<Artifact, String> {
+    build_cancellable(root, logging, None, log)
 }
 
 pub fn build_cancellable(
     root: &Path,
     logging: bool,
-    nix: bool,
     cancel: Option<Arc<AtomicBool>>,
     mut log: impl FnMut(&str),
 ) -> Result<Artifact, String> {
@@ -109,7 +103,7 @@ pub fn build_cancellable(
     }
     let (source_revision, source_dirty) = revision(&root);
     let (ozton_revision, ozton_dirty) = revision(&root.join("../ozton"));
-    let (mut cmd, pin) = firmware_command(&root, nix)?;
+    let (mut cmd, pin) = firmware_command(&root)?;
     log(&format!("Building with Ozton toolchain {pin}"));
     cmd.current_dir(&root).args([
         "build",
@@ -183,7 +177,13 @@ pub fn build_cancellable(
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_millis() as u64;
-    let id = format!("{time}-{}", &sha256[..16]);
+    let base_id = make_build_id(time, logging, source_revision.as_deref(), &sha256);
+    fs::create_dir_all(cache(&root)).map_err(|e| e.to_string())?;
+    let id = if cache(&root).join(&base_id).exists() {
+        format!("{base_id}-{:03}", time % 1000)
+    } else {
+        base_id
+    };
     let artifact = Artifact {
         schema_version: 1,
         id: id.clone(),
@@ -197,7 +197,6 @@ pub fn build_cancellable(
         ozton_revision,
         ozton_dirty,
     };
-    fs::create_dir_all(cache(&root)).map_err(|e| e.to_string())?;
     let tmp = tempfile::tempdir_in(cache(&root)).map_err(|e| e.to_string())?;
     fs::write(tmp.path().join("firmware.bin"), bytes).map_err(|e| e.to_string())?;
     serde_json::to_writer_pretty(

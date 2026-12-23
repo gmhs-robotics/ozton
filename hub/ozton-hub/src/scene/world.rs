@@ -52,6 +52,10 @@ pub(super) fn draw_rotated_box(
         texture: None,
     });
     if let Some(wc) = wire_color {
+        let soft = Color {
+            a: (wc.a * 0.65).clamp(0.0, 1.0),
+            ..wc
+        };
         for (a, b) in [
             (0, 1),
             (1, 2),
@@ -66,63 +70,27 @@ pub(super) fn draw_rotated_box(
             (2, 6),
             (3, 7),
         ] {
-            line(world_pts[a], world_pts[b], wc);
+            overlays::stroke(world_pts[a], world_pts[b], 1.2, soft, false);
         }
     }
 }
 
-pub(super) fn outline_world(p: TruthPose3D, world: Mat4, cfg: &Config, h: f32, c: Color) {
-    let a = cfg.robot_width_m / 2.0;
-    let b = cfg.robot_length_m / 2.0;
-    let corners = [(-a, -b), (a, -b), (a, b), (-a, b)];
-    for i in 0..4 {
-        let (x, y) = corners[i];
-        let (u, v) = corners[(i + 1) % 4];
-        line(
-            p.at_world(
-                world,
-                x + cfg.robot_center_right_m,
-                y + cfg.robot_center_forward_m,
-                h,
-            ),
-            p.at_world(
-                world,
-                u + cfg.robot_center_right_m,
-                v + cfg.robot_center_forward_m,
-                h,
-            ),
-            c,
-        );
-    }
-    line(
-        p.at_world(world, 0.0, 0.0, h),
-        p.at_world(
-            world,
-            cfg.robot_center_right_m,
-            b + cfg.robot_center_forward_m + 0.12,
-            h,
-        ),
+pub(super) fn outline_world(
+    p: TruthPose3D,
+    world: Mat4,
+    cfg: &Config,
+    h: f32,
+    c: Color,
+    primary: bool,
+) {
+    overlays::footprint(
+        |right, forward| p.at_world(world, right, forward, h),
+        cfg.robot_center_right_m,
+        cfg.robot_center_forward_m,
+        cfg.robot_width_m / 2.0,
+        cfg.robot_length_m / 2.0,
         c,
-    );
-    line(
-        p.at_world(world, 0.0, b + 0.12, h),
-        p.at_world(
-            world,
-            cfg.robot_center_right_m - 0.06,
-            b + cfg.robot_center_forward_m + 0.03,
-            h,
-        ),
-        c,
-    );
-    line(
-        p.at_world(world, 0.0, b + 0.12, h),
-        p.at_world(
-            world,
-            cfg.robot_center_right_m + 0.06,
-            b + cfg.robot_center_forward_m + 0.03,
-            h,
-        ),
-        c,
+        primary,
     );
 }
 
@@ -134,21 +102,9 @@ fn center_markers_world(p: TruthPose3D, world: Mat4, cfg: &Config) {
         0.016,
     );
     let origin = p.at_world(world, 0.0, 0.0, 0.016);
-    draw_sphere(
-        center,
-        screen_radius(center, 0.0045, 0.0015, 0.022),
-        None,
-        WHITE,
-    );
-    if (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4) {
-        draw_sphere(
-            origin,
-            screen_radius(origin, 0.0045, 0.0015, 0.022),
-            None,
-            YELLOW,
-        );
-        line(origin, center, YELLOW);
-    }
+    let show_offset =
+        (cfg.robot_center_right_m.abs() > 1e-4) || (cfg.robot_center_forward_m.abs() > 1e-4);
+    overlays::center_markers(origin, center, show_offset);
 }
 
 pub(super) fn chassis_3d(
@@ -161,13 +117,27 @@ pub(super) fn chassis_3d(
     let world = p.world_transform();
     if let Some(model) = robot_model {
         model.draw_sim(world, bodies);
-        outline_world(p, world, cfg, 0.008, WHITE);
+        outline_world(
+            p,
+            world,
+            cfg,
+            0.008,
+            Color::new(0.95, 0.96, 0.98, 0.95),
+            true,
+        );
         center_markers_world(p, world, cfg);
         return world;
     }
     // The generic solid box can obscure components on snapshot imports without a GLB.
     if outline_only {
-        outline_world(p, world, cfg, 0.008, WHITE);
+        outline_world(
+            p,
+            world,
+            cfg,
+            0.008,
+            Color::new(0.95, 0.96, 0.98, 0.95),
+            true,
+        );
         center_markers_world(p, world, cfg);
         return world;
     }
@@ -186,7 +156,14 @@ pub(super) fn chassis_3d(
         Color::new(0.28, 0.58, 0.78, 1.0),
         Some(WHITE),
     );
-    outline_world(p, world, cfg, h + 0.001, WHITE);
+    outline_world(
+        p,
+        world,
+        cfg,
+        h + 0.001,
+        Color::new(0.95, 0.96, 0.98, 0.95),
+        true,
+    );
     center_markers_world(p, world, cfg);
     world
 }

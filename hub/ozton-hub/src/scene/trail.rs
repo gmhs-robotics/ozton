@@ -1,4 +1,4 @@
-use super::{ground, line, path_color, Pose, Row, Session};
+use super::{ground, overlays, path_color, Pose, Row, Session};
 use crate::render3d::Color;
 
 const TRAIL_SECONDS: f64 = 30.0;
@@ -63,10 +63,20 @@ impl Trail {
             if let Some(pose) = Pose::read(row) {
                 if let Some((prior_time, prior)) = previous {
                     if time - prior_time < MAX_GAP_S {
-                        line(
+                        let is_future = time > self.cursor;
+                        let width = if is_future {
+                            1.4
+                        } else if layer == 0 {
+                            2.5
+                        } else {
+                            1.7
+                        };
+                        overlays::stroke(
                             ground(prior.x, prior.y, height),
                             ground(pose.x, pose.y, height),
+                            width,
                             self.color(time, color),
+                            !is_future,
                         );
                     }
                 }
@@ -91,10 +101,13 @@ impl Trail {
                 if (pose.x - prior.x).hypot(pose.y - prior.y) < SIM_POINT_SPACING_M {
                     continue;
                 }
-                line(
+                let is_future = time > self.cursor;
+                overlays::stroke(
                     ground(prior.x, prior.y, 0.022),
                     ground(pose.x, pose.y, 0.022),
+                    if is_future { 1.5 } else { 2.6 },
                     self.color(time, color),
+                    !is_future,
                 );
             }
             previous_point = Some(pose);
@@ -129,13 +142,13 @@ fn simulation_trail_clips_history_and_fades_future_without_crossing_gaps() {
         render3d::take_scene_pass().unwrap().lines
     };
     let recent = render(Trail::new(31.1, false, false));
-    assert_eq!(recent.len(), 2);
-    assert_eq!(recent[0].pos[0], 31.0);
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].a[0], 31.0);
     let preview = render(Trail::new(31.1, false, true));
-    assert_eq!(preview.len(), 6);
-    assert_eq!(preview[1].color[3], 1.0);
-    assert_eq!(preview[2].color[3], 0.25);
-    assert_eq!(preview[4].pos[0], 32.0);
+    assert_eq!(preview.len(), 3);
+    assert_eq!(preview[0].color_b[3], 1.0);
+    assert_eq!(preview[1].color_a[3], 0.25);
+    assert_eq!(preview[2].a[0], 32.0);
     let full = render(Trail::new(31.1, true, true));
-    assert_eq!(full.len(), 10);
+    assert_eq!(full.len(), 5);
 }

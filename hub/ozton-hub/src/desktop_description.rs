@@ -1,11 +1,11 @@
-//! Lean YAML hardware description editor (`robot.yaml`). Behavior stays in Rust.
+//! Lean YAML hardware description editor (`robot.yaml`) and geometry projection.
 use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
 };
 
-use ozton_robot::{self as d, Angle, Length, Robot};
+use ozton_robot::{self as d, Length, Robot};
 
 use crate::Form;
 
@@ -20,7 +20,6 @@ pub struct DescriptionEditor {
     cad: bool,
     draft: Option<Robot>,
     pub dirty: bool,
-    tab: usize,
     wizard: Option<devices::Wizard>,
     message: String,
     new_file: bool,
@@ -35,99 +34,33 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn length(ui: &mut Form, label: &str, v: &mut Length) -> bool {
-    let (mut unit, mut value) = match *v {
-        Length::M(v) => (0, v),
-        Length::Mm(v) => (1, v),
-        Length::Cm(v) => (2, v),
-        Length::In(v) => (3, v),
-        Length::Ft(v) => (4, v),
-    };
-    let old = unit;
-    let mut changed = false;
-    ui.row(|ui| {
-        ui.label(label);
-        changed |= ui.number(&mut value, None, "");
-        ui.menu(["m", "mm", "cm", "in", "ft"][unit], |ui| {
-            for (i, n) in ["m", "mm", "cm", "in", "ft"].iter().enumerate() {
-                ui.choice(&mut unit, i, *n);
-            }
-        });
-    });
-    if old != unit {
-        value = match unit {
-            0 => v.metres(),
-            1 => v.metres() / 0.001,
-            2 => v.metres() / 0.01,
-            3 => v.metres() / 0.0254,
-            _ => v.metres() / 0.3048,
-        };
-        changed = true;
-    }
-    if changed {
-        *v = match unit {
-            0 => Length::M(value),
-            1 => Length::Mm(value),
-            2 => Length::Cm(value),
-            3 => Length::In(value),
-            _ => Length::Ft(value),
-        };
-    }
-    changed
-}
-
-pub(super) fn angle(ui: &mut Form, label: &str, v: &mut Angle) -> bool {
-    let (mut rad, mut value) = match *v {
-        Angle::Deg(v) => (false, v),
-        Angle::Rad(v) => (true, v),
-    };
-    let old = rad;
-    let mut changed = false;
-    ui.row(|ui| {
-        ui.label(label);
-        changed |= ui.number(&mut value, None, "");
-        ui.choice(&mut rad, false, "deg");
-        ui.choice(&mut rad, true, "rad");
-    });
-    if old != rad {
-        value = if rad {
-            v.degrees().to_radians()
-        } else {
-            v.degrees()
-        };
-        changed = true;
-    }
-    if changed {
-        *v = if rad {
-            Angle::Rad(value)
-        } else {
-            Angle::Deg(value)
-        };
-    }
-    changed
-}
-
 impl DescriptionEditor {
     pub fn open(&mut self, root: &Path) {
         *self = Self::default();
         let path = ozton_sim_core::project_description_path(root);
-        self.cad = path.file_name().is_some_and(|name| name == ozton_sim_core::BUNDLE_MANIFEST_FILE);
+        self.cad = path
+            .file_name()
+            .is_some_and(|name| name == ozton_sim_core::BUNDLE_MANIFEST_FILE);
         if !path.exists() {
             return;
         }
-        match fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|source| {
-            let robot = if self.cad {
-                let bundle = ozton_sim_core::RobotCadBundle::load_from_dir(
-                    &ozton_sim_core::RobotCadBundle::bundle_dir_for_project(root),
-                    Some(root),
-                ).map_err(|e| e.to_string())?;
-                self.reserved_component_ids = bundle.hardware.components.keys().cloned().collect();
-                bundle.description()
-            } else {
-                Robot::parse(&source).map_err(|e| e.to_string())?
-            };
-            Ok((source, robot))
-        }) {
+        match fs::read_to_string(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|source| {
+                let robot = if self.cad {
+                    let bundle = ozton_sim_core::RobotCadBundle::load_from_dir(
+                        &ozton_sim_core::RobotCadBundle::bundle_dir_for_project(root),
+                        Some(root),
+                    )
+                    .map_err(|e| e.to_string())?;
+                    self.reserved_component_ids =
+                        bundle.hardware.components.keys().cloned().collect();
+                    bundle.description()
+                } else {
+                    Robot::parse(&source).map_err(|e| e.to_string())?
+                };
+                Ok((source, robot))
+            }) {
             Ok((source, robot)) => {
                 self.root = Some(root.to_owned());
                 self.baseline = source;
@@ -137,8 +70,18 @@ impl DescriptionEditor {
         }
     }
 
+    pub fn reload(&mut self) {
+        if let Some(root) = self.root.clone() {
+            self.open(&root);
+        }
+    }
+
     pub fn message(&self) -> &str {
         &self.message
+    }
+
+    pub fn is_cad(&self) -> bool {
+        self.cad
     }
 
     pub fn create(&mut self, root: &Path, name: String) {
@@ -163,7 +106,6 @@ impl DescriptionEditor {
 
     pub fn select_device(&mut self, key: &str) {
         if let Some(device) = self.draft.as_ref().and_then(|robot| robot.devices.get(key)) {
-            self.tab = 1;
             self.wizard = Some(devices::Wizard::edit(key, device));
         }
     }
@@ -184,7 +126,17 @@ impl DescriptionEditor {
         self.dirty
     }
 
-    fn save(&mut self) -> Result<Robot, String> {
+    pub fn validation_error(&self) -> Option<String> {
+        let r = self.draft.as_ref()?;
+        let res = if self.cad {
+            r.validate_model()
+        } else {
+            r.validate()
+        };
+        res.err().map(|e| e.to_string())
+    }
+
+    pub fn save_draft(&mut self) -> Result<Robot, String> {
         let root = self.root.as_ref().ok_or("No project")?;
         let draft = self.draft.as_ref().ok_or("No description")?;
         let path = ozton_sim_core::project_description_path(root);
@@ -199,14 +151,16 @@ impl DescriptionEditor {
             let directory = ozton_sim_core::RobotCadBundle::bundle_dir_for_project(root);
             let mut bundle = ozton_sim_core::RobotCadBundle::load_from_dir(&directory, Some(root))
                 .map_err(|e| e.to_string())?;
-            bundle.update_description(draft).map_err(|e| e.to_string())?;
+            bundle
+                .update_description(draft)
+                .map_err(|e| e.to_string())?;
             bundle.save().map_err(|e| e.to_string())?;
             let robot = bundle.description();
             self.baseline = fs::read_to_string(path).map_err(|e| e.to_string())?;
             self.draft = Some(robot.clone());
             self.reserved_component_ids = bundle.hardware.components.keys().cloned().collect();
             self.dirty = false;
-            self.message = "Saved robot model".into();
+            self.message.clear();
             return Ok(robot);
         }
         let source = if self.dirty {
@@ -218,85 +172,68 @@ impl DescriptionEditor {
         self.baseline = source;
         self.new_file = false;
         self.dirty = false;
-        self.message = "Saved robot.yaml".into();
+        self.message.clear();
         Ok(draft.clone())
     }
 
-    pub fn ui(&mut self, ui: &mut Form) -> Option<Robot> {
-        let mut saved = None;
-        ui.row(|ui| {
-            if ui.enabled(!self.editing_device(), |ui| ui.primary(if self.cad { "Save robot model" } else { "Save robot.yaml" })) {
-                match self.save() {
-                    Ok(r) => saved = Some(r),
-                    Err(e) => self.message = e,
-                }
-            }
-            if ui.button(if self.new_file {
-                "Discard draft"
-            } else {
-                "Reload"
-            }) {
-                if let Some(root) = self.root.clone() {
-                    self.open(&root);
-                }
-            }
-        });
-        ui.enabled(!self.editing_device(), |ui| {
-            crate::theme::tabs(ui, &mut self.tab, &["Geometry", "Devices"]);
-        });
+    /// Clean, compact chassis footprint & `(R, F, U)` tracking origin editor.
+    pub fn geometry_ui(&mut self, ui: &mut Form) {
         let Some(r) = &mut self.draft else {
-            return saved;
+            return;
         };
         let mut changed = false;
-        match self.tab {
-            0 => {
-                changed |= ui.text(&mut r.name, "");
-                for (label, v) in [
-                    ("Left", &mut r.geometry.left),
-                    ("Right", &mut r.geometry.right),
-                    ("Rear", &mut r.geometry.rear),
-                    ("Front", &mut r.geometry.front),
-                ] {
-                    changed |= length(ui, label, v);
-                }
-                let mut height = r.geometry.height.is_some();
-                if ui.toggle(&mut height, "Height measured") {
-                    r.geometry.height = height.then_some(Length::Mm(350.0));
-                    changed = true;
-                }
-                if let Some(v) = &mut r.geometry.height {
-                    changed |= length(ui, "Height", v);
-                }
-                ui.heading("Tracking origin in survey coordinates");
-                for (i, label) in ["Origin right", "Origin forward", "Origin up"]
-                    .iter()
-                    .enumerate()
-                {
-                    changed |= length(ui, label, &mut r.geometry.tracking_origin[i]);
-                }
+        ui.panel(|ui| {
+            ui.strong("Robot name");
+            changed |= ui.text(&mut r.name, "Robot name");
+        });
+        ui.panel(|ui| {
+            ui.strong("Chassis footprint");
+            changed |= ui.length_pair("Left", &mut r.geometry.left, "Right", &mut r.geometry.right);
+            changed |= ui.length_pair("Rear", &mut r.geometry.rear, "Front", &mut r.geometry.front);
+            let mut height = r.geometry.height.is_some();
+            if ui.toggle(&mut height, "Measured height") {
+                r.geometry.height = height.then_some(Length::In(14.0));
+                changed = true;
             }
-            _ => {
-                changed |= devices::devices_ui(ui, r, &mut self.wizard, self.cad.then_some(&self.reserved_component_ids));
+            if let Some(v) = &mut r.geometry.height {
+                changed |= ui.length_field("Height", v);
             }
-        }
+        });
+        ui.panel(|ui| {
+            ui.strong("Tracking origin");
+            changed |= ui.vec3_length(
+                "Offset in survey frame (Right, Forward, Up)",
+                &mut r.geometry.tracking_origin,
+                ["R", "F", "U"],
+            );
+        });
         if changed {
             self.dirty = true;
         }
-        let validity = if self.cad { r.validate_model() } else { r.validate() };
-        match validity {
-            Ok(()) => {
-                ui.colored_label(ui.p.green, "VALID DESCRIPTION");
-            }
-            Err(e) => {
-                ui.colored_label(ui.p.red, e.to_string());
-            }
-        }
-        if self.has_changes() {
-            ui.label("Unsaved hardware changes");
+        if let Some(err) = self.validation_error() {
+            ui.colored_label(ui.p.red, err);
         }
         if !self.message.is_empty() {
-            ui.label(&self.message);
+            ui.colored_label(ui.p.yellow, &self.message);
         }
-        saved
+    }
+
+    /// Surveyed / `robot.yaml` devices list and compact add/edit wizard.
+    pub fn devices_ui(&mut self, ui: &mut Form) {
+        let Some(r) = &mut self.draft else {
+            return;
+        };
+        let changed = devices::devices_ui(
+            ui,
+            r,
+            &mut self.wizard,
+            self.cad.then_some(&self.reserved_component_ids),
+        );
+        if changed {
+            self.dirty = true;
+        }
+        if let Some(err) = self.validation_error() {
+            ui.colored_label(ui.p.red, err);
+        }
     }
 }

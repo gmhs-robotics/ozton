@@ -164,4 +164,58 @@ impl GpuMesh {
             }
         }
     }
+
+    pub fn draw_tinted_single(&self, world: Mat4, tint: Option<render3d::Color>) {
+        if !self.data.indices.is_empty() {
+            render3d::record_gpu_mesh(&self.data, world, tint);
+        }
+    }
+
+    /// Ray-mesh intersection in mesh-local coordinates (`ray(t) = origin + step * t`, `0 <= t < limit`).
+    pub fn ray_hit(&self, origin: Vec3, step: Vec3, limit: f32) -> Option<f32> {
+        let (min, max) = self.data.bounds;
+        let mut enter = 0.0_f32;
+        let mut exit = limit;
+        for axis in 0..3 {
+            let start = origin[axis];
+            let dir = step[axis];
+            if dir == 0.0 {
+                if start < min[axis] || start > max[axis] {
+                    return None;
+                }
+                continue;
+            }
+            let a = (min[axis] - start) / dir;
+            let b = (max[axis] - start) / dir;
+            enter = enter.max(a.min(b));
+            exit = exit.min(a.max(b));
+        }
+        if enter > exit {
+            return None;
+        }
+        let mut nearest = limit;
+        let cull = self.data.cull_back;
+        for tri in self.data.indices.as_chunks::<3>().0 {
+            let a = Vec3::from_array(self.data.vertices[tri[0] as usize].pos);
+            let b = Vec3::from_array(self.data.vertices[tri[1] as usize].pos);
+            let c = Vec3::from_array(self.data.vertices[tri[2] as usize].pos);
+            let edge = b - a;
+            let side = c - a;
+            let p = step.cross(side);
+            let det = edge.dot(p);
+            let tol = f32::EPSILON * edge.length() * p.length();
+            if det.abs() <= tol || (cull && det < 0.0) {
+                continue;
+            }
+            let offset = origin - a;
+            let u = offset.dot(p) / det;
+            let q = offset.cross(edge);
+            let v = step.dot(q) / det;
+            let t = side.dot(q) / det;
+            if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t >= 0.0 && t < nearest {
+                nearest = t;
+            }
+        }
+        (nearest < limit).then_some(nearest)
+    }
 }

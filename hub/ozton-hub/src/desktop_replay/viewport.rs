@@ -116,6 +116,7 @@ impl Replay {
         assets: Option<&models::Assets>,
         robot: Option<&models::RobotModel>,
         show_field: bool,
+        highlight_occurrence: Option<&[String]>,
     ) -> Option<Camera3D> {
         if rect.width() < 2.0 || rect.height() < 2.0 {
             return None;
@@ -130,7 +131,7 @@ impl Replay {
         } else {
             self.draw_robot_stage(rect, cfg, robot)
         };
-        scene::draw_setup(cfg, robot);
+        scene::draw_setup(cfg, robot, highlight_occurrence);
         Some(camera)
     }
 
@@ -232,18 +233,7 @@ impl Replay {
 }
 
 fn draw_robot_grid() {
-    let half = 0.60_f32;
-    let step = 0.10_f32;
-    let minor = Color::new(0.20, 0.22, 0.26, 1.0);
-    let axis_x = Color::new(0.45, 0.24, 0.26, 1.0);
-    let axis_z = Color::new(0.24, 0.45, 0.30, 1.0);
-    for i in -6..=6 {
-        let v = i as f32 * step;
-        let cx = if i == 0 { axis_x } else { minor };
-        let cz = if i == 0 { axis_z } else { minor };
-        draw_line_3d(vec3(-half, 0.0, v), vec3(half, 0.0, v), cx);
-        draw_line_3d(vec3(v, 0.0, -half), vec3(v, 0.0, half), cz);
-    }
+    draw_floor_grid(0.95, 0.10, 0.50, -0.0005);
 }
 
 #[cfg(test)]

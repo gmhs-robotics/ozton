@@ -107,17 +107,39 @@ impl PhysicsWorld {
                                     // The mounting body can include the sensor housing. Other
                                     // moving assemblies, including the intake, can block the beam.
                                     .exclude_rigid_body(d.body);
-                                let (h, hit) = sim.cast_ray_and_get_normal(
-                                    &Ray::new(origin, dir),
-                                    2.05,
-                                    false,
-                                    filter,
-                                )?;
-                                Some((
-                                    hit.time_of_impact,
-                                    hit.normal,
-                                    super::contact_materials::tag(&sim.colliders[h]) >= PIECE,
-                                ))
+                                let mut start = origin;
+                                let mut traveled = 0.0;
+                                let max_toi = 2.05;
+                                for _ in 0..4 {
+                                    let remaining = max_toi - traveled;
+                                    if remaining <= 1e-4 {
+                                        return None;
+                                    }
+                                    let (h, hit) = sim.cast_ray_and_get_normal(
+                                        &Ray::new(start, dir),
+                                        remaining,
+                                        false,
+                                        filter,
+                                    )?;
+                                    let dist = traveled + hit.time_of_impact;
+                                    let collider = &sim.colliders[h];
+                                    // Clear polycarbonate transmits ~89% of 940 nm IR at near-normal
+                                    // incidence (within ~60° of normal) while reflecting at grazing angles.
+                                    if super::contact_materials::is_optically_clear(collider)
+                                        && hit.normal.dot(dir).abs() > 0.5
+                                    {
+                                        let step = hit.time_of_impact + 0.0025;
+                                        traveled += step;
+                                        start += dir * step;
+                                        continue;
+                                    }
+                                    return Some((
+                                        dist,
+                                        hit.normal,
+                                        super::contact_materials::tag(collider) >= PIECE,
+                                    ));
+                                }
+                                None
                             },
                         );
                         (33, Report::Distance(out))

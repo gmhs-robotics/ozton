@@ -28,7 +28,7 @@ use crate::metadata::file_metadata;
 
 const MAX_WRITE_CHUNK: u16 = 4096;
 
-pub(super) async fn brain_file_metadata(
+pub(crate) async fn brain_file_metadata(
     conn: &mut SerialConnection,
     file_name: FixedString<23>,
 ) -> V5Result<Option<FileMetadataReplyPayload>> {

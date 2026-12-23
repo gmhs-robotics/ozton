@@ -1,21 +1,30 @@
 //! Native GPUI application lifecycle and workspace routing.
+mod appearance;
 mod brain_overlay;
-mod commands;
+mod command_palette;
 mod context_menu;
+mod deploy_bar;
 mod detached;
+mod device_bar;
 mod dialogs;
 pub(crate) mod form;
 mod gestures;
 mod header;
-mod icons;
+pub(crate) mod icons;
 mod inspector_window;
 mod launch;
 mod markers;
 mod navigator;
 mod pages;
+pub(crate) mod rail;
+mod resize;
+#[path = "desktop_runs_ui.rs"]
+mod runs_ui;
 mod scoreboard;
 mod sessions;
+mod settings;
 mod shortcuts;
+mod terminal_panel;
 mod toolbar;
 mod transport;
 mod viewport;
@@ -33,8 +42,10 @@ enum Menu {
 }
 
 use std::{
+    cell::Cell,
     collections::{HashMap, HashSet},
     path::PathBuf,
+    rc::Rc,
     time::{Duration, Instant},
 };
 
@@ -48,19 +59,37 @@ use crate::{
     theme::Palette,
     App as Model, Form,
 };
-struct Hub {
+pub(crate) struct Hub {
     menu: Option<Menu>,
     context_menu: Option<context_menu::ContextMenu>,
     brain: brain_overlay::BrainState,
     inspector_window_open: bool,
     detached: HashSet<u64>,
-    model: Model,
+    pub(crate) model: Model,
     fields: Fields,
     focus: FocusHandle,
     keys: Keys,
     scenes: Scenes,
     views: HashMap<u64, viewport::Pane>,
+    panel_drag: Option<resize::PanelDrag>,
+    split_bounds: Rc<Cell<Bounds<Pixels>>>,
+    terminal_view: terminal_panel::TerminalView,
+    appearance: appearance::AppearanceUi,
+    settings: settings::SettingsUi,
+    palette: command_palette::PaletteState,
+    pub(crate) deploy_search: Option<Entity<gpui_component::input::InputState>>,
+    runs_search: Option<Entity<gpui_component::input::InputState>>,
+    runs_sort: runs_ui::RunSort,
+    runs_confirm_delete: Option<PathBuf>,
     last: Instant,
+    last_palette: Option<Palette>,
+    system_light: bool,
+}
+fn is_system_light(window: &Window) -> bool {
+    matches!(
+        window.appearance(),
+        WindowAppearance::Light | WindowAppearance::VibrantLight
+    )
 }
 pub(crate) fn run() {
     gpui_platform::application().run(|cx| {
@@ -99,6 +128,7 @@ pub(crate) fn run() {
                                     .iter()
                                     .any(|t| t.replay.is_playing() || t.source.streaming())
                                     || hub.views.values().any(|v| v.dirty || v.pending())
+                                    || hub.has_view_transitions()
                                 {
                                     16
                                 } else {
@@ -123,7 +153,19 @@ pub(crate) fn run() {
                         keys: Keys::default(),
                         scenes: Scenes::default(),
                         views: HashMap::new(),
+                        panel_drag: None,
+                        split_bounds: Rc::new(Cell::new(Bounds::default())),
+                        terminal_view: terminal_panel::TerminalView::default(),
+                        appearance: appearance::AppearanceUi::default(),
+                        settings: settings::SettingsUi::default(),
+                        palette: command_palette::PaletteState::default(),
+                        deploy_search: None,
+                        runs_search: None,
+                        runs_sort: runs_ui::RunSort::Newest,
+                        runs_confirm_delete: None,
                         last: Instant::now(),
+                        last_palette: None,
+                        system_light: is_system_light(window),
                     }
                 });
                 let weak = hub.downgrade();
@@ -156,13 +198,19 @@ impl Render for Hub {
             self.keys.pressed.clear();
             self.fields.held = None;
         }
+        if std::mem::take(&mut self.model.open_settings_requested) {
+            self.open_settings(settings::SettingsSection::General, window, cx);
+        }
         let m = &mut self.model;
         m.poll(dt);
         m.sync_ipc();
         m.poll_robot_sim_config();
-        m.field
-            .publish(m.project.as_ref().and_then(|proj| proj.robot_tag));
-        if self.menu.is_some() {
+        m.field.publish(
+            m.project
+                .as_ref()
+                .map_or_else(Vec::new, |proj| proj.all_robot_tags()),
+        );
+        if self.menu.is_some() || self.settings.open {
             self.keys.active = false;
             self.keys.pressed.clear();
             self.fields.held = None;
@@ -171,23 +219,17 @@ impl Render for Hub {
         if m.exit {
             cx.quit();
         }
-        let scale = m.prefs.ui_scale();
-        window.set_rem_size(px(16. * scale));
-        if gpui_component::Theme::global(cx).is_dark() == m.prefs.light {
-            gpui_component::Theme::change(
-                if m.prefs.light {
-                    gpui_component::ThemeMode::Light
-                } else {
-                    gpui_component::ThemeMode::Dark
-                },
-                Some(window),
-                cx,
-            );
-            crate::theme::apply_fonts(cx);
+        window.set_rem_size(crate::theme::ui_rem_size(m.prefs.ui_scale()));
+        self.system_light = is_system_light(window);
+        let p = m.prefs.resolve_palette(&mut m.themes, self.system_light);
+        if self.last_palette != Some(p) {
+            crate::theme::sync_gpui_theme(p, Some(window), cx);
+            self.last_palette = Some(p);
         }
-        let p = Palette::new(m.prefs.light, m.prefs.accent);
 
+        self.step_view_transitions(dt.min(0.1) as f32);
         self.sync_views(cx);
+        self.drain_brain_images(cx);
         self.sync_brain_window(cx);
         let content = self.workspace(p, window, cx);
         if std::mem::take(&mut self.fields.changed) {
@@ -198,6 +240,7 @@ impl Render for Hub {
         }
         self.fields.finish();
         let ctx_menu = self.render_context_menu(p, window, cx);
+        let panel_drag_target = self.panel_drag.as_ref().map(|d| d.target);
         div()
             .size_full()
             .relative()
@@ -206,7 +249,23 @@ impl Render for Hub {
             .bg(p.bg)
             .text_color(p.text)
             .font_family(crate::theme::ui_font())
-            .text_size(px(13. * scale))
+            .text_size(crate::theme::ui_px(13.))
+            .when_some(panel_drag_target, |el, target| {
+                el.cursor(if target.is_horizontal_resize() {
+                    CursorStyle::ResizeLeftRight
+                } else {
+                    CursorStyle::ResizeUpDown
+                })
+                .on_mouse_move(cx.listener(|hub, e: &MouseMoveEvent, w, cx| {
+                    if e.dragging() {
+                        if hub.handle_panel_drag_move(e.position, w.viewport_size()) {
+                            cx.notify();
+                        }
+                    } else if hub.finish_panel_drag() {
+                        cx.notify();
+                    }
+                }))
+            })
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(|hub, e: &KeyUpEvent, _, _| {
@@ -220,8 +279,26 @@ impl Render for Hub {
                     hub.open_context_menu(e.position, items, w, cx);
                 }),
             )
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::release_pad))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_pad))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|hub, e, w, cx| {
+                    if hub.finish_panel_drag() {
+                        cx.notify();
+                    }
+                    hub.stop_brain_pointer_drag();
+                    hub.release_pad(e, w, cx);
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|hub, e, w, cx| {
+                    if hub.finish_panel_drag() {
+                        cx.notify();
+                    }
+                    hub.stop_brain_pointer_drag();
+                    hub.release_pad(e, w, cx);
+                }),
+            )
             .child(content)
             .children(ctx_menu)
     }

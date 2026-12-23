@@ -1,4 +1,5 @@
 mod intent;
+mod overlays;
 mod recorded_pose;
 mod trail;
 
@@ -63,11 +64,16 @@ impl Pose {
 pub fn ground(x: f32, y: f32, h: f32) -> Vec3 {
     vec3(x, h, -y)
 }
-fn line(a: Vec3, b: Vec3, c: Color) {
-    draw_line_3d(a, b, c);
-}
 pub fn path_color(i: usize) -> Color {
-    [YELLOW, ORANGE, LIME, MAGENTA, SKYBLUE, PINK][i % 6]
+    // Harmonized palette aligned with the Ozton design specification.
+    [
+        Color::new(0.96, 0.77, 0.09, 1.0), // Override gold (estimate)
+        Color::new(0.95, 0.60, 0.23, 1.0), // Amber (odometry)
+        Color::new(0.31, 0.75, 0.38, 1.0), // Green (prediction)
+        Color::new(0.84, 0.42, 0.92, 1.0), // Orchid (candidate)
+        Color::new(0.33, 0.80, 0.91, 1.0), // Cyan (path tick)
+        Color::new(0.98, 0.49, 0.72, 1.0), // Rose
+    ][i % 6]
 }
 pub const POSES: [&str; 5] = [
     "ROBOT_POSE [source=robot]",
@@ -124,15 +130,14 @@ pub fn estimate_at(s: &Session, t: f64) -> Option<Pose> {
 }
 pub fn range_color(index: &str) -> Color {
     match index {
-        "0" => RED,
-        "1" => LIME,
-        "2" => SKYBLUE,
-        "3" => YELLOW,
-        _ => MAGENTA,
+        "0" => Color::new(0.88, 0.29, 0.33, 1.0),
+        "1" => Color::new(0.31, 0.75, 0.38, 1.0),
+        "2" => Color::new(0.33, 0.80, 0.91, 1.0),
+        "3" => Color::new(0.96, 0.77, 0.09, 1.0),
+        _ => Color::new(0.84, 0.42, 0.92, 1.0),
     }
 }
 mod camera;
-use camera::screen_radius;
 pub use camera::{set_camera_scale, wheel_zoom};
 mod field;
 #[cfg(test)]
@@ -153,17 +158,13 @@ fn ellipse(p: Pose, xx: f64, xy: f64, yy: f64) {
     let d = ((xx - yy).powi(2) + 4.0 * xy * xy).sqrt();
     let r1 = 2.0 * ((xx + yy + d) / 2.0).max(0.0).sqrt();
     let r2 = 2.0 * ((xx + yy - d) / 2.0).max(0.0).sqrt();
-    let point = |i: i32| {
-        let t = i as f64 * std::f64::consts::TAU / 64.0;
-        ground(
-            p.x + (r1 * t.cos() * a.cos() - r2 * t.sin() * a.sin()) as f32,
-            p.y + (r1 * t.cos() * a.sin() + r2 * t.sin() * a.cos()) as f32,
-            0.016,
-        )
-    };
-    for i in 0..64 {
-        line(point(i), point(i + 1), MAGENTA);
-    }
+    overlays::ellipse(
+        ground(p.x, p.y, 0.016),
+        r1 as f32,
+        r2 as f32,
+        a as f32,
+        Color::new(0.84, 0.42, 0.92, 0.90),
+    );
 }
 pub(crate) struct Overlays<'a> {
     pub layers: &'a [bool; 5],
@@ -293,7 +294,7 @@ fn draw_inner(
                 .filter(|r| r.time.is_some_and(|v| t - v < 0.5))
                 .and_then(Pose::read)
             {
-                outline(p, cfg, 0.025 + i as f32 * 0.005, path_color(i));
+                outline(p, cfg, 0.025 + i as f32 * 0.005, path_color(i), false);
             }
         }
     }
@@ -302,31 +303,24 @@ fn draw_inner(
         // Draw the firmware's reference, not a fit to the measured trace.
         if let Some(id) = s.active_path_id(t) {
             let samples = s.path_samples(id);
-            let mut prior = None;
-            for row in samples
+            let pts: Vec<Vec3> = samples
                 .into_iter()
                 .filter(|r| r.line > reg.line && r.line < next_registration)
-            {
-                if let Some(p) = Pose::read(row) {
-                    if let Some(q) = prior {
-                        let q: Pose = q;
-                        // Two short dashes per span keep the reference visually distinct.
-                        let a = ground(q.x, q.y, 0.055);
-                        let b = ground(p.x, p.y, 0.055);
-                        line(a, a.lerp(b, 0.7), WHITE);
-                    }
-                    prior = Some(p);
-                }
-            }
-            if let Some(p) = prior {
-                draw_sphere(ground(p.x, p.y, 0.055), 0.025, None, WHITE);
+                .filter_map(Pose::read)
+                .map(|p| ground(p.x, p.y, 0.055))
+                .collect();
+            let ref_col = Color::new(0.95, 0.96, 0.98, 0.90);
+            overlays::dashed_polyline(&pts, 0.048, 0.032, 2.2, ref_col);
+            if let Some(&end) = pts.last() {
+                overlays::target_ring(end, 0.036, ref_col);
             }
         }
     }
     let start = Pose::read_start(reg);
     if let Some(p) = start {
-        outline(p, cfg, 0.03, GREEN);
-        draw_sphere(ground(p.x, p.y, 0.03), 0.03, None, GREEN);
+        let start_col = Color::new(0.31, 0.75, 0.38, 0.85);
+        outline(p, cfg, 0.03, start_col, false);
+        overlays::target_ring(ground(p.x, p.y, 0.03), 0.032, start_col);
     }
     if let Some(p) = estimate {
         if draw_estimate_chassis {
@@ -339,9 +333,9 @@ fn draw_inner(
             } else {
                 chassis(p, cfg, None);
             }
-            outline(p, cfg, 0.008, WHITE);
+            outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
         } else {
-            outline(p, cfg, 0.018, YELLOW);
+            outline(p, cfg, 0.018, Color::new(0.96, 0.77, 0.09, 0.90), false);
         }
         if let Some(r) = field_latest(s, "VELOCITY_UNCERTAINTY", t, reg)
             .filter(|r| r.time.is_some_and(|v| t - v < 0.5))
@@ -356,10 +350,12 @@ fn draw_inner(
             field_latest(s, "LOCALIZATION", t, reg).filter(|r| r.time.is_some_and(|v| t - v < 0.5))
         {
             if let (Some(f), Some(v)) = (r.num("forward_mps"), r.num("lateral_mps")) {
-                line(
+                overlays::arrow(
                     p.at(0.0, 0.0, 0.045, cfg),
                     p.at(v as f32 * 0.25, f as f32 * 0.25, 0.045, cfg),
-                    YELLOW,
+                    2.6,
+                    0.068,
+                    Color::new(0.96, 0.77, 0.09, 0.96),
                 );
             }
         }
@@ -409,17 +405,7 @@ fn draw_inner(
                         cfg,
                     );
                     let c = range_color(&k);
-                    let axis = (endpoint - origin).normalize_or_zero();
-                    let side = axis.cross(Vec3::Y).normalize_or_zero() * 0.0015;
-                    for offset in [Vec3::ZERO, side, -side, Vec3::Y * 0.0015, -Vec3::Y * 0.0015] {
-                        line(origin + offset, endpoint + offset, c);
-                    }
-                    draw_sphere(
-                        endpoint,
-                        screen_radius(endpoint, 0.0038, 0.0012, 0.018),
-                        None,
-                        c,
-                    );
+                    overlays::range_beam(origin, endpoint, c);
                 }
             }
         }
@@ -427,12 +413,11 @@ fn draw_inner(
             field_latest(s, "MCL", t, reg).filter(|r| r.time.is_some_and(|v| t - v < 0.5))
         {
             if let (Some(x), Some(y)) = (r.num("candidate_x_m"), r.num("candidate_y_m")) {
-                line(
-                    ground(p.x, p.y, 0.035),
-                    ground(x as f32, y as f32, 0.035),
-                    MAGENTA,
-                );
-                draw_sphere(ground(x as f32, y as f32, 0.035), 0.025, None, MAGENTA);
+                let mcl_col = Color::new(0.84, 0.42, 0.92, 0.92);
+                let a = ground(p.x, p.y, 0.035);
+                let b = ground(x as f32, y as f32, 0.035);
+                overlays::dashed_polyline(&[a, b], 0.036, 0.024, 1.8, mcl_col);
+                overlays::target_ring(b, 0.032, mcl_col);
             }
         }
     }
@@ -446,16 +431,50 @@ pub fn draw_live_robot(
     chassis(Pose { x, y, h }, cfg, robot_model);
 }
 
-pub fn draw_setup(cfg: &Config, robot_model: Option<&crate::models::RobotModel>) {
+pub fn draw_setup(
+    cfg: &Config,
+    robot_model: Option<&crate::models::RobotModel>,
+    highlight_occurrence: Option<&[String]>,
+) {
     let p = Pose {
         x: 0.0,
         y: 0.0,
         h: 0.0,
     };
-    chassis(p, cfg, robot_model);
-    if robot_model.is_none() {
-        outline(p, cfg, 0.008, WHITE);
+    if let (Some(model), Some(occ)) = (robot_model, highlight_occurrence) {
+        model.draw_highlighted(p.world_transform(cfg), Some(occ));
+        outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
+        chassis::center_markers(p, cfg);
+    } else {
+        chassis(p, cfg, robot_model);
     }
+    if robot_model.is_none() {
+        outline(p, cfg, 0.008, Color::new(0.95, 0.96, 0.98, 0.95), true);
+    }
+    // Crisp 3D RGB Tracking Origin triad (Right = Red, Forward = Green, Up = Blue)
+    let origin = ground(0.0, 0.0, 0.004);
+    let axis_len = 0.14_f32;
+    overlays::arrow(
+        origin,
+        ground(axis_len, 0.0, 0.004),
+        2.0,
+        0.028,
+        Color::new(0.88, 0.25, 0.29, 0.92),
+    );
+    overlays::arrow(
+        origin,
+        ground(0.0, axis_len, 0.004),
+        2.0,
+        0.028,
+        Color::new(0.31, 0.75, 0.38, 0.92),
+    );
+    overlays::arrow(
+        origin,
+        ground(0.0, 0.0, 0.004 + axis_len),
+        2.0,
+        0.028,
+        Color::new(0.30, 0.48, 0.94, 0.92),
+    );
     for (index, m) in &cfg.sensors {
         let a = m.bearing_deg.to_radians();
         let start = p.at(m.right_m, m.forward_m, m.height_m, cfg);
@@ -465,12 +484,9 @@ pub fn draw_setup(cfg: &Config, robot_model: Option<&crate::models::RobotModel>)
             m.height_m,
             cfg,
         );
-        draw_sphere(
-            start,
-            screen_radius(start, 0.0045, 0.0015, 0.022),
-            None,
-            range_color(index),
-        );
-        line(start, end, range_color(index));
+        let c = range_color(index);
+        overlays::arrow(start, end, 2.0, 0.044, c);
+        overlays::dot(start, 7.0, c, true);
+        overlays::dot(start, 2.8, Color::new(0.08, 0.09, 0.12, 0.92), false);
     }
 }

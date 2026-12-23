@@ -20,36 +20,37 @@ impl Hub {
         let live_status = sim.and_then(|s| s.status());
         let running = sim.is_some_and(|s| s.running());
 
-        let (mode_label, mode_color, colliding) = if let Some(s) = live_status.as_ref().filter(|_| running) {
-            if s.colliding {
-                ("CONTACT", p.yellow, true)
-            } else if (s.comp_status & 0x01) != 0 {
-                ("DISABLED", p.yellow, false)
-            } else if (s.comp_status & 0x02) != 0 {
-                ("AUTON", p.green, false)
-            } else {
-                ("DRIVER", p.blue, false)
-            }
-        } else if let Some(session) = &data.session {
-            if let Some(status) = session.latest(session.competition_stream(), tab.replay.t) {
-                match status.text("mode") {
-                    "disabled" => ("DISABLED", p.yellow, false),
-                    "autonomous" => ("AUTON", p.green, false),
-                    "driver_control" => ("DRIVER", p.blue, false),
-                    _ => ("REPLAY", p.muted, false),
+        let (mode_label, mode_color, colliding) =
+            if let Some(s) = live_status.as_ref().filter(|_| running) {
+                if s.colliding {
+                    ("CONTACT", p.yellow, true)
+                } else if (s.comp_status & 0x01) != 0 {
+                    ("DISABLED", p.yellow, false)
+                } else if (s.comp_status & 0x02) != 0 {
+                    ("AUTON", p.green, false)
+                } else {
+                    ("DRIVER", p.blue, false)
                 }
+            } else if let Some(session) = &data.session {
+                if let Some(status) = session.latest(session.competition_stream(), tab.replay.t) {
+                    match status.text("mode") {
+                        "disabled" => ("DISABLED", p.yellow, false),
+                        "autonomous" => ("AUTON", p.green, false),
+                        "driver_control" => ("DRIVER", p.blue, false),
+                        _ => ("REPLAY", p.muted, false),
+                    }
+                } else if running {
+                    ("READY", p.dim, false)
+                } else {
+                    return None;
+                }
+            } else if sim.is_some_and(|s| s.building()) {
+                ("BUILDING", p.yellow, false)
             } else if running {
-                ("READY", p.dim, false)
+                ("STARTING", p.yellow, false)
             } else {
                 return None;
-            }
-        } else if sim.is_some_and(|s| s.building()) {
-            ("BUILDING", p.yellow, false)
-        } else if running {
-            ("STARTING", p.yellow, false)
-        } else {
-            return None;
-        };
+            };
 
         let clock_secs = if let Some(s) = live_status.as_ref().filter(|_| running) {
             if let Some(remaining) = sim.and_then(|sim| sim.match_time_left_s(s.time_s)) {
@@ -64,7 +65,7 @@ impl Hub {
         let score = data
             .session
             .as_ref()
-            .and_then(|s| crate::sim_events::sim_score_at(s, tab.replay.t));
+            .and_then(|s| crate::sim_events::override_score_at(s, tab.replay.t, data.layout));
 
         let center = div()
             .flex()
@@ -88,12 +89,7 @@ impl Hub {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .child(
-                        div()
-                            .size(px(6.))
-                            .rounded_full()
-                            .bg(mode_color),
-                    )
+                    .child(div().size(px(6.)).rounded_full().bg(mode_color))
                     .child(
                         div()
                             .text_size(px(9.))
@@ -127,34 +123,31 @@ impl Hub {
                 ozton_sim_core::MatchMode::CodingSkills | ozton_sim_core::MatchMode::DriverSkills
             );
             if is_skills {
-                bar = bar
-                    .child(center)
-                    .child(div().w_px().bg(p.border))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
-                            .px_4()
-                            .py_1()
-                            .bg(p.accent)
-                            .text_color(p.on_action)
-                            .child(
-                                div()
-                                    .font_family(theme::mono_font())
-                                    .text_size(px(18.))
-                                    .font_weight(FontWeight::BOLD)
-                                    .line_height(px(18.))
-                                    .child(sc.skills_score.to_string()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(9.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child("SKILLS"),
-                            ),
-                    );
+                bar = bar.child(center).child(div().w_px().bg(p.border)).child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .px_4()
+                        .py_1()
+                        .bg(p.accent)
+                        .text_color(p.on_action)
+                        .child(
+                            div()
+                                .font_family(theme::mono_font())
+                                .text_size(px(18.))
+                                .font_weight(FontWeight::BOLD)
+                                .line_height(px(18.))
+                                .child(sc.skills_score.to_string()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(9.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("SKILLS"),
+                        ),
+                );
             } else {
                 let side = |label: &'static str, value: i32, bg: Rgba, bonus: i32, awp: bool| {
                     div()
@@ -189,7 +182,13 @@ impl Hub {
                         )
                 };
                 bar = bar
-                    .child(side("RED", sc.red_score, p.red, sc.red_auton_bonus, sc.red_awp))
+                    .child(side(
+                        "RED",
+                        sc.red_score,
+                        p.red,
+                        sc.red_auton_bonus,
+                        sc.red_awp,
+                    ))
                     .child(center)
                     .child(side(
                         "BLUE",

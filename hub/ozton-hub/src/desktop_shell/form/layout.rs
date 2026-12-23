@@ -1,4 +1,5 @@
 use super::*;
+use crate::theme::ui_px;
 impl Form<'_, '_> {
     pub fn scope<R>(&mut self, key: impl Hash, body: impl FnOnce(&mut Self) -> R) -> R {
         let old = self.scope;
@@ -100,10 +101,10 @@ impl Form<'_, '_> {
             .flex()
             .items_center()
             .justify_center()
-            .h(px(26.))
+            .h(ui_px(26.))
             .px_1p5()
-            .rounded(px(4.))
-            .text_size(px(12.))
+            .rounded(ui_px(4.))
+            .text_size(ui_px(12.))
             .font_weight(if active {
                 FontWeight::SEMIBOLD
             } else {
@@ -150,12 +151,12 @@ impl Form<'_, '_> {
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(28.))
+            .h(ui_px(28.))
             .px_2()
             .rounded_md()
             .cursor_pointer()
             .hover(move |s| s.bg(p.raised))
-            .text_size(px(12.))
+            .text_size(ui_px(12.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(if expanded { p.text } else { p.muted })
             .child(
@@ -183,7 +184,11 @@ impl Form<'_, '_> {
         self.fields.expanded[&id].then(|| {
             self.scope(id, |ui| {
                 ui.container(
-                    column().pl_3().pt_1().border_l_1().border_color(ui.p.border),
+                    column()
+                        .pl_3()
+                        .pt_1()
+                        .border_l_1()
+                        .border_color(ui.p.border),
                     body,
                 )
             })
@@ -207,11 +212,11 @@ impl Form<'_, '_> {
             .items_center()
             .justify_between()
             .w_full()
-            .h(px(32.))
+            .h(ui_px(32.))
             .px_2p5()
             .cursor_pointer()
             .hover(move |s| s.bg(p.raised))
-            .text_size(px(12.))
+            .text_size(ui_px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.text)
             .child(title)

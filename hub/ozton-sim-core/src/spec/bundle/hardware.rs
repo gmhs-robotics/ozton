@@ -23,6 +23,7 @@ pub enum GroupMember {
     Joint(String),
     GearRelation(String),
     RubberBand(String),
+    Polycarbonate(String),
 }
 
 impl CadSensorKind {

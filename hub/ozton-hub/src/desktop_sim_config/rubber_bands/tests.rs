@@ -20,6 +20,7 @@ fn selects_two_named_connectors_without_saving_an_empty_force_curve() {
     let anchors = &bundle.constraints.connectors;
     let band = RubberBand {
         anchors: ["Frame Hook".into(), "Pod Hook".into()],
+        spec: None,
         tension_curve: vec![TensionSample::default(); 2],
     };
     assert_eq!(

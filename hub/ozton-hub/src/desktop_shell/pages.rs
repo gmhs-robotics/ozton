@@ -6,17 +6,10 @@ pub(crate) enum Page {
     Field,
     Runs,
     Deploy,
-    Settings,
 }
 
 impl Page {
-    pub(crate) const ALL: [Self; 5] = [
-        Self::Robot,
-        Self::Field,
-        Self::Runs,
-        Self::Deploy,
-        Self::Settings,
-    ];
+    pub(crate) const ALL: [Self; 4] = [Self::Robot, Self::Field, Self::Runs, Self::Deploy];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -24,7 +17,6 @@ impl Page {
             Self::Field => "Field",
             Self::Runs => "Recordings",
             Self::Deploy => "Firmware",
-            Self::Settings => "Settings",
         }
     }
 
@@ -34,7 +26,6 @@ impl Page {
             Self::Field => "View and tile live USB, camera, simulation and replay sessions",
             Self::Runs => "Browse, import, and delete recorded runs",
             Self::Deploy => "Build release firmware and upload over USB/controller",
-            Self::Settings => "Change appearance and view agent MCP connection details",
         }
     }
 }
@@ -43,18 +34,7 @@ impl Model {
     pub(super) fn page_form(&mut self, ui: &mut Form) {
         match self.page {
             Page::Robot => self.robot_ui(ui),
-            Page::Deploy => {
-                let blocked = self.build_blocked();
-                if self
-                    .deployment
-                    .ui(ui, blocked, self.field.usb_active() || self.terminal.busy())
-                {
-                    self.start_build();
-                }
-                self.firmware_pipeline(ui);
-            }
-            Page::Runs => self.runs_ui(ui),
-            Page::Settings => self.settings_ui(ui),
+            Page::Deploy | Page::Runs => {}
             Page::Field => self.field_inspector(ui),
         }
     }

@@ -210,51 +210,47 @@ fn gear_relations_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
 
 fn wheel_friction_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
     let mut edited = false;
-    let header = format!(
-        "Wheel Treads ({})",
-        bundle.constraints.wheels.len()
-    );
-    ui.section(header,false,|ui| {
-            ui.label(
-                "Wheel grip comes from the tread material and the surface it contacts.",
-            );
-            ui.table("wheel_friction_override_grid",|ui| {
-                    ui.strong("Wheel");
-                    ui.strong("Type");
-                    ui.strong("");
-                    ui.end_row();
+    let header = format!("Wheel Treads ({})", bundle.constraints.wheels.len());
+    ui.section(header, false, |ui| {
+        ui.label("Wheel grip comes from the tread material and the surface it contacts.");
+        ui.table("wheel_friction_override_grid", |ui| {
+            ui.strong("Wheel");
+            ui.strong("Type");
+            ui.strong("");
+            ui.end_row();
 
-                    for wheel in &bundle.constraints.wheels {
-                        let ov = bundle.overrides.wheel_friction.get(&wheel.body_id).cloned();
-                        let mut kind = ov.as_ref().and_then(|o| o.kind).unwrap_or(wheel.default_kind);
-                        ui.label(format!(
-                            "{} ({:.2}\")",
-                            compact_cad_label(&wheel.name),
-                            wheel.radius_m * 2.0 / 0.0254
-                        ))
-                        ;
-                        let prev_kind = kind;
-                        ui.menu(wheel_kind_label(kind),|ui| {
-                                ui.choice(&mut kind, WheelSurfaceKind::Omni, "Omni");
-                                ui.choice(&mut kind, WheelSurfaceKind::Traction, "Traction");
-                            });
-                        if kind != prev_kind {
-                            bundle.overrides.wheel_friction.insert(
-                                wheel.body_id.clone(),
-                                WheelFrictionOverride { kind: Some(kind) },
-                            );
-                            edited = true;
-                        }
-                        let has_ov = bundle.overrides.wheel_friction.contains_key(&wheel.body_id);
-                        if ui.enabled_action(has_ov,"Reset")
-                        {
-                            bundle.overrides.wheel_friction.remove(&wheel.body_id);
-                            edited = true;
-                        }
-                        ui.end_row();
-                    }
+            for wheel in &bundle.constraints.wheels {
+                let ov = bundle.overrides.wheel_friction.get(&wheel.body_id).cloned();
+                let mut kind = ov
+                    .as_ref()
+                    .and_then(|o| o.kind)
+                    .unwrap_or(wheel.default_kind);
+                ui.label(format!(
+                    "{} ({:.2}\")",
+                    compact_cad_label(&wheel.name),
+                    wheel.radius_m * 2.0 / 0.0254
+                ));
+                let prev_kind = kind;
+                ui.menu(wheel_kind_label(kind), |ui| {
+                    ui.choice(&mut kind, WheelSurfaceKind::Omni, "Omni");
+                    ui.choice(&mut kind, WheelSurfaceKind::Traction, "Traction");
                 });
+                if kind != prev_kind {
+                    bundle.overrides.wheel_friction.insert(
+                        wheel.body_id.clone(),
+                        WheelFrictionOverride { kind: Some(kind) },
+                    );
+                    edited = true;
+                }
+                let has_ov = bundle.overrides.wheel_friction.contains_key(&wheel.body_id);
+                if ui.enabled_action(has_ov, "Reset") {
+                    bundle.overrides.wheel_friction.remove(&wheel.body_id);
+                    edited = true;
+                }
+                ui.end_row();
+            }
         });
+    });
     edited
 }
 

@@ -57,6 +57,8 @@ pub fn add_wheel_assembly(
             restitution: 0.05,
             is_sensor: false,
             surface,
+            occurrence: Vec::new(),
+            optically_clear: false,
         }],
         mesh_node: Some(body_id.clone()),
     });

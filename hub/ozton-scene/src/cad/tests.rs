@@ -47,7 +47,8 @@ fn overrides_are_per_occurrence_and_validated() {
             .join("../../examples/drivetrain-28002a/cad/robot.ozcad/meshes.glb"),
     )
     .unwrap();
-    let assembly = resolve(&doc, &[]).unwrap();
+    let empty = BTreeMap::new();
+    let assembly = resolve(&doc, &[], &empty).unwrap();
     let candidate = assembly
         .instances
         .iter()
@@ -65,7 +66,7 @@ fn overrides_are_per_occurrence_and_validated() {
         occurrence: candidate.path.clone(),
         slots: vec![slot.into()],
     };
-    let changed = resolve(&doc, &[rule("brass")]).unwrap();
+    let changed = resolve(&doc, &[rule("brass")], &empty).unwrap();
     assert_eq!(changed.variants.len(), assembly.variants.len() + 1);
     assert_eq!(
         changed.variants[changed
@@ -77,15 +78,29 @@ fn overrides_are_per_occurrence_and_validated() {
             .slots,
         ["brass"]
     );
-    assert!(resolve(&doc, &[rule("unknown")]).is_err());
-    assert!(resolve(&doc, &[rule("brass"), rule("brass")]).is_err());
+    let mut component_materials = BTreeMap::new();
+    component_materials.insert(candidate.path.clone(), "polycarbonate".into());
+    let poly = resolve(&doc, &[], &component_materials).unwrap();
+    assert_eq!(
+        poly.variants[poly
+            .instances
+            .iter()
+            .find(|i| i.path == candidate.path)
+            .unwrap()
+            .mesh]
+            .slots,
+        ["polycarbonate"]
+    );
+    assert!(resolve(&doc, &[rule("unknown")], &empty).is_err());
+    assert!(resolve(&doc, &[rule("brass"), rule("brass")], &empty).is_err());
     assert!(
         resolve(
             &doc,
             &[Override {
                 slots: vec![],
                 ..rule("steel")
-            }]
+            }],
+            &empty,
         )
         .is_err()
     );

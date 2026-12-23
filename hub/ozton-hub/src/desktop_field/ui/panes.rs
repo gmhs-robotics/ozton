@@ -1,10 +1,10 @@
-use gpui::{div, prelude::*, px, FontWeight};
+use gpui::{FontWeight, div, prelude::*};
 
 use super::super::{Data, Source, Tab};
-use crate::{theme, Form};
+use crate::{Form, theme, theme::ui_px};
 
 impl Tab {
-    /// Compact 3-column live pose summary (less visual clutter, monospace numbers).
+    /// Compact 3-column live pose summary (monospace numbers).
     pub(super) fn summary_inspector(&mut self, ui: &mut Form) {
         if let Some(Data::Telemetry(data)) = &self.data {
             let pose = data.session.as_ref().and_then(|s| {
@@ -38,11 +38,11 @@ impl Tab {
                     .bg(p.bg)
                     .border_1()
                     .border_color(p.border)
-                    .child(div().text_size(px(10.)).text_color(p.dim).child(label))
+                    .child(div().text_size(ui_px(10.)).text_color(p.dim).child(label))
                     .child(
                         div()
                             .font_family(theme::mono_font())
-                            .text_size(px(12.))
+                            .text_size(ui_px(12.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if ok { p.text } else { p.dim })
                             .child(value),
@@ -60,47 +60,81 @@ impl Tab {
         }
     }
 
-    pub(super) fn display_card(&mut self, ui: &mut Form) {
-        if let Some(Data::Telemetry(data)) = &self.data {
-            let default_view = self.default_view();
-            let layout = data.layout;
-            ui.card_section("Display", false, |ui| {
-                self.replay
-                    .display_inspector_rows(ui, default_view, layout);
-                self.replay.overlay_menu(ui);
-            });
-        }
-    }
-
-    pub(super) fn properties(&mut self, ui: &mut Form) {
+    pub(super) fn control_section(&mut self, ui: &mut Form) {
         match &self.data {
             Some(Data::Telemetry(data)) => {
                 if let Source::Simulation(sim) = &mut self.source {
                     sim.controls_panel(ui, data.session.is_some());
-                }
-                if let Source::Replay { run, index } = &self.source {
-                    if let Some(streams) = run.stream_timing.get(*index) {
-                        ui.card_section("Timing", false, |ui| {
-                            self.replay.recording_timing(ui, streams);
-                        });
-                    }
-                }
-                if let (Some(session), Some(report)) = (&data.session, &data.report) {
-                    ui.card_section("Details & logs", false, |ui| {
-                        self.replay.inspector(ui, session, report);
-                    });
                 } else if let Source::Usb(live) = &self.source {
-                    ui.card_section("USB details", false, |ui| {
-                        live.inspector(ui);
-                    });
+                    ui.panel(|ui| live.inspector(ui));
                 }
             }
             Some(Data::Camera(camera)) => {
                 if let Source::Camera(view) = &mut self.source {
+                    view.controls(ui);
+                    if ui.button(view.follow_label()) {
+                        view.toggle_follow(&mut self.replay);
+                    }
                     view.inspector(ui, camera);
                 }
             }
             None => {}
         }
+    }
+
+    pub(super) fn display_section(&mut self, ui: &mut Form) {
+        match &self.data {
+            Some(Data::Telemetry(data)) => {
+                let default_view = self.default_view();
+                let layout = data.layout;
+                ui.panel(|ui| {
+                    self.replay.display_inspector_rows(ui, default_view, layout);
+                });
+                ui.panel(|ui| {
+                    ui.strong("Overlays");
+                    self.replay.overlay_menu(ui);
+                });
+            }
+            Some(Data::Camera(camera)) => {
+                if let Source::Camera(view) = &mut self.source {
+                    view.controls(ui);
+                    view.inspector(ui, camera);
+                }
+            }
+            None => {
+                ui.panel(|ui| ui.weak("No active telemetry view."));
+            }
+        }
+    }
+
+    pub(super) fn telemetry_section(&mut self, ui: &mut Form) {
+        if let Some(Data::Telemetry(data)) = &self.data {
+            if let (Some(session), Some(_)) = (&data.session, &data.report) {
+                self.replay.telemetry_inspector(ui, session, data.layout);
+                return;
+            }
+        }
+        ui.panel(|ui| ui.weak("Start a simulation or open a recording to inspect telemetry."));
+    }
+
+    pub(super) fn logs_section(&mut self, ui: &mut Form) {
+        if let Source::Replay { run, index } = &self.source {
+            if let Some(streams) = run.stream_timing.get(*index) {
+                ui.card_section("Stream timing", false, |ui| {
+                    self.replay.recording_timing(ui, streams);
+                });
+            }
+        }
+        if let Some(Data::Telemetry(data)) = &self.data {
+            if let (Some(session), Some(report)) = (&data.session, &data.report) {
+                self.replay.initialize_channels(session);
+                self.replay.logs_and_graphs_inspector(ui, session, report);
+                if self.replay.show_plots {
+                    self.replay.plots(ui, session);
+                }
+                return;
+            }
+        }
+        ui.panel(|ui| ui.weak("No active telemetry session."));
     }
 }

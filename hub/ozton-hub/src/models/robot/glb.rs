@@ -1,5 +1,5 @@
 //! Decode robot GLB meshes once, preserving assembly instances and Onshape occurrence paths.
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 use crate::{
     models::gpu::{GpuMesh, GpuVertex},
@@ -11,6 +11,7 @@ pub(super) struct Mesh {
     pub min: Vec3,
     pub max: Vec3,
     pub triangles: usize,
+    pub volume_m3: f64,
 }
 
 pub(super) use ozton_scene::cad::Instance;
@@ -21,7 +22,15 @@ pub(super) struct Assembly {
 }
 
 impl Assembly {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn load(path: &Path) -> Result<Self, String> {
+        Self::load_with_materials(path, &BTreeMap::new())
+    }
+
+    pub fn load_with_materials(
+        path: &Path,
+        component_materials: &BTreeMap<Vec<String>, String>,
+    ) -> Result<Self, String> {
         let gltf = gltf::Gltf::open(path).map_err(|error| {
             let message = error.to_string();
             if message.contains("bufferView: Missing data") {
@@ -34,7 +43,7 @@ impl Assembly {
             }
         })?;
         let binary = gltf.blob.as_deref().ok_or("Expected embedded GLB buffer")?;
-        let assembly = ozton_scene::cad::load(&gltf, path)?;
+        let assembly = ozton_scene::cad::load_with_materials(&gltf, path, component_materials)?;
         for name in assembly.unmatched {
             crate::desktop_journal::event(
                 "WARN",
@@ -187,12 +196,23 @@ impl Mesh {
             return Ok(None);
         }
 
+        let mut signed_vol6 = 0.0_f64;
+        for p in &prims {
+            for tri in p.indices.as_chunks::<3>().0 {
+                let a = glam::DVec3::from(p.vertices[tri[0] as usize].pos.map(f64::from));
+                let b = glam::DVec3::from(p.vertices[tri[1] as usize].pos.map(f64::from));
+                let c = glam::DVec3::from(p.vertices[tri[2] as usize].pos.map(f64::from));
+                signed_vol6 += a.dot(b.cross(c));
+            }
+        }
+        let volume_m3 = signed_vol6.abs() / 6.0;
         let gpu = super::simplify::build(&prims, min, max);
         Ok(Some(Self {
             triangles: gpu.triangles(),
             gpu,
             min,
             max,
+            volume_m3,
         }))
     }
 }

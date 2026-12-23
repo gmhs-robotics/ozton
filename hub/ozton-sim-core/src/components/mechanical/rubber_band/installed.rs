@@ -42,6 +42,7 @@ mod tests {
         let mut installed = InstalledBand {
             band: RubberBand {
                 anchors: ["frame".into(), "pod".into()],
+                spec: None,
                 tension_curve: vec![
                     TensionSample {
                         spacing_m: 0.5,

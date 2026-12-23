@@ -17,7 +17,8 @@ use cache::{read_cached_base, save_cached_base};
 pub use patch::build_patch;
 use patch::{DIFF_MAX_SIZE, gzip_compress, validate_diff_size};
 use tokio::time::sleep;
-use transfer::{brain_file_metadata, upload_file_chunked};
+pub(crate) use transfer::brain_file_metadata;
+use transfer::upload_file_chunked;
 use vex_v5_serial::{
     commands::file::USER_PROGRAM_LOAD_ADDR,
     protocol::{VEX_CRC32, cdc2::file::FileExitAction},

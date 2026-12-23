@@ -5,7 +5,7 @@ use super::{
     brain_overlay::{BrainCorner, BrainDock},
     *,
 };
-use crate::{clipboard, desktop_field::SplitMode, desktop_replay::SceneView, theme};
+use crate::{clipboard, desktop_field::SplitMode, desktop_replay::SceneView, theme, theme::ui_px};
 
 type MenuAction = Rc<dyn Fn(&mut Hub, &mut Window, &mut Context<Hub>)>;
 
@@ -105,15 +105,23 @@ impl Hub {
             }
         });
         let vp = w.viewport_size();
-        let max_x = (f32::from(vp.width) - width - 8.0).max(8.0);
-        let max_y = (f32::from(vp.height) - est_height - 8.0).max(8.0);
+        let rem_size = w.rem_size();
+        let available_width = (vp.width - px(16.)).max(px(0.));
+        let available_height = (vp.height - px(16.)).max(px(0.));
+        let menu_width = ui_px(width).to_pixels(rem_size).min(available_width);
+        let menu_height = ui_px(est_height).to_pixels(rem_size).min(available_height);
+        let max_x = f32::from(available_width - menu_width + px(8.));
+        let max_y = f32::from(available_height - menu_height + px(8.));
         let x = f32::from(menu.position.x).clamp(8.0, max_x);
         let y = f32::from(menu.position.y).clamp(8.0, max_y);
 
         let mut list = div()
+            .id("context-menu-list")
             .flex()
             .flex_col()
-            .w(px(width))
+            .w(menu_width)
+            .max_h(available_height)
+            .overflow_y_scroll()
             .py_1()
             .rounded_lg()
             .border_1()
@@ -121,7 +129,7 @@ impl Hub {
             .bg(p.raised)
             .shadow_lg()
             .font_family(theme::ui_font())
-            .text_size(px(12.))
+            .text_size(ui_px(12.))
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
@@ -135,15 +143,16 @@ impl Hub {
         for (idx, item) in menu.items.iter().enumerate() {
             match item {
                 MenuItem::Separator => {
-                    list = list.child(div().h_px().my_1().mx_2().bg(p.border));
+                    list = list.child(div().flex_none().h_px().my_1().mx_2().bg(p.border));
                 }
                 MenuItem::Header(title) => {
                     list = list.child(
                         div()
+                            .flex_none()
                             .px_3()
                             .pt_1()
                             .pb_0p5()
-                            .text_size(px(10.))
+                            .text_size(ui_px(10.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.dim)
                             .child(*title),
@@ -178,9 +187,10 @@ impl Hub {
                     let row = div()
                         .id(("ctx-item", idx))
                         .flex()
+                        .flex_none()
                         .items_center()
                         .justify_between()
-                        .h(px(28.))
+                        .h(ui_px(28.))
                         .mx_1()
                         .px_2()
                         .rounded_md()
@@ -201,16 +211,19 @@ impl Hub {
                                 .gap_2()
                                 .min_w_0()
                                 .child(
-                                    div().w(px(16.)).flex().items_center().justify_center().children(
-                                        glyph.map(|g| icon(g, icon_col)),
-                                    ),
+                                    div()
+                                        .w(ui_px(16.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .children(glyph.map(|g| icon(g, icon_col))),
                                 )
                                 .child(div().truncate().child(label.clone())),
                         )
                         .children(shortcut.map(|s| {
                             div()
                                 .font_family(theme::mono_font())
-                                .text_size(px(10.))
+                                .text_size(ui_px(10.))
                                 .text_color(p.dim)
                                 .child(s)
                         }));
@@ -249,9 +262,14 @@ impl Hub {
             act("Fit view", Some("corner"), Some("F"), move |hub, _, _| {
                 hub.camera(id, |r, _, _| r.fit_view());
             }),
-            act("Reset camera", Some("refresh"), Some("Home"), move |hub, _, _| {
-                hub.camera(id, |r, _, _| r.reset_camera());
-            }),
+            act(
+                "Reset camera",
+                Some("refresh"),
+                Some("Home"),
+                move |hub, _, _| {
+                    hub.camera(id, |r, _, _| r.reset_camera());
+                },
+            ),
             act("Top-down view", None, None, move |hub, _, _| {
                 hub.camera(id, |r, _, _| r.top = true);
             }),
@@ -299,36 +317,48 @@ impl Hub {
             }));
             items.push(MenuItem::Separator);
             items.push(MenuItem::Header("ROBOT & BRAIN"));
-            items.push(act("Inspect robot state…", Some("info"), None, |hub, _, cx| {
-                hub.open_tech_inspector(cx);
-            }));
             items.push(act(
-                if self.brain.dock == BrainDock::PopOut {
-                    "Dock V5 Brain to corner"
-                } else {
-                    "Pop out V5 Brain…"
-                },
-                Some("popout"),
+                "Inspect robot state…",
+                Some("info"),
                 None,
-                |hub, _, _| {
-                    hub.brain.dock = if hub.brain.dock == BrainDock::PopOut {
-                        BrainDock::Corner
-                    } else {
-                        BrainDock::PopOut
-                    };
+                |hub, _, cx| {
+                    hub.open_tech_inspector(cx);
                 },
             ));
-            items.push(toggle(
-                "Show V5 Brain overlay",
-                self.brain.dock == BrainDock::Corner,
-                |hub, _, _| {
-                    hub.brain.dock = if hub.brain.dock == BrainDock::Corner {
-                        BrainDock::Hidden
-                    } else {
-                        BrainDock::Corner
-                    };
-                },
-            ));
+            if let Some(tab) = self.model.field.tabs.iter().find(|t| t.id == id) {
+                if brain_overlay::tab_has_sim_brain(tab) {
+                    let hidden = self.brain.is_hidden(id);
+                    items.push(act(
+                        if self.brain.dock == BrainDock::PopOut {
+                            "Dock V5 Brain to corner"
+                        } else {
+                            "Pop out V5 Brain…"
+                        },
+                        Some("popout"),
+                        None,
+                        move |hub, _, _| {
+                            hub.brain.set_hidden(id, false);
+                            hub.brain.dock = if hub.brain.dock == BrainDock::PopOut {
+                                BrainDock::Corner
+                            } else {
+                                BrainDock::PopOut
+                            };
+                        },
+                    ));
+                    items.push(toggle(
+                        "Show V5 Brain overlay",
+                        self.brain.dock == BrainDock::Corner && !hidden,
+                        move |hub, _, _| {
+                            if hub.brain.is_hidden(id) {
+                                hub.brain.set_hidden(id, false);
+                                hub.brain.dock = BrainDock::Corner;
+                            } else {
+                                hub.brain.set_hidden(id, true);
+                            }
+                        },
+                    ));
+                }
+            }
             if let Some(tab) = self.model.field.tabs.iter().find(|t| t.id == id) {
                 if let Some(Data::Telemetry(d)) = &tab.data {
                     if let Some(s) = &d.session {
@@ -355,67 +385,93 @@ impl Hub {
             }
         }
         items.push(MenuItem::Separator);
-        items.push(act("Quick Actions…", Some("search"), Some("F1"), |hub, _, _| {
-            hub.model.open_quick_actions();
-        }));
+        items.push(act(
+            "Quick Actions…",
+            Some("search"),
+            Some("F1"),
+            |hub, _, _| {
+                hub.model.open_quick_actions();
+            },
+        ));
         items
     }
 
-    pub(super) fn brain_menu_items(&self) -> Vec<MenuItem> {
+    pub(super) fn brain_menu_items(&self, id: u64) -> Vec<MenuItem> {
         let mut items = vec![
             MenuItem::Header("V5 BRAIN"),
             act("Pop out window", Some("popout"), None, |hub, _, _| {
                 hub.brain.dock = BrainDock::PopOut;
             }),
+            act("Reset position", Some("refresh"), None, |hub, _, _| {
+                hub.brain.dock_corner(BrainCorner::BottomLeft);
+            }),
         ];
         items.push(MenuItem::Separator);
-        items.push(MenuItem::Header("CORNER"));
+        items.push(MenuItem::Header("SNAP TO CORNER"));
         for corner in BrainCorner::ALL {
             items.push(toggle(
                 corner.label(),
-                self.brain.dock == BrainDock::Corner && self.brain.corner == corner,
+                self.brain.dock == BrainDock::Corner
+                    && self.brain.position.is_none()
+                    && self.brain.corner == corner,
                 move |hub, _, _| {
-                    hub.brain.dock = BrainDock::Corner;
-                    hub.brain.corner = corner;
+                    hub.brain.dock_corner(corner);
                 },
             ));
         }
         items.push(MenuItem::Separator);
-        items.push(MenuItem::Header("SIZE"));
-        for (label, width) in [("Small", 210.0), ("Medium", 272.0), ("Large", 380.0)] {
+        items.push(MenuItem::Header("PIXEL SCALE"));
+        let active_scale = self.brain.effective_scale(self.brain.last_display_scale);
+        for k in 1..=4u32 {
             items.push(toggle(
-                label,
-                (self.brain.width - width).abs() < 12.0,
+                format!("{k}× ({}×{})", 480 * k, 272 * k),
+                active_scale == k,
                 move |hub, _, _| {
-                    hub.brain.set_width(width);
+                    hub.brain.set_scale(k);
                 },
             ));
         }
         items.push(MenuItem::Separator);
-        items.push(act("Hide V5 Brain", Some("close"), None, |hub, _, _| {
-            hub.brain.dock = BrainDock::Hidden;
-        }));
+        items.push(act(
+            "Hide V5 Brain",
+            Some("close"),
+            None,
+            move |hub, _, _| {
+                hub.brain.set_hidden(id, true);
+            },
+        ));
         items
     }
 
     pub(super) fn tab_menu_items(&self, id: u64) -> Vec<MenuItem> {
-        let can_dup = self.model.field.tabs.iter().any(|t| {
-            t.id == id && matches!(t.source, Source::Replay { .. } | Source::Camera(_))
-        });
+        let can_dup =
+            self.model.field.tabs.iter().any(|t| {
+                t.id == id && matches!(t.source, Source::Replay { .. } | Source::Camera(_))
+            });
         let mut items = vec![
             act("Focus", Some("eye"), None, move |hub, _, _| {
                 hub.model.page = Page::Field;
                 hub.model.field.focus(id);
             }),
-            act("Inspect robot state…", Some("info"), None, move |hub, _, cx| {
-                hub.model.field.focus(id);
-                hub.open_tech_inspector(cx);
-            }),
+            act(
+                "Inspect robot state…",
+                Some("info"),
+                None,
+                move |hub, _, cx| {
+                    hub.model.field.focus(id);
+                    hub.open_tech_inspector(cx);
+                },
+            ),
         ];
         if can_dup {
-            items.push(act("Open second view", Some("split"), None, move |hub, _, _| {
-                hub.model.field.new_view_of(id);
-            }));
+            items.push(act(
+                "Open second view",
+                Some("split"),
+                None,
+                move |hub, _, _| {
+                    hub.model.field.new_view_of(id);
+                },
+            ));
         }
         items.extend([
             MenuItem::Separator,
@@ -443,11 +499,16 @@ impl Hub {
     pub(super) fn transport_menu_items(&self, id: u64, duration: f64, live: bool) -> Vec<MenuItem> {
         let mut items = vec![
             MenuItem::Header("PLAYBACK"),
-            act("Play / Pause", Some("play"), Some("Space"), move |hub, _, _| {
-                if let Some(r) = hub.model.replay(id) {
-                    r.transport(duration);
-                }
-            }),
+            act(
+                "Play / Pause",
+                Some("play"),
+                Some("Space"),
+                move |hub, _, _| {
+                    if let Some(r) = hub.model.replay(id) {
+                        r.transport(duration);
+                    }
+                },
+            ),
             act("Jump to start", Some("rewind"), None, move |hub, _, _| {
                 if let Some(r) = hub.model.replay(id) {
                     r.seek(0.);
@@ -455,11 +516,16 @@ impl Hub {
             }),
         ];
         if live {
-            items.push(act("Jump to live", Some("pulse"), None, move |hub, _, _| {
-                if let Some(r) = hub.model.replay(id) {
-                    r.jump_live(duration);
-                }
-            }));
+            items.push(act(
+                "Jump to live",
+                Some("pulse"),
+                None,
+                move |hub, _, _| {
+                    if let Some(r) = hub.model.replay(id) {
+                        r.jump_live(duration);
+                    }
+                },
+            ));
         }
         items.push(MenuItem::Separator);
         items.push(MenuItem::Header("SPEED"));
@@ -482,36 +548,62 @@ impl Hub {
             ));
         }
         items.push(MenuItem::Separator);
-        items.push(act("Inspect robot state…", Some("info"), None, |hub, _, cx| {
-            hub.open_tech_inspector(cx);
-        }));
+        items.push(act(
+            "Inspect robot state…",
+            Some("info"),
+            None,
+            |hub, _, cx| {
+                hub.open_tech_inspector(cx);
+            },
+        ));
         items
     }
 
     pub(super) fn global_menu_items(&self) -> Vec<MenuItem> {
         let mut items = vec![
-            act("Quick Actions…", Some("search"), Some("F1"), |hub, _, _| {
-                hub.model.open_quick_actions();
-            }),
+            act(
+                "Quick Actions…",
+                Some("search"),
+                Some("F1"),
+                |hub, _, _| {
+                    hub.model.open_quick_actions();
+                },
+            ),
             act("Add source…", Some("plus"), None, |hub, _, _| {
                 hub.menu = Some(Menu::Source);
             }),
-            act("Inspect robot state…", Some("info"), None, |hub, _, cx| {
-                hub.open_tech_inspector(cx);
-            }),
+            act(
+                "Inspect robot state…",
+                Some("info"),
+                None,
+                |hub, _, cx| {
+                    hub.open_tech_inspector(cx);
+                },
+            ),
             MenuItem::Separator,
-            toggle("Show Inspector", !self.model.field.hide_sidebar, |hub, _, _| {
-                hub.toggle_inspector();
-            }),
+            toggle(
+                "Show Inspector",
+                !self.model.field.hide_sidebar,
+                |hub, _, _| {
+                    hub.toggle_inspector();
+                },
+            ),
             toggle("Show Terminal", self.model.terminal.open, |hub, _, _| {
                 hub.model.terminal.toggle();
             }),
-            toggle("Light theme", self.model.prefs.light, |hub, _, _| {
-                hub.model.prefs.light ^= true;
-            }),
+            toggle(
+                "Light theme",
+                self.last_palette.is_some_and(|p| p.is_light),
+                |hub, w, _| {
+                    hub.model
+                        .prefs
+                        .toggle_light_dark(&mut hub.model.themes, is_system_light(w));
+                    hub.model.persist_preferences();
+                },
+            ),
             MenuItem::Separator,
-            act("Settings", Some("gear"), None, |hub, _, _| {
-                hub.model.page = Page::Settings;
+            act("Settings", Some("gear"), Some("Ctrl+,"), |hub, w, cx| {
+                hub.open_settings(settings::SettingsSection::General, w, cx);
             }),
         ];
         if self.model.page == Page::Field {

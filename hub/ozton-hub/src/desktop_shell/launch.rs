@@ -1,9 +1,10 @@
 use super::{navigator::button, *};
+use crate::theme::ui_px;
 impl Hub {
     pub(super) fn launch(&self, p: Palette, w: &Window, cx: &Context<Self>) -> Div {
         let mut recent = div().flex().flex_col().flex_1().min_w_0().gap_2().child(
             div()
-                .text_size(px(11.))
+                .text_size(ui_px(11.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.dim)
                 .child("RECENT PROJECTS"),
@@ -30,7 +31,7 @@ impl Hub {
                     .child(
                         div().min_w_0().flex_1().child(name).child(
                             div()
-                                .text_size(px(12.))
+                                .text_size(ui_px(12.))
                                 .text_color(p.dim)
                                 .truncate()
                                 .child(folder.display().to_string()),
@@ -49,7 +50,7 @@ impl Hub {
             .flex()
             .flex_col()
             .gap_2()
-            .w(px(226.))
+            .w(ui_px(226.))
             .child(
                 div()
                     .id("open-project")
@@ -57,7 +58,7 @@ impl Hub {
                     .items_center()
                     .justify_center()
                     .gap_2()
-                    .h(px(38.))
+                    .h(ui_px(38.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .rounded_md()
                     .bg(p.accent)
@@ -76,7 +77,7 @@ impl Hub {
                     h.model.new_project()
                 })
                 .bg(p.raised)
-                .h(px(38.))
+                .h(ui_px(38.))
                 .border_1()
                 .border_color(p.border),
             )
@@ -84,22 +85,53 @@ impl Hub {
                 button("open-log", "record", "Open recording…", p, cx, |h| {
                     h.model.open_recording()
                 })
-                .h(px(38.)),
+                .h(ui_px(38.)),
             );
-        div().flex().flex_1().items_center().justify_center().child(
-            div()
-                .w(px(720.))
-                .max_w_full()
-                .px_6()
-                .child(brand(self.model.prefs.light, 32.).mb_8())
-                .child(
-                    div()
-                        .flex()
-                        .gap_12()
-                        .when(w.viewport_size().width < px(710.), |el| el.flex_col())
-                        .child(actions)
-                        .child(recent),
-                ),
-        )
+        div()
+            .relative()
+            .flex()
+            .flex_1()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .w(ui_px(720.))
+                    .max_w_full()
+                    .px_6()
+                    .child(brand(p.is_light, 32.).mb_8())
+                    .child(
+                        div()
+                            .flex()
+                            .gap_12()
+                            .when(
+                                w.viewport_size().width < ui_px(710.).to_pixels(w.rem_size()),
+                                |el| el.flex_col(),
+                            )
+                            .child(actions)
+                            .child(recent),
+                    ),
+            )
+            .child(
+                div()
+                    .id("launch-settings-btn")
+                    .absolute()
+                    .left_3()
+                    .bottom_3()
+                    .size(ui_px(34.))
+                    .rounded_lg()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(move |el| el.bg(p.raised))
+                    .tooltip(|w, cx| {
+                        gpui_component::tooltip::Tooltip::new("Settings (Ctrl+,)").build(w, cx)
+                    })
+                    .child(icon("gear", p.muted))
+                    .on_click(cx.listener(|hub, _, w, cx| {
+                        hub.toggle_settings(w, cx);
+                        cx.notify();
+                    })),
+            )
     }
 }

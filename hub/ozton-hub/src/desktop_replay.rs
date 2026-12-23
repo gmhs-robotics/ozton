@@ -2,6 +2,7 @@
 use std::collections::HashMap;
 
 pub(crate) use scene_view::SceneView;
+pub(crate) use view_cube::CubeHit;
 
 use crate::{render3d::*, scene, Form};
 
@@ -39,6 +40,7 @@ pub struct Replay {
     distance: f32,
     pub(crate) pan: Vec3,
     user_adjusted: bool,
+    view_transition: Option<navigation::ViewTransition>,
 
     tab: usize,
     filter: String,
@@ -77,6 +79,7 @@ impl Default for Replay {
             distance: DEFAULT_CAMERA_DISTANCE,
             pan: Vec3::ZERO,
             user_adjusted: false,
+            view_transition: None,
 
             tab: 0,
             filter: String::new(),
@@ -109,7 +112,22 @@ impl Replay {
     pub fn reset(&mut self) {
         *self = Self::default();
     }
+    pub(crate) fn apply_render_prefs(
+        &mut self,
+        orthographic: bool,
+        detail: bool,
+        reflections: bool,
+        full_cad: bool,
+        show_stats: bool,
+    ) {
+        self.orthographic = orthographic;
+        self.effects.detail = detail;
+        self.effects.reflections = reflections;
+        self.effects.full_cad = full_cad;
+        self.show_statistics = show_stats;
+    }
     pub fn reset_camera(&mut self) {
+        self.view_transition = None;
         self.az = DEFAULT_CAMERA_AZIMUTH;
         self.pitch = DEFAULT_CAMERA_PITCH;
         self.top = false;
@@ -273,6 +291,7 @@ impl Replay {
     }
 
     pub fn orbit_from_camera(&mut self, eye: Vec3, forward: Vec3) {
+        self.view_transition = None;
         self.orthographic = false;
         self.magnification = 1.;
         self.lens_shift = Vec2::ZERO;
@@ -292,18 +311,7 @@ impl Replay {
         self.user_adjusted = true;
     }
     fn axes(&self) -> (Vec3, Vec3) {
-        if self.top {
-            (Vec3::X, vec3(0.0, 0.0, -1.0))
-        } else {
-            (
-                vec3(self.az.cos(), 0.0, -self.az.sin()),
-                vec3(
-                    -self.pitch.sin() * self.az.sin(),
-                    self.pitch.cos(),
-                    -self.pitch.sin() * self.az.cos(),
-                ),
-            )
-        }
+        navigation::axes_for(self.az, self.pitch, self.top)
     }
 }
 
@@ -313,4 +321,5 @@ mod navigation;
 mod recording_timing;
 mod scene_view;
 mod timeline;
+mod view_cube;
 mod viewport;

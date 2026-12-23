@@ -1,6 +1,7 @@
 use navigator::{button, source_glyph};
 
 use super::*;
+use crate::theme::ui_px;
 impl Hub {
     pub(super) fn sessions(&self, p: Palette, cx: &Context<Self>) -> Div {
         let mut tabs = div()
@@ -22,7 +23,7 @@ impl Hub {
                     .pr_1()
                     .items_center()
                     .cursor_pointer()
-                    .h(px(44.))
+                    .h(ui_px(44.))
                     .border_b_2()
                     .border_color(if active { p.accent } else { p.bg })
                     .when(active, |el| el.bg(p.raised))
@@ -30,7 +31,7 @@ impl Hub {
                         source_glyph(&tab.source),
                         if active { p.accent } else { p.dim },
                     ))
-                    .child(div().max_w(px(176.)).truncate().child(tab.title()))
+                    .child(div().max_w(ui_px(176.)).truncate().child(tab.title()))
                     .child(button(("close", id), "close", "", p, cx, move |hub| {
                         hub.model.field.request_close(id)
                     }))
@@ -53,7 +54,7 @@ impl Hub {
             .flex()
             .flex_none()
             .items_center()
-            .h(px(44.))
+            .h(ui_px(44.))
             .border_b_1()
             .border_color(p.border)
             .pr_2()
