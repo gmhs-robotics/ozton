@@ -179,6 +179,7 @@ pub(super) fn analyze_rollout_capture(
 
     Ok(RolloutOutcome {
         success: None,
+        behavior: None,
         failed_criteria: vec![],
         seed,
         completed,

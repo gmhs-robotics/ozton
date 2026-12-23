@@ -3,16 +3,10 @@ use ozton_sim_core::{competition::MatchTiming, MatchMode};
 use crate::Form;
 
 pub(super) fn preset(mode: MatchMode) -> MatchTiming {
-    let autonomous_s = match mode {
-        MatchMode::DriverSkills => 0,
-        MatchMode::CodingSkills => 60,
-        _ => return MatchTiming::default(),
-    };
-    MatchTiming {
-        ready_s: 3,
-        autonomous_s,
-        intermission_s: 0,
-        driver_s: 60 - autonomous_s,
+    match mode {
+        MatchMode::DriverSkills => MatchTiming::skills(true),
+        MatchMode::CodingSkills => MatchTiming::skills(false),
+        _ => MatchTiming::default(),
     }
 }
 

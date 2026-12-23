@@ -100,7 +100,29 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
         SimRobotSpec::discover(&cfg.project_root).map_err(|e| OptError::Sim(e.to_string()))?;
     let binary = build_host_sim_binary(&cfg.project_root)?;
     let pool = build_rayon_pool(cfg.workers)?;
-    let empty_env = BTreeMap::new();
+    let mut env = BTreeMap::new();
+    if let Some(mode) = &cfg.mode {
+        env.insert("OZTON_SIM_MODE".into(), mode.clone());
+    }
+    if let Some(timing) = cfg.timing {
+        env.insert("OZTON_SIM_TIMING".into(), serde_json::to_string(&timing)?);
+    }
+    if cfg.behavior_stress {
+        env.insert("OZTON_SIM_BEHAVIOR_STRESS".into(), "1".into());
+    }
+    let profiles =
+        ozton_sim_core::behavior::Library::load(&cfg.project_root).map_err(OptError::Sim)?;
+    let captures = if profiles.assigned(&cfg.route).is_empty() {
+        None
+    } else {
+        env.insert("OZTON_SIM_DISPLAY".into(), "0".into());
+        let dir = cfg
+            .project_root
+            .join("runs")
+            .join(format!("batch-{}", rollout::next_unique_tag()));
+        std::fs::create_dir_all(&dir)?;
+        Some(dir)
+    };
 
     let outcomes: Vec<RolloutOutcome> = pool.install(|| {
         cfg.seeds
@@ -115,6 +137,7 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
                 } else {
                     None
                 };
+                let log = captures.as_ref().map(|dir| dir.join(format!("{seed}.log")));
                 let req = SingleRolloutRequest {
                     binary: &binary,
                     project_root: &cfg.project_root,
@@ -125,8 +148,8 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
                     pose_jitter: jitter,
                     physics_params: None,
                     params_file: None,
-                    save_log_path: None,
-                    env_overrides: &empty_env,
+                    save_log_path: log.as_deref(),
+                    env_overrides: &env,
                     robot_spec: Some(&spec),
                 };
                 run_single_rollout(&req)

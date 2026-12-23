@@ -17,6 +17,12 @@ Agents should build once (`cargo build --release --locked --manifest-path hub/Ca
 
 All analysis commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. The CLI-only export command emits JSONL or human-readable text. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes recording analysis and simulation over local JSON-RPC stdio. Configure the agent with the absolute binary path and args `["mcp"]`. Call `workspace_state` for the active Hub project and recording. Use `sim_run`, `compare_poses`, and `fuse_poses` for headless simulation and localization analysis.
 
+## Simulation behavior profiles
+
+Use `behaviors_read(directory)` to load the version 1 project library. `behaviors_save(directory, document_json)` validates and replaces the full document. Preserve unrelated profiles and assignments. `behaviors_assign(directory, route, names_json)` sets just that route's ordered list. Encode the document and names as JSON strings. CLI equivalents use hyphens. See `examples/drivetrain-28002a/behaviors.json` and the simulator guide for node examples and port order.
+
+For a timed skills run, use `sim_run` or `sim_batch` with `field=override_skills`, `duration_s=63` and `mode=coding_skills` or `driver_skills`. Inventory defaults to `regulation`. Use `inventory=stress` for explicitly unlimited supply tests. Report seed, mode, first failure, release and capture counts, and replay path. A release alone says nothing about intake retention.
+
 ## Typical agent workflow
 
 1. Inspect a log. Verify build provenance, sessions, clock offset, mode intervals, registration and recorded outcome. Preserve source line numbers. Do not infer actual contact or score from estimated pose.

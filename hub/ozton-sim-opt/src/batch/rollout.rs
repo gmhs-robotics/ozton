@@ -25,7 +25,7 @@ impl Drop for TempFileGuard {
     }
 }
 
-fn next_unique_tag() -> u64 {
+pub(super) fn next_unique_tag() -> u64 {
     let seq = UNIQUE_SEQ.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -77,7 +77,19 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         .map_err(|e| OptError::Sim(format!("Could not bind sim IPC socket: {e}")))?;
     listener.set_nonblocking(true)?;
 
+    use ozton_sim_core::behavior::{Library, Report, Trace};
+    let profiles = Library::load(req.project_root).map_err(OptError::Sim)?;
+    let assigned = !profiles.assigned(req.route).is_empty();
+    let trace = req
+        .save_log_path
+        .map(Trace::path)
+        .unwrap_or_else(|| socket_dir.path().join("behavior.jsonl"));
     let mut cmd = Command::new(req.binary);
+    cmd.env_remove(Trace::ENV)
+        .env_remove("OZTON_SIM_BEHAVIOR_STRESS");
+    if assigned {
+        cmd.env(Trace::ENV, std::path::absolute(&trace)?);
+    }
     cmd.current_dir(req.project_root)
         .env("OZTON_SIM_SOCKET", &socket_path)
         .env("OZTON_SIM_ROUTE", req.route)
@@ -364,6 +376,28 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     )?;
     if let Some(goal) = goal {
         goal.evaluate(&mut outcome);
+    }
+    if assigned {
+        let report = Report::read(&trace)
+            .map_err(|e| OptError::Sim(format!("Behavior trace {}: {e}", trace.display())))?;
+        if report.events.is_empty() {
+            return Err(OptError::Sim("No behavior events recorded".into()));
+        }
+        outcome
+            .failed_criteria
+            .extend(report.failures.iter().cloned());
+        outcome.failed_criteria.extend(
+            report
+                .pending
+                .iter()
+                .map(|id| format!("{id}: unfinished assertion")),
+        );
+        if !outcome.failed_criteria.is_empty() {
+            outcome.success = Some(false)
+        } else if report.events.iter().any(|e| e.kind == "passed") && outcome.success.is_none() {
+            outcome.success = Some(outcome.stop_reason.is_none());
+        }
+        outcome.behavior = Some(report);
     }
     Ok(outcome)
 }

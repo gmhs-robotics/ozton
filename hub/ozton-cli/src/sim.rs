@@ -49,6 +49,34 @@ pub fn default_route_for_project(project_root: &Path) -> String {
     "default".into()
 }
 
+#[derive(Default)]
+pub struct Options {
+    mode: Option<String>,
+    stress: bool,
+}
+impl Options {
+    pub fn parse(args: &[String], offset: usize) -> Result<Self, String> {
+        let mode = match args.get(offset).map(String::as_str) {
+            None | Some("auto") => None,
+            Some(
+                m @ ("auton" | "driver" | "match" | "disabled" | "coding_skills" | "driver_skills"),
+            ) => Some(m.to_string()),
+            _ => {
+                return Err(
+                    "Use auto, auton, driver, match, coding_skills, driver_skills or disabled"
+                        .into(),
+                )
+            }
+        };
+        let stress = match args.get(offset + 1).map(String::as_str) {
+            None | Some("regulation") => false,
+            Some("stress") => true,
+            _ => return Err("Choose regulation or stress inventory".into()),
+        };
+        Ok(Self { mode, stress })
+    }
+}
+
 /// General-purpose single headless rollout (`sim-run`).
 pub fn run_with_options(
     project_root: &Path,
@@ -56,6 +84,7 @@ pub fn run_with_options(
     field_opt: Option<&str>,
     duration_s: f64,
     seed: u64,
+    options: Options,
 ) -> Result<Value, String> {
     if !cfg!(unix) {
         return Err("Physics simulator requires Unix sockets".into());
@@ -87,7 +116,13 @@ pub fn run_with_options(
     let pid = std::process::id();
     let capture_path = runs_dir.join(format!("sim-{stamp}-{pid}-{sequence}.log"));
 
-    let env_overrides = BTreeMap::new();
+    let mut env_overrides = BTreeMap::new();
+    if let Some(mode) = options.mode {
+        env_overrides.insert("OZTON_SIM_MODE".into(), mode);
+    }
+    if options.stress {
+        env_overrides.insert("OZTON_SIM_BEHAVIOR_STRESS".into(), "1".into());
+    }
     let req = SingleRolloutRequest {
         binary: &binary,
         project_root,
@@ -127,6 +162,7 @@ pub fn run_with_options(
         "seed": outcome.seed,
         "completed": outcome.completed,
         "success":outcome.success,
+        "behavior":outcome.behavior,
         "failed_criteria":outcome.failed_criteria,
         "route_completion_observed":outcome.completed_event.is_some(),
         "completed_event": outcome.completed_event,
@@ -154,6 +190,7 @@ pub fn run_with_options(
 }
 
 /// Parallel multi-seed simulation batch (`sim-batch`).
+#[allow(clippy::too_many_arguments)]
 pub fn batch(
     project_root: &Path,
     route: &str,
@@ -162,6 +199,7 @@ pub fn batch(
     duration_s: f64,
     [jitter_mm, heading_deg]: [f64; 2],
     workers: usize,
+    options: Options,
 ) -> Result<Value, String> {
     if !cfg!(unix) {
         return Err("Physics simulator requires Unix sockets".into());
@@ -181,6 +219,9 @@ pub fn batch(
     let seeds: Vec<u64> = (0..count).map(|_| rng.next_u64()).collect();
 
     let cfg = BatchRolloutConfig {
+        behavior_stress: options.stress,
+        mode: options.mode,
+        timing: None,
         project_root: project_root.to_path_buf(),
         field_id: field_id.clone(),
         route: route.to_owned(),

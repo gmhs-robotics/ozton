@@ -6,6 +6,7 @@ pub mod stats;
 #[cfg(test)]
 mod tests;
 
+mod behavior;
 mod input;
 mod ports;
 mod startup;
@@ -75,6 +76,7 @@ pub struct SimWorld {
     pub physics: PhysicsWorld,
     pub start_pose: (f64, f64, f64),
     pub motor_units: [V5MotorEncoderUnits; 21],
+    behavior: Option<behavior::Session>,
     pub controllers: [ControllerInput; 2],
     pub controller_lines: [[String; 3]; 2],
     pub optical_cfg: BTreeMap<u8, OpticalConfig>,
@@ -148,6 +150,9 @@ impl SimWorld {
     fn step_physics(&mut self) {
         self.update_competition();
         self.apply_controller_keyframes();
+        if let Some(session) = &mut self.behavior {
+            session.advance(&mut self.physics, &mut self.controllers);
+        }
         let disabled = self.comp_status & COMP_DISABLED != 0;
         let t0 = stats::real_wall_ns();
         self.physics.step(FIXED_DT_S, disabled);

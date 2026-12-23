@@ -29,6 +29,10 @@ pub(super) fn call(params: &Value) -> Result<Value, String> {
         }
     }
 
+    let option = |name: &str, default: &str| match input.get(name) {
+        None => Ok(default.to_owned()),
+        Some(value) => format_arg(name, "optional_string", value),
+    };
     if name == "sim_run" {
         let dir = input
             .get("directory")
@@ -57,6 +61,8 @@ pub(super) fn call(params: &Value) -> Result<Value, String> {
             field,
             duration_s,
             seed,
+            option("mode", "auto")?,
+            option("inventory", "regulation")?,
         ]);
     }
     if name == "sim_batch" {
@@ -101,6 +107,8 @@ pub(super) fn call(params: &Value) -> Result<Value, String> {
                 None => "0".into(),
                 Some(v) => format_arg("heading_jitter_deg", "optional_number", v)?,
             },
+            option("mode", "auto")?,
+            option("inventory", "regulation")?,
         ]);
     }
 

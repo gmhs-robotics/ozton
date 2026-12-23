@@ -42,6 +42,9 @@ pub(super) fn load_controller_script(path: &Path) -> VecDeque<ControllerKeyframe
 
 impl SimWorld {
     fn apply_controller_input(&mut self, input: ControllerInput) {
+        if input.id == 1 && self.behavior.as_ref().is_some_and(|s| s.owns_partner()) {
+            return;
+        }
         if let Some(slot) = self.controllers.get_mut(usize::from(input.id)) {
             *slot = input;
         }
@@ -115,6 +118,9 @@ impl SimWorld {
                 HubCommand::ResetPose(x, y, h) => {
                     self.start_pose = (x, y, h);
                     self.physics.reset_pose(x, y, h);
+                    if let Some(session) = &mut self.behavior {
+                        session.reset(self.physics.sim_time_s, &mut self.controllers);
+                    }
                 }
                 HubCommand::SetSpeed(speed) => {
                     clock::set_speed_mode(speed);
@@ -141,6 +147,9 @@ impl SimWorld {
                     // field reset. Avoid replaying elapsed physics in realtime mode.
                     let elapsed = self.physics.sim_time_s;
                     self.physics.reset_world(self.start_pose);
+                    if let Some(session) = &mut self.behavior {
+                        session.reset(elapsed, &mut self.controllers);
+                    }
                     self.physics.sim_time_s = elapsed;
                     self.last_truth_ms = now_ms - 16.0;
                     self.last_score_ms = now_ms - 200.0;

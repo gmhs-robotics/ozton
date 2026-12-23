@@ -185,6 +185,15 @@ impl Referee for Judge {
         }
         result
     }
+    fn behavior(
+        &mut self,
+        item: &serde_json::Value,
+        velocity: Option<[f64; 3]>,
+        stress: bool,
+        f: &Frame<'_>,
+    ) -> Result<Release, String> {
+        self.stock.behavior(item, velocity, stress, f)
+    }
     fn pending(&self, f: &Frame) -> Option<Release> {
         self.stock.pending(f)
     }

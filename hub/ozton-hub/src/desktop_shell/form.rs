@@ -9,6 +9,7 @@ use gpui::{prelude::*, *};
 
 use super::Hub;
 use crate::theme::{ui_px, Palette};
+mod diagram;
 mod inputs;
 mod layout;
 mod media;

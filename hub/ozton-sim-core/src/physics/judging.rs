@@ -1,3 +1,4 @@
+mod behavior;
 mod fixtures;
 mod measurement;
 mod projection;
@@ -22,6 +23,7 @@ pub(super) struct Judging {
     slides: Vec<fixtures::Slide>,
     slide_m: Vec<f64>,
     referee: Option<Box<dyn Referee>>,
+    projection_height: f64,
     zones: Vec<(Arc<str>, SharedShape, rapier3d_f64::prelude::Aabb)>,
     robot: RobotScorePose,
     phase: Phase,
@@ -46,6 +48,7 @@ impl PhysicsWorld {
             })
             .fold(0.0, f64::max)
             .max(1.);
+        self.judging.projection_height = h;
         for zone in &self.field_spec.zones {
             let points: Vec<_> = zone
                 .polygon_xy_m

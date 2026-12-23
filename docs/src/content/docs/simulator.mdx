@@ -90,6 +90,39 @@ Select **Override Match**, choose the alliance and use **Match → Standard matc
 
 Under **Release pose and curve**, set yaw, tilt and roll in degrees. The simulator applies roll about X, tilt about Y, then yaw about Z. Positive inward offsets point toward the field center from either wall. North is positive field Y. Offsets are in metres. A curve specifies where the piece would be relative to its release point after a given time in free fall. The simulator calculates a downward or level initial velocity capped at 1 m/s. Gravity, friction and collisions take over immediately. A sideways pin can bridge the opening.
 
+### Program simulated teammates
+
+Open **Field → Simulation → Behavior profiles**. Select a route, name a profile, choose **Create**, and select the enabled phases. **Assign** attaches a profile to the selected route. You can reuse a profile on several routes, or assign several in order. **Save profiles** writes `behaviors.json` in the robot project. The next simulation loads it. Use **Reload** after an agent edits the file.
+
+Use **Add node**, drag blocks to arrange them, then select a source and choose **Connect from** followed by its destination. Connect inputs in the order shown in the inspector. Click an input to disconnect it. Green shows active signals. A **Group** references a condition and its inputs in another profile. Each use has its own timers. Groups accept conditions and logic only, with no nested groups.
+
+To feed only after the intake has settled inside a loader zone, build this graph.
+
+1. Add **Zone**. Pick the load zone and the robot body that represents the intake. **Fully inside** requires the entire projected collision geometry of the selected body inside the zone. **Overlapping** accepts any intersection. The default tests the whole robot. Use **Box** to draw a smaller target on the map or **Near** for a chassis-center distance check.
+2. Connect **Zone**, **Heading**, and **Stopped** to **And**. Connect **And** to **Stable** and set the continuous hold time. The timer restarts if the robot leaves. To check autonomous arrival even if nothing drops, connect **Stable** directly to an **Assert** with a deadline.
+3. In **Sequence** add pins, cups or nested pairs in order. Choose loader, entry and orientation for each. Ordered lists repeat, shuffle draws without replacement per cycle, and weighted lists sample with replacement.
+4. Connect **Stable**, **Sequence**, then optionally **Curve** to **Release**. Add timed points in metres inward, north and down from the release. Drag targets or edit coordinates. The preview fits one initial velocity to all points by least squares. The field validates velocity and placement. Physics determines the actual flight.
+5. Set count, interval and obstruction timeout. **Once per entry** requires a fresh transition for each release. Leaving the zone cancels blocked retries. Connect **Release** to **Contact** for a touch or **Capture** for retention. Capture checks that every part center in the latest release stays within a body-local box for the specified time. For a check on every drop, connect **Release** then **Capture** to **Assert**. The next release fails the check if the previous one is still pending.
+
+Conditions sample simulated time at 100 Hz. Each enabled phase starts fresh. Choose **Match → Coding skills** or **Driver skills** to run a timed Skills period. A driver-only **Partner** node can supply the second controller while you drive. It sends neutral input when its condition is false. Only one partner output may be assigned per route. The graph runs on the simulator host and never changes robot firmware.
+
+### Stress-test the loader
+
+The drivetrain example includes two unassigned profiles. **North skills** checks for overlap and alignment within 50 seconds and feeds a three-item order across successive visits. **100 pins** tests throughput, independent of intake contact. Pick **Override Skills**, assign **100 pins**, save, and enable **Stress test**. This relaxes stock for graph releases only. Phase restrictions, loader travel, obstructions, gravity and collisions remain active. Treat the score as unofficial.
+
+From the Ozton root with the CLI built, use a test route to keep other assignments intact.
+
+```sh
+robot="$PWD/examples/drivetrain-28002a"
+cli=hub/target/release/ozton-cli
+"$cli" behaviors-assign "$robot" stress-test '["100 pins"]'
+"$cli" sim-run "$robot" stress-test override_skills 63 42 driver_skills stress
+"$cli" sim-batch "$robot" stress-test override_skills 4 63 10 2 1 coding_skills stress
+"$cli" behaviors-assign "$robot" stress-test '[]'
+```
+
+**Behavior tests** runs multiple seeds with optional start position and heading jitter. Use **Open replay** on a failed seed. Batch runs use the route start and omit Brain display frames to reduce storage. Each assigned run saves a recording and a sibling `.behavior.jsonl` trace in `runs/`. Inspect the timestamp, node and release number to find the first obstruction. A completed simulation can still fail a test. Unfinished assertions count as failures. Seeded timing and throw variation repeat for the same inputs.
+
 ### Script a repeatable drop
 
 Set `OZTON_SIM_CONTROLLER_SCRIPT` to a JSON file. Times include the countdown and any earlier periods. This blue match example requests a nested pair through the north loader and two single pins through the south loader.

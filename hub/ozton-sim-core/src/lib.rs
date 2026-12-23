@@ -2,6 +2,7 @@
 //! real V5 battery & motor models, omniwheel roller friction, and IPC protocol.
 
 pub use components::electrical::{battery, motor};
+pub mod behavior;
 pub mod competition;
 pub mod components;
 pub mod field;

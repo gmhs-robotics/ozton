@@ -1,0 +1,172 @@
+use Op::*;
+
+use super::*;
+pub(super) fn edit(
+    ui: &mut Form,
+    op: &mut Op,
+    field: Option<&FieldSpec>,
+    links: &[String],
+    sources: &[(String, String)],
+) {
+    match op {
+        Group { profile, output } => {
+            ui.weak("Reuse a condition and its inputs from another profile.");
+            ui.menu(format!("Condition · {profile}/{output}"), |ui| {
+                for (p, n) in sources {
+                    if ui.button(format!("{p}/{n}")) {
+                        *profile = p.clone();
+                        *output = n.clone();
+                    }
+                }
+            });
+        }
+
+        Region { .. } | Rect { .. } | Near { .. } | Approaching { .. } => {
+            spatial::edit(ui, op, field, links)
+        }
+        Heading { degrees, tolerance } => {
+            ui.number(degrees, None, "° heading");
+            ui.number(tolerance, Some(0.0..=180.), "° tolerance");
+        }
+        Stationary { mps, deg_s } => {
+            ui.number(mps, None, "m/s");
+            ui.number(deg_s, None, "°/s");
+        }
+        Capture {
+            link,
+            center_m,
+            half_m,
+            dwell_s,
+        } => {
+            ui.weak("Input · release. All part centers must stay inside this body-local box.");
+            ui.menu(
+                format!(
+                    "Frame · {}",
+                    if link.is_empty() {
+                        "Chassis"
+                    } else {
+                        link.as_str()
+                    }
+                ),
+                |ui| {
+                    ui.choice(link, String::new(), "Chassis");
+                    for id in links {
+                        ui.choice(link, id.clone(), id);
+                    }
+                },
+            );
+            for (i, axis) in ["X", "Y", "Z"].iter().enumerate() {
+                ui.row(|ui| {
+                    ui.number(&mut center_m[i], None, &format!("m {axis}"));
+                    ui.number(&mut half_m[i], None, &format!("m half {axis}"));
+                });
+            }
+            ui.number(dwell_s, None, "s held");
+        }
+        Contact { link } => {
+            ui.weak("Input · release. Detect physical contact with the last released group.");
+            spatial::select_link(ui, link, links)
+        }
+        Elapsed { seconds } | Cooldown { seconds } => {
+            ui.number(seconds, None, "s");
+        }
+        Stable { seconds, jitter_s } => {
+            ui.number(seconds, None, "s continuous");
+            ui.number(jitter_s, None, "± s");
+        }
+        Count { target } => {
+            ui.number(target, None, "rising edges");
+        }
+        Sequence {
+            items,
+            order,
+            weights,
+        } => {
+            ui.row(|ui| {
+                for option in [Order::Ordered, Order::Shuffle, Order::Weighted] {
+                    ui.choice(order, option, format!("{option:?}"));
+                }
+            });
+            let weighted = *order == Order::Weighted || !weights.is_empty();
+            if weighted {
+                weights.resize(items.len(), 1.)
+            }
+            let length = items.len();
+            let mut reorder = None;
+            let mut remove = None;
+            for (i, item) in items.iter_mut().enumerate() {
+                ui.scope(i, |ui| {
+                    ui.section(format!("Piece {}", i + 1), false, |ui| {
+                        super::super::override_game::sequence_item(ui, item);
+                        if *order == Order::Weighted {
+                            ui.number(&mut weights[i], None, "weight");
+                        }
+                        ui.row(|ui| {
+                            if ui.enabled_action(i > 0, "Earlier") {
+                                reorder = Some((i, i - 1))
+                            }
+                            if ui.enabled_action(i + 1 < length, "Later") {
+                                reorder = Some((i, i + 1))
+                            }
+                            if ui.button("Remove piece") {
+                                remove = Some(i)
+                            }
+                        });
+                    });
+                });
+            }
+            if let Some((i, j)) = reorder {
+                items.swap(i, j);
+                if weighted {
+                    weights.swap(i, j);
+                }
+            }
+            if let Some(i) = remove {
+                items.remove(i);
+                if i < weights.len() {
+                    weights.remove(i);
+                }
+            }
+            if ui.button("Add piece") {
+                items.push(super::super::override_game::default_item());
+                if weighted {
+                    weights.push(1.);
+                }
+            }
+        }
+        Curve { points, spread_mps } => curve::edit(ui, points, spread_mps),
+        Action {
+            count,
+            interval_s,
+            timeout_s,
+            per_entry,
+        } => {
+            ui.weak("Inputs in order · condition, sequence, optional curve");
+            ui.number(count, Some(1..=10000), "releases");
+            ui.number(interval_s, Some(0.05..=3600.), "s interval");
+            ui.number(timeout_s, None, "s blocked timeout");
+            ui.toggle(per_entry, "Once per entry");
+        }
+        Assert { timeout_s, message } => {
+            ui.weak("Inputs · optional start event, then required condition");
+            ui.number(timeout_s, None, "s timeout");
+            ui.text(message, "Failure message");
+        }
+        Fail { message } => {
+            ui.text(message, "Failure message");
+        }
+        Partner { axes, buttons } => {
+            ui.weak("Driver only · overrides the partner pad");
+            for (v, label) in axes
+                .iter_mut()
+                .zip(["Left X", "Left Y", "Right X", "Right Y"])
+            {
+                ui.number(v, Some(-127..=127), label);
+            }
+            ui.number(buttons, Some(0..=4095), "button mask");
+        }
+        Branch => ui.weak("Inputs · condition, true signal, false signal"),
+        All | Any => ui.weak("Connect one or more condition outputs."),
+        Edge | Not => ui.weak("Connect one condition output."),
+    }
+}

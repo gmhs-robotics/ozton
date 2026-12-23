@@ -91,6 +91,26 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
         }
         "builds" => json!(crate::deploy::artifacts(Path::new(arg(a, 1)?))?),
         "verify-build" => json!(crate::deploy::verify(Path::new(arg(a, 1)?), arg(a, 2)?)?),
+        "behaviors-read" | "behaviors-save" | "behaviors-assign" => {
+            use ozton_sim_core::behavior::Library;
+            let root = Path::new(arg(a, 1)?);
+            let before = Library::load(root)?;
+            let mut doc = before.clone();
+            match cmd {
+                "behaviors-save" => {
+                    doc = serde_json::from_str(arg(a, 2)?).map_err(|e| e.to_string())?
+                }
+                "behaviors-assign" => {
+                    let names = serde_json::from_str(arg(a, 3)?).map_err(|e| e.to_string())?;
+                    doc.routes.insert(arg(a, 2)?.to_owned(), names);
+                }
+                _ => {}
+            }
+            if doc != before {
+                doc.save(root, &before)?
+            }
+            json!(doc)
+        }
         "sim-run" => {
             let root = Path::new(arg(a, 1)?);
             let route = a
@@ -102,7 +122,14 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             let field = a.get(3).map(String::as_str);
             let duration_s: f64 = if a.len() > 4 { num(a, 4)? } else { 25.0 };
             let seed: u64 = if a.len() > 5 { num(a, 5)? } else { 0 };
-            crate::sim::run_with_options(root, &route, field, duration_s, seed)?
+            crate::sim::run_with_options(
+                root,
+                &route,
+                field,
+                duration_s,
+                seed,
+                crate::sim::Options::parse(a, 6)?,
+            )?
         }
         "sim-batch" => {
             let root = Path::new(arg(a, 1)?);
@@ -126,6 +153,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
                 duration_s,
                 [jitter_mm, heading_deg],
                 workers,
+                crate::sim::Options::parse(a, 9)?,
             )?
         }
         "sim-import-onshape" => {
