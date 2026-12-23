@@ -1,11 +1,11 @@
 //! Synchronize the public simulator state from Rapier after each physics step.
-use rapier3d_f64::prelude::{Rotation, Vector};
+use rapier3d_f64::prelude::Vector;
 
 use super::{
     ChassisTruth, DynamicToggleState, JointStateSnapshot, PhysicsWorld,
     world::{OBSTACLE, ROBOT, TOGGLE_BASE, WALL, hinge_angle, quat_to_ypr, unwrap},
 };
-use crate::{JointKind, ToggleState};
+use crate::ToggleState;
 
 // Active pairs include predictive contacts separated by a positive gap.
 fn touching(pair: &rapier3d_f64::geometry::ContactPair) -> bool {
@@ -192,52 +192,28 @@ impl PhysicsWorld {
     }
 
     pub(super) fn read_joints(&mut self) {
-        let n = self.robot.joints.len();
-        if self.joints.len() != n {
-            self.joints.resize_with(n, Default::default);
-        }
-        for i in 0..n {
-            let j_spec = &self.robot.joints[i];
-            let (pos, vel, is_prismatic) = match (
-                self.robot_physics.links.get(&j_spec.parent_body),
-                self.robot_physics.links.get(&j_spec.child_body),
-            ) {
-                (Some(&ph), Some(&ch)) => {
-                    let pb = &self.engine.sim.bodies[ph];
-                    let cb = &self.engine.sim.bodies[ch];
-                    let rel = pb.position().inverse() * *cb.position();
-                    let rel_w = pb.position().rotation.inverse() * (cb.angvel() - pb.angvel());
-                    let JointKind::Revolute { axis, .. } = j_spec.kind;
-                    let ax = Vector::from(axis).normalize_or(Vector::X);
-                    let init_rel = self
-                        .robot_physics
-                        .joint_init_rel_rot
-                        .get(i)
-                        .copied()
-                        .unwrap_or(Rotation::IDENTITY);
-                    let rel_delta = rel.rotation * init_rel.inverse();
-                    let prev = self
-                        .robot_physics
-                        .joint_positions
-                        .get(i)
-                        .copied()
-                        .unwrap_or(0.0);
-                    let ang = unwrap(hinge_angle(rel_delta, ax), prev);
-                    let w = rel_w.dot(ax);
-                    (ang, w, false)
-                }
-                _ => (0.0, 0.0, false),
+        let robot = &mut self.robot_physics;
+        self.joints
+            .resize_with(robot.hinges.len(), Default::default);
+        for (i, hinge) in robot.hinges.iter().enumerate() {
+            let (position, velocity) = if let Some(h) = hinge {
+                let parent = &self.engine.sim.bodies[h.parent];
+                let child = &self.engine.sim.bodies[h.child];
+                let inverse = parent.position().rotation.inverse();
+                let rel = inverse * child.position().rotation * h.inverse_reference;
+                let angular = inverse * (child.angvel() - parent.angvel());
+                (
+                    unwrap(hinge_angle(rel, h.axis), robot.joint_positions[i]),
+                    angular.dot(h.axis),
+                )
+            } else {
+                (0., 0.)
             };
-            if let Some(p) = self.robot_physics.joint_positions.get_mut(i) {
-                *p = pos;
-            }
-            if let Some(v) = self.robot_physics.joint_velocities.get_mut(i) {
-                *v = vel;
-            }
+            robot.joint_positions[i] = position;
             let joint = &mut self.joints[i];
-            joint.position = pos;
-            joint.velocity = vel;
-            joint.is_prismatic = is_prismatic;
+            joint.position = position;
+            joint.velocity = velocity;
+            joint.is_prismatic = false;
         }
         self.sync_mechanical_encoders();
     }

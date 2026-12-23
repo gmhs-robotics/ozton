@@ -1,32 +1,25 @@
 //! Map impulse constraints between rigid shaft groups and the body's hinge coordinates.
 use super::*;
 
-struct Shaft {
+pub(super) struct Shaft {
     inertia: f64,
     velocity: f64,
     impulse: f64,
 }
 
 impl PhysicsWorld {
-    pub(super) fn transmit_impulses(&self, dt: f64, efforts: &[f64], impulses: &mut [f64]) {
-        let net = &self.robot_physics.mechanics;
-        let mut endpoints = vec![(0, 0.0); self.joints.len()];
-        let mut weights = vec![0.; self.joints.len()];
-        let mut shafts = Vec::with_capacity(net.trains.len());
-        for (index, t) in net.trains.iter().enumerate() {
+    pub(super) fn transmit_impulses(&mut self, dt: f64) {
+        let net = &mut self.robot_physics.mechanics;
+        let endpoints = &net.endpoints;
+        let shafts = &mut net.shafts;
+        shafts.clear();
+        for t in &net.trains {
             let mut inertia = 0.;
             let mut applied = 0.;
             for j in &t.joints {
-                let i = j.index;
-                let live = joint_effective_inertia(
-                    &self.engine.sim,
-                    &self.robot_physics.links,
-                    &self.robot.joints[i],
-                );
-                endpoints[i] = (index, j.rho);
-                weights[i] = live * j.rho;
-                inertia += weights[i] * j.rho;
-                applied += (efforts[i] * dt + impulses[i]) * j.rho;
+                let step = &net.steps[j.index];
+                inertia += step.inertia * j.rho * j.rho;
+                applied += (step.effort * dt + step.impulse) * j.rho;
             }
             shafts.push(Shaft {
                 inertia,
@@ -67,7 +60,8 @@ impl PhysicsWorld {
         }
         for (t, s) in net.trains.iter().zip(shafts) {
             for j in &t.joints {
-                impulses[j.index] += s.impulse * weights[j.index] / s.inertia;
+                let step = &mut net.steps[j.index];
+                step.impulse += s.impulse * (step.inertia * j.rho) / s.inertia;
             }
         }
     }

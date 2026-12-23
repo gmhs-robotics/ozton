@@ -9,11 +9,12 @@
 
 use rapier3d_f64::prelude::*;
 
-use super::{
-    PhysicsWorld,
-    contact_materials::{is_wheel, material, tag},
-};
-use crate::{WheelSurfaceKind, friction_between};
+mod patches;
+
+use patches::{Patch, patches};
+
+use super::PhysicsWorld;
+use crate::WheelSurfaceKind;
 
 #[derive(Debug)]
 pub(super) struct AnisotropicCollider {
@@ -36,7 +37,9 @@ impl PhysicsWorld {
             return;
         }
 
-        let mut slip_accum = Vec::with_capacity(self.robot_physics.wheel_colliders.len());
+        let ch_pose = *self.engine.sim.bodies[self.robot_physics.chassis].position();
+        let mut slip_l = 0.0_f64;
+        let mut slip_r = 0.0_f64;
 
         for entry in &mut self.robot_physics.wheel_colliders {
             if let Some(bank) = &mut entry.rollers {
@@ -46,7 +49,6 @@ impl PhysicsWorld {
                 continue;
             };
             let wheel_col_pose = *wheel_col.position();
-            let wheel_material = material(wheel_col);
             let wheel_rb = &self.engine.sim.bodies[entry.body];
             let wheel_pose = *wheel_rb.position();
             let wheel_com = wheel_rb.center_of_mass();
@@ -76,76 +78,20 @@ impl PhysicsWorld {
                 (1.0 / wheel_mass, wheel_com, wheel_ii)
             };
 
-            let mut contacts = Vec::new();
-            for pair in self
-                .engine
-                .sim
-                .narrow_phase
-                .contact_pairs_with(entry.collider)
-            {
-                if !pair.has_any_active_contact() {
-                    continue;
-                }
-                let is_c1 = pair.collider1 == entry.collider;
-                let other_col_h = if is_c1 {
-                    pair.collider2
-                } else {
-                    pair.collider1
-                };
-                let other = &self.engine.sim.colliders[other_col_h];
-                if is_wheel(other) {
-                    continue;
-                }
-                let other_body_h = other.parent();
-                let is_floor = tag(other) == super::world::FLOOR;
-                let other_material = material(other);
-                let friction = friction_between(wheel_material, other_material);
-
-                for manifold in pair.manifolds() {
-                    let mut j_n_sum = 0.0;
-                    let mut p_weighted = Vector::ZERO;
-                    for pt in &manifold.points {
-                        let imp = pt.data.impulse.max(0.0);
-                        if imp > 1e-12 {
-                            let lp = if is_c1 { pt.local_p1 } else { pt.local_p2 };
-                            let pw = wheel_col_pose.transform_point(lp);
-                            j_n_sum += imp;
-                            p_weighted += pw * imp;
-                        }
-                    }
-                    if j_n_sum <= 1e-10 {
-                        continue;
-                    }
-                    let p_world = p_weighted / j_n_sum;
-                    let n = if is_c1 {
-                        -manifold.data.normal
-                    } else {
-                        manifold.data.normal
-                    }
-                    .normalize_or(Vector::Z);
-                    let grip = if is_floor {
-                        self.field_impl
-                            .components()
-                            .map_or(1., |c| c.grip(p_world.x, p_world.y))
-                    } else {
-                        1.
-                    };
-                    let traction_load = j_n_sum * grip.max(0.);
-                    let floor_load = if is_floor { j_n_sum } else { 0. };
-                    contacts.push((
-                        other_body_h,
-                        n,
-                        p_world,
-                        traction_load,
-                        floor_load,
-                        friction,
-                    ));
-                }
-            }
-
             let mut max_wheel_slip = 0.0_f64;
-
-            for (other_body_h, n, p_world, traction_load, floor_load, friction) in contacts {
+            for Patch {
+                other_body_h,
+                n,
+                p_world,
+                traction_load,
+                floor_load,
+                friction,
+            } in patches(
+                entry.collider,
+                &self.engine.sim.colliders,
+                &self.engine.sim.narrow_phase,
+                self.field_impl.as_ref(),
+            ) {
                 let v_a = self.engine.sim.bodies[entry.body].velocity_at_point(p_world);
                 let (v_b, other_inv_mass, other_com, other_ii, other_is_dynamic) =
                     if let Some(oh) = other_body_h {
@@ -279,9 +225,12 @@ impl PhysicsWorld {
                     }
                 }
             }
-
             entry.last_slip_mps = max_wheel_slip;
-            slip_accum.push((wheel_com, max_wheel_slip));
+            if ch_pose.inverse_transform_point(wheel_com).x < 0.0 {
+                slip_l = slip_l.max(max_wheel_slip);
+            } else {
+                slip_r = slip_r.max(max_wheel_slip);
+            }
         }
 
         let ch = &mut self.engine.sim.bodies[self.robot_physics.chassis];
@@ -302,17 +251,6 @@ impl PhysicsWorld {
             );
         }
 
-        let ch_pose = *self.engine.sim.bodies[self.robot_physics.chassis].position();
-        let mut slip_l = 0.0_f64;
-        let mut slip_r = 0.0_f64;
-        for (wc, s) in slip_accum {
-            let local_x = ch_pose.inverse_transform_point(wc).x;
-            if local_x < 0.0 {
-                slip_l = slip_l.max(s);
-            } else {
-                slip_r = slip_r.max(s);
-            }
-        }
         self.robot_physics.slip_left_mps = slip_l;
         self.robot_physics.slip_right_mps = slip_r;
     }

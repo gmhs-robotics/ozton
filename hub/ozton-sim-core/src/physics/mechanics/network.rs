@@ -136,7 +136,16 @@ impl MechanicalNetwork {
             });
         }
 
+        let mut endpoints = vec![(0, 0.); robot.joints.len()];
+        for (index, train) in trains.iter().enumerate() {
+            for joint in &train.joints {
+                endpoints[joint.index] = (index, joint.rho);
+            }
+        }
         Self {
+            steps: vec![JointStep::default(); robot.joints.len()],
+            endpoints,
+            shafts: Vec::with_capacity(trains.len()),
             springs: robot
                 .joints
                 .iter()
