@@ -18,10 +18,8 @@ use crate::{
 pub(super) struct RobotPhysics {
     pub chassis: RigidBodyHandle,
     pub links: BTreeMap<String, RigidBodyHandle>,
-    pub joints: Vec<Option<ImpulseJointHandle>>,
-    pub joint_init_rel_rot: Vec<Rotation>,
+    pub hinges: Vec<Option<super::robot_joints::Hinge>>,
     pub joint_positions: Vec<f64>,
-    pub joint_velocities: Vec<f64>,
     pub mechanics: MechanicalNetwork,
     pub cables: BTreeMap<String, crate::components::mechanical::cable::InstalledCable>,
     pub rubber_bands: Vec<InstalledBand>,

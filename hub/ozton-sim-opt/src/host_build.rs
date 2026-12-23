@@ -47,6 +47,9 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
         .arg("--config")
         .arg(patch)
         .args(["--config", "profile.dev.opt-level=2"])
+        // This executable runs locally. Let Rapier use the host's SIMD instructions.
+        // Cargo gives explicit RUSTFLAGS and target-specific flags precedence.
+        .args(["--config", r#"build.rustflags=["-Ctarget-cpu=native"]"#])
         .arg("--message-format=json-render-diagnostics");
 
     if let Some(name) = manifest
