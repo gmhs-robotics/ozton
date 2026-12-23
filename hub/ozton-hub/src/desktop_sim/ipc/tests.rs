@@ -48,9 +48,23 @@ fn bridge_forwards_commands_while_the_inspector_is_blocked() {
         thread::sleep(Duration::from_millis(5));
     };
     let sent = (2..=4_000).try_for_each(|tick| send_truth(&mut client, tick));
-    let command = encode_frame(CMD_SET_COMP, &[3]);
-    let mut received = vec![0; command.len()];
+    let mut command = encode_frame(CMD_SET_COMP, &[3]);
     tx.send(SimCommand::SetCompetition(3)).unwrap();
+    for input in [
+        ControllerInput {
+            left_y: 100,
+            ..ControllerInput::idle(0)
+        },
+        ControllerInput {
+            connected: true,
+            right_y: -100,
+            ..ControllerInput::idle(1)
+        },
+    ] {
+        command.extend(encode_frame(CMD_CONTROLLER, &input.encode()));
+        tx.send(SimCommand::Controller(input)).unwrap();
+    }
+    let mut received = vec![0; command.len()];
     let response = client.read_exact(&mut received);
     drop(client);
     drop(held_view);
