@@ -8,9 +8,9 @@ Put each mechanism (intake, lift, clamp, shooter) in its own struct that owns it
 
 ## Safe async rules
 
-- Use Ozton’s scoped `TaskSlot` for background work—it stops automatically when robot modes change. (Raw detached vexide tasks do **not**.)
+- Use Ozton’s scoped `ozton::runtime::task::TaskSlot` for background work—it stops automatically when robot modes change. (Raw detached vexide tasks do **not**.)
 - **Never** hold a mutable `RefCell` borrow across an `.await`.
-- Use `stop` for disabled/fault cleanup and `mode_changed` to reset software state.
+- Use `on_stop` for disabled/fault cleanup and `on_mode_change` to reset software state.
 - In driver control, always command every output your robot owns explicitly.
 
 ## Hardware-agnostic device traits

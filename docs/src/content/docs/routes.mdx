@@ -14,56 +14,31 @@ VEX matches cycle through three states: **Disabled**, **Autonomous**, and **Driv
   caption="Select your route while disabled. Ozton runs it when Autonomous starts and cleans up on exit."
 />
 
-## Register routes with `route!`
+## Register routes
 
-Implement `OztonCompete` on your robot struct and list every autonomous routine you want on the Brain screen:
-
-```rust
-use ozton::{route, runtime::competition::RobotRoute};
-
-const ROUTES: &'static [RobotRoute<Self>] = &[
-    route!("Forward", Self::forward),
-    route!("Skills", Self::skills),
-    route!("Disable", async |_| Ok(())),
-];
-```
-
-- Routes appear on the Brain screen **in order** and default to the first entry.
-- Add an explicit `"Disable"` no-op route if you want a safe option when you do not want autonomous to run.
-- Omit `ROUTES` for driver-only test programs.
-
-## Match vs. Skills field layouts
-
-If your robot switches field maps between Match and Skills, implement `FieldRoutes` and tag each route:
-
-```rust
-use ozton::runtime::competition::{FieldRoutes, RouteField};
-
-const ROUTES: &'static [RobotRoute<Self>] = &[
-    route!("Disable", async |_| Ok(())),
-    route!("Match", field = RouteField::Match, Self::match_auton),
-    route!("Skills", field = RouteField::Skills, Self::skills),
-];
-```
-
-Ozton calls `prepare_route_field` before running the route. If you swap the `SurfaceMap` while stopped, re-register your starting pose before moving.
-
-## Attach the Brain screen UI
+Initialize the hardware before starting the runtime. Register each autonomous method with a label and its field setup. The driver and each route use the same async signature, `async fn(&mut self, ctx: RunContext) -> Result<(), E>`.
 
 ```rust
 use ozton::prelude::*;
 
-let mut ui = Ui::builder(display).build();
-ui.show_initializing("Initializing robot - keep stationary");
-let robot = initialize_hardware().await?;
-Ok(Runtime::new(robot).with_ui(ui))
+let ui = Ui::builder(display).build();
+let runtime = Runtime::new(robot)
+    .with_ui(ui)
+    .on_stop(Robot::stop)
+    .driver(Robot::driver)
+    .routes([
+        Route::new("Match", Robot::match_auton).setup(Setup::Match),
+        Route::new("Skills", Robot::skills).setup(Setup::Skills),
+    ]);
 ```
 
-Customize colors with `.with_theme(...)` or pass a custom background with `.with_background(...)`.
+Use `ctx.setup`, `ctx.perimeter`, `ctx.alliance`, and `ctx.side` to select the right field geometry and starting pose. Register the surveyed pose before moving. Omit `.routes(...)` for driver-only programs.
 
 ## Switching modes safely
 
-- Leaving Autonomous automatically cancels the running route and scoped `TaskSlot` tasks.
-- Always take explicit ownership of motor outputs in driver control—do not assume a previous autonomous command was cleared on a direct auton → driver transition.
-- Use `mode_changed` to clear software flags without firing old motor commands.
-- Propagate motion errors instead of silently ignoring failed moves.
+- Implement `fn stop(&mut self)` to stop the outputs your robot owns. Register it with `on_stop`.
+- Use `on_mode_change` to clear software state and scoped `ozton::runtime::task::TaskSlot` tasks for work that must end when the mode changes.
+- In driver control, take ownership of the chassis immediately and stop if the controller disconnects.
+- Propagate motion failures to the runtime.
+
+See `robot/ozton/examples/first_robot.rs` for a complete V5 example.

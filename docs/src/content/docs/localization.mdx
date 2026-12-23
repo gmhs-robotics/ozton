@@ -13,18 +13,10 @@ Keeping them separate means you can upgrade from odometry to wall localization l
 ```rust
 use ozton::prelude::*;
 
-let tracking = Tracking::builder()
-    .with_drive(drive_encoders)
-    .with_extra((lateral_wheel,))
-    .with_orientation(imu)
-    .with_ranges([front_range])
-    .build()
-    .await?;
-
-let localization = Localization::builder()
+let tracking = Tracking::new((drive_encoders, lateral_wheel, imu, front_range)).await?;
+let localization = LocalizationBuilder::new()
     .with_surface_map(field)
-    .build(&tracking)
-    .expect("check tracking geometry");
+    .build(&tracking)?;
 
 let drivetrain = Drivetrain::new(model.with_footprint(footprint), tracking, localization);
 ```
@@ -51,11 +43,10 @@ let drivetrain = Drivetrain::new(model.with_footprint(footprint), tracking, loca
 Before running autonomous, tell Ozton where you placed the robot on the field:
 
 ```rust
-let ok = drivetrain.localization_mut().set_pose(position_xyh!(0 in, 0 in, 0 deg));
-assert!(ok);
+drivetrain.localization.set_pose(position_xyh!(0 in, 0 in, 0 deg))?;
 ```
 
-On an open calibration floor, stick with `Estimator::Odometry` and call `set_corrections_enabled(false)`.
+On an open practice floor, stick with `Estimator::Odometry` and call `set_corrections_enabled(false)`.
 
 ## Measuring an offset robot center
 

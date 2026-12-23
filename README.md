@@ -58,7 +58,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 ### Highlights
 
 - **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion, autonomous route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
-- **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, tune controllers, and push fast differential uploads.
+- **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, compare runs, and push fast differential uploads.
 - **CAD-driven 3D simulator (`hub/ozton-sim*`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, and battery sag.
 - **Offline iPhone GPS scanner (`ios/`):** Solve VEX GPS wall-strip and robot AprilTag poses on-device with Metal and stream them to Hub over a private local QR-paired connection.
 - **One shared log format:** Brain SD card, Controller USB, simulator, and iPhone all write CRC-checked `OZLOG v5` binary recordings. Zero overhead in standard builds when `logging` is off.
@@ -69,6 +69,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | --- | --- |
 | [`robot/`](robot/) | VEX V5 framework crates (`ozton` facade, drivetrain, tracking, localization, motion, field, UI, runtime, diagnostics) |
 | [`hub/ozton-hub/`](hub/ozton-hub/) | Native 3D desktop workspace (`GPUI` + `wgpu`) |
+| [`hub/ozton-workspace/`](hub/ozton-workspace/) | Shared session queries and local IPC |
 | [`hub/ozton-cli/`](hub/ozton-cli/) | Headless CLI, JSON-line server, and local stdio MCP server |
 | [`hub/ozton-sim*`](hub/) | Rapier 3D simulator, Onshape importer, optimizer, and `vex-sdk-mock` bridge |
 | [`hub/ozton-analysis/`](hub/ozton-analysis/), [`hub/ozton-robot/`](hub/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
@@ -101,6 +102,8 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 New to Rust on VEX? Start with the first few chapters of [The Rust Book](https://doc.rust-lang.org/book/) and [vexide’s documentation](https://vexide.dev/docs/).
 
 ## Hardware & Status
+
+See the [maintainer map](docs/architecture.md) for code ownership, dependencies, and local checks.
 
 CI verifies the Rust framework, Hub, CLI, simulator builds, and documentation site. Physical V5 accuracy, live iPhone camera calibration, and USB deployment require validation on real hardware.
 

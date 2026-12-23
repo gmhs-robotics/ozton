@@ -10,7 +10,7 @@ Ozton splits driving into three clear pieces so you can upgrade sensors or tweak
 
 <Figure
   src="/diagrams/drivetrain-ownership.svg"
-  alt="Diagram showing Differential/Mecanum, Tracking, and Localization feeding Drivetrain::new, which powers Motion controllers and DriveAssists"
+  alt="Diagram showing Differential/Mecanum, Tracking, and Localization feeding Drivetrain::new, which powers Motion controllers and AssistedDriver"
   caption="Swap tracking sensors or localization without changing how your motors are wired."
 />
 
@@ -24,7 +24,7 @@ Most VEX robots use left and right motor groups:
 use ozton::prelude::*;
 use vexide::prelude::*;
 
-let drive = Differential::new(
+let mut drive = Differential::new(
     [
         Motor::new(p.port_1, Gearset::Blue, Direction::Reverse),
         Motor::new(p.port_2, Gearset::Blue, Direction::Reverse),
@@ -56,23 +56,18 @@ let deadband = 0.05;
 let forward = deadzone(input.left_stick.y(), deadband);
 let turn = deadzone(input.right_stick.x(), deadband);
 
-drivetrain.drive_vector(DVec2::new(0.0, forward), turn)?;
+drive.drive_vector(DVec2::new(0.0, forward), turn)?;
 ```
 
-Always call `drivetrain.stop_now()?` if the controller disconnects or a routine ends.
+Always call `drive.stop_now()?` if the controller disconnects or a routine ends.
 
 ## 3. Combine sensors into a full `Drivetrain`
 
 When you are ready for autonomous movement, plug your model, tracking sensors, and localization together:
 
 ```rust
-let tracking = Tracking::builder()
-    .with_drive(drive_encoders)
-    .with_orientation(imu)
-    .build()
-    .await?;
-
-let localization = Localization::builder()
+let tracking = Tracking::new((drive_encoders, imu)).await?;
+let localization = LocalizationBuilder::new()
     .with_surface_map(Field::PORTABLE.surface_map())
     .build(&tracking)?;
 
@@ -81,24 +76,21 @@ let mut drivetrain = Drivetrain::new(drive, tracking, localization);
 
 ## 4. Optional driver assists
 
-Want straighter driving or anti-tip protection during driver control? Layer assists on top of your drivetrain without modifying your chassis code:
+Create the driver once so the assist retains its state between ticks. Supply the heading PID and maximum turn for your robot.
 
 ```rust
-use ozton::{
-    assist::{AntiTipAssist, DriveAssists, HeadingHoldAssist, TiltAxis},
-    drivetrain::Drive,
-};
+use ozton::prelude::*;
 
-let mut assists = DriveAssists::new((
-    HeadingHoldAssist::new(1.5, 0.2),
-    AntiTipAssist::new(TiltAxis::Pitch, anti_tip_controller),
-));
-
-let mut drive = assists.apply_to(&mut drivetrain);
-drive.arcade(forward, turn)?;
+let mut driver = Arcade::new()
+    .with_deadband(0.05)
+    .with_assist(HeadingHold::new(heading_pid, maximum_turn));
 ```
 
-Other built-in helpers include `Drive::tank`, `CurvatureDrive`, `MotorBalanceAssist`, and `deadzone` / `button_edge`.
+On each tick, pass the stick inputs and elapsed `Duration` to the driver.
+
+```rust
+driver.command(forward, turn).step(&mut drivetrain, dt)?;
+```
 
 ## Braking modes
 
