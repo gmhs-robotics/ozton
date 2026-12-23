@@ -1,7 +1,7 @@
 //! Run reconstruction. All facts refer to recorded observations, never ground truth.
 use std::collections::BTreeMap;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use crate::log::{Row, Session};
 pub fn event(r: &Row) -> bool {
@@ -9,8 +9,7 @@ pub fn event(r: &Row) -> bool {
         r.kind.as_str(),
         "EVENT"
             | "TEXT"
-            | "SD_GAP"
-            | "USB_GAP"
+            | "TELEMETRY_GAP"
             | "PATH_END"
             | "LOCALIZATION_REGISTER"
             | "BUILD"
@@ -32,7 +31,7 @@ pub fn event_title(r: &Row) -> String {
     }
 }
 pub fn row(r: &Row) -> Value {
-    json!({"time_s":r.time,"timestamp_us":r.timestamp_us,"line":r.line,"kind":r.kind,"stream":r.identity(),"fields":r.json_fields()})
+    json!({"time_s":r.time,"timestamp_us":r.timestamp_us,"line":r.line,"kind":r.kind,"stream":r.identity(),"stream_id":r.stream_id,"fields":r.json_fields()})
 }
 pub fn stats(samples: &[[f64; 2]]) -> Value {
     if samples.is_empty() {
@@ -59,7 +58,7 @@ pub fn summary(s: &Session) -> Value {
     let mut profile: BTreeMap<String, Value> = BTreeMap::new();
     for r in &s.rows {
         *kinds.entry(&r.kind).or_default() += 1;
-        if matches!(r.kind.as_str(), "SD_GAP" | "USB_GAP") {
+        if r.kind == "TELEMETRY_GAP" {
             for key in ["dropped_rows", "corrupt_frames"] {
                 if let Some(count) = r.unsigned(key) {
                     let total = loss.entry(format!("{}.{key}", r.kind)).or_default();
@@ -166,7 +165,7 @@ pub fn summary(s: &Session) -> Value {
     let first_pose = s
         .rows
         .iter()
-        .find(|r| r.kind == "ROBOT_POSE" && r.text("source") == "robot")
+        .find(|r| r.pose_role() == Some("robot"))
         .map(row);
     let build = s.rows.iter().find(|r| r.kind == "BUILD").map(row);
     let metrics: BTreeMap<_, _> = s
@@ -188,7 +187,10 @@ pub fn summary(s: &Session) -> Value {
         .take(200)
         .map(row)
         .collect();
-    json!({"duration_s":s.duration,"decoded_rows":s.rows.len(),"invalid_or_truncated":s.skipped,
+    let stream_sources: Vec<_> = s.stream_sources.iter().map(|(id, source)| {
+        json!({"stream_id": id, "category": source.map(ozton_log::Source::label)})
+    }).collect();
+    json!({"stream_sources":stream_sources,"duration_s":s.duration,"decoded_rows":s.rows.len(),"invalid_or_truncated":s.skipped,
         "recording_integrity":s.recording_integrity,
         "tracking_clock_offset_ms":s.tracking_offset_ms,"build":build,"record_counts":kinds,
         "first_pose":first_pose,"registration":registration,"mode_intervals":mode_intervals,"routes":routes,

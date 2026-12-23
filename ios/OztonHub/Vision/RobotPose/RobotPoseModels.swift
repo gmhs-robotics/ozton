@@ -38,6 +38,9 @@ struct RobotReference: Hashable, Codable, Sendable {
     let headingRad: Double
     let confidence: Double
     let reprojectionRMSEPx: Double
+    var xStdM: Double? = nil
+    var yStdM: Double? = nil
+    var headingStdRad: Double? = nil
 
     enum CodingKeys: String, CodingKey {
         case lockID = "lock_id"
@@ -46,6 +49,9 @@ struct RobotReference: Hashable, Codable, Sendable {
         case xM = "x_m"
         case yM = "y_m"
         case headingRad = "heading_rad"
+        case xStdM = "x_std_m"
+        case yStdM = "y_std_m"
+        case headingStdRad = "heading_std_rad"
         case confidence
         case reprojectionRMSEPx = "reprojection_rmse_px"
     }

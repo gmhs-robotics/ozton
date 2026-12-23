@@ -191,6 +191,8 @@ final class CompanionClientTests: XCTestCase {
         let poseData = try FixtureLoader.loadData(named: "pose.json")
         let fixture = try JSONDecoder().decode(PoseObservation.self, from: poseData)
         let pose = timestampedFixture(fixture)
+        let goldenHex = String(decoding: try FixtureLoader.loadData(named: "pose-v5.hex"), as: UTF8.self)
+            .filter { !$0.isWhitespace }
         let (host, config, client) = makeFixtureClient()
         let cameraID = CompanionProtocol.newCameraID()
         defer { MockURLProtocol.unregister(host: host) }
@@ -199,9 +201,9 @@ final class CompanionClientTests: XCTestCase {
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path(), "/v1/cameras/\(cameraID)/poses")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token-xyz")
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
-            let sent = try JSONDecoder().decode(PoseBatch.self, from: MockURLProtocol.readBody(from: request))
-            XCTAssertEqual(sent.poses, [pose])
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), OZLOG.contentType)
+            let sent = MockURLProtocol.readBody(from: request)
+            XCTAssertEqual(sent.map { String(format: "%02x", $0) }.joined(), goldenHex)
             let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
             return (response, Data())
         }
@@ -220,8 +222,9 @@ final class CompanionClientTests: XCTestCase {
         MockURLProtocol.register(host: host) { request in
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path(), "/v1/cameras/\(cameraID)/poses")
-            let sent = try JSONDecoder().decode(PoseBatch.self, from: MockURLProtocol.readBody(from: request))
-            XCTAssertEqual(sent.poses, [pose])
+            let sent = MockURLProtocol.readBody(from: request)
+            XCTAssertTrue(sent.starts(with: OZLOG.header))
+            XCTAssertEqual(sent, try OZLOG.encode(PoseBatch(poses: [pose])))
             let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
             return (response, Data())
         }

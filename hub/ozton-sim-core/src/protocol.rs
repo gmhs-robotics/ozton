@@ -18,6 +18,7 @@ pub const MSG_SCORE: u8 = 0x05;
 pub const MSG_DISPLAY: u8 = 0x06;
 pub const MSG_BODIES: u8 = 0x07;
 pub const MSG_STATS: u8 = 0x08;
+pub const MSG_OZLOG: u8 = 0x09;
 
 /// Rigid body pose in the simulator's Z-up field frame.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -190,22 +191,7 @@ pub enum HubCommand {
     Quit,
 }
 
-/// Live telemetry snapshot for a single simulated V5 Smart Motor.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct MotorStats {
-    pub port: u8,
-    pub name: String,
-    pub temperature_c: f64,
-    pub thermal_level: u8,
-    pub current_a: f64,
-    pub voltage_v: f64,
-    pub velocity_rpm: f64,
-    pub power_w: f64,
-    pub over_temp: bool,
-    pub current_limited: bool,
-}
-
-/// Live hardware, profiling, and system resource snapshot streamed from `ozton-sim`.
+/// Simulator model state and host resource usage.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SimHardwareStats {
     pub time_us: u64,
@@ -213,15 +199,10 @@ pub struct SimHardwareStats {
     pub memory_rss_kib: u64,
     pub sim_step_us: f32,
     pub realtime_ratio: f32,
-    pub battery_v: f64,
-    pub battery_current_a: f64,
-    pub battery_capacity_pct: f64,
-    pub battery_temp_c: f64,
     pub battery_energy_wh: f64,
     pub battery_dead: bool,
     pub brain_powered: bool,
     pub fidelity: SimFidelity,
-    pub motors: Vec<MotorStats>,
 }
 
 /// World-space LCD plane in simulator right, forward, up coordinates.
@@ -257,20 +238,14 @@ pub struct TruthSnapshot {
     pub slip_right_mps: f64,
     pub colliding: bool,
     pub comp_status: u32,
-    pub lift_deg: f64,
-    pub pivot_deg: f64,
-    // Extended 3D & battery telemetry fields (bytes 90..138)
     pub z_m: f64,
     pub pitch_rad: f64,
     pub roll_rad: f64,
-    pub battery_v: f64,
-    pub battery_current_a: f64,
-    pub battery_capacity_pct: f64,
     pub screen_plane: Option<ScreenPlane>,
 }
 
 impl TruthSnapshot {
-    pub const WIRE_LEN: usize = 138;
+    pub const WIRE_LEN: usize = 98;
 
     pub fn encode(&self) -> Vec<u8> {
         let mut p = vec![0u8; Self::WIRE_LEN];
@@ -285,14 +260,9 @@ impl TruthSnapshot {
         p[64..72].copy_from_slice(&self.slip_right_mps.to_le_bytes());
         p[72] = u8::from(self.colliding);
         p[73] = (self.comp_status & 0xFF) as u8;
-        p[74..82].copy_from_slice(&self.lift_deg.to_le_bytes());
-        p[82..90].copy_from_slice(&self.pivot_deg.to_le_bytes());
-        p[90..98].copy_from_slice(&self.z_m.to_le_bytes());
-        p[98..106].copy_from_slice(&self.pitch_rad.to_le_bytes());
-        p[106..114].copy_from_slice(&self.roll_rad.to_le_bytes());
-        p[114..122].copy_from_slice(&self.battery_v.to_le_bytes());
-        p[122..130].copy_from_slice(&self.battery_current_a.to_le_bytes());
-        p[130..138].copy_from_slice(&self.battery_capacity_pct.to_le_bytes());
+        p[74..82].copy_from_slice(&self.z_m.to_le_bytes());
+        p[82..90].copy_from_slice(&self.pitch_rad.to_le_bytes());
+        p[90..98].copy_from_slice(&self.roll_rad.to_le_bytes());
         if let Some(screen) = self.screen_plane {
             for v in [screen.center, screen.right, screen.down]
                 .into_iter()
@@ -305,7 +275,7 @@ impl TruthSnapshot {
     }
 
     pub fn decode(b: &[u8]) -> Option<Self> {
-        if b.len() < 90 {
+        if b.len() != Self::WIRE_LEN && b.len() != Self::WIRE_LEN + 36 {
             return None;
         }
         let f64_at = |i: usize| f64::from_le_bytes(b[i..i + 8].try_into().unwrap_or([0; 8]));
@@ -321,18 +291,11 @@ impl TruthSnapshot {
             slip_right_mps: f64_at(64),
             colliding: b[72] != 0,
             comp_status: u32::from(b[73]),
-            lift_deg: f64_at(74),
-            pivot_deg: f64_at(82),
+            z_m: f64_at(74),
+            pitch_rad: f64_at(82),
+            roll_rad: f64_at(90),
             ..Self::default()
         };
-        if b.len() >= Self::WIRE_LEN {
-            s.z_m = f64_at(90);
-            s.pitch_rad = f64_at(98);
-            s.roll_rad = f64_at(106);
-            s.battery_v = f64_at(114);
-            s.battery_current_a = f64_at(122);
-            s.battery_capacity_pct = f64_at(130);
-        }
         if let Some(bytes) = b.get(Self::WIRE_LEN..Self::WIRE_LEN + 36) {
             let axis = |i: usize| {
                 std::array::from_fn(|j| {

@@ -150,7 +150,7 @@ fn range_mount_for_index_resolves_by_distance_packet_port_and_estimate_interpola
     use std::time::Duration;
 
     use ozton_analysis::project::Mount;
-    use ozton_diagnostics::wire::{self, Value};
+    use ozton_log::{self as wire, Value};
 
     let mut recording = wire::FILE_HEADER.to_vec();
     let mut frame = Vec::new();
@@ -182,7 +182,7 @@ fn range_mount_for_index_resolves_by_distance_packet_port_and_estimate_interpola
         2_000,
         "ROBOT_POSE",
         vec![
-            ("source", Value::Text("robot")),
+            ("method", Value::Text("estimated")),
             ("x_m", Value::measurement(0.0)),
             ("y_m", Value::measurement(0.0)),
             ("heading_rad", Value::measurement(3.041_592_65)),
@@ -192,7 +192,7 @@ fn range_mount_for_index_resolves_by_distance_packet_port_and_estimate_interpola
         52_000,
         "ROBOT_POSE",
         vec![
-            ("source", Value::Text("robot")),
+            ("method", Value::Text("estimated")),
             ("x_m", Value::measurement(1.0)),
             ("y_m", Value::measurement(0.0)),
             ("heading_rad", Value::measurement(-3.041_592_65)),

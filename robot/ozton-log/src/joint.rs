@@ -1,6 +1,6 @@
 use std::{io, time::Duration};
 
-use super::{Value, encode_typed};
+use super::{StreamId, Value, encode_typed_in};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JointUnit {
@@ -44,6 +44,10 @@ pub struct JointPosition<'a> {
 
 impl JointPosition<'_> {
     pub fn encode(self, output: &mut Vec<u8>, at: Duration) -> io::Result<()> {
+        self.encode_in(output, 0, at)
+    }
+
+    pub fn encode_in(self, output: &mut Vec<u8>, stream: StreamId, at: Duration) -> io::Result<()> {
         if self.name.is_empty()
             || !((self.position as f32).is_finite())
             || self
@@ -55,8 +59,9 @@ impl JointPosition<'_> {
                 "invalid joint sample",
             ));
         }
-        encode_typed(
+        encode_typed_in(
             output,
+            stream,
             "JOINT_POSITION",
             Some(at),
             [

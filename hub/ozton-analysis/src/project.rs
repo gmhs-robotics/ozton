@@ -494,16 +494,8 @@ pub fn import(root: &Path, input: &Path) -> Result<Value, String> {
         return Err("Expected a .log file".into());
     }
     let sessions = crate::log::read(input).map_err(|e| e.to_string())?;
-    if !sessions.iter().any(|s| {
-        s.rows.iter().any(|r| {
-            r.kind == "SESSION"
-                || r.kind == "BUILD"
-                || r.kind == "LOCALIZATION_POSE"
-                || r.kind == "MOTOR"
-                || r.kind == "EVENT"
-        })
-    }) {
-        return Err("No recognized robot records".into());
+    if sessions.iter().all(|session| session.rows.is_empty()) {
+        return Err("No valid OZLOG telemetry records".into());
     }
     let name = input.file_name().ok_or("Missing filename")?;
     fs::create_dir_all(root.join("runs")).map_err(|e| e.to_string())?;

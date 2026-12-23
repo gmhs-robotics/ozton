@@ -1,5 +1,5 @@
 //! Sample recorded mechanism coordinates on the replay timeline.
-use ozton_diagnostics::wire::{JointPosition, JointSource, JointUnit};
+use ozton_log::{JointPosition, JointSource, JointUnit};
 
 use crate::log::{Row, Session};
 
@@ -85,7 +85,7 @@ fn read_joint(row: &Row) -> Option<JointPosition<'_>> {
 mod tests {
     use std::time::Duration;
 
-    use ozton_diagnostics::wire::FILE_HEADER;
+    use ozton_log::FILE_HEADER;
 
     use super::*;
 

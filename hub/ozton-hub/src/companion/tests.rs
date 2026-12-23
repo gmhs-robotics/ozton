@@ -68,11 +68,11 @@ fn companion_contract_accepts_independent_camera_feeds() {
     let frame = |sequence: u64| {
         format!("{auth}Content-Type: image/jpeg\r\nX-Ozton-Sequence: {sequence}\r\n")
     };
-    let pose = format!("{auth}Content-Type: application/json\r\n");
+    let pose = format!("{auth}Content-Type: {}\r\n", super::pose_wire::MEDIA_TYPE);
     let mut observation: Value = serde_json::from_slice(POSE).unwrap();
     observation["capture_time_unix_us"] = 1.into();
     observation["field_map"] = json!(crate::field_map::field_map().identity);
-    let batch = serde_json::to_vec(&json!({"poses": [observation]})).unwrap();
+    let batch = ozlog_batch(&[observation]);
     let front = "/v1/cameras/front/frame";
     let back = "/v1/cameras/back/frame";
     assert!(request(&listener, "POST", front, &frame(1), JPEG).starts_with("HTTP/1.1 204"));
@@ -167,8 +167,8 @@ fn projection_pairs_only_with_its_own_uploaded_frame() {
             &listener,
             "POST",
             "/v1/cameras/front/poses",
-            &format!("{auth}Content-Type: application/json\r\n"),
-            &serde_json::to_vec(&json!({"poses": [payload]})).unwrap(),
+            &format!("{auth}Content-Type: {}\r\n", super::pose_wire::MEDIA_TYPE),
+            &ozlog_batch(&[payload]),
         )
     };
     let mut pose: serde_json::Value =
@@ -230,8 +230,8 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
             &listener,
             "POST",
             "/v1/cameras/phone/poses",
-            &format!("{auth}Content-Type: application/json\r\n"),
-            &serde_json::to_vec(&json!({"poses": poses})).unwrap(),
+            &format!("{auth}Content-Type: {}\r\n", super::pose_wire::MEDIA_TYPE),
+            &ozlog_batch(poses),
         )
     };
     let pose = |payload: &Value| publish(std::slice::from_ref(payload));
@@ -345,6 +345,9 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
             .capture_unix_us,
         start + 16 * 8_333
     );
+    let original = ozlog_batch(&batch);
+    let saved = std::fs::read(path).unwrap();
+    assert!(saved.ends_with(&original[ozton_log::FILE_HEADER.len()..]));
     let recording = ozton_analysis::log::parse(std::fs::File::open(path).unwrap()).unwrap();
     let session = &recording[0];
     assert_eq!(session.rows[0].text("clock"), "unix_microseconds");
@@ -363,4 +366,107 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
             );
         }
     }
+}
+
+pub(super) fn ozlog_batch(poses: &[Value]) -> Vec<u8> {
+    use ozton_log::{self as wire, Value as Field};
+
+    let mut output = wire::FILE_HEADER.to_vec();
+    let mut frame = Vec::new();
+    wire::Source::ExternalObservation
+        .encode(&mut frame, 0)
+        .unwrap();
+    output.extend_from_slice(&frame);
+    for pose in poses {
+        let optics =
+            ["projection", "viewpoint"].map(|key| (key, pose.get(key).map(Value::to_string)));
+        let map = &pose["field_map"];
+        let metadata = [
+            pose["sequence"]
+                .as_u64()
+                .map(|value| ("sequence", Field::Unsigned(value))),
+            map["id"]
+                .as_str()
+                .map(|value| ("field_map_id", Field::Text(value))),
+            map["revision"]
+                .as_u64()
+                .map(|value| ("field_map_revision", Field::Unsigned(value))),
+        ]
+        .into_iter()
+        .flatten();
+        let position =
+            |sample: &Value| ["x_m", "y_m", "heading_rad"].map(|key| sample[key].as_f64().unwrap());
+        let [x, y, heading] = position(pose);
+        let time = pose["capture_time_unix_us"]
+            .as_u64()
+            .map(Duration::from_micros);
+        wire::encode(
+            &mut frame,
+            "CAMERA_POSE",
+            time,
+            [
+                ("x_m", Field::measurement(x)),
+                ("y_m", Field::measurement(y)),
+                ("heading_rad", Field::measurement(heading)),
+            ]
+            .into_iter()
+            .chain(metadata.clone())
+            .chain(
+                optics
+                    .iter()
+                    .filter_map(|(key, value)| Some((*key, Field::Text(value.as_deref()?)))),
+            ),
+        )
+        .unwrap();
+        output.extend_from_slice(&frame);
+        if let Some(reference) = pose.get("robot_reference").filter(|value| !value.is_null()) {
+            wire::RobotPose::new(wire::PoseMethod::Observed, position(reference))
+                .encode(
+                    &mut frame,
+                    Duration::from_micros(reference["capture_unix_us"].as_u64().unwrap()),
+                    [
+                        (
+                            "tag_id",
+                            Field::Unsigned(reference["tag_id"].as_u64().unwrap()),
+                        ),
+                        (
+                            "lock_id",
+                            Field::Text(reference["lock_id"].as_str().unwrap()),
+                        ),
+                        (
+                            "confidence",
+                            Field::measurement(reference["confidence"].as_f64().unwrap()),
+                        ),
+                        (
+                            "reprojection_rmse_px",
+                            Field::measurement(reference["reprojection_rmse_px"].as_f64().unwrap()),
+                        ),
+                    ]
+                    .into_iter()
+                    .chain(metadata),
+                )
+                .unwrap();
+            output.extend_from_slice(&frame);
+        }
+    }
+    output
+}
+
+#[test]
+fn decodes_swift_ozlog_fixture() {
+    let hex = include_str!("../../companion/v1/pose-v5.hex");
+    let digits: Vec<_> = hex.chars().filter(|c| !c.is_whitespace()).collect();
+    let (pairs, remainder) = digits.as_chunks::<2>();
+    assert!(remainder.is_empty());
+    let bytes: Vec<_> = pairs
+        .iter()
+        .map(|pair| ((pair[0].to_digit(16).unwrap() << 4) | pair[1].to_digit(16).unwrap()) as u8)
+        .collect();
+    let poses = super::pose_wire::decode(&bytes).unwrap();
+    assert_eq!(poses.len(), 1);
+    let pose = &poses[0];
+    assert_eq!(pose.capture_time_unix_us, Some(1_000_000));
+    assert_eq!(pose.sequence, 1);
+    assert_eq!([pose.x_m, pose.y_m, pose.heading_rad], [0.25, -0.5, 1.25]);
+    assert_eq!(pose.field_map.as_ref().unwrap().id, "ozton-vex-gps");
 }

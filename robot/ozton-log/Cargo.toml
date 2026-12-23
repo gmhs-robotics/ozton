@@ -1,0 +1,10 @@
+[package]
+name = "ozton-log"
+description = "Native OZLOG telemetry records and binary codec."
+repository.workspace = true
+license.workspace = true
+version = "0.5.0"
+edition = "2024"
+
+[lints]
+workspace = true

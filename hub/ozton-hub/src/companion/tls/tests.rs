@@ -90,12 +90,14 @@ async fn serves_the_paired_leaf_and_router_over_tls() -> Result<(), Box<dyn std:
         let mut next = pose.clone();
         next["sequence"] = 2.into();
         next["capture_time_unix_us"] = 1_008_333.into();
-        let body = json!({"poses": [pose, next]}).to_string();
+        let body = super::super::tests::ozlog_batch(&[pose, next]);
         let request = format!(
-            "POST /v1/cameras/tls/poses HTTP/1.1\r\nHost: 192.168.7.42\r\nAuthorization: Bearer test-only\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "POST /v1/cameras/tls/poses HTTP/1.1\r\nHost: 192.168.7.42\r\nAuthorization: Bearer test-only\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            super::super::pose_wire::MEDIA_TYPE,
             body.len()
         );
         stream.write_all(request.as_bytes()).await?;
+        stream.write_all(&body).await?;
         let mut response = String::new();
         stream.read_to_string(&mut response).await?;
         assert!(

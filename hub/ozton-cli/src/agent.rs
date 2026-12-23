@@ -3,7 +3,7 @@ mod channels;
 
 use std::{collections::HashSet, fs::File, io::BufReader, path::Path, sync::OnceLock};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::{analysis, calibration, coast_fit, csv, log, project, tuning};
 pub fn capabilities() -> Value {
@@ -11,6 +11,7 @@ pub fn capabilities() -> Value {
         "commands":[
         "capabilities","workspace-state","diagnostics-path","inspect LOG","compare LOG LOG ...",crate::pose_comparison::USAGE,crate::pose_comparison::FUSION_USAGE,"channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
         "query LOG SESSION KIND START_S END_S OFFSET LIMIT","series LOG SESSION CHANNEL START_S END_S OFFSET LIMIT",
+        "session MANIFEST START_US END_US","session-compare MANIFEST INPUT SOURCE INPUT SOURCE GAP_S","session-fuse MANIFEST INPUT SOURCE INPUT SOURCE GAP_S OPTIONS_JSON NEW_LOG",
         "decode LOG SESSION OFFSET LIMIT","export LOG jsonl|text (CLI only; streaming output)","calibrate CSV [EXPERIMENT]",
         "tracking-error LOG SESSION TARGET MEASURED START_S END_S MAX_AGE_S",
         "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
@@ -217,6 +218,9 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             json!({"runs":runs,"warning":"Compare matched experiments/builds and measured ground truth; durations alone do not establish accuracy."})
         }
         "compare-poses" => crate::pose_comparison::dispatch(&a[1..], false)?,
+        "session" | "session-compare" | "session-fuse" => {
+            crate::synchronized::dispatch(cmd, &a[1..])?
+        }
         "fuse-poses" => crate::pose_comparison::dispatch(&a[1..], true)?,
         "channels" => channels::describe(&session(a)?),
         "events" => {
@@ -313,8 +317,10 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
         )?,
         "description-read" => {
             let root = Path::new(arg(a, 1)?);
-            json!(ozton_robot::Robot::read(&ozton_robot::source_path(root))
-                .map_err(|e| e.to_string())?)
+            json!(
+                ozton_robot::Robot::read(&ozton_robot::source_path(root))
+                    .map_err(|e| e.to_string())?
+            )
         }
         "project-info" => {
             let root = Path::new(arg(a, 1)?);

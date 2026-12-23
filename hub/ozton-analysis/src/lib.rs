@@ -11,6 +11,7 @@ pub mod mechanism_playback;
 pub mod pose_comparison;
 pub mod project;
 pub mod recording_timing;
+pub mod synchronized;
 pub mod tuning;
 
 pub use ozton_robot as description;

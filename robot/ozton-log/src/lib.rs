@@ -7,26 +7,34 @@ use std::{io, time::Duration};
 mod competition;
 mod joint;
 mod packed;
+mod pose;
 pub mod schema;
-pub mod transport;
+mod source;
 
-pub const SCHEMA: u8 = 4;
-pub const FILE_HEADER: &[u8; 6] = b"OZLOG\x04";
+pub const SCHEMA: u8 = 5;
+pub const FILE_HEADER: &[u8; 6] = b"OZLOG\x05";
 pub const SIMULATION_CLOCK: &str = "simulation_elapsed_microseconds";
 pub const TRACKING_CLOCK: &str = "tracking_monotonic_microseconds";
 const SYNC: [u8; 2] = [0xD3, SCHEMA];
 const PREFIX: usize = SYNC.len() + 2;
 pub const MAX_PAYLOAD: usize = 4096;
+pub const MAX_FRAME_LEN: usize = PREFIX + MAX_PAYLOAD + 2;
 
 mod decode;
 pub use competition::{CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem};
 pub use decode::{Decoder, Packet};
 pub use joint::{JointPosition, JointSource, JointUnit};
-pub use packed::encode_typed;
+pub use packed::{encode_typed, encode_typed_in};
+pub use source::Source;
+
+/// A channel local to a recording. Stream zero is the single-producer default.
+pub type StreamId = u64;
+pub use pose::{PoseMethod, PoseUncertainty, RobotPose};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Value<'a> {
     Text(&'a str),
+    Bytes(&'a [u8]),
     Bool(bool),
     Unsigned(u64),
     Signed(i64),
@@ -53,7 +61,7 @@ impl Value<'_> {
             Self::Unsigned(v) => v as f64,
             Self::Signed(v) => v as f64,
             Self::Number(v) => v,
-            Self::Text(_) => return None,
+            Self::Text(_) | Self::Bytes(_) => return None,
         };
         value.is_finite().then_some(value)
     }
@@ -63,6 +71,7 @@ impl std::fmt::Display for Value<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Text(value) => f.write_str(value),
+            Self::Bytes(value) => write!(f, "{} bytes", value.len()),
             Self::Bool(value) => value.fmt(f),
             Self::Unsigned(value) => value.fmt(f),
             Self::Signed(value) => value.fmt(f),
@@ -78,10 +87,21 @@ pub fn encode(
     time: Option<Duration>,
     fields: impl IntoIterator<Item = impl Field>,
 ) -> io::Result<()> {
+    encode_in(output, 0, kind, time, fields)
+}
+
+pub fn encode_in(
+    output: &mut Vec<u8>,
+    stream: StreamId,
+    kind: &str,
+    time: Option<Duration>,
+    fields: impl IntoIterator<Item = impl Field>,
+) -> io::Result<()> {
     output.clear();
     let result = (|| {
         output.extend_from_slice(&SYNC);
         output.extend_from_slice(&[0; 2]);
+        put_varint(output, stream);
         let micros = time.map_or(0, |t| {
             t.as_micros().min(u128::from(u64::MAX - 1)) as u64 + 1
         });
@@ -126,6 +146,7 @@ impl Field for (&str, Value<'_>) {
         let tag = match self.1 {
             Value::Text(text) if schema::symbol_id(text) != 0 => 7,
             Value::Text(_) => 0,
+            Value::Bytes(_) => 7,
             Value::Bool(false) => 1,
             Value::Bool(true) => 2,
             Value::Unsigned(_) => 3,
@@ -137,6 +158,15 @@ impl Field for (&str, Value<'_>) {
         match self.1 {
             Value::Text(text) if tag == 7 => put_varint(output, schema::symbol_id(text)),
             Value::Text(text) => push_text(output, text, false)?,
+            Value::Bytes(bytes) => {
+                // Symbol zero extends this tag with a length-prefixed byte string.
+                if bytes.len() > MAX_PAYLOAD {
+                    return Err(invalid("telemetry byte string exceeds maximum size"));
+                }
+                put_varint(output, 0);
+                put_varint(output, bytes.len() as u64);
+                output.extend_from_slice(bytes);
+            }
             Value::Bool(_) => {}
             Value::Unsigned(value) => put_varint(output, value),
             Value::Signed(value) => {
@@ -153,7 +183,8 @@ impl Field for (&str, Value<'_>) {
 
 /// Adapter for the existing allocation-free format_args diagnostic call sites.
 /// Percent escaping is an internal formatting convention and never reaches disk.
-pub(crate) enum FormattedField<'a> {
+#[doc(hidden)]
+pub enum FormattedField<'a> {
     Typed(&'a str, Value<'a>),
     Raw(&'a str, &'a str, bool),
 }

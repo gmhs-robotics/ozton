@@ -9,7 +9,7 @@ use std::{
 };
 
 use ozton_analysis::log::RecordingFile;
-use ozton_diagnostics::wire::{self, Decoder};
+use ozton_log::{self as wire, Decoder};
 
 mod window;
 use window::Window;
@@ -87,6 +87,13 @@ impl Recording {
         Ok(())
     }
 
+    pub fn append_now(&mut self, frames: &[u8]) -> io::Result<()> {
+        self.file.append_now(frames)?;
+        self.written.bytes += frames.len() as u64;
+        self.notify();
+        Ok(())
+    }
+
     pub fn bytes(&self) -> u64 {
         self.written.bytes
     }
@@ -97,13 +104,17 @@ impl Recording {
 
     pub fn publish(&mut self) -> io::Result<()> {
         self.file.flush()?;
+        self.notify();
+        Ok(())
+    }
+
+    fn notify(&self) {
         let (progress, changed) = &*self.publication;
         let mut progress = progress.lock().unwrap();
         if progress.latest != self.written {
             progress.latest = self.written;
             changed.notify_one();
         }
-        Ok(())
     }
 
     pub fn sync(&mut self) -> io::Result<()> {

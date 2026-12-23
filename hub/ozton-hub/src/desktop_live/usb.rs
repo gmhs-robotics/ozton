@@ -5,7 +5,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ozton_diagnostics::wire::{self, transport::Receiver, Packet, Value};
+use ozton_diagnostics::transport::Receiver;
+use ozton_log::{self as wire, Packet, Value};
 use vex_v5_serial::{
     protocol::{
         cdc::cmds::USER_CDC,
@@ -364,9 +365,11 @@ struct Capture {
 }
 impl Capture {
     fn open(path: &Path, view: Arc<Mutex<Arc<View>>>) -> std::io::Result<Self> {
+        let mut metadata = Vec::new();
+        wire::Source::PhysicalHardware.encode(&mut metadata, 0)?;
         Ok(Self {
             receiver: Receiver::default(),
-            file: Recording::open(path, view, "usb", &[])?,
+            file: Recording::open(path, view, "usb", &metadata)?,
             rows: 0,
         })
     }
@@ -377,6 +380,11 @@ impl Capture {
         let rows = &mut self.rows;
         let rejected = self.receiver.rejected;
         self.receiver.push(data, |packet| {
+            if packet.stream_id() == 0
+                && wire::Source::from_packet(&packet) == Some(wire::Source::PhysicalHardware)
+            {
+                return;
+            }
             if result.is_ok() {
                 result = file.append(packet.bytes());
                 if result.is_ok() {
@@ -394,7 +402,7 @@ impl Capture {
             let mut gap = Vec::new();
             wire::encode(
                 &mut gap,
-                "USB_GAP",
+                "TELEMETRY_GAP",
                 None,
                 [("corrupt_frames", Value::Unsigned(lost))],
             )?;
@@ -420,23 +428,15 @@ impl Drop for Capture {
 }
 
 fn pose(frame: &Packet) -> Option<Sample> {
-    if frame.kind() != "ROBOT_POSE" {
+    let pose = frame.robot_pose()?;
+    if pose.method != wire::PoseMethod::Estimated {
         return None;
     }
-    let mut position = [f32::NAN; 3];
-    let mut trusted = false;
-    let mut from_robot = false;
-    for field in frame.fields() {
-        match field {
-            ("source", Value::Text("robot")) => from_robot = true,
-            ("x_m", Value::Number(x)) => position[0] = x as f32,
-            ("y_m", Value::Number(y)) => position[1] = y as f32,
-            ("heading_rad", Value::Number(h)) => position[2] = h as f32,
-            ("trusted", Value::Bool(value)) => trusted = value,
-            _ => {}
-        }
-    }
-    (from_robot && position.iter().all(|x| x.is_finite())).then(|| Sample {
+    let position = [pose.x_m as f32, pose.y_m as f32, pose.heading_rad as f32];
+    let trusted = frame
+        .fields()
+        .any(|field| field == ("trusted", Value::Bool(true)));
+    position.iter().all(|x| x.is_finite()).then(|| Sample {
         position,
         trusted,
         received: Instant::now(),
@@ -456,7 +456,7 @@ fn capture_matches_sd_recording_byte_for_byte() {
         "ROBOT_POSE",
         None,
         [
-            ("source", Value::Text("robot")),
+            ("method", Value::Text("estimated")),
             ("x_m", Value::Number(0.25)),
             ("y_m", Value::Number(-0.5)),
             ("heading_rad", Value::Number(1.25)),
@@ -465,7 +465,7 @@ fn capture_matches_sd_recording_byte_for_byte() {
     )
     .unwrap();
     let mut envelope = Vec::new();
-    wire::transport::wrap(&frame, &mut envelope);
+    ozton_diagnostics::transport::wrap(&frame, &mut envelope);
     let mut sample = None;
     for chunk in envelope.chunks(3) {
         sample = capture.push(chunk).unwrap().or(sample);
@@ -474,9 +474,18 @@ fn capture_matches_sd_recording_byte_for_byte() {
     assert_eq!(sample.unwrap().position, [0.25, -0.5, 1.25]);
     capture.file.finish().unwrap();
     let view = view.lock().unwrap();
-    assert_eq!(view.rows, 1);
-    assert_eq!(view.session.rows[0].kind, "ROBOT_POSE");
+    assert_eq!(view.rows, 2);
+    assert!(view.session.rows.iter().any(|row| row.kind == "ROBOT_POSE"));
+    assert_eq!(
+        view.session.stream_sources.get(&0),
+        Some(&Some(wire::Source::PhysicalHardware))
+    );
     let mut expected = wire::FILE_HEADER.to_vec();
+    let mut metadata = Vec::new();
+    wire::Source::PhysicalHardware
+        .encode(&mut metadata, 0)
+        .unwrap();
+    expected.extend_from_slice(&metadata);
     expected.extend_from_slice(&frame);
     assert_eq!(std::fs::read(path).unwrap(), expected);
 }

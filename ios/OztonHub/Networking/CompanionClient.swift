@@ -79,7 +79,7 @@ actor CompanionClient: CompanionTransport {
             token: configuration.token,
             timeout: CompanionProtocol.statusRequestTimeout
         )
-        request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: "Accept")
+        request.setValue(OZLOG.contentType, forHTTPHeaderField: "Accept")
 
         let (data, response) = try await perform(request: request, configuration: configuration)
         try validateHTTPStatus(response: response, expected: 200)
@@ -127,7 +127,7 @@ actor CompanionClient: CompanionTransport {
         try Task.checkCancellation()
         let batch = PoseBatch(poses: poses)
         guard batch.isValid else { throw CompanionError.invalidPoseBatch }
-        let body = try JSONEncoder().encode(batch)
+        let body = try OZLOG.encode(batch)
         guard body.count <= CompanionProtocol.maxPoseBatchBytes else { throw CompanionError.invalidPoseBatch }
 
         let url = try CompanionProtocol.posesURL(baseURL: configuration.baseURL, cameraID: cameraID)
@@ -137,7 +137,7 @@ actor CompanionClient: CompanionTransport {
             token: configuration.token,
             timeout: CompanionProtocol.poseRequestTimeout
         )
-        request.setValue(CompanionProtocol.jsonContentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
+        request.setValue(OZLOG.contentType, forHTTPHeaderField: CompanionProtocol.contentTypeHeader)
         request.httpBody = body
 
         let (_, response) = try await perform(request: request, configuration: configuration)

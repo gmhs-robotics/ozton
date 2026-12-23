@@ -69,15 +69,10 @@ impl ResourceProfiler {
             memory_rss_kib: read_process_rss_kib(),
             sim_step_us: self.last_step_us,
             realtime_ratio: self.last_realtime_ratio,
-            battery_v: physics.battery.terminal_v,
-            battery_current_a: physics.battery.current_a,
-            battery_capacity_pct: physics.battery.capacity_pct(),
-            battery_temp_c: physics.battery.temperature_c,
             battery_energy_wh: physics.battery.energy_used_wh,
             battery_dead: physics.battery.is_dead,
             brain_powered: physics.brain.is_powered,
             fidelity: physics.robot.physics.fidelity,
-            motors: physics.motor_stats(),
         }
     }
 }

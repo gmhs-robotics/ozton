@@ -1,25 +1,35 @@
 use ozton_sim_core::SimHardwareStats;
 
-use super::{ipc::SimCommand, Sim};
+use super::{
+    ipc::{HardwareReadings, SimCommand},
+    Sim,
+};
 use crate::{
     theme::{self},
     Form,
 };
 
 impl Sim {
-    pub(super) fn dashboard(&self, ui: &mut Form, stats: &SimHardwareStats) {
+    pub(super) fn dashboard(
+        &self,
+        ui: &mut Form,
+        stats: &SimHardwareStats,
+        hardware: &HardwareReadings,
+    ) {
         let p = ui.p;
         theme::inspector_eyebrow(ui, "ROBOT POWER");
         let low = stats.battery_dead || !stats.brain_powered;
-        let color = if low {
-            p.red
-        } else if stats.battery_capacity_pct < 20.0 {
-            p.yellow
-        } else {
-            p.green
-        };
-        ui.colored_label(color, format!("{:.1}% battery", stats.battery_capacity_pct));
-        ui.progress(stats.battery_capacity_pct as f32 / 100.0);
+        if let Some(capacity) = hardware.battery_capacity {
+            let color = if low {
+                p.red
+            } else if capacity < 0.2 {
+                p.yellow
+            } else {
+                p.green
+            };
+            ui.colored_label(color, format!("{:.1}% battery", capacity * 100.0));
+            ui.progress(capacity as f32);
+        }
         if low {
             ui.colored_label(p.red, "Brain power off · Recharge to resume");
         }
@@ -49,31 +59,35 @@ impl Sim {
             ));
         }
 
-        theme::inspector_eyebrow(ui, "MOTORS");
-        ui.table("sim_motors", |ui| {
-            for m in &stats.motors {
-                ui.label(format!("Port {}", m.port));
-                ui.colored_label(
-                    if m.thermal_level >= 4 {
-                        p.red
-                    } else if m.over_temp {
-                        p.yellow
+        if !hardware.motors.is_empty() {
+            theme::inspector_eyebrow(ui, "MOTORS");
+            ui.table("sim_motors", |ui| {
+                for (port, reading) in &hardware.motors {
+                    ui.label(format!("Port {port}"));
+                    ui.colored_label(
+                        if reading.over_temp { p.yellow } else { p.text },
+                        reading
+                            .temperature_c
+                            .map_or_else(|| "—".into(), |value| format!("{value:.1} °C")),
+                    );
+                    ui.label(
+                        reading
+                            .current_a
+                            .map_or_else(|| "—".into(), |value| format!("{value:.1} A")),
+                    );
+                    if reading.current_limited {
+                        ui.colored_label(p.yellow, "Current limited");
                     } else {
-                        p.text
-                    },
-                    format!("{:.1} °C", m.temperature_c),
-                );
-                ui.label(format!("{:.1} A", m.current_a));
-                ui.label(match m.thermal_level {
-                    1 => "50% limit".into(),
-                    2 => "25% limit".into(),
-                    3 => "12.5% limit".into(),
-                    4 => "Shut down".into(),
-                    _ => format!("{:.0} rpm", m.velocity_rpm),
-                });
-                ui.end_row();
-            }
-        });
+                        ui.label(
+                            reading
+                                .rpm
+                                .map_or_else(|| "—".into(), |value| format!("{value:.0} rpm")),
+                        );
+                    }
+                    ui.end_row();
+                }
+            });
+        }
 
         ui.separator();
     }

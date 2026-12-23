@@ -28,7 +28,7 @@ fn run(root: &Path, mode: &str) -> Value {
 
 #[test]
 #[ignore = "compiles a separate vexide firmware project with the host toolchain"]
-fn unmodified_firmware_and_optional_observations() {
+fn unmodified_firmware_and_native_ozton_telemetry() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -75,41 +75,32 @@ vexide = { version = "=0.9.0-beta.1", features = ["full", "default-sdk"] }
     );
     assert!(!root.join("Cargo.lock").exists());
 
-    // Add observations while leaving the same controller, drivetrain and firmware loop intact.
-    let library = repo.join("robot/v5-sim");
-    fs::write(
-        root.join("Cargo.toml"),
-        format!("{manifest}v5-sim = {{ path = {library:?} }}\n"),
-    )
-    .unwrap();
-    let integrated = src
-        .replace(
-            "self.drive(0.45, 0.);",
-            r#"
-        v5_sim::expect_route();
-        v5_sim::path_sample(1,0,v5_sim::Pose::default());
-        v5_sim::path_sample(1,1,v5_sim::Pose{y_m:0.5,..Default::default()});
-        self.drive(0.45, 0.);"#,
-        )
-        .replace(
-            "sleep(Duration::from_millis(650)).await;",
-            r#"
-        sleep(Duration::from_millis(650)).await;
-        v5_sim::report_pose(v5_sim::Pose::default());
-        v5_sim::route_completed();"#,
+    let ozton = std::process::Command::new(env!("CARGO_BIN_EXE_ozton-cli"))
+        .arg("sim-run")
+        .arg(&fixture)
+        .args(["default", "empty", "15", "42"])
+        .env("OZTON_SIM_MODE", "autonomous")
+        .output()
+        .unwrap();
+    assert!(
+        ozton.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ozton.stderr)
+    );
+    let result: Value = serde_json::from_slice(&ozton.stdout).unwrap();
+    assert_eq!(
+        result["result"]["route_completion_observed"], true,
+        "{result}"
+    );
+    let path = result["result"]["log_path"].as_str().unwrap();
+    let log = ozton_analysis::log::read(Path::new(path)).unwrap();
+    let streams = &log[0].streams;
+    for source in ["robot", "simulation"] {
+        assert!(
+            streams.contains_key(&format!("ROBOT_POSE [source={source}]")),
+            "{source}"
         );
-    // Compare identical time horizons. Explicit completion shortens the coasting interval.
-    let reporting = integrated
-        .replace("v5_sim::expect_route();", "")
-        .replace("v5_sim::route_completed();", "");
-    fs::write(root.join("src/main.rs"), reporting).unwrap();
-    let full = run(root, "autonomous");
-    assert_eq!(auto["final_true_pose"], full["final_true_pose"]);
-    assert!(full["metrics"]["max_loc_error_mm"].as_f64().unwrap() > 1.);
-    fs::write(root.join("src/main.rs"), integrated).unwrap();
-    let observed = run(root, "autonomous");
-    assert_eq!(observed["route_completion_observed"], true);
-    assert!(observed["metrics"]["max_loc_error_mm"].as_f64().unwrap() > 1.);
-    assert!(observed["duration_s"].as_f64().unwrap() < 2.);
-    assert!(observed.to_string().contains("PATH_SAMPLE"));
+    }
+    assert!(log[0].rows.iter().any(|row| row.kind == "MOTOR"));
+    assert!(log[0].rows.iter().any(|row| row.kind == "BATTERY"));
 }

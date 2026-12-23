@@ -42,7 +42,7 @@
   <!-- Center: Diagnostics Format -->
   <rect x="316" y="120" width="188" height="120" rx="6" fill="#1B1D22" stroke="#F5C518" stroke-width="1.4"/>
   <text x="410" y="148" text-anchor="middle" fill="#F5C518" font-size="10.5" font-weight="600">SHARED CONTRACT</text>
-  <text x="410" y="171" text-anchor="middle" fill="#ECECEE" font-size="12.5" font-weight="600">OZLOG v4 (.log)</text>
+  <text x="410" y="171" text-anchor="middle" fill="#ECECEE" font-size="12.5" font-weight="600">OZLOG v5 (.log)</text>
   <text x="410" y="191" text-anchor="middle" fill="#B7BAC4" font-size="10">SD card · Controller USB</text>
   <text x="410" y="207" text-anchor="middle" fill="#B7BAC4" font-size="10">Simulator · iPhone Camera</text>
   <text x="410" y="226" text-anchor="middle" fill="#8B8D95" font-size="9.5">CRC-checked binary frames</text>

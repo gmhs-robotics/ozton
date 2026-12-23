@@ -97,12 +97,18 @@ impl Replay {
                     }
                     ui.end_row();
 
-                    ui.label("Battery");
-                    ui.monospace(format!(
-                        "{:.2} V · {:.1} A · {:.0}%",
-                        tr.battery_v, tr.battery_current_a, tr.battery_capacity_pct
-                    ));
-                    ui.end_row();
+                    let battery = s.latest("BATTERY", self.t).and_then(|row| {
+                        Some((
+                            row.num("volts")?,
+                            row.num("current_a")?,
+                            row.num("capacity")? * 100.0,
+                        ))
+                    });
+                    if let Some((volts, amps, charge)) = battery {
+                        ui.label("Battery");
+                        ui.monospace(format!("{volts:.2} V · {amps:.1} A · {charge:.0}%"));
+                        ui.end_row();
+                    }
 
                     if let Some(pieces) = crate::sim_events::sim_pieces_at(s, self.t) {
                         ui.label("Field Pieces");

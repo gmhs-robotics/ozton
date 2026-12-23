@@ -8,9 +8,10 @@ use vex_sdk::{
     vexDeviceAbsEncPositionGet, vexDeviceAbsEncVelocityGet, vexDeviceDistanceConfidenceGet,
     vexDeviceDistanceDistanceGet, vexDeviceGetByIndex, vexDeviceGetStatus,
     vexDeviceMotorActualVelocityGet, vexDeviceMotorBrakeModeGet, vexDeviceMotorCurrentGet,
-    vexDeviceMotorEncoderUnitsGet, vexDeviceMotorModeGet, vexDeviceMotorPositionGet,
-    vexDeviceMotorTargetGet, vexDeviceMotorTemperatureGet, vexDeviceMotorTorqueGet,
-    vexDeviceMotorVelocityGet, vexDeviceMotorVoltageGet,
+    vexDeviceMotorCurrentLimitFlagGet, vexDeviceMotorEncoderUnitsGet, vexDeviceMotorModeGet,
+    vexDeviceMotorOverTempFlagGet, vexDeviceMotorPositionGet, vexDeviceMotorTargetGet,
+    vexDeviceMotorTemperatureGet, vexDeviceMotorTorqueGet, vexDeviceMotorVelocityGet,
+    vexDeviceMotorVoltageGet,
 };
 use vexide::smart::motor::MotorControl;
 
@@ -66,7 +67,8 @@ pub fn sample(frame: Frame) {
                 )
             };
             port_name(index, &mut name_buf);
-            use ozton_diagnostics::{serial::Level, wire::Value};
+            use ozton_diagnostics::serial::Level;
+            use ozton_log::Value;
             frame.typed(
                 Level::Debug,
                 "DISTANCE",
@@ -94,7 +96,8 @@ pub fn sample(frame: Frame) {
                 )
             };
             port_name(index, &mut name_buf);
-            use ozton_diagnostics::{serial::Level, wire::Value};
+            use ozton_diagnostics::serial::Level;
+            use ozton_log::Value;
             frame.typed(
                 Level::Debug,
                 "ROTATION",
@@ -150,6 +153,8 @@ pub fn sample(frame: Frame) {
                 vexDeviceMotorBrakeModeGet(device).0,
                 target_rpm,
                 target_deg,
+                vexDeviceMotorOverTempFlagGet(device),
+                vexDeviceMotorCurrentLimitFlagGet(device),
             )
         };
         let (
@@ -163,6 +168,8 @@ pub fn sample(frame: Frame) {
             brake,
             target_rpm,
             target_deg,
+            over_temp,
+            current_limited,
         ) = sample;
         let (command_mode, request_v, request_rpm, request_deg) = match targets[index] {
             Some(MotorControl::Brake(_)) => ("brake", 0.0, 0.0, f64::NAN),
@@ -176,7 +183,7 @@ pub fn sample(frame: Frame) {
         port_name(index, &mut name_buf);
         let safe_name = ozton_diagnostics::serial::field(&name_buf);
         frame.row("MOTOR", format_args!(
-            "name={safe_name},port={port},measured_v={volts:.3},current_a={current:.3},temp_c={temperature:.2},rpm={rpm:.2},torque_nm={torque:.4},request_v={request_v:.3},position_deg={position:.3},command_mode={command_mode},request_rpm={request_rpm},request_deg={request_deg},brake_mode=sdk_{brake},sdk_mode={mode}"
+            "name={safe_name},port={port},measured_v={volts:.3},current_a={current:.3},temp_c={temperature:.2},rpm={rpm:.2},torque_nm={torque:.4},request_v={request_v:.3},position_deg={position:.3},command_mode={command_mode},request_rpm={request_rpm},request_deg={request_deg},brake_mode=sdk_{brake},sdk_mode={mode},over_temp={over_temp},current_limited={current_limited}"
         ));
     }
 }

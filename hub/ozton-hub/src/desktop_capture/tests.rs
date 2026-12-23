@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use ozton_diagnostics::wire::Value;
+use ozton_log::Value;
 
 use super::*;
 

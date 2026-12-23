@@ -1,8 +1,8 @@
 [workspace]
 members = [
-  "robot/v5-sim",
   "robot/ozton",
   "robot/ozton-diagnostics",
+  "robot/ozton-log",
   "robot/ozton-drivetrain",
   "robot/ozton-field",
   "robot/ozton-localization",
@@ -20,7 +20,7 @@ repository = "https://github.com/gmhs-robotics/ozton"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
-v5-sim = { version = "0.1.0", path = "robot/v5-sim" }
+ozton-log = { version = "0.5.0", path = "robot/ozton-log" }
 arrayvec = { version = "0.7", default-features = false }
 vexide = "=0.9.0-beta.1"
 ozton-diagnostics = { version = "0.4.0", path = "robot/ozton-diagnostics", default-features = false }

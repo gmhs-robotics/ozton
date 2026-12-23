@@ -69,6 +69,10 @@ impl IpcClient {
         self.serial_buf.clear();
     }
 
+    pub fn send_ozlog(&mut self, bytes: &[u8]) {
+        self.send_frame(ozton_sim_core::protocol::MSG_OZLOG, bytes);
+    }
+
     pub fn send_truth(&mut self, snap: TruthSnapshot) {
         self.flush_serial();
         if self.stream.is_none() {

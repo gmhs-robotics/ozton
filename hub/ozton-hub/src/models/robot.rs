@@ -11,7 +11,7 @@ use std::{
 };
 
 use ozton_analysis::project::CadJoint;
-use ozton_diagnostics::wire::JointPosition;
+use ozton_log::JointPosition;
 use ozton_sim_core::{protocol::BodyPose, SimRobotSpec};
 
 use self::glb::Assembly;

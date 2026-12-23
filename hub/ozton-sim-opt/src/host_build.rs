@@ -41,7 +41,6 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
     );
     let mut cmd = cargo_command(&root)?;
     cmd.env("CARGO_RESOLVER_LOCKFILE_PATH", host_lock)
-        .env("OZTON_SIM_BUILD", "1")
         .args(["build", "--target", target])
         .arg("--target-dir")
         .arg(target_dir)
@@ -71,7 +70,7 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
                     .unwrap_or(false)
             {
                 uses_ozton = true;
-                cmd.args(["--features", &format!("{key}/logging")]);
+                cmd.args(["--features", &format!("{key}/sim")]);
             }
         }
     }

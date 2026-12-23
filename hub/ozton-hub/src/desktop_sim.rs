@@ -398,7 +398,10 @@ impl Sim {
             .map_err(|error| format!("Could not create simulator socket directory: {error}"))?;
         let socket_path = socket_dir.path().join("ipc.sock");
 
-        let bridge = ipc::IpcBridge::bind(socket_path.clone(), capture_path)?;
+        let robot = ozton_robot::Robot::read(&ozton_robot::source_path(root))
+            .ok()
+            .map(|manifest| manifest.name);
+        let bridge = ipc::IpcBridge::bind(socket_path.clone(), capture_path, robot)?;
         let mut cmd = Command::new(binary);
         self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
         if let Some(timing) = self.practice.active {
@@ -606,8 +609,10 @@ impl Sim {
             ui.colored_label(p.red, err);
         }
         if self.running() {
-            if let Some(stats) = self.status().and_then(|s| s.stats) {
-                self.dashboard(ui, &stats);
+            if let Some(status) = self.status() {
+                if let Some(stats) = &status.stats {
+                    self.dashboard(ui, stats, &status.hardware);
+                }
             }
             self.pads.controls(ui);
             self.controller_widget(ui, p);

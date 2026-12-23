@@ -76,9 +76,7 @@ impl Replay {
 mod tests {
     use std::time::Duration;
 
-    use ozton_diagnostics::wire::{
-        self, JointPosition, JointSource, JointUnit, Value, FILE_HEADER,
-    };
+    use ozton_log::{self as wire, JointPosition, JointSource, JointUnit, Value, FILE_HEADER};
 
     use super::*;
 
@@ -114,7 +112,7 @@ mod tests {
                 &mut frame,
                 "ROBOT_POSE",
                 Some(time),
-                [("source", Value::Text("simulation"))],
+                [("method", Value::Text("truth"))],
             )
             .unwrap();
             bytes.extend_from_slice(&frame);

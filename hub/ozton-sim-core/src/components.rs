@@ -25,7 +25,5 @@ impl crate::PhysicsWorld {
             fidelity.thermal_simulation,
         );
         self.brain.sync_power(&self.battery);
-        self.battery_v = self.battery.terminal_v;
-        self.battery_current_a = self.battery.current_a;
     }
 }

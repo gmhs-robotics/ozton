@@ -6,7 +6,7 @@ section: "Testing and tuning"
 
 import Figure from "../../components/Figure.astro";
 
-Turn on the `logging` feature in firmware to record compact, CRC-checked **OZLOG v4** (`.log`) files. Default standard builds have logging off for zero overhead.
+Turn on the `logging` feature in firmware to record compact, CRC-checked **OZLOG v5** (`.log`) files. Default standard builds have logging off for zero overhead.
 
 <Figure
   src="/diagrams/sim-telemetry.svg"
@@ -21,7 +21,7 @@ Turn on the `logging` feature in firmware to record compact, CRC-checked **OZLOG
 | **VEX Brain SD card** | `1.log`, `2.log`, … | Pose, robot mode, motor/sensor feedback, mechanisms, diagnostics |
 | **Hub over Controller USB** | `<project>/runs/usb-*.log` | Same firmware packets live without needing an SD card |
 | **3D Simulator** | `<project>/runs/` | Ground truth, CAD joints, game pieces, plus firmware logs |
-| **iPhone Companion** | `<project>/runs/camera-*.log` | Camera GPS pose and robot AprilTag pose |
+| **iPhone Companion** | `<project>/runs/camera-*.log` | Field-registered camera pose and observed AprilTag robot pose |
 
 Open any file in Hub via **Field → + Source → Replay recording…**, or inspect it from the terminal:
 
@@ -43,16 +43,49 @@ ozton-cli export 1.log jsonl > run.jsonl
 
 ## Key streams at a glance
 
-- `ROBOT_POSE` — `x_m`, `y_m`, `heading_rad` (from `robot`, `simulation`, `camera`, or `fusion`)
+- `STREAM_SOURCE` declares a stream’s provenance as `physical_hardware`, `simulation`, or `external_observation`.
+- `ROBOT_POSE` uses `x_m`, `y_m`, `heading_rad`, and optional axis standard deviations across all inputs. Its `method` identifies an estimate, physics truth, an observation, or a fused pose.
 - `CAMERA_POSE` — iPhone camera’s field position and heading
 - `JOINT_POSITION` — named mechanism travel (metres or radians) for 3D CAD animation
 - `COMPETITION_STATUS` — `disabled`, `autonomous`, or `driver_control`
 - `BUILD` & `PROFILE` — git commit provenance and per-stage timing summaries
 
-<details>
-<summary>Under the hood: OZLOG v4 binary format &amp; journals</summary>
+## Compare independently recorded poses
 
-- Header: `OZLOG` + version byte `04`. Each record has sync marker `D3 04`, little-endian length, payload (up to 4,096 bytes), and CRC-16/CCITT-FALSE checksum.
+In Hub’s Field workspace, add both sources and open the pose comparison. Match a visible event in both recordings to align their origins. Use two corresponding events separated in time to correct for clock drift. Both poses must use the same field coordinate frame.
+
+For analysis of any number of inputs, put their paths and clock anchors in a JSON manifest. The anchor times below are microseconds elapsed in each input and on the shared session timeline.
+
+```json
+{
+  "inputs": {
+    "brain": {
+      "path": "1.log",
+      "clock": {"first": {"elapsed_us": 3000000, "session_us": 0}}
+    },
+    "reference": {
+      "path": "camera-run.log",
+      "clock": {
+        "first": {"elapsed_us": 8500000, "session_us": 0},
+        "second": {"elapsed_us": 28502000, "session_us": 20000000}
+      }
+    }
+  }
+}
+```
+
+```sh
+ozton-cli session session.json 0 20000000
+ozton-cli session-compare session.json brain robot reference camera 0.1
+```
+
+The manifest can reference open capture files and saved recordings together. Each query reads the available frames. The original times, values, and provenance stay with their inputs. Optional `session-fuse` creates a separate derived recording with its input alignment and weights. Keep the independent observations for evaluating accuracy.
+
+<details>
+<summary>OZLOG v5 frames and diagnostics</summary>
+
+- The header is `OZLOG` followed by version byte `05`. Each record has sync marker `D3 05`, little-endian length, a payload beginning with its stream ID, and a CRC-16/CCITT-FALSE checksum.
+- USB framing is decoded before writing the capture. Simulation sends native records over its own channel. iPhone pose uploads contain an OZLOG header and native records.
 - Readers automatically recover after damaged frames and report counts under `recording_integrity` in CLI/MCP.
 - Desktop Hub, CLI, and MCP also write process JSONL journals under the Hub settings `logs/` folder (find it via `ozton-cli diagnostics-path` or `OZTON_HUB_LOG_DIR`). Paired iPhone scanner summaries flow into that journal every ~5 seconds.
 

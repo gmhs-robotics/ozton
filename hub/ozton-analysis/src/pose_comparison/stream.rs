@@ -1,8 +1,10 @@
-use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+use serde_json::{Value, json};
 
 use super::{
     metadata::{self, Metadata},
-    seconds, wrap,
+    wrap,
 };
 use crate::{
     analysis,
@@ -38,6 +40,7 @@ pub(super) struct Stream<'a> {
     source: &'a str,
     pub(super) samples: Vec<Sample>,
     pub(super) metadata: Metadata,
+    pub(super) stream_id: ozton_log::StreamId,
     invalid_rows: usize,
     duplicate_rows: usize,
     untrusted_samples: usize,
@@ -45,20 +48,34 @@ pub(super) struct Stream<'a> {
 
 impl<'a> Stream<'a> {
     pub(super) fn read(recording: Recording<'a>) -> Result<Self, String> {
-        let (source, publisher, tag_id) = selector(recording.source)?;
-        let header = metadata::header(recording.session, source)?;
-        let mut selected: Vec<_> = recording
-            .session
-            .rows
-            .iter()
-            .filter(|row| {
-                row.kind == "ROBOT_POSE"
-                    && row.text("source") == source
-                    && publisher
-                        .is_none_or(|id| metadata::label(row, header, "publisher") == Some(id))
-                    && tag_id.is_none_or(|id| row.unsigned("tag_id") == Some(id))
-            })
-            .collect();
+        let (selector, requested_stream) = match recording.source.rsplit_once('@') {
+            Some((selector, id)) => (
+                selector,
+                Some(
+                    id.parse::<ozton_log::StreamId>()
+                        .map_err(|_| "Invalid stream ID")?,
+                ),
+            ),
+            None => (recording.source, None),
+        };
+        let (source, publisher, tag_id) = selector_parts(selector)?;
+        let mut headers = BTreeMap::new();
+        let mut selected = Vec::new();
+        for row in recording.session.rows.iter().filter(|row| {
+            row.pose_role() == Some(source)
+                && requested_stream.is_none_or(|id| id == row.stream_id)
+                && tag_id.is_none_or(|id| row.unsigned("tag_id") == Some(id))
+        }) {
+            let header = match headers.entry(row.stream_id) {
+                std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    *entry.insert(metadata::header(recording.session, row.stream_id)?)
+                }
+            };
+            if publisher.is_none_or(|id| metadata::label(row, header, "publisher") == Some(id)) {
+                selected.push(row);
+            }
+        }
         selected.sort_unstable_by_key(|row| row.line);
         let mut rows = selected.into_iter();
         let first = rows.next().ok_or_else(|| {
@@ -67,6 +84,8 @@ impl<'a> Stream<'a> {
                 recording.source
             )
         })?;
+        let stream_id = first.stream_id;
+        let header = headers[&stream_id];
         let mut metadata = Metadata::read(first, header);
         let mut samples: Vec<Sample> = Vec::new();
         let (mut invalid_rows, mut duplicate_rows, mut untrusted_samples) = (0, 0, 0);
@@ -76,12 +95,22 @@ impl<'a> Stream<'a> {
             .session
             .rows
             .iter()
-            .filter(|row| source == "robot" && row.kind == "LOCALIZATION_REGISTER")
+            .filter(|row| {
+                source == "robot"
+                    && row.stream_id == stream_id
+                    && row.kind == "LOCALIZATION_REGISTER"
+            })
             .map(|row| row.line)
             .collect();
         registration_lines.sort_unstable();
         let mut registration_lines = registration_lines.into_iter().peekable();
         for row in std::iter::once(first).chain(rows) {
+            if row.stream_id != stream_id {
+                return Err(format!(
+                    "Pose selector {} spans multiple stream IDs",
+                    recording.source
+                ));
+            }
             metadata.check(row, header)?;
             while registration_lines
                 .next_if(|&line| line < row.line)
@@ -128,6 +157,7 @@ impl<'a> Stream<'a> {
             source,
             samples,
             metadata,
+            stream_id,
             invalid_rows,
             duplicate_rows,
             untrusted_samples,
@@ -156,14 +186,18 @@ impl<'a> Stream<'a> {
         self.metadata.check_field_frame(&other.metadata)
     }
 
-    pub(super) fn report(&self, alignment_origin: i128) -> Value {
+    pub(super) fn report(
+        &self,
+        alignment_origin: i128,
+        aligned_seconds: impl Fn(i128) -> f64,
+    ) -> Value {
         let session = self.recording.session;
         let first_us = self.samples[0].time_us;
         let last_us = self.samples[self.samples.len() - 1].time_us;
         let provenance = session.rows.iter().filter(|row| {
             matches!(
                 row.kind.as_str(),
-                "SESSION" | "BUILD" | "RECORDING_SOURCE" | "FUSION_INPUT"
+                "SESSION" | "BUILD" | "STREAM_CONTEXT" | "FUSION_INPUT" | "STREAM_SOURCE"
             )
         });
         json!({
@@ -171,13 +205,15 @@ impl<'a> Stream<'a> {
             "session_index": self.recording.session_index,
             "source": self.source,
             "selector": self.recording.source,
+            "stream_id": self.stream_id,
+            "source_category": session.stream_sources.get(&self.stream_id).and_then(|source| *source).map(ozton_log::Source::label),
             "identity": self.metadata.identity,
             "clock": self.metadata.clock,
             "session_origin_ms": session.origin,
             "first_packet_timestamp_us": first_us as u64,
             "last_packet_timestamp_us": last_us as u64,
-            "first_aligned_s": seconds(first_us - alignment_origin),
-            "last_aligned_s": seconds(last_us - alignment_origin),
+            "first_aligned_s": aligned_seconds(first_us - alignment_origin),
+            "last_aligned_s": aligned_seconds(last_us - alignment_origin),
             "invalid_pose_rows": self.invalid_rows,
             "duplicate_pose_rows": self.duplicate_rows,
             "reported_untrusted_samples": self.untrusted_samples,
@@ -189,7 +225,7 @@ impl<'a> Stream<'a> {
     }
 }
 
-fn selector(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'static str> {
+fn selector_parts(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'static str> {
     let mut parts = value.split(':');
     let source = parts.next().unwrap_or_default();
     let publisher = parts.next();
@@ -210,10 +246,7 @@ fn selector(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'static s
 }
 
 fn sample(row: &Row, segment: usize) -> Option<Sample> {
-    let field = |key| match row.value(key)? {
-        FieldValue::Bool(_) => None,
-        value => value.as_number(),
-    };
+    let pose = row.robot_pose()?;
     if row.value("registered") == Some(FieldValue::Bool(false)) {
         return None;
     }
@@ -222,9 +255,9 @@ fn sample(row: &Row, segment: usize) -> Option<Sample> {
         segment,
         trusted: row.value("trusted") != Some(FieldValue::Bool(false)),
         pose: Pose {
-            x: field("x_m")?,
-            y: field("y_m")?,
-            heading: wrap(field("heading_rad")?),
+            x: pose.x_m,
+            y: pose.y_m,
+            heading: wrap(pose.heading_rad),
         },
     })
 }

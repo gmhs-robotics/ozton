@@ -4,7 +4,7 @@ use std::{
     path::Path,
 };
 
-use ozton_diagnostics::wire;
+use ozton_log as wire;
 use tempfile::NamedTempFile;
 
 const BUFFER_BYTES: usize = 64 * 1024;

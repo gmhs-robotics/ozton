@@ -72,7 +72,7 @@ fn missing_camera_pose_sequences(session: &Session, indices: &[usize]) -> Option
 mod tests {
     use std::time::Duration;
 
-    use ozton_diagnostics::wire;
+    use ozton_log as wire;
 
     use super::*;
     use crate::log;

@@ -10,9 +10,11 @@ use std::{
     },
 };
 
-use crate::wire::{FILE_HEADER, Value, encode};
+use ozton_log::{FILE_HEADER, Value, encode};
 
 mod index;
+#[cfg(test)]
+mod tests;
 
 const BUFFER_BYTES: usize = 4 * 1024 * 1024;
 #[cfg(target_os = "vexos")]
@@ -145,7 +147,7 @@ impl Pending {
         if self.dropped_rows != 0 {
             encode(
                 &mut self.gap,
-                "SD_GAP",
+                "TELEMETRY_GAP",
                 None,
                 [("dropped_rows", Value::Unsigned(self.dropped_rows))],
             )?;

@@ -1273,7 +1273,7 @@ where
 mod tests {
     use std::time::Duration;
 
-    use ozton_diagnostics::wire::{self, Value as WireValue};
+    use ozton_log::{self as wire, Value as WireValue};
 
     use super::*;
 

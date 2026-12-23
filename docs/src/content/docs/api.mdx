@@ -31,7 +31,8 @@ cargo doc -p ozton --no-deps --open
 | `ozton::math` / `control` | `Pose`, `DVec2`, `Pid`, `Direction`, `deadzone`, `qty!`, `position_xyzh!`, `PathBuilder` |
 | `ozton::runtime` | `Runtime`, `Route`, `RunContext`, `TaskSlot`, `MotorHealth` |
 | `ozton::ui` | `Ui` Brain touchscreen route selector |
-| `ozton::diagnostics` | Shared OZLOG v4 binary format and `PROFILE` stage timing |
+| `ozton::diagnostics` | Robot telemetry producers, SD and USB sinks, and `PROFILE` stage timing |
+| `ozton-log` | Shared OZLOG v5 types and binary codec |
 | `ozton::main` | `#[ozton::main]` entrypoint macro |
 
 ## Host Hub & simulator crates (`hub/`)

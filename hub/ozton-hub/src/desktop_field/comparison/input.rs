@@ -1,34 +1,63 @@
-use std::sync::Arc;
+use std::{borrow::Cow, path::Path, sync::Arc};
 
-use ozton_analysis::pose_comparison::Recording;
+use ozton_analysis::{
+    log::Session,
+    pose_comparison::{self, Recording},
+};
 
-use super::super::{Source, Tab};
-use crate::{desktop_tasks::Loaded, Form};
+use super::super::{tab::Data, Source, Tab};
+use crate::Form;
 
 type Key = (u64, usize);
+type CandidateData<'a> = (Arc<Session>, &'a Path, usize, Cow<'a, [String]>);
 
 pub(super) struct Candidate<'a> {
     tab: &'a Tab,
-    run: &'a Arc<Loaded>,
+    session: Arc<Session>,
+    path: &'a Path,
     index: usize,
-    sources: &'a [String],
+    sources: Cow<'a, [String]>,
 }
 
 impl<'a> Candidate<'a> {
     pub(super) fn new(tab: &'a Tab) -> Option<Self> {
-        let Source::Replay { run, index } = &tab.source else {
-            return None;
+        let (session, path, index, sources) = match &tab.source {
+            Source::Replay { run, index } => (
+                Arc::clone(run.sessions.get(*index)?),
+                run.path.as_path(),
+                *index,
+                Cow::Borrowed(run.pose_sources.get(*index)?.as_slice()),
+            ),
+            Source::Usb(live) => Self::live(tab, live.capture_path()?)?,
+            Source::Simulation(sim) => Self::live(tab, sim.capture_path()?)?,
+            Source::Camera(_) => {
+                let Data::Camera(camera) = tab.data.as_ref()? else {
+                    return None;
+                };
+                let session = camera.recording_session()?;
+                let sources = Cow::Owned(pose_comparison::sources(&session));
+                (session, camera.recording_path()?, 0, sources)
+            }
         };
-        let sources = run.pose_sources.get(*index)?;
         if sources.is_empty() {
             return None;
         }
         Some(Self {
             tab,
-            run,
-            index: *index,
+            session,
+            path,
+            index,
             sources,
         })
+    }
+
+    fn live(tab: &'a Tab, path: &'a Path) -> Option<CandidateData<'a>> {
+        let Data::Telemetry(data) = tab.data.as_ref()? else {
+            return None;
+        };
+        let session = Arc::clone(data.session.as_ref()?);
+        let sources = Cow::Owned(pose_comparison::sources(&session));
+        Some((session, path, 0, sources))
     }
 
     fn key(&self) -> Key {
@@ -48,7 +77,7 @@ pub(super) struct Side {
 }
 
 pub(super) struct Input {
-    run: Arc<Loaded>,
+    session: Arc<Session>,
     index: usize,
     path: String,
     source: String,
@@ -59,7 +88,7 @@ impl Input {
         Recording {
             path: &self.path,
             session_index: self.index,
-            session: &self.run.sessions[self.index],
+            session: &self.session,
             source: &self.source,
         }
     }
@@ -85,17 +114,15 @@ impl Side {
             && self
                 .candidate(candidates)
                 .zip(other.candidate(candidates))
-                .is_some_and(|(left, right)| {
-                    left.run.path == right.run.path && left.index == right.index
-                })
+                .is_some_and(|(left, right)| left.path == right.path && left.index == right.index)
     }
 
     pub(super) fn input(&self, candidates: &[Candidate<'_>]) -> Option<Input> {
         let entry = self.candidate(candidates)?;
         Some(Input {
-            run: Arc::clone(entry.run),
+            session: Arc::clone(&entry.session),
             index: entry.index,
-            path: entry.run.path.to_string_lossy().into_owned(),
+            path: entry.path.to_string_lossy().into_owned(),
             source: self.source.clone(),
         })
     }
@@ -131,7 +158,7 @@ impl Side {
             ui.menu(
                 format!("{} · {}", "Pose source", source_label(&self.source)),
                 |ui| {
-                    for source in entry.sources {
+                    for source in entry.sources.iter() {
                         ui.choice(&mut self.source, source.to_owned(), source_label(source));
                     }
                 },
@@ -144,11 +171,7 @@ impl Side {
                         *event = Some(cursor);
                     }
                     if let Some(seconds) = event {
-                        ui.number(
-                            seconds,
-                            Some(0.0..=entry.run.sessions[entry.index].duration),
-                            " s",
-                        );
+                        ui.number(seconds, Some(0.0..=entry.session.duration), " s");
                     } else {
                         ui.weak("Unmarked");
                     }

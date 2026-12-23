@@ -5,7 +5,6 @@ use axum::{
     extract::{Path as Route, Request, State},
     http::StatusCode,
 };
-use serde::Deserialize;
 
 use super::{
     cameras::store,
@@ -18,11 +17,6 @@ use crate::field_map::Identity;
 pub(super) const MAX_POSES: usize = 16;
 const MAX_BODY: usize = 32 * 1024;
 
-#[derive(Deserialize)]
-struct Batch {
-    poses: Vec<Pose>,
-}
-
 pub(super) async fn ingest(
     State(state): State<Connection>,
     Route(id): Route<String>,
@@ -32,16 +26,19 @@ pub(super) async fn ingest(
     let permit = Arc::clone(&state.uploads)
         .try_acquire_owned()
         .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
-    let bytes = body(request, "application/json", MAX_BODY).await?;
-    let batch: Batch = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
-    if !(1..=MAX_POSES).contains(&batch.poses.len()) {
-        return Err(StatusCode::BAD_REQUEST);
-    }
+    let bytes = body(request, super::pose_wire::MEDIA_TYPE, MAX_BODY).await?;
+    let poses = super::pose_wire::decode(&bytes)?;
 
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         store(&state.data, id, |camera, runs, publisher| {
-            store_poses(camera, runs, publisher, batch.poses)
+            store_poses(
+                camera,
+                runs,
+                publisher,
+                poses,
+                &bytes[ozton_log::FILE_HEADER.len()..],
+            )
         })
     })
     .await
@@ -53,6 +50,7 @@ fn store_poses(
     runs: Option<&Path>,
     publisher: &str,
     poses: Vec<Pose>,
+    frames: &[u8],
 ) -> Result<StatusCode, StatusCode> {
     // A lost HTTP response can leave the sender unsure whether Hub wrote the batch.
     // Acknowledge an exact resend without extending the live sample's lifetime.
@@ -64,7 +62,7 @@ fn store_poses(
 
     // Keep the live state unchanged unless the whole batch has been written.
     if let Some(runs) = runs {
-        record(camera, runs, publisher, &poses, map)?;
+        record(camera, runs, publisher, frames)?;
     }
     let received = Instant::now();
     if let Some(frame) = &camera.frame {
@@ -163,8 +161,7 @@ fn record(
     camera: &mut Camera,
     runs: &Path,
     publisher: &str,
-    poses: &[Pose],
-    map: &Identity,
+    frames: &[u8],
 ) -> Result<(), StatusCode> {
     let disk_error = |error: std::io::Error| {
         crate::desktop_journal::event("ERROR", "camera recording", error.to_string());
@@ -183,7 +180,7 @@ fn record(
         .recording
         .as_ref()
         .expect("recording opened")
-        .append(poses, map);
+        .append(frames);
     if let Err(error) = result {
         camera.recording = None;
         return Err(disk_error(error));

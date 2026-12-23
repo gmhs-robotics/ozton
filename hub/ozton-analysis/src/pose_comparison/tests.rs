@@ -1,6 +1,6 @@
 use std::{f64::consts::PI, time::Duration};
 
-use ozton_diagnostics::wire::{self, Value as Wire};
+use ozton_log::{self as wire, Value as Wire};
 
 use super::*;
 use crate::log::{self, Session};
@@ -28,10 +28,9 @@ fn recording_with_clock(
     if let Some(clock_id) = clock_id {
         wire::encode(
             &mut frame,
-            "RECORDING_SOURCE",
+            "STREAM_CONTEXT",
             None,
             [
-                ("source", Wire::Text(source)),
                 ("clock", Wire::Text("unix_microseconds")),
                 ("clock_id", Wire::Text(clock_id)),
             ],
@@ -45,7 +44,14 @@ fn recording_with_clock(
             "ROBOT_POSE",
             Some(Duration::from_millis(origin_ms + elapsed_ms)),
             [
-                ("source", Wire::Text(source)),
+                (
+                    "method",
+                    Wire::Text(match source {
+                        "camera" => "observed",
+                        "simulation" => "truth",
+                        _ => "estimated",
+                    }),
+                ),
                 ("x_m", Wire::Number(x)),
                 ("y_m", Wire::Number(0.0)),
                 ("heading_rad", Wire::Number(heading)),
@@ -72,12 +78,9 @@ fn discovers_robot_tag_streams_from_camera_publisher() {
     let mut frame = Vec::new();
     wire::encode(
         &mut frame,
-        "RECORDING_SOURCE",
+        "STREAM_CONTEXT",
         None,
-        [
-            ("source", Wire::Text("camera")),
-            ("publisher", Wire::Text("phone")),
-        ],
+        [("publisher", Wire::Text("phone"))],
     )
     .unwrap();
     bytes.extend_from_slice(&frame);
@@ -91,7 +94,7 @@ fn discovers_robot_tag_streams_from_camera_publisher() {
             kind,
             Some(Duration::from_secs(27)),
             [
-                ("source", Wire::Text("camera")),
+                ("method", Wire::Text("observed")),
                 ("tag_id", Wire::Unsigned(tag)),
                 ("x_m", Wire::Number(x)),
                 ("y_m", Wire::Number(0.0)),

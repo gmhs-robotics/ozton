@@ -23,8 +23,7 @@ pub use field::{
 pub use motor::{MotorBrakeMode, MotorControlMode, MotorGearset, MotorState};
 pub use physics::{ChassisTruth, JointStateSnapshot, PhysicsWorld, SensorSnapshot};
 pub use protocol::{
-    ControllerInput, HubCommand, MotorStats, SimHardwareStats, SimSpeed, TruthSnapshot, WireJoint,
-    WirePiece,
+    ControllerInput, HubCommand, SimHardwareStats, SimSpeed, TruthSnapshot, WireJoint, WirePiece,
 };
 pub use rng::SimRng;
 pub use spec::{

@@ -3,6 +3,7 @@ mod cameras;
 mod http;
 mod journal;
 mod pairing;
+mod pose_wire;
 mod poses;
 mod recording;
 mod reference;
@@ -119,6 +120,10 @@ impl Camera {
             return None;
         }
         sample.value.robot_reference.as_ref()
+    }
+
+    pub fn recording_session(&self) -> Option<Arc<ozton_analysis::log::Session>> {
+        self.recording.as_ref()?.session()
     }
 
     pub fn recording_path(&self) -> Option<&Path> {
