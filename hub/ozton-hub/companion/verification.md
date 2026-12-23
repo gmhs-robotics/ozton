@@ -94,7 +94,7 @@ Open **smoke** in the Companion menu within 30 seconds. The fixture uses a synth
 
 The release Hub at `bfda3c8ebee9259636950a854643329d434c63ab` launched with a clean profile on NixOS under Xvfb. Its loopback listener accepted the synthetic JPEG and projection with map `ozton-vex-practice` revision 1. The CAD showed the matching perspective and practice tags. Dragging the CAD switched to manual orbit and the next valid pair preserved that orbit. **Reset view** restored follow mode. A later JPEG without pose briefly showed **Last aligned frame**. After the matched pair expired, fresh video displayed **No fix for current frame**.
 
-A fresh Sol reviewer reran the 20 Hub tests, including the frame, publisher, and map revision checks and projection checks against independent pinhole coordinates. The reviewer found setup text that overstated what the phone could publish. The Hub guide, [iOS setup](../../../ios/README.md), and [map readme](field-map/README.md) now describe that limitation.
+A fresh Sol reviewer reran the 20 Hub tests, including the frame, publisher, and map revision checks and projection checks against independent pinhole coordinates. The reviewer found setup text that overstated what the phone could publish. The Hub guide, [iOS setup](../../../ios/README.md), and [map readme](../../../assets/field-map/README.md) now describe that limitation.
 
 The reviewer regenerated the revision 1 practice kit and verified a byte-for-byte match. It had ten US Letter pages. The eight tag images matched the AprilRobotics references cell for cell, and each black border rasterized to 432 × 432 pixels at 72 dpi, or 152.4 × 152.4 mm. The placement page's 100 mm line measured 283.46457 PDF points.
 
