@@ -1,4 +1,6 @@
 ---
+import "../styles/docs.css";
+import "../styles/prose.css";
 import BaseLayout from "./BaseLayout.astro";
 import Navigation from "../components/Navigation.astro";
 import Footer from "../components/Footer.astro";
@@ -109,18 +111,4 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
     </aside>
   </div>
   <Footer />
-  <script is:inline>
-    (() => {
-      const btn = document.getElementById("sidebar-toggle");
-      const sb = document.getElementById("docs-sidebar");
-      if (btn && sb) {
-        btn.addEventListener("click", () => {
-          sb.classList.toggle("open");
-        });
-        sb.addEventListener("click", (e) => {
-          if (e.target.closest("a")) sb.classList.remove("open");
-        });
-      }
-    })();
-  </script>
 </BaseLayout>
