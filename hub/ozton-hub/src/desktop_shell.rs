@@ -196,7 +196,7 @@ impl Render for Hub {
             }
             cx.notify();
         }
-        self.fields.finish(cx);
+        self.fields.finish();
         let ctx_menu = self.render_context_menu(p, window, cx);
         div()
             .size_full()

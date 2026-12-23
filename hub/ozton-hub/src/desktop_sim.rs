@@ -34,15 +34,6 @@ pub enum SimMode {
 }
 
 impl SimMode {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Autonomous => "Autonomous",
-            Self::Driver => "Driver Control",
-            Self::Disabled => "Disabled",
-            Self::Match => "Competition",
-        }
-    }
-
     pub fn env_name(self) -> &'static str {
         match self {
             Self::Autonomous => "auton",

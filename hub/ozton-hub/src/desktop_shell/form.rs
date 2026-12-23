@@ -18,23 +18,13 @@ pub(super) struct Fields {
     pub action: Option<u64>,
     pub changed: bool,
     pub(super) held: Option<u64>,
-    tap: Option<(u64, emath::Pos2)>,
-    media: HashMap<u64, std::sync::Arc<RenderImage>>,
     pads: HashMap<u64, Bounds<Pixels>>,
     expanded: HashMap<u64, bool>,
     inputs: HashMap<u64, inputs::Field>,
     used: HashSet<u64>,
 }
 impl Fields {
-    pub fn finish(&mut self, cx: &mut App) {
-        self.tap = None;
-        self.media.retain(|key, image| {
-            let keep = self.used.contains(key);
-            if !keep {
-                cx.drop_image(image.clone(), None);
-            }
-            keep
-        });
+    pub fn finish(&mut self) {
         self.action = None;
         self.inputs.retain(|key, _| self.used.contains(key));
         self.used.clear();
