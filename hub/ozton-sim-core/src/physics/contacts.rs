@@ -74,7 +74,7 @@ impl PhysicsWorld {
                 (1.0 / wheel_mass, wheel_com, wheel_ii)
             };
 
-            let mut contacts: Vec<(Option<RigidBodyHandle>, Vector, Vector, f64)> = Vec::new();
+            let mut contacts = Vec::new();
             for pair in self
                 .engine
                 .sim
@@ -90,12 +90,12 @@ impl PhysicsWorld {
                 } else {
                     pair.collider1
                 };
-                let other_body_h = self
-                    .engine
-                    .sim
-                    .colliders
-                    .get(other_col_h)
-                    .and_then(|c| c.parent());
+                let other = &self.engine.sim.colliders[other_col_h];
+                let other_body_h = other.parent();
+                let is_floor = other.user_data == super::world::FLOOR;
+                // Rapier supplies the normal load, but wheel tangential friction is solved here.
+                let surface_mu =
+                    (is_floor && fidelity.wheel_slip).then(|| other.friction().max(0.));
 
                 for manifold in pair.manifolds() {
                     let mut j_n_sum = 0.0;
@@ -119,22 +119,22 @@ impl PhysicsWorld {
                         manifold.data.normal
                     }
                     .normalize_or(Vector::Z);
-                    let grip = if self.engine.sim.colliders[other_col_h].user_data
-                        == super::world::FLOOR
-                    {
+                    let grip = if is_floor {
                         self.field_impl
                             .components()
                             .map_or(1., |c| c.grip(p_world.x, p_world.y))
                     } else {
                         1.
                     };
-                    contacts.push((other_body_h, n, p_world, j_n_sum * grip));
+                    let j_n = j_n_sum * grip;
+                    let surface_cap = surface_mu.map_or(f64::INFINITY, |mu| mu * j_n);
+                    contacts.push((other_body_h, n, p_world, j_n, surface_cap));
                 }
             }
 
             let mut max_wheel_slip = 0.0_f64;
 
-            for (other_body_h, n, p_world, j_n) in contacts {
+            for (other_body_h, n, p_world, j_n, surface_cap) in contacts {
                 let v_a = self.engine.sim.bodies[entry.body].velocity_at_point(p_world);
                 let (v_b, other_inv_mass, other_com, other_ii, other_is_dynamic) =
                     if let Some(oh) = other_body_h {
@@ -195,7 +195,7 @@ impl PhysicsWorld {
                         let u = v_t / speed;
                         // An axle-end contact cannot roll about the tread.
                         let mu = entry.mu_long.unwrap_or(params.mu_long_peak);
-                        let j_mag = (speed / eff_k(u)).min(mu * j_n);
+                        let j_mag = (speed / eff_k(u)).min(mu * j_n).min(surface_cap);
                         (-u * j_mag, 0.0)
                     } else {
                         (Vector::ZERO, 0.0)
@@ -215,6 +215,7 @@ impl PhysicsWorld {
                         peak: entry.mu_long,
                         lateral: entry.mu_lat,
                         normal_impulse: j_n,
+                        surface_cap,
                         long_slip: v_roll,
                         lateral_slip: v_lat,
                         inv_mass_long: eff_k(t_roll),

@@ -65,6 +65,8 @@ pub(crate) struct Contact {
     pub peak: Option<f64>,
     pub lateral: Option<f64>,
     pub normal_impulse: f64,
+    /// Isotropic tangential impulse limit from the opposing surface.
+    pub surface_cap: f64,
     pub long_slip: f64,
     pub lateral_slip: f64,
     pub inv_mass_long: f64,
@@ -88,8 +90,8 @@ impl Wheel {
         } else {
             f64::INFINITY
         };
-        let mut long = (-c.long_slip / c.inv_mass_long).clamp(-cap_long, cap_long);
-        let (mut lateral, lateral_cap) = match c.kind {
+        let long = (-c.long_slip / c.inv_mass_long).clamp(-cap_long, cap_long);
+        let (lateral, lateral_cap) = match c.kind {
             WheelSurfaceKind::Omni => omni::lateral(&c, p, self.drag(p) * dt, roller.as_ref()),
             WheelSurfaceKind::Traction => traction::lateral(&c, p),
         };
@@ -97,19 +99,24 @@ impl Wheel {
         let cone = fraction(long, cap_long)
             .hypot(fraction(lateral, lateral_cap))
             .max(1.);
-        long /= cone;
-        lateral /= cone;
-        if let Some(r) = roller {
-            r.apply(lateral, omni::resistance(&c, p));
-        }
+        let mut impulse = [long / cone, lateral / cone];
         if p.fidelity.drag_and_stiction && c.fixed_surface && c.hub_speed.abs() > 1e-4 {
             let cap = self
                 .rolling_resistance_coeff
                 .unwrap_or(p.rolling_resistance_coeff)
                 * c.normal_impulse;
-            long += (-(c.hub_speed / c.inv_mass_hub) * (dt / 0.025).min(1.)).clamp(-cap, cap);
+            impulse[0] += (-(c.hub_speed / c.inv_mass_hub) * (dt / 0.025).min(1.)).clamp(-cap, cap);
         }
-        [long, lateral]
+        let magnitude = impulse[0].hypot(impulse[1]);
+        if magnitude > c.surface_cap {
+            let scale = c.surface_cap / magnitude;
+            impulse[0] *= scale;
+            impulse[1] *= scale;
+        }
+        if let Some(r) = roller {
+            r.apply(impulse[1], omni::resistance(&c, p));
+        }
+        impulse
     }
 }
 

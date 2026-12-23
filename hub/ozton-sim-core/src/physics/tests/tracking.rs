@@ -7,6 +7,44 @@ fn encoder_revs(world: &PhysicsWorld, port: u8) -> f64 {
 }
 
 #[test]
+fn floor_material_changes_wheel_slip_against_the_perimeter() {
+    use crate::field::FieldRegistry;
+
+    let run = |floor_friction| {
+        let mut spec = build_geared_drivetrain(WheelSurfaceKind::Omni, BatteryModelSpec::default());
+        // Let the bumper carry the perimeter reaction while the wheels stay on the floor.
+        spec.bodies[0].colliders[0].shape = ColliderShape::Box {
+            half_extents_m: [0.14, 0.20, 0.03],
+        };
+        spec.physics.mass_kg += 1.;
+        let (field, mut geometry) = FieldRegistry::resolve("empty").unwrap();
+        geometry.floor_friction = floor_friction;
+        let start = (0., geometry.half_extents_m[1] - 0.4, 0.);
+        let mut world = PhysicsWorld::from_parts(spec, field, geometry, start, 42);
+        for _ in 0..50 {
+            world.step(0.002, true);
+        }
+        for motor in &mut world.motors[..2] {
+            motor.mode = MotorControlMode::Voltage;
+            motor.target_voltage_mv = -12_000;
+        }
+        for _ in 0..950 {
+            world.step(0.002, false);
+        }
+        assert!(world.chassis.touching_perimeter);
+        assert!(world.chassis.v_fwd_mps.abs() < 0.05);
+        world.motors[0].velocity_rpm.abs()
+    };
+
+    let low_grip_rpm = run(0.3);
+    let high_grip_rpm = run(0.9);
+    assert!(
+        low_grip_rpm > high_grip_rpm + 100.,
+        "motor speed at the wall: {low_grip_rpm:.1} RPM on low grip, {high_grip_rpm:.1} RPM on high grip"
+    );
+}
+
+#[test]
 fn wheel_slip_causes_measurable_drift_and_imu_reduces_estimation_error() {
     // Compare:
     // 1. Open-loop / motor-encoder-only odometry (no IMU, no lateral/ground tracking)
