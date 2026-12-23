@@ -211,30 +211,22 @@ fn gear_relations_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
 fn wheel_friction_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
     let mut edited = false;
     let header = format!(
-        "Wheel & Omniwheel Roller Friction ({})",
+        "Wheel Treads ({})",
         bundle.constraints.wheels.len()
     );
     ui.section(header,false,|ui| {
             ui.label(
-                "Omni wheels model low lateral roller friction while preserving longitudinal drive grip.",
+                "Wheel grip comes from the tread material and the surface it contacts.",
             );
             ui.table("wheel_friction_override_grid",|ui| {
                     ui.strong("Wheel");
                     ui.strong("Type");
-                    ui.strong("μ_long");
-                    ui.strong("μ_lat");
                     ui.strong("");
                     ui.end_row();
 
                     for wheel in &bundle.constraints.wheels {
                         let ov = bundle.overrides.wheel_friction.get(&wheel.body_id).cloned();
                         let mut kind = ov.as_ref().and_then(|o| o.kind).unwrap_or(wheel.default_kind);
-                        let params = bundle.overrides.physics.unwrap_or_default();
-                        let mut mu_long = ov.as_ref().and_then(|o| o.mu_long).unwrap_or(params.mu_long_peak);
-                        let mut mu_lat = ov.as_ref().and_then(|o| o.mu_lat).unwrap_or(
-                            if kind == WheelSurfaceKind::Omni { params.mu_lat_omni } else { params.mu_lat_traction },
-                        );
-
                         ui.label(format!(
                             "{} ({:.2}\")",
                             compact_cad_label(&wheel.name),
@@ -246,21 +238,10 @@ fn wheel_friction_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
                                 ui.choice(&mut kind, WheelSurfaceKind::Omni, "Omni");
                                 ui.choice(&mut kind, WheelSurfaceKind::Traction, "Traction");
                             });
-                        let long_changed = ui.number(&mut mu_long,Some(0.05..=2.0),"");
-                        let lat_changed = ui.number(&mut mu_lat,Some(0.01..=2.0),"");
-
-                        if kind != prev_kind || long_changed || lat_changed {
+                        if kind != prev_kind {
                             bundle.overrides.wheel_friction.insert(
                                 wheel.body_id.clone(),
-                                WheelFrictionOverride {
-                                    kind: Some(kind),
-                                    mu_long: long_changed
-                                        .then_some(mu_long)
-                                        .or_else(|| ov.as_ref().and_then(|o| o.mu_long)),
-                                    mu_lat: lat_changed
-                                        .then_some(mu_lat)
-                                        .or_else(|| ov.as_ref().and_then(|o| o.mu_lat)),
-                                },
+                                WheelFrictionOverride { kind: Some(kind) },
                             );
                             edited = true;
                         }

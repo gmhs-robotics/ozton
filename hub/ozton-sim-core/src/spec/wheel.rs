@@ -35,7 +35,8 @@ pub fn add_wheel_assembly(
         i_ax * ax[1].abs() + i_tr * (1.0 - ax[1].abs()),
         i_ax * ax[2].abs() + i_tr * (1.0 - ax[2].abs()),
     ];
-    let is_aniso = matches!(surface, ColliderSurface::AnisotropicWheel { .. });
+    let material = matches!(surface, ColliderSurface::Standard)
+        .then_some(crate::ContactMaterial::TractionRubber);
     bodies.push(BodySpec {
         id: body_id.clone(),
         name: name.into(),
@@ -52,7 +53,7 @@ pub fn add_wheel_assembly(
                 half_height_m: (width_m * 0.5).max(0.004),
                 radius_m: radius_m.max(0.008),
             },
-            friction: if is_aniso { 0.0 } else { 1.1 },
+            material,
             restitution: 0.05,
             is_sensor: false,
             surface,

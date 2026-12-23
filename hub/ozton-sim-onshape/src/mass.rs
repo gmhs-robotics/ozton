@@ -132,7 +132,7 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
     if has(&["spacer"]) {
         return (MaterialKind::Nylon, MassCategory::PlasticsAndGears);
     }
-    if has(&["polycarb", "lexan", "acrylic"]) {
+    if has(&["polycarb", "lexan", "acrylic", "plexiglas", "pmma"]) {
         return (MaterialKind::Polycarbonate, MassCategory::CustomOnshape);
     }
     if has(&["petg"]) {

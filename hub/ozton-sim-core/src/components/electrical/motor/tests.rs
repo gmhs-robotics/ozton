@@ -122,3 +122,23 @@ fn pwm_draw_excludes_winding_current_when_braking() {
     motor.torque_nm = 0.5;
     assert_eq!(motor.bus_current_a(12.), 0.);
 }
+
+#[test]
+fn full_voltage_matches_measured_motor_curves_under_load() {
+    let torque = |gearset: MotorGearset, rpm| {
+        let mut motor = MotorState::new(gearset);
+        motor.mode = MotorControlMode::Voltage;
+        motor.target_voltage_mv = (gearset.nominal_voltage_v() * 1000.) as i32;
+        for _ in 0..100 {
+            motor.compute_torque(rpm, 12.8, 0.002);
+        }
+        motor.torque_nm
+    };
+
+    // Red cartridge points digitized from the published curve.
+    assert!((torque(MotorGearset::Red, 100.) - 0.71).abs() < 0.06);
+    assert!((torque(MotorGearset::Red, 120.9)).abs() < 0.03);
+    // Independent 5.5 W flywheel measurements at the peak and near free speed.
+    assert!((torque(MotorGearset::Exp, 190.) - 0.26).abs() < 0.02);
+    assert!(torque(MotorGearset::Exp, 305.).abs() < 0.02);
+}

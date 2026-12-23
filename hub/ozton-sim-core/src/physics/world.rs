@@ -4,8 +4,11 @@ use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use rapier3d_f64::prelude::*;
 
-use super::FieldSpec;
-use crate::{ColliderShape, GamePieceKind, GamePieceSpec, ToggleState};
+use super::{
+    FieldSpec,
+    contact_materials::{MaterialHooks, collider_material},
+};
+use crate::{ColliderShape, ContactMaterial, GamePieceKind, GamePieceSpec, ToggleState};
 
 pub(super) const G: f64 = 9.80665;
 pub(super) const SEAT: f64 = 25_f64.to_radians();
@@ -117,7 +120,6 @@ fn piece_collider(
         _ => ColliderBuilder::cylinder(h, r).position(Pose::from_parts(Vector::ZERO, z_up)),
     }
     .mass(p.mass_kg)
-    .friction(material.friction)
     .restitution(material.restitution)
 }
 
@@ -136,36 +138,44 @@ impl PhysicsScene {
 
     pub(super) fn step(&mut self, dt: f64) {
         self.sim.integration_parameters.dt = dt;
-        self.sim.step();
+        self.sim.step_with_events(&MaterialHooks, &());
     }
 
     fn build_field(&mut self, f: &FieldSpec, material: &crate::field::setup::PieceMaterial) {
         let [x, y] = f.half_extents_m;
         let (t, h) = (f.wall_thickness_m * 0.5, f.wall_height_m * 0.5);
         self.sim.insert_collider(
-            ColliderBuilder::cuboid(x + 2.0 * t, y + 2.0 * t, 0.05)
-                .translation(-Vector::Z * 0.05)
-                .friction(f.floor_friction)
-                .restitution(f.floor_restitution)
-                .user_data(FLOOR),
+            collider_material(
+                ColliderBuilder::cuboid(x + 2.0 * t, y + 2.0 * t, 0.05)
+                    .translation(-Vector::Z * 0.05)
+                    .restitution(f.floor_restitution),
+                FLOOR,
+                f.floor_material,
+                false,
+            ),
             None,
         );
         for s in [-1.0, 1.0] {
             for (dx, dy, px, py) in [(x + 2.0 * t, t, 0.0, s * (y + t)), (t, y, s * (x + t), 0.0)] {
                 self.sim.insert_collider(
-                    ColliderBuilder::cuboid(dx, dy, h)
-                        .translation(Vector::new(px, py, h))
-                        .user_data(WALL),
+                    collider_material(
+                        ColliderBuilder::cuboid(dx, dy, h).translation(Vector::new(px, py, h)),
+                        WALL,
+                        f.wall_material,
+                        false,
+                    ),
                     None,
                 );
             }
         }
         for o in &f.static_obstacles {
             self.sim.insert_collider(
-                collider(&o.shape, pose(o.pos_m, o.quat_xyzw))
-                    .friction(o.friction)
-                    .restitution(o.restitution)
-                    .user_data(GOAL),
+                collider_material(
+                    collider(&o.shape, pose(o.pos_m, o.quat_xyzw)).restitution(o.restitution),
+                    GOAL,
+                    o.material,
+                    false,
+                ),
                 None,
             );
         }
@@ -173,15 +183,26 @@ impl PhysicsScene {
             let [gx, gy] = g.center_m;
             let base = g.riser_m + 0.002;
             self.sim.insert_collider(
-                ring(0.0, g.housing_half_m, base * 0.5)
-                    .translation(Vector::new(gx, gy, base * 0.5))
-                    .user_data(GOAL),
+                collider_material(
+                    ring(0.0, g.housing_half_m, base * 0.5).translation(Vector::new(
+                        gx,
+                        gy,
+                        base * 0.5,
+                    )),
+                    GOAL,
+                    ContactMaterial::FieldPlastic,
+                    false,
+                ),
                 None,
             );
             self.sim.insert_collider(
-                ring(g.opening_radius_m, g.upper_half_m, (g.top_m - base) * 0.5)
-                    .translation(Vector::new(gx, gy, (g.top_m + base) * 0.5))
-                    .user_data(GOAL),
+                collider_material(
+                    ring(g.opening_radius_m, g.upper_half_m, (g.top_m - base) * 0.5)
+                        .translation(Vector::new(gx, gy, (g.top_m + base) * 0.5)),
+                    GOAL,
+                    ContactMaterial::FieldPlastic,
+                    false,
+                ),
                 None,
             );
         }
@@ -198,14 +219,18 @@ impl PhysicsScene {
                         Rotation::from_axis_angle(axis, angle),
                     ))
                     .angular_damping(1.2),
-                ColliderBuilder::cuboid(
-                    t.length_m * 0.5,
-                    t.face_width_m * 0.5,
-                    t.face_width_m * 0.36,
-                )
-                .position(Pose::from_parts(Vector::ZERO, q))
-                .mass(0.36)
-                .user_data(TOGGLE_BASE + i as u128),
+                collider_material(
+                    ColliderBuilder::cuboid(
+                        t.length_m * 0.5,
+                        t.face_width_m * 0.5,
+                        t.face_width_m * 0.36,
+                    )
+                    .position(Pose::from_parts(Vector::ZERO, q))
+                    .mass(0.36),
+                    TOGGLE_BASE + i as u128,
+                    ContactMaterial::FieldPlastic,
+                    false,
+                ),
             );
             self.sim.insert_impulse_joint(
                 ground,
@@ -226,7 +251,12 @@ impl PhysicsScene {
                 body.pose(pose(p.pos_m, p.quat_xyzw))
                     .linear_damping(0.12)
                     .angular_damping(0.65),
-                piece_collider(p, material).user_data(PIECE + i as u128),
+                collider_material(
+                    piece_collider(p, material),
+                    PIECE + i as u128,
+                    material.material,
+                    false,
+                ),
             );
             self.pieces.push(handle);
         }

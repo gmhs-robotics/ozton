@@ -92,6 +92,10 @@ fn resist(momentum: f64, resistance: f64) -> f64 {
 }
 
 impl RollerContact<'_> {
+    pub(super) fn slip(&self, lateral_speed: f64) -> f64 {
+        lateral_speed - *self.speed
+    }
+
     /// Solve for matching rim and lateral velocities. Coulomb bearing resistance
     /// can hold a stationary roller. Rubber grip bounds the impulse during skid.
     fn impulse(&self, c: &Contact, resistance: f64) -> f64 {
@@ -108,7 +112,7 @@ impl RollerContact<'_> {
 }
 
 pub(super) fn resistance(c: &Contact, p: &PhysicsParams) -> f64 {
-    c.lateral.unwrap_or(p.mu_lat_omni).max(0.) * c.normal_impulse
+    p.roller_resistance.max(0.) * c.normal_impulse
 }
 
 pub(super) fn lateral(
@@ -116,9 +120,9 @@ pub(super) fn lateral(
     p: &PhysicsParams,
     drag_dt: f64,
     roller: Option<&RollerContact<'_>>,
-) -> (f64, f64) {
+    grip: f64,
+) -> f64 {
     let bearing = resistance(c, p);
-    let grip = c.peak.unwrap_or(p.mu_long_peak).max(0.) * c.normal_impulse;
     let (impulse, cap) = match roller {
         Some(r) => (r.impulse(c, bearing), grip),
         None => (
@@ -126,5 +130,5 @@ pub(super) fn lateral(
             (bearing + drag_dt * c.lateral_slip.abs()).min(grip),
         ),
     };
-    (impulse.clamp(-cap, cap), cap)
+    impulse.clamp(-cap, cap)
 }

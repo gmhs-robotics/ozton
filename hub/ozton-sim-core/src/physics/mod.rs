@@ -1,5 +1,6 @@
 //! Rapier 3D rigid-body physics world facade (`PhysicsWorld`) for VEX V5 robots & fields.
 
+mod contact_materials;
 mod contacts;
 mod mechanics;
 mod robot;

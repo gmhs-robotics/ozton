@@ -6,6 +6,8 @@ pub mod competition;
 pub mod components;
 pub mod field;
 pub mod fields;
+pub mod materials;
+pub use materials::{ContactMaterial, FrictionPair, friction_between};
 
 pub mod physics;
 pub mod protocol;

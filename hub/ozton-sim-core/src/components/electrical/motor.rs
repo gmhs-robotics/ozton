@@ -4,13 +4,13 @@
 use serde::{Deserialize, Serialize};
 
 const V5_PID_PERIOD_S: f64 = 0.010; // V5 Smart Motor internal 100 Hz control loop
-const STALL_CURRENT_RATIO: f64 = 1.40;
 const TAU_ELEC_S: f64 = 0.012; // Armature + H-bridge current/voltage lag (s)
 pub const MOTOR_AMBIENT_TEMP_C: f64 = 25.0;
 const MOTOR_MAX_TEMP_C: f64 = 80.0;
 
 mod cartridge;
 mod drive;
+mod electrical;
 pub use cartridge::MotorGearset;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

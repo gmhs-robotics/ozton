@@ -38,22 +38,10 @@ impl RobotCadBundle {
             let mut colliders = cb.colliders.clone();
             if let Some(wf) = self.overrides.wheel_friction.get(&cb.id) {
                 for col in &mut colliders {
-                    if let ColliderSurface::AnisotropicWheel {
-                        kind,
-                        mu_long,
-                        mu_lat,
-                        ..
-                    } = &mut col.surface
+                    if let ColliderSurface::AnisotropicWheel { kind, .. } = &mut col.surface
+                        && let Some(override_kind) = wf.kind
                     {
-                        if let Some(k) = wf.kind {
-                            *kind = k;
-                        }
-                        if let Some(ml) = wf.mu_long {
-                            *mu_long = Some(ml);
-                        }
-                        if let Some(mlat) = wf.mu_lat {
-                            *mu_lat = Some(mlat);
-                        }
+                        *kind = override_kind;
                     }
                 }
             }

@@ -60,7 +60,7 @@ fn build_geared_drivetrain(
             shape: ColliderShape::Box {
                 half_extents_m: [0.14, 0.16, 0.03],
             },
-            friction: 0.3,
+            material: None,
             restitution: 0.1,
             is_sensor: false,
             surface: ColliderSurface::Standard,
@@ -129,8 +129,6 @@ fn build_geared_drivetrain(
                     kind: wheel_kind,
                     spin_axis_local: [-1.0, 0.0, 0.0],
                     radius_m: r,
-                    mu_long: None,
-                    mu_lat: None,
                 },
             );
             // Explicit Onshape GEAR relation: 36T pinion -> 48T wheel (ratio 0.75, reverse_direction = false -> opposite)

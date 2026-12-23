@@ -23,18 +23,48 @@ fn same_diameter_does_not_imply_same_mass_or_surface() {
 fn patch(v: f64) -> Contact {
     Contact {
         kind: WheelSurfaceKind::Omni,
-        peak: None,
-        lateral: Some(0.),
+        friction: FrictionPair {
+            peak: 0.8,
+            sliding: 0.7,
+        },
         normal_impulse: 1.,
-        surface_cap: f64::INFINITY,
         long_slip: 0.,
         lateral_slip: v,
         inv_mass_long: 1.,
         inv_mass_lateral: 1.,
-        inv_mass_hub: 1.,
-        hub_speed: 0.,
-        fixed_surface: true,
     }
+}
+
+#[test]
+fn rolling_resistance_removes_spin_energy_without_reversing_the_wheel() {
+    let wheel = Wheel::default();
+    let p = PhysicsParams::default();
+    let inv_inertia = 1000.;
+    for spin in [-10.0_f64, -0.01, 0., 0.01, 10.] {
+        let impulse = wheel.rolling_impulse(&p, 0.1, 0.05, spin, inv_inertia);
+        let next = spin + impulse * inv_inertia;
+        assert!(next.abs() <= spin.abs() && next * spin >= 0.);
+        if spin != 0. {
+            assert!(next.abs() < spin.abs());
+        }
+        assert_eq!(wheel.rolling_impulse(&p, 0., 0.05, spin, inv_inertia), 0.);
+    }
+}
+
+#[test]
+fn the_same_slip_produces_more_drag_under_greater_normal_load() {
+    let solve = |normal_impulse| {
+        let contact = Contact {
+            normal_impulse,
+            long_slip: 2.,
+            ..patch(0.)
+        };
+        Wheel::default().impulses(contact, &PhysicsParams::default(), 0.002, None)[0]
+    };
+    let light = solve(0.1);
+    let heavy = solve(0.3);
+    assert!(light < 0.);
+    assert!((heavy - 3. * light).abs() < 1e-12);
 }
 
 #[test]
@@ -45,13 +75,12 @@ fn only_the_loaded_roller_spins_up_and_it_coasts_between_contacts() {
         radius_m: 0.01,
         inertia_kg_m2: 1e-6,
     });
+    let params = PhysicsParams {
+        roller_resistance: 0.,
+        ..PhysicsParams::default()
+    };
     let impulse = |bank: &mut RollerBank, angle, speed| {
-        Wheel::default().impulses(
-            patch(speed),
-            &PhysicsParams::default(),
-            0.001,
-            Some(bank.contact(angle)),
-        )[1]
+        Wheel::default().impulses(patch(speed), &params, 0.001, Some(bank.contact(angle)))[1]
     };
     let first = impulse(&mut bank, 0., 1.);
     assert!((first + 0.01 / 1.01).abs() < 1e-12);

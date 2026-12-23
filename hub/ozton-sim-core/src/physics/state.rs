@@ -94,7 +94,7 @@ impl PhysicsWorld {
                         pair.collider1
                     };
                     if let Some(col) = self.engine.sim.colliders.get(other) {
-                        match col.user_data {
+                        match super::contact_materials::tag(col) {
                             WALL => {
                                 colliding = true;
                                 touching_perimeter = true;
@@ -189,7 +189,7 @@ impl PhysicsWorld {
                         .sim
                         .colliders
                         .get(other)
-                        .is_some_and(|c| c.user_data == ROBOT)
+                        .is_some_and(|c| super::contact_materials::tag(c) == ROBOT)
                     {
                         touched = true;
                         break;
