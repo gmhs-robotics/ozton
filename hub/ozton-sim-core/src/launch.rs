@@ -1,0 +1,91 @@
+//! Startup settings passed to the host SDK over standard input.
+
+use std::{
+    collections::BTreeMap,
+    io::{self, Seek, SeekFrom},
+    process::{Command, Stdio},
+};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct Settings {
+    values: BTreeMap<String, String>,
+}
+
+impl Settings {
+    /// Read the caller's CLI overrides without forwarding their environment to firmware.
+    pub fn from_environment() -> Self {
+        let values = std::env::vars_os()
+            .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+            .filter(|(key, _)| key.starts_with("OZTON_SIM_"))
+            .collect();
+        Self { values }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.values.get(key).map(String::as_str)
+    }
+
+    pub fn set(&mut self, key: &str, value: impl Into<String>) {
+        self.values.insert(key.to_owned(), value.into());
+    }
+
+    pub fn remove(&mut self, key: &str) {
+        self.values.remove(key);
+    }
+
+    pub fn configure_child(&self, command: &mut Command) -> io::Result<()> {
+        let mut input = tempfile::tempfile()?;
+        serde_json::to_writer(&mut input, self)?;
+        input.seek(SeekFrom::Start(0))?;
+        for (key, _) in std::env::vars_os() {
+            if key.to_string_lossy().starts_with("OZTON_SIM_") {
+                command.env_remove(key);
+            }
+        }
+        command.stdin(Stdio::from(input));
+        Ok(())
+    }
+}
+
+/// Separate reader for the robot's stdout. The SDK reports its committed offset
+/// on the telemetry stream so firmware events stay ordered with physics frames.
+pub struct Output {
+    file: tempfile::NamedTempFile,
+    reader: std::fs::File,
+    offset: u64,
+}
+
+impl Output {
+    pub fn redirect(command: &mut Command) -> io::Result<Self> {
+        let file = tempfile::NamedTempFile::new()?;
+        let reader = file.reopen()?;
+        command.stdout(Stdio::from(file.reopen()?));
+        Ok(Self {
+            file,
+            reader,
+            offset: 0,
+        })
+    }
+
+    pub fn read_until(&mut self, marker: &[u8], mut consume: impl FnMut(&[u8])) -> io::Result<()> {
+        use io::Read;
+
+        let end = u64::from_le_bytes(marker.try_into().map_err(|_| io::ErrorKind::InvalidData)?);
+        if end < self.offset || end > self.file.as_file().metadata()?.len() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut buffer = [0; 8192];
+        while self.offset < end {
+            let len = (end - self.offset).min(buffer.len() as u64) as usize;
+            let n = self.reader.read(&mut buffer[..len])?;
+            if n == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            self.offset += n as u64;
+            consume(&buffer[..n]);
+        }
+        Ok(())
+    }
+}

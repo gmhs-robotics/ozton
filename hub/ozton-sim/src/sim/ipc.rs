@@ -1,6 +1,6 @@
 //! Non-blocking Unix-socket IPC bridge between `ozton-sim` and `ozton-hub`.
 
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read, Seek, Write};
 
 pub use ozton_sim_core::protocol::{
     CMD_CONTROLLER, CMD_COOL_MOTORS, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RECHARGE_BATTERY,
@@ -17,6 +17,8 @@ use ozton_sim_core::{
 
 pub struct IpcClient {
     stream: Option<UnixStream>,
+    stdout: Option<std::fs::File>,
+    stdout_offset: u64,
     log_file: Option<std::fs::File>,
     stream_display: bool,
     stream_scene: bool,
@@ -26,20 +28,25 @@ pub struct IpcClient {
 }
 
 impl IpcClient {
-    pub fn connect_from_env() -> Self {
-        let stream = std::env::var_os("OZTON_SIM_SOCKET").and_then(|path| {
-            let s = UnixStream::connect(&path).ok()?;
-            let _ = s.set_nonblocking(true);
-            Some(s)
-        });
-        let log_file = std::env::var("OZTON_SIM_LOG_FILE")
-            .ok()
+    pub fn connect() -> Self {
+        let stream = super::launch::settings()
+            .get("OZTON_SIM_SOCKET")
+            .and_then(|path| {
+                let s = UnixStream::connect(path).ok()?;
+                let _ = s.set_nonblocking(true);
+                Some(s)
+            });
+        let log_file = super::launch::settings()
+            .get("OZTON_SIM_LOG_FILE")
             .and_then(|path| std::fs::File::create(path).ok());
+        let stdout = stream.as_ref().and_then(|_| robot_stdout().ok());
         Self {
             stream,
+            stdout,
+            stdout_offset: 0,
             log_file,
-            stream_display: std::env::var("OZTON_SIM_DISPLAY").as_deref() != Ok("0"),
-            stream_scene: std::env::var("OZTON_SIM_SCENE").as_deref() != Ok("0"),
+            stream_display: super::launch::settings().get("OZTON_SIM_DISPLAY") != Some("0"),
+            stream_scene: super::launch::settings().get("OZTON_SIM_SCENE") != Some("0"),
             serial_buf: Vec::with_capacity(4096),
             frames: FrameDecoder::with_capacity(256),
             tx_buf: Vec::new(),
@@ -82,12 +89,25 @@ impl IpcClient {
         self.serial_buf = payload;
     }
 
-    pub fn send_ozlog(&mut self, bytes: &[u8]) {
-        self.send_frame(ozton_sim_core::protocol::MSG_OZLOG, bytes);
+    pub fn flush_output(&mut self) {
+        self.flush_serial();
+        self.publish_stdout();
+    }
+
+    fn publish_stdout(&mut self) {
+        if let Some(offset) = self
+            .stdout
+            .as_mut()
+            .and_then(|file| file.stream_position().ok())
+            && offset != self.stdout_offset
+        {
+            self.stdout_offset = offset;
+            self.send_frame(ozton_sim_core::protocol::MSG_STDOUT, &offset.to_le_bytes());
+        }
     }
 
     pub fn send_truth(&mut self, snap: TruthSnapshot) {
-        self.flush_serial();
+        self.flush_output();
         if self.stream.is_none() {
             return;
         }
@@ -202,4 +222,23 @@ fn write_all_best_effort(stream: &mut UnixStream, mut data: &[u8]) -> std::io::R
         }
     }
     Ok(())
+}
+
+fn robot_stdout() -> std::io::Result<std::fs::File> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsFd;
+        std::io::stdout()
+            .as_fd()
+            .try_clone_to_owned()
+            .map(Into::into)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsHandle;
+        std::io::stdout()
+            .as_handle()
+            .try_clone_to_owned()
+            .map(Into::into)
+    }
 }

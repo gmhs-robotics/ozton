@@ -1,62 +1,17 @@
-//! Filesystem Access
+//! V5 SD functions backed by an explicitly selected host directory.
 
-use core::ffi::c_char;
+#[cfg(not(unix))]
+mod absent;
+#[cfg(unix)]
+mod card;
+#[cfg(unix)]
+mod mounted;
+#[cfg(unix)]
+mod transfer;
 
-pub use vex_sdk::{FIL, FRESULT};
-
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileMountSD() -> FRESULT {
-    Default::default()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileDirectoryGet(
-    path: *const c_char,
-    buffer: *mut c_char,
-    len: u32,
-) -> FRESULT {
-    Default::default()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileOpen(filename: *const c_char, mode: *const c_char) -> *mut FIL {
-    core::ptr::null_mut()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileOpenWrite(filename: *const c_char) -> *mut FIL {
-    core::ptr::null_mut()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileOpenCreate(filename: *const c_char) -> *mut FIL {
-    core::ptr::null_mut()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileClose(fdp: *mut FIL) {}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileWrite(buf: *mut c_char, size: u32, nItems: u32, fdp: *mut FIL) -> i32 {
-    Default::default()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileSize(fdp: *mut FIL) -> i32 {
-    Default::default()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileSeek(fdp: *mut FIL, offset: u32, whence: i32) -> FRESULT {
-    Default::default()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileRead(buf: *mut c_char, size: u32, nItems: u32, fdp: *mut FIL) -> i32 {
-    Default::default()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileDriveStatus(drive: u32) -> bool {
-    Default::default()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileTell(fdp: *mut FIL) -> i32 {
-    Default::default()
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileSync(fdp: *mut FIL) {}
-#[unsafe(no_mangle)]
-pub extern "C" fn vexFileStatus(filename: *const c_char) -> u32 {
-    Default::default()
-}
+#[cfg(not(unix))]
+pub use absent::*;
+#[cfg(unix)]
+pub use mounted::*;
+#[cfg(unix)]
+pub use transfer::*;

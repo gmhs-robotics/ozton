@@ -47,6 +47,9 @@ impl Compete for Robot {
 
 #[vexide::main]
 async fn main(p: Peripherals) {
+    assert!(!std::env::vars_os().any(|(key, _)| key.to_string_lossy().starts_with("OZTON_SIM_")));
+    #[cfg(unix)]
+    test_card();
     Robot {
         left: [
             Motor::new(p.port_1, Gearset::Blue, Direction::Forward),
@@ -62,4 +65,30 @@ async fn main(p: Peripherals) {
     }
     .compete()
     .await;
+}
+
+#[cfg(unix)]
+fn test_card() {
+    use vex_sdk::{
+        FRESULT, vexFileClose, vexFileMountSD, vexFileOpen, vexFileOpenCreate, vexFileRead,
+        vexFileSync, vexFileWrite,
+    };
+    // The buffers and C strings are valid for the SDK calls and each handle is closed once.
+    unsafe {
+        assert_eq!(vexFileMountSD(), FRESULT::FR_OK);
+        let file = vexFileOpenCreate(c"sd-test.txt".as_ptr());
+        assert!(!file.is_null());
+        let mut bytes = *b"robot";
+        assert_eq!(vexFileWrite(bytes.as_mut_ptr().cast(), 1, 5, file), 5);
+        vexFileSync(file);
+        vexFileClose(file);
+
+        let file = vexFileOpen(c"0:/sd-test.txt".as_ptr(), c"r".as_ptr());
+        assert!(!file.is_null());
+        bytes.fill(0);
+        assert_eq!(vexFileRead(bytes.as_mut_ptr().cast(), 1, 5, file), 5);
+        vexFileClose(file);
+        assert_eq!(&bytes, b"robot");
+        assert!(vexFileOpenCreate(c"../escape.txt".as_ptr()).is_null());
+    }
 }

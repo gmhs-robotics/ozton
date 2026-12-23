@@ -79,6 +79,7 @@ impl IpcBridge {
         socket_path: PathBuf,
         capture_path: PathBuf,
         robot: Option<String>,
+        output: ozton_sim_core::launch::Output,
     ) -> Result<Self, String> {
         let _ = std::fs::remove_file(&socket_path);
         let listener = UnixListener::bind(&socket_path)
@@ -104,6 +105,7 @@ impl IpcBridge {
                 t_view,
                 cmd_rx,
                 robot.as_deref(),
+                output,
             );
             let _ = std::fs::remove_file(&sock_cleanup);
         });
@@ -128,6 +130,7 @@ fn run_bridge(
     view: Arc<Mutex<Arc<SimView>>>,
     cmd_rx: mpsc::Receiver<SimCommand>,
     robot: Option<&str>,
+    mut output: ozton_sim_core::launch::Output,
 ) {
     let wait_start = Instant::now();
     let mut stream = loop {
@@ -264,7 +267,20 @@ fn run_bridge(
 
         // 3. Parse complete IPC frames and write every event into the unified binary `.log` stream
         while let Some((kind, body)) = frames.next_frame() {
-            telemetry.receive(kind, body, &status, &mut capture);
+            use ozton_sim_core::protocol::{MSG_OZLOG, MSG_STDOUT};
+            if kind == MSG_STDOUT {
+                if let Err(error) = output.read_until(body, |bytes| {
+                    telemetry.receive(MSG_OZLOG, bytes, &status, &mut capture);
+                }) {
+                    crate::desktop_journal::event(
+                        "ERROR",
+                        "sim",
+                        format!("reading robot stdout: {error}"),
+                    );
+                }
+            } else {
+                telemetry.receive(kind, body, &status, &mut capture);
+            }
         }
 
         // Persist frames already queued when the transport closes or the user stops the sim.

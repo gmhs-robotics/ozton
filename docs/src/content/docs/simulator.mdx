@@ -58,7 +58,9 @@ Open the returned `log_path` in **Field → + Source → Replay recording…** t
 
 Hub and the CLI build the simulator for the local CPU by default and reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
 
-### Handy environment toggles
+### CLI launch options
+
+These environment variables configure the CLI launcher. The robot process receives its usual SDK calls and does not inherit these variables.
 
 | Variable | What it does |
 | --- | --- |
@@ -71,6 +73,13 @@ Hub and the CLI build the simulator for the local CPU by default and reuse the e
 | `OZTON_SIM_NO_SENSOR_NOISE=1` | Ideal noiseless sensors |
 | `OZTON_SIM_NO_CURRENT_LIMIT=1` | Disable normal current limit |
 | `OZTON_SIM_NO_DRAG=1` | Disable rolling drag and stiction |
+| `OZTON_SIM_SD_DIRECTORY` | Use a mounted folder as the simulated SD card on Linux or macOS |
+
+### Test SD reads and writes
+
+Mount the USB drive in your operating system. In Hub’s simulator settings, choose **Choose mounted folder…** and select a folder on the drive before starting the robot. Use **Eject** to remove the selection for the next run. The selected folder is the V5 SDK’s SD root, and writes go to real files there. Host Rust `std::fs` calls still use the host filesystem.
+
+The simulated Brain’s calendar date and time use the host’s current UTC clock. Elapsed time and match timing still follow the simulation clock.
 
 ## Referee and field actions
 

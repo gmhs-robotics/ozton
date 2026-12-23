@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{SimSpeed, speed_from_env};
+use super::SimSpeed;
 
 struct Clock {
     speed: SimSpeed,
@@ -42,7 +42,7 @@ fn clock() -> MutexGuard<'static, Clock> {
     CLOCK
         .get_or_init(|| {
             Mutex::new(Clock {
-                speed: speed_from_env(),
+                speed: SimSpeed::Realtime,
                 real_base: Duration::ZERO,
                 virtual_base: Duration::ZERO,
             })

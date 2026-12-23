@@ -21,6 +21,7 @@ pub const MSG_DISPLAY: u8 = 0x06;
 pub const MSG_BODIES: u8 = 0x07;
 pub const MSG_STATS: u8 = 0x08;
 pub const MSG_OZLOG: u8 = 0x09;
+pub const MSG_STDOUT: u8 = 0x0a;
 
 /// Rigid body pose in the simulator's Z-up field frame.
 #[derive(Clone, Debug, Serialize, Deserialize)]

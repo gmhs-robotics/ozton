@@ -92,39 +92,39 @@ pub(super) fn run_single_rollout_with_profiles(
         .save_log_path
         .map(Trace::path)
         .unwrap_or_else(|| socket_dir.path().join("behavior.jsonl"));
-    let mut cmd = Command::new(req.binary);
-    cmd.env_remove(Trace::ENV)
-        .env_remove("OZTON_SIM_BEHAVIOR_STRESS");
+    let mut settings = ozton_sim_core::launch::Settings::from_environment();
+    settings.remove(Trace::ENV);
+    settings.remove("OZTON_SIM_BEHAVIOR_STRESS");
     if assigned {
-        cmd.env(Trace::ENV, std::path::absolute(&trace)?);
+        settings.set(Trace::ENV, std::path::absolute(&trace)?.to_string_lossy());
     }
     let scene = if req.save_log_path.is_some() {
         "1"
     } else {
         "0"
     };
-    cmd.current_dir(req.project_root)
-        .env("OZTON_SIM_SOCKET", &socket_path)
-        .env("OZTON_SIM_ROUTE", req.route)
-        .env("OZTON_SIM_FIELD", req.field_id)
-        .env("OZTON_SIM_SPEED", "sprint")
-        .env("OZTON_SIM_SCENE", scene)
-        .env("OZTON_SIM_DISPLAY", scene)
-        .env("OZTON_SIM_SEED", req.seed.to_string())
-        .env("OZTON_SIM_DURATION_S", format!("{duration_s:.2}"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    settings.set("OZTON_SIM_SOCKET", socket_path.to_string_lossy());
+    settings.set("OZTON_SIM_ROUTE", req.route);
+    settings.set("OZTON_SIM_FIELD", req.field_id);
+    settings.set("OZTON_SIM_SPEED", "sprint");
+    settings.set("OZTON_SIM_SCENE", scene);
+    settings.set("OZTON_SIM_DISPLAY", scene);
+    settings.set("OZTON_SIM_SEED", req.seed.to_string());
+    settings.set("OZTON_SIM_DURATION_S", format!("{duration_s:.2}"));
 
     if let Some((dx, dy, dh)) = req.pose_jitter {
-        cmd.env("OZTON_SIM_POSE_JITTER", format!("{dx:.6},{dy:.6},{dh:.6}"));
+        settings.set("OZTON_SIM_POSE_JITTER", format!("{dx:.6},{dy:.6},{dh:.6}"));
     }
     if let Some(p) = &params_file_path {
-        cmd.env("OZTON_SIM_PARAMS_FILE", p);
+        settings.set("OZTON_SIM_PARAMS_FILE", p.to_string_lossy());
     }
     for (k, v) in req.env_overrides {
-        cmd.env(k, v);
+        settings.set(k, v);
     }
+    let mut cmd = Command::new(req.binary);
+    settings.configure_child(&mut cmd)?;
+    let mut output = ozton_sim_core::launch::Output::redirect(&mut cmd)?;
+    cmd.current_dir(req.project_root).stderr(Stdio::null());
 
     let clock =
         crate::recording::SimulationClock::new(req.robot_spec.map(|spec| spec.name.as_str()))?;
@@ -229,44 +229,55 @@ pub(super) fn run_single_rollout_with_profiles(
 
         while let Some((kind, body)) = frames.next_frame() {
             match kind {
-                MSG_OZLOG => {
-                    receiver.push(body);
-                    for packet in receiver.by_ref() {
-                        let bytes = packet.bytes();
-                        if let Some(w) = log_writer.as_mut()
-                            && capture_result.is_ok()
-                        {
-                            capture_result = w.append(bytes);
-                        }
-                        let row = log::Row::from_packet(&packet, rows.len() + 1);
-                        if row.kind == "EVENT"
-                            && let Some(text) = row.label("message").or_else(|| row.label("text"))
-                        {
-                            expects_route |= text == "Autonomous route required"
-                                || text.starts_with("Starting route");
-                            if text.contains("Completed route") && completed_event.is_none() {
-                                completed_event = Some(text.to_owned());
-                                if matches!(mode, RunMode::Autonomous) {
+                MSG_OZLOG | ozton_sim_core::protocol::MSG_STDOUT => {
+                    let mut consume = |bytes: &[u8]| {
+                        receiver.push(bytes);
+                        for packet in receiver.by_ref() {
+                            let bytes = packet.bytes();
+                            if let Some(w) = log_writer.as_mut()
+                                && capture_result.is_ok()
+                            {
+                                capture_result = w.append(bytes);
+                            }
+                            let row = log::Row::from_packet(&packet, rows.len() + 1);
+                            if row.kind == "EVENT"
+                                && let Some(text) =
+                                    row.label("message").or_else(|| row.label("text"))
+                            {
+                                expects_route |= text == "Autonomous route required"
+                                    || text.starts_with("Starting route");
+                                if text.contains("Completed route") && completed_event.is_none() {
+                                    completed_event = Some(text.to_owned());
+                                    if matches!(mode, RunMode::Autonomous) {
+                                        finish_us.get_or_insert(
+                                            row.timestamp_us
+                                                .unwrap_or_default()
+                                                .saturating_add(250_000),
+                                        );
+                                    }
+                                } else if (text.contains("stopped (")
+                                    || text.contains("Auton stopped")
+                                    || text.contains("Fault")
+                                    || (matches!(mode, RunMode::Autonomous)
+                                        && text.starts_with("Aborted route")))
+                                    && stopped_event.is_none()
+                                {
+                                    stopped_event = Some(text.to_owned());
                                     finish_us.get_or_insert(
                                         row.timestamp_us
                                             .unwrap_or_default()
                                             .saturating_add(250_000),
                                     );
                                 }
-                            } else if (text.contains("stopped (")
-                                || text.contains("Auton stopped")
-                                || text.contains("Fault")
-                                || (matches!(mode, RunMode::Autonomous)
-                                    && text.starts_with("Aborted route")))
-                                && stopped_event.is_none()
-                            {
-                                stopped_event = Some(text.to_owned());
-                                finish_us.get_or_insert(
-                                    row.timestamp_us.unwrap_or_default().saturating_add(250_000),
-                                );
                             }
+                            rows.push(row);
                         }
-                        rows.push(row);
+                    };
+                    if kind == MSG_OZLOG {
+                        consume(body);
+                    } else if let Err(error) = output.read_until(body, consume) {
+                        capture_result = capture_result.and(Err(error));
+                        break 'capture;
                     }
                 }
                 MSG_TRUTH => {

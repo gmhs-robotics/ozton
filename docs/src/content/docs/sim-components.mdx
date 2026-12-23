@@ -182,4 +182,4 @@ ozton-cli sim-batch examples/drivetrain-28002a default empty 20 12 5 4 1.5
 
 ## Running vexide projects without Ozton
 
-You can point Hub or `ozton-cli sim-run` at **any** host-buildable `vexide 0.9.0-beta.1` project with a wired CAD model. Enable the `ozton/sim` feature to stream the same OZLOG records used for on-robot diagnostics. A project can forward this as `sim = ["ozton/sim"]`. Hub can still drive and render a plain Vexide program using the simulated SDK and physics state.
+You can point Hub or `ozton-cli sim-run` at **any** host-buildable `vexide 0.9.0-beta.1` project with a wired CAD model. Hub drives and renders a plain Vexide program using the simulated SDK and physics state. For projects with an Ozton dependency, the launcher enables `ozton/sim` to send firmware OZLOG records on standard output for Hub and CLI to capture automatically.

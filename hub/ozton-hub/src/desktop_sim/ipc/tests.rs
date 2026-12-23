@@ -7,6 +7,10 @@ use ozton_sim_core::{
 
 use super::*;
 
+fn robot_output() -> ozton_sim_core::launch::Output {
+    ozton_sim_core::launch::Output::redirect(&mut std::process::Command::new("unused")).unwrap()
+}
+
 #[test]
 fn bridge_forwards_commands_while_the_inspector_is_blocked() {
     let dir = tempfile::tempdir().unwrap();
@@ -33,6 +37,7 @@ fn bridge_forwards_commands_while_the_inspector_is_blocked() {
             bridge_view,
             rx,
             None,
+            robot_output(),
         )
     });
 
@@ -109,6 +114,7 @@ fn capture_drains_final_frame_before_eof() {
         view.clone(),
         rx,
         None,
+        robot_output(),
     );
     assert_eq!(view.lock().unwrap().rows, 5);
 }

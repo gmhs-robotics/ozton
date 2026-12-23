@@ -13,12 +13,14 @@ pub use ozton_sim_core::protocol::SimSpeed;
 const NS_PER_S: u64 = 1_000_000_000;
 const NS_PER_MS: u64 = 1_000_000;
 
-pub fn speed_from_env() -> SimSpeed {
-    if std::env::var("OZTON_SIM_SPRINT").is_ok_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
+pub(super) fn configured_speed() -> SimSpeed {
+    if super::launch::settings()
+        .get("OZTON_SIM_SPRINT")
+        .is_some_and(|v| v != "0" && !v.eq_ignore_ascii_case("false"))
     {
         return SimSpeed::Sprint;
     }
-    let Ok(raw) = std::env::var("OZTON_SIM_SPEED") else {
+    let Some(raw) = super::launch::settings().get("OZTON_SIM_SPEED") else {
         return SimSpeed::Realtime;
     };
     let trimmed = raw.trim();
@@ -124,7 +126,6 @@ mod imp {
             REAL_BASE_NS.store(base, Ordering::Release);
             VIRTUAL_BASE_NS.store(base, Ordering::Release);
             VIRTUAL_NOW_NS.store(base, Ordering::Release);
-            apply_speed_locked(speed_from_env());
             INIT_STATE.store(2, Ordering::Release);
         } else {
             while INIT_STATE.load(Ordering::Acquire) != 2 {
