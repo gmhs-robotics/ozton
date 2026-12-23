@@ -155,7 +155,7 @@ mod tests {
     fn shares_background_load_and_drops_unused_requests() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("meshes.glb");
-        std::fs::write(&path, include_bytes!("../../models/cup.glb")).unwrap();
+        std::fs::write(&path, ozton_scene::field::FIXTURES).unwrap();
         let request = |glb: PathBuf| RobotLoad {
             spec: Box::new(test_spec(glb.clone())),
             path: glb,

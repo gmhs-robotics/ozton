@@ -80,40 +80,29 @@ pub(crate) struct Telemetry {
 
 impl Tab {
     pub(super) fn viewport_controls(&mut self, ui: &mut eg::Ui, rect: eg::Rect) {
-        let height = (ui.spacing().interact_size.y + 4.0).min(rect.height());
-        let (controls, _) = rect.split_top_bottom_at_y(rect.top() + height);
-        let mut controls_ui = ui.new_child(
-            eg::UiBuilder::new()
-                .id_salt(("viewport-controls", self.id))
-                .max_rect(controls.shrink2(eg::vec2(4.0, 2.0)))
-                .layout(eg::Layout::right_to_left(eg::Align::Center)),
-        );
-        controls_ui.set_clip_rect(ui.clip_rect().intersect(controls));
-        let hint = match &self.source {
-            Source::Camera(view) => view.reset_hint(),
-            _ => "Restore the default viewing angle",
-        };
-        let reset = controls_ui
-            .button("Reset view")
-            .on_hover_text(hint)
-            .clicked();
-        match &mut self.source {
-            Source::Camera(view) => {
-                if reset {
-                    view.reset_view(&mut self.replay);
-                }
-                if let Some(Data::Camera(camera)) = &self.data {
-                    if camera
-                        .frame
-                        .as_ref()
-                        .is_some_and(|frame| frame.received.elapsed() < STALE_AFTER)
-                    {
-                        view.controls(&mut controls_ui);
-                    }
+        let changed = self.replay.navigation(ui, self.viewport.unwrap_or(rect));
+        if let Source::Camera(view) = &mut self.source {
+            if changed {
+                view.detach();
+            }
+            let mut controls = ui.new_child(
+                eg::UiBuilder::new()
+                    .id_salt(("phone-controls", self.id))
+                    .max_rect(rect.shrink(6.))
+                    .layout(eg::Layout::left_to_right(eg::Align::Min)),
+            );
+            if controls.button(view.follow_label()).clicked() {
+                view.toggle_follow(&mut self.replay);
+            }
+            if let Some(Data::Camera(camera)) = &self.data {
+                if camera
+                    .frame
+                    .as_ref()
+                    .is_some_and(|frame| frame.received.elapsed() < STALE_AFTER)
+                {
+                    view.controls(&mut controls);
                 }
             }
-            _ if reset => self.replay.reset_camera(),
-            _ => {}
         }
     }
 

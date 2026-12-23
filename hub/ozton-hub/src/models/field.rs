@@ -1,0 +1,143 @@
+//! Upload each distinct field part and material combination once.
+use std::{collections::BTreeMap, path::Path};
+
+use ozton_scene::field::{self, Layout, Piece, Placement};
+
+use super::{gpu::GpuMesh, markers, Model};
+use crate::{render3d::*, scene::FieldLayout};
+
+pub struct Assets {
+    base: Group,
+    fixtures: Group,
+    initial: [Vec<Piece>; 2],
+    pins: Vec<GpuMesh>,
+    cups: Vec<GpuMesh>,
+}
+
+#[derive(Default)]
+struct Group {
+    meshes: Vec<(GpuMesh, Vec<Mat4>)>,
+}
+impl Group {
+    fn prepare(
+        model: &Model,
+        layout: &Layout,
+        placements: Vec<Placement>,
+        mut ink: Vec<Mesh>,
+    ) -> Result<Self, String> {
+        let mut groups = BTreeMap::<_, Vec<Mat4>>::new();
+        for part in placements {
+            if let Some(tag) = part.tag {
+                ink.extend(markers::goal_tags(
+                    model,
+                    part.root,
+                    part.transform.transform_point3(Vec3::ZERO),
+                    tag,
+                ));
+            }
+            groups
+                .entry((part.root, part.finish))
+                .or_default()
+                .push(part.transform);
+        }
+        let mut meshes = vec![(GpuMesh::from_meshes(&ink)?, vec![Mat4::IDENTITY])];
+        for ((root, tint), transforms) in groups {
+            let vertices = model.instance(layout, root, tint)?;
+            meshes.push((GpuMesh::from_meshes(&vertices)?, transforms));
+        }
+        Ok(Self { meshes })
+    }
+    fn draw(&self) {
+        for (mesh, transforms) in &self.meshes {
+            for transform in transforms {
+                mesh.draw(*transform);
+            }
+        }
+    }
+}
+impl Assets {
+    pub fn load(dir: &Path, width: f32, length: f32, goals: bool) -> Result<Self, String> {
+        let base = Model::load(&dir.join("field.glb"))?;
+        let game = goals
+            .then(|| Model::load(&dir.join("override.glb")))
+            .transpose()?;
+        Self::assemble(base, game, width, length)
+    }
+    pub fn bundled(width: f32, length: f32, goals: bool) -> Result<Self, String> {
+        let base = Model::bundled(field::FIELD)?;
+        let game = goals.then(|| Model::bundled(field::FIXTURES)).transpose()?;
+        Self::assemble(base, game, width, length)
+    }
+    fn assemble(
+        model: Model,
+        game: Option<Model>,
+        width: f32,
+        length: f32,
+    ) -> Result<Self, String> {
+        let layout = Layout::load()?;
+        let span = 2. * crate::field_map::field_map().gps.inner_wall_m;
+        let strips = markers::gps_strips(Mat4::from_scale(vec3(width / span, 1., length / span)));
+        let base = Group::prepare(
+            &model,
+            &layout,
+            layout.base(width, length),
+            strips.into_iter().collect(),
+        )?;
+        let mut fixtures = Group::default();
+        let mut initial = Default::default();
+        if let Some(game) = game {
+            fixtures = Group::prepare(&game, &layout, layout.fixtures()?, vec![])?;
+            initial = [field::pieces(false), field::pieces(true)];
+        }
+        let variants = |kind: &str, pairs: &[[String; 2]]| {
+            pairs
+                .iter()
+                .map(|[lower, upper]| {
+                    let mut pair =
+                        model.instance(&layout, &format!("{kind}_lower"), Some(lower))?;
+                    pair.extend(model.instance(&layout, &format!("{kind}_upper"), Some(upper))?);
+                    GpuMesh::from_meshes(&pair)
+                })
+                .collect::<Result<Vec<_>, String>>()
+        };
+        Ok(Self {
+            base,
+            fixtures,
+            initial,
+            pins: variants("pin", &layout.pins)?,
+            cups: variants("cup", &layout.cups)?,
+        })
+    }
+    pub fn draw_field(&self, layout: FieldLayout) {
+        match layout {
+            FieldLayout::Empty => self.base.draw(),
+            FieldLayout::Match => self.draw_field_dynamic(&self.initial[0]),
+            FieldLayout::Skills => self.draw_field_dynamic(&self.initial[1]),
+        }
+    }
+    pub fn draw_field_dynamic(&self, pieces: &[Piece]) {
+        self.base.draw();
+        self.fixtures.draw();
+        GpuMesh::draw_instances(pieces.iter().filter_map(|p| {
+            let variants = if p.is_cup { &self.cups } else { &self.pins };
+            Some((variants.get(usize::from(p.variant))?, p.transform()))
+        }));
+    }
+}
+#[test]
+fn bundled_field_shares_tile_and_game_piece_geometry() {
+    let field = Assets::bundled(3.5668, 3.5668, true).unwrap();
+    assert_eq!(field.base.meshes.len(), 4);
+    assert_eq!(field.initial[0].len(), field.initial[1].len() + 5);
+    for p in field.initial.iter().flatten() {
+        assert!(p.transform().is_finite());
+        assert!(
+            usize::from(p.variant)
+                < if p.is_cup {
+                    field.cups.len()
+                } else {
+                    field.pins.len()
+                }
+        );
+    }
+}

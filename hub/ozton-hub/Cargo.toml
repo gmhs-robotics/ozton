@@ -34,6 +34,7 @@ getrandom = "0.4"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 subtle = "2"
 
+ozton-scene = { path = "../ozton-scene" }
 ozton-analysis = { path = "../ozton-analysis" }
 ozton-cli = { path = "../ozton-cli" }
 ozton-robot = { path = "../ozton-robot" }
@@ -50,3 +51,6 @@ gilrs = "0.11.2"
 nix = { version = "0.31.4", features = ["net"] }
 
 [lints]
+
+[dev-dependencies]
+naga = { version = "24", features = ["wgsl-in"] }

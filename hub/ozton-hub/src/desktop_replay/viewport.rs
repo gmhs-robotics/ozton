@@ -51,7 +51,7 @@ impl Replay {
         optical_camera: Option<&dyn Camera>,
     ) {
         if let Some(camera) = optical_camera {
-            set_camera(camera);
+            set_camera(camera, self.effects);
             scene::set_camera_scale(camera.eye(), None);
         } else if !self.activate_camera(rect, self.pan, 1.0, true) {
             return;
@@ -172,7 +172,7 @@ impl Replay {
 
     fn set_scene_camera(&self, camera: &Camera3D) {
         scene::set_camera_scale(camera.position, self.top.then_some(camera.fovy));
-        set_camera(camera);
+        set_camera(camera, self.effects);
     }
 
     pub(crate) fn build_camera(
@@ -202,11 +202,7 @@ impl Replay {
         Camera3D {
             position,
             target,
-            up: if self.top {
-                vec3(0.0, 0.0, -1.0)
-            } else {
-                Vec3::Y
-            },
+            up: self.axes().1,
             projection: if self.top {
                 Projection::Orthographics
             } else {

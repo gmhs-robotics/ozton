@@ -1,7 +1,7 @@
 use eframe::egui as eg;
 
 use super::super::{render::paint_tab_3d, Data, Source, SplitMode, Tab, Workspace};
-use crate::{desktop_replay::draw_fps_overlay, theme};
+use crate::theme;
 
 impl Tab {
     pub(super) fn timeline_panel(&mut self, ctx: &eg::Context, hidden: bool, shortcuts: bool) {
@@ -234,9 +234,6 @@ impl Workspace {
                         tab.replay
                             .scene_camera_input(ui, &response, viewport, scene);
                         paint_tab_3d(ui, viewport, tab);
-                        if tab.replay.show_statistics {
-                            draw_fps_overlay(ui, viewport, tab.geometry.robot());
-                        }
                     }
                     _ => {}
                 }

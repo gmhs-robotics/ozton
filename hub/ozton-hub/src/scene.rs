@@ -3,47 +3,13 @@ mod recorded_pose;
 mod trail;
 
 pub use ozton_analysis::project::Config;
+pub use ozton_scene::{field::Piece as DynamicPiece, simulation::TruthPose3D};
 pub(crate) use trail::Trail;
 
 use crate::{
     log::{Row, Session},
     render3d::*,
 };
-
-#[derive(Clone, Copy, Debug)]
-pub struct DynamicPiece {
-    pub is_cup: bool,
-    pub variant: u8,
-    pub x_m: f32,
-    pub y_m: f32,
-    pub z_m: f32,
-    pub q: [f32; 4],
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TruthPose3D {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-    pub heading: f32,
-    pub pitch: f32,
-    pub roll: f32,
-}
-
-impl TruthPose3D {
-    pub fn world_transform(self) -> Mat4 {
-        // Rapier is Z-up with +Y forward. The viewport is Y-up with -Z forward.
-        Mat4::from_translation(ground(self.x, self.y, self.z))
-            * Mat4::from_rotation_y(self.heading)
-            * Mat4::from_rotation_z(-self.pitch)
-            * Mat4::from_rotation_x(self.roll)
-    }
-
-    pub fn at_world(self, world: Mat4, right: f32, forward: f32, height: f32) -> Vec3 {
-        world.transform_point3(vec3(right, height, -forward))
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldLayout {
     Match,
@@ -67,20 +33,10 @@ pub struct Pose {
 }
 impl Pose {
     fn read(row: &Row) -> Option<Self> {
-        let get = |k: &str| row.num(k).map(|v| v as f32).filter(|v| v.is_finite());
-        Some(Self {
-            x: get("x_m")?,
-            y: get("y_m")?,
-            h: get("heading_rad")?,
-        })
+        ozton_scene::poses::Pose::read(row).map(Into::into)
     }
     fn read_start(row: &Row) -> Option<Self> {
-        let get = |k: &str| row.num(k).map(|v| v as f32).filter(|v| v.is_finite());
-        Some(Self {
-            x: get("start_x_m")?,
-            y: get("start_y_m")?,
-            h: get("start_heading_rad")?,
-        })
+        ozton_scene::poses::Pose::read_start(row).map(Into::into)
     }
     fn at(self, right: f32, forward: f32, height: f32, cfg: &Config) -> Vec3 {
         let a = if cfg.clockwise_heading {
@@ -151,70 +107,20 @@ fn field_latest<'a>(s: &'a Session, stream: &str, t: f64, registration: &Row) ->
                     .is_some_and(|v| v >= registration.time.unwrap_or(0.0))
         })
 }
-fn field_interp(s: &Session, stream: &str, t: f64, registration: &Row) -> Option<Pose> {
-    let indices = s.streams.get(stream)?;
-    let next = s
-        .streams
-        .get("LOCALIZATION_REGISTER")
-        .and_then(|rows| {
-            rows.iter()
-                .map(|&i| &s.rows[i])
-                .find(|r| r.line > registration.line)
-        })
-        .map_or(usize::MAX, |r| r.line);
-    let reg_t = registration.time.unwrap_or(0.0);
-    let in_segment = |row: &Row| {
-        row.line > registration.line && row.line < next && row.time.is_some_and(|v| v >= reg_t)
-    };
-    let end = indices.partition_point(|&i| s.rows[i].time.is_some_and(|v| v <= t));
-    let before = indices[..end]
-        .iter()
-        .rev()
-        .map(|&i| &s.rows[i])
-        .find(|row| in_segment(row))
-        .and_then(|row| Some((row.time?, Pose::read(row)?)));
-    let after = indices[end..]
-        .iter()
-        .map(|&i| &s.rows[i])
-        .take_while(|row| row.line < next)
-        .find(|row| in_segment(row))
-        .and_then(|row| Some((row.time?, Pose::read(row)?)));
-
-    match (before, after) {
-        (Some((t0, p0)), Some((t1, p1))) if t1 > t0 + 1e-6 => {
-            let u = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0) as f32;
-            let mut dh = p1.h - p0.h;
-            while dh > std::f32::consts::PI {
-                dh -= std::f32::consts::TAU;
-            }
-            while dh < -std::f32::consts::PI {
-                dh += std::f32::consts::TAU;
-            }
-            Some(Pose {
-                x: p0.x + (p1.x - p0.x) * u,
-                y: p0.y + (p1.y - p0.y) * u,
-                h: p0.h + dh * u,
-            })
+impl From<ozton_scene::poses::Pose> for Pose {
+    fn from(p: ozton_scene::poses::Pose) -> Self {
+        Self {
+            x: p.x,
+            y: p.y,
+            h: p.h,
         }
-        (Some((_, p0)), _) => Some(p0),
-        (None, _) => None,
     }
 }
-
 pub(crate) fn registered_estimate(s: &Session, t: f64) -> Option<Pose> {
-    let reg = s.latest("LOCALIZATION_REGISTER", t)?;
-    [POSES[0], "MOTION_STEP", "PATH_TICK"]
-        .into_iter()
-        .find_map(|key| field_interp(s, key, t, reg))
+    ozton_scene::poses::registered_estimate(s, t).map(Into::into)
 }
-
 pub fn estimate_at(s: &Session, t: f64) -> Option<Pose> {
-    let Some(reg) = s.latest("LOCALIZATION_REGISTER", t) else {
-        return recorded_pose::Source::Camera
-            .at(s, t)
-            .or_else(|| recorded_pose::Source::Fusion.at(s, t));
-    };
-    registered_estimate(s, t).or_else(|| Pose::read_start(reg))
+    ozton_scene::poses::estimate_at(s, t).map(Into::into)
 }
 pub fn range_color(index: &str) -> Color {
     match index {
@@ -952,8 +858,18 @@ fn draw_inner(
     // An unregistered pose is local odometry, not a position on the field.
     let Some(reg) = reg else {
         if layers[0] {
-            recorded_pose::Source::Camera.draw(s, cfg, trail, robot_model);
-            recorded_pose::Source::Fusion.draw(s, cfg, trail, robot_model);
+            recorded_pose::Source(ozton_scene::poses::Source::Camera).draw(
+                s,
+                cfg,
+                trail,
+                robot_model,
+            );
+            recorded_pose::Source(ozton_scene::poses::Source::Fusion).draw(
+                s,
+                cfg,
+                trail,
+                robot_model,
+            );
         }
         return;
     };

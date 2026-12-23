@@ -1,4 +1,4 @@
-use super::{Pose, Row, Session, ground, line, path_color};
+use super::{ground, line, path_color, Pose, Row, Session};
 use crate::render3d::Color;
 
 const TRAIL_SECONDS: f64 = 30.0;
@@ -133,7 +133,7 @@ fn simulation_trail_clips_history_and_fades_future_without_crossing_gaps() {
 
     let sessions = crate::log::parse(recording.as_slice()).unwrap();
     let render = |trail: Trail| {
-        render3d::set_camera(&Camera3D::default());
+        render3d::set_camera(&Camera3D::default(), Default::default());
         trail.draw_simulation(&sessions[0], Color::new(1.0, 1.0, 1.0, 1.0));
         render3d::take_scene_pass().unwrap().lines
     };

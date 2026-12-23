@@ -35,17 +35,22 @@ impl CameraView {
             .on_hover_text("Show the optional phone preview alongside the field");
     }
 
-    pub fn reset_view(&mut self, replay: &mut Replay) {
+    pub fn detach(&mut self) {
+        self.following = false;
+        self.optics = None;
+    }
+
+    pub fn toggle_follow(&mut self, replay: &mut Replay) {
         replay.reset_camera();
         self.following = !self.is_following_view();
         self.optics = None;
     }
 
-    pub fn reset_hint(&self) -> &'static str {
+    pub fn follow_label(&self) -> &'static str {
         if self.is_following_view() {
-            "Show the field overview"
+            "Field overview"
         } else {
-            "Follow the phone camera"
+            "Follow phone"
         }
     }
 
@@ -198,7 +203,9 @@ impl CameraView {
                     sample.reprojection_rmse_px
                 ));
             } else {
-                ui.label("Set up the robot tag on the phone and scan it with the GPS strips in view.");
+                ui.label(
+                    "Set up the robot tag on the phone and scan it with the GPS strips in view.",
+                );
             }
             if camera.recording_path().is_some() {
                 ui.weak("Open Review capture, then choose Layout → Compare poses in Field.");

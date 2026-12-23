@@ -23,7 +23,8 @@ impl Replay {
         let assets = geometry.assets.as_deref();
         let robot = geometry.robot();
         if let Some(session) = &data.session {
-            if let Some(truth) = sim_events::sim_truth_at(session, self.t) {
+            let frame = ozton_scene::replay::Frame::at(session, self.t);
+            if let Some(truth) = frame.truth() {
                 self.render_sim(
                     rect,
                     Some(session),
@@ -31,16 +32,16 @@ impl Replay {
                     assets,
                     robot,
                     data.layout,
-                    sim_events::sim_pieces_at(session, self.t).as_deref(),
+                    frame.pieces().as_deref(),
                     Some(truth.pose),
-                    sim_events::sim_bodies_at(session, self.t).as_ref(),
+                    frame.bodies().as_ref(),
                     sim_events::sim_score_at(session, self.t).as_ref(),
                     sim_events::screen_plane_at(session, self.t),
                     truth.colliding,
                 );
                 return;
             }
-            if scene::estimate_at(session, self.t).is_some() || !data.streaming {
+            if frame.estimate().is_some() || !data.streaming {
                 self.render(rect, session, cfg, assets, robot);
                 return;
             }
@@ -68,10 +69,13 @@ pub(crate) fn paint_tab_3d(ui: &eg::Ui, rect: eg::Rect, tab: &Tab) {
         (_, Some(Data::Telemetry(data))) => {
             if tab.replay.current_scene(tab.default_view()) == SceneView::Robot {
                 if let (Some(session), Some(robot)) = (&data.session, tab.geometry.robot()) {
-                    render3d::paint_viewport(ui, rect, bg, || {
+                    let stats = render3d::paint_viewport(ui, rect, bg, || {
                         tab.replay
                             .render_robot(rect, session, &tab.geometry.cfg, robot);
                     });
+                    if tab.replay.show_statistics {
+                        draw_fps_overlay(ui, rect, stats);
+                    }
                 } else {
                     ui.painter().rect_filled(rect, 0.0, bg);
                     ui.painter_at(rect).text(
@@ -88,9 +92,12 @@ pub(crate) fn paint_tab_3d(ui: &eg::Ui, rect: eg::Rect, tab: &Tab) {
                 }
                 return;
             }
-            render3d::paint_viewport(ui, rect, bg, || {
+            let stats = render3d::paint_viewport(ui, rect, bg, || {
                 tab.replay.render_data(rect, data, &tab.geometry);
             });
+            if tab.replay.show_statistics {
+                draw_fps_overlay(ui, rect, stats);
+            }
             if let Some(session) = &data.session {
                 tab.replay.simulation_legend(ui, rect, session);
             }
@@ -244,9 +251,6 @@ impl App {
                                 let scene = tab.replay.current_scene(tab.default_view());
                                 tab.replay.scene_camera_input(ui, &response, rect, scene);
                                 paint_tab_3d(ui, rect, tab);
-                                if tab.replay.show_statistics {
-                                    draw_fps_overlay(ui, rect, tab.geometry.robot());
-                                }
                             }
                             _ => {}
                         }

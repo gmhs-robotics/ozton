@@ -1,18 +1,10 @@
 //! Decode robot GLB meshes once, preserving assembly instances and Onshape occurrence paths.
 use std::path::Path;
 
-use meshopt::{DecodePosition, SimplifyOptions};
-
 use crate::{
     models::gpu::{GpuMesh, GpuVertex},
     render3d::*,
 };
-
-impl DecodePosition for GpuVertex {
-    fn decode_position(&self) -> [f32; 3] {
-        self.pos
-    }
-}
 
 pub(super) struct Mesh {
     pub gpu: GpuMesh,
@@ -21,12 +13,7 @@ pub(super) struct Mesh {
     pub triangles: usize,
 }
 
-pub(super) struct Instance {
-    pub mesh: usize,
-    pub transform: Mat4,
-    pub path: Vec<String>,
-    pub nodes: Vec<usize>,
-}
+pub(super) use ozton_scene::cad::Instance;
 
 pub(super) struct Assembly {
     pub meshes: Vec<Option<Mesh>>,
@@ -47,46 +34,25 @@ impl Assembly {
             }
         })?;
         let binary = gltf.blob.as_deref().ok_or("Expected embedded GLB buffer")?;
-        let scene = gltf
-            .default_scene()
-            .or_else(|| gltf.scenes().next())
-            .ok_or("No GLB scene")?;
-        let meshes: Vec<_> = gltf
-            .meshes()
-            .map(|mesh| Mesh::load(mesh, binary))
-            .collect::<Result<_, _>>()?;
-        let mut instances = Vec::new();
-        let mut stack: Vec<_> = scene
-            .nodes()
-            .map(|node| (node, Mat4::IDENTITY, Vec::new(), Vec::new()))
-            .collect();
-        let mut visited = std::collections::HashSet::new();
-        while let Some((node, parent, mut path, mut nodes)) = stack.pop() {
-            if !visited.insert(node.index()) {
-                return Err("GLB scene contains a cycle or shared node".into());
-            }
-            if let Some(ids) =
-                ozton_sim_onshape::resolve_node_occurrence(&node, !path.is_empty())
-            {
-                path = ids;
-            }
-            nodes.push(node.index());
-            let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
-            if let Some(mesh) = node.mesh() {
-                if meshes[mesh.index()].is_some() {
-                    instances.push(Instance {
-                        mesh: mesh.index(),
-                        transform,
-                        path: path.clone(),
-                        nodes: nodes.clone(),
-                    });
-                }
-            }
-            stack.extend(
-                node.children()
-                    .map(|child| (child, transform, path.clone(), nodes.clone())),
+        let assembly = ozton_scene::cad::load(&gltf, path)?;
+        for name in assembly.unmatched {
+            crate::desktop_journal::event(
+                "WARN",
+                "robot_model",
+                format!("Using source CAD materials for {name}"),
             );
         }
+        let source: Vec<_> = gltf.meshes().collect();
+        let meshes: Vec<_> = assembly
+            .variants
+            .iter()
+            .map(|variant| Mesh::load(source[variant.source_mesh].clone(), binary, &variant.slots))
+            .collect::<Result<_, _>>()?;
+        let instances: Vec<_> = assembly
+            .instances
+            .into_iter()
+            .filter(|i| meshes[i.mesh].is_some())
+            .collect();
         if instances.is_empty() {
             return Err("GLB scene contains no triangle geometry".into());
         }
@@ -113,13 +79,13 @@ impl Assembly {
     }
 }
 
-struct PrimitiveData {
-    vertices: Vec<GpuVertex>,
-    indices: Vec<u32>,
+pub(super) struct PrimitiveData {
+    pub(super) vertices: Vec<GpuVertex>,
+    pub(super) indices: Vec<u32>,
 }
 
 impl Mesh {
-    fn load(mesh: gltf::Mesh<'_>, binary: &[u8]) -> Result<Option<Self>, String> {
+    fn load(mesh: gltf::Mesh<'_>, binary: &[u8], slots: &[String]) -> Result<Option<Self>, String> {
         let mut prims: Vec<PrimitiveData> = Vec::new();
         let mut min = Vec3::splat(f32::INFINITY);
         let mut max = Vec3::splat(f32::NEG_INFINITY);
@@ -135,6 +101,20 @@ impl Mesh {
             let rgba = pbr.base_color_factor();
             let metallic = pbr.metallic_factor().clamp(0.0, 1.0);
             let roughness = pbr.roughness_factor().clamp(0.22, 0.88);
+            let library = ozton_scene::materials::library()?;
+            let finish = slots
+                .get(primitive.index())
+                .map(|id| library.get(id))
+                .transpose()?;
+            let bounds = primitive.bounding_box();
+            let extent = Vec3::from(bounds.max) - Vec3::from(bounds.min);
+            let axis = if extent.x >= extent.y.max(extent.z) {
+                0
+            } else if extent.y >= extent.z {
+                1
+            } else {
+                2
+            };
             let mut normals = reader.read_normals();
             let has_normals = normals.is_some();
             let count = positions.len() as u32;
@@ -152,13 +132,12 @@ impl Mesh {
                     .map(Vec3::from_array)
                     .map(Vec3::normalize_or_zero)
                     .unwrap_or(Vec3::ZERO);
-                vertices.push(GpuVertex::lit(
-                    pos,
-                    normal.to_array(),
-                    rgba,
-                    metallic,
-                    roughness,
-                ));
+                let mut vertex = GpuVertex::lit(pos, normal.to_array(), rgba, metallic, roughness);
+                if let Some(f) = finish {
+                    vertex.color = f.srgb();
+                    vertex.material = surface_params(f, axis);
+                }
+                vertices.push(vertex);
             }
             let mut indices = Vec::new();
             if let Some(source) = reader.read_indices() {
@@ -208,96 +187,15 @@ impl Mesh {
             return Ok(None);
         }
 
-        // Simplify per material primitive BEFORE merging so small colored details (motor
-        // cartridges, badges, inserts) stay 100% raw CAD and simplification can never bleed
-        // colors or crack seams across material boundaries.
-        simplify_primitives_for_viewport(&mut prims);
-
-        let total_verts: usize = prims.iter().map(|p| p.vertices.len()).sum();
-        let total_indices: usize = prims.iter().map(|p| p.indices.len()).sum();
-        let mut vertices = Vec::with_capacity(total_verts);
-        let mut indices = Vec::with_capacity(total_indices);
-        for p in prims {
-            let offset = vertices.len() as u32;
-            vertices.extend(p.vertices);
-            indices.extend(p.indices.into_iter().map(|i| offset + i));
-        }
-
-        meshopt::optimize_vertex_cache_in_place(&mut indices, vertices.len());
-        let vertex_count = meshopt::optimize_vertex_fetch_in_place(&mut indices, &mut vertices);
-        let gpu = GpuMesh::from_indexed(&vertices[..vertex_count], &indices)?;
+        let gpu = super::simplify::build(&prims, min, max);
         Ok(Some(Self {
+            triangles: gpu.triangles(),
             gpu,
             min,
             max,
-            triangles: indices.len() / 3,
         }))
     }
 }
 
-fn simplify_primitives_for_viewport(prims: &mut [PrimitiveData]) {
-    // Hardware GPU instancing draws each unique mesh once regardless of instance count, so we can
-    // keep up to 12k triangles per unique CAD mesh while leaving all small detail primitives
-    // (<= 1,500 tris) 100% untouched exact CAD.
-    const MAX_MESH_TRIS: usize = 12_000;
-    const RAW_PRIM_FLOOR_TRIS: usize = 1_500;
-    const RELATIVE_ERROR: f32 = 0.0012;
-
-    let total_tris: usize = prims.iter().map(|p| p.indices.len() / 3).sum();
-    if total_tris <= MAX_MESH_TRIS {
-        return;
-    }
-
-    let light_tris: usize = prims
-        .iter()
-        .map(|p| p.indices.len() / 3)
-        .filter(|&t| t <= RAW_PRIM_FLOOR_TRIS)
-        .sum();
-    let heavy_tris: usize = total_tris.saturating_sub(light_tris);
-    if heavy_tris == 0 {
-        return;
-    }
-    let heavy_budget = MAX_MESH_TRIS.saturating_sub(light_tris).max(4_000);
-
-    for p in prims.iter_mut() {
-        let p_tris = p.indices.len() / 3;
-        if p_tris <= RAW_PRIM_FLOOR_TRIS {
-            continue;
-        }
-        let target_tris = ((p_tris as f64 / heavy_tris as f64) * heavy_budget as f64)
-            .round()
-            .clamp(RAW_PRIM_FLOOR_TRIS as f64, p_tris as f64) as usize;
-        let target_indices = target_tris * 3;
-        if p.indices.len() <= target_indices {
-            continue;
-        }
-        let mut simplified = meshopt::simplify_decoder(
-            &p.indices,
-            &p.vertices,
-            target_indices,
-            RELATIVE_ERROR,
-            SimplifyOptions::None,
-            None,
-        );
-        if simplified.is_empty() || simplified.len() > target_indices * 2 {
-            let permissive = meshopt::simplify_decoder(
-                &p.indices,
-                &p.vertices,
-                target_indices,
-                RELATIVE_ERROR * 2.0,
-                SimplifyOptions::Permissive,
-                None,
-            );
-            if !permissive.is_empty()
-                && (simplified.is_empty() || permissive.len() < simplified.len())
-            {
-                simplified = permissive;
-            }
-        }
-        if !simplified.is_empty() && simplified.len() < p.indices.len() {
-            p.indices = simplified;
-            let used = meshopt::optimize_vertex_fetch_in_place(&mut p.indices, &mut p.vertices);
-            p.vertices.truncate(used);
-        }
-    }
-}
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,7 @@
 //! GPU-resident CAD robot with Onshape occurrence bindings to Rapier rigid bodies.
-mod articulation;
+use ozton_scene::articulation::Articulation;
 mod glb;
+mod simplify;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -13,7 +14,7 @@ use ozton_analysis::project::CadJoint;
 use ozton_diagnostics::wire::JointPosition;
 use ozton_sim_core::{protocol::BodyPose, SimRobotSpec};
 
-use self::{articulation::Articulation, glb::Assembly};
+use self::glb::Assembly;
 use super::gpu::GpuMesh;
 use crate::render3d::*;
 
@@ -23,7 +24,6 @@ pub struct RobotModel {
     bounds: (Vec3, Vec3),
     bindings: Vec<Option<Binding>>,
     articulation: Articulation,
-    pub triangles: usize,
 }
 
 struct Binding {
@@ -130,7 +130,7 @@ impl RobotModel {
         path: &Path,
         started: Instant,
     ) -> Self {
-        let triangles = assembly
+        let triangles: usize = assembly
             .instances
             .iter()
             .map(|instance| assembly.meshes[instance.mesh].as_ref().unwrap().triangles)
@@ -141,13 +141,12 @@ impl RobotModel {
             root,
             bindings,
             articulation,
-            triangles,
         };
         crate::desktop_journal::event(
             "INFO",
             "robot_model",
             format!(
-                "loaded {} ({triangles} displayed tris, {} GPU batches) in {}ms",
+                "loaded {} ({triangles} source tris, {} unique meshes) in {}ms",
                 path.display(),
                 model.draw_calls(),
                 started.elapsed().as_millis()

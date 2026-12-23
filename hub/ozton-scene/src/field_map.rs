@@ -5,13 +5,13 @@ use std::sync::LazyLock;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
-pub(crate) struct Identity {
+pub struct Identity {
     pub id: String,
     pub revision: u32,
 }
 
 #[derive(Deserialize)]
-pub(crate) struct FieldMap {
+pub struct FieldMap {
     schema_version: u32,
     #[serde(flatten)]
     pub identity: Identity,
@@ -20,7 +20,7 @@ pub(crate) struct FieldMap {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Gps {
+pub struct Gps {
     pub inner_wall_m: f32,
     pub row_height_m: f32,
     pub columns_per_strip: usize,
@@ -30,7 +30,7 @@ pub(crate) struct Gps {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Strip {
+pub struct Strip {
     pub id: u8,
     pub phase: usize,
     pub start_top_corner_m: [f32; 3],
@@ -39,7 +39,7 @@ pub(crate) struct Strip {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct AprilTags {
+pub struct AprilTags {
     pub family: String,
     robot_id_range: [u16; 2],
     pub width_at_border: u8,
@@ -49,7 +49,7 @@ pub(crate) struct AprilTags {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Tag {
+pub struct Tag {
     #[allow(dead_code)]
     pub id: u16,
     #[allow(dead_code)]
@@ -72,10 +72,11 @@ impl Gps {
     }
 }
 
-pub(crate) fn field_map() -> &'static FieldMap {
+pub fn field_map() -> &'static FieldMap {
     static MAP: LazyLock<FieldMap> = LazyLock::new(|| {
-        let map: FieldMap = serde_json::from_str(include_str!("../companion/field-map/v1.json"))
-            .expect("valid bundled field map");
+        let map: FieldMap =
+            serde_json::from_str(include_str!("../../ozton-hub/companion/field-map/v1.json"))
+                .expect("valid bundled field map");
         assert_eq!(map.schema_version, 1);
         assert_eq!(map.apriltag.family, "tag36h11");
         assert_eq!(map.apriltag.width_at_border, 8);

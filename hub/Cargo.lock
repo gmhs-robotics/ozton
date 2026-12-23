@@ -3081,11 +3081,13 @@ dependencies = [
  "hyper-util",
  "image",
  "meshopt",
+ "naga",
  "nix 0.31.4",
  "ozton-analysis",
  "ozton-cli",
  "ozton-diagnostics",
  "ozton-robot",
+ "ozton-scene",
  "ozton-sim-core",
  "ozton-sim-onshape",
  "ozton-sim-opt",
@@ -3112,6 +3114,22 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ozton-scene"
+version = "0.1.0"
+dependencies = [
+ "glam 0.29.3",
+ "gltf",
+ "ozton-analysis",
+ "ozton-diagnostics",
+ "ozton-sim-core",
+ "ozton-sim-onshape",
+ "ozton-sim-opt",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

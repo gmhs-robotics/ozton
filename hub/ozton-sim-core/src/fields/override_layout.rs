@@ -1,5 +1,5 @@
 //! Official 2026-2027 VEX V5 Override initial pin and cup layout in field coordinates
-//! (+X East, +Y North, +Z Up; yaw 0 = North, +CCW), matching `ozton-hub/src/layout.rs`.
+//! (+X East, +Y North, +Z Up; yaw 0 = North, +CCW).
 
 use core::f64::consts::{FRAC_PI_2, PI};
 

@@ -1,0 +1,30 @@
+# Display swatches are sRGB. Roughness and metalness are linear glTF factors.
+# Representative finishes, not measured BRDFs. Geometry and markings come from CAD.
+aluminum = { rgb = 0xd2d4d7, metal = 1.0, rough = 0.34, surface = "brushed" }
+steel = { rgb = 0xb5bac0, metal = 1.0, rough = 0.29, surface = "machined" }
+zinc = { rgb = 0xb9babe, metal = 1.0, rough = 0.39, surface = "machined" }
+brass = { rgb = 0xe0b457, metal = 1.0, rough = 0.32, surface = "machined" }
+contact = { rgb = 0xf2c768, metal = 1.0, rough = 0.21 }
+nylon = { rgb = 0xeeeae0, rough = 0.43, surface = "satin" }
+black_nylon = { rgb = 0x393b3e, rough = 0.46, surface = "satin" }
+housing = { rgb = 0x383b3e, rough = 0.53, surface = "molded" }
+roller = { rgb = 0xaaadb0, rough = 0.78, surface = "rubber" }
+hub = { rgb = 0x303236, rough = 0.46, surface = "molded" }
+gear = { rgb = 0xd52d33, rough = 0.37, surface = "satin" }
+cartridge = { rgb = 0x65952f, rough = 0.44, surface = "satin" }
+red_ink = { rgb = 0xe52632, rough = 0.46 }
+blue_ink = { rgb = 0x2360c9, rough = 0.46 }
+white_ink = { rgb = 0xf2f3ee, rough = 0.46 }
+clear = { rgb = 0xc3d4de, rough = 0.15, alpha = 0.37, transmission = 0.94, ior = 1.585 }
+tile = { rgb = 0x4c4d51, rough = 0.89, surface = "foam" }
+tile_alt = { rgb = 0x47484c, rough = 0.89, surface = "foam" }
+graphite = { rgb = 0x33373d, rough = 0.54, surface = "molded" }
+grey = { rgb = 0x595d61, rough = 0.45, surface = "satin" }
+red = { rgb = 0xd12536, rough = 0.39, surface = "satin" }
+blue = { rgb = 0x2555c5, rough = 0.39, surface = "satin" }
+yellow = { rgb = 0xf1c42a, rough = 0.39, surface = "satin" }
+tape = { rgb = 0xf1f0eb, rough = 0.53 }
+tapeRed = { rgb = 0xd12536, rough = 0.53 }
+tapeBlue = { rgb = 0x2555c5, rough = 0.53 }
+tagDark = { rgb = 0x141719, rough = 1.0, unlit = true }
+tagLight = { rgb = 0xeceef0, rough = 1.0, unlit = true }
