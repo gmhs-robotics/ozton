@@ -55,7 +55,7 @@ pub(super) struct MechanicalNetwork {
 impl PhysicsWorld {
     /// Sync every motor's shaft encoder from Rapier's solved revolute joint motion.
     pub(super) fn sync_mechanical_encoders(&mut self) {
-        for train in &mut self.engine.mechanics.trains {
+        for train in &mut self.robot_physics.mechanics.trains {
             let mut w_sum = 0.0;
             let mut pos_num = 0.0;
             let mut vel_num = 0.0;
@@ -65,7 +65,7 @@ impl PhysicsWorld {
                 }
                 let live_i = joint_effective_inertia(
                     &self.engine.sim,
-                    &self.engine.links,
+                    &self.robot_physics.links,
                     &self.robot.joints[tj.index],
                 );
                 let j = &self.joints[tj.index];
@@ -86,7 +86,7 @@ impl PhysicsWorld {
                 }
             }
         }
-        for &(port, pos_rad, vel_radps) in &self.engine.mechanics.unassigned_motors {
+        for &(port, pos_rad, vel_radps) in &self.robot_physics.mechanics.unassigned_motors {
             if (1..=21).contains(&port) {
                 self.motors[usize::from(port - 1)]
                     .sync_shaft(pos_rad / TAU, vel_radps * (60.0 / TAU));
@@ -106,7 +106,7 @@ impl PhysicsWorld {
         let mut joint_sync_impulses = vec![0.0_f64; self.robot.joints.len()];
 
         // 1. Free-spinning unassigned motors (if any).
-        for (port, pos_rad, vel_radps) in &mut self.engine.mechanics.unassigned_motors {
+        for (port, pos_rad, vel_radps) in &mut self.robot_physics.mechanics.unassigned_motors {
             let m = &mut self.motors[usize::from(*port - 1)];
             let i_rotor = m.rotor_inertia();
             let tau_mech = i_rotor / m.back_emf_damping().max(1e-9);
@@ -130,7 +130,7 @@ impl PhysicsWorld {
 
         // 2. Solve every explicit coupled gear train using live Rapier reduced inertias so internal
         //    sync impulses strictly conserve generalized momentum (sum_i sync_imp_i * rho_i == 0).
-        for train in &mut self.engine.mechanics.trains {
+        for train in &mut self.robot_physics.mechanics.trains {
             let mut live_inertias = Vec::with_capacity(train.joints.len());
             let mut w_sum = 0.0;
             let mut pos_num = 0.0;
@@ -138,7 +138,7 @@ impl PhysicsWorld {
             for tj in &train.joints {
                 let live_i = joint_effective_inertia(
                     &self.engine.sim,
-                    &self.engine.links,
+                    &self.robot_physics.links,
                     &self.robot.joints[tj.index],
                 );
                 live_inertias.push(live_i);
@@ -220,10 +220,10 @@ impl PhysicsWorld {
             }
         }
 
-        for &(i, spring) in &self.engine.mechanics.springs {
+        for &(i, spring) in &self.robot_physics.mechanics.springs {
             let inertia = joint_effective_inertia(
                 &self.engine.sim,
-                &self.engine.links,
+                &self.robot_physics.links,
                 &self.robot.joints[i],
             );
             let state = &self.joints[i];
@@ -233,7 +233,8 @@ impl PhysicsWorld {
         // 3. Passive joint damping & spring stiffness.
         for (j_idx, (spec, state)) in self.robot.joints.iter().zip(&self.joints).enumerate() {
             if spec.damping > 0.0 {
-                let live_i = joint_effective_inertia(&self.engine.sim, &self.engine.links, spec);
+                let live_i =
+                    joint_effective_inertia(&self.engine.sim, &self.robot_physics.links, spec);
                 let decay = 1.0 - (-(spec.damping / live_i.max(1e-7)) * dt).exp();
                 joint_sync_impulses[j_idx] -= live_i * state.velocity * decay;
             }
@@ -242,7 +243,7 @@ impl PhysicsWorld {
             }
         }
 
-        if !self.engine.mechanics.meshes.is_empty() {
+        if !self.robot_physics.mechanics.meshes.is_empty() {
             self.transmit_impulses(dt, &joint_efforts, &mut joint_sync_impulses);
         }
 
@@ -250,7 +251,12 @@ impl PhysicsWorld {
         for (j_idx, j_spec) in self.robot.joints.iter().enumerate() {
             let total_imp = joint_efforts[j_idx] * dt + joint_sync_impulses[j_idx];
             if total_imp.is_finite() && total_imp.abs() > 1e-12 {
-                apply_joint_impulse(&mut self.engine.sim, &self.engine.links, j_spec, total_imp);
+                apply_joint_impulse(
+                    &mut self.engine.sim,
+                    &self.robot_physics.links,
+                    j_spec,
+                    total_imp,
+                );
             }
         }
 
