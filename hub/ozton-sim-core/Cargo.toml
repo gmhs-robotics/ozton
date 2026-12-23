@@ -18,3 +18,6 @@ ozton-robot = { path = "../ozton-robot" }
 [lints.rust]
 warnings = "deny"
 unsafe_op_in_unsafe_fn = "deny"
+
+[target.'cfg(windows)'.dependencies]
+uds_windows = "1.2.1"

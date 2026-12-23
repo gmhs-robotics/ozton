@@ -26,7 +26,7 @@ pub extern "C" fn vexTaskSleep(time: u32) {
             }
             return;
         }
-        crate::sim::clock::real_sleep_us(u64::from(time) * 1000);
+        crate::sim::clock::sleep_us(u64::from(time) * 1000);
     }
     vexTasksRun();
 }

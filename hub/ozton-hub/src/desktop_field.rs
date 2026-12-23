@@ -1,7 +1,6 @@
 //! Independent field sessions and the common view of their data.
 mod camera;
 mod comparison;
-#[cfg(unix)]
 mod ipc;
 mod poll;
 mod render;

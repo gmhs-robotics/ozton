@@ -184,17 +184,9 @@ pub fn score_rollout_objective(outcome: &RolloutOutcome, field_id: &str, route: 
     score_pts * 10.0 + completed_bonus - outcome.duration_s - collision_penalty
 }
 
-#[cfg(not(unix))]
-pub fn run_single_rollout(_req: &SingleRolloutRequest<'_>) -> Result<RolloutOutcome, OptError> {
-    Err(OptError::Sim(
-        "Headless simulator IPC requires Unix sockets".into(),
-    ))
-}
-
 /// Run a single headless simulation rollout against a pre-built robot binary.
-#[cfg(unix)]
 pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutcome, OptError> {
-    use std::os::unix::net::{UnixListener, UnixStream};
+    use ozton_sim_core::local_socket::{UnixListener, UnixStream, temp_root};
 
     if !req.duration_s.is_finite() {
         return Err(OptError::Sim("duration must be finite".into()));
@@ -214,17 +206,10 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     };
     let tag = next_unique_tag();
 
-    let sock_dir = {
-        let tmp = std::env::temp_dir();
-        if tmp.as_os_str().len() <= 60 {
-            tmp
-        } else {
-            PathBuf::from("/tmp")
-        }
-    };
-    let socket_path = sock_dir.join(format!("ozton-opt-{tag}.sock"));
-    let _socket_guard = TempFileGuard(socket_path.clone());
-    let _ = std::fs::remove_file(&socket_path);
+    let socket_dir = tempfile::Builder::new()
+        .prefix("ozton-opt-")
+        .tempdir_in(temp_root())?;
+    let socket_path = socket_dir.path().join("ipc.sock");
 
     let mut _params_guard: Option<TempFileGuard> = None;
     let params_file_path: Option<PathBuf> = if let Some(p) = req.params_file {
@@ -240,7 +225,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
 
     let listener = UnixListener::bind(&socket_path)
         .map_err(|e| OptError::Sim(format!("Could not bind sim IPC socket: {e}")))?;
-    let _ = listener.set_nonblocking(true);
+    listener.set_nonblocking(true)?;
 
     let mut cmd = Command::new(req.binary);
     cmd.current_dir(req.project_root)
