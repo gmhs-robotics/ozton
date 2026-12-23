@@ -1,0 +1,60 @@
+use navigator::{button, source_glyph};
+
+use super::*;
+impl Hub {
+    pub(super) fn sessions(&self, p: Palette, cx: &Context<Self>) -> Div {
+        let mut tabs = div()
+            .id("sessions")
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .overflow_x_scroll();
+        for tab in &self.model.field.tabs {
+            let id = tab.id;
+            let active = Some(id) == self.model.field.active;
+            tabs = tabs.child(
+                div()
+                    .id(("session", id))
+                    .flex()
+                    .flex_none()
+                    .gap_2()
+                    .pl_3()
+                    .pr_1()
+                    .items_center()
+                    .cursor_pointer()
+                    .h(px(44.))
+                    .border_b_2()
+                    .border_color(if active { p.accent } else { p.bg })
+                    .when(active, |el| el.bg(p.raised))
+                    .child(icon(
+                        source_glyph(&tab.source),
+                        if active { p.accent } else { p.dim },
+                    ))
+                    .child(div().max_w(px(176.)).truncate().child(tab.title()))
+                    .child(button(("close", id), "close", "", p, cx, move |hub| {
+                        hub.model.field.request_close(id)
+                    }))
+                    .on_click(cx.listener(move |hub, _, w, cx| {
+                        hub.focus.focus(w, cx);
+                        hub.model.field.focus(id);
+                        cx.notify();
+                    })),
+            );
+        }
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(44.))
+            .border_b_1()
+            .border_color(p.border)
+            .pr_2()
+            .child(tabs)
+            .child(button("add", "plus", "Source", p, cx, |hub| {
+                hub.menu = Some(Menu::Source)
+            }))
+            .child(button("layout", "split", "", p, cx, |hub| {
+                hub.menu = Some(Menu::Layout)
+            }))
+    }
+}

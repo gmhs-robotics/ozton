@@ -3,8 +3,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use eframe::egui as eg;
 use ozton_analysis::project::{CadJoint, CadJointMotion};
+
+use crate::Form;
 
 mod axes;
 mod choices;
@@ -26,7 +27,7 @@ struct Model {
 impl Editor {
     pub fn ui(
         &mut self,
-        ui: &mut eg::Ui,
+        ui: &mut Form,
         path: &Path,
         joints: &mut BTreeMap<String, CadJoint>,
         occurrences: bool,
@@ -34,13 +35,12 @@ impl Editor {
         ui.collapsing("Replay joints", |ui| {
             self.edit(ui, path, joints, occurrences)
         })
-        .body_returned
         .unwrap_or_default()
     }
 
     fn edit(
         &mut self,
-        ui: &mut eg::Ui,
+        ui: &mut Form,
         path: &Path,
         joints: &mut BTreeMap<String, CadJoint>,
         occurrences: bool,
@@ -70,7 +70,7 @@ impl Editor {
             .any(|selector| !choices.iter().any(|(key, _)| key == selector));
         if missing_geometry {
             ui.colored_label(
-                crate::theme::Palette::from_ui(ui).red,
+                ui.p.red,
                 "Some joints need a new geometry selection for this model.",
             );
         }
@@ -78,15 +78,12 @@ impl Editor {
         let mut remove = None;
         for (name, joint) in joints.iter_mut() {
             let original = Selector::from_joint(joint);
-            ui.push_id(name, |ui| {
+            ui.scope(name, |ui| {
                 ui.collapsing(name, |ui| {
                     let mut selection = Some(original.clone());
                     let missing = !choices.iter().any(|(key, _)| *key == original);
                     if missing {
-                        ui.colored_label(
-                            crate::theme::Palette::from_ui(ui).red,
-                            "Geometry missing from this model",
-                        );
+                        ui.colored_label(ui.p.red, "Geometry missing from this model");
                     }
                     if choose(ui, choices, &mut selection, |key| {
                         key == &original || !selected.contains(key)
@@ -99,7 +96,7 @@ impl Editor {
                         }
                     }
                     changed |= axes::edit(ui, joint);
-                    if ui.small_button("Remove binding").clicked() {
+                    if ui.button("Remove binding") {
                         remove = Some(name.clone());
                     }
                 });
@@ -114,8 +111,8 @@ impl Editor {
         if choices.is_empty() {
             ui.label("The model has no selectable moving geometry.");
         } else {
-            ui.horizontal_wrapped(|ui| {
-                ui.add(eg::TextEdit::singleline(&mut self.name).hint_text("Recorded joint name"));
+            ui.row(|ui| {
+                ui.text(&mut self.name, "Recorded joint name");
                 choose(ui, choices, &mut self.geometry, |key| {
                     !selected.contains(key)
                 });
@@ -125,13 +122,10 @@ impl Editor {
                     .as_ref()
                     .filter(|key| !selected.contains(*key))
                 {
-                    if ui
-                        .add_enabled(
-                            !name.is_empty() && !joints.contains_key(name),
-                            eg::Button::new("Bind joint"),
-                        )
-                        .clicked()
-                    {
+                    if ui.enabled_action(
+                        !name.is_empty() && !joints.contains_key(name),
+                        "Bind joint",
+                    ) {
                         let mut joint = CadJoint {
                             motion: CadJointMotion::Translation,
                             onshape_occurrence: Vec::new(),
@@ -154,7 +148,7 @@ impl Editor {
 }
 
 fn choose(
-    ui: &mut eg::Ui,
+    ui: &mut Form,
     choices: &[(Selector, String)],
     selection: &mut Option<Selector>,
     available: impl Fn(&Selector) -> bool,
@@ -162,21 +156,18 @@ fn choose(
     let label = choices
         .iter()
         .find(|(key, _)| Some(key) == selection.as_ref());
-    eg::ComboBox::from_id_salt("geometry")
-        .selected_text(label.map_or("Select moving geometry", |(_, label)| label.as_str()))
-        .show_ui(ui, |ui| {
+    ui.collapsing(
+        label.map_or("Select moving geometry", |(_, label)| label.as_str()),
+        |ui| {
             let mut changed = false;
             for (key, label) in choices.iter().filter(|(key, _)| available(key)) {
-                if ui
-                    .selectable_label(Some(key) == selection.as_ref(), label)
-                    .clicked()
-                {
+                if ui.action(true, Some(key) == selection.as_ref(), label) {
                     *selection = Some(key.clone());
                     changed = true;
                 }
             }
             changed
-        })
-        .inner
-        .unwrap_or_default()
+        },
+    )
+    .unwrap_or_default()
 }

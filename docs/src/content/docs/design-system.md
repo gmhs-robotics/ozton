@@ -110,7 +110,7 @@ For disabled controls, use a panel fill, muted label, dashed outline, and an adj
 
 ## Desktop Hub
 
-Use the system window frame, egui theme helpers, and the shared Macroquad field renderer. At 1280 × 720, the default layout has a 48 px command bar and a 240 px navigator, a 752 px center including separators, and a 288 px inspector. Keep connected editors flush with 1 px dividers and put padding inside groups. The center owns a 44 px session tab strip and 56 px transport. Use a 2 px active tab underline.
+Use the system window frame, GPUI theme helpers, and the shared wgpu scene renderer. At 1280 × 720, the default layout has a 48 px command bar and a 240 px navigator, a 752 px center including separators, and a 288 px inspector. Keep connected editors flush with 1 px dividers and put padding inside groups. The center owns a 44 px session tab strip and 56 px transport. Use a 2 px active tab underline.
 
 | Client width | Default pane behavior |
 | --- | --- |

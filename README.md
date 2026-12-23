@@ -68,7 +68,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | Path | Role |
 | --- | --- |
 | [`robot/`](robot/) | VEX V5 framework crates (`ozton` facade, drivetrain, tracking, localization, motion, field, UI, runtime, diagnostics) |
-| [`hub/ozton-hub/`](hub/ozton-hub/) | Native 3D desktop workspace (`eframe` + `wgpu`) |
+| [`hub/ozton-hub/`](hub/ozton-hub/) | Native 3D desktop workspace (`GPUI` + `wgpu`) |
 | [`hub/ozton-cli/`](hub/ozton-cli/) | Headless CLI, JSON-line server, and local stdio MCP server |
 | [`hub/ozton-sim*`](hub/) | Rapier 3D simulator, Onshape importer, optimizer, and `vex-sdk-mock` bridge |
 | [`hub/ozton-analysis/`](hub/ozton-analysis/), [`hub/ozton-robot/`](hub/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |

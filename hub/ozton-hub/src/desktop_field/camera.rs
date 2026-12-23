@@ -2,18 +2,17 @@ mod projection;
 
 use std::{sync::Arc, time::Instant};
 
-use eframe::egui as eg;
-
 use self::projection::OpticalCamera;
 use crate::{
-    companion::{Camera, Frame, Sample, STALE_AFTER},
+    companion::{Camera, STALE_AFTER},
     desktop_geometry::Geometry,
     desktop_replay::Replay,
+    Form,
 };
 
 pub(crate) struct CameraView {
     pub publisher: String,
-    texture: Option<(Instant, eg::TextureHandle)>,
+    texture: Option<(Instant, Arc<gpui::RenderImage>)>,
     compare: bool,
     following: bool,
     optics: Option<OpticalCamera>,
@@ -30,9 +29,8 @@ impl CameraView {
         }
     }
 
-    pub fn controls(&mut self, ui: &mut eg::Ui) {
-        ui.toggle_value(&mut self.compare, "Show video")
-            .on_hover_text("Show the optional phone preview alongside the field");
+    pub fn controls(&mut self, ui: &mut Form) {
+        ui.toggle(&mut self.compare, "Show video");
     }
 
     pub fn detach(&mut self) {
@@ -58,73 +56,44 @@ impl CameraView {
         self.following && self.optics.is_some()
     }
 
-    pub fn viewports(
+    pub(crate) fn sync(
         &mut self,
-        ui: &mut eg::Ui,
-        rect: eg::Rect,
         camera: &Camera,
         replay: &mut Replay,
-    ) -> (eg::Rect, bool) {
+    ) -> Option<Arc<gpui::RenderImage>> {
         let (optics, aligned_frame) = if self.following {
             projection::live_view(camera)
         } else {
             (None, None)
         };
         self.optics = optics;
-        let mut model_area = rect;
-        let mut focused = false;
         let frame = aligned_frame.or_else(|| {
             camera
                 .frame
                 .as_ref()
                 .filter(|frame| frame.received.elapsed() < STALE_AFTER)
         });
-        if let Some(frame) =
-            frame.filter(|_| self.compare && rect.width().min(rect.height()) >= 16.0)
-        {
-            let native = eg::vec2(frame.value.width as f32, frame.value.height as f32);
-            let [video, model] = split(rect, native);
-            model_area = model;
-            self.draw_video(ui, video, frame);
-            if self.following && aligned_frame.is_none() {
-                ui.painter().text(
-                    video.left_top() + eg::vec2(8.0, 8.0),
-                    eg::Align2::LEFT_TOP,
-                    "Video has no matching field fix",
-                    eg::FontId::proportional(13.0),
-                    eg::Color32::YELLOW,
-                );
-            }
-            focused = ui
-                .interact(video, ui.id().with("video"), eg::Sense::click())
-                .clicked();
-        } else {
-            self.texture = None;
-        }
 
-        let field = if let Some(optics) = &self.optics {
+        if let Some(optics) = &self.optics {
             replay.orbit_from_camera(optics.position(), optics.forward());
-            fit(model_area, eg::vec2(optics.aspect(), 1.0))
-        } else {
-            if self.following {
-                replay.reset_camera();
-            }
-            model_area
-        };
-        let hit = ui.interact(
-            field,
-            ui.id().with("camera-field"),
-            eg::Sense::click_and_drag(),
-        );
-        if replay.camera_input(ui, &hit, field) || hit.drag_started() {
-            self.following = false;
-            self.optics = None;
-            return (model_area, true);
         }
-        (field, focused || hit.clicked())
+        let frame = frame.filter(|_| self.compare)?;
+        if self
+            .texture
+            .as_ref()
+            .is_none_or(|(when, _)| *when != frame.received)
+        {
+            let data = &frame.value;
+            let image =
+                crate::brain_screen::pixels(data.width as u32, data.height as u32, &data.rgba)?;
+            self.texture = Some((frame.received, image));
+        }
+        self.texture.as_ref().map(|(_, image)| image.clone())
     }
-
-    pub fn render(&self, rect: eg::Rect, camera: &Camera, replay: &Replay, geometry: &Geometry) {
+    pub fn aspect(&self) -> Option<f32> {
+        self.optics.as_ref().map(|v| v.aspect())
+    }
+    pub fn render(&self, rect: emath::Rect, camera: &Camera, replay: &Replay, geometry: &Geometry) {
         let reference = camera
             .current_reference()
             .map(|reference| [reference.x_m, reference.y_m, reference.heading_rad]);
@@ -141,41 +110,7 @@ impl CameraView {
         );
     }
 
-    fn draw_video(&mut self, ui: &eg::Ui, rect: eg::Rect, frame: &Sample<Arc<Frame>>) {
-        ui.painter().rect_filled(rect, 0.0, eg::Color32::BLACK);
-        let data = &frame.value;
-        if self
-            .texture
-            .as_ref()
-            .is_none_or(|(received, _)| *received != frame.received)
-        {
-            let image =
-                eg::ColorImage::from_rgba_unmultiplied([data.width, data.height], &data.rgba);
-            match &mut self.texture {
-                Some((received, texture)) => {
-                    texture.set(image, eg::TextureOptions::LINEAR);
-                    *received = frame.received;
-                }
-                None => {
-                    self.texture = Some((
-                        frame.received,
-                        ui.ctx()
-                            .load_texture(&self.publisher, image, eg::TextureOptions::LINEAR),
-                    ))
-                }
-            }
-        }
-        if let Some((_, texture)) = &self.texture {
-            ui.painter().image(
-                texture.id(),
-                fit(rect, eg::vec2(data.width as f32, data.height as f32)),
-                eg::Rect::from_min_max(eg::Pos2::ZERO, eg::pos2(1.0, 1.0)),
-                eg::Color32::WHITE,
-            );
-        }
-    }
-
-    pub fn inspector(&self, ui: &mut eg::Ui, camera: &Camera) {
+    pub fn inspector(&self, ui: &mut Form, camera: &Camera) {
         ui.heading("Camera pose");
         if let Some(pose) = &camera.pose {
             ui.label(format!("Right {:.3} m", pose.value.x_m));
@@ -211,31 +146,5 @@ impl CameraView {
                 ui.weak("Open Review capture, then choose Layout → Compare poses in Field.");
             }
         });
-    }
-}
-
-fn fit(rect: eg::Rect, native: eg::Vec2) -> eg::Rect {
-    let aspect = native.x / native.y;
-    let size = if rect.width() <= rect.height() * aspect {
-        eg::vec2(rect.width(), rect.width() / aspect)
-    } else {
-        eg::vec2(rect.height() * aspect, rect.height())
-    };
-    eg::Rect::from_center_size(rect.center(), size)
-}
-
-fn split(rect: eg::Rect, native: eg::Vec2) -> [eg::Rect; 2] {
-    let center = rect.center();
-    let half_gap = 3.0;
-    if rect.width() * native.y >= rect.height() * native.x {
-        [
-            eg::Rect::from_min_max(rect.min, eg::pos2(center.x - half_gap, rect.bottom())),
-            eg::Rect::from_min_max(eg::pos2(center.x + half_gap, rect.top()), rect.max),
-        ]
-    } else {
-        [
-            eg::Rect::from_min_max(rect.min, eg::pos2(rect.right(), center.y - half_gap)),
-            eg::Rect::from_min_max(eg::pos2(rect.left(), center.y + half_gap), rect.max),
-        ]
     }
 }

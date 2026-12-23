@@ -1,10 +1,9 @@
 //! Project hardware configuration and metadata.
 use std::path::Path;
 
-use eframe::egui as eg;
 use ozton_sim_core::SimRobotSpec;
 
-use crate::{project, theme, App};
+use crate::{project, theme, App, Form};
 
 mod preview;
 mod tag;
@@ -19,7 +18,7 @@ impl App {
         }
     }
 
-    pub(crate) fn robot_ui(&mut self, ui: &mut eg::Ui) {
+    pub(crate) fn robot_ui(&mut self, ui: &mut Form) {
         let Some(root) = self.root().map(Path::to_path_buf) else {
             return;
         };
@@ -33,7 +32,7 @@ impl App {
             return;
         }
 
-        ui.add_enabled_ui(!self.description.editing_device(), |ui| {
+        ui.enabled(!self.description.editing_device(), |ui| {
             theme::tabs(
                 ui,
                 &mut self.editor.section,
@@ -50,7 +49,7 @@ impl App {
                 if let Some(project) = &mut self.project {
                     self.dirty |= self.editor.cad_ui(ui, project, &root, sim_cad);
                     ui.separator();
-                    eg::CollapsingHeader::new("Field settings").show(ui, |ui| {
+                    ui.section("Field settings", false, |ui| {
                         self.dirty |= self.editor.metadata_ui(ui, project);
                     });
                 }
@@ -71,16 +70,13 @@ impl App {
         }
     }
 
-    fn robot_settings_save(&mut self, ui: &mut eg::Ui) {
-        if ui
-            .add_enabled(self.dirty, eg::Button::new("Save project settings"))
-            .clicked()
-        {
+    fn robot_settings_save(&mut self, ui: &mut Form) {
+        if ui.enabled_action(self.dirty, "Save project settings") {
             self.save();
         }
     }
 
-    fn robot_hardware_ui(&mut self, ui: &mut eg::Ui, root: &Path) {
+    fn robot_hardware_ui(&mut self, ui: &mut Form, root: &Path) {
         if self.description.active() {
             if let Some(robot) = self.description.ui(ui) {
                 if let Some(project) = &mut self.project {
@@ -95,7 +91,7 @@ impl App {
             }
         } else if let Some(project) = &self.project {
             ui.label("Create robot.yaml to configure smart ports and mount positions.");
-            if theme::primary(ui, "Create robot.yaml").clicked() {
+            if ui.primary("Create robot.yaml") {
                 self.description.create(root, project.name.clone());
             }
         }

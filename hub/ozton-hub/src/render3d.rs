@@ -11,9 +11,9 @@ use std::{
     },
 };
 
-use eframe::egui as eg;
+mod worker;
 pub use glam::{vec2, vec3, vec4, Mat4, Quat, Vec2, Vec3};
-pub use wgpu_pass::init_renderer;
+pub(crate) use worker::{Scenes, Viewport};
 
 use crate::models::gpu::{GpuMeshData, GpuVertex};
 
@@ -390,23 +390,4 @@ pub fn draw_sphere(center: Vec3, radius: f32, _texture: Option<&Texture2D>, colo
             }
         }
     });
-}
-
-pub fn paint_viewport(
-    ui: &eg::Ui,
-    rect: eg::Rect,
-    bg: eg::Color32,
-    record: impl FnOnce(),
-) -> (usize, usize) {
-    if rect.width() < 2.0 || rect.height() < 2.0 {
-        return (0, 0);
-    }
-    ACTIVE_PASS.with(|cell| *cell.borrow_mut() = None);
-    record();
-    let Some(mut pass) = take_scene_pass() else {
-        return (0, 0);
-    };
-    let stats = lod::select(&mut pass, rect.size() * ui.ctx().pixels_per_point().max(1.));
-    wgpu_pass::paint_pass(ui, rect, bg, pass);
-    stats
 }

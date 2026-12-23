@@ -6,9 +6,10 @@ use std::{
     sync::mpsc,
 };
 
-use eframe::egui as eg;
 use ozton_sim_core::{RobotCadBundle, SimRobotSpec};
 use ozton_sim_onshape::{ImportReport, PreparedImport};
+
+use crate::Form;
 
 mod assignments;
 mod device_bindings;
@@ -17,7 +18,7 @@ mod origins;
 mod physics_ui;
 mod rubber_bands;
 
-use crate::{desktop_journal, theme, theme::Palette};
+use crate::{desktop_journal, theme};
 
 #[derive(Default)]
 pub struct SimConfigPanel {
@@ -115,7 +116,10 @@ impl SimConfigPanel {
                 for warning in &result.report.warnings {
                     desktop_journal::event("WARN", "cad_import", warning);
                 }
-                let message = format!("Saved Onshape bundle to {}", result.bundle.bundle_dir.display());
+                let message = format!(
+                    "Saved Onshape bundle to {}",
+                    result.bundle.bundle_dir.display()
+                );
                 desktop_journal::event("INFO", "cad_import", &message);
                 self.onshape_url
                     .clone_from(&result.bundle.manifest.onshape.url);
@@ -138,33 +142,27 @@ impl SimConfigPanel {
     /// Returns `Some((spec, hot_push))` when overrides were saved or pushed to running sims.
     pub fn ui(
         &mut self,
-        ui: &mut eg::Ui,
+        ui: &mut Form,
         root: &Path,
         sim_running: bool,
     ) -> Option<(SimRobotSpec, bool)> {
         self.ensure_loaded(root);
         let mut updated: Option<(SimRobotSpec, bool)> = None;
-        let p = Palette::from_ui(ui);
+        let p = ui.p;
 
         ui.separator();
-        theme::panel(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
+        ui.panel(|ui| {
             ui.heading("Simulation & Onshape CAD");
-            ui.label(
-                eg::RichText::new(if self.bundle.is_some() {
-                    "Canonical Onshape CAD bundle (cad/robot.ozcad/) with persisted manual overrides."
-                } else {
-                    "Import an Onshape assembly URL to create cad/robot.ozcad/."
-                })
-                .small()
-                .color(p.dim),
-            );
+            ui.label(if self.bundle.is_some() {
+                "Canonical Onshape CAD bundle (cad/robot.ozcad/) with persisted manual overrides."
+            } else {
+                "Import an Onshape assembly URL to create cad/robot.ozcad/."
+            });
 
             if let Some((ok, msg)) = &self.status_msg {
                 ui.colored_label(if *ok { p.green } else { p.red }, msg);
             }
 
-            ui.add_space(4.0);
             theme::eyebrow(ui, "ONSHAPE IMPORT");
             self.import_ui(ui, root);
             self.report_ui(ui, p);
@@ -184,30 +182,21 @@ impl SimConfigPanel {
                     self.dirty = true;
                 }
 
-                ui.add_space(6.0);
                 let mut save_clicked = false;
                 let mut push_clicked = false;
-                ui.horizontal_wrapped(|ui| {
+                ui.row(|ui| {
                     let label = if self.dirty {
                         "Save Overrides *"
                     } else {
                         "Save Overrides"
                     };
-                    if ui
-                        .add_enabled_ui(self.import_rx.is_none(), |ui| theme::primary(ui, label))
-                        .inner
-                        .clicked()
-                    {
+                    if ui.enabled(self.import_rx.is_none(), |ui| ui.primary(label)) {
                         save_clicked = true;
                     }
-                    if ui
-                        .add_enabled(
-                            sim_running && self.spec.is_some(),
-                            eg::Button::new("Apply Params to Running Sims"),
-                        )
-                        .on_hover_text("Send active physics parameters to running simulations")
-                        .clicked()
-                    {
+                    if ui.enabled_action(
+                        sim_running && self.spec.is_some(),
+                        "Apply Params to Running Sims",
+                    ) {
                         push_clicked = true;
                     }
                 });
@@ -217,7 +206,8 @@ impl SimConfigPanel {
                 } else if push_clicked {
                     if let Some(spec) = &self.spec {
                         updated = Some((spec.clone(), true));
-                        self.status_msg = Some((true, "Sent parameters to running simulations".into()));
+                        self.status_msg =
+                            Some((true, "Sent parameters to running simulations".into()));
                     }
                 }
             }
@@ -259,7 +249,7 @@ impl SimConfigPanel {
 }
 
 /// Shorten deeply-nested Onshape assembly paths for compact sidebar tables while callers
-/// attach the full verbatim path via `.on_hover_text(...)`.
+/// attach the full verbatim path via ``.
 pub(super) fn compact_cad_label(raw: &str) -> String {
     let (path_part, mate_suffix) = match raw.split_once(" :: ") {
         Some((p, m)) => (p, Some(m)),
@@ -275,7 +265,9 @@ pub(super) fn compact_cad_label(raw: &str) -> String {
         segs.remove(0);
     }
     while segs.len() > 2
-        && (segs.last().is_some_and(|s| s.contains("(276-") || s.contains("(275-") || s.eq_ignore_ascii_case("wheel + gear <1>")))
+        && (segs.last().is_some_and(|s| {
+            s.contains("(276-") || s.contains("(275-") || s.eq_ignore_ascii_case("wheel + gear <1>")
+        }))
     {
         segs.pop();
     }

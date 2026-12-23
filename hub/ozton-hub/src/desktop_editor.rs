@@ -2,9 +2,10 @@
 //! and Onshape CAD import lives in `cad/robot.ozcad/` (Robot → Simulation).
 use std::path::Path;
 
-use eframe::egui as eg;
 use ozton_analysis::project::Project;
 use ozton_sim_core::CadModelSpec;
+
+use crate::Form;
 
 mod joints;
 
@@ -14,20 +15,12 @@ pub struct Editor {
     joints: joints::Editor,
 }
 
-fn metres(ui: &mut eg::Ui, label: &str, value: &mut f32) -> bool {
+fn metres(ui: &mut Form, label: &str, value: &mut f32) -> bool {
     let mut mm = *value * 1000.0;
-    let changed = ui
-        .horizontal(|ui| {
-            ui.label(label);
-            ui.add(
-                eg::DragValue::new(&mut mm)
-                    .speed(0.5)
-                    .suffix(" mm")
-                    .fixed_decimals(2),
-            )
-            .changed()
-        })
-        .inner;
+    let changed = ui.row(|ui| {
+        ui.label(label);
+        ui.number(&mut mm, None, " mm")
+    });
     if changed {
         *value = mm / 1000.0;
     }
@@ -36,36 +29,25 @@ fn metres(ui: &mut eg::Ui, label: &str, value: &mut f32) -> bool {
 
 impl Editor {
     /// Field layout metadata (independent of `robot.yaml` hardware).
-    pub fn metadata_ui(&mut self, ui: &mut eg::Ui, p: &mut Project) -> bool {
+    pub fn metadata_ui(&mut self, ui: &mut Form, p: &mut Project) -> bool {
         let mut changed = metres(ui, "Field width", &mut p.scene.width_m);
         changed |= metres(ui, "Field length", &mut p.scene.length_m);
-        changed |= ui
-            .checkbox(
-                &mut p.scene.override_goals,
-                "Override goals and field fixtures",
-            )
-            .changed();
-        changed |= ui
-            .checkbox(
-                &mut p.scene.initial_objects,
-                "Show starting scoring objects",
-            )
-            .changed();
-        changed |= ui
-            .add(
-                eg::DragValue::new(&mut p.scene.range_max_age_s)
-                    .speed(0.01)
-                    .prefix("Maximum range age ")
-                    .suffix(" s"),
-            )
-            .changed();
+        changed |= ui.toggle(
+            &mut p.scene.override_goals,
+            "Override goals and field fixtures",
+        );
+        changed |= ui.toggle(
+            &mut p.scene.initial_objects,
+            "Show starting scoring objects",
+        );
+        changed |= ui.number(&mut p.scene.range_max_age_s, None, " s");
         changed
     }
 
     /// Onshape CAD bundle summary and replay joint bindings.
     pub fn cad_ui(
         &mut self,
-        ui: &mut eg::Ui,
+        ui: &mut Form,
         p: &mut Project,
         root: &Path,
         sim_cad: Option<&CadModelSpec>,
@@ -74,10 +56,10 @@ impl Editor {
         ui.heading("Robot model");
         if p.cad.is_some() {
             ui.colored_label(
-                crate::theme::Palette::from_ui(ui).yellow,
+                ui.p.yellow,
                 "Legacy standalone GLB setting ignored. Robot CAD is now imported exclusively from Onshape URLs.",
             );
-            if ui.button("Clear legacy GLB metadata").clicked() {
+            if ui.button("Clear legacy GLB metadata") {
                 p.cad = None;
                 changed = true;
             }

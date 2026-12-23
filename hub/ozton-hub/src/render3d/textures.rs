@@ -1,5 +1,5 @@
-use eframe::egui_wgpu::wgpu::{self, util::DeviceExt};
 use ozton_scene::texture::{LAYERS, PREVIEW_SIZE};
+use wgpu::util::DeviceExt;
 
 pub(super) fn surfaces(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
     let size = PREVIEW_SIZE as u32;

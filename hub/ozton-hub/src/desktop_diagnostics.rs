@@ -1,37 +1,22 @@
 //! Diagnostics and recorded-run comparisons.
 use std::path::Path;
 
-use eframe::egui as eg;
 use ozton_analysis::analysis;
 
-use crate::{theme, value_ui, write_json, App, Page};
+use crate::{theme, value_ui, write_json, App, Form, Page};
 
 impl App {
-    pub(crate) fn analysis_ui(&mut self, ui: &mut eg::Ui) {
+    pub(crate) fn analysis_ui(&mut self, ui: &mut Form) {
         theme::section(
             ui,
             "Diagnostics",
             "Inspect recorded events, sensor health, and match activity.",
         );
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(
-                    self.field.recording().is_some(),
-                    eg::Button::new("Export JSON…"),
-                )
-                .on_hover_text("Export the summary for every session in the active recording")
-                .clicked()
-            {
+        ui.row(|ui| {
+            if ui.enabled_action(self.field.recording().is_some(), "Export JSON…") {
                 self.export_report();
             }
-            if ui
-                .add_enabled(
-                    !self.recordings.busy(),
-                    eg::Button::new("Compare recordings…"),
-                )
-                .on_hover_text("Compare recorded results from two or more logs")
-                .clicked()
-            {
+            if ui.enabled_action(!self.recordings.busy(), "Compare recordings…") {
                 self.compare_dialog();
             }
         });
@@ -50,66 +35,64 @@ impl App {
         if self.analysis_tab == 5 {
             ui.heading("Run comparison");
             if let Some(value) = &self.recordings.comparison {
-                if ui.button("Export comparison…").clicked() {
+                if ui.button("Export comparison…") {
                     if let Some(path) = rfd::FileDialog::new()
                         .set_file_name("run-comparison.json")
                         .save_file()
                     {
                         if let Err(e) = write_json(&path, value) {
-                            ui.colored_label(eg::Color32::LIGHT_RED, e);
+                            ui.colored_label(ui.p.red, e);
                         }
                     }
                 }
                 if let Some(runs) = value["runs"].as_array() {
-                    eg::Grid::new("comparison_table")
-                        .striped(true)
-                        .show(ui, |ui| {
-                            for name in [
-                                "Recording",
-                                "Session",
-                                "Duration",
-                                "Rows",
-                                "Warnings",
-                                "Errors",
-                                "Route outcomes",
-                            ] {
-                                ui.strong(name);
-                            }
-                            ui.end_row();
-                            for r in runs {
-                                if let Some(sessions) = r["sessions"].as_array() {
-                                    for (i, s) in sessions.iter().enumerate() {
-                                        ui.label(
-                                            r["path"]
-                                                .as_str()
-                                                .and_then(|p| Path::new(p).file_name())
-                                                .and_then(|p| p.to_str())
-                                                .unwrap_or("?"),
-                                        );
-                                        ui.label((i + 1).to_string());
-                                        ui.label(format!(
-                                            "{:.3} s",
-                                            s["duration_s"].as_f64().unwrap_or(0.0)
-                                        ));
-                                        ui.label(s["decoded_rows"].to_string());
-                                        ui.label(s["warnings"].to_string());
-                                        ui.label(s["errors"].to_string());
-                                        ui.label(
-                                            s["routes"]
-                                                .as_array()
-                                                .map(|a| {
-                                                    a.iter()
-                                                        .filter_map(|v| v["outcome"].as_str())
-                                                        .collect::<Vec<_>>()
-                                                        .join("; ")
-                                                })
-                                                .unwrap_or_default(),
-                                        );
-                                        ui.end_row();
-                                    }
+                    ui.table("comparison_table", |ui| {
+                        for name in [
+                            "Recording",
+                            "Session",
+                            "Duration",
+                            "Rows",
+                            "Warnings",
+                            "Errors",
+                            "Route outcomes",
+                        ] {
+                            ui.strong(name);
+                        }
+                        ui.end_row();
+                        for r in runs {
+                            if let Some(sessions) = r["sessions"].as_array() {
+                                for (i, s) in sessions.iter().enumerate() {
+                                    ui.label(
+                                        r["path"]
+                                            .as_str()
+                                            .and_then(|p| Path::new(p).file_name())
+                                            .and_then(|p| p.to_str())
+                                            .unwrap_or("?"),
+                                    );
+                                    ui.label((i + 1).to_string());
+                                    ui.label(format!(
+                                        "{:.3} s",
+                                        s["duration_s"].as_f64().unwrap_or(0.0)
+                                    ));
+                                    ui.label(s["decoded_rows"].to_string());
+                                    ui.label(s["warnings"].to_string());
+                                    ui.label(s["errors"].to_string());
+                                    ui.label(
+                                        s["routes"]
+                                            .as_array()
+                                            .map(|a| {
+                                                a.iter()
+                                                    .filter_map(|v| v["outcome"].as_str())
+                                                    .collect::<Vec<_>>()
+                                                    .join("; ")
+                                            })
+                                            .unwrap_or_default(),
+                                    );
+                                    ui.end_row();
                                 }
                             }
-                        });
+                        }
+                    });
                 }
                 ui.collapsing("Full comparison data", |ui| value_ui(ui, value));
             } else {
@@ -118,10 +101,10 @@ impl App {
             return;
         }
         let Some((run, index)) = self.field.recording() else {
-            theme::panel(ui).show(ui, |ui| {
+            ui.panel(|ui| {
                 ui.heading("No active recording");
                 ui.label("Open an Ozton log to inspect its sessions.");
-                if theme::primary(ui, "Open recording…").clicked() {
+                if ui.primary("Open recording…") {
                     self.open_recording();
                 }
             });
@@ -130,13 +113,11 @@ impl App {
         let mut selected = index;
         let session_count = run.sessions.len();
         let run = std::sync::Arc::clone(run);
-        eg::ComboBox::from_id_salt("diagnostic_session")
-            .selected_text(format!("Session {}", selected + 1))
-            .show_ui(ui, |ui| {
-                for i in 0..session_count {
-                    ui.selectable_value(&mut selected, i, format!("Session {}", i + 1));
-                }
-            });
+        ui.menu(format!("Session {}", selected + 1), |ui| {
+            for i in 0..session_count {
+                ui.choice(&mut selected, i, format!("Session {}", i + 1));
+            }
+        });
         if selected != index {
             if let Some(tab) = self.field.last_replay.and_then(|id| self.field.tab_mut(id)) {
                 tab.select_recording_session(selected);
@@ -145,8 +126,8 @@ impl App {
         let report = &run.reports[selected];
         match self.analysis_tab {
             0 => {
-                let p = theme::Palette::from_ui(ui);
-                ui.horizontal_wrapped(|ui| {
+                let p = ui.p;
+                ui.row(|ui| {
                     theme::metric(
                         ui,
                         "Duration",
@@ -164,21 +145,14 @@ impl App {
                 }
             }
             1 => {
-                ui.add(
-                    eg::TextEdit::singleline(&mut self.diagnostic_filter)
-                        .hint_text("Filter events…"),
-                );
+                ui.text(&mut self.diagnostic_filter, "Filter events…");
                 let s = &run.sessions[selected];
                 let filter = self.diagnostic_filter.to_lowercase();
                 for row in s.rows.iter().filter(|r| analysis::event(r)) {
                     let title = analysis::event_title(row);
                     if title.to_lowercase().contains(&filter) {
-                        ui.horizontal(|ui| {
-                            if ui
-                                .button(format!("{:.3} s", row.time.unwrap_or(0.0)))
-                                .on_hover_text("Jump to this event in 3D Replay")
-                                .clicked()
-                            {
+                        ui.row(|ui| {
+                            if ui.button(format!("{:.3} s", row.time.unwrap_or(0.0))) {
                                 if let Some(id) = self.field.last_replay {
                                     self.field.focus(id);
                                     if let Some(tab) = self.field.tab_mut(id) {

@@ -1,28 +1,27 @@
 //! Recorded port telemetry, series and event inspection.
-use eframe::egui as eg;
 use ozton_analysis::analysis;
 use serde_json::Value;
 
 use super::Replay;
 use crate::{
     log::{FieldValue, Session},
-    scene, theme,
+    scene, theme, Form,
 };
 
 impl Replay {
-    pub fn inspector(&mut self, ui: &mut eg::Ui, s: &Session, report: &Value) {
-        let p = theme::Palette::from_ui(ui);
+    pub fn inspector(&mut self, ui: &mut Form, s: &Session, report: &Value) {
+        let p = ui.p;
         if let Some(integrity) = s
             .recording_integrity
             .filter(|integrity| integrity.is_damaged())
         {
-            ui.colored_label(p.yellow, "Recording recovered")
-                .on_hover_text(format!(
-                    "{} discarded bytes · {} incomplete bytes at end · {} invalid frame candidates",
-                    integrity.discarded_bytes,
-                    integrity.trailing_bytes,
-                    integrity.rejected_frame_candidates
-                ));
+            ui.colored_label(p.yellow, "Recording recovered");
+            ui.weak(format!(
+                "{} discarded bytes · {} incomplete bytes at end · {} invalid frame candidates",
+                integrity.discarded_bytes,
+                integrity.trailing_bytes,
+                integrity.rejected_frame_candidates
+            ));
         }
         super::joints::show(ui, s, self.t);
         if s.streams.contains_key("ROBOT_POSE [source=fusion]") {
@@ -50,70 +49,67 @@ impl Replay {
                     ((eh - tr.pose.heading).to_degrees() + 180.0).rem_euclid(360.0) - 180.0
                 });
 
-                eg::Grid::new("unified_sim_truth_grid")
-                    .spacing([12.0, 4.0])
-                    .show(ui, |ui| {
-                        ui.label("True Pose");
-                        ui.monospace(format!(
-                            "({:.3}, {:.3}, {:.3}) m · {:.1}°",
-                            tr.pose.x,
-                            tr.pose.y,
-                            tr.pose.z,
-                            tr.pose.heading.to_degrees()
-                        ));
-                        ui.end_row();
+                ui.table("unified_sim_truth_grid", |ui| {
+                    ui.label("True Pose");
+                    ui.monospace(format!(
+                        "({:.3}, {:.3}, {:.3}) m · {:.1}°",
+                        tr.pose.x,
+                        tr.pose.y,
+                        tr.pose.z,
+                        tr.pose.heading.to_degrees()
+                    ));
+                    ui.end_row();
 
-                        ui.label("3D Attitude");
-                        ui.monospace(format!(
-                            "P {:+.1}° · R {:+.1}°",
-                            tr.pose.pitch.to_degrees(),
-                            tr.pose.roll.to_degrees()
-                        ));
-                        ui.end_row();
+                    ui.label("3D Attitude");
+                    ui.monospace(format!(
+                        "P {:+.1}° · R {:+.1}°",
+                        tr.pose.pitch.to_degrees(),
+                        tr.pose.roll.to_degrees()
+                    ));
+                    ui.end_row();
 
-                        ui.label("Loc Error");
-                        ui.monospace(match (err_pos_mm, err_h_deg) {
-                            (Some(mm), Some(deg)) => format!("{mm:.1} mm · {deg:+.2}°"),
-                            _ => "—".into(),
-                        });
-                        ui.end_row();
-
-                        ui.label("Velocity");
-                        ui.monospace(format!(
-                            "fwd {:.2} · lat {:.2} m/s · {:.1}°/s",
-                            tr.v_fwd_mps,
-                            tr.v_right_mps,
-                            tr.omega_radps.to_degrees()
-                        ));
-                        ui.end_row();
-
-                        ui.label("Wheel Slip");
-                        let slipping =
-                            tr.slip_left_mps.abs() > 0.08 || tr.slip_right_mps.abs() > 0.08;
-                        let slip_text = format!(
-                            "L {:+.2} · R {:+.2} m/s",
-                            tr.slip_left_mps, tr.slip_right_mps
-                        );
-                        if slipping {
-                            ui.colored_label(p.yellow, eg::RichText::new(slip_text).monospace());
-                        } else {
-                            ui.monospace(slip_text);
-                        }
-                        ui.end_row();
-
-                        ui.label("Battery");
-                        ui.monospace(format!(
-                            "{:.2} V · {:.1} A · {:.0}%",
-                            tr.battery_v, tr.battery_current_a, tr.battery_capacity_pct
-                        ));
-                        ui.end_row();
-
-                        if let Some(pieces) = crate::sim_events::sim_pieces_at(s, self.t) {
-                            ui.label("Field Pieces");
-                            ui.monospace(format!("{} active", pieces.len()));
-                            ui.end_row();
-                        }
+                    ui.label("Loc Error");
+                    ui.monospace(match (err_pos_mm, err_h_deg) {
+                        (Some(mm), Some(deg)) => format!("{mm:.1} mm · {deg:+.2}°"),
+                        _ => "—".into(),
                     });
+                    ui.end_row();
+
+                    ui.label("Velocity");
+                    ui.monospace(format!(
+                        "fwd {:.2} · lat {:.2} m/s · {:.1}°/s",
+                        tr.v_fwd_mps,
+                        tr.v_right_mps,
+                        tr.omega_radps.to_degrees()
+                    ));
+                    ui.end_row();
+
+                    ui.label("Wheel Slip");
+                    let slipping = tr.slip_left_mps.abs() > 0.08 || tr.slip_right_mps.abs() > 0.08;
+                    let slip_text = format!(
+                        "L {:+.2} · R {:+.2} m/s",
+                        tr.slip_left_mps, tr.slip_right_mps
+                    );
+                    if slipping {
+                        ui.colored_label(p.yellow, slip_text);
+                    } else {
+                        ui.monospace(slip_text);
+                    }
+                    ui.end_row();
+
+                    ui.label("Battery");
+                    ui.monospace(format!(
+                        "{:.2} V · {:.1} A · {:.0}%",
+                        tr.battery_v, tr.battery_current_a, tr.battery_capacity_pct
+                    ));
+                    ui.end_row();
+
+                    if let Some(pieces) = crate::sim_events::sim_pieces_at(s, self.t) {
+                        ui.label("Field Pieces");
+                        ui.monospace(format!("{} active", pieces.len()));
+                        ui.end_row();
+                    }
+                });
 
                 if let Some(sc) = crate::sim_events::sim_score_at(s, self.t) {
                     ui.separator();
@@ -126,15 +122,15 @@ impl Replay {
                     if is_skills {
                         theme::compact_metric(ui, "Skills", &sc.skills_score.to_string(), p.accent);
                     } else {
-                        ui.columns(2, |cols| {
+                        ui.row(|ui| {
                             theme::compact_metric(
-                                &mut cols[0],
+                                ui,
                                 "Red Score",
                                 &sc.red_score.to_string(),
                                 p.red,
                             );
                             theme::compact_metric(
-                                &mut cols[1],
+                                ui,
                                 "Blue Score",
                                 &sc.blue_score.to_string(),
                                 p.blue,
@@ -146,7 +142,7 @@ impl Replay {
                         || sc.red_awp
                         || sc.blue_awp
                     {
-                        ui.horizontal_wrapped(|ui| {
+                        ui.row(|ui| {
                             if sc.red_auton_bonus > 0 {
                                 ui.colored_label(
                                     p.red,
@@ -175,7 +171,7 @@ impl Replay {
                         sc.blue_midfield_robots
                     ));
                     if !sc.toggle_states.is_empty() {
-                        ui.horizontal_wrapped(|ui| {
+                        ui.row(|ui| {
                             ui.label("Toggles:");
                             for (q, state) in &sc.toggle_states {
                                 let (tag, col) = match state {
@@ -190,10 +186,7 @@ impl Replay {
                                     "red_west" => "W",
                                     other => other,
                                 };
-                                ui.colored_label(
-                                    col,
-                                    eg::RichText::new(format!("{short}:{tag}")).monospace(),
-                                );
+                                ui.colored_label(col, format!("{short}:{tag}"));
                             }
                         });
                     }
@@ -201,21 +194,16 @@ impl Replay {
             });
         }
         let sections = ["Motion", "Brain", "Graphs", "Events", "Records", "Run"];
-        eg::ComboBox::from_id_salt("telemetry_section")
-            .selected_text(sections[self.tab])
-            .show_ui(ui, |ui| {
-                for (index, section) in sections.into_iter().enumerate() {
-                    ui.selectable_value(&mut self.tab, index, section);
-                }
-            });
+        ui.menu(sections[self.tab], |ui| {
+            for (index, section) in sections.into_iter().enumerate() {
+                ui.choice(&mut self.tab, index, section);
+            }
+        });
         if matches!(self.tab, 2..=4) {
-            ui.add(
-                eg::TextEdit::singleline(&mut self.filter)
-                    .hint_text("Filter series, events, or records…"),
-            );
+            ui.text(&mut self.filter, "Filter series, events, or records…");
         }
         let filter = self.filter.to_lowercase();
-        eg::ScrollArea::vertical().show(ui, |ui| match self.tab {
+        ui.stack(|ui| match self.tab {
             0 => self.motion_inspector(ui, s),
             1 => {
                 theme::metric(ui, "Replay cursor", &format!("{:.3}s", self.t), p.accent);
@@ -229,48 +217,29 @@ impl Replay {
                     },
                 );
                 ui.heading("Smart ports");
-                let columns = ((ui.available_width() + ui.spacing().item_spacing.x)
-                    / (32.0 + ui.spacing().item_spacing.x))
-                    .floor()
-                    .clamp(1.0, 7.0) as u8;
-                eg::Grid::new("port_grid")
-                    .num_columns(usize::from(columns))
-                    .show(ui, |ui| {
-                        for port in 1u8..=21 {
-                            let row = s
-                                .port_streams
-                                .get(&port)
-                                .into_iter()
-                                .flatten()
-                                .filter_map(|k| s.latest(k, self.t))
-                                .max_by(|a, b| {
-                                    a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0))
-                                });
-                            let color = match row {
-                                Some(r) if self.t - r.time.unwrap_or(self.t) > 1.0 => p.dim,
-                                Some(r) if r.value("read_ok") == Some(FieldValue::Bool(false)) => {
-                                    p.red
-                                }
-                                Some(r) if r.kind == "MOTOR" => p.blue,
-                                Some(_) => p.green,
-                                None => p.dimmer,
-                            };
-                            ui.add(
-                                eg::Button::new(
-                                    eg::RichText::new(format!("{port:02}")).color(color),
-                                )
-                                .fill(p.deep)
-                                .stroke(eg::Stroke::new(1.0_f32, color))
-                                .min_size(eg::vec2(32.0, 30.0)),
-                            )
-                            .on_hover_text(
-                                row.map(|r| r.kind.clone()).unwrap_or("No telemetry".into()),
-                            );
-                            if port % columns == 0 {
-                                ui.end_row();
-                            }
+                let columns = 7;
+                ui.table("port_grid", |ui| {
+                    for port in 1u8..=21 {
+                        let row = s
+                            .port_streams
+                            .get(&port)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|k| s.latest(k, self.t))
+                            .max_by(|a, b| a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0)));
+                        let color = match row {
+                            Some(r) if self.t - r.time.unwrap_or(self.t) > 1.0 => p.dim,
+                            Some(r) if r.value("read_ok") == Some(FieldValue::Bool(false)) => p.red,
+                            Some(r) if r.kind == "MOTOR" => p.blue,
+                            Some(_) => p.green,
+                            None => p.dimmer,
+                        };
+                        ui.colored_label(color, format!("{port:02}"));
+                        if port % columns == 0 {
+                            ui.end_row();
                         }
-                    });
+                    }
+                });
                 for kind in ["BATTERY", "LOCALIZATION", "TRACKING_UPDATE", "MCL"] {
                     ui.collapsing(kind, |ui| {
                         if let Some(r) = s.latest(kind, self.t) {
@@ -289,11 +258,12 @@ impl Replay {
                     {
                         let c = scene::range_color(&index.to_string());
                         ui.colored_label(
-                            eg::Color32::from_rgb(
-                                (c.r * 255.0) as u8,
-                                (c.g * 255.0) as u8,
-                                (c.b * 255.0) as u8,
-                            ),
+                            gpui::Rgba {
+                                r: c.r,
+                                g: c.g,
+                                b: c.b,
+                                a: 1.,
+                            },
                             format!(
                                 "{index}: {} m · {}",
                                 r.display("distance_m"),
@@ -311,7 +281,7 @@ impl Replay {
                     .filter(|k| k.to_lowercase().contains(&filter))
                 {
                     let mut selected = self.pinned.contains(key);
-                    if ui.checkbox(&mut selected, key).changed() {
+                    if ui.toggle(&mut selected, key) {
                         if selected {
                             self.pinned.push(key.clone());
                         } else {
@@ -327,10 +297,7 @@ impl Replay {
                     if !filter.is_empty() && !title.to_lowercase().contains(&filter) {
                         continue;
                     }
-                    if ui
-                        .button(format!("{:.3}  {title}", r.time.unwrap_or(0.0)))
-                        .clicked()
-                    {
+                    if ui.button(format!("{:.3}  {title}", r.time.unwrap_or(0.0))) {
                         self.seek(r.time.unwrap_or(0.0));
                     }
                 }
@@ -350,15 +317,15 @@ impl Replay {
                         });
                     }
                 }
-                if ui.button("Show more streams").clicked() {
+                if ui.button("Show more streams") {
                     self.record_limit += 200;
                 }
             }
             _ => crate::value_ui(ui, report),
         });
     }
-    fn motion_inspector(&mut self, ui: &mut eg::Ui, s: &Session) {
-        let p = theme::Palette::from_ui(ui);
+    fn motion_inspector(&mut self, ui: &mut Form, s: &Session) {
+        let p = ui.p;
         let Some(id) = s.active_path_id(self.t) else {
             ui.label("Waiting for a firmware PATH_PLAN record.");
             return;
@@ -384,10 +351,7 @@ impl Replay {
             if let (Some(length), Some(progress)) =
                 (plan.num("length_m"), tick.and_then(|r| r.num("progress_m")))
             {
-                ui.add(
-                    eg::ProgressBar::new((progress / length.max(0.001)).clamp(0.0, 1.0) as f32)
-                        .text(format!("{progress:.3} / {length:.3} m")),
-                );
+                ui.progress((progress / length.max(0.001)).clamp(0.0, 1.0) as f32);
             }
             if let Some(duration) = plan.num("duration_s") {
                 ui.label(format!("Nominal duration: {duration:.3} s"));
@@ -414,22 +378,16 @@ impl Replay {
                 Some((label, format!("{:.2} {unit}", value * scale)))
             })
             .collect();
-            let col_w = ((ui.available_width() - 8.0) * 0.5).max(100.0);
-            eg::Grid::new("motion_kpis")
-                .num_columns(2)
-                .spacing([6.0, 6.0])
-                .min_col_width(col_w)
-                .max_col_width(col_w)
-                .show(ui, |ui| {
-                    for (idx, (label, formatted)) in items.iter().enumerate() {
-                        theme::compact_metric(ui, label, formatted, p.accent);
-                        if idx % 2 == 1 {
-                            ui.end_row();
-                        }
+            ui.table("motion_kpis", |ui| {
+                for (idx, (label, formatted)) in items.iter().enumerate() {
+                    theme::compact_metric(ui, label, formatted, p.accent);
+                    if idx % 2 == 1 {
+                        ui.end_row();
                     }
-                });
+                }
+            });
         }
-        ui.horizontal_wrapped(|ui| {
+        ui.row(|ui| {
             for (label, keys) in [
                 (
                     "Tracking error",
@@ -457,7 +415,7 @@ impl Replay {
                     ][..],
                 ),
             ] {
-                if ui.button(label).clicked() {
+                if ui.button(label) {
                     self.pinned = keys
                         .iter()
                         .filter(|k| s.series.contains_key(**k))
@@ -482,17 +440,8 @@ impl Replay {
             .filter_map(|r| Some([r.num("progress_m")?, r.num("forward_mps")?.abs()]))
             .collect();
         if speed.len() > 1 || actual.len() > 1 {
-            ui.small("Speed vs distance · planned (blue), measured magnitude (green)");
-            egui_plot::Plot::new("path_speed_progress")
-                .height(145.0)
-                .show(ui, |plot| {
-                    plot.line(
-                        egui_plot::Line::new(egui_plot::PlotPoints::from(speed)).color(p.blue),
-                    );
-                    plot.line(
-                        egui_plot::Line::new(egui_plot::PlotPoints::from(actual)).color(p.green),
-                    );
-                });
+            ui.weak("Speed vs distance · planned (blue), measured magnitude (green)");
+            ui.plot(vec![(speed, p.blue), (actual, p.green)], None);
         }
     }
 }

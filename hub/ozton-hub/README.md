@@ -52,7 +52,7 @@ See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command disco
 
 ## Launch without Nix
 
-From the repository root on a desktop with the pinned Rust nightly and native graphics dependencies (`eframe` + `wgpu`):
+From the repository root on a desktop with the pinned Rust nightly and native graphics dependencies (`GPUI` + `wgpu`):
 
 ```sh
 cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
@@ -110,7 +110,7 @@ The browser-save ZIP contains only a 1,789-byte JavaScript entry point and a 340
 
 The shared scene library loads field geometry and layout from `assets/fields/override/` and assigns CAD finishes from `assets/parts/vex.toml` and `assets/materials/catalog.toml`. Robot geometry stays in the project CAD bundle. See [ozton-scene](../ozton-scene/README.md) for the asset format.
 
-Click a cube face, edge, or corner to align the view. Drag the cube to orbit. Double-click it or press Home over the viewport to frame the scene. The top-right controls pan, zoom and toggle surface detail and studio reflections. The dropdown also offers **Full CAD geometry** to override automatic mesh detail at all distances. All three options start off.
+Click a cube face, edge, or corner to align the view. Drag the cube to orbit. Double-click it or press Home over the viewport to frame the scene. Shift-drag to pan and scroll to zoom. The top-right toolbar toggles surface detail, reflections, full CAD geometry and render statistics. All four start off. Automatic mesh detail adapts to projected size until you enable full CAD.
 
 In **Robot setup**, select a numbered device marker in the 3D preview to edit the smart port and surveyed mount. Save hardware changes to `robot.yaml`. The **Simulation** tab imports the canonical Onshape CAD bundle (`cad/robot.ozcad/`) from an Onshape assembly URL and persists manual overrides in `cad/robot.ozcad/overrides.json`. Use **Model & field** to bind replay joints to Onshape occurrences.
 
@@ -130,11 +130,11 @@ Example scene configuration:
 }
 ```
 
-The robot is a solid cuboid aligned with the logged heading; its white arrow points forward. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. The opaque perimeter GLB is restored. Toggle faces, transparent materials, full PBR, textures, moving scoring objects and all-season field assembly are not fully implemented. The default Match arrangement shows 37 pins (including 16 nested and 5 goal pins) and 36 cups. Skills removes the five goal pins; Empty hides loose objects. The field selector changes these reference layers without reloading meshes or altering localization. Actual object trajectories and off-field supplies are not shown. Verify alignment against surveyed field data.
+Without robot CAD, the robot is a solid cuboid aligned with the logged heading. Its white arrow points forward. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. The opaque perimeter GLB is restored. Toggle faces, transparent materials, full PBR, textures, moving scoring objects and all-season field assembly are not fully implemented. The default Match arrangement shows 37 pins (including 16 nested and 5 goal pins) and 36 cups. Skills removes the five goal pins; Empty hides loose objects. The field selector changes these reference layers without reloading meshes or altering localization. Actual object trajectories and off-field supplies are not shown. Verify alignment against surveyed field data.
 
 ## NixOS desktop development
 
-Run the Hub inside the Nix shell for X11 and OpenGL runtime dependencies. Wayland desktops can use XWayland.
+Use the Hub Nix shell for Wayland, X11, fonts and GPU runtime dependencies.
 
 ```sh
 nix develop .#hub -c cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
@@ -142,7 +142,7 @@ nix develop .#hub -c cargo run --release --locked --manifest-path hub/Cargo.toml
 
 ## Desktop visual design
 
-The Field workspace centers the viewport with sessions and properties in the sidebar and the timeline below. The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop embeds `assets/OverridePixel.ttf` and uses egui's default fonts for fallback glyphs. `wgpu` draws the 3D views.
+The [HTML design reference](../../design/ozton-hub.html) shows the launcher and Field workspace. GPUI renders the native app. Field places sources on the left, session tabs above the scene, the inspector on the right and the timeline below. The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop uses native system fonts through GPUI. `wgpu` draws the 3D views.
 
 ## Rust project IDE and deployment
 
@@ -165,7 +165,7 @@ The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code 
 
 ## USB captures
 
-In the **Field** workspace's Sessions list, choose **Add → USB robot**, then select a Brain or paired controller port. Firmware must expose telemetry via the `logging` feature. Each project capture writes a unique `usb-*.log` in `runs/`. Without a project, choose the capture path in the save dialog. **Review capture** opens the complete records available so far. **Stop & review** finalizes the capture before opening it. **Save copy…** is available after capture ends.
+In the **Field** workspace's Sessions list, choose **Source → USB robot**, then select a Brain or paired controller port. Firmware must expose telemetry via the `logging` feature. Each project capture writes a unique `usb-*.log` in `runs/`. Without a project, choose the capture path in the save dialog. **Review capture** opens the complete records available so far. **Stop & review** finalizes the capture before opening it. **Save copy…** is available after capture ends.
 
 ## Workspace terminal and diagnostics
 

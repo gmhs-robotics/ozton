@@ -1,8 +1,8 @@
 //! Project the simplifier's object-space error into each viewport independently.
-use super::{eg, Mat4, ScenePass};
+use super::{Mat4, ScenePass};
 use crate::models::gpu::Detail;
 
-fn pixels_per_unit(detail: &Detail, clip: Mat4, size: eg::Vec2) -> Option<f32> {
+fn pixels_per_unit(detail: &Detail, clip: Mat4, size: emath::Vec2) -> Option<f32> {
     let c = detail.center.extend(1.);
     let radius = |plane: glam::Vec4| plane.truncate().abs().dot(detail.half);
     let w = clip.row(3);
@@ -27,7 +27,7 @@ fn pixels_per_unit(detail: &Detail, clip: Mat4, size: eg::Vec2) -> Option<f32> {
     })
 }
 
-pub(crate) fn select(pass: &mut ScenePass, size: eg::Vec2) -> (usize, usize) {
+pub(crate) fn select(pass: &mut ScenePass, size: emath::Vec2) -> (usize, usize) {
     const MAX_ERROR_PX: f32 = 0.65;
     let mut batches = std::collections::HashSet::new();
     let mut triangles = 0;

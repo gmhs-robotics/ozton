@@ -34,7 +34,7 @@ fn drivetrain_detail_adapts_to_projected_error() {
                 .draw(Mat4::from_translation(Vec3::X * offset * radius) * i.transform);
         }
         let mut pass = take_scene_pass().unwrap();
-        let (triangles, _) = lod::select(&mut pass, eframe::egui::Vec2::splat(resolution));
+        let (triangles, _) = lod::select(&mut pass, emath::Vec2::splat(resolution));
         (triangles, pass.static_draws.len())
     };
     let original: usize = assembly

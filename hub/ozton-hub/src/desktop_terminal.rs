@@ -6,18 +6,16 @@ use std::{
     sync::mpsc,
 };
 
-use eframe::egui as eg;
-
-use crate::{desktop_journal as journal, App};
+use crate::{desktop_journal as journal, App, Form};
 
 #[derive(Default)]
 pub(crate) struct Terminal {
-    open: bool,
-    floating: bool,
+    pub(crate) open: bool,
+    pub(crate) floating: bool,
     command: String,
     filter: String,
     history: Vec<String>,
-    history_cursor: Option<usize>,
+
     show_from: usize,
     was_deploying: bool,
     job: Option<mpsc::Receiver<()>>,
@@ -49,7 +47,7 @@ impl Terminal {
         if self.history.last() != Some(&command) {
             self.history.push(command.clone());
         }
-        self.history_cursor = None;
+
         let (tx, rx) = mpsc::channel();
         self.job = Some(rx);
         std::thread::spawn(move || {
@@ -116,7 +114,7 @@ impl Terminal {
     }
     fn content(
         &mut self,
-        ui: &mut eg::Ui,
+        ui: &mut Form,
         root: Option<PathBuf>,
         blocked: bool,
         deployment: &crate::desktop_deploy::Deployment,
@@ -130,100 +128,52 @@ impl Terminal {
             .filter(|line| filter.is_empty() || line.to_lowercase().contains(&filter))
             .cloned()
             .collect();
-        ui.horizontal(|ui| {
+        ui.row(|ui| {
             ui.strong("Terminal / Output");
-            if ui.small_button("Copy output").clicked() {
-                ui.ctx().copy_text(lines.join("\n"));
+            if ui.button("Copy output") {
+                crate::clipboard::set_text(&lines.join("\n"));
             }
-            if ui
-                .small_button(if self.floating { "Dock" } else { "Pop out" })
-                .clicked()
-            {
+            if ui.button(if self.floating { "Dock" } else { "Pop out" }) {
                 self.floating = !self.floating;
             }
-            if ui.small_button("Clear view").clicked() {
+            if ui.button("Clear view") {
                 self.show_from = sequence;
             }
-            if ui.small_button("Hide").clicked() {
+            if ui.button("Hide") {
                 self.open = false;
             }
-            ui.add(
-                eg::TextEdit::singleline(&mut self.filter)
-                    .hint_text("Filter output")
-                    .desired_width(120.0),
-            );
+            ui.text(&mut self.filter, "Filter output");
         });
         if deployment.busy() {
-            ui.horizontal(|ui| {
+            ui.row(|ui| {
                 ui.label(deployment.stage_label());
                 crate::desktop_feedback::progress(ui, 180.0, deployment.fraction());
             });
         }
-        let cmd_row_height = ui.spacing().interact_size.y + ui.spacing().item_spacing.y + 4.0;
-        let height = (ui.available_height() - cmd_row_height).max(42.0);
-        eg::ScrollArea::both()
-            .id_salt("hub_terminal_output")
-            .auto_shrink([false, false])
-            .stick_to_bottom(true)
-            .min_scrolled_height(height)
-            .max_height(height)
-            .show_rows(
-                ui,
-                ui.text_style_height(&eg::TextStyle::Monospace),
-                lines.len(),
-                |ui, rows| {
-                    for line in &lines[rows] {
-                        let p = crate::theme::Palette::from_ui(ui);
-                        let color = if line.contains("] ERROR ") || line.contains("error:") {
-                            p.red
-                        } else if line.contains("warning:") || line.contains("] WARN ") {
-                            p.yellow
-                        } else {
-                            p.text
-                        };
-                        ui.add(
-                            eg::Label::new(eg::RichText::new(line).monospace().color(color))
-                                .extend(),
-                        );
-                    }
-                },
-            );
-        ui.horizontal(|ui| {
-            let enabled = root.is_some() && !self.busy() && !blocked;
-            let response = ui.add_enabled(
-                enabled,
-                eg::TextEdit::singleline(&mut self.command)
-                    .hint_text("Run a non-interactive project shell command")
-                    .desired_width((ui.available_width() - 65.0).max(60.0)),
-            );
-            if response.has_focus() && enabled {
-                if ui.input(|i| i.key_pressed(eg::Key::ArrowUp)) && !self.history.is_empty() {
-                    let next = self
-                        .history_cursor
-                        .map_or(self.history.len() - 1, |i| i.saturating_sub(1));
-                    self.history_cursor = Some(next);
-                    self.command.clone_from(&self.history[next]);
-                }
-                if ui.input(|i| i.key_pressed(eg::Key::ArrowDown)) {
-                    if let Some(i) = self.history_cursor {
-                        self.history_cursor = (i + 1 < self.history.len()).then_some(i + 1);
-                        self.command = self
-                            .history_cursor
-                            .map_or_else(String::new, |i| self.history[i].clone());
-                    }
-                }
+
+        if ui.enabled_action(
+            root.is_some() && !blocked && !self.busy() && !self.command.trim().is_empty(),
+            "Run",
+        ) {
+            if let Some(root) = root {
+                self.run(root);
             }
-            let enter = response.lost_focus() && ui.input(|i| i.key_pressed(eg::Key::Enter));
-            if ui.add_enabled(enabled, eg::Button::new("Run")).clicked() || (enabled && enter) {
-                if let Some(root) = root {
-                    self.run(root);
+        }
+        ui.text(&mut self.command, "Project command");
+        ui.menu("History", |ui| {
+            for cmd in self.history.iter().rev() {
+                if ui.button(cmd) {
+                    self.command = cmd.clone();
                 }
             }
         });
+        for line in lines.iter().rev().take(500) {
+            ui.monospace(line);
+        }
     }
 }
 impl App {
-    pub(crate) fn terminal_ui(&mut self, ctx: &eg::Context) {
+    pub(crate) fn terminal_ui(&mut self, ui: &mut Form) {
         self.terminal.poll();
         let root = self.root().map(std::path::Path::to_path_buf);
         let blocked = self.deployment.busy() || self.field.usb_active();
@@ -234,30 +184,6 @@ impl App {
         if !self.terminal.open {
             return;
         }
-        if self.terminal.floating {
-            eg::Window::new("Terminal")
-                .default_size([800.0, 300.0])
-                .resizable(true)
-                .show(ctx, |ui| {
-                    self.terminal.content(ui, root, blocked, &self.deployment);
-                });
-        } else {
-            eg::TopBottomPanel::bottom("hub_terminal")
-                .resizable(true)
-                .default_height(220.0)
-                .min_height(100.0)
-                .max_height((ctx.screen_rect().height() * 0.60).max(100.0))
-                .show(ctx, |ui| {
-                    self.terminal.content(ui, root, blocked, &self.deployment);
-                });
-        }
-    }
-    pub(crate) fn terminal_toggle(&mut self, ui: &mut eg::Ui) {
-        if ui
-            .selectable_label(self.terminal.open, "Terminal")
-            .clicked()
-        {
-            self.terminal.open = !self.terminal.open;
-        }
+        self.terminal.content(ui, root, blocked, &self.deployment);
     }
 }

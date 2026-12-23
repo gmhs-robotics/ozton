@@ -1,30 +1,21 @@
 //! Staged firmware controls, streaming output, and transfer review.
-use eframe::egui as eg;
-
 use super::{Deployment, Operation};
-use crate::{desktop_feedback, theme};
+use crate::{desktop_feedback, theme, Form};
 
 impl Deployment {
-    pub fn ui(
-        &mut self,
-        ui: &mut eg::Ui,
-        blocked: Option<&'static str>,
-        live_active: bool,
-    ) -> bool {
+    pub fn ui(&mut self, ui: &mut Form, blocked: Option<&'static str>, live_active: bool) -> bool {
         theme::section(
             ui,
             "Build & deploy",
             "Build release firmware and upload a selected artifact to a V5 Brain.",
         );
         let Some(root) = &self.root else {
-            theme::panel(ui).show(ui, |ui| {
+            ui.panel(|ui| {
                 ui.label("Open a robot project to configure and stage firmware.");
             });
             return false;
         };
-        ui.add(
-            eg::Label::new(eg::RichText::new(root.display().to_string()).monospace()).truncate(),
-        );
+        ui.label(root.display().to_string());
         if let Some(firmware) = &self.firmware {
             ui.label(format!(
                 "{}  /  {}  /  thumbv7a-vex-v5",
@@ -32,44 +23,27 @@ impl Deployment {
             ));
         }
         let mut build = false;
-        ui.add_enabled_ui(!self.busy(), |ui| {
-            theme::panel(ui).show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
+        ui.enabled(!self.busy(), |ui| {
+            ui.panel(|ui| {
                 ui.heading("Firmware profile");
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_enabled(
+                ui.row(|ui| {
+                    ui.enabled(
                         self.firmware.as_ref().is_some_and(|f| f.logging_available),
-                        eg::Checkbox::new(&mut self.logging, "Enable logging"),
-                    )
-                    .on_hover_text("Enable USB diagnostics and SD logging in the staged firmware");
-                    ui.checkbox(&mut self.nix, "Use project Nix shell")
-                        .on_hover_text("Build with the toolchain specified by the project flake");
+                        |ui| ui.toggle(&mut self.logging, "Enable logging"),
+                    );
+                    ui.toggle(&mut self.nix, "Use project Nix shell");
                 });
-                build = ui
-                    .add_enabled_ui(blocked.is_none(), |ui| theme::primary(ui, "Build release"))
-                    .inner
-                    .on_disabled_hover_text(blocked.unwrap_or_default())
-                    .on_hover_text("Compile and stage release firmware")
-                    .clicked();
+                build = ui.enabled(blocked.is_none(), |ui| ui.primary("Build release"));
             });
-            theme::panel(ui).show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
+            ui.panel(|ui| {
+                ui.row(|ui| {
                     ui.heading("Staged builds");
-                    if ui
-                        .button("Refresh")
-                        .on_hover_text("Scan the local artifact cache")
-                        .clicked()
-                    {
+                    if ui.button("Refresh") {
                         self.confirm_clean = false;
                         self.refresh();
                     }
                     if let Some(id) = self.selected.clone() {
-                        if ui
-                            .button("Delete selected")
-                            .on_hover_text("Remove the selected staged build from disk")
-                            .clicked()
-                        {
+                        if ui.button("Delete selected") {
                             self.confirm_clean = false;
                             if let Some(root) = self.root.clone() {
                                 match ozton_analysis::deploy::delete_artifact(&root, &id) {
@@ -84,16 +58,7 @@ impl Deployment {
                     }
                     if !self.artifacts.is_empty() {
                         if self.confirm_clean {
-                            if ui
-                                .button(
-                                    eg::RichText::new(format!(
-                                        "Confirm clean ({})",
-                                        self.artifacts.len()
-                                    ))
-                                    .color(theme::Palette::from_ui(ui).red),
-                                )
-                                .clicked()
-                            {
+                            if ui.button(format!("Confirm clean ({})", self.artifacts.len())) {
                                 self.confirm_clean = false;
                                 if let Some(root) = self.root.clone() {
                                     match ozton_analysis::deploy::clean_artifacts(&root) {
@@ -105,14 +70,10 @@ impl Deployment {
                                     }
                                 }
                             }
-                            if ui.small_button("Cancel").clicked() {
+                            if ui.button("Cancel") {
                                 self.confirm_clean = false;
                             }
-                        } else if ui
-                            .button("Clean all")
-                            .on_hover_text("Delete all staged builds in .ozton/builds")
-                            .clicked()
-                        {
+                        } else if ui.button("Clean all") {
                             self.confirm_clean = true;
                         }
                     }
@@ -120,60 +81,39 @@ impl Deployment {
                 if self.artifacts.is_empty() {
                     ui.label("Build release firmware to create a staged artifact.");
                 }
-                eg::ScrollArea::vertical()
-                    .id_salt("builds")
-                    .max_height(145.0)
-                    .show(ui, |ui| {
-                        for a in &self.artifacts {
-                            let hash = a.sha256.get(..12).unwrap_or(&a.sha256);
-                            let profile = if a.logging { "Logging" } else { "Competition" };
-                            ui.selectable_value(
-                                &mut self.selected,
-                                Some(a.id.clone()),
-                                format!(
-                                    "{}  ·  {profile}  ·  {:.1} KiB  ·  {hash}",
-                                    a.id,
-                                    a.bytes as f64 / 1024.0
-                                ),
-                            )
-                            .on_hover_text(format!(
-                                "SHA-256 {}\nSource {:?}\nOzton {:?}",
-                                a.sha256, a.source_revision, a.ozton_revision
-                            ));
-                        }
-                    });
+                ui.stack(|ui| {
+                    for a in &self.artifacts {
+                        let hash = a.sha256.get(..12).unwrap_or(&a.sha256);
+                        let profile = if a.logging { "Logging" } else { "Competition" };
+                        ui.choice(
+                            &mut self.selected,
+                            Some(a.id.clone()),
+                            format!(
+                                "{}  ·  {profile}  ·  {:.1} KiB  ·  {hash}",
+                                a.id,
+                                a.bytes as f64 / 1024.0
+                            ),
+                        );
+                    }
+                });
                 ui.separator();
-                ui.horizontal_wrapped(|ui| {
+                ui.row(|ui| {
                     ui.label("Brain slot");
-                    ui.add(eg::DragValue::new(&mut self.slot).range(1..=8));
-                    ui.checkbox(&mut self.cold, "Refresh differential base");
-                    let upload = ui
-                        .add_enabled_ui(self.selected.is_some() && !live_active, |ui| {
-                            theme::primary(ui, "Upload now")
-                        })
-                        .inner;
-                    if upload
-                        .on_disabled_hover_text(if live_active { "Disconnect Live Robot before uploading firmware" } else { "Select a staged build" })
-                        .on_hover_text("Immediately upload this staged build to the selected Brain slot over native USB/controller CDC2.")
-                        .clicked()
-                    {
+                    ui.number(&mut self.slot, Some(1..=8), "");
+                    ui.toggle(&mut self.cold, "Refresh differential base");
+                    let upload = ui.enabled(self.selected.is_some() && !live_active, |ui| {
+                        ui.primary("Upload now")
+                    });
+                    if upload {
                         self.launch(Operation::Upload);
                     }
-                    if ui
-                        .add_enabled(!live_active, eg::Button::new("Run slot"))
-                        .on_hover_text("Start the program currently in the selected slot")
-                        .clicked()
-                    {
+                    if ui.enabled_action(!live_active, "Run slot") {
                         self.status = match ozton_analysis::deploy::run_slot(self.slot) {
                             Ok(port) => format!("Started slot {} via {port}", self.slot),
                             Err(e) => e,
                         };
                     }
-                    if ui
-                        .add_enabled(!live_active, eg::Button::new("Stop slot"))
-                        .on_hover_text("Stop the program currently running in the selected slot")
-                        .clicked()
-                    {
+                    if ui.enabled_action(!live_active, "Stop slot") {
                         self.status = match ozton_analysis::deploy::stop_slot(self.slot) {
                             Ok(port) => format!("Stopped slot {} via {port}", self.slot),
                             Err(e) => e,
@@ -183,10 +123,10 @@ impl Deployment {
             });
         });
         if self.busy() {
-            ui.horizontal(|ui| {
+            ui.row(|ui| {
                 ui.label(self.stage_label());
                 desktop_feedback::progress(ui, 240.0, self.fraction());
-                if ui.button("Cancel").clicked() {
+                if ui.button("Cancel") {
                     self.cancel();
                 }
             });
@@ -196,7 +136,7 @@ impl Deployment {
         } else {
             &self.status
         });
-        ui.small("Full output is in the global Terminal panel.");
+        ui.weak("Full output is in the global Terminal panel.");
         build
     }
 }

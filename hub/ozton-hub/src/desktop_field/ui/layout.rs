@@ -1,82 +1,72 @@
 //! Session layout and window actions.
-use eframe::egui as eg;
-
 use super::super::{Source, SplitMode, Workspace};
+use crate::Form;
 
 impl Workspace {
-    fn split_menu(&mut self, ui: &mut eg::Ui) {
+    fn split_menu(&mut self, ui: &mut Form) {
         let multiple = self.tabs.iter().filter(|tab| !tab.detached).count() > 1;
         for (mode, name) in [
             (SplitMode::Single, "Single view"),
             (SplitMode::SplitRight, "Split right"),
             (SplitMode::SplitBelow, "Split below"),
         ] {
-            if ui
-                .add_enabled(
-                    multiple || mode == SplitMode::Single,
-                    eg::SelectableLabel::new(!self.tiled && self.split_mode == mode, name),
-                )
-                .clicked()
-            {
+            if ui.action(
+                multiple || mode == SplitMode::Single,
+                !self.tiled && self.split_mode == mode,
+                name,
+            ) {
                 self.set_split(mode);
-                ui.close_menu();
             }
         }
-        if ui
-            .add_enabled(
-                multiple,
-                eg::SelectableLabel::new(self.tiled, "Tile pinned"),
-            )
-            .clicked()
-        {
+        if ui.action(multiple, self.tiled, "Tile pinned") {
             let tiled = !self.tiled;
             self.set_split(SplitMode::Single);
             self.tiled = tiled;
-            ui.close_menu();
         }
 
         if let Some(tab) = self.active.and_then(|id| self.tab_mut(id)) {
-            ui.checkbox(&mut tab.pinned, "Pin for tiling");
+            ui.toggle(&mut tab.pinned, "Pin for tiling");
         }
     }
 
-    pub(super) fn layout_menu(&mut self, ui: &mut eg::Ui) {
-        ui.menu_button("Split and tile", |ui| self.split_menu(ui));
+    pub(crate) fn layout_menu(&mut self, ui: &mut Form) -> bool {
+        ui.menu("Split and tile", |ui| self.split_menu(ui));
         let mut timeline = !self.hide_timeline;
-        if ui.checkbox(&mut timeline, "Timeline").changed() {
+        if ui.toggle(&mut timeline, "Timeline") {
             self.hide_timeline = !timeline;
         }
-        if ui.button("Reset layout").clicked() {
+        if ui.button("Reset layout") {
             self.reset_layout();
-            ui.close_menu();
+            return true;
         }
         ui.separator();
-        if ui.button("Compare poses").clicked() {
+        if ui.button("Compare poses") {
             self.comparison.open = true;
-            ui.close_menu();
+            return true;
         }
-        let Some(id) = self.active else { return };
-        let Some(tab) = self.tab_mut(id) else { return };
-        if ui
-            .button(if tab.detached {
-                "Attach to main window"
-            } else {
-                "Detach window"
-            })
-            .clicked()
-        {
+        let Some(id) = self.active else { return false };
+        let Some(tab) = self.tab_mut(id) else {
+            return false;
+        };
+        if ui.button(if tab.detached {
+            "Attach to main window"
+        } else {
+            "Detach window"
+        }) {
             tab.detached = !tab.detached;
-            ui.close_menu();
+            return true;
         }
         if matches!(tab.source, Source::Replay { .. } | Source::Camera(_))
-            && ui.button("New view of session").clicked()
+            && ui.button("New view of session")
         {
             self.new_view_of(id);
-            ui.close_menu();
+            return true;
         }
-        if ui.button("Close session").clicked() {
+        if ui.button("Close session") {
             self.request_close(id);
-            ui.close_menu();
+            return true;
         }
+
+        false
     }
 }

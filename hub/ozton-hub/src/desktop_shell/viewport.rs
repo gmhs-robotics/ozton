@@ -1,0 +1,256 @@
+use std::{cell::Cell, rc::Rc, sync::Arc};
+
+use super::*;
+use crate::{
+    desktop_field::SplitMode,
+    desktop_replay::{Replay, SceneView},
+};
+
+#[derive(Default)]
+pub(super) struct Pane {
+    pub dirty: bool,
+    pub bounds: Rc<Cell<Bounds<Pixels>>>,
+    pub drag: Option<Point<Pixels>>,
+    pub cube_drag: Option<Point<Pixels>>,
+    gpu: Viewport,
+    matrix: Option<glam::Mat4>,
+    pending_matrix: Option<glam::Mat4>,
+    last_size: [u32; 2],
+    revision: (String, bool),
+    time: f64,
+    video: Option<Arc<RenderImage>>,
+}
+impl Pane {
+    pub fn pending(&self) -> bool {
+        self.gpu.pending()
+    }
+    pub fn release(&mut self, cx: &mut App) {
+        for image in [self.gpu.image.take(), self.video.take()]
+            .into_iter()
+            .flatten()
+        {
+            cx.drop_image(image, None);
+        }
+    }
+}
+impl Model {
+    pub(super) fn replay(&mut self, id: u64) -> Option<&mut Replay> {
+        if id == 0 {
+            Some(&mut self.preview)
+        } else {
+            Some(&mut self.field.tab_mut(id)?.replay)
+        }
+    }
+}
+impl Hub {
+    pub(super) fn viewports(&mut self, p: Palette, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        let robot = self.model.page == Page::Robot;
+        let ids = if robot {
+            self.model.prepare_preview();
+            vec![0]
+        } else {
+            self.model.prepare_field_geometry();
+            self.model.field.visible()
+        };
+        let below = self.model.field.split_mode == SplitMode::SplitBelow;
+        let mut host = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .gap_px()
+            .bg(p.border)
+            .when(below, |el| el.flex_col());
+        if ids.is_empty() {
+            return host
+                .items_center()
+                .justify_center()
+                .bg(p.bg)
+                .child("Open a recording or start a session");
+        }
+        for id in ids {
+            host = host.child(self.pane(id, p, w, cx));
+        }
+        host
+    }
+    pub(super) fn pane(
+        &mut self,
+        id: u64,
+        p: Palette,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let tools = self.scene_tools(id, p, cx);
+        let pane = self.views.entry(id).or_default();
+        if pane.gpu.poll(cx) {
+            pane.matrix = pane.pending_matrix.take();
+        }
+        let bounds = pane.bounds.get();
+        let mut size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
+        let m = &mut self.model;
+        let mut video = None;
+        let mut telemetry = None;
+        let (geometry, time, continuous) = if id == 0 {
+            (&m.preview_geometry, 0., false)
+        } else {
+            let Some(tab) = m.field.tab_mut(id) else {
+                return div();
+            };
+            match (&mut tab.source, &tab.data) {
+                (Source::Camera(view), Some(Data::Camera(camera))) => {
+                    video = view.sync(camera, &mut tab.replay);
+                    if let Some(aspect) = view.aspect() {
+                        size[0] = size[0].min(aspect * size[1]);
+                        size[1] = size[0] / aspect;
+                    }
+                }
+                (_, Some(Data::Telemetry(data))) => {
+                    if let Some(session) = &data.session {
+                        telemetry = Some((session.duration, data.streaming));
+                    }
+                }
+                _ => {}
+            }
+            (&tab.geometry, tab.replay.t, tab.source.streaming())
+        };
+        if let Some(old) = std::mem::replace(&mut pane.video, video.clone()) {
+            if video.as_ref().is_none_or(|v| !Arc::ptr_eq(&old, v)) {
+                cx.drop_image(old, None);
+            }
+        }
+        let (revision, loaded) = geometry.revision();
+        let pixels = size.map(|v| (v * w.scale_factor()).round() as u32);
+        pane.dirty |= pixels != pane.last_size
+            || pane.time != time
+            || pane.revision.0 != revision
+            || pane.revision.1 != loaded
+            || continuous
+            || pane.gpu.image.is_none();
+        if pane.gpu.error.is_some() {
+            pane.dirty = false;
+        }
+        if pane.dirty && !pane.gpu.pending() && pixels.iter().all(|&v| v > 1) {
+            pane.last_size = pixels;
+            pane.time = time;
+            pane.revision = (revision.to_owned(), loaded);
+            pane.dirty = false;
+            let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
+            pane.gpu.submit(&mut self.scenes, id, pixels, p.deep, || {
+                if id == 0 {
+                    let g = &m.preview_geometry;
+                    let mut cfg = g.cfg.clone();
+                    if m.description.draft().is_some() {
+                        cfg.sensors.clear();
+                    }
+                    pane.pending_matrix = m
+                        .preview
+                        .render_setup(rect, &cfg, g.assets.as_deref(), g.robot(), m.preview_field)
+                        .map(|cam| crate::render3d::Camera::matrix(&cam));
+                } else if let Some(tab) = m.field.tab_mut(id) {
+                    match &tab.data {
+                        Some(Data::Telemetry(data)) => {
+                            if tab.replay.current_scene(tab.default_view()) == SceneView::Robot {
+                                if let (Some(session), Some(robot)) =
+                                    (&data.session, tab.geometry.robot())
+                                {
+                                    tab.replay.render_robot(
+                                        rect,
+                                        session,
+                                        &tab.geometry.cfg,
+                                        robot,
+                                    );
+                                    return;
+                                }
+                            }
+                            tab.replay.render_data(rect, data, &tab.geometry);
+                        }
+                        Some(Data::Camera(camera)) => {
+                            if let Source::Camera(view) = &tab.source {
+                                view.render(rect, camera, &tab.replay, &tab.geometry)
+                            }
+                        }
+                        None => {}
+                    }
+                }
+            });
+        }
+        let measurement = pane.bounds.clone();
+        let mut image = div().relative().w(px(size[0])).h(px(size[1]));
+        if let Some(frame) = &pane.gpu.image {
+            image = image.child(img(frame.clone()).size_full());
+        }
+        if let Some(frame) = video {
+            image = image.child(img(frame).absolute().inset_0().size_full().opacity(0.5));
+        }
+        let mut scene = div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .items_center()
+            .justify_center()
+            .bg(p.deep)
+            .overflow_hidden()
+            .child(
+                canvas(move |b, _, _| measurement.set(b), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
+            .child(image);
+        if let Some(error) = &pane.gpu.error {
+            scene = scene.child(
+                div()
+                    .absolute()
+                    .p_4()
+                    .bg(p.panel)
+                    .text_color(p.red)
+                    .child(error.clone()),
+            );
+        }
+        let replay = m.replay(id).unwrap();
+        if replay.show_statistics {
+            let (triangles, batches) = pane.gpu.stats;
+            scene = scene.child(
+                div()
+                    .absolute()
+                    .left_3()
+                    .bottom_3()
+                    .bg(p.panel)
+                    .p_1()
+                    .child(format!("{triangles} triangles · {batches} batches")),
+            );
+        }
+        let cube = replay.cube();
+        let matrix = pane.matrix;
+        scene = scene.child(self.gestures(id, cx));
+        if let Some(matrix) = matrix.filter(|_| id == 0) {
+            let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
+            scene = self.overlay_markers(scene, matrix, rect, p, cx);
+        }
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden()
+            .child(
+                scene.child(
+                    div()
+                        .absolute()
+                        .top_2()
+                        .right_2()
+                        .flex()
+                        .flex_col()
+                        .items_end()
+                        .child(tools)
+                        .child(self.cube(id, cube, cx)),
+                ),
+            );
+        if let Some((duration, live)) = telemetry.filter(|_| !self.model.field.hide_timeline) {
+            body = body.child(self.transport(id, duration, live, p, cx));
+        }
+        body
+    }
+}

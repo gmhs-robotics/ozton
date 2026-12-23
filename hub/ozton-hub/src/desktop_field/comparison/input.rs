@@ -1,10 +1,9 @@
 use std::sync::Arc;
 
-use eframe::egui as eg;
 use ozton_analysis::pose_comparison::Recording;
 
 use super::super::{Source, Tab};
-use crate::desktop_tasks::Loaded;
+use crate::{desktop_tasks::Loaded, Form};
 
 type Key = (u64, usize);
 
@@ -103,7 +102,7 @@ impl Side {
 
     pub(super) fn ui(
         &mut self,
-        ui: &mut eg::Ui,
+        ui: &mut Form,
         label: &str,
         candidates: &[Candidate<'_>],
         event_count: usize,
@@ -115,16 +114,13 @@ impl Side {
         let text = self
             .candidate(candidates)
             .map_or_else(|| "Choose a recording".into(), Candidate::label);
-        ui.push_id(label, |ui| {
+        ui.scope(label, |ui| {
             ui.strong(label);
-            eg::ComboBox::from_label("Recording")
-                .selected_text(text)
-                .show_ui(ui, |ui| {
-                    for entry in candidates {
-                        ui.selectable_value(&mut self.selected, Some(entry.key()), entry.label())
-                            .on_hover_text(entry.run.path.display().to_string());
-                    }
-                });
+            ui.menu(format!("{} · {}", "Recording", text), |ui| {
+                for entry in candidates {
+                    ui.choice(&mut self.selected, Some(entry.key()), entry.label());
+                }
+            });
             let Some(entry) = self.candidate(candidates) else {
                 return;
             };
@@ -132,31 +128,26 @@ impl Side {
                 self.events = [None; 2];
                 self.source.clone_from(&entry.sources[0]);
             }
-            eg::ComboBox::from_label("Pose source")
-                .selected_text(source_label(&self.source))
-                .show_ui(ui, |ui| {
+            ui.menu(
+                format!("{} · {}", "Pose source", source_label(&self.source)),
+                |ui| {
                     for source in entry.sources {
-                        ui.selectable_value(
-                            &mut self.source,
-                            source.to_owned(),
-                            source_label(source),
-                        );
+                        ui.choice(&mut self.source, source.to_owned(), source_label(source));
                     }
-                });
+                },
+            );
             for (index, event) in self.events[..event_count].iter_mut().enumerate() {
-                ui.horizontal(|ui| {
+                ui.row(|ui| {
                     ui.label(format!("Event {}", index + 1));
                     let cursor = entry.tab.replay.t;
-                    if ui.button(format!("Use cursor ({cursor:.3} s)")).clicked() {
+                    if ui.button(format!("Use cursor ({cursor:.3} s)")) {
                         *event = Some(cursor);
                     }
                     if let Some(seconds) = event {
-                        ui.add(
-                            eg::DragValue::new(seconds)
-                                .speed(0.001)
-                                .fixed_decimals(3)
-                                .range(0.0..=entry.run.sessions[entry.index].duration)
-                                .suffix(" s"),
+                        ui.number(
+                            seconds,
+                            Some(0.0..=entry.run.sessions[entry.index].duration),
+                            " s",
                         );
                     } else {
                         ui.weak("Unmarked");

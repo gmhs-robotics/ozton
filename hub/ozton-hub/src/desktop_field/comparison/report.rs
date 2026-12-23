@@ -1,7 +1,8 @@
-use eframe::egui as eg;
 use serde_json::Value;
 
-pub(super) fn show(ui: &mut eg::Ui, report: &Value) -> Option<(usize, f64)> {
+use crate::Form;
+
+pub(super) fn show(ui: &mut Form, report: &Value) -> Option<(usize, f64)> {
     let coverage = &report["coverage"];
     let count = |field| coverage[field].as_u64().unwrap_or_default();
     ui.separator();
@@ -32,27 +33,25 @@ pub(super) fn show(ui: &mut eg::Ui, report: &Value) -> Option<(usize, f64)> {
         ui.label("Check the marked events and overlap between the two recordings.");
     } else {
         let residuals = &report["residuals"];
-        eg::Grid::new("comparison_residuals")
-            .striped(true)
-            .show(ui, |ui| {
-                ui.strong("Difference");
-                ui.strong("RMS");
-                ui.strong("95th percentile");
-                ui.strong("Maximum");
-                ui.strong("Inspect maximum");
-                ui.end_row();
-                for (label, key, scale, unit) in [
-                    ("Position", "translation_m", 1_000.0, "mm"),
-                    ("Heading", "absolute_heading_rad", 1_f64.to_degrees(), "°"),
-                ] {
-                    row(ui, label, &residuals[key], scale, unit);
-                    let peak = &residuals["peaks"][key];
-                    if let Some(target) = ui.push_id(key, |ui| peak_controls(ui, peak)).inner {
-                        seek = Some(target);
-                    }
-                    ui.end_row();
+        ui.table("comparison_residuals", |ui| {
+            ui.strong("Difference");
+            ui.strong("RMS");
+            ui.strong("95th percentile");
+            ui.strong("Maximum");
+            ui.strong("Inspect maximum");
+            ui.end_row();
+            for (label, key, scale, unit) in [
+                ("Position", "translation_m", 1_000.0, "mm"),
+                ("Heading", "absolute_heading_rad", 1_f64.to_degrees(), "°"),
+            ] {
+                row(ui, label, &residuals[key], scale, unit);
+                let peak = &residuals["peaks"][key];
+                if let Some(target) = ui.scope(key, |ui| peak_controls(ui, peak)) {
+                    seek = Some(target);
                 }
-            });
+                ui.end_row();
+            }
+        });
         ui.weak("Differences assume both streams use the same field coordinates.");
     }
     for (label, source) in [("Left", &report["left"]), ("Right", &report["right"])] {
@@ -71,10 +70,10 @@ pub(super) fn show(ui: &mut eg::Ui, report: &Value) -> Option<(usize, f64)> {
     seek
 }
 
-fn peak_controls(ui: &mut eg::Ui, peak: &Value) -> Option<(usize, f64)> {
+fn peak_controls(ui: &mut Form, peak: &Value) -> Option<(usize, f64)> {
     let mut seek = None;
-    ui.vertical(|ui| {
-        ui.horizontal(|ui| {
+    ui.stack(|ui| {
+        ui.row(|ui| {
             for (side, (label, time, untrusted)) in [
                 ("Left", "left_time_s", "left_untrusted"),
                 ("Right", "right_time_s", "right_untrusted"),
@@ -83,8 +82,8 @@ fn peak_controls(ui: &mut eg::Ui, peak: &Value) -> Option<(usize, f64)> {
             .enumerate()
             {
                 if let Some(time) = peak[time].as_f64() {
-                    ui.vertical(|ui| {
-                        if ui.button(format!("{label} {time:.3} s")).clicked() {
+                    ui.stack(|ui| {
+                        if ui.button(format!("{label} {time:.3} s")) {
                             seek = Some((side, time));
                         }
                         if peak[untrusted].as_bool() == Some(true) {
@@ -101,7 +100,7 @@ fn peak_controls(ui: &mut eg::Ui, peak: &Value) -> Option<(usize, f64)> {
     seek
 }
 
-fn row(ui: &mut eg::Ui, label: &str, metric: &Value, scale: f64, unit: &str) {
+fn row(ui: &mut Form, label: &str, metric: &Value, scale: f64, unit: &str) {
     ui.label(label);
     for field in ["rms", "p95", "max"] {
         let value = metric[field].as_f64().map_or_else(

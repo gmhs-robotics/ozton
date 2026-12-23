@@ -1,81 +1,55 @@
 //! Run library and desktop preferences.
-use eframe::egui as eg;
-
-use crate::{prefs_path, theme, App};
+use crate::{prefs_path, theme, App, Form};
 
 impl App {
-    pub(crate) fn runs_ui(&mut self, ui: &mut eg::Ui) {
+    pub(crate) fn runs_ui(&mut self, ui: &mut Form) {
         theme::section(
             ui,
             "Run library",
             "Browse the project’s recordings or open a standalone log.",
         );
-        ui.add_enabled_ui(!self.recordings.busy(), |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if theme::primary(ui, "Open recording…")
-                    .on_hover_text("Open a log from any folder")
-                    .clicked()
-                {
+        ui.enabled(!self.recordings.busy(), |ui| {
+            ui.row(|ui| {
+                if ui.primary("Open recording…") {
                     self.open_recording();
                 }
-                if ui
-                    .add_enabled(
-                        self.project.is_some(),
-                        eg::Button::new("Import recordings…"),
-                    )
-                    .on_hover_text("Copy one or more logs into the project’s run library")
-                    .on_disabled_hover_text("Open a project to import recordings")
-                    .clicked()
-                {
+                if ui.enabled_action(self.project.is_some(), "Import recordings…") {
                     self.import_dialog();
                 }
-                if ui
-                    .add_enabled(self.project.is_some(), eg::Button::new("Refresh"))
-                    .on_hover_text("Scan the project’s runs folder")
-                    .clicked()
-                {
+                if ui.enabled_action(self.project.is_some(), "Refresh") {
                     self.refresh_runs();
                 }
             });
         });
-        let p = theme::Palette::from_ui(ui);
         if let Some(root) = self.root().map(std::path::Path::to_path_buf) {
             let runs_dir = root.join("runs");
             let mut dir_text = runs_dir.display().to_string();
-            ui.horizontal_wrapped(|ui| {
-                ui.label(eg::RichText::new("Log directory:").small().color(p.dim));
-                ui.add(
-                    eg::TextEdit::singleline(&mut dir_text)
-                        .font(eg::TextStyle::Monospace)
-                        .desired_width(320.0),
-                );
-                if ui.small_button("Copy path").clicked() {
+            ui.row(|ui| {
+                ui.label("Log directory:");
+                ui.text(&mut dir_text, "");
+                if ui.button("Copy path") {
                     if crate::clipboard::set_text(&dir_text) {
                         self.succeed("Runs directory path copied");
                     } else {
                         self.fail("Clipboard unavailable");
                     }
                 }
-                if ui.small_button("Open folder").clicked() {
+                if ui.button("Open folder") {
                     crate::clipboard::open_folder(&runs_dir);
                 }
             });
         }
-        theme::panel(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
+        ui.panel(|ui| {
             ui.heading("Project recordings");
             if self.runs.is_empty() {
-                ui.label(
-                    eg::RichText::new(if self.project.is_some() {
-                        "Import logs to add them to the library."
-                    } else {
-                        "Open a project to view its run library."
-                    })
-                    .color(p.dim),
-                );
+                ui.label(if self.project.is_some() {
+                    "Import logs to add them to the library."
+                } else {
+                    "Open a project to view its run library."
+                });
                 return;
             }
-            ui.add(eg::TextEdit::singleline(&mut self.run_filter).hint_text("Filter by filename…"));
+            ui.text(&mut self.run_filter, "Filter by filename…");
             let filter = self.run_filter.to_lowercase();
             let rows = self
                 .runs
@@ -92,55 +66,33 @@ impl App {
             }
             let mut selected = None;
             let mut to_delete = None;
-            let row_height = ui.spacing().interact_size.y + 8.0;
-            eg::ScrollArea::vertical()
-                .id_salt("recording_rows")
-                .max_height(600.0)
-                .show_rows(ui, row_height, rows.len(), |ui, range| {
-                    for (name, entry) in &rows[range] {
-                        let is_live_capture = self.field.capture_active(&entry.path);
-                        ui.horizontal(|ui| {
-                            let label = eg::Button::new(eg::RichText::new(name.as_ref()).strong())
-                                .selected(self.field.opened_path(&entry.path))
-                                .truncate()
-                                .min_size(eg::vec2(
-                                    (ui.available_width() - 225.0).max(90.0),
-                                    row_height,
-                                ));
-                            if ui
-                                .add_enabled(!self.recordings.busy(), label)
-                                .on_hover_text(entry.path.display().to_string())
-                                .clicked()
-                            {
-                                selected = Some(entry.path.clone());
-                            }
-                            if ui.small_button("Copy path").clicked() {
-                                crate::clipboard::set_text(&entry.path.display().to_string());
-                            }
-                            if ui
-                                .add_enabled(
-                                    !self.recordings.busy() && !is_live_capture,
-                                    eg::Button::new("Delete").small(),
-                                )
-                                .on_hover_text("Delete this log file from disk")
-                                .on_disabled_hover_text(if is_live_capture {
-                                    "Stop the active capture before deleting"
-                                } else {
-                                    "Wait for recording task to finish"
-                                })
-                                .clicked()
-                            {
-                                to_delete = Some(entry.path.clone());
-                            }
-                            let size = if entry.bytes < 1024 * 1024 {
-                                format!("{:.1} KiB", entry.bytes as f64 / 1024.0)
-                            } else {
-                                format!("{:.1} MiB", entry.bytes as f64 / (1024.0 * 1024.0))
-                            };
-                            ui.label(eg::RichText::new(size).small().color(p.dim));
-                        });
-                    }
+            for (name, entry) in &rows {
+                let is_live_capture = self.field.capture_active(&entry.path);
+                ui.scope(&entry.path, |ui| {
+                    ui.row(|ui| {
+                        if ui.action(
+                            !self.recordings.busy(),
+                            self.field.opened_path(&entry.path),
+                            name,
+                        ) {
+                            selected = Some(entry.path.clone());
+                        }
+                        if ui.button("Copy path") {
+                            crate::clipboard::set_text(&entry.path.display().to_string());
+                        }
+                        if ui.enabled_action(!self.recordings.busy() && !is_live_capture, "Delete")
+                        {
+                            to_delete = Some(entry.path.clone());
+                        }
+                        let size = if entry.bytes < 1024 * 1024 {
+                            format!("{:.1} KiB", entry.bytes as f64 / 1024.0)
+                        } else {
+                            format!("{:.1} MiB", entry.bytes as f64 / (1024.0 * 1024.0))
+                        };
+                        ui.label(size);
+                    })
                 });
+            }
             if let Some(path) = to_delete {
                 match std::fs::remove_file(&path) {
                     Ok(()) => {
@@ -161,60 +113,45 @@ impl App {
             }
         });
     }
-    pub(crate) fn settings_ui(&mut self, ui: &mut eg::Ui, ctx: &eg::Context) {
+    pub(crate) fn settings_ui(&mut self, ui: &mut Form) {
         theme::section(
             ui,
             "Settings",
             "Set the desktop appearance and find the local agent command.",
         );
-        let changed = theme::panel(ui)
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.heading("Appearance");
-                let mut changed = ui.checkbox(&mut self.prefs.light, "Light theme").changed();
-                let mut scale = self.prefs.ui_scale();
-                if ui
-                    .add(
-                        eg::Slider::new(&mut scale, 0.8..=2.0)
-                            .step_by(0.05)
-                            .text("UI scale"),
-                    )
-                    .changed()
-                {
-                    self.prefs.scale = Some(scale);
-                    changed = true;
+        let changed = ui.panel(|ui| {
+            ui.heading("Appearance");
+            let mut changed = ui.toggle(&mut self.prefs.light, "Light theme");
+            let mut scale = self.prefs.ui_scale();
+            if ui.number(&mut scale, Some(0.8..=2.0), "UI scale") {
+                self.prefs.scale = Some(scale);
+                changed = true;
+            }
+            if ui.button("Reset scale") {
+                self.prefs.scale = None;
+                changed = true;
+            }
+            ui.label("Accent color");
+            ui.row(|ui| {
+                for (accent, name) in theme::Accent::ALL {
+                    changed |= ui.choice(&mut self.prefs.accent, accent, name);
                 }
-                if ui.small_button("Reset scale").clicked() {
-                    self.prefs.scale = None;
-                    changed = true;
-                }
-                ui.label("Accent color");
-                ui.horizontal_wrapped(|ui| {
-                    for (accent, name) in theme::Accent::ALL {
-                        changed |= ui
-                            .selectable_value(&mut self.prefs.accent, accent, name)
-                            .changed();
-                    }
-                });
-                ui.small(format!("Preferences · {}", prefs_path().display()));
-                changed
-            })
-            .inner;
+            });
+            ui.weak(format!("Preferences · {}", prefs_path().display()));
+            changed
+        });
         if changed {
-            theme::apply(ctx, self.prefs.light, self.prefs.accent);
-            ctx.set_zoom_factor(self.prefs.ui_scale());
             self.persist_preferences();
         }
-        theme::panel(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
+        ui.panel(|ui| {
             ui.heading("Agent connection");
             ui.label(
                 "The ozton-hub CLI exposes the same project and analysis tools over local MCP.",
             );
-            ui.horizontal_wrapped(|ui| {
-                ui.code("ozton-cli mcp");
-                if ui.button("Copy command").clicked() {
-                    ui.ctx().copy_text("ozton-cli mcp".into());
+            ui.row(|ui| {
+                ui.monospace("ozton-cli mcp");
+                if ui.button("Copy command") {
+                    crate::clipboard::set_text("ozton-cli mcp");
                     self.succeed("MCP command copied");
                 }
             });

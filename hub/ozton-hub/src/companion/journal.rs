@@ -7,7 +7,7 @@ use axum::{
 };
 use serde::Deserialize;
 
-use super::http::{Connection, body, validate_id};
+use super::http::{body, validate_id, Connection};
 
 #[derive(Deserialize)]
 struct Batch {

@@ -1,12 +1,9 @@
 //! Workspace actions and dialogs, shared by the menus and the command palette.
-use eframe::egui as eg;
-
-use crate::{desktop_shell::Page, project, theme, App};
+use crate::{desktop_shell::Page, project, App, Form};
 
 #[derive(Default)]
 pub(crate) struct QuickActions {
     query: String,
-    focused: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -102,18 +99,14 @@ impl App {
         self.show_new = true;
     }
 
-    pub(crate) fn project_actions(&mut self, ui: &mut eg::Ui) {
+    pub(crate) fn project_actions(&mut self, ui: &mut Form) -> bool {
         for action in Action::FILE {
-            if ui
-                .add_enabled(
-                    action.enabled(self),
-                    eg::Button::new(action.label()).frame(false),
-                )
-                .clicked()
-            {
+            if ui.enabled_action(action.enabled(self), action.label()) {
                 action.run(self);
+                return true;
             }
         }
+        false
     }
 
     pub(crate) fn modal_open(&self) -> bool {
@@ -121,72 +114,36 @@ impl App {
             || self.pending_project.is_some()
             || self.pending_quit
             || self.command.is_some()
+            || self.field.pending_close.is_some()
             || self.feedback.showing_details()
     }
 
-    pub(crate) fn dialogs(&mut self, ctx: &eg::Context) {
+    pub(crate) fn dialogs(&mut self, ui: &mut Form) {
         if self.pending_quit {
-            let modal = eg::Modal::new(eg::Id::new("unsaved_quit")).show(ctx, |ui| {
-                ui.set_width(405.0);
-                ui.heading("Close with unsaved changes?");
-                ui.label("Closing Ozton Hub will discard the current edits.");
-                ui.horizontal(|ui| {
-                    if ui.button("Keep working").clicked() {
-                        self.pending_quit = false;
-                    }
-                    if ui.button("Discard and close").clicked() {
-                        self.exit = true;
-                    }
-                });
-            });
-            if modal.should_close() {
+            ui.heading("Discard changes and close?");
+            if ui.button("Keep working") {
                 self.pending_quit = false;
             }
+            if ui.destructive("Discard and close") {
+                self.exit = true;
+            }
         } else if let Some(path) = self.pending_project.clone() {
-            let modal = eg::Modal::new(eg::Id::new("unsaved_project")).show(ctx, |ui| {
-                ui.set_width(425.0);
-                ui.heading("Unsaved project settings");
-                ui.label("Save your changes before switching projects?");
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
-                        self.pending_project = None;
-                    }
-                    if ui.button("Discard and open").clicked() {
-                        self.pending_project = None;
-                        self.load_project(path.clone());
-                    }
-                    if theme::primary(ui, "Save and open").clicked() && self.save() {
-                        self.pending_project = None;
-                        self.load_project(path);
-                    }
-                });
-            });
-            if modal.should_close() {
+            ui.heading("Unsaved project settings");
+            if ui.button("Cancel") {
                 self.pending_project = None;
             }
+            if ui.destructive("Discard and open") || ui.primary("Save and open") && self.save() {
+                self.pending_project = None;
+                self.load_project(path);
+            }
         } else if self.show_new {
-            let modal = eg::Modal::new(eg::Id::new("new_robot")).show(ctx, |ui| {
-                ui.set_width(410.0);
-                ui.heading("Create robot project");
-                ui.label("Add Ozton project settings to an existing Rust application folder.");
-                ui.label("Robot name");
-                ui.add(eg::TextEdit::singleline(&mut self.new_name).desired_width(f32::INFINITY));
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
-                        self.show_new = false;
-                    }
-                    ui.add_enabled_ui(!self.new_name.trim().is_empty(), |ui| {
-                        theme::primary(ui, "Choose folder…")
-                    })
-                    .inner
-                    .clicked()
-                })
-                .inner
-            });
-            if modal.should_close() {
+            ui.heading("Create robot project");
+            ui.label("Choose an existing Rust application folder.");
+            ui.text(&mut self.new_name, "Robot name");
+            if ui.button("Cancel") {
                 self.show_new = false;
             }
-            if modal.inner {
+            if ui.enabled_action(!self.new_name.trim().is_empty(), "Choose folder…") {
                 if let Some(root) = rfd::FileDialog::new().pick_folder() {
                     match project::init(&root, self.new_name.trim().into()) {
                         Ok(_) => {
@@ -201,74 +158,31 @@ impl App {
                     }
                 }
             }
-        } else if self.command.is_some() {
-            self.command_palette(ctx);
-        }
-    }
-
-    fn command_palette(&mut self, ctx: &eg::Context) {
-        let mut quick = self.command.take().unwrap_or_default();
-        let frame = eg::Frame::popup(&ctx.style()).inner_margin(eg::Margin::same(16));
-        let modal = eg::Modal::new(eg::Id::new("quick_actions"))
-            .frame(frame)
-            .show(ctx, |ui| {
-                ui.set_width(440.0_f32.min(ctx.screen_rect().width() - 48.0).max(160.0));
-                ui.heading("Quick actions");
-                let search = ui.add(
-                    eg::TextEdit::singleline(&mut quick.query)
-                        .id(eg::Id::new("quick_actions_search"))
-                        .hint_text("Search workspaces and commands")
-                        .desired_width(f32::INFINITY),
-                );
-                if !quick.focused && search.enabled() {
-                    search.request_focus();
-                    quick.focused = true;
+        } else if let Some(mut quick) = self.command.take() {
+            ui.heading("Quick actions");
+            ui.search(&mut quick.query, "Find a command…");
+            let filter = quick.query.to_lowercase();
+            for action in Page::ALL
+                .into_iter()
+                .map(Action::Workspace)
+                .chain(Action::FILE)
+                .chain([Action::Build, Action::Run])
+            {
+                if action.label().to_lowercase().contains(&filter)
+                    && action.enabled(self)
+                    && ui.button(action.label())
+                {
+                    action.run(self);
+                    return;
                 }
-                let filter = quick.query.trim().to_lowercase();
-                let actions = Page::ALL
-                    .into_iter()
-                    .map(Action::Workspace)
-                    .chain(Action::FILE)
-                    .chain([Action::Build, Action::Run]);
-                let mut matches = actions
-                    .filter(|action| {
-                        action.enabled(self) && action.label().to_lowercase().contains(&filter)
-                    })
-                    .peekable();
-                let enter = ctx.input(|input| input.key_pressed(eg::Key::Enter));
-                if enter && (search.has_focus() || search.lost_focus()) {
-                    return matches.next();
-                }
-                if matches.peek().is_none() {
-                    ui.weak("No matching actions");
-                }
-                eg::ScrollArea::vertical()
-                    .max_height(280.0)
-                    .show(ui, |ui| {
-                        for action in matches {
-                            let help = match action {
-                                Action::Workspace(page) => page.help(),
-                                _ => "",
-                            };
-                            if ui
-                                .add_sized(
-                                    [ui.available_width(), 30.0],
-                                    eg::Button::new(action.label()).frame(false),
-                                )
-                                .on_hover_text(help)
-                                .clicked()
-                            {
-                                return Some(action);
-                            }
-                        }
-                        None
-                    })
-                    .inner
-            });
-        if let Some(action) = modal.inner {
-            action.run(self);
-        } else if !modal.should_close() {
-            self.command = Some(quick);
+            }
+            if !ui.button("Dismiss") {
+                self.command = Some(quick);
+            }
+        } else if self.field.pending_close.is_some() {
+            self.confirm_session_close(ui);
+        } else {
+            self.feedback.details(ui);
         }
     }
 }

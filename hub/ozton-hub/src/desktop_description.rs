@@ -5,8 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use eframe::egui as eg;
 use ozton_robot::{self as d, Angle, Length, Robot};
+
+use crate::Form;
 
 mod devices;
 mod icons;
@@ -32,7 +33,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn length(ui: &mut eg::Ui, label: &str, v: &mut Length) -> bool {
+pub(super) fn length(ui: &mut Form, label: &str, v: &mut Length) -> bool {
     let (mut unit, mut value) = match *v {
         Length::M(v) => (0, v),
         Length::Mm(v) => (1, v),
@@ -42,18 +43,14 @@ pub(super) fn length(ui: &mut eg::Ui, label: &str, v: &mut Length) -> bool {
     };
     let old = unit;
     let mut changed = false;
-    ui.horizontal(|ui| {
+    ui.row(|ui| {
         ui.label(label);
-        changed |= ui
-            .add(eg::DragValue::new(&mut value).speed(0.01).fixed_decimals(5))
-            .changed();
-        eg::ComboBox::from_id_salt(label)
-            .selected_text(["m", "mm", "cm", "in", "ft"][unit])
-            .show_ui(ui, |ui| {
-                for (i, n) in ["m", "mm", "cm", "in", "ft"].iter().enumerate() {
-                    ui.selectable_value(&mut unit, i, *n);
-                }
-            });
+        changed |= ui.number(&mut value, None, "");
+        ui.menu(["m", "mm", "cm", "in", "ft"][unit], |ui| {
+            for (i, n) in ["m", "mm", "cm", "in", "ft"].iter().enumerate() {
+                ui.choice(&mut unit, i, *n);
+            }
+        });
     });
     if old != unit {
         value = match unit {
@@ -77,20 +74,18 @@ pub(super) fn length(ui: &mut eg::Ui, label: &str, v: &mut Length) -> bool {
     changed
 }
 
-pub(super) fn angle(ui: &mut eg::Ui, label: &str, v: &mut Angle) -> bool {
+pub(super) fn angle(ui: &mut Form, label: &str, v: &mut Angle) -> bool {
     let (mut rad, mut value) = match *v {
         Angle::Deg(v) => (false, v),
         Angle::Rad(v) => (true, v),
     };
     let old = rad;
     let mut changed = false;
-    ui.horizontal(|ui| {
+    ui.row(|ui| {
         ui.label(label);
-        changed |= ui
-            .add(eg::DragValue::new(&mut value).speed(0.1).fixed_decimals(4))
-            .changed();
-        ui.selectable_value(&mut rad, false, "deg");
-        ui.selectable_value(&mut rad, true, "rad");
+        changed |= ui.number(&mut value, None, "");
+        ui.choice(&mut rad, false, "deg");
+        ui.choice(&mut rad, true, "rad");
     });
     if old != rad {
         value = if rad {
@@ -193,35 +188,26 @@ impl DescriptionEditor {
         Ok(draft.clone())
     }
 
-    pub fn ui(&mut self, ui: &mut eg::Ui) -> Option<Robot> {
+    pub fn ui(&mut self, ui: &mut Form) -> Option<Robot> {
         let mut saved = None;
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled_ui(!self.editing_device(), |ui| {
-                    crate::theme::primary(ui, "Save robot.yaml")
-                })
-                .inner
-                .clicked()
-            {
+        ui.row(|ui| {
+            if ui.enabled(!self.editing_device(), |ui| ui.primary("Save robot.yaml")) {
                 match self.save() {
                     Ok(r) => saved = Some(r),
                     Err(e) => self.message = e,
                 }
             }
-            if ui
-                .button(if self.new_file {
-                    "Discard draft"
-                } else {
-                    "Reload"
-                })
-                .clicked()
-            {
+            if ui.button(if self.new_file {
+                "Discard draft"
+            } else {
+                "Reload"
+            }) {
                 if let Some(root) = self.root.clone() {
                     self.open(&root);
                 }
             }
         });
-        ui.add_enabled_ui(!self.editing_device(), |ui| {
+        ui.enabled(!self.editing_device(), |ui| {
             crate::theme::tabs(ui, &mut self.tab, &["Geometry", "Devices"]);
         });
         let Some(r) = &mut self.draft else {
@@ -230,7 +216,7 @@ impl DescriptionEditor {
         let mut changed = false;
         match self.tab {
             0 => {
-                changed |= ui.text_edit_singleline(&mut r.name).changed();
+                changed |= ui.text(&mut r.name, "");
                 for (label, v) in [
                     ("Left", &mut r.geometry.left),
                     ("Right", &mut r.geometry.right),
@@ -240,7 +226,7 @@ impl DescriptionEditor {
                     changed |= length(ui, label, v);
                 }
                 let mut height = r.geometry.height.is_some();
-                if ui.checkbox(&mut height, "Height measured").changed() {
+                if ui.toggle(&mut height, "Height measured") {
                     r.geometry.height = height.then_some(Length::Mm(350.0));
                     changed = true;
                 }
@@ -264,13 +250,10 @@ impl DescriptionEditor {
         }
         match r.validate() {
             Ok(()) => {
-                ui.colored_label(
-                    crate::theme::Palette::from_ui(ui).green,
-                    "VALID DESCRIPTION",
-                );
+                ui.colored_label(ui.p.green, "VALID DESCRIPTION");
             }
             Err(e) => {
-                ui.colored_label(crate::theme::Palette::from_ui(ui).red, e.to_string());
+                ui.colored_label(ui.p.red, e.to_string());
             }
         }
         if self.has_changes() {

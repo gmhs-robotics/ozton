@@ -1,10 +1,9 @@
-use eframe::egui as eg;
 use ozton_sim_core::{
-    CadConnector, RobotCadBundle,
     components::mechanical::rubber_band::{RubberBand, TensionSample},
+    CadConnector, RobotCadBundle,
 };
 
-use crate::theme::Palette;
+use crate::{theme::Palette, Form};
 
 #[cfg(test)]
 mod tests;
@@ -17,7 +16,7 @@ pub(super) struct Editor {
 impl Editor {
     pub(super) fn show(
         &mut self,
-        ui: &mut eg::Ui,
+        ui: &mut Form,
         bundle: &mut RobotCadBundle,
         palette: Palette,
     ) -> bool {
@@ -32,14 +31,11 @@ impl Editor {
             }
             for (id, band) in bands.iter() {
                 let [a, b] = band.anchors.each_ref().map(|id| anchor_label(anchors, id));
-                if ui.button(format!("{id} · {a} ↔ {b}")).clicked() {
+                if ui.button(format!("{id} · {a} ↔ {b}")) {
                     self.draft = Some((id.clone(), band.clone()));
                 }
             }
-            if ui
-                .add_enabled(anchors.len() >= 2, eg::Button::new("Add rubber band"))
-                .clicked()
-            {
+            if ui.enabled_action(anchors.len() >= 2, "Add rubber band") {
                 let id = (1..)
                     .map(|n| format!("Band {n}"))
                     .find(|id| !bands.contains_key(id))
@@ -61,19 +57,16 @@ impl Editor {
                     ui.colored_label(palette.yellow, error);
                 }
                 let mut close = false;
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .add_enabled(error.is_none(), eg::Button::new("Keep band"))
-                        .clicked()
-                    {
+                ui.row(|ui| {
+                    if ui.enabled_action(error.is_none(), "Keep band") {
                         bands.insert(id.clone(), band.clone());
                         changed = true;
                         close = true;
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button("Cancel") {
                         close = true;
                     }
-                    if bands.contains_key(id) && ui.button("Remove band").clicked() {
+                    if bands.contains_key(id) && ui.button("Remove band") {
                         bands.remove(id);
                         changed = true;
                         close = true;
@@ -86,7 +79,6 @@ impl Editor {
             ui.label("Use Save Overrides, then start a new simulation to apply band changes.");
             changed
         })
-        .body_returned
         .unwrap_or_default()
     }
 }
@@ -113,25 +105,23 @@ fn validate(anchors: &[CadConnector], band: &RubberBand) -> Result<(), &'static 
     band.validate_curve()
 }
 
-fn edit_band(ui: &mut eg::Ui, anchors: &[CadConnector], band: &mut RubberBand) {
+fn edit_band(ui: &mut Form, anchors: &[CadConnector], band: &mut RubberBand) {
     for (label, id) in ["First anchor", "Second anchor"]
         .into_iter()
         .zip(&mut band.anchors)
     {
-        eg::ComboBox::from_label(label)
-            .selected_text(anchor_label(anchors, id))
-            .show_ui(ui, |ui| {
-                for anchor in anchors {
-                    ui.selectable_value(
-                        id,
-                        anchor.id.clone(),
-                        format!("{} · {}", anchor.name, anchor.owner),
-                    );
-                }
-            });
+        ui.menu(format!("{} · {}", label, anchor_label(anchors, id)), |ui| {
+            for anchor in anchors {
+                ui.choice(
+                    id,
+                    anchor.id.clone(),
+                    format!("{} · {}", anchor.name, anchor.owner),
+                );
+            }
+        });
     }
     ui.label("Measure the force at each anchor spacing. Start at the spacing where the band begins to pull.");
-    eg::Grid::new("rubber_band_curve").show(ui, |ui| {
+    ui.table("rubber_band_curve", |ui| {
         ui.strong("Anchor spacing (mm)");
         ui.strong("Pulling force (N)");
         ui.end_row();
@@ -139,23 +129,11 @@ fn edit_band(ui: &mut eg::Ui, anchors: &[CadConnector], band: &mut RubberBand) {
         let can_remove = band.tension_curve.len() > 2;
         for (index, sample) in band.tension_curve.iter_mut().enumerate() {
             let mut spacing_mm = sample.spacing_m * 1000.0;
-            if ui
-                .add(
-                    eg::DragValue::new(&mut spacing_mm)
-                        .range(0.0..=f64::INFINITY)
-                        .speed(0.5),
-                )
-                .changed()
-            {
+            if ui.number(&mut spacing_mm, Some(0.0..=f64::INFINITY), "") {
                 sample.spacing_m = spacing_mm / 1000.0;
             }
-            ui.add_enabled(
-                index != 0,
-                eg::DragValue::new(&mut sample.tension_n)
-                    .range(0.0..=f64::INFINITY)
-                    .speed(0.1),
-            );
-            if index > 0 && can_remove && ui.small_button("Remove").clicked() {
+            ui.number(&mut sample.tension_n, Some(0.0..=f64::INFINITY), "");
+            if index > 0 && can_remove && ui.button("Remove") {
                 remove = Some(index);
             }
             ui.end_row();
@@ -164,7 +142,7 @@ fn edit_band(ui: &mut eg::Ui, anchors: &[CadConnector], band: &mut RubberBand) {
             band.tension_curve.remove(index);
         }
     });
-    if ui.button("Add measurement").clicked() {
+    if ui.button("Add measurement") {
         band.tension_curve
             .push(*band.tension_curve.last().expect("at least two samples"));
     }

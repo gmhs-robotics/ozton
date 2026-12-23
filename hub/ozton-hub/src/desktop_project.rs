@@ -6,7 +6,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::{App, Page, desktop_tasks::Runs, project, theme};
+use crate::{desktop_tasks::Runs, project, theme, App, Page};
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]

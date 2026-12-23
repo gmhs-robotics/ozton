@@ -1,19 +1,17 @@
 //! View cube projected from the same basis used for orbiting and panning.
 use std::f32::consts::FRAC_PI_2;
 
-use eg::Color32;
-mod cube;
-mod toolbar;
+use gpui::{canvas, div, point, prelude::*, px, rgb, Div, FontWeight, PathBuilder};
 
-use super::{eg, Replay, Vec3};
+use super::{Replay, Vec3};
 
-const FACES: [(Vec3, &str, Color32); 6] = [
-    (Vec3::X, "Right", Color32::from_rgb(226, 93, 104)),
-    (Vec3::NEG_X, "Left", Color32::from_rgb(226, 93, 104)),
-    (Vec3::Y, "Top", Color32::from_rgb(84, 154, 246)),
-    (Vec3::NEG_Y, "Bottom", Color32::from_rgb(84, 154, 246)),
-    (Vec3::Z, "Front", Color32::from_rgb(107, 189, 114)),
-    (Vec3::NEG_Z, "Back", Color32::from_rgb(107, 189, 114)),
+const FACES: [(Vec3, &str, u32); 6] = [
+    (Vec3::X, "Right", 0xe25d68),
+    (Vec3::NEG_X, "Left", 0xe25d68),
+    (Vec3::Y, "Top", 0x549af6),
+    (Vec3::NEG_Y, "Bottom", 0x549af6),
+    (Vec3::Z, "Front", 0x6bbd72),
+    (Vec3::NEG_Z, "Back", 0x6bbd72),
 ];
 
 // Intersect the pointer ray with the visible faces. An outer band selects
@@ -50,64 +48,7 @@ impl Replay {
         self.pitch = dir.y.asin();
     }
 
-    pub(crate) fn navigation(&mut self, ui: &mut eg::Ui, rect: eg::Rect) -> bool {
-        if rect.width() < 88. || rect.height() < 32. {
-            return false;
-        }
-        let mut controls = ui.new_child(
-            eg::UiBuilder::new()
-                .id_salt("scene-navigation")
-                .max_rect(rect.shrink(6.))
-                .layout(eg::Layout::top_down(eg::Align::Max)),
-        );
-        controls.set_clip_rect(ui.clip_rect().intersect(rect));
-        let moved = self.toolbar(&mut controls, rect);
-        let home = ui.rect_contains_pointer(rect)
-            && !ui.ctx().wants_keyboard_input()
-            && ui.input(|i| i.key_pressed(eg::Key::Home));
-        if home {
-            self.reset_camera();
-            return true;
-        }
-        let size = controls
-            .available_height()
-            .min(if rect.width() < 360. { 100. } else { 148. })
-            .min(controls.available_width());
-        if size < 54. {
-            return moved;
-        }
-        let (area, response) =
-            controls.allocate_exact_size(eg::Vec2::splat(size), eg::Sense::click_and_drag());
-        let (right, up) = self.axes();
-        let eye = right.cross(up);
-        let action = cube::paint(controls.painter(), area, &response, right, up);
-        let cursor = if action.is_some() {
-            eg::CursorIcon::PointingHand
-        } else {
-            eg::CursorIcon::Grab
-        };
-        let response = response
-            .on_hover_cursor(cursor)
-            .on_hover_text("Click to align, drag to orbit. Double-click or press Home to frame.");
-        if response.double_clicked() {
-            self.reset_camera();
-        } else if response.dragged() {
-            self.rotate(response.drag_delta() * 0.018);
-        } else if response.clicked() {
-            match action {
-                Some(cube::Action::Snap(dir)) => {
-                    self.snap(if eye.dot(dir) > 0.99999 { -dir } else { dir })
-                }
-                Some(cube::Action::Step(delta)) => self.rotate(delta * 15f32.to_radians()),
-                None => return moved,
-            }
-        } else {
-            return moved;
-        }
-        ui.ctx().request_repaint();
-        true
-    }
-    fn rotate(&mut self, delta: eg::Vec2) {
+    pub(crate) fn rotate(&mut self, delta: emath::Vec2) {
         if self.top {
             self.snap(Vec3::Y);
             self.top = false;
@@ -136,5 +77,116 @@ fn cube_picks_faces_edges_and_corners_and_snaps_without_singularities() {
             Some((face + right.round() + up.round()).normalize())
         );
         assert_eq!(pick(right * 1.2, eye), None);
+    }
+}
+
+const UNIT: f32 = 23.;
+const CENTER: f32 = 44.;
+
+impl Replay {
+    pub(crate) fn drag(&mut self, d: emath::Vec2, pan: bool, rect: emath::Rect) {
+        if pan {
+            let (right, up) = self.axes();
+            self.pan += (-right * d.x + up * d.y) * self.pan_scale(rect);
+        } else {
+            self.rotate(d * 0.009);
+        }
+    }
+    pub(crate) fn zoom(&mut self, cursor: emath::Vec2, rect: emath::Rect, wheel: f32, field: bool) {
+        if !self.user_adjusted && field {
+            self.distance = self.fit_field_distance(rect.aspect_ratio());
+        }
+        let before = self.distance;
+        self.distance = (before / crate::scene::wheel_zoom(wheel)).clamp(0.5, 30.);
+        self.user_adjusted = true;
+        let (right, up) = self.axes();
+        self.pan += (right * cursor.x - up * cursor.y)
+            * ((before - self.distance) * self.zoom_factor() / rect.height().max(1.));
+    }
+    pub(crate) fn align(&mut self, offset: emath::Vec2) {
+        let (right, up) = self.axes();
+        let eye = right.cross(up);
+        if let Some(dir) = pick((right * offset.x - up * offset.y) / UNIT, eye) {
+            self.snap(if eye.dot(dir) > 0.99999 { -dir } else { dir });
+        }
+    }
+    pub(crate) fn cube(&self) -> Div {
+        let (right, up) = self.axes();
+        let project = move |v: Vec3| {
+            point(
+                px(CENTER + v.dot(right) * UNIT),
+                px(CENTER - v.dot(up) * UNIT),
+            )
+        };
+        let mut cube = div()
+            .relative()
+            .size(px(CENTER * 2.))
+            .text_color(rgb(0xf1f3f6))
+            .text_size(px(10.))
+            .font_weight(FontWeight::SEMIBOLD);
+        for (normal, label, tint) in FACES {
+            let depth = right.cross(up).dot(normal);
+            if depth < 0.001 {
+                continue;
+            }
+            let a = if normal.x.abs() > 0. {
+                Vec3::Y
+            } else {
+                Vec3::X
+            };
+            let b = a.cross(normal);
+            let corners = [-a - b, a - b, a + b, -a + b].map(|v| project(normal + v * 0.97));
+            cube = cube.child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, w, _| {
+                        let mut face = PathBuilder::fill();
+                        let mut stroke = PathBuilder::stroke(px(1.25));
+                        for path in [&mut face, &mut stroke] {
+                            path.move_to(bounds.origin + corners[0]);
+                            for corner in &corners[1..] {
+                                path.line_to(bounds.origin + *corner)
+                            }
+                            path.close();
+                        }
+                        let mut fill = rgb(0x252b35);
+                        let color = rgb(tint);
+                        fill.r += 0.15 * color.r;
+                        fill.g += 0.15 * color.g;
+                        fill.b += 0.15 * color.b;
+                        if let Ok(path) = face.build() {
+                            w.paint_path(path, fill)
+                        }
+                        if let Ok(path) = stroke.build() {
+                            w.paint_path(path, color)
+                        }
+                    },
+                )
+                .absolute()
+                .size_full(),
+            );
+            if depth > 0.42 {
+                let c = project(normal);
+                cube = cube.child(
+                    div()
+                        .absolute()
+                        .top(c.y - px(8.))
+                        .left(c.x - px(20.))
+                        .w(px(40.))
+                        .text_center()
+                        .child(label),
+                );
+            }
+        }
+        cube
+    }
+
+    pub(crate) fn effect_controls(&mut self) -> [(&'static str, &'static str, &mut bool); 4] {
+        [
+            ("detail", "Surface detail", &mut self.effects.detail),
+            ("reflection", "Reflections", &mut self.effects.reflections),
+            ("cad", "Full CAD geometry", &mut self.effects.full_cad),
+            ("stats", "Render statistics", &mut self.show_statistics),
+        ]
     }
 }

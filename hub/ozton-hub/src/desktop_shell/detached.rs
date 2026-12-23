@@ -1,0 +1,106 @@
+//! A detached view observes the same session and clock as the primary window.
+use super::*;
+
+struct Detached {
+    owner: WeakEntity<Hub>,
+    id: u64,
+}
+impl Render for Detached {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = self.id;
+        self.owner
+            .update(cx, |hub, cx| {
+                if !hub
+                    .model
+                    .field
+                    .tabs
+                    .iter()
+                    .any(|t| t.id == id && t.detached)
+                {
+                    hub.detached.remove(&id);
+                    w.remove_window();
+                    return div();
+                }
+                let p = Palette::new(hub.model.prefs.light, hub.model.prefs.accent);
+
+                div()
+                    .size_full()
+                    .flex()
+                    .bg(p.bg)
+                    .text_color(p.text)
+                    .text_size(px(13.))
+                    .child(hub.pane(id, p, w, cx))
+            })
+            .unwrap_or_else(|_| {
+                w.remove_window();
+                div()
+            })
+    }
+}
+
+impl Hub {
+    pub(super) fn sync_views(&mut self, cx: &mut Context<Self>) {
+        let m = &mut self.model;
+        let mut visible = match m.page {
+            Page::Robot if m.project.is_some() => vec![0],
+            Page::Field => m.field.visible(),
+            _ => vec![],
+        };
+        for tab in m.field.tabs.iter().filter(|t| t.detached) {
+            let id = tab.id;
+            visible.push(id);
+            if !self.detached.insert(id) {
+                continue;
+            }
+            let owner = cx.weak_entity();
+            let title = tab.title();
+            let open = cx.open_window(WindowOptions::default(), move |window, cx| {
+                window.set_window_title(&title);
+                let weak = owner.clone();
+                window.on_window_should_close(cx, move |_, cx| {
+                    weak.update(cx, |hub, cx| {
+                        hub.detached.remove(&id);
+                        if let Some(tab) = hub.model.field.tab_mut(id) {
+                            tab.detached = false;
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                    true
+                });
+                cx.new(|cx| {
+                    if let Some(parent) = owner.upgrade() {
+                        cx.observe(&parent, |_, _, cx| cx.notify()).detach();
+                    }
+                    Detached { owner, id }
+                })
+            });
+            cx.spawn(async move |weak, cx| {
+                if let Err(error) = open.await {
+                    weak.update(cx, |hub, cx| {
+                        hub.detached.remove(&id);
+                        if let Some(tab) = hub.model.field.tab_mut(id) {
+                            tab.detached = false;
+                        }
+                        hub.model.fail(error);
+                        cx.notify();
+                    })
+                    .ok();
+                }
+            })
+            .detach();
+        }
+        self.views.retain(|id, v| {
+            if visible.contains(id) {
+                true
+            } else {
+                self.scenes.release(*id);
+                v.release(cx);
+                false
+            }
+        });
+        if !self.detached.is_empty() && m.page != Page::Field {
+            m.prepare_field_geometry();
+        }
+    }
+}

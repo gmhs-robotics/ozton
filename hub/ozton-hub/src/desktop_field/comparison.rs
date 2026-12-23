@@ -1,14 +1,14 @@
 mod input;
 mod report;
 
-use std::{sync::mpsc, time::Duration};
+use std::sync::mpsc;
 
-use eframe::egui as eg;
 use ozton_analysis::pose_comparison::{self, Alignment};
 use serde_json::Value;
 
 use self::input::{Candidate, Side};
 use super::Tab;
+use crate::Form;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Timing {
@@ -82,28 +82,22 @@ impl Default for Comparison {
 }
 
 impl Comparison {
-    pub(super) fn ui(&mut self, ctx: &eg::Context, tabs: &[Tab]) -> Option<(u64, f64)> {
+    pub(super) fn ui(&mut self, ui: &mut Form, tabs: &[Tab]) -> Option<(u64, f64)> {
         if !self.open {
             return None;
         }
-        self.poll(ctx);
+        self.poll();
         let candidates: Vec<_> = tabs.iter().filter_map(Candidate::new).collect();
-        let mut open = self.open;
-        let result = eg::Window::new("Compare poses")
-            .open(&mut open)
-            .default_width(500.0)
-            .vscroll(true)
-            .show(ctx, |ui| self.contents(ui, &candidates));
-        self.open = open;
-        result?.inner?
+        if ui.button("Close comparison") {
+            self.open = false;
+        }
+        self.contents(ui, &candidates)
     }
-
-    fn poll(&mut self, ctx: &eg::Context) {
+    fn poll(&mut self) {
         let Some(work) = &self.work else { return };
         let outcome = match work.receiver.try_recv() {
             Ok(outcome) => outcome,
             Err(mpsc::TryRecvError::Empty) => {
-                ctx.request_repaint_after(Duration::from_millis(50));
                 return;
             }
             Err(mpsc::TryRecvError::Disconnected) => Err("Pose comparison stopped".into()),
@@ -112,7 +106,7 @@ impl Comparison {
         self.work = None;
     }
 
-    fn contents(&mut self, ui: &mut eg::Ui, candidates: &[Candidate<'_>]) -> Option<(u64, f64)> {
+    fn contents(&mut self, ui: &mut Form, candidates: &[Candidate<'_>]) -> Option<(u64, f64)> {
         if candidates.is_empty() {
             self.sides = Default::default();
             self.outcome = None;
@@ -121,20 +115,16 @@ impl Comparison {
         }
 
         let previous = (self.timing, self.max_gap_ms, self.sides.clone());
-        ui.add_enabled_ui(self.work.is_none(), |ui| {
+        ui.enabled(self.work.is_none(), |ui| {
             self.timing_controls(ui);
             for (label, side) in ["Left", "Right"].into_iter().zip(&mut self.sides) {
                 ui.separator();
                 side.ui(ui, label, candidates, self.timing.event_count());
             }
             ui.separator();
-            ui.horizontal(|ui| {
+            ui.row(|ui| {
                 ui.label("Maximum interpolation gap");
-                ui.add(
-                    eg::DragValue::new(&mut self.max_gap_ms)
-                        .range(1..=u32::MAX)
-                        .suffix(" ms"),
-                );
+                ui.number(&mut self.max_gap_ms, Some(1..=u32::MAX), " ms");
             });
         });
         if (self.timing, self.max_gap_ms, &self.sides) != (previous.0, previous.1, &previous.2) {
@@ -149,10 +139,7 @@ impl Comparison {
             ui.label("Select two different pose streams.");
         }
         let can_compare = self.work.is_none() && have_inputs && !same_stream && alignment.is_some();
-        if ui
-            .add_enabled(can_compare, eg::Button::new("Compare"))
-            .clicked()
-        {
+        if ui.enabled_action(can_compare, "Compare") {
             if let Some(((left, right), alignment)) = left
                 .input(candidates)
                 .zip(right.input(candidates))
@@ -160,7 +147,6 @@ impl Comparison {
             {
                 let (sender, receiver) = mpsc::channel();
                 let gap_s = f64::from(self.max_gap_ms) / 1_000.0;
-                let ctx = ui.ctx().clone();
                 self.outcome = None;
                 self.work = Some(Work {
                     receiver,
@@ -177,12 +163,11 @@ impl Comparison {
                         crate::desktop_journal::event("WARN", "pose comparison", message);
                     }
                     let _ = sender.send(outcome);
-                    ctx.request_repaint();
                 });
             }
         }
         if self.work.is_some() {
-            ui.spinner();
+            ui.weak("Working…");
         }
         match &self.outcome {
             Some(Ok(value)) => {
@@ -190,21 +175,22 @@ impl Comparison {
                 Some((self.sides[side].tab_id()?, time))
             }
             Some(Err(message)) => {
-                ui.colored_label(ui.visuals().error_fg_color, message);
+                ui.colored_label(ui.p.red, message);
                 None
             }
             None => None,
         }
     }
 
-    fn timing_controls(&mut self, ui: &mut eg::Ui) {
-        eg::ComboBox::from_label("Time alignment")
-            .selected_text(self.timing.label())
-            .show_ui(ui, |ui| {
+    fn timing_controls(&mut self, ui: &mut Form) {
+        ui.menu(
+            format!("{} · {}", "Time alignment", self.timing.label()),
+            |ui| {
                 for timing in [Timing::OneEvent, Timing::TwoEvents, Timing::SharedClock] {
-                    ui.selectable_value(&mut self.timing, timing, timing.label());
+                    ui.choice(&mut self.timing, timing, timing.label());
                 }
-            });
+            },
+        );
         ui.label(match self.timing {
             Timing::OneEvent => {
                 "Scrub each replay to the same observed event, then mark both times."
