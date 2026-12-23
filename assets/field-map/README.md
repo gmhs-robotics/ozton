@@ -2,6 +2,12 @@
 
 [`v1.json`](v1.json) supplies the Hub comparison view and the iPhone Metal GPS localization map. `schema_version` defines the JSON format. The pair `id` and `revision` identifies the exact field geometry (`ozton-vex-gps` revision 1). Increment `revision` when changing strip geometry or adding/removing fixed field landmarks. Hub and phone must agree before using a projected view.
 
+After editing `v1.json`, regenerate the typed GPS and tag layout constants for the phone from the repository root. Commit the generated Swift file with the map. CI runs the same command with `--check` to detect drift. The iOS app uses these constants offline.
+
+```sh
+cargo run --manifest-path hub/Cargo.toml --locked -p ozton-scene --example field_swift -- --write
+```
+
 The origin is at the center of the floor. All points are in meters in the order `(right, forward, up)`. A horizontal field heading of zero faces forward. The four stock VEX GPS wall strips line the perimeter walls (`id` 1–4). Each strip's `start_top_corner_m` points to the top-left edge of column 0 when viewed from inside the field, and `column_tangent` runs to the right along the strip. The top and bottom rows have complementary polarity. To generate the top row, use 255 LFSR steps: for each step append the low bit then its complement, then shift right and insert the parity of `state & lfsr_tap_mask` at bit 7. Each strip begins at `phase` in that repeating sequence.
 
 No custom field AprilTags are part of the active field map (`apriltag.tags` is empty). Camera pose is solved solely from the stock VEX GPS wall strips.

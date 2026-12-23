@@ -5,6 +5,7 @@ on:
     paths:
       - 'hub/**'
       - 'assets/**'
+      - 'ios/OztonHub/Vision/FieldMap.generated.swift'
       - 'design/mark.svg'
       - 'examples/drivetrain-28002a/cad/**'
       - '.github/workflows/robot-hub.yml'
@@ -18,6 +19,7 @@ on:
     paths:
       - 'hub/**'
       - 'assets/**'
+      - 'ios/OztonHub/Vision/FieldMap.generated.swift'
       - 'design/mark.svg'
       - 'examples/drivetrain-28002a/cad/**'
       - 'robot/**'
@@ -52,6 +54,7 @@ jobs:
           rustup toolchain install "$pin" --profile minimal --component rust-src
           echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
       - run: bash check-boundaries.sh
+      - run: cargo run --locked -p ozton-scene --example field_swift -- --check
       - run: cargo check --workspace --all-targets --locked
       - run: cargo test --workspace --locked
       - run: cargo test --manifest-path ozton-sim/Cargo.toml --locked --lib

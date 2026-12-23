@@ -69,6 +69,7 @@
 		B80000000000000000000002 /* FieldLuma.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000002 /* FieldLuma.metal */; };
 		B80000000000000000000003 /* MetalVisionContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000003 /* MetalVisionContext.swift */; };
 		B80000000000000000000010 /* GPSField.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000010 /* GPSField.swift */; };
+		B80000000000000000000099 /* FieldMap.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000099 /* FieldMap.generated.swift */; };
 		B80000000000000000000017 /* GPS.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000017 /* GPS.metal */; };
 		B80000000000000000000018 /* GPSSelect.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000018 /* GPSSelect.metal */; };
 		B80000000000000000000019 /* GPSPose.metal in Sources */ = {isa = PBXBuildFile; fileRef = F80000000000000000000019 /* GPSPose.metal */; };
@@ -175,6 +176,7 @@
 		F80000000000000000000002 /* FieldLuma.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; name = FieldLuma.metal; path = "OztonHub/Vision/Shared/FieldLuma.metal"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000003 /* MetalVisionContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MetalVisionContext.swift; path = "OztonHub/Vision/Shared/MetalVisionContext.swift"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000010 /* GPSField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GPSField.swift; path = "OztonHub/Vision/GPS/GPSField.swift"; sourceTree = SOURCE_ROOT; };
+		F80000000000000000000099 /* FieldMap.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FieldMap.generated.swift; path = "OztonHub/Vision/FieldMap.generated.swift"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000011 /* GPSVision.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GPSVision.h; path = "OztonHub/Vision/GPS/GPSVision.h"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000012 /* GPSDecode.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GPSDecode.h; path = "OztonHub/Vision/GPS/GPSDecode.h"; sourceTree = SOURCE_ROOT; };
 		F80000000000000000000013 /* GPSCorners.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GPSCorners.h; path = "OztonHub/Vision/GPS/GPSCorners.h"; sourceTree = SOURCE_ROOT; };
@@ -363,6 +365,7 @@
 			isa = PBXGroup;
 			children = (
 				F80000000000000000000010 /* GPSField.swift */,
+				F80000000000000000000099 /* FieldMap.generated.swift */,
 				F80000000000000000000011 /* GPSVision.h */,
 				F80000000000000000000012 /* GPSDecode.h */,
 				F80000000000000000000013 /* GPSCorners.h */,
@@ -564,6 +567,7 @@
 				B80000000000000000000002 /* FieldLuma.metal in Sources */,
 				B80000000000000000000003 /* MetalVisionContext.swift in Sources */,
 				B80000000000000000000010 /* GPSField.swift in Sources */,
+				B80000000000000000000099 /* FieldMap.generated.swift in Sources */,
 				B80000000000000000000017 /* GPS.metal in Sources */,
 				B80000000000000000000018 /* GPSSelect.metal in Sources */,
 				B80000000000000000000019 /* GPSPose.metal in Sources */,

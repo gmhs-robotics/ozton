@@ -5,19 +5,7 @@
 /// Independent AprilTag family definition for optional chassis marker detection.
 /// Kept completely separate from GPS field geometry.
 enum RobotTagFamily {
-    static let name = "tag36h11"
-    static let widthAtBorder = 8
-    static let totalWidth = 10
-    static let firstID: UInt32 = 200
-    static let lastID: UInt32 = 255
     static let robotIDRange: ClosedRange<UInt32> = firstID...lastID
-
-    static let bitCells: [SIMD2<UInt32>] = [
-        SIMD2(1, 1), SIMD2(2, 1), SIMD2(3, 1), SIMD2(4, 1), SIMD2(5, 1), SIMD2(2, 2), SIMD2(3, 2), SIMD2(4, 2), SIMD2(3, 3),
-        SIMD2(6, 1), SIMD2(6, 2), SIMD2(6, 3), SIMD2(6, 4), SIMD2(6, 5), SIMD2(5, 2), SIMD2(5, 3), SIMD2(5, 4), SIMD2(4, 3),
-        SIMD2(6, 6), SIMD2(5, 6), SIMD2(4, 6), SIMD2(3, 6), SIMD2(2, 6), SIMD2(5, 5), SIMD2(4, 5), SIMD2(3, 5), SIMD2(4, 4),
-        SIMD2(1, 6), SIMD2(1, 5), SIMD2(1, 4), SIMD2(1, 3), SIMD2(1, 2), SIMD2(2, 5), SIMD2(2, 4), SIMD2(2, 3), SIMD2(3, 4),
-    ]
 
     static let codes: [UInt64] = [
         0x99f2532ad, 0xe50ec71b4, 0x5df0a36e8, 0x4934e4cea,
