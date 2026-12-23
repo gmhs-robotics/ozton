@@ -80,9 +80,7 @@ struct App {
 
     diagnostic_filter: String,
     analysis_tab: usize,
-    #[cfg(unix)]
     ipc: Option<ozton_cli::instance::HubServer>,
-    #[cfg(unix)]
     ipc_sig: String,
 }
 

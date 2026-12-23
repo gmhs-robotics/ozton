@@ -338,60 +338,20 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-mod imp {
-    use std::{sync::OnceLock, time::Instant};
-
-    use super::*;
-
-    static ORIGIN: OnceLock<Instant> = OnceLock::new();
-    static VIRTUAL_NS: AtomicU64 = AtomicU64::new(0);
-    static MODE: AtomicU8 = AtomicU8::new(0);
-
-    pub fn init() {
-        let _ = ORIGIN.get_or_init(Instant::now);
-    }
-
-    pub fn speed_mode() -> SimSpeed {
-        match MODE.load(Ordering::Acquire) {
-            1 => SimSpeed::Sprint,
-            _ => SimSpeed::Realtime,
-        }
-    }
-
-    pub fn set_speed_mode(speed: SimSpeed) {
-        MODE.store(
-            u8::from(matches!(speed, SimSpeed::Sprint)),
-            Ordering::Release,
-        );
-    }
-
-    pub fn is_sprint() -> bool {
-        MODE.load(Ordering::Acquire) == 1
-    }
-
-    pub fn now_ns() -> u64 {
-        if is_sprint() {
-            VIRTUAL_NS.load(Ordering::Acquire)
-        } else {
-            ORIGIN.get_or_init(Instant::now).elapsed().as_nanos() as u64
-        }
-    }
-
-    pub fn real_monotonic_ns() -> u64 {
-        ORIGIN.get_or_init(Instant::now).elapsed().as_nanos() as u64
-    }
-
-    pub fn advance_virtual_ns(delta_ns: u64) {
-        VIRTUAL_NS.fetch_add(delta_ns, Ordering::AcqRel);
-    }
-
-    pub fn real_sleep_us(us: u64) {
-        std::thread::sleep(std::time::Duration::from_micros(us));
-    }
-}
-
+#[cfg(any(not(target_os = "linux"), test))]
+mod portable;
 pub use imp::{
     advance_virtual_ns, init, is_sprint, now_ns, real_monotonic_ns, real_sleep_us, set_speed_mode,
     speed_mode,
 };
+#[cfg(not(target_os = "linux"))]
+use portable as imp;
+
+/// Sleep for the requested amount of SDK time outside sprint mode.
+pub fn sleep_us(us: u64) {
+    let real_us = match speed_mode() {
+        SimSpeed::Scaled(scale) => (us as f64 / scale).round() as u64,
+        _ => us,
+    };
+    real_sleep_us(real_us);
+}

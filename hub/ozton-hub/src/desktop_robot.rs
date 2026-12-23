@@ -100,7 +100,6 @@ impl App {
     fn refresh_robot_sim(&mut self, root: &Path, spec: SimRobotSpec, hot_push: bool) {
         for sim in self.field.sims() {
             sim.force_refresh_routes(Some(root));
-            #[cfg(unix)]
             if hot_push {
                 sim.load_params(spec.physics);
             }

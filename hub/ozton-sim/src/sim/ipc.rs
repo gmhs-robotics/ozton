@@ -1,11 +1,7 @@
 //! Non-blocking Unix-socket IPC bridge between `ozton-sim` and `ozton-hub`.
 
-use std::{
-    io::{ErrorKind, Read, Write},
-    os::unix::net::UnixStream,
-};
+use std::io::{ErrorKind, Read, Write};
 
-use ozton_sim_core::field::ScoreBreakdown;
 pub use ozton_sim_core::protocol::{
     CMD_CONTROLLER, CMD_COOL_MOTORS, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RECHARGE_BATTERY,
     CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_FIDELITY, CMD_SET_SPEED, CMD_TOUCH,
@@ -13,6 +9,7 @@ pub use ozton_sim_core::protocol::{
     MSG_SERIAL, MSG_STATS, MSG_TRUTH, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
     decode_command, encode_display_rgb565, encode_joints, encode_score, encode_stats,
 };
+use ozton_sim_core::{field::ScoreBreakdown, local_socket::UnixStream};
 
 pub struct IpcClient {
     stream: Option<UnixStream>,
@@ -24,7 +21,7 @@ pub struct IpcClient {
 
 impl IpcClient {
     pub fn connect_from_env() -> Self {
-        let stream = std::env::var("OZTON_SIM_SOCKET").ok().and_then(|path| {
+        let stream = std::env::var_os("OZTON_SIM_SOCKET").and_then(|path| {
             let s = UnixStream::connect(&path).ok()?;
             let _ = s.set_nonblocking(true);
             Some(s)

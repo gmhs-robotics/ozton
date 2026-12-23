@@ -48,7 +48,6 @@ impl App {
             .unwrap_or_default();
         let mut app = Self {
             prefs,
-            #[cfg(unix)]
             ipc: ozton_cli::instance::HubServer::start(),
             ..Self::default()
         };

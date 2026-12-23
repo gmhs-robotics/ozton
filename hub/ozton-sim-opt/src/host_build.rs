@@ -13,7 +13,7 @@ use crate::OptError;
 /// Check the current sources with Cargo every run and reuse its incremental artifacts.
 pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
     let root = project_root.canonicalize()?;
-    let manifest_path = root.join("Cargo.toml");
+    let manifest_path = root.join("Cargo.toml").canonicalize()?;
     let manifest: toml::Table = fs::read_to_string(&manifest_path)?
         .parse()
         .map_err(|error| OptError::Sim(format!("{}: {error}", manifest_path.display())))?;
@@ -98,7 +98,10 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
     let mut executables = stdout.lines().filter_map(|line| {
         let message: Value = serde_json::from_str(line).ok()?;
         if message.get("reason")?.as_str()? != "compiler-artifact"
-            || Path::new(message.get("manifest_path")?.as_str()?) != manifest_path
+            || Path::new(message.get("manifest_path")?.as_str()?)
+                .canonicalize()
+                .ok()?
+                != manifest_path
             || !message
                 .pointer("/target/kind")?
                 .as_array()?
@@ -204,6 +207,8 @@ fn host_target_triple() -> Result<&'static str, OptError> {
         ("linux", "aarch64") => Ok("aarch64-unknown-linux-gnu"),
         ("macos", "x86_64") => Ok("x86_64-apple-darwin"),
         ("macos", "aarch64") => Ok("aarch64-apple-darwin"),
+        ("windows", "x86_64") => Ok("x86_64-pc-windows-msvc"),
+        ("windows", "aarch64") => Ok("aarch64-pc-windows-msvc"),
         (os, arch) => Err(OptError::Sim(format!(
             "Host simulator is unavailable for {os}/{arch}"
         ))),

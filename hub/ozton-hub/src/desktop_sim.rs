@@ -1,9 +1,7 @@
 //! Native host autonomous and driver physics simulator runner.
 
-#[cfg(unix)]
 mod dashboard;
 mod gamepad;
-#[cfg(unix)]
 mod ipc;
 mod practice;
 
@@ -15,7 +13,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(unix)]
 pub use ipc::{SimStatus, SimView};
 use ozton_sim_core::{
     protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
@@ -118,13 +115,10 @@ pub struct Sim {
     pub seed: u64,
     build_rx: Option<mpsc::Receiver<Result<PathBuf, String>>>,
     child: Option<Child>,
-    #[cfg(unix)]
     bridge: Option<ipc::IpcBridge>,
-    #[cfg(unix)]
     socket_dir: Option<tempfile::TempDir>,
     last_capture: Option<PathBuf>,
     last_error: Option<String>,
-    #[cfg(unix)]
     last_view: Option<Arc<std::sync::Mutex<Arc<SimView>>>>,
     practice: practice::Practice,
     pads: gamepad::Gamepads,
@@ -147,13 +141,10 @@ impl Default for Sim {
             seed: 0x2800_2A00_CAFE_BABE,
             build_rx: None,
             child: None,
-            #[cfg(unix)]
             bridge: None,
-            #[cfg(unix)]
             socket_dir: None,
             last_capture: None,
             last_error: None,
-            #[cfg(unix)]
             last_view: None,
             practice: Default::default(),
             pads: Default::default(),
@@ -180,12 +171,9 @@ impl Sim {
     }
 
     pub fn touch(&self, x: i16, y: i16) {
-        #[cfg(unix)]
         if let Some(bridge) = &self.bridge {
             bridge.send(ipc::SimCommand::Touch(x, y));
         }
-        #[cfg(not(unix))]
-        let _ = (x, y);
     }
 
     pub fn effective_field_id(&self) -> &str {
@@ -249,14 +237,12 @@ impl Sim {
     }
 
     pub fn capture_path(&self) -> Option<&Path> {
-        #[cfg(unix)]
         if let Some(b) = &self.bridge {
             return Some(b.capture_path.as_path());
         }
         self.last_capture.as_deref()
     }
 
-    #[cfg(unix)]
     pub fn view(&self) -> Option<Arc<SimView>> {
         self.bridge
             .as_ref()
@@ -265,13 +251,11 @@ impl Sim {
             .and_then(|view| view.lock().ok().map(|view| Arc::clone(&view)))
     }
 
-    #[cfg(unix)]
     pub fn status(&self) -> Option<SimStatus> {
         let s = self.bridge.as_ref()?.status.lock().ok()?.clone();
         s.received.then_some(s)
     }
 
-    #[cfg(unix)]
     pub fn load_params(&self, params: PhysicsParams) {
         if self.running() {
             if let Some(bridge) = &self.bridge {
@@ -284,7 +268,6 @@ impl Sim {
         if !self.running() {
             return false;
         }
-        #[cfg(unix)]
         if let Some(s) = self.status() {
             return (s.comp_status & 0x03) == 0;
         }
@@ -294,13 +277,11 @@ impl Sim {
     pub fn stop(&mut self) {
         self.ui_controller = ControllerInput::default();
         self.last_sent_controllers = [ControllerInput::idle(0), ControllerInput::idle(1)];
-        #[cfg(unix)]
         if let Some(bridge) = self.bridge.take() {
             self.last_capture = Some(bridge.capture_path.clone());
             self.last_view = Some(Arc::clone(&bridge.view));
             bridge.send(ipc::SimCommand::Quit);
         }
-        #[cfg(unix)]
         {
             self.socket_dir = None;
         }
@@ -335,7 +316,6 @@ impl Sim {
         if let Some(child) = self.child.as_mut() {
             if let Ok(Some(_status)) = child.try_wait() {
                 self.child = None;
-                #[cfg(unix)]
                 if let Some(b) = &self.bridge {
                     self.last_capture = Some(b.capture_path.clone());
                 }
@@ -397,7 +377,6 @@ impl Sim {
 
         let refresh = self.last_controller_send.elapsed() >= CONTROLLER_SEND_INTERVAL;
         if refresh || inputs != self.last_sent_controllers {
-            #[cfg(unix)]
             if let Some(bridge) = &self.bridge {
                 for input in inputs {
                     bridge.send(ipc::SimCommand::Controller(input));
@@ -409,69 +388,53 @@ impl Sim {
     }
 
     fn spawn_binary(&mut self, root: &Path, binary: &Path) -> Result<(), String> {
-        #[cfg(not(unix))]
-        {
-            let _ = (root, binary);
-            return Err("Simulator IPC requires Unix sockets".into());
-        }
-        #[cfg(unix)]
-        {
-            let runs_dir = root.join("runs");
-            std::fs::create_dir_all(&runs_dir)
-                .map_err(|error| format!("Could not create runs folder: {error}"))?;
-            let capture_path = runs_dir.join(crate::desktop_field::capture_name("sim"));
-            let sock_dir = {
-                let tmp = std::env::temp_dir();
-                if tmp.as_os_str().len() <= 60 {
-                    tmp
-                } else {
-                    PathBuf::from("/tmp")
-                }
-            };
-            let socket_dir = tempfile::Builder::new()
-                .prefix("ozton-sim-")
-                .tempdir_in(sock_dir)
-                .map_err(|error| format!("Could not create simulator socket directory: {error}"))?;
-            let socket_path = socket_dir.path().join("ipc.sock");
+        let runs_dir = root.join("runs");
+        std::fs::create_dir_all(&runs_dir)
+            .map_err(|error| format!("Could not create runs folder: {error}"))?;
+        let capture_path = runs_dir.join(crate::desktop_field::capture_name("sim"));
+        let socket_dir = tempfile::Builder::new()
+            .prefix("ozton-sim-")
+            .tempdir_in(ozton_sim_core::local_socket::temp_root())
+            .map_err(|error| format!("Could not create simulator socket directory: {error}"))?;
+        let socket_path = socket_dir.path().join("ipc.sock");
 
-            let bridge = ipc::IpcBridge::bind(socket_path.clone(), capture_path)?;
-            let mut cmd = Command::new(binary);
-            self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
-            if let Some(timing) = self.practice.active {
-                cmd.env(
-                    "OZTON_SIM_TIMING",
-                    serde_json::to_string(&timing).map_err(|e| e.to_string())?,
-                );
-            }
+        let bridge = ipc::IpcBridge::bind(socket_path.clone(), capture_path)?;
+        let mut cmd = Command::new(binary);
+        self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
+        if let Some(timing) = self.practice.active {
             cmd.env(
-                "OZTON_SIM_FIDELITY",
-                serde_json::to_string(&self.practice.fidelity).map_err(|e| e.to_string())?,
+                "OZTON_SIM_TIMING",
+                serde_json::to_string(&timing).map_err(|e| e.to_string())?,
             );
-            cmd.env_remove("OZTON_SIM_START_POSE");
-            if self.practice.custom {
-                let [x, y, h] = self.start_pose();
-                cmd.env("OZTON_SIM_START_POSE", format!("{x},{y},{h}"));
-            }
-            let child = cmd
-                .current_dir(root)
-                .env("OZTON_SIM_SOCKET", &socket_path)
-                .env("OZTON_SIM_FIELD", self.effective_field_id())
-                .env("OZTON_SIM_ROUTE", &self.route)
-                .env("OZTON_SIM_MODE", self.mode.env_name())
-                .env("OZTON_SIM_SPEED", self.speed.env_name())
-                .env("OZTON_SIM_SEED", self.seed.to_string())
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| format!("Could not start simulated robot binary: {e}"))?;
-
-            self.last_view = None;
-            self.socket_dir = Some(socket_dir);
-            self.bridge = Some(bridge);
-            self.child = Some(child);
-            Ok(())
         }
+        cmd.env(
+            "OZTON_SIM_FIDELITY",
+            serde_json::to_string(&self.practice.fidelity).map_err(|e| e.to_string())?,
+        );
+        cmd.env_remove("OZTON_SIM_START_POSE");
+        if self.practice.custom {
+            let [x, y, h] = self.start_pose();
+            cmd.env("OZTON_SIM_START_POSE", format!("{x},{y},{h}"));
+        }
+        let child = cmd
+            .current_dir(root)
+            .env("OZTON_SIM_SOCKET", &socket_path)
+            .env("OZTON_SIM_FIELD", self.effective_field_id())
+            .env("OZTON_SIM_ROUTE", &self.route)
+            .env("OZTON_SIM_MODE", self.mode.env_name())
+            .env("OZTON_SIM_SPEED", self.speed.env_name())
+            .env("OZTON_SIM_SEED", self.seed.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Could not start simulated robot binary: {e}"))?;
+
+        self.last_view = None;
+        self.socket_dir = Some(socket_dir);
+        self.bridge = Some(bridge);
+        self.child = Some(child);
+        Ok(())
     }
 
     pub fn toolbar(&mut self, ui: &mut Form, root: Option<&Path>) -> Option<PathBuf> {
@@ -527,7 +490,6 @@ impl Sim {
             }
         });
         if self.speed != prev_speed {
-            #[cfg(unix)]
             if let Some(bridge) = &self.bridge {
                 bridge.send(ipc::SimCommand::SetSpeed(self.speed.to_protocol()));
             }
@@ -555,7 +517,6 @@ impl Sim {
             if ui.button("Stop") {
                 self.stop();
             }
-            #[cfg(unix)]
             if let Some(bridge) = &self.bridge {
                 let comp = self
                     .status()
@@ -608,7 +569,6 @@ impl Sim {
             ui.weak("Working…");
             ui.colored_label(p.yellow, "Building host sim binary…");
         } else if self.running() {
-            #[cfg(unix)]
             if let Some(s) = self.status() {
                 if s.colliding {
                     ui.colored_label(p.yellow, format!("CONTACT · {:.1}s", s.time_s));
@@ -625,7 +585,6 @@ impl Sim {
             }
         }
 
-        #[cfg(unix)]
         if let Some(v) = self.view() {
             if v.rows > 0 {
                 ui.label(format!(
@@ -647,7 +606,6 @@ impl Sim {
             ui.colored_label(p.red, err);
         }
         if self.running() {
-            #[cfg(unix)]
             if let Some(stats) = self.status().and_then(|s| s.stats) {
                 self.dashboard(ui, &stats);
             }

@@ -41,3 +41,5 @@ pub use spec::{
     WheelSurfaceKind, add_wheel_assembly, fit_custom_mesh_colliders, quat_from_z_to, quat_mul,
 };
 pub use vex_specs::{MassBreakdown, MassMode, MaterialKind};
+
+pub mod local_socket;

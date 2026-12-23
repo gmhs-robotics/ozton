@@ -4,7 +4,6 @@
 
 use std::{
     io::{ErrorKind, Read, Write},
-    os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
     sync::{mpsc, Arc, Mutex},
     thread,
@@ -12,6 +11,7 @@ use std::{
 };
 
 use ozton_sim_core::{
+    local_socket::{UnixListener, UnixStream},
     protocol::{
         encode_frame, ControllerInput, SimSpeed, TruthSnapshot, CMD_CONTROLLER, CMD_LOAD_PARAMS,
         CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_SPEED, CMD_TOUCH,
@@ -74,7 +74,9 @@ impl IpcBridge {
         let _ = std::fs::remove_file(&socket_path);
         let listener = UnixListener::bind(&socket_path)
             .map_err(|e| format!("Could not bind sim IPC socket: {e}"))?;
-        let _ = listener.set_nonblocking(true);
+        listener
+            .set_nonblocking(true)
+            .map_err(|e| format!("Could not configure sim IPC socket: {e}"))?;
 
         let status = Arc::new(Mutex::new(SimStatus::default()));
         let view = Arc::new(Mutex::new(Arc::new(SimView::default())));

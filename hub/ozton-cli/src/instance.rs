@@ -1,5 +1,5 @@
 //! Single-instance local IPC bridge between a running Ozton Hub GUI and MCP/CLI agents.
-//! Uses a local Unix domain socket (never a network port) plus an exclusive lock file.
+//! Uses a local filesystem socket (never a network port) plus an exclusive lock file.
 use std::{
     fs::{self, File},
     io::{BufRead, BufReader, Write},
@@ -10,6 +10,7 @@ use std::{
 };
 
 use fs2::FileExt;
+use ozton_sim_core::local_socket::{UnixListener, UnixStream};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -40,12 +41,17 @@ pub struct HubSnapshot {
 }
 
 pub fn runtime_dir() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
+    if let Some(path) = std::env::var_os("OZTON_RUNTIME_DIR").filter(|path| !path.is_empty()) {
+        return path.into();
+    }
+    #[cfg(windows)]
+    let runtime = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    #[cfg(unix)]
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
-        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("ozton-hub")
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")));
+    runtime.unwrap_or_else(std::env::temp_dir).join("ozton-hub")
 }
 
 pub fn socket_path() -> PathBuf {
@@ -56,20 +62,16 @@ fn lock_path() -> PathBuf {
     runtime_dir().join("hub.lock")
 }
 
-#[cfg(unix)]
 pub struct HubServer {
     snapshot: Arc<RwLock<HubSnapshot>>,
     _lock: File,
     socket: PathBuf,
 }
 
-#[cfg(unix)]
 impl HubServer {
     /// Claim single-instance ownership and start the local IPC listener.
     /// Returns `None` if another Hub instance already owns the lock.
     pub fn start() -> Option<Self> {
-        use std::os::unix::net::UnixListener;
-
         let dir = runtime_dir();
         fs::create_dir_all(&dir).ok()?;
         let lock = fs::OpenOptions::new()
@@ -108,15 +110,13 @@ impl HubServer {
     }
 }
 
-#[cfg(unix)]
 impl Drop for HubServer {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.socket);
     }
 }
 
-#[cfg(unix)]
-fn handle_client(mut stream: std::os::unix::net::UnixStream, shared: &Arc<RwLock<HubSnapshot>>) {
+fn handle_client(mut stream: UnixStream, shared: &Arc<RwLock<HubSnapshot>>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let Ok(reader_stream) = stream.try_clone() else {
@@ -141,7 +141,6 @@ fn handle_client(mut stream: std::os::unix::net::UnixStream, shared: &Arc<RwLock
     let _ = stream.flush();
 }
 
-#[cfg(unix)]
 fn handle_request(request: &Value, shared: &Arc<RwLock<HubSnapshot>>) -> Value {
     let Ok(guard) = shared.read() else {
         return json!({"ok": false, "error": "Hub state lock poisoned"});
@@ -187,10 +186,7 @@ fn handle_request(request: &Value, shared: &Arc<RwLock<HubSnapshot>>) -> Value {
     }
 }
 
-#[cfg(unix)]
 fn send_ipc(request: &Value) -> Option<Value> {
-    use std::os::unix::net::UnixStream;
-
     let mut stream = UnixStream::connect(socket_path()).ok()?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
@@ -200,11 +196,6 @@ fn send_ipc(request: &Value) -> Option<Value> {
     let mut line = String::new();
     BufReader::new(stream).read_line(&mut line).ok()?;
     serde_json::from_str(&line).ok()
-}
-
-#[cfg(not(unix))]
-fn send_ipc(_request: &Value) -> Option<Value> {
-    None
 }
 
 /// Query the single running Ozton Hub instance for its current workspace state.

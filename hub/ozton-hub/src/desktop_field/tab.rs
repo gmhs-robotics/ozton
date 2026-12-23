@@ -106,7 +106,6 @@ impl Tab {
                 ..Default::default()
             }),
             Source::Simulation(sim) => {
-                #[cfg(unix)]
                 let (session, report) =
                     sim.view()
                         .filter(|view| view.rows != 0)
@@ -116,8 +115,6 @@ impl Tab {
                                 Some(Arc::clone(&view.report)),
                             )
                         });
-                #[cfg(not(unix))]
-                let (session, report) = (None, None);
                 Some(Telemetry {
                     session,
                     report,

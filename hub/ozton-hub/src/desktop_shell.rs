@@ -146,7 +146,6 @@ impl Render for Hub {
         }
         let m = &mut self.model;
         m.poll(dt);
-        #[cfg(unix)]
         m.sync_ipc();
         m.poll_robot_sim_config();
         m.field

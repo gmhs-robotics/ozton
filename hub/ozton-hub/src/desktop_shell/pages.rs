@@ -74,7 +74,6 @@ impl Model {
                     if let Some(r) = root {
                         self.sim_config.reload(r);
                     }
-                    #[cfg(unix)]
                     for sim in self.field.sims() {
                         sim.load_params(params);
                     }

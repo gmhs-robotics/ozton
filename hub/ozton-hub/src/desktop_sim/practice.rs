@@ -1,8 +1,6 @@
 use ozton_sim_core::{competition::MatchTiming, SimFidelity};
 
-#[cfg(unix)]
-use super::ipc::SimCommand;
-use super::{route_display_name, Sim, SimMode};
+use super::{ipc::SimCommand, route_display_name, Sim, SimMode};
 use crate::Form;
 
 #[derive(Default)]
@@ -104,7 +102,6 @@ impl Sim {
                 });
             }
         });
-        #[cfg(unix)]
         if self.running() {
             if let (Some(t), Some(s)) = (self.practice.active, self.status()) {
                 let (_, remaining) = t.phase((s.time_s * 1000.0).round() as u64);
@@ -134,7 +131,6 @@ impl Sim {
             ui.toggle(&mut f.drag_and_stiction, "Drag and stiction");
             ui.weak("Turning off heat or discharge resets that hardware to cool or full.");
         });
-        #[cfg(unix)]
         if old != *f {
             if let Some(bridge) = &self.bridge {
                 bridge.send(SimCommand::Fidelity(*f));

@@ -25,6 +25,31 @@ nix develop .#hub -c cargo test --manifest-path hub/Cargo.toml -p ozton-analysis
 nix develop .#hub -c cargo fmt --manifest-path hub/Cargo.toml -- --check
 ```
 
+### Native Windows development
+
+Use 64-bit Windows, Rustup with the MSVC host toolchain, and Visual Studio Build
+Tools with the **Desktop development with C++** workload and Windows SDK.
+The checkout selects the pinned nightly in [rust-toolchain.toml](rust-toolchain.toml).
+See the [Rustup Windows setup guide](https://rust-lang.github.io/rustup/installation/windows-msvc.html).
+
+From the checkout in PowerShell:
+
+```powershell
+cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
+cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-cli -- capabilities
+cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
+```
+
+For firmware builds from Hub or CLI, select the direct Cargo build option.
+For host simulation, keep the Ozton source checkout available and set
+`OZTON_SIM_SDK_PATH` to its `hub/ozton-sim` folder if discovery fails.
+
+Windows local sockets have a 107-byte UTF-8 path limit. If your Windows profile
+path exceeds it, set `OZTON_RUNTIME_DIR` to the same short, private directory for
+Hub and CLI/MCP. For simulation, set `TMP` to a short, private directory.
+For companion pairing, enter the Windows host's private IPv4 address manually
+and allow inbound access to the selected port on the private network.
+
 ### Documentation (`docs/`)
 
 ```sh

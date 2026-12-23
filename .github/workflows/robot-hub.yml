@@ -8,14 +8,12 @@ on:
       - 'design/mark.svg'
       - 'examples/drivetrain-28002a/cad/**'
       - '.github/workflows/robot-hub.yml'
-      - 'robot/ozton-diagnostics/**'
-      - 'robot/ozton-math/**'
-      - 'robot/ozton-tracking/**'
-      - 'robot/ozton-motion/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'flake.nix'
+      - '.cargo/**'
+      - 'robot/**'
   pull_request:
     paths:
       - 'hub/**'
@@ -24,6 +22,10 @@ on:
       - 'examples/drivetrain-28002a/cad/**'
       - 'robot/**'
       - '.github/workflows/robot-hub.yml'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -62,3 +64,29 @@ jobs:
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo run --quiet -p ozton-cli -- mcp
       - run: cargo test --locked -p ozton-robot
       - run: cargo test --locked -p ozton-v5 --lib
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - name: Install Ozton pinned toolchain
+        shell: pwsh
+        run: |
+          $pin = (Get-Content rust-toolchain.toml | Select-String '^channel = "([^"]+)"$').Matches[0].Groups[1].Value
+          rustup toolchain install $pin --profile minimal --component rust-src
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "RUSTUP_TOOLCHAIN=$pin" >> $env:GITHUB_ENV
+      - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
+        with:
+          workspaces: |
+            . -> target
+            hub -> target
+          cache-bin: 'false'
+      - run: cargo check --workspace --all-targets --locked --features ozton/logging
+      - run: cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
+      - run: cargo check --manifest-path hub/Cargo.toml --workspace --all-targets --locked
+      - run: cargo test --manifest-path hub/Cargo.toml --locked -p ozton-hub --bin ozton-hub
+      - run: cargo test --manifest-path hub/Cargo.toml --locked -p ozton-cli --test standalone -- --ignored
