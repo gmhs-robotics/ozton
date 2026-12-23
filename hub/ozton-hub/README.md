@@ -135,6 +135,8 @@ The [HTML design reference](../../design/ozton-hub.html) shows the launcher and 
 
 Open the Rust application directory containing `Cargo.toml`, such as `override/`. `ozton.json` stores Hub metadata, CAD references, and the tag survey. `robot.yaml` stores hardware configuration. `Cargo.toml` owns the firmware package, binary, and V5 deployment metadata. Robot behavior stays in application Rust.
 
+Open **Behaviors** to create simulated teammate profiles for autonomous and driver runs. Press **Shift+A** on the canvas to add nodes, drag between sockets to connect them, and right-click an input to disconnect it. Assign a profile to a route and save it to the project’s `behaviors.json`. **Field → Simulation** shows assignments, stress tests, and run events.
+
 Use the top-right **Build**, **Upload**, and **Run** buttons from any workspace. **Build** stages a checksum-verified firmware binary and its provenance in `.ozton/builds/<id>/`. **Upload** builds and uploads to the selected Brain slot without starting it. **Run** builds, uploads, and starts the selected Brain slot. In **Firmware**, choose the logging profile, manage staged builds, or click **Upload selected** to transfer a previously staged artifact. USB capture must be stopped before the Hub can upload.
 
 Agent commands:

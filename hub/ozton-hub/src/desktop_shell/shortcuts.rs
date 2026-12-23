@@ -83,6 +83,7 @@ impl Hub {
         let viewport_focused = self.viewport_focused(window);
         let m = &mut self.model;
         if k.key == "escape" {
+            m.behaviors.view.cancel();
             self.menu = None;
             self.context_menu = None;
             self.appearance.dialog = None;
@@ -114,6 +115,20 @@ impl Hub {
                     m.start_upload()
                 }
                 (true, "r") if k.modifiers.shift && m.pipeline_blocked().is_none() => m.start_run(),
+                (true, "s") if m.page == Page::Behaviors && !m.busy() && m.behaviors.dirty() => {
+                    m.behaviors.save()
+                }
+                (false, "delete" | "backspace") if m.page == Page::Behaviors => {
+                    m.behaviors.remove()
+                }
+                (false, "home" | "f") if m.page == Page::Behaviors => m.behaviors.fit(),
+                (false, "a")
+                    if k.modifiers.shift
+                        && m.page == Page::Behaviors
+                        && !m.behaviors.name.is_empty() =>
+                {
+                    m.behaviors.view.menu = true
+                }
                 (false, "home") => {
                     let id = if m.page == Page::Robot {
                         0

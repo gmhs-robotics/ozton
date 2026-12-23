@@ -50,7 +50,12 @@ impl Action {
 
     fn enabled(self, app: &App) -> bool {
         match self {
-            Self::New => !app.busy() && !app.dirty && !app.description.has_changes(),
+            Self::New => {
+                !app.busy()
+                    && !app.dirty
+                    && !app.description.has_changes()
+                    && !app.behaviors.dirty()
+            }
             Self::Open => !app.busy(),
             Self::CloseProject => app.project.is_some() && !app.busy() && !app.field.usb_active(),
             Self::Save => app.project.is_some() && app.dirty,

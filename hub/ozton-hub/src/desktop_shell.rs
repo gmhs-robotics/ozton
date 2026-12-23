@@ -1,5 +1,6 @@
 //! Native GPUI application lifecycle and workspace routing.
 mod appearance;
+mod behavior_workspace;
 mod brain_overlay;
 mod command_palette;
 mod context_menu;

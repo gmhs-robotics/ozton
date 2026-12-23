@@ -20,7 +20,8 @@ impl Hub {
         let m = &mut self.model;
         let vw = f32::from(w.viewport_size().width);
         let layout = crate::theme::responsive_layout(vw / m.prefs.ui_scale());
-        let launch = m.project.is_none() && matches!(m.page, Page::Robot | Page::Deploy);
+        let launch =
+            m.project.is_none() && matches!(m.page, Page::Robot | Page::Deploy | Page::Behaviors);
         let scene = !launch && matches!(m.page, Page::Field | Page::Robot);
         let sidebar = if layout.inspector_overlay {
             m.field.show_inspector_drawer
@@ -49,7 +50,9 @@ impl Hub {
                 }
                 center = center.child(stage.child(self.viewports(p, w, cx)));
             }
-            if !scene || sidebar {
+            if page == Page::Behaviors {
+                center = center.child(self.behavior_workspace(p, w, cx));
+            } else if !scene || sidebar {
                 let page_body = match page {
                     Page::Deploy => self.deploy_view(p, w, cx).into_any_element(),
                     Page::Runs => self.runs_view(p, w, cx).into_any_element(),

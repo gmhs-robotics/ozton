@@ -1,0 +1,108 @@
+use super::*;
+impl Hub {
+    pub(super) fn graph_board(&self, p: Palette, active: &[String], cx: &Context<Self>) -> Div {
+        let editor = &self.model.behaviors;
+        let view = &editor.view;
+        let mut board = div()
+            .id("behavior-graph")
+            .absolute()
+            .size_full()
+            .overflow_hidden()
+            .bg(p.deep)
+            .child(wires::background(editor, p, active, cx));
+        for n in editor.ordered() {
+            board = board.child(cards::card(
+                n,
+                view,
+                p,
+                editor.selected == n.id,
+                active.contains(&n.id),
+            ));
+        }
+        if editor.nodes().is_empty() {
+            let msg = if editor.name.is_empty() {
+                "Name a profile and choose Create to begin."
+            } else {
+                "Choose Add node or press Shift+A"
+            };
+            board = board.child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .child(icon("nodes", p.accent))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Build a behavior"),
+                    )
+                    .child(div().text_color(p.dim).child(msg)),
+            );
+        }
+        for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {
+            board = board.on_mouse_down(
+                button,
+                cx.listener(move |h, e: &MouseDownEvent, w, cx| {
+                    h.focus.focus(w, cx);
+                    let ed = &mut h.model.behaviors;
+                    ed.down(
+                        ed.view.local(e.position),
+                        button == MouseButton::Middle,
+                        button == MouseButton::Right,
+                    );
+                    cx.notify()
+                }),
+            );
+            if button != MouseButton::Right {
+                board = board
+                    .on_mouse_up(
+                        button,
+                        cx.listener(|h, e: &MouseUpEvent, _, cx| {
+                            let ed = &mut h.model.behaviors;
+                            ed.release(ed.view.local(e.position));
+                            cx.notify()
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        button,
+                        cx.listener(|h, _, _, cx| {
+                            if h.model.behaviors.view.wire().is_some() {
+                                cx.notify()
+                            }
+                            h.model.behaviors.view.stop_drag()
+                        }),
+                    );
+            }
+        }
+        board = board
+            .on_mouse_move(cx.listener(|h, e: &MouseMoveEvent, _, cx| {
+                let ed = &mut h.model.behaviors;
+                if ed.motion(ed.view.local(e.position)) {
+                    cx.notify()
+                }
+            }))
+            .on_scroll(cx.listener(|h, e: &ScrollEvent, _, cx| {
+                let view = &mut h.model.behaviors.view;
+                let wheel = f32::from(e.delta.pixel_delta(px(36.)).y);
+                view.zoom_at(view.local(e.position), (wheel * 0.0015).exp());
+                cx.stop_propagation();
+                cx.notify()
+            }))
+            .on_pinch(cx.listener(|h, e: &PinchEvent, _, cx| {
+                let view = &mut h.model.behaviors.view;
+                view.zoom_at(view.local(e.position), 1. + e.delta);
+                cx.notify()
+            }));
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(board)
+            .when(view.menu, |el| el.child(self.add_menu(p, cx)))
+    }
+}
