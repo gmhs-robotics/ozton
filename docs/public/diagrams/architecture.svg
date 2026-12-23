@@ -51,7 +51,7 @@
   <rect x="560" y="82" width="232" height="118" rx="6" fill="#1B1D22" stroke="#3A3C43"/>
   <text x="576" y="106" fill="#53CCE9" font-size="10.5" font-weight="600">hub/</text>
   <text x="576" y="123" fill="#ECECEE" font-size="12.5" font-weight="600">Desktop Hub &amp; CLI</text>
-  <text x="576" y="142" fill="#B7BAC4" font-size="10">• 3D field replay &amp; tuning</text>
+  <text x="576" y="142" fill="#B7BAC4" font-size="10">• 3D field replay &amp; diagnostics</text>
   <text x="576" y="159" fill="#B7BAC4" font-size="10">• Rapier 3D + Onshape sim</text>
   <text x="576" y="176" fill="#B7BAC4" font-size="10">• Build, upload &amp; MCP server</text>
 
