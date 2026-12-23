@@ -36,7 +36,12 @@ impl SimConfigPanel {
                         Err(error) => self.status_msg = Some((false, error.to_string())),
                     }
                 }
-                if ui.button(if self.dirty { "Discard model edits" } else { "Reload model" }) && !busy {
+                if ui.button(if self.dirty {
+                    "Discard model edits"
+                } else {
+                    "Reload model"
+                }) && !busy
+                {
                     self.status_msg = None;
                     self.reload(root);
                 }

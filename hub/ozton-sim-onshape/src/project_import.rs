@@ -159,6 +159,8 @@ impl PreparedImport {
                 bundle.import_legacy_hardware(robot, Default::default())?;
             }
         }
+        let auto = bundle.auto_connect_ozton_bands();
+        report.warnings.extend(auto.warnings);
         bundle.validate_hardware()?;
 
         Ok(Self {
@@ -282,6 +284,27 @@ fn preserve_configuration(
             ));
         }
     }
+    ov.components.polycarbonates.retain(|id, poly| {
+        if !same_assembly {
+            warnings.push(format!(
+                "Dropped saved polycarbonate component '{id}' after switching assemblies"
+            ));
+            return false;
+        }
+        if let Some(body) = constraints
+            .bodies
+            .iter()
+            .find(|body| body.occurrences.contains(&poly.occurrence))
+        {
+            poly.body_id.clone_from(&body.id);
+            true
+        } else {
+            warnings.push(format!(
+                "Dropped saved polycarbonate component '{id}': its CAD occurrence was removed"
+            ));
+            false
+        }
+    });
     bundle.hardware.components.retain(|id, part| match &part.attachment {
         Attachment::Cad => {
             let keep = same_assembly && constraints.component_kind(id) == Some(part.kind);

@@ -2,12 +2,11 @@ mod companion_menu;
 mod layout;
 mod panes;
 mod source_controls;
-use super::{Data, Source, SplitMode, Workspace};
+use super::{Source, SplitMode, Workspace};
 use crate::{App, Form, Page};
 
 impl App {
     pub(crate) fn field_inspector(&mut self, ui: &mut Form) {
-        self.run_comparison_ui(ui);
         if self.field.comparison.open {
             if let Some((id, time)) = self.field.comparison.ui(ui, &self.field.tabs) {
                 self.field.focus(id);
@@ -17,37 +16,50 @@ impl App {
             }
             return;
         }
-        if let Some(id) = self.field.active {
-            ui.scope(id, |ui| {
-                // 1. Primary actions, competition mode & start position FIRST
+        let inspector_tab = self.field.inspector_tab;
+        let Some(id) = self.field.active else {
+            if inspector_tab == 3 {
+                self.run_comparison_ui(ui);
+            } else {
+                ui.panel(|ui| {
+                    ui.weak("Open a recording or start a simulation from Sources.");
+                });
+            }
+            return;
+        };
+
+        ui.scope((id, inspector_tab), |ui| match inspector_tab {
+            // 0: Control & Pose
+            0 => {
                 self.source_controls(ui, id);
-                self.replay_diagnostics(ui, id);
                 if let Some(tab) = self.field.tab_mut(id) {
-                    // 2. Compact 3-column pose summary
                     tab.summary_inspector(ui);
-                    // 3. Driving hint, battery & details (collapsed)
-                    match &mut tab.source {
-                        Source::Camera(view) => {
-                            view.controls(ui);
-                            if ui.button(view.follow_label()) {
-                                view.toggle_follow(&mut tab.replay);
-                            }
-                        }
-                        _ => tab.display_card(ui),
-                    }
-                    tab.properties(ui);
-                    if let Some(Data::Telemetry(data)) = &tab.data {
-                        if let Some(s) = &data.session {
-                            tab.replay.initialize_channels(s);
-                            if tab.replay.show_plots {
-                                tab.replay.plots(ui, s);
-                            }
-                        }
-                    }
+                    tab.control_section(ui);
                 }
-            });
-        }
+            }
+            // 1: Display & Overlays
+            1 => {
+                if let Some(tab) = self.field.tab_mut(id) {
+                    tab.display_section(ui);
+                }
+            }
+            // 2: Telemetry & Motion
+            2 => {
+                if let Some(tab) = self.field.tab_mut(id) {
+                    tab.telemetry_section(ui);
+                }
+            }
+            // 3: Events, Logs & Diagnostics
+            _ => {
+                if let Some(tab) = self.field.tab_mut(id) {
+                    tab.logs_section(ui);
+                }
+                self.replay_diagnostics(ui, id);
+                self.run_comparison_ui(ui);
+            }
+        });
     }
+
     pub(crate) fn confirm_session_close(&mut self, ui: &mut Form) {
         if let Some(id) = self.field.pending_close {
             ui.heading("Stop this active session?");
@@ -60,6 +72,7 @@ impl App {
             }
         }
     }
+
     pub(crate) fn update_sim_input(&mut self, ctx: &crate::desktop_shell::Keys) {
         let active = (self.page == Page::Field && !self.modal_open())
             .then_some(self.field.active)

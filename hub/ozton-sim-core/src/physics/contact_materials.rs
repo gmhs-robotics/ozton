@@ -5,9 +5,10 @@ use rapier3d_f64::prelude::*;
 use crate::materials::{ContactMaterial, DEFAULT_PEAK_SLIP_MPS, friction_between};
 
 // Rapier exposes a single u128 for collider metadata. Keep the field/robot tag in
-// the low 64 bits and use the upper bits for the material and wheel-solver flag.
+// the low 64 bits and use the upper bits for the material, wheel-solver, and optical flags.
 const MATERIAL_SHIFT: u32 = 64;
 const WHEEL_FLAG: u128 = 1 << 72;
+const OPTICAL_CLEAR_FLAG: u128 = 1 << 73;
 
 pub(super) fn collider_material(
     collider: ColliderBuilder,
@@ -15,10 +16,23 @@ pub(super) fn collider_material(
     material: ContactMaterial,
     wheel: bool,
 ) -> ColliderBuilder {
+    robot_collider_material(collider, tag, material, wheel, false)
+}
+
+pub(super) fn robot_collider_material(
+    collider: ColliderBuilder,
+    tag: u128,
+    material: ContactMaterial,
+    wheel: bool,
+    optically_clear: bool,
+) -> ColliderBuilder {
     debug_assert!(tag <= u64::MAX as u128);
     let mut data = tag | (material as u128) << MATERIAL_SHIFT;
     if wheel {
         data |= WHEEL_FLAG;
+    }
+    if optically_clear {
+        data |= OPTICAL_CLEAR_FLAG;
     }
     collider
         .user_data(data)
@@ -36,6 +50,10 @@ pub(super) fn material(collider: &Collider) -> ContactMaterial {
 
 pub(super) fn is_wheel(collider: &Collider) -> bool {
     collider.user_data & WHEEL_FLAG != 0
+}
+
+pub(super) fn is_optically_clear(collider: &Collider) -> bool {
+    collider.user_data & OPTICAL_CLEAR_FLAG != 0
 }
 
 pub(super) struct MaterialHooks;

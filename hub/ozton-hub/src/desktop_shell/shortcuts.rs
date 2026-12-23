@@ -76,14 +76,21 @@ impl Hub {
         }
     }
     pub(super) fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.handle_settings_key(e, window, cx) {
+            return;
+        }
         let k = &e.keystroke;
         let viewport_focused = self.viewport_focused(window);
         let m = &mut self.model;
         if k.key == "escape" {
             self.menu = None;
             self.context_menu = None;
+            self.appearance.dialog = None;
+            m.v5.popover_open = false;
             m.command = None;
+            self.palette.was_open = false;
             m.show_new = false;
+            m.robot_ui.clear_modes();
             self.focus.focus(window, cx);
         }
         if !(self.focus.is_focused(window) || viewport_focused) || m.modal_open() {
@@ -93,25 +100,20 @@ impl Hub {
         self.keys.modifiers = k.modifiers;
         if !e.is_held {
             match (k.modifiers.control || k.modifiers.platform, k.key.as_str()) {
+                (true, ",") => {
+                    self.toggle_settings(window, cx);
+                    cx.notify();
+                    return;
+                }
                 (false, "f1") | (true, "p" | "k") => m.open_quick_actions(),
                 (true, "o") if !m.recordings.busy() => m.open_recording(),
                 (true, "q" | "w") => m.request_close(),
                 (false, "f5") if m.project.is_some() => m.run_recording(),
                 (true, "b") if k.modifiers.shift && m.build_blocked().is_none() => m.start_build(),
-                (true, "u")
-                    if k.modifiers.shift
-                        && m.page == Page::Deploy
-                        && m.pipeline_blocked().is_none() =>
-                {
+                (true, "u") if k.modifiers.shift && m.pipeline_blocked().is_none() => {
                     m.start_upload()
                 }
-                (true, "r")
-                    if k.modifiers.shift
-                        && m.page == Page::Deploy
-                        && m.pipeline_blocked().is_none() =>
-                {
-                    m.start_run()
-                }
+                (true, "r") if k.modifiers.shift && m.pipeline_blocked().is_none() => m.start_run(),
                 (false, "home") => {
                     let id = if m.page == Page::Robot {
                         0

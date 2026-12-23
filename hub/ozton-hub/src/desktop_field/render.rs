@@ -28,7 +28,7 @@ impl Replay {
                     Some(truth.pose),
                     scene::registered_estimate(session, self.t),
                     frame.bodies().as_ref(),
-                    sim_events::sim_score_at(session, self.t).as_ref(),
+                    sim_events::override_score_at(session, self.t, data.layout).as_ref(),
                     sim_events::screen_plane_at(session, self.t),
                     truth.colliding,
                 );

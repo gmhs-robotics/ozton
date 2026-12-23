@@ -24,6 +24,7 @@ fn reimport_rebinds_recorded_motion_and_reports_replaced_occurrences() {
         transform: Mat4::IDENTITY,
         path: vec![occurrence.into()],
         nodes: vec![node],
+        label: occurrence.into(),
     };
     let mut bytes = FILE_HEADER.to_vec();
     let mut frame = Vec::new();

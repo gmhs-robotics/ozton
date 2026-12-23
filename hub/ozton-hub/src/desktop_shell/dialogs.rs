@@ -1,6 +1,7 @@
 use navigator::button;
 
 use super::*;
+use crate::theme::ui_px;
 impl Hub {
     pub(super) fn dialog(&mut self, p: Palette, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let m = &mut self.model;
@@ -85,7 +86,7 @@ impl Hub {
             overlay = overlay.child(
                 div()
                     .id("dialog")
-                    .w(px(412.))
+                    .w(ui_px(412.))
                     .max_h(relative(0.85))
                     .overflow_y_scroll()
                     .bg(p.panel)

@@ -57,8 +57,8 @@ impl SceneRenderer {
         });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("ozton-3d-sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
 
@@ -145,9 +145,12 @@ impl SceneRenderer {
         };
         let make_color_pipe = |label,
                                entry,
+                               frag_entry,
                                buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
                                topology,
-                               cull_mode| {
+                               cull_mode,
+                               depth_write,
+                               blend| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&color_layout),
@@ -159,10 +162,10 @@ impl SceneRenderer {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &color_shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(frag_entry),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: offscreen_format,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        blend: Some(blend),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                     compilation_options: Default::default(),
@@ -175,7 +178,7 @@ impl SceneRenderer {
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: wgpu::TextureFormat::Depth32Float,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(depth_write),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: Default::default(),
                     bias: Default::default(),
@@ -195,31 +198,228 @@ impl SceneRenderer {
         let tri_inst_double = make_color_pipe(
             "ozton-3d-tri-inst-double",
             "vs_static",
+            "fs_main",
             &inst_buffers,
             wgpu::PrimitiveTopology::TriangleList,
             None,
+            true,
+            wgpu::BlendState::ALPHA_BLENDING,
         );
         let tri_inst_cull = make_color_pipe(
             "ozton-3d-tri-inst-cull",
             "vs_static",
+            "fs_main",
             &inst_buffers,
             wgpu::PrimitiveTopology::TriangleList,
             Some(wgpu::Face::Back),
+            true,
+            wgpu::BlendState::ALPHA_BLENDING,
+        );
+        let tri_inst_trans_double = make_color_pipe(
+            "ozton-3d-tri-inst-trans-double",
+            "vs_static",
+            "fs_translucent",
+            &inst_buffers,
+            wgpu::PrimitiveTopology::TriangleList,
+            None,
+            false,
+            wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
+        );
+        let tri_inst_trans_cull = make_color_pipe(
+            "ozton-3d-tri-inst-trans-cull",
+            "vs_static",
+            "fs_translucent",
+            &inst_buffers,
+            wgpu::PrimitiveTopology::TriangleList,
+            Some(wgpu::Face::Back),
+            false,
+            wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING,
         );
         let dyn_tri_pipe = make_color_pipe(
             "ozton-3d-dyn-tri",
             "vs_dynamic",
+            "fs_main",
             &dyn_buffers,
             wgpu::PrimitiveTopology::TriangleList,
             None,
+            true,
+            wgpu::BlendState::ALPHA_BLENDING,
         );
-        let lines_pipe = make_color_pipe(
-            "ozton-3d-lines",
-            "vs_dynamic",
-            &dyn_buffers,
-            wgpu::PrimitiveTopology::LineList,
-            None,
-        );
+        let overlay_tri_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ozton-3d-overlay-tri"),
+            layout: Some(&color_layout),
+            vertex: wgpu::VertexState {
+                module: &color_shader,
+                entry_point: Some("vs_dynamic"),
+                buffers: &dyn_buffers,
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &color_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: offscreen_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLES,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let line_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ozton-3d-line"),
+            source: wgpu::ShaderSource::Wgsl(LINE_SHADER.into()),
+        });
+        let lines_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ozton-3d-lines"),
+            layout: Some(&color_layout),
+            vertex: wgpu::VertexState {
+                module: &line_shader,
+                entry_point: Some("vs_line"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<super::super::LineSegment>()
+                        as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &[
+                        wgpu::VertexAttribute {
+                            offset: 0,
+                            shader_location: 0,
+                            format: wgpu::VertexFormat::Float32x3,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 12,
+                            shader_location: 1,
+                            format: wgpu::VertexFormat::Float32,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 16,
+                            shader_location: 2,
+                            format: wgpu::VertexFormat::Float32x3,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 28,
+                            shader_location: 3,
+                            format: wgpu::VertexFormat::Float32,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 32,
+                            shader_location: 4,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 48,
+                            shader_location: 5,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                    ],
+                })],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &line_shader,
+                entry_point: Some("fs_line"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: offscreen_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLES,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let grid_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ozton-3d-grid"),
+            source: wgpu::ShaderSource::Wgsl(GRID_SHADER.into()),
+        });
+        let grid_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ozton-3d-grid"),
+            layout: Some(&color_layout),
+            vertex: wgpu::VertexState {
+                module: &grid_shader,
+                entry_point: Some("vs_grid"),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<super::super::GridSpec>()
+                        as wgpu::BufferAddress,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &[wgpu::VertexAttribute {
+                        offset: 0,
+                        shader_location: 0,
+                        format: wgpu::VertexFormat::Float32x4,
+                    }],
+                })],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &grid_shader,
+                entry_point: Some("fs_grid"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: offscreen_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: MSAA_SAMPLES,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
+        });
 
         let tex_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ozton-3d-textured"),
@@ -307,7 +507,11 @@ impl SceneRenderer {
             sampler,
             tri_inst_double,
             tri_inst_cull,
+            tri_inst_trans_double,
+            tri_inst_trans_cull,
             dyn_tri_pipe,
+            overlay_tri_pipe,
+            grid_pipe,
             lines_pipe,
             textured_pipe,
             meshes: HashMap::new(),

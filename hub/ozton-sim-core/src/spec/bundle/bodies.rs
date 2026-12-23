@@ -1,8 +1,43 @@
 use super::{DrivetrainOrigin, RobotCadBundle};
 use crate::{
-    spec::{BodySpec, ColliderSurface, PhysicsParams, identity_quat},
+    spec::{BodySpec, ColliderShape, ColliderSpec, ColliderSurface, PhysicsParams, identity_quat},
     vex_specs::{MassMode, VEX_BATTERY_MASS_KG, VEX_BRAIN_MASS_KG},
 };
+
+fn collider_centroid_local(col: &ColliderSpec) -> [f64; 3] {
+    match &col.shape {
+        ColliderShape::ConvexPoints { points_m } if !points_m.is_empty() => {
+            let inv = 1.0 / points_m.len() as f64;
+            let mut sum = [0.0; 3];
+            for p in points_m {
+                sum[0] += p[0];
+                sum[1] += p[1];
+                sum[2] += p[2];
+            }
+            let local_avg = [sum[0] * inv, sum[1] * inv, sum[2] * inv];
+            let q = rapier3d_f64::prelude::Rotation::from_xyzw(
+                col.local_quat_xyzw[0],
+                col.local_quat_xyzw[1],
+                col.local_quat_xyzw[2],
+                col.local_quat_xyzw[3],
+            );
+            let rotated = q * rapier3d_f64::prelude::Vector::from(local_avg);
+            [
+                col.local_pos_m[0] + rotated.x,
+                col.local_pos_m[1] + rotated.y,
+                col.local_pos_m[2] + rotated.z,
+            ]
+        }
+        _ => col.local_pos_m,
+    }
+}
+
+fn sq_dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let dx = a[0] - b[0];
+    let dy = a[1] - b[1];
+    let dz = a[2] - b[2];
+    dx * dx + dy * dy + dz * dz
+}
 
 impl RobotCadBundle {
     pub(super) fn compile_bodies(&self, origin: DrivetrainOrigin) -> Vec<BodySpec> {
@@ -45,6 +80,59 @@ impl RobotCadBundle {
                     }
                 }
             }
+            let mut poly_mass_delta_kg = 0.0;
+            for poly in self
+                .overrides
+                .components
+                .polycarbonates
+                .values()
+                .filter(|p| p.body_id == cb.id)
+            {
+                poly_mass_delta_kg += poly.mass_delta_kg();
+                let mut matched = false;
+                for col in &mut colliders {
+                    if !poly.occurrence.is_empty() && col.occurrence == poly.occurrence {
+                        col.material = Some(poly.material);
+                        col.restitution = poly.restitution;
+                        col.optically_clear = poly.finish.is_optically_clear();
+                        matched = true;
+                    }
+                }
+                // Legacy bundles imported before per-collider occurrence tags: bind the closest
+                // untagged standard collider near the polycarbonate part's Onshape centroid.
+                if !matched && let Some(hint_onshape) = poly.collider_hint_onshape_m {
+                    let hint_local = if cb.is_chassis {
+                        hint_onshape
+                    } else {
+                        let q = rapier3d_f64::prelude::Rotation::from_xyzw(
+                            cb.initial_quat_onshape_xyzw[0],
+                            cb.initial_quat_onshape_xyzw[1],
+                            cb.initial_quat_onshape_xyzw[2],
+                            cb.initial_quat_onshape_xyzw[3],
+                        );
+                        let rel = rapier3d_f64::prelude::Vector::new(
+                            hint_onshape[0] - cb.initial_pos_onshape_m[0],
+                            hint_onshape[1] - cb.initial_pos_onshape_m[1],
+                            hint_onshape[2] - cb.initial_pos_onshape_m[2],
+                        );
+                        (q.inverse() * rel).into()
+                    };
+                    if let Some((_, col)) = colliders
+                        .iter_mut()
+                        .filter(|c| {
+                            c.occurrence.is_empty()
+                                && matches!(c.surface, ColliderSurface::Standard)
+                        })
+                        .map(|c| (sq_dist(collider_centroid_local(c), hint_local), c))
+                        .filter(|(d2, _)| *d2 <= 0.06 * 0.06)
+                        .min_by(|(a, _), (b, _)| a.total_cmp(b))
+                    {
+                        col.material = Some(poly.material);
+                        col.restitution = poly.restitution;
+                        col.optically_clear = poly.finish.is_optically_clear();
+                    }
+                }
+            }
             let (init_pos, init_quat) = if cb.is_chassis {
                 // Chassis rigid body frame IS the drivetrain origin; shift chassis colliders & CoM
                 // from Onshape origin `(0, 0, 0)` into drivetrain origin coordinates.
@@ -72,9 +160,9 @@ impl RobotCadBundle {
             };
             let base_mass = (cb.mass_kg * mass_scale).max(0.01);
             let final_mass = if cb.is_chassis {
-                base_mass + additional_mass_kg
+                (base_mass + additional_mass_kg + poly_mass_delta_kg).max(0.01)
             } else {
-                base_mass
+                (base_mass + poly_mass_delta_kg).max(0.01)
             };
             let inertia_factor = final_mass / cb.mass_kg.max(1e-6);
             let inertia_diag_kg_m2 = cb

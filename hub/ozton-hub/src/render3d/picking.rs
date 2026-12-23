@@ -23,16 +23,18 @@ impl Picking {
         }
     }
 
-    pub fn surface_at(&self, pointer: Vec2) -> Option<Vec3> {
+    pub fn ray_at(&self, pointer: Vec2) -> Option<(Vec3, Vec3)> {
         if pointer.abs().max_element() > 1. {
             return None;
         }
         let near = self.inverse_projection.project_point3(pointer.extend(-1.));
         let far = self.inverse_projection.project_point3(pointer.extend(1.));
-        let ray = Ray {
-            origin: near,
-            step: far - near,
-        };
+        Some((near, far - near))
+    }
+
+    pub fn surface_at(&self, pointer: Vec2) -> Option<Vec3> {
+        let (origin, step) = self.ray_at(pointer)?;
+        let ray = Ray { origin, step };
         let mut nearest = 1.;
         for (mesh, world, _) in &self.meshes {
             let inverse = world.inverse();

@@ -1,5 +1,5 @@
-//! Run library and desktop preferences.
-use crate::{prefs_path, theme, App, Form};
+//! Run library page.
+use crate::{theme, App, Form};
 
 impl App {
     pub(crate) fn runs_ui(&mut self, ui: &mut Form) {
@@ -111,50 +111,6 @@ impl App {
             if let Some(path) = selected {
                 self.load_run(path);
             }
-        });
-    }
-    pub(crate) fn settings_ui(&mut self, ui: &mut Form) {
-        theme::section(
-            ui,
-            "Settings",
-            "Set the desktop appearance and find the local agent command.",
-        );
-        let changed = ui.panel(|ui| {
-            ui.heading("Appearance");
-            let mut changed = ui.toggle(&mut self.prefs.light, "Light theme");
-            let mut scale = self.prefs.ui_scale();
-            if ui.number(&mut scale, Some(0.8..=2.0), "UI scale") {
-                self.prefs.scale = Some(scale);
-                changed = true;
-            }
-            if ui.button("Reset scale") {
-                self.prefs.scale = None;
-                changed = true;
-            }
-            ui.label("Accent color");
-            ui.row(|ui| {
-                for (accent, name) in theme::Accent::ALL {
-                    changed |= ui.choice(&mut self.prefs.accent, accent, name);
-                }
-            });
-            ui.weak(format!("Preferences · {}", prefs_path().display()));
-            changed
-        });
-        if changed {
-            self.persist_preferences();
-        }
-        ui.panel(|ui| {
-            ui.heading("Agent connection");
-            ui.label(
-                "The ozton-hub CLI exposes the same project and analysis tools over local MCP.",
-            );
-            ui.row(|ui| {
-                ui.monospace("ozton-cli mcp");
-                if ui.button("Copy command") {
-                    crate::clipboard::set_text("ozton-cli mcp");
-                    self.succeed("MCP command copied");
-                }
-            });
         });
     }
 }

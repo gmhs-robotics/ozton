@@ -3,7 +3,7 @@ use std::{cell::Cell, rc::Rc, sync::Arc};
 use super::*;
 use crate::{
     desktop_field::SplitMode,
-    desktop_replay::{Replay, SceneView},
+    desktop_replay::{CubeHit, Replay, SceneView},
 };
 
 #[derive(Default)]
@@ -12,6 +12,7 @@ pub(super) struct Pane {
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
     pub drag: Option<super::gestures::CameraDrag>,
     pub right_down: Option<Point<Pixels>>,
+    pub cube_hover: Option<CubeHit>,
     pub focus: Option<FocusHandle>,
     image_bounds: Rc<Cell<Bounds<Pixels>>>,
     gpu: Viewport,
@@ -23,9 +24,21 @@ pub(super) struct Pane {
     video: Option<Arc<RenderImage>>,
 }
 impl Pane {
-    pub fn picked_offset(&self, position: Point<Pixels>) -> Option<(glam::Vec3, f32)> {
+    pub fn local_pos(&self, position: Point<Pixels>) -> Option<emath::Pos2> {
+        let bounds = self.image_bounds.get();
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        if width < 2. || height < 2. {
+            return None;
+        }
+        Some(emath::pos2(
+            f32::from(position.x - bounds.origin.x),
+            f32::from(position.y - bounds.origin.y),
+        ))
+    }
+
+    pub fn pick_ray(&self, position: Point<Pixels>) -> Option<(glam::Vec3, glam::Vec3)> {
         let frame = self.gpu.picking.as_ref()?;
-        let target = frame.target?;
         let bounds = self.image_bounds.get();
         let d = position - bounds.center();
         let width = f32::from(bounds.size.width);
@@ -34,7 +47,26 @@ impl Pane {
             return None;
         }
         let pointer = glam::vec2(2. * f32::from(d.x) / width, -2. * f32::from(d.y) / height);
-        let hit = frame.surface_at(pointer)?;
+        frame.ray_at(pointer)
+    }
+
+    pub fn picked_surface(&self, position: Point<Pixels>) -> Option<glam::Vec3> {
+        let frame = self.gpu.picking.as_ref()?;
+        let bounds = self.image_bounds.get();
+        let d = position - bounds.center();
+        let width = f32::from(bounds.size.width);
+        let height = f32::from(bounds.size.height);
+        if width < 2. || height < 2. {
+            return None;
+        }
+        let pointer = glam::vec2(2. * f32::from(d.x) / width, -2. * f32::from(d.y) / height);
+        frame.surface_at(pointer)
+    }
+
+    pub fn picked_offset(&self, position: Point<Pixels>) -> Option<(glam::Vec3, f32)> {
+        let frame = self.gpu.picking.as_ref()?;
+        let target = frame.target?;
+        let hit = self.picked_surface(position)?;
         Some((hit - target, frame.eye.distance(target)))
     }
 
@@ -70,20 +102,60 @@ impl Hub {
             self.model.field.visible()
         };
         let below = self.model.field.split_mode == SplitMode::SplitBelow;
+        let split_measurement = self.split_bounds.clone();
         let mut host = div()
+            .relative()
             .flex()
             .flex_1()
             .min_w_0()
             .min_h_0()
             .gap_px()
             .bg(p.border)
-            .when(below, |el| el.flex_col());
+            .when(below, |el| el.flex_col())
+            .child(
+                canvas(move |b, _, _| split_measurement.set(b), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            );
         if ids.is_empty() {
             return host
                 .items_center()
                 .justify_center()
                 .bg(p.bg)
                 .child("Open a recording or start a session");
+        }
+        if ids.len() == 2 {
+            let ratio = self.model.prefs.split_ratio();
+            let first = self.pane(ids[0], p, w, cx);
+            let second = self.pane(ids[1], p, w, cx);
+            let first_wrap = div()
+                .flex()
+                .flex_none()
+                .min_w_0()
+                .min_h_0()
+                .when_else(
+                    below,
+                    |el| el.w_full().h(relative(ratio)),
+                    |el| el.h_full().w(relative(ratio)),
+                )
+                .child(first);
+            let splitter = if below {
+                self.h_splitter(
+                    "split-resize-h",
+                    resize::PanelTarget::SplitViewport { horizontal: false },
+                    p,
+                    cx,
+                )
+            } else {
+                self.v_splitter(
+                    "split-resize-v",
+                    resize::PanelTarget::SplitViewport { horizontal: true },
+                    p,
+                    cx,
+                )
+            };
+            let second_wrap = div().flex().flex_1().min_w_0().min_h_0().child(second);
+            return host.child(first_wrap).child(splitter).child(second_wrap);
         }
         for id in ids {
             host = host.child(self.pane(id, p, w, cx));
@@ -153,44 +225,60 @@ impl Hub {
             pane.revision = (revision.to_owned(), loaded);
             pane.dirty = false;
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
-            pane.gpu.submit(&mut self.scenes, id, pixels, p.deep, || {
-                if id == 0 {
-                    let g = &m.preview_geometry;
-                    let mut cfg = g.cfg.clone();
-                    if m.description.draft().is_some() {
-                        cfg.sensors.clear();
-                    }
-                    pane.pending_matrix = m
-                        .preview
-                        .render_setup(rect, &cfg, g.assets.as_deref(), g.robot(), m.preview_field)
-                        .map(|cam| crate::render3d::Camera::matrix(&cam));
-                } else if let Some(tab) = m.field.tab_mut(id) {
-                    match &tab.data {
-                        Some(Data::Telemetry(data)) => {
-                            if tab.replay.current_scene(tab.default_view()) == SceneView::Robot {
-                                if let (Some(session), Some(robot)) =
-                                    (&data.session, tab.geometry.robot())
+            pane.gpu.submit(
+                &mut self.scenes,
+                id,
+                pixels,
+                w.scale_factor(),
+                p.deep,
+                || {
+                    if id == 0 {
+                        let g = &m.preview_geometry;
+                        let mut cfg = g.cfg.clone();
+                        if m.description.draft().is_some() {
+                            cfg.sensors.clear();
+                        }
+                        let highlight_occ = m.selected_cad_occurrence();
+                        pane.pending_matrix = m
+                            .preview
+                            .render_setup(
+                                rect,
+                                &cfg,
+                                g.assets.as_deref(),
+                                g.robot(),
+                                m.preview_field,
+                                highlight_occ.as_deref(),
+                            )
+                            .map(|cam| crate::render3d::Camera::matrix(&cam));
+                    } else if let Some(tab) = m.field.tab_mut(id) {
+                        match &tab.data {
+                            Some(Data::Telemetry(data)) => {
+                                if tab.replay.current_scene(tab.default_view()) == SceneView::Robot
                                 {
-                                    tab.replay.render_robot(
-                                        rect,
-                                        session,
-                                        &tab.geometry.cfg,
-                                        robot,
-                                    );
-                                    return;
+                                    if let (Some(session), Some(robot)) =
+                                        (&data.session, tab.geometry.robot())
+                                    {
+                                        tab.replay.render_robot(
+                                            rect,
+                                            session,
+                                            &tab.geometry.cfg,
+                                            robot,
+                                        );
+                                        return;
+                                    }
+                                }
+                                tab.replay.render_data(rect, data, &tab.geometry);
+                            }
+                            Some(Data::Camera(camera)) => {
+                                if let Source::Camera(view) = &tab.source {
+                                    view.render(rect, camera, &tab.replay, &tab.geometry)
                                 }
                             }
-                            tab.replay.render_data(rect, data, &tab.geometry);
+                            None => {}
                         }
-                        Some(Data::Camera(camera)) => {
-                            if let Source::Camera(view) = &tab.source {
-                                view.render(rect, camera, &tab.replay, &tab.geometry)
-                            }
-                        }
-                        None => {}
                     }
-                }
-            });
+                },
+            );
         }
         let measurement = pane.bounds.clone();
         let image_measurement = pane.image_bounds.clone();
@@ -234,6 +322,7 @@ impl Hub {
                     .child(error.clone()),
             );
         }
+        let cube_hover = pane.cube_hover;
         let replay = m.replay(id).unwrap();
         if replay.show_statistics {
             let (triangles, batches) = pane.gpu.stats;
@@ -247,7 +336,7 @@ impl Hub {
                     .child(format!("{triangles} triangles · {batches} batches")),
             );
         }
-        let cube = replay.cube();
+        let cube = replay.cube(p, cube_hover);
         let matrix = pane.matrix;
         scene = scene.child(self.gestures(id, &focus, cx));
         if let Some(matrix) = matrix.filter(|_| id == 0) {
@@ -256,8 +345,9 @@ impl Hub {
         }
         let scoreboard = (id != 0).then(|| self.scoreboard(id, p, cx)).flatten();
         let brain_overlay = (id != 0)
-            .then(|| self.brain_corner_overlay(id, p, cx))
+            .then(|| self.brain_corner_overlay(id, (size[0], size[1]), w.scale_factor(), p, cx))
             .flatten();
+        let brain_dragging = self.brain.dragging.is_some() || self.brain.resizing.is_some();
         let mut body = div()
             .flex()
             .flex_col()
@@ -267,6 +357,32 @@ impl Hub {
             .overflow_hidden()
             .child(
                 scene
+                    .when(brain_dragging, |el| {
+                        el.on_mouse_move(cx.listener(|hub, e: &MouseMoveEvent, _, cx| {
+                            if e.dragging() {
+                                if hub.handle_brain_pointer_move(e.position) {
+                                    cx.notify();
+                                }
+                            } else {
+                                hub.stop_brain_pointer_drag();
+                                cx.notify();
+                            }
+                        }))
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|hub, _, _, cx| {
+                                hub.stop_brain_pointer_drag();
+                                cx.notify();
+                            }),
+                        )
+                        .on_mouse_up_out(
+                            MouseButton::Left,
+                            cx.listener(|hub, _, _, cx| {
+                                hub.stop_brain_pointer_drag();
+                                cx.notify();
+                            }),
+                        )
+                    })
                     .when_some(scoreboard, |el, bar| {
                         el.child(
                             div()
@@ -288,6 +404,7 @@ impl Hub {
                             .flex()
                             .flex_col()
                             .items_end()
+                            .gap_1()
                             .child(tools)
                             .child(self.cube(id, cube, cx)),
                     ),

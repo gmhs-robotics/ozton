@@ -1,62 +1,50 @@
-//! Native desktop styling from the Ozton Design Contract v2.1.
-use std::sync::OnceLock;
+//! Native desktop styling with on-demand TOML theme definitions.
+pub(crate) mod colors;
+pub(crate) mod store;
+mod sync;
 
-use gpui::{div, prelude::*, rgb, App, Rgba};
+pub use colors::{format_hex, parse_hex, ThemeColors};
+use gpui::{div, prelude::*, px, rems, Pixels, Rems, Rgba};
 use serde::{Deserialize, Serialize};
+pub use store::{ThemeAccents, ThemeCatalog, ThemeDef, VariantMode, OZTON_THEME_ID};
+pub use sync::{apply_fonts, init_fonts, mono_font, sync_gpui_theme, ui_font};
 
 use crate::Form;
 
-static UI_FONT: OnceLock<String> = OnceLock::new();
-static MONO_FONT: OnceLock<String> = OnceLock::new();
+const BASE_REM_PX: f32 = 16.0;
 
-pub fn init_fonts(cx: &App) {
-    let available = cx.text_system().all_font_names();
-    let pick = |candidates: &[&str], fallback: &str| {
-        candidates
-            .iter()
-            .find(|name| available.iter().any(|f| f == **name))
-            .map(|s| (*s).to_owned())
-            .unwrap_or_else(|| fallback.to_owned())
-    };
-    let _ = UI_FONT.set(pick(
-        &[
-            "Geist",
-            "Inter",
-            "SF Pro Text",
-            "Segoe UI",
-            "Noto Sans",
-            "Liberation Sans",
-        ],
-        ".SystemUIFont",
-    ));
-    let _ = MONO_FONT.set(pick(
-        &[
-            "Geist Mono",
-            "JetBrains Mono",
-            "JetBrainsMono Nerd Font Mono",
-            "CaskaydiaCove Nerd Font Mono",
-            "SF Mono",
-            "Cascadia Mono",
-            "Liberation Mono",
-        ],
-        "monospace",
-    ));
+pub(crate) fn ui_rem_size(scale: f32) -> Pixels {
+    px(BASE_REM_PX * scale)
 }
 
-pub fn apply_fonts(cx: &mut App) {
-    let ui = ui_font();
-    let mono = mono_font();
-    let theme = gpui_component::Theme::global_mut(cx);
-    theme.font_family = ui.into();
-    theme.mono_font_family = mono.into();
+/// Express a design dimension at 100% as a scalable GPUI length.
+pub(crate) fn ui_px(value: f32) -> Rems {
+    rems(value / BASE_REM_PX)
 }
 
-pub fn ui_font() -> &'static str {
-    UI_FONT.get().map_or("Geist", String::as_str)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorScheme {
+    System,
+    Light,
+    #[default]
+    Dark,
 }
 
-pub fn mono_font() -> &'static str {
-    MONO_FONT.get().map_or("Geist Mono", String::as_str)
+impl ColorScheme {
+    pub const ALL: [(Self, &'static str); 3] = [
+        (Self::System, "System"),
+        (Self::Light, "Light"),
+        (Self::Dark, "Dark"),
+    ];
+
+    pub const fn prefers_light(self, system_light: bool) -> bool {
+        match self {
+            Self::System => system_light,
+            Self::Light => true,
+            Self::Dark => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,10 +63,20 @@ impl Accent {
         (Self::PushBack, "Push Back orange"),
         (Self::HighStakes, "High Stakes lime"),
     ];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Override => "override",
+            Self::Cyan => "cyan",
+            Self::PushBack => "pushback",
+            Self::HighStakes => "highstakes",
+        }
+    }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
+    pub is_light: bool,
     pub bg: Rgba,
     pub panel: Rgba,
     pub raised: Rgba,
@@ -101,80 +99,12 @@ pub struct Palette {
     pub on_danger: Rgba,
 }
 
-impl Palette {
-    pub fn new(light: bool, accent: Accent) -> Self {
-        let accent = rgb(match (light, accent) {
-            (false, Accent::Override) => 0xF5C518,
-            (true, Accent::Override) => 0x7C6100,
-            (false, Accent::Cyan) => 0x53CCE9,
-            (true, Accent::Cyan) => 0x076C85,
-            (false, Accent::PushBack) => 0xF39A3B,
-            (true, Accent::PushBack) => 0x9D5100,
-            (false, Accent::HighStakes) => 0xBFF03C,
-            (true, Accent::HighStakes) => 0x506E01,
-        });
-        if light {
-            Self {
-                bg: rgb(0xE5E8ED),
-                panel: rgb(0xFBFCFD),
-                raised: rgb(0xEDF0F4),
-                border: rgb(0xBDC4CE),
-                text: rgb(0x12151A),
-                dim: rgb(0x515864),
-                dimmer: rgb(0x727A87),
-                accent,
-                yellow: rgb(0x796103),
-                red: rgb(0xC8111C),
-                blue: rgb(0x0D50FB),
-                green: rgb(0x1E732C),
-                deep: rgb(0xD3D8E0),
-                on_action: rgb(0xffffff),
-                muted: rgb(0x515864),
-                outline: rgb(0x6E737E),
-                danger: rgb(0xA81924),
-                danger_pressed: rgb(0x791020),
-                on_danger: rgb(0xFBFCFD),
-            }
-        } else {
-            Self {
-                bg: rgb(0x121317),
-                panel: rgb(0x1B1D22),
-                raised: rgb(0x22242A),
-                border: rgb(0x3A3C43),
-                text: rgb(0xECECEE),
-                dim: rgb(0x8B8D95),
-                dimmer: rgb(0x62646B),
-                accent,
-                yellow: rgb(0xEBC328),
-                red: rgb(0xE0414A),
-                blue: rgb(0x4D7BF0),
-                green: rgb(0x4FBF62),
-                deep: rgb(0x0C0D10),
-                on_action: rgb(0x121317),
-                muted: rgb(0xB7BAC4),
-                outline: rgb(0x848894),
-                danger: rgb(0xFF969A),
-                danger_pressed: rgb(0xFFCBCF),
-                on_danger: rgb(0x1B1D22),
-            }
-        }
-    }
-}
 pub fn eyebrow(ui: &mut Form, text: &str) {
     ui.colored_label(ui.p.accent, text.to_uppercase())
 }
 pub fn section(ui: &mut Form, title: &str, detail: &str) {
     ui.heading(title);
     ui.weak(detail)
-}
-pub fn tabs(ui: &mut Form, selected: &mut usize, names: &[&str]) -> bool {
-    let old = *selected;
-    ui.row(|ui| {
-        for (i, title) in names.iter().enumerate() {
-            ui.choice(selected, i, title);
-        }
-    });
-    *selected != old
 }
 pub fn metric(ui: &mut Form, label: &str, value: &str, color: Rgba) {
     ui.row(|ui| {
@@ -232,5 +162,114 @@ pub fn responsive_layout(client_width: f32) -> ResponsiveLayout {
             show_inspector: false,
             inspector_overlay: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::{colors::contrast_ratio, *};
+
+    #[test]
+    fn bundled_toml_themes_load_and_meet_contrast_targets() {
+        let mut catalog = ThemeCatalog::default();
+        let ozton = catalog
+            .get_or_load(OZTON_THEME_ID)
+            .expect("ozton.toml must load")
+            .clone();
+        assert!(ozton.builtin);
+        assert!(ozton.light.is_some() && ozton.dark.is_some());
+
+        for (accent, _) in Accent::ALL {
+            let (is_light, light) = ozton.resolve(true, accent, &BTreeMap::new());
+            assert!(is_light);
+            assert!(contrast_ratio(light.text, light.panel) >= 12.0);
+            assert!(contrast_ratio(light.dim, light.panel) >= 4.5);
+            assert!(contrast_ratio(light.outline, light.panel) >= 3.0);
+            assert!(
+                contrast_ratio(light.on_action, light.accent) >= 4.5,
+                "ozton light {accent:?} on_action/accent too low"
+            );
+            assert!(
+                contrast_ratio(light.accent, light.panel) >= 4.5,
+                "ozton light {accent:?} accent/panel too low"
+            );
+        }
+
+        let catppuccin = catalog
+            .get_or_load("catppuccin")
+            .expect("catppuccin.toml must load")
+            .clone();
+        assert!(catppuccin.builtin);
+        assert_eq!(catppuccin.variants.len(), 4);
+        for var in &catppuccin.variants {
+            let c = var.colors;
+            assert!(contrast_ratio(c.text, c.panel) >= 4.5, "{} text", var.id);
+            assert!(contrast_ratio(c.dim, c.panel) >= 4.5, "{} dim", var.id);
+            assert!(
+                contrast_ratio(c.outline, c.panel) >= 3.0,
+                "{} outline: {:.2}",
+                var.id,
+                contrast_ratio(c.outline, c.panel)
+            );
+            assert!(
+                contrast_ratio(c.on_action, c.accent) >= 4.5,
+                "{} on_action/accent",
+                var.id
+            );
+            assert!(
+                contrast_ratio(c.danger, c.panel) >= 4.0,
+                "{} danger",
+                var.id
+            );
+        }
+    }
+
+    #[test]
+    fn custom_toml_import_supports_partial_and_roundtrips() {
+        let base_light = ThemeColors::fallback(true);
+        let base_dark = ThemeColors::fallback(false);
+        let parsed = ThemeDef::from_toml(
+            r##"
+name = "Nord Drift"
+
+[dark]
+bg = "#2e3440"
+accent = "#88c0d0"
+"##,
+            None,
+            base_light,
+            base_dark,
+        )
+        .unwrap();
+        assert_eq!(parsed.id, "nord-drift");
+        assert!(parsed.light.is_none());
+        let dark = parsed.dark.unwrap();
+        assert_eq!(dark.bg, 0x2E3440);
+        assert_eq!(dark.accent, 0x88C0D0);
+        assert_eq!(dark.text, base_dark.text);
+
+        let exported = parsed.to_toml().unwrap();
+        let roundtrip = ThemeDef::from_toml(&exported, None, base_light, base_dark).unwrap();
+        assert_eq!(roundtrip.dark, parsed.dark);
+    }
+
+    #[test]
+    fn custom_toml_rejects_empty_or_invalid_hex() {
+        let base_l = ThemeColors::fallback(true);
+        let base_d = ThemeColors::fallback(false);
+        assert!(ThemeDef::from_toml(r#"name = "Empty""#, None, base_l, base_d).is_err());
+        assert!(ThemeDef::from_toml(
+            r#"
+name = "Bad"
+[dark]
+bg = "not-hex"
+"#,
+            None,
+            base_l,
+            base_d
+        )
+        .is_err());
     }
 }

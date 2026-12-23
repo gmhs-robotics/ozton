@@ -172,3 +172,104 @@ fn moving_parts_can_obstruct_distance_sensor() {
     assert!((90..=100).contains(&world.sensors.distances[&12].distance_mm));
     assert!(world.sensors.distances[&13].distance_mm > 1000);
 }
+
+#[test]
+fn polycarbonate_preserves_restitution_and_optical_transmittance() {
+    use crate::{ColliderShape, ColliderSpec, ColliderSurface, ContactMaterial, Polycarbonate};
+
+    let make_world = |optically_clear: bool| {
+        let mut spec = robot();
+        spec.bodies.push(BodySpec {
+            id: "poly_flap".into(),
+            name: "Polycarbonate Flap".into(),
+            is_chassis: false,
+            mass_kg: 0.04,
+            com_local_m: [0.0; 3],
+            inertia_diag_kg_m2: [1e-4; 3],
+            initial_pos_local_m: [0.0, 0.25, 0.05],
+            initial_quat_xyzw: [0.0, 0.0, 0.0, 1.0],
+            colliders: vec![ColliderSpec {
+                local_pos_m: [0.0; 3],
+                local_quat_xyzw: [0.0, 0.0, 0.0, 1.0],
+                shape: ColliderShape::Box {
+                    half_extents_m: [0.08, 0.00089, 0.05],
+                },
+                material: Some(ContactMaterial::Polycarbonate),
+                restitution: crate::components::polycarbonate::DEFAULT_RESTITUTION,
+                is_sensor: false,
+                surface: ColliderSurface::Standard,
+                occurrence: vec!["occ_poly_flap".into()],
+                optically_clear,
+            }],
+            mesh_node: None,
+        });
+        spec.joints.push(JointSpec {
+            id: "poly_hinge".into(),
+            name: "Poly Hinge".into(),
+            onshape_feature_id: None,
+            parent_body: "chassis".into(),
+            child_body: "poly_flap".into(),
+            kind: JointKind::Revolute {
+                axis: [1.0, 0.0, 0.0],
+                limits_rad: Some([0.0, 0.0]),
+            },
+            parent_anchor_m: [0.0, 0.25, 0.05],
+            child_anchor_m: [0.0; 3],
+            damping: 0.0,
+            stiffness: 0.0,
+            home_position: 0.0,
+        });
+        spec.components.polycarbonates.insert(
+            "flap".into(),
+            Polycarbonate {
+                label: "Intake Flap".into(),
+                body_id: "poly_flap".into(),
+                occurrence: vec!["occ_poly_flap".into()],
+                ..Default::default()
+            },
+        );
+        spec.sensors.push(SensorSpec {
+            id: "front_range".into(),
+            name: "Front Range".into(),
+            port: 14,
+            body_id: "chassis".into(),
+            mount_m: [0.0, 0.05, 0.05],
+            mount_rpy_rad: [0.0; 3],
+            reversed: false,
+            kind: SensorKind::Distance,
+        });
+        spec.physics.fidelity.sensor_noise = false;
+        let mut world = PhysicsWorld::new(spec, "empty", (0.0, 0.0, 0.0), 42).unwrap();
+        world.step(0.04, true);
+        world
+    };
+
+    let clear = make_world(true);
+    let flap_handle = clear.robot_physics.links["poly_flap"];
+    let flap_col = clear.engine.sim.bodies[flap_handle].colliders()[0];
+    assert!(
+        (clear.engine.sim.colliders[flap_col].restitution()
+            - crate::components::polycarbonate::DEFAULT_RESTITUTION)
+            .abs()
+            < 1e-9,
+        "polycarbonate collider must preserve authored restitution"
+    );
+    assert_eq!(
+        crate::physics::contact_materials::material(&clear.engine.sim.colliders[flap_col]),
+        ContactMaterial::Polycarbonate
+    );
+    // Clear polycarbonate transmits the normal-incidence 940 nm ToF beam past the 200 mm flap.
+    assert!(
+        clear.sensors.distances[&14].distance_mm > 1000,
+        "expected beam to transmit through clear polycarbonate, got {} mm",
+        clear.sensors.distances[&14].distance_mm
+    );
+
+    let opaque = make_world(false);
+    // Opaque black/frosted polycarbonate blocks the ToF beam at ~200 mm.
+    assert!(
+        (190..=210).contains(&opaque.sensors.distances[&14].distance_mm),
+        "expected beam to reflect off opaque polycarbonate at ~200 mm, got {} mm",
+        opaque.sensors.distances[&14].distance_mm
+    );
+}

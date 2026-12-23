@@ -109,7 +109,7 @@ fn companion_contract_accepts_independent_camera_feeds() {
                 kind: "camera",
             },
         ],
-        None,
+        Vec::new(),
     );
     let reply = request(&listener, "GET", "/v1/status", &auth, &[]);
     let payload: serde_json::Value =

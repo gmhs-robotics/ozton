@@ -8,8 +8,9 @@
 use std::collections::BTreeMap;
 
 use ozton_sim_core::{
-    CadBodySpec, CadWheelSpec, ColliderShape, ColliderSpec, ColliderSurface, DrivetrainOrigin,
-    ContactMaterial, MaterialKind, MassBreakdown, WheelSurfaceKind, fit_custom_mesh_colliders, quat_from_z_to,
+    CadBodySpec, CadWheelSpec, ColliderShape, ColliderSpec, ColliderSurface, ContactMaterial,
+    DrivetrainOrigin, MassBreakdown, MaterialKind, WheelSurfaceKind, fit_custom_mesh_colliders,
+    quat_from_z_to,
 };
 
 use crate::{
@@ -82,7 +83,11 @@ fn cluster_explicit(scene: &mut Scene<'_>, masses: &[Mass]) -> Vec<Vec<usize>> {
             .mated_entities
             .iter()
             .map(|e| e.mated_occurrence.as_slice())
-            .chain(data.mate_group_occurrences.iter().map(GroupOccurrence::path))
+            .chain(
+                data.mate_group_occurrences
+                    .iter()
+                    .map(GroupOccurrence::path),
+            )
         {
             // An empty occurrence path in a root FASTENED mate refers to the assembly origin.
             if path.is_empty() {
@@ -168,7 +173,13 @@ fn cluster_explicit(scene: &mut Scene<'_>, masses: &[Mass]) -> Vec<Vec<usize>> {
                 structural += masses[i].kg;
             }
         }
-        (!has_wheel, fixed, g.len(), structural.to_bits(), total.to_bits())
+        (
+            !has_wheel,
+            fixed,
+            g.len(),
+            structural.to_bits(),
+            total.to_bits(),
+        )
     };
     let chassis = groups
         .iter()
@@ -179,7 +190,11 @@ fn cluster_explicit(scene: &mut Scene<'_>, masses: &[Mass]) -> Vec<Vec<usize>> {
     groups
 }
 
-fn parts_bounds(parts: &[Part], meshes: &[TriangleMesh], ids: impl Iterator<Item = usize>) -> Bounds {
+fn parts_bounds(
+    parts: &[Part],
+    meshes: &[TriangleMesh],
+    ids: impl Iterator<Item = usize>,
+) -> Bounds {
     Bounds::from_points(ids.flat_map(|i| {
         let p = &parts[i];
         let local = p
@@ -234,6 +249,8 @@ fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64
             spin_axis_local,
             radius_m,
         },
+        occurrence: p.path.clone(),
+        optically_clear: false,
     }
 }
 
@@ -243,15 +260,7 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
     // steel/aluminum/nylon mass and inertia to the rigid body).
     let lower = p.raw_name.to_ascii_lowercase();
     let is_fastener = [
-        "screw",
-        "nut",
-        "washer",
-        "spacer",
-        "standoff",
-        "bearing",
-        "insert",
-        "adapter",
-        "collar",
+        "screw", "nut", "washer", "spacer", "standoff", "bearing", "insert", "adapter", "collar",
         "retainer",
     ]
     .iter()
@@ -296,6 +305,8 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
                         restitution: 0.10,
                         is_sensor: false,
                         surface: ColliderSurface::Standard,
+                        occurrence: p.path.clone(),
+                        optically_clear: false,
                     })
                     .collect();
             }
@@ -315,6 +326,8 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
         restitution: 0.10,
         is_sensor: false,
         surface: ColliderSurface::Standard,
+        occurrence: p.path.clone(),
+        optically_clear: false,
     }]
 }
 
@@ -364,15 +377,12 @@ pub(crate) fn build(
             _ => None,
         })
         .collect();
-    let wheel_contact_z_onshape_m = if let Some(min_z) = wheel_infos
-        .iter()
-        .map(|(c, r)| c[2] - r)
-        .reduce(f64::min)
-    {
-        min_z
-    } else {
-        global_bounds.min[2]
-    };
+    let wheel_contact_z_onshape_m =
+        if let Some(min_z) = wheel_infos.iter().map(|(c, r)| c[2] - r).reduce(f64::min) {
+            min_z
+        } else {
+            global_bounds.min[2]
+        };
     let default_drivetrain_origin = if !wheel_infos.is_empty() {
         let mut min_xy = [f64::INFINITY; 2];
         let mut max_xy = [f64::NEG_INFINITY; 2];
@@ -411,7 +421,11 @@ pub(crate) fn build(
             .collect::<Vec<_>>(),
     );
     breakdown.calculated_total_kg = sum.kg;
-    breakdown.onshape_reported_kg = total.mass.first().copied().filter(|&m| m.is_finite() && m > 0.0);
+    breakdown.onshape_reported_kg = total
+        .mass
+        .first()
+        .copied()
+        .filter(|&m| m.is_finite() && m > 0.0);
     breakdown.onshape_mass_missing_count = total.mass_missing_count;
 
     let floor_clearance_z = wheel_contact_z_onshape_m + 0.004;

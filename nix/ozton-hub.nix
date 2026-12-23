@@ -35,12 +35,16 @@ rustPlatform.buildRustPackage {
   buildInputs = replayLibraries ++ replayDevLibraries ++ [ pkgs.aws-lc pkgs.udev ];
 
   postInstall = ''
+    install -d "$out/share/ozton-hub/themes"
+    cp ${source}/hub/ozton-hub/themes/*.toml "$out/share/ozton-hub/themes/"
+
     for executable in ozton-hub ozton-cli; do
       wrapProgram "$out/bin/$executable" \
         --prefix PATH : ${lib.makeBinPath tools} \
         --prefix LD_LIBRARY_PATH : /run/opengl-driver/lib:${lib.makeLibraryPath replayLibraries} \
         --prefix PKG_CONFIG_PATH : ${replayPkgConfigPath} \
-        --set-default OZTON_SIM_SDK_PATH ${source}/hub/ozton-sim
+        --set-default OZTON_SIM_SDK_PATH ${source}/hub/ozton-sim \
+        --set-default OZTON_THEMES_DIR "$out/share/ozton-hub/themes"
     done
 
     install -Dm644 ${icon} "$out/share/pixmaps/ozton-hub.png"

@@ -1,11 +1,12 @@
 use gpui_component::input::{Input, InputState};
 
 use super::*;
+use crate::theme::ui_px;
 
 pub(super) struct Field {
-    editor: Entity<InputState>,
-    model: String,
-    observed: String,
+    pub(super) editor: Entity<InputState>,
+    pub(super) model: String,
+    pub(super) observed: String,
 }
 
 impl Form<'_, '_> {
@@ -14,6 +15,7 @@ impl Form<'_, '_> {
         let id = self.key(hint);
         self.edit(id, value, hint, false)
     }
+
     #[track_caller]
     pub fn search(&mut self, value: &mut String, hint: &str) {
         let id = self.key(hint);
@@ -26,7 +28,14 @@ impl Form<'_, '_> {
                 .focus(self.window, self.cx);
         }
     }
-    fn edit(&mut self, id: u64, value: &mut String, hint: &str, numeric: bool) -> bool {
+
+    /// Synchronize a GPUI `InputState` entity with `value` and return `(changed, editor)`.
+    pub(super) fn sync_input(
+        &mut self,
+        id: u64,
+        value: &mut String,
+        hint: &str,
+    ) -> (bool, Entity<InputState>) {
         self.fields.used.insert(id);
         let entry = self.fields.inputs.entry(id).or_insert_with(|| {
             let editor = self.cx.new(|cx| {
@@ -57,15 +66,40 @@ impl Form<'_, '_> {
             entry.observed = value.clone();
         }
         entry.model = value.clone();
+        (changed, editor)
+    }
+
+    pub(super) fn set_input_model(&mut self, id: u64, model: String) {
+        if let Some(entry) = self.fields.inputs.get_mut(&id) {
+            entry.model = model;
+        }
+    }
+
+    pub(super) fn force_input_value(&mut self, id: u64, value: String) {
+        if let Some(entry) = self.fields.inputs.get_mut(&id) {
+            entry.model.clone_from(&value);
+            entry.observed.clone_from(&value);
+            entry.editor.update(self.cx, |state, cx| {
+                state.set_value(value, self.window, cx);
+            });
+        }
+    }
+
+    fn edit(&mut self, id: u64, value: &mut String, hint: &str, numeric: bool) -> bool {
+        let (changed, editor) = self.sync_input(id, value, hint);
         self.push(
             div()
-                .w(px(if numeric { 86. } else { 240. }))
+                .when_else(
+                    numeric,
+                    |el| el.w(ui_px(86.)).font_family(crate::theme::mono_font()),
+                    |el| el.flex_1().min_w(ui_px(120.)),
+                )
                 .max_w_full()
-                .when(numeric, |el| el.font_family(crate::theme::mono_font()))
-                .child(Input::new(&editor).disabled(!self.enabled)),
+                .child(Input::new(&editor).h(ui_px(28.)).disabled(!self.enabled)),
         );
         changed
     }
+
     #[track_caller]
     pub fn number<T>(
         &mut self,
@@ -78,22 +112,69 @@ impl Form<'_, '_> {
     {
         let id = self.key(unit);
         let mut text = value.to_string();
-        let edited = self.edit(id, &mut text, "", true);
-        if !unit.trim().is_empty() {
-            self.weak(unit.trim())
-        }
-        let valid = text.parse::<f64>().is_ok_and(f64::is_finite);
+        let (edited, editor) = self.sync_input(id, &mut text, "");
+        let valid = text.trim().parse::<f64>().is_ok_and(f64::is_finite);
         let previous = *value;
         if edited && valid {
-            if let Ok(v) = text.parse::<T>() {
+            if let Ok(v) = text.trim().parse::<T>() {
                 if limits.is_none_or(|range| range.contains(&v)) {
                     *value = v;
                 }
             }
         }
-        // Keep partial numeric input (including a minus sign or trailing dot)
-        // while focused. Only commit finite, in-range values to the model.
-        self.fields.inputs.get_mut(&id).unwrap().model = value.to_string();
+        self.set_input_model(id, value.to_string());
+        let unit_clean = unit.trim();
+        let p = self.p;
+        let field = if unit_clean.is_empty() {
+            div()
+                .w(ui_px(84.))
+                .max_w_full()
+                .font_family(crate::theme::mono_font())
+                .text_size(ui_px(12.))
+                .child(Input::new(&editor).h(ui_px(26.)).disabled(!self.enabled))
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .h(ui_px(26.))
+                .w(ui_px(108.))
+                .max_w_full()
+                .rounded_md()
+                .border_1()
+                .border_color(p.border)
+                .bg(p.bg)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(crate::theme::mono_font())
+                        .text_size(ui_px(12.))
+                        .child(
+                            Input::new(&editor)
+                                .appearance(false)
+                                .bordered(false)
+                                .h(ui_px(24.))
+                                .disabled(!self.enabled),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .h_full()
+                        .px_1p5()
+                        .flex()
+                        .items_center()
+                        .border_l_1()
+                        .border_color(p.border)
+                        .bg(p.panel)
+                        .font_family(crate::theme::mono_font())
+                        .text_size(ui_px(10.))
+                        .text_color(p.dim)
+                        .child(unit_clean.to_owned()),
+                )
+        };
+        self.push(field);
         previous != *value
     }
 }

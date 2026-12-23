@@ -88,6 +88,7 @@ final class CompanionStore {
     private(set) var lastLocalizedAt: Date?
     private(set) var sendPoseState: SendPoseState = .idle
     private(set) var robotTagMount: ChassisTagMount?
+    private(set) var syncedHubRobotTags: [ChassisTagMount] = []
     private(set) var robotTagSessionID: UUID?
     private var referenceGate = RobotReferenceGate()
     private var isRecordingDiagnostics = false
@@ -293,6 +294,10 @@ final class CompanionStore {
         oneShotCameraID = nil
         sendPoseState = .idle
         connectionState = .disconnected
+        if !syncedHubRobotTags.isEmpty {
+            syncedHubRobotTags = []
+            rotateRobotTagSession()
+        }
         if clearToken {
             pairingTokenInput = ""
             certificateFingerprintInput = ""
@@ -317,6 +322,19 @@ final class CompanionStore {
         captureService.setOrientation(orientation)
     }
 
+    /// Effective robot tag mounts: prefers Hub-synced tags when connected and configured,
+    /// falling back to the phone-local mount when offline or when Hub has no tags placed.
+    var activeRobotTagMounts: [ChassisTagMount] {
+        if isConnected, !syncedHubRobotTags.isEmpty {
+            return syncedHubRobotTags
+        }
+        return robotTagMount.map { [$0] } ?? []
+    }
+
+    var isUsingHubSyncedRobotTags: Bool {
+        isConnected && !syncedHubRobotTags.isEmpty
+    }
+
     func setRobotTagMount(_ mount: ChassisTagMount) {
         guard mount.isValid else { return }
         if mount == robotTagMount { return }
@@ -333,28 +351,30 @@ final class CompanionStore {
     }
 
     private func rotateRobotTagSessionIfNeeded() {
-        if detectRobotTags && robotTagMount != nil {
+        let mounts = activeRobotTagMounts
+        if detectRobotTags && !mounts.isEmpty {
             if robotTagSessionID == nil { rotateRobotTagSession() }
-            captureService.setRobotTagMount(robotTagMount, sessionID: robotTagSessionID)
+            captureService.setRobotTagMounts(mounts, sessionID: robotTagSessionID)
         } else {
-            captureService.setRobotTagMount(detectRobotTags ? robotTagMount : nil, sessionID: nil)
+            captureService.setRobotTagMounts(detectRobotTags ? mounts : [], sessionID: nil)
         }
     }
 
     private func rotateRobotTagSession() {
         referenceGate.reset()
-        if let mount = robotTagMount {
+        let mounts = activeRobotTagMounts
+        if !mounts.isEmpty {
             let sessionID = UUID()
             robotTagSessionID = sessionID
-            captureService.setRobotTagMount(mount, sessionID: sessionID)
+            captureService.setRobotTagMounts(mounts, sessionID: sessionID)
         } else {
             robotTagSessionID = nil
-            captureService.setRobotTagMount(nil, sessionID: nil)
+            captureService.setRobotTagMounts([], sessionID: nil)
         }
     }
 
     private var eligibleRobotTagSession: UUID? {
-        guard detectRobotTags, isConnected, robotTagMount != nil else { return nil }
+        guard detectRobotTags, isConnected, !activeRobotTagMounts.isEmpty else { return nil }
         return robotTagSessionID
     }
 
@@ -577,11 +597,14 @@ final class CompanionStore {
         do {
             let status = try await client.fetchStatus(configuration: configuration)
             guard connectionGeneration == generation else { return false }
+            let wasConnected = isConnected
+            let previousHubTags = syncedHubRobotTags
             schemaVersion = status.schemaVersion
             sessions = status.sessions
+            syncedHubRobotTags = status.validRobotTags
             lastStatusUpdatedAt = Date()
             statusErrorMessage = nil
-            if !isConnected {
+            if !wasConnected {
                 defaults.set(configuration.baseURL.absoluteString, forKey: Self.savedHubURLKey)
             }
             if !companionDiagnostics.isPaired {
@@ -589,6 +612,9 @@ final class CompanionStore {
                 companionDiagnostics.record(.info, .connection, "Hub paired")
             }
             connectionState = .connected
+            if syncedHubRobotTags != previousHubTags || (!wasConnected && !syncedHubRobotTags.isEmpty) {
+                rotateRobotTagSession()
+            }
             return true
         } catch is CancellationError {
             return false

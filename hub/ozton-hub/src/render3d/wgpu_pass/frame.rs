@@ -110,6 +110,7 @@ impl Frame {
 
         let vp_wgpu = GL_TO_WGPU * self.pass.view_proj;
         let eye = self.pass.camera_pos;
+        let luma = 0.2126 * self.bg[0] + 0.7152 * self.bg[1] + 0.0722 * self.bg[2];
         let frame_uniforms = FrameUniforms {
             view_proj: vp_wgpu.to_cols_array_2d(),
             camera_pos: [
@@ -119,41 +120,76 @@ impl Frame {
                 f32::from(self.pass.effects.detail)
                     + 2.0 * f32::from(self.pass.effects.reflections),
             ],
+            viewport: [
+                width as f32,
+                height as f32,
+                self.scale_factor,
+                if luma < 0.5 { 1.0 } else { 0.0 },
+            ],
         };
 
-        // Group static meshes into hardware-instanced draw batches: opaque first, then
-        // translucent, keyed by (has_transparency, cull_back, mesh_id).
+        // Partition static meshes into:
+        // 1. Opaque batches (depth-writing, hardware-instanced by `(cull_back, mesh_id)`), drawn
+        //    before the floor grid and underlay lines.
+        // 2. Translucent batches (depth-read-only, premultiplied Fresnel blending, sorted back to
+        //    front by distance to camera), drawn AFTER the floor grid and underlay lines so clear
+        //    polycarbonate never erases the grid/axes or self-occludes on mirrored/flipped plates.
         struct InstancedBatch {
             mesh_id: u64,
             cull_back: bool,
             start: u32,
             end: u32,
         }
-        let mut grouped: HashMap<(bool, bool, u64), Vec<InstanceRaw>> = HashMap::new();
+        let mut opaque_grouped: HashMap<(bool, u64), Vec<InstanceRaw>> = HashMap::new();
+        let mut translucent_items: Vec<(f32, bool, u64, InstanceRaw)> = Vec::new();
         for (mesh, world, tint) in &self.pass.static_draws {
-            grouped
-                .entry((
-                    mesh.has_transparency || tint.is_some(),
-                    mesh.cull_back,
-                    mesh.id,
-                ))
-                .or_default()
-                .push(InstanceRaw::from_model(*world, *tint));
+            let is_translucent = mesh.has_transparency || tint.is_some_and(|color| color.a < 0.99);
+            let raw = InstanceRaw::from_model(*world, *tint);
+            if is_translucent {
+                let center_local = (mesh.bounds.0 + mesh.bounds.1) * 0.5;
+                let center_world = world.transform_point3(center_local);
+                let dist_sq = center_world.distance_squared(eye);
+                translucent_items.push((dist_sq, mesh.cull_back, mesh.id, raw));
+            } else {
+                opaque_grouped
+                    .entry((mesh.cull_back, mesh.id))
+                    .or_default()
+                    .push(raw);
+            }
         }
-        let mut group_keys: Vec<(bool, bool, u64)> = grouped.keys().copied().collect();
-        group_keys.sort_unstable();
+        let mut opaque_keys: Vec<(bool, u64)> = opaque_grouped.keys().copied().collect();
+        opaque_keys.sort_unstable();
         let mut instances: Vec<InstanceRaw> = Vec::with_capacity(self.pass.static_draws.len());
-        let mut batches: Vec<InstancedBatch> = Vec::with_capacity(group_keys.len());
-        for key in group_keys {
-            if let Some(list) = grouped.remove(&key) {
+        let mut opaque_batches: Vec<InstancedBatch> = Vec::with_capacity(opaque_keys.len());
+        for key in opaque_keys {
+            if let Some(list) = opaque_grouped.remove(&key) {
                 let start = instances.len() as u32;
                 instances.extend(list);
                 let end = instances.len() as u32;
-                batches.push(InstancedBatch {
-                    mesh_id: key.2,
-                    cull_back: key.1,
+                opaque_batches.push(InstancedBatch {
+                    mesh_id: key.1,
+                    cull_back: key.0,
                     start,
                     end,
+                });
+            }
+        }
+        translucent_items.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut translucent_batches: Vec<InstancedBatch> = Vec::new();
+        for (_, cull_back, mesh_id, raw) in translucent_items {
+            let idx = instances.len() as u32;
+            instances.push(raw);
+            if let Some(last) = translucent_batches
+                .last_mut()
+                .filter(|b| b.mesh_id == mesh_id && b.cull_back == cull_back)
+            {
+                last.end = idx + 1;
+            } else {
+                translucent_batches.push(InstancedBatch {
+                    mesh_id,
+                    cull_back,
+                    start: idx,
+                    end: idx + 1,
                 });
             }
         }
@@ -194,6 +230,19 @@ impl Frame {
             .dyn_tri_buf
             .write(device, queue, bytemuck::cast_slice(&self.pass.triangles));
         target
+            .overlay_tri_buf
+            .write(device, queue, bytemuck::cast_slice(&self.pass.overlay_tris));
+        if let Some(grid) = &self.pass.grid {
+            target
+                .grid_buf
+                .write(device, queue, bytemuck::bytes_of(grid));
+        }
+        target.underlay_line_buf.write(
+            device,
+            queue,
+            bytemuck::cast_slice(&self.pass.underlay_lines),
+        );
+        target
             .dyn_line_buf
             .write(device, queue, bytemuck::cast_slice(&self.pass.lines));
 
@@ -231,7 +280,7 @@ impl Frame {
         if let Some(inst_buf) = target.instance_buf.buffer() {
             let mut active_cull: Option<bool> = None;
             rpass.set_vertex_buffer(1, inst_buf.slice(..));
-            for batch in &batches {
+            for batch in &opaque_batches {
                 let Some(cached) = renderer.meshes.get(&batch.mesh_id) else {
                     continue;
                 };
@@ -257,11 +306,58 @@ impl Frame {
             }
         }
 
+        if self.pass.grid.is_some() {
+            if let Some(vb) = target.grid_buf.buffer() {
+                rpass.set_pipeline(&renderer.grid_pipe);
+                rpass.set_vertex_buffer(0, vb.slice(..));
+                rpass.draw(0..6, 0..1);
+            }
+        }
+
+        if !self.pass.underlay_lines.is_empty() {
+            if let Some(vb) = target.underlay_line_buf.buffer() {
+                rpass.set_pipeline(&renderer.lines_pipe);
+                rpass.set_vertex_buffer(0, vb.slice(..));
+                rpass.draw(0..6, 0..self.pass.underlay_lines.len() as u32);
+            }
+        }
+
+        if !translucent_batches.is_empty() {
+            if let Some(inst_buf) = target.instance_buf.buffer() {
+                let mut active_cull: Option<bool> = None;
+                rpass.set_vertex_buffer(1, inst_buf.slice(..));
+                for batch in &translucent_batches {
+                    let Some(cached) = renderer.meshes.get(&batch.mesh_id) else {
+                        continue;
+                    };
+                    if active_cull != Some(batch.cull_back) {
+                        rpass.set_pipeline(if batch.cull_back {
+                            &renderer.tri_inst_trans_cull
+                        } else {
+                            &renderer.tri_inst_trans_double
+                        });
+                        active_cull = Some(batch.cull_back);
+                    }
+                    rpass.set_vertex_buffer(0, cached.vbuf.slice(..));
+                    rpass.set_index_buffer(cached.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    rpass.draw_indexed(0..cached.index_count, 0, batch.start..batch.end);
+                }
+            }
+        }
+
+        if !self.pass.overlay_tris.is_empty() {
+            if let Some(vb) = target.overlay_tri_buf.buffer() {
+                rpass.set_pipeline(&renderer.overlay_tri_pipe);
+                rpass.set_vertex_buffer(0, vb.slice(..));
+                rpass.draw(0..self.pass.overlay_tris.len() as u32, 0..1);
+            }
+        }
+
         if !self.pass.lines.is_empty() {
             if let Some(vb) = target.dyn_line_buf.buffer() {
                 rpass.set_pipeline(&renderer.lines_pipe);
                 rpass.set_vertex_buffer(0, vb.slice(..));
-                rpass.draw(0..self.pass.lines.len() as u32, 0..1);
+                rpass.draw(0..6, 0..self.pass.lines.len() as u32);
             }
         }
 

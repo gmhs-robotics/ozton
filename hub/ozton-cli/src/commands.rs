@@ -267,7 +267,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         }),
     },
     Command {
-        usage: "build DIRECTORY competition|logging [nix]",
+        usage: "build DIRECTORY competition|logging",
         tool: None,
     },
     Command {

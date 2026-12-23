@@ -96,15 +96,39 @@ struct HubSession: Identifiable, Hashable, Codable, Sendable {
 }
 
 /// Response body of `GET /v1/status`.
-/// Project tag mounts and field geometry are intentionally ignored; scanning uses
-/// phone-local constants and a locally owned chassis tag mount.
+/// Includes robot-mounted AprilTags configured in Ozton Hub so field scanning can
+/// automatically match the robot's pose against tags placed on the 3D robot model.
 struct HubStatus: Hashable, Codable, Sendable {
     let schemaVersion: Int
     let sessions: [HubSession]
+    let robotTag: ChassisTagMount?
+    let robotTags: [ChassisTagMount]?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case sessions
+        case robotTag = "robot_tag"
+        case robotTags = "robot_tags"
+    }
+
+    init(
+        schemaVersion: Int,
+        sessions: [HubSession],
+        robotTag: ChassisTagMount? = nil,
+        robotTags: [ChassisTagMount]? = nil
+    ) {
+        self.schemaVersion = schemaVersion
+        self.sessions = sessions
+        self.robotTag = robotTag
+        self.robotTags = robotTags
+    }
+
+    /// All valid robot tag mounts published by Hub, preferring `robot_tags` and
+    /// falling back to legacy single `robot_tag`.
+    var validRobotTags: [ChassisTagMount] {
+        let source = (robotTags?.isEmpty == false ? robotTags : nil) ?? robotTag.map { [$0] } ?? []
+        var seen = Set<UInt32>()
+        return source.filter { $0.isValid && seen.insert($0.id).inserted }
     }
 }
 

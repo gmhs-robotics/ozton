@@ -91,44 +91,130 @@ fn studio(r: vec3<f32>, rough: f32) -> vec3<f32> {
 }
 
 @fragment
-fn fs_main(in: VsOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let flags = u32(frame.camera_pos.w);
+    if dot(in.world_normal, in.world_normal) < 0.01 {
+        return in.color;
+    }
     var albedo = in.color.rgb;
     var rough = in.material.y;
-    var n = normalize(in.world_normal) * select(-1.0,1.0,front);
+    let v = normalize(frame.camera_pos.xyz - in.world_pos);
+    var n = normalize(in.world_normal);
+    if dot(n, v) < 0.0 {
+        n = -n;
+    }
     if (flags & 1u) != 0u {
         let layer = u32(round(in.material.z));
-        let face = abs(cross(dpdx(in.local),dpdy(in.local)));
-        let uv = project(in.local,layer>>3u,face)*in.material.w;
+        let face = abs(cross(dpdx(in.local), dpdy(in.local)));
+        let uv = project(in.local, layer >> 3u, face) * in.material.w;
         let du = dpdx(uv);
         let dv = dpdy(uv);
         let dx = dpdx(in.world_pos);
         let dy = dpdy(in.world_pos);
         if (layer & 7u) != 0u {
-            let tile = textureSampleGrad(tiles,tile_sampler,uv,i32(layer & 7u),du,dv)-vec4(0.5);
-            let t = cross(dy,n)*du.x + cross(n,dx)*dv.x;
-            let b = cross(dy,n)*du.y + cross(n,dx)*dv.y;
-            let scale = inverseSqrt(max(max(dot(t,t),dot(b,b)),1e-18));
-            n = normalize(n + scale*(t*tile.r+b*tile.g));
-            rough = clamp(rough+tile.b,0.08,1.0);
-            albedo *= 1.0+tile.a;
+            let tile = textureSampleGrad(tiles, tile_sampler, uv, i32(layer & 7u), du, dv) - vec4(0.5);
+            let t = cross(dy, n) * du.x + cross(n, dx) * dv.x;
+            let b = cross(dy, n) * du.y + cross(n, dx) * dv.y;
+            let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-18));
+            n = normalize(n + scale * (t * tile.r + b * tile.g));
+            rough = clamp(rough + tile.b, 0.08, 1.0);
+            albedo *= 1.0 + tile.a;
         }
     }
-    if dot(in.world_normal,in.world_normal)<0.01 {return in.color;}
-    let key = max(dot(n,normalize(vec3(-0.52,0.78,0.36))),0.0);
-    let fill = max(dot(n,normalize(vec3(0.77,0.34,-0.54))),0.0);
-    let light = 0.52 + 0.13*n.y + 0.52*key + 0.28*fill;
-    if (flags & 2u)==0u {
-        return vec4(albedo*sqrt(light),in.color.a);
+    let key = max(dot(n, normalize(vec3(-0.52, 0.78, 0.36))), 0.0);
+    let fill = max(dot(n, normalize(vec3(0.77, 0.34, -0.54))), 0.0);
+    let light = 0.52 + 0.13 * n.y + 0.52 * key + 0.28 * fill;
+    if (flags & 2u) == 0u {
+        return vec4(albedo * sqrt(light), in.color.a);
     }
-    let linear = pow(max(albedo,vec3(0.0)),vec3(2.2));
-    let v = normalize(frame.camera_pos.xyz-in.world_pos);
+    let linear = pow(max(albedo, vec3(0.0)), vec3(2.2));
     let metal = in.material.x;
-    let f0 = mix(vec3(0.04),linear,metal);
-    let fresnel = f0 + (max(vec3(1.0-rough),f0)-f0)*pow(1.0-clamp(dot(n,v),0.0,1.0),5.0);
-    let specular = studio(reflect(-v,n),rough)*fresnel;
-    let diffuse = linear*(1.0-metal)*(vec3(1.0)-fresnel)*light;
-    let lit = diffuse+specular;
-    let display = lit/(vec3(1.0)+max(lit-vec3(0.8),vec3(0.0)));
-    return vec4(pow(display,vec3(1.0/2.2)),in.color.a);
+    let f0 = mix(vec3(0.04), linear, metal);
+    let fresnel = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
+    let specular = studio(reflect(-v, n), rough) * fresnel;
+    let diffuse = linear * (1.0 - metal) * (vec3(1.0) - fresnel) * light;
+    let lit = diffuse + specular;
+    let display = lit / (vec3(1.0) + max(lit - vec3(0.8), vec3(0.0)));
+    return vec4(pow(display, vec3(1.0 / 2.2)), in.color.a);
+}
+
+// Premultiplied-alpha dielectric shader for clear/tinted/frosted polycarbonate and acrylic.
+// Unattenuated Fresnel specular highlights keep clear plastic glossy and legible against dark
+// backgrounds while letting the floor grid, axes, and interior hardware show cleanly through.
+@fragment
+fn fs_translucent(in: VsOut) -> @location(0) vec4<f32> {
+    let flags = u32(frame.camera_pos.w);
+    if dot(in.world_normal, in.world_normal) < 0.01 {
+        return vec4(in.color.rgb * in.color.a, in.color.a);
+    }
+    var albedo = in.color.rgb;
+    var rough = in.material.y;
+    let v = normalize(frame.camera_pos.xyz - in.world_pos);
+    var n = normalize(in.world_normal);
+    if dot(n, v) < 0.0 {
+        n = -n;
+    }
+    if (flags & 1u) != 0u {
+        let layer = u32(round(in.material.z));
+        let face = abs(cross(dpdx(in.local), dpdy(in.local)));
+        let uv = project(in.local, layer >> 3u, face) * in.material.w;
+        let du = dpdx(uv);
+        let dv = dpdy(uv);
+        let dx = dpdx(in.world_pos);
+        let dy = dpdy(in.world_pos);
+        if (layer & 7u) != 0u {
+            let tile = textureSampleGrad(tiles, tile_sampler, uv, i32(layer & 7u), du, dv) - vec4(0.5);
+            let t = cross(dy, n) * du.x + cross(n, dx) * dv.x;
+            let b = cross(dy, n) * du.y + cross(n, dx) * dv.y;
+            let scale = inverseSqrt(max(max(dot(t, t), dot(b, b)), 1e-18));
+            n = normalize(n + scale * (t * tile.r + b * tile.g));
+            rough = clamp(rough + tile.b, 0.08, 1.0);
+            albedo *= 1.0 + tile.a;
+        }
+    }
+    let ndotv = clamp(dot(n, v), 0.0, 1.0);
+    let key_dir = normalize(vec3(-0.52, 0.78, 0.36));
+    let fill_dir = normalize(vec3(0.77, 0.34, -0.54));
+    let key = max(dot(n, key_dir), 0.0);
+    let fill = max(dot(n, fill_dir), 0.0);
+    let light = 0.52 + 0.13 * n.y + 0.52 * key + 0.28 * fill;
+
+    // Polycarbonate IOR 1.585 -> F0 = ((1.585 - 1) / (1.585 + 1))^2 ~= 0.0512.
+    let linear = pow(max(albedo, vec3(0.0)), vec3(2.2));
+    let metal = in.material.x;
+    let f0 = mix(vec3(0.0512), linear, metal);
+    let fresnel = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - ndotv, 5.0);
+
+    // Grazing-angle edge thickness gives thin cut polycarbonate edges a natural crisp sheen
+    // while keeping straight-on views cleanly transparent.
+    let edge = pow(1.0 - ndotv, 2.2);
+    let body_alpha = clamp(in.color.a * (0.62 + 0.78 * edge), 0.03, 0.92);
+
+    var spec_srgb: vec3<f32>;
+    var body_srgb: vec3<f32>;
+    if (flags & 2u) != 0u {
+        let specular = studio(reflect(-v, n), rough) * fresnel;
+        let diffuse = linear * (1.0 - metal) * (vec3(1.0) - fresnel) * light;
+        let tone_body = diffuse / (vec3(1.0) + max(diffuse - vec3(0.8), vec3(0.0)));
+        let tone_spec = specular / (vec3(1.0) + max(specular - vec3(0.8), vec3(0.0)));
+        body_srgb = pow(max(tone_body, vec3(0.0)), vec3(1.0 / 2.2));
+        spec_srgb = pow(max(tone_spec, vec3(0.0)), vec3(1.0 / 2.2));
+    } else {
+        let h_key = normalize(key_dir + v);
+        let h_fill = normalize(fill_dir + v);
+        let shininess = mix(96.0, 10.0, rough * rough);
+        let spec_lobe = 0.75 * pow(max(dot(n, h_key), 0.0), shininess)
+            + 0.30 * pow(max(dot(n, h_fill), 0.0), shininess * 0.6);
+        let rim_sky = mix(
+            vec3(0.45, 0.56, 0.66),
+            vec3(0.88, 0.95, 1.0),
+            clamp(n.y * 0.5 + 0.5, 0.0, 1.0),
+        );
+        body_srgb = albedo * sqrt(light);
+        spec_srgb = rim_sky * fresnel * 0.95 + vec3(spec_lobe * (0.16 + 0.55 * (1.0 - rough)));
+    }
+    let refl = max(fresnel.r, max(fresnel.g, fresnel.b));
+    let out_alpha = clamp(body_alpha + refl * 0.55, 0.0, 1.0);
+    let premul = clamp(body_srgb * body_alpha + spec_srgb, vec3(0.0), vec3(1.0));
+    return vec4(premul, out_alpha);
 }

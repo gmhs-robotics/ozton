@@ -102,12 +102,43 @@ enum RobotPoseComposer {
 
         let confidence = min(grazing, min(1.0 - rms / maxRMSEPx, 1.0 - relativeError / maxRelativePlaneError))
         return RobotTagFit(
+            tagID: mount.id,
             xM: origin.x,
             yM: origin.y,
             headingRad: heading,
             confidence: min(max(confidence, 0.0), 1.0),
             reprojectionRMSEPx: rms
         )
+    }
+
+    /// Evaluates every configured chassis tag mount and selects the highest-confidence fit
+    /// (breaking ties by lowest reprojection RMSE).
+    static func fitBest(
+        cameraPose: GpsPoseEstimate,
+        tagOutlines: [FieldOutline],
+        intrinsics: CameraIntrinsics,
+        mounts: [ChassisTagMount]
+    ) -> RobotTagFit? {
+        var best: RobotTagFit?
+        for mount in mounts {
+            guard let candidate = fit(
+                cameraPose: cameraPose,
+                tagOutlines: tagOutlines,
+                intrinsics: intrinsics,
+                mount: mount
+            ) else { continue }
+            if let current = best {
+                let betterConfidence = candidate.confidence > current.confidence + 1e-4
+                let tiedWithLowerRMSE = abs(candidate.confidence - current.confidence) <= 1e-4
+                    && candidate.reprojectionRMSEPx < current.reprojectionRMSEPx
+                if betterConfidence || tiedWithLowerRMSE {
+                    best = candidate
+                }
+            } else {
+                best = candidate
+            }
+        }
+        return best
     }
 
     /// Produces a same-exposure `RobotReference` when GPS pose, unique AprilTag, and local mount agree.

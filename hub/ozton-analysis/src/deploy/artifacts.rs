@@ -16,10 +16,56 @@ pub struct Artifact {
 }
 
 pub(super) fn directory(root: &Path, id: &str) -> Result<PathBuf, String> {
-    if id.is_empty() || !id.bytes().all(|v| v.is_ascii_hexdigit() || v == b'-') {
+    if id.is_empty()
+        || id.starts_with('-')
+        || !id
+            .bytes()
+            .all(|v| v.is_ascii_alphanumeric() || v == b'-' || v == b'_')
+    {
         return Err("Invalid artifact ID".into());
     }
     Ok(cache(root).join(id))
+}
+
+/// Converts Unix epoch milliseconds to compact UTC `YYYYMMDD-HHMMSS`.
+pub(super) fn format_utc_stamp(unix_ms: u64) -> String {
+    let total_secs = unix_ms / 1000;
+    let days = (total_secs / 86_400) as i64;
+    let sod = total_secs % 86_400;
+    let hour = sod / 3600;
+    let min = (sod % 3600) / 60;
+    let sec = sod % 60;
+
+    // Howard Hinnant's civil-from-days algorithm (UTC, Gregorian).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(m <= 2);
+
+    format!("{year:04}{m:02}{d:02}-{hour:02}{min:02}{sec:02}")
+}
+
+/// Generates a readable, sortable, collision-safe build artifact ID.
+pub(super) fn make_build_id(
+    created_unix_ms: u64,
+    logging: bool,
+    source_revision: Option<&str>,
+    sha256: &str,
+) -> String {
+    let stamp = format_utc_stamp(created_unix_ms);
+    let profile = if logging { "log" } else { "comp" };
+    let rev = source_revision
+        .map(|s| s.get(..7).unwrap_or(s))
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .unwrap_or("nogit");
+    let short_sha = sha256.get(..8).unwrap_or(sha256);
+    format!("{stamp}-{profile}-{rev}-{short_sha}")
 }
 
 pub fn artifacts(root: &Path) -> Result<Vec<Artifact>, String> {
@@ -77,4 +123,29 @@ pub fn verify(root: &Path, id: &str) -> Result<Artifact, String> {
         return Err("Staged binary checksum mismatch; rebuild explicitly".into());
     }
     Ok(a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_id_is_readable_and_directory_accepts_legacy_and_new() {
+        assert_eq!(format_utc_stamp(0), "19700101-000000");
+        assert_eq!(format_utc_stamp(1_709_208_000_000), "20240229-120000");
+        let id = make_build_id(
+            1_709_208_000_000,
+            true,
+            Some("e53ffbec8ab8efe0"),
+            "abcdef0123456789",
+        );
+        assert_eq!(id, "20240229-120000-log-e53ffbe-abcdef01");
+
+        let root = Path::new("/tmp/project");
+        assert!(directory(root, &id).is_ok());
+        assert!(directory(root, "1798022194717-e53ffbec8ab8efe0").is_ok());
+        assert!(directory(root, "../escape").is_err());
+        assert!(directory(root, "-flag").is_err());
+        assert!(directory(root, "").is_err());
+    }
 }

@@ -5,7 +5,9 @@ use serde::{Deserialize, Serialize};
 use crate::{CadConnector, SimRobotSpec};
 
 mod installed;
+pub mod models;
 pub(crate) use installed::InstalledBand;
+pub use models::{RubberBandBrand, RubberBandCatalogEntry, RubberBandModel, RubberBandSpec};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -18,10 +20,27 @@ pub struct TensionSample {
 #[serde(deny_unknown_fields)]
 pub struct RubberBand {
     pub anchors: [String; 2],
+    /// Optional catalog model (`VEX #32/#64` or `Office Depot #64`) that generated `tension_curve`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<RubberBandSpec>,
     pub tension_curve: Vec<TensionSample>,
 }
 
 impl RubberBand {
+    /// Construct a rubber band from a catalog model (`VEX #32/#64`, `Office Depot #64`, etc.).
+    pub fn from_spec(anchors: [String; 2], spec: RubberBandSpec) -> Self {
+        Self {
+            anchors,
+            spec: Some(spec),
+            tension_curve: spec.tension_curve(),
+        }
+    }
+
+    /// Regenerate `tension_curve` from a catalog spec while preserving anchor bindings.
+    pub fn apply_spec(&mut self, spec: RubberBandSpec) {
+        self.spec = Some(spec);
+        self.tension_curve = spec.tension_curve();
+    }
     pub fn validate_curve(&self) -> Result<(), &'static str> {
         let curve = &self.tension_curve;
         if curve.len() < 2 || curve[0].tension_n != 0.0 {
@@ -91,6 +110,7 @@ mod tests {
     fn uses_measured_tension_and_goes_slack() {
         let band = RubberBand {
             anchors: ["frame".into(), "pod".into()],
+            spec: None,
             tension_curve: vec![
                 TensionSample {
                     spacing_m: 0.125,

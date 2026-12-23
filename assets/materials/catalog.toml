@@ -15,7 +15,11 @@ cartridge = { rgb = 0x65952f, rough = 0.44, surface = "satin" }
 red_ink = { rgb = 0xe52632, rough = 0.46 }
 blue_ink = { rgb = 0x2360c9, rough = 0.46 }
 white_ink = { rgb = 0xf2f3ee, rough = 0.46 }
-clear = { rgb = 0xc3d4de, rough = 0.15, alpha = 0.37, transmission = 0.94, ior = 1.585 }
+clear = { rgb = 0xd4e5f0, rough = 0.10, alpha = 0.24, transmission = 0.92, ior = 1.585 }
+polycarbonate = { rgb = 0xd6e6f0, rough = 0.09, alpha = 0.22, transmission = 0.89, ior = 1.585 }
+polycarbonate_tinted = { rgb = 0x4b5b67, rough = 0.10, alpha = 0.44, transmission = 0.56, ior = 1.585 }
+polycarbonate_frosted = { rgb = 0xd4dfe6, rough = 0.48, alpha = 0.58, transmission = 0.42, ior = 1.585, surface = "satin" }
+polycarbonate_black = { rgb = 0x22252a, rough = 0.22, alpha = 1.0, ior = 1.585, surface = "satin" }
 tile = { rgb = 0x4c4d51, rough = 0.89, surface = "foam" }
 tile_alt = { rgb = 0x47484c, rough = 0.89, surface = "foam" }
 graphite = { rgb = 0x33373d, rough = 0.54, surface = "molded" }

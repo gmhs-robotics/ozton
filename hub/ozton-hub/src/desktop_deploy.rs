@@ -11,7 +11,16 @@ use ozton_v5::{UploadEvent, UploadStage};
 
 use crate::App;
 
+pub(crate) mod format;
 mod ui;
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BuildFilter {
+    #[default]
+    All,
+    Logging,
+    Competition,
+}
 
 enum Message {
     Line(String),
@@ -56,14 +65,13 @@ impl Operation {
 
 #[derive(Default)]
 pub struct Deployment {
-    root: Option<PathBuf>,
-    firmware: Option<Firmware>,
+    pub(crate) root: Option<PathBuf>,
+    pub(crate) firmware: Option<Firmware>,
     artifacts: Vec<Artifact>,
     selected: Option<String>,
-    logging: bool,
-    nix: bool,
-    slot: u8,
-    cold: bool,
+    pub(crate) logging: bool,
+    pub(crate) slot: u8,
+    pub(crate) cold: bool,
     active: Option<(Operation, Arc<AtomicBool>, mpsc::Receiver<Message>)>,
     stage: u8,
     compiled: usize,
@@ -72,9 +80,78 @@ pub struct Deployment {
     status: String,
     run_completed: bool,
     confirm_clean: bool,
+    confirm_erase_slot: Option<u8>,
+    show_hardware_details: bool,
+    build_filter: BuildFilter,
+    build_search: String,
 }
 
 impl Deployment {
+    pub fn target_slot(&self) -> u8 {
+        if (1..=8).contains(&self.slot) {
+            self.slot
+        } else {
+            1
+        }
+    }
+
+    pub fn set_slot(&mut self, slot: u8) {
+        if (1..=8).contains(&slot) {
+            self.slot = slot;
+            self.confirm_erase_slot = None;
+        }
+    }
+
+    pub fn launch_upload_selected(&mut self) {
+        self.launch(Operation::Upload);
+    }
+
+    pub fn run_target_slot(&mut self) -> Result<String, String> {
+        let slot = self.target_slot();
+        match ozton_analysis::deploy::run_slot(slot) {
+            Ok(port) => {
+                let msg = format!("Started slot {slot} via {port}");
+                self.status = msg.clone();
+                Ok(msg)
+            }
+            Err(e) => {
+                self.status = e.clone();
+                Err(e)
+            }
+        }
+    }
+
+    pub fn stop_target_slot(&mut self) -> Result<String, String> {
+        let slot = self.target_slot();
+        match ozton_analysis::deploy::stop_slot(slot) {
+            Ok(port) => {
+                let msg = format!("Stopped slot {slot} via {port}");
+                self.status = msg.clone();
+                Ok(msg)
+            }
+            Err(e) => {
+                self.status = e.clone();
+                Err(e)
+            }
+        }
+    }
+
+    pub fn erase_target_slot(&mut self) -> Result<String, String> {
+        let slot = self.target_slot();
+        self.confirm_erase_slot = None;
+        match ozton_analysis::deploy::erase_slot(slot) {
+            Ok(port) => {
+                let msg = format!("Erased slot {slot} via {port}");
+                self.status = msg.clone();
+                Ok(msg)
+            }
+            Err(e) => {
+                self.status = e.clone();
+                Err(e)
+            }
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.active.is_some()
     }
@@ -182,7 +259,6 @@ impl Deployment {
             ..Self::default()
         };
         if let Some(root) = &self.root {
-            self.nix = root.join("flake.nix").exists();
             match deploy::discover(root) {
                 Ok(firmware) => {
                     self.slot = firmware.slot;
@@ -192,6 +268,25 @@ impl Deployment {
                 Err(error) => self.status = error,
             }
             self.refresh();
+        }
+    }
+
+    pub(crate) fn apply_defaults(
+        &mut self,
+        slot: Option<u8>,
+        logging: Option<bool>,
+        cold: Option<bool>,
+    ) {
+        if let Some(slot) = slot {
+            self.slot = slot.clamp(1, 8);
+        }
+        if let Some(logging) = logging {
+            if !logging || self.firmware.as_ref().is_some_and(|f| f.logging_available) {
+                self.logging = logging;
+            }
+        }
+        if let Some(cold) = cold {
+            self.cold = cold;
         }
     }
 
@@ -221,7 +316,7 @@ impl Deployment {
             return;
         };
         let id = self.selected.clone();
-        let (logging, nix, slot, cold) = (self.logging, self.nix, self.slot, self.cold);
+        let (logging, slot, cold) = (self.logging, self.slot, self.cold);
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_worker = Arc::clone(&cancel);
@@ -242,7 +337,7 @@ impl Deployment {
                 "INFO",
                 source,
                 format!(
-                    "start project={} artifact={id:?} logging={logging} nix={nix} slot={slot} cold={cold}",
+                    "start project={} artifact={id:?} logging={logging} slot={slot} cold={cold}",
                     root.display()
                 ),
             );
@@ -256,7 +351,7 @@ impl Deployment {
             };
             let result = match operation {
                 Operation::Build => {
-                    deploy::build_cancellable(&root, logging, nix, Some(cancel_worker), &mut log)
+                    deploy::build_cancellable(&root, logging, Some(cancel_worker), &mut log)
                 }
                 Operation::Upload => match id {
                     Some(id) => deploy::upload_with_events(
@@ -271,44 +366,36 @@ impl Deployment {
                     ),
                     None => Err("Select a staged build".into()),
                 },
-                Operation::BuildAndUpload => deploy::build_cancellable(
-                    &root,
-                    logging,
-                    nix,
-                    Some(cancel_worker.clone()),
-                    &mut log,
-                )
-                .and_then(|artifact| {
-                    deploy::upload_with_events(
-                        &root,
-                        &artifact.id,
-                        slot,
-                        cold,
-                        "none",
-                        Some(cancel_worker),
-                        on_upload,
-                        log,
-                    )
-                }),
-                Operation::BuildUploadAndRun => deploy::build_cancellable(
-                    &root,
-                    logging,
-                    nix,
-                    Some(cancel_worker.clone()),
-                    &mut log,
-                )
-                .and_then(|artifact| {
-                    deploy::upload_with_events(
-                        &root,
-                        &artifact.id,
-                        slot,
-                        cold,
-                        "run",
-                        Some(cancel_worker),
-                        on_upload,
-                        log,
-                    )
-                }),
+                Operation::BuildAndUpload => {
+                    deploy::build_cancellable(&root, logging, Some(cancel_worker.clone()), &mut log)
+                        .and_then(|artifact| {
+                            deploy::upload_with_events(
+                                &root,
+                                &artifact.id,
+                                slot,
+                                cold,
+                                "none",
+                                Some(cancel_worker),
+                                on_upload,
+                                log,
+                            )
+                        })
+                }
+                Operation::BuildUploadAndRun => {
+                    deploy::build_cancellable(&root, logging, Some(cancel_worker.clone()), &mut log)
+                        .and_then(|artifact| {
+                            deploy::upload_with_events(
+                                &root,
+                                &artifact.id,
+                                slot,
+                                cold,
+                                "run",
+                                Some(cancel_worker),
+                                on_upload,
+                                log,
+                            )
+                        })
+                }
             };
             match &result {
                 Ok(a) => crate::desktop_journal::event(
@@ -400,6 +487,13 @@ impl App {
         } else {
             self.deployment.build_blocked()
         }
+    }
+
+    pub(crate) fn build_tooltip(&self) -> String {
+        format!(
+            "Build and stage release firmware (slot {})  (Ctrl+Shift+B)",
+            self.deployment.slot
+        )
     }
 
     pub(crate) fn upload_tooltip(&self) -> String {

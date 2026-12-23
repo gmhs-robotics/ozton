@@ -2,8 +2,9 @@ pub use ozton_scene::simulation::*;
 
 use crate::log::Session;
 pub fn field_layout(id: &str) -> Option<crate::scene::FieldLayout> {
-    use crate::scene::FieldLayout;
     use ozton_sim_core::MatchMode;
+
+    use crate::scene::FieldLayout;
     let layout = ozton_sim_core::FieldRegistry::builtin(id)?;
     Some(match layout.mode {
         MatchMode::Practice => FieldLayout::Empty,
@@ -12,17 +13,38 @@ pub fn field_layout(id: &str) -> Option<crate::scene::FieldLayout> {
     })
 }
 
+/// Returns `true` when `id` resolves to the 2026-2027 Override field.
+pub fn is_override_field(id: &str) -> bool {
+    matches!(
+        field_layout(id),
+        Some(crate::scene::FieldLayout::Match | crate::scene::FieldLayout::Skills)
+    )
+}
+
 /// Scores carry the resolved layout, even if a field setup file supplied the material properties.
 pub fn recorded_layout(session: &Session) -> Option<crate::scene::FieldLayout> {
     let score = sim_score_at(session, session.duration)?;
     field_layout(&score.field_id)
 }
 
+/// Returns a score breakdown only when the active/recorded field is Override.
+pub fn override_score_at(
+    session: &Session,
+    t: f64,
+    layout: Option<crate::scene::FieldLayout>,
+) -> Option<ozton_sim_core::ScoreBreakdown> {
+    if layout == Some(crate::scene::FieldLayout::Empty) {
+        return None;
+    }
+    let score = sim_score_at(session, t)?;
+    is_override_field(&score.field_id).then_some(score)
+}
+
 #[cfg(test)]
 mod tests {
-    use ozton_diagnostics::transport::{wrap, Receiver};
+    use ozton_diagnostics::transport::{Receiver, wrap};
     use ozton_log as wire;
-    use ozton_sim_core::{protocol::BodyPose, ScoreBreakdown, TruthSnapshot, WirePiece};
+    use ozton_sim_core::{ScoreBreakdown, TruthSnapshot, WirePiece, protocol::BodyPose};
 
     use super::*;
     use crate::log::Row;
@@ -190,9 +212,11 @@ mod tests {
         let cursor = ozton_scene::replay::Frame::at(session, 0.0);
         assert_eq!(cursor.joints().count(), 1);
         assert!(cursor.robot_relative().is_none());
-        assert!(ozton_scene::replay::Frame::at(session, -0.1)
-            .truth()
-            .is_none());
+        assert!(
+            ozton_scene::replay::Frame::at(session, -0.1)
+                .truth()
+                .is_none()
+        );
 
         let sc = sim_score_at(session, 0.0).expect("score decoded from .log");
         assert_eq!(sc.blue_score, 18);
@@ -211,5 +235,27 @@ mod tests {
         let live_session = Session::from_rows(rows, 0);
         assert!(sim_truth_at(&live_session, 0.0).is_some());
         assert!(sim_score_at(&live_session, 0.0).is_some());
+        assert!(override_score_at(&live_session, 0.0, None).is_none());
+        assert!(
+            override_score_at(&live_session, 0.0, Some(crate::scene::FieldLayout::Empty)).is_none()
+        );
+    }
+
+    #[test]
+    fn override_score_at_gates_on_override_field_id() {
+        let mut bytes = wire::FILE_HEADER.to_vec();
+        let mut frame = Vec::new();
+        let ov = ScoreBreakdown {
+            field_id: "override_match".into(),
+            red_score: 12,
+            ..Default::default()
+        };
+        encode_score_frame(&mut frame, 10_000, &ov).unwrap();
+        bytes.extend_from_slice(&frame);
+        let sessions = crate::log::parse(std::io::Cursor::new(bytes)).unwrap();
+        let session = &sessions[0];
+        assert!(override_score_at(session, 0.05, None).is_some());
+        assert!(override_score_at(session, 0.05, Some(crate::scene::FieldLayout::Match)).is_some());
+        assert!(override_score_at(session, 0.05, Some(crate::scene::FieldLayout::Empty)).is_none());
     }
 }

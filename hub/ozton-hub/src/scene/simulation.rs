@@ -58,8 +58,12 @@ pub(crate) fn draw_sim(
     // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
     if let Some(pose_3d) = truth_3d {
         let world = chassis_3d(pose_3d, cfg, robot_model, bodies, show_screen);
-        let ring = if colliding { RED } else { trail_color };
-        world::outline_world(pose_3d, world, cfg, 0.012, ring);
+        let ring = if colliding {
+            Color::new(0.88, 0.25, 0.29, 0.95)
+        } else {
+            trail_color
+        };
+        world::outline_world(pose_3d, world, cfg, 0.012, ring, true);
         if layers[0] {
             if let (Some(model), Some(pose)) = (robot_model, estimate) {
                 // Only shift the planar pose. Keep the simulated height, tilt and joint angles.

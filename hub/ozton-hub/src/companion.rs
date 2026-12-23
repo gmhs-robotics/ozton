@@ -154,6 +154,7 @@ struct Data {
     sessions: Vec<SessionStatus>,
     runs_dir: Option<PathBuf>,
     robot_tag: Option<ozton_analysis::project::RobotTag>,
+    robot_tags: Vec<ozton_analysis::project::RobotTag>,
     last_diagnostic_batch: Option<Instant>,
     last_status_poll: Option<Instant>,
 }
@@ -277,11 +278,16 @@ impl Listener {
     pub fn publish(
         &self,
         sessions: Vec<SessionStatus>,
-        robot_tag: Option<ozton_analysis::project::RobotTag>,
+        robot_tags: Vec<ozton_analysis::project::RobotTag>,
     ) {
         let mut data = self.data.lock().expect("companion data lock poisoned");
+        let valid: Vec<_> = robot_tags
+            .into_iter()
+            .filter(|tag| tag.validate().is_ok())
+            .collect();
         data.sessions = sessions;
-        data.robot_tag = robot_tag.filter(|tag| tag.validate().is_ok());
+        data.robot_tag = valid.first().copied();
+        data.robot_tags = valid;
     }
 }
 

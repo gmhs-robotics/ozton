@@ -12,15 +12,27 @@ use std::{
 
 use ozton_analysis::project::CadJoint;
 use ozton_log::JointPosition;
-use ozton_sim_core::{protocol::BodyPose, SimRobotSpec};
+use ozton_sim_core::{SimRobotSpec, protocol::BodyPose};
 
 use self::glb::Assembly;
 use super::gpu::GpuMesh;
 use crate::render3d::*;
 
+pub struct PickedPart {
+    pub occurrence: Vec<String>,
+    pub label: String,
+    pub body_id: Option<String>,
+    pub hit_world: Vec3,
+    pub center_drivetrain_m: [f64; 3],
+    pub volume_m3: f64,
+    pub min_thickness_m: f64,
+    pub planar_area_m2: f64,
+}
+
 pub struct RobotModel {
     assembly: Assembly,
     root: Mat4,
+    rebase: Mat4,
     bounds: (Vec3, Vec3),
     bindings: Vec<Option<Binding>>,
     articulation: Articulation,
@@ -53,7 +65,19 @@ impl RobotModel {
             .cad
             .as_ref()
             .ok_or("Simulation spec has no CAD alignment")?;
-        let assembly = Assembly::load(path)?;
+        let component_materials: BTreeMap<Vec<String>, String> = spec
+            .components
+            .polycarbonates
+            .values()
+            .filter(|poly| !poly.occurrence.is_empty())
+            .map(|poly| {
+                (
+                    poly.occurrence.clone(),
+                    poly.finish.material_id().to_owned(),
+                )
+            })
+            .collect();
+        let assembly = Assembly::load_with_materials(path, &component_materials)?;
         let rebase = rigid_transform(
             cad.translation_m.map(|x| x as f32),
             cad.rotation_xyzw.map(|x| x as f32),
@@ -115,6 +139,7 @@ impl RobotModel {
         Ok(Self::new(
             assembly,
             z_up_to_view() * rebase,
+            rebase,
             bindings,
             articulation,
             path,
@@ -125,6 +150,7 @@ impl RobotModel {
     fn new(
         assembly: Assembly,
         root: Mat4,
+        rebase: Mat4,
         bindings: Vec<Option<Binding>>,
         articulation: Articulation,
         path: &Path,
@@ -139,6 +165,7 @@ impl RobotModel {
             bounds: assembly.bounds(root),
             assembly,
             root,
+            rebase,
             bindings,
             articulation,
         };
@@ -174,6 +201,109 @@ impl RobotModel {
 
     pub fn draw(&self, world: Mat4) {
         self.draw_sim(world, None);
+    }
+
+    pub fn draw_highlighted(&self, world: Mat4, highlight_occurrence: Option<&[String]>) {
+        let rest_to_view = world * self.root;
+        let highlight = Color::new(0.26, 0.78, 1.0, 0.72);
+        for instance in &self.assembly.instances {
+            let mesh = &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu;
+            let tint = highlight_occurrence
+                .is_some_and(|occ| !occ.is_empty() && instance.path.as_slice() == occ)
+                .then_some(highlight);
+            mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
+        }
+    }
+
+    /// Pick the frontmost CAD part intersected by `ray(t) = ray_origin + ray_step * t` (`0 <= t < 1`).
+    pub fn pick_part(&self, world: Mat4, ray_origin: Vec3, ray_step: Vec3) -> Option<PickedPart> {
+        let rest_to_view = world * self.root;
+        let mut best: Option<(f32, usize)> = None;
+        for (i, instance) in self.assembly.instances.iter().enumerate() {
+            if instance.path.is_empty() {
+                continue;
+            }
+            let Some(mesh) = self.assembly.meshes[instance.mesh].as_ref() else {
+                continue;
+            };
+            let inst_world = rest_to_view * instance.transform;
+            if inst_world.determinant().abs() < 1e-12 {
+                continue;
+            }
+            let inv = inst_world.inverse();
+            let local_origin = inv.transform_point3(ray_origin);
+            let local_step = inv.transform_vector3(ray_step);
+            let limit = best.map_or(1.0, |(t, _)| t);
+            if let Some(t) = mesh.gpu.ray_hit(local_origin, local_step, limit) {
+                best = Some((t, i));
+            }
+        }
+        let (t, idx) = best?;
+        let instance = &self.assembly.instances[idx];
+        let mesh = self.assembly.meshes[instance.mesh].as_ref()?;
+        let body_id = self
+            .bindings
+            .get(idx)
+            .and_then(Option::as_ref)
+            .map(|b| b.body_id.clone());
+        let hit_world = ray_origin + ray_step * t;
+        let to_drive = self.rebase * instance.transform;
+        let center_local = (mesh.min + mesh.max) * 0.5;
+        let center_drive = to_drive.transform_point3(center_local);
+        let scale_det = f64::from(glam::Mat3::from_mat4(to_drive).determinant().abs());
+        let volume_m3 = mesh.volume_m3 * scale_det;
+        let ext = (mesh.max - mesh.min).abs();
+        let axes = [
+            f64::from(
+                to_drive
+                    .transform_vector3(Vec3::new(ext.x, 0.0, 0.0))
+                    .length(),
+            ),
+            f64::from(
+                to_drive
+                    .transform_vector3(Vec3::new(0.0, ext.y, 0.0))
+                    .length(),
+            ),
+            f64::from(
+                to_drive
+                    .transform_vector3(Vec3::new(0.0, 0.0, ext.z))
+                    .length(),
+            ),
+        ];
+        let mut sorted = axes;
+        sorted.sort_by(f64::total_cmp);
+        let min_thickness_m = sorted[0].max(1e-4);
+        let planar_area_m2 = if volume_m3 > 1e-9 {
+            volume_m3 / min_thickness_m
+        } else {
+            (sorted[1] * sorted[2]).max(1e-6)
+        };
+        Some(PickedPart {
+            occurrence: instance.path.clone(),
+            label: instance.label.clone(),
+            body_id,
+            hit_world,
+            center_drivetrain_m: [
+                f64::from(center_drive.x),
+                f64::from(center_drive.y),
+                f64::from(center_drive.z),
+            ],
+            volume_m3,
+            min_thickness_m,
+            planar_area_m2,
+        })
+    }
+
+    /// View-space 3D center of a CAD occurrence in the robot's rest pose.
+    pub fn occurrence_center_world(&self, occurrence: &[String]) -> Option<Vec3> {
+        let instance = self
+            .assembly
+            .instances
+            .iter()
+            .find(|i| !occurrence.is_empty() && i.path.as_slice() == occurrence)?;
+        let mesh = self.assembly.meshes[instance.mesh].as_ref()?;
+        let center = (mesh.min + mesh.max) * 0.5;
+        Some((self.root * instance.transform).transform_point3(center))
     }
 
     pub fn draw_recorded<'a>(

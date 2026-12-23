@@ -51,6 +51,8 @@ fn test_drivetrain_spec() -> SimRobotSpec {
             restitution: 0.1,
             is_sensor: false,
             surface: ColliderSurface::Standard,
+            occurrence: Vec::new(),
+            optically_clear: false,
         }],
         mesh_node: None,
     }];

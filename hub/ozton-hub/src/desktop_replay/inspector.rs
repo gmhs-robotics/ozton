@@ -4,12 +4,19 @@ use serde_json::Value;
 
 use super::Replay;
 use crate::{
+    Form,
     log::{FieldValue, Session},
-    scene, theme, Form,
+    scene, theme,
 };
 
 impl Replay {
-    pub fn inspector(&mut self, ui: &mut Form, s: &Session, report: &Value) {
+    /// Telemetry, physics truth, motion KPIs, and Brain Smart Ports for the Field Telemetry rail tab.
+    pub fn telemetry_inspector(
+        &mut self,
+        ui: &mut Form,
+        s: &Session,
+        layout: Option<scene::FieldLayout>,
+    ) {
         let p = ui.p;
         if let Some(integrity) = s
             .recording_integrity
@@ -17,28 +24,182 @@ impl Replay {
         {
             ui.colored_label(p.yellow, "Recording recovered");
             ui.weak(format!(
-                "{} discarded bytes · {} incomplete bytes at end · {} invalid frame candidates",
+                "{} discarded · {} trailing · {} invalid frames",
                 integrity.discarded_bytes,
                 integrity.trailing_bytes,
                 integrity.rejected_frame_candidates
             ));
         }
         super::joints::show(ui, s, self.t);
-        if s.streams.contains_key("ROBOT_POSE [source=fusion]") {
-            ui.colored_label(p.accent, "Fused pose");
+        ui.row(|ui| {
+            if let Some(status) = s.latest(s.competition_stream(), self.t) {
+                let mode = match status.text("mode") {
+                    "disabled" => ("Disabled", p.yellow),
+                    "autonomous" => ("Autonomous", p.green),
+                    "driver_control" => ("Driver Control", p.blue),
+                    mode => (mode, p.muted),
+                };
+                ui.colored_label(mode.1, mode.0);
+            }
+            if s.streams.contains_key("ROBOT_POSE [source=fusion]") {
+                ui.colored_label(p.accent, "Fused pose");
+            }
+            let registered = s.latest("LOCALIZATION_REGISTER", self.t).is_some();
+            ui.colored_label(
+                if registered { p.green } else { p.yellow },
+                if registered {
+                    "Registered"
+                } else {
+                    "Unregistered"
+                },
+            );
+        });
+
+        self.physics_truth_card(ui, s, layout);
+
+        ui.card_section("Motion & Path", false, |ui| {
+            self.motion_inspector(ui, s);
+        });
+
+        ui.card_section("Brain & Smart Ports", true, |ui| {
+            self.brain_inspector(ui, s);
+        });
+    }
+
+    /// Graphs, Events timeline, Raw streams, and Run report for the Field Logs rail tab.
+    pub fn logs_and_graphs_inspector(&mut self, ui: &mut Form, s: &Session, report: &Value) {
+        ui.text(&mut self.filter, "Filter series, events, or streams…");
+        let filter = self.filter.to_lowercase();
+
+        ui.card_section("Events", true, |ui| {
+            let mut count = 0;
+            for &idx in &s.event_indices {
+                let r = &s.rows[idx];
+                let title = analysis::event_title(r);
+                if !filter.is_empty() && !title.to_lowercase().contains(&filter) {
+                    continue;
+                }
+                count += 1;
+                if ui.button(format!("{:.3}s  {title}", r.time.unwrap_or(0.0))) {
+                    self.seek(r.time.unwrap_or(0.0));
+                }
+            }
+            if count == 0 {
+                ui.weak("No matching events.");
+            }
+        });
+
+        ui.card_section("Pinned graphs", false, |ui| {
+            ui.weak("Select numeric channels to plot.");
+            for key in s
+                .series
+                .keys()
+                .filter(|k| k.to_lowercase().contains(&filter))
+            {
+                let mut selected = self.pinned.contains(key);
+                if ui.toggle(&mut selected, key) {
+                    if selected {
+                        self.pinned.push(key.clone());
+                    } else {
+                        self.pinned.retain(|p| p != key);
+                    }
+                }
+            }
+        });
+
+        ui.card_section("Streams", false, |ui| {
+            for key in s
+                .streams
+                .keys()
+                .filter(|k| k.to_lowercase().contains(&filter))
+                .take(self.record_limit)
+            {
+                if let Some(r) = s.latest(key, self.t) {
+                    ui.collapsing(key, |ui| {
+                        for (k, v) in r.fields() {
+                            ui.label(format!("{k}: {v}"));
+                        }
+                    });
+                }
+            }
+            if ui.button("Show more streams") {
+                self.record_limit += 200;
+            }
+        });
+
+        ui.card_section("Run JSON", false, |ui| crate::value_ui(ui, report));
+    }
+
+    fn brain_inspector(&mut self, ui: &mut Form, s: &Session) {
+        let p = ui.p;
+        let columns = 7;
+        ui.table("port_grid", |ui| {
+            for port in 1u8..=21 {
+                let row = s
+                    .port_streams
+                    .get(&port)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|k| s.latest(k, self.t))
+                    .max_by(|a, b| a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0)));
+                let color = match row {
+                    Some(r) if self.t - r.time.unwrap_or(self.t) > 1.0 => p.dim,
+                    Some(r) if r.value("read_ok") == Some(FieldValue::Bool(false)) => p.red,
+                    Some(r) if r.kind == "MOTOR" => p.blue,
+                    Some(_) => p.green,
+                    None => p.dimmer,
+                };
+                ui.colored_label(color, format!("{port:02}"));
+                if port % columns == 0 {
+                    ui.end_row();
+                }
+            }
+        });
+        for index in 0..4 {
+            if let Some(r) = s.latest(&format!("LOCALIZATION_RANGE [index={index}]"), self.t) {
+                let c = scene::range_color(&index.to_string());
+                ui.colored_label(
+                    gpui::Rgba {
+                        r: c.r,
+                        g: c.g,
+                        b: c.b,
+                        a: 1.,
+                    },
+                    format!(
+                        "Range {index}: {} m · {}",
+                        r.display("distance_m"),
+                        r.text("status")
+                    ),
+                );
+            }
         }
-        if let Some(status) = s.latest(s.competition_stream(), self.t) {
-            let mode = match status.text("mode") {
-                "disabled" => ("Disabled", p.yellow),
-                "autonomous" => ("Autonomous", p.green),
-                "driver_control" => ("Driver Control", p.blue),
-                mode => (mode, p.muted),
-            };
-            ui.colored_label(mode.1, mode.0);
+        for kind in ["BATTERY", "LOCALIZATION", "TRACKING_UPDATE", "MCL"] {
+            if let Some(r) = s.latest(kind, self.t) {
+                ui.collapsing(kind, |ui| {
+                    for (k, v) in r.fields() {
+                        ui.label(format!("{k}: {v}"));
+                    }
+                });
+            }
         }
+    }
+
+    fn physics_truth_card(
+        &mut self,
+        ui: &mut Form,
+        s: &Session,
+        layout: Option<scene::FieldLayout>,
+    ) {
+        let p = ui.p;
         if let Some(tr) = crate::sim_events::sim_truth_at(s, self.t) {
             let est = scene::estimate_at(s, self.t).map(|pos| (pos.x, pos.y, pos.h));
-            ui.collapsing("Physics truth and score", |ui| {
+            let score = crate::sim_events::override_score_at(s, self.t, layout);
+            let section_title = if score.is_some() {
+                "Physics truth & score"
+            } else {
+                "Physics truth"
+            };
+            ui.card_section(section_title, true, |ui| {
                 if tr.colliding {
                     ui.colored_label(p.yellow, "Physical Contact (Wall / Goal)");
                 }
@@ -117,7 +278,7 @@ impl Replay {
                     }
                 });
 
-                if let Some(sc) = crate::sim_events::sim_score_at(s, self.t) {
+                if let Some(sc) = score {
                     ui.separator();
                     theme::eyebrow(ui, "SCOREBOARD");
                     let is_skills = matches!(
@@ -199,136 +360,6 @@ impl Replay {
                 }
             });
         }
-        let sections = ["Motion", "Brain", "Graphs", "Events", "Records", "Run"];
-        ui.menu(sections[self.tab], |ui| {
-            for (index, section) in sections.into_iter().enumerate() {
-                ui.choice(&mut self.tab, index, section);
-            }
-        });
-        if matches!(self.tab, 2..=4) {
-            ui.text(&mut self.filter, "Filter series, events, or records…");
-        }
-        let filter = self.filter.to_lowercase();
-        ui.stack(|ui| match self.tab {
-            0 => self.motion_inspector(ui, s),
-            1 => {
-                theme::metric(ui, "Replay cursor", &format!("{:.3}s", self.t), p.accent);
-                let registered = s.latest("LOCALIZATION_REGISTER", self.t).is_some();
-                ui.colored_label(
-                    if registered { p.green } else { p.yellow },
-                    if registered {
-                        "Field registered"
-                    } else {
-                        "Field position unregistered"
-                    },
-                );
-                ui.heading("Smart ports");
-                let columns = 7;
-                ui.table("port_grid", |ui| {
-                    for port in 1u8..=21 {
-                        let row = s
-                            .port_streams
-                            .get(&port)
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|k| s.latest(k, self.t))
-                            .max_by(|a, b| a.time.unwrap_or(0.0).total_cmp(&b.time.unwrap_or(0.0)));
-                        let color = match row {
-                            Some(r) if self.t - r.time.unwrap_or(self.t) > 1.0 => p.dim,
-                            Some(r) if r.value("read_ok") == Some(FieldValue::Bool(false)) => p.red,
-                            Some(r) if r.kind == "MOTOR" => p.blue,
-                            Some(_) => p.green,
-                            None => p.dimmer,
-                        };
-                        ui.colored_label(color, format!("{port:02}"));
-                        if port % columns == 0 {
-                            ui.end_row();
-                        }
-                    }
-                });
-                for kind in ["BATTERY", "LOCALIZATION", "TRACKING_UPDATE", "MCL"] {
-                    ui.collapsing(kind, |ui| {
-                        if let Some(r) = s.latest(kind, self.t) {
-                            for (k, v) in r.fields() {
-                                ui.label(format!("{k}: {v}"));
-                            }
-                        } else {
-                            ui.label("No sample");
-                        }
-                    });
-                }
-                ui.heading("Measured ranges");
-                for index in 0..4 {
-                    if let Some(r) =
-                        s.latest(&format!("LOCALIZATION_RANGE [index={index}]"), self.t)
-                    {
-                        let c = scene::range_color(&index.to_string());
-                        ui.colored_label(
-                            gpui::Rgba {
-                                r: c.r,
-                                g: c.g,
-                                b: c.b,
-                                a: 1.,
-                            },
-                            format!(
-                                "{index}: {} m · {}",
-                                r.display("distance_m"),
-                                r.text("status")
-                            ),
-                        );
-                    }
-                }
-            }
-            2 => {
-                ui.label("Select numeric channels to display in the timeline.");
-                for key in s
-                    .series
-                    .keys()
-                    .filter(|k| k.to_lowercase().contains(&filter))
-                {
-                    let mut selected = self.pinned.contains(key);
-                    if ui.toggle(&mut selected, key) {
-                        if selected {
-                            self.pinned.push(key.clone());
-                        } else {
-                            self.pinned.retain(|p| p != key);
-                        }
-                    }
-                }
-            }
-            3 => {
-                for &idx in &s.event_indices {
-                    let r = &s.rows[idx];
-                    let title = analysis::event_title(r);
-                    if !filter.is_empty() && !title.to_lowercase().contains(&filter) {
-                        continue;
-                    }
-                    if ui.button(format!("{:.3}  {title}", r.time.unwrap_or(0.0))) {
-                        self.seek(r.time.unwrap_or(0.0));
-                    }
-                }
-            }
-            4 => {
-                for key in s
-                    .streams
-                    .keys()
-                    .filter(|k| k.to_lowercase().contains(&filter))
-                    .take(self.record_limit)
-                {
-                    if let Some(r) = s.latest(key, self.t) {
-                        ui.collapsing(key, |ui| {
-                            for (k, v) in r.fields() {
-                                ui.label(format!("{k}: {v}"));
-                            }
-                        });
-                    }
-                }
-                if ui.button("Show more streams") {
-                    self.record_limit += 200;
-                }
-            }
-            _ => crate::value_ui(ui, report),
-        });
     }
     fn motion_inspector(&mut self, ui: &mut Form, s: &Session) {
         let p = ui.p;

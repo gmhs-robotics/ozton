@@ -53,6 +53,10 @@ pub enum ColliderSurface {
     },
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ColliderSpec {
     pub local_pos_m: [f64; 3],
@@ -68,6 +72,12 @@ pub struct ColliderSpec {
     pub is_sensor: bool,
     #[serde(default)]
     pub surface: ColliderSurface,
+    /// Exact Onshape CAD occurrence path that produced this collider (when known).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub occurrence: Vec<String>,
+    /// Clear/tinted dielectric sheets transmit 940 nm ToF distance-sensor rays near normal incidence.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub optically_clear: bool,
 }
 
 impl ColliderSpec {

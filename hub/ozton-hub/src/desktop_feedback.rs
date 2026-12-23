@@ -21,6 +21,15 @@ impl Feedback {
     pub fn showing_details(&self) -> bool {
         self.details
     }
+    pub fn has_error(&self) -> bool {
+        self.last_error.is_some()
+    }
+    pub fn last_error(&self) -> Option<&str> {
+        self.last_error.as_deref()
+    }
+    pub fn clear_error(&mut self) {
+        self.last_error = None;
+    }
     pub fn success(&mut self, text: String) {
         self.push(text, false);
     }

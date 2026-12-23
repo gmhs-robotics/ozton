@@ -39,7 +39,7 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
         var detectRobotTags = false
         var encodeJPEGForStreaming = false
         var collectDiagnostics = false
-        var robotTagMount: ChassisTagMount?
+        var robotTagMounts: [ChassisTagMount] = []
         var robotTagSessionID: UUID?
     }
 
@@ -95,9 +95,9 @@ final class CameraFrameDelivery: NSObject, @unchecked Sendable {
         runtimeConfig.withLock { $0.collectDiagnostics = enabled }
     }
 
-    func setRobotTagMount(_ mount: ChassisTagMount?, sessionID: UUID?) {
+    func setRobotTagMounts(_ mounts: [ChassisTagMount], sessionID: UUID?) {
         runtimeConfig.withLock {
-            $0.robotTagMount = mount
+            $0.robotTagMounts = mounts
             $0.robotTagSessionID = sessionID
         }
     }
@@ -203,7 +203,7 @@ extension CameraFrameDelivery: AVCaptureVideoDataOutputSampleBufferDelegate {
                 frameBuffer.value, orientation: orientation, intrinsics: intrinsics,
                 detectRobotTags: config.detectRobotTags, encodeJPEGForStreaming: config.encodeJPEGForStreaming,
                 capturedAt: wallNow, collectDiagnostics: config.collectDiagnostics,
-                robotTagMount: config.robotTagMount, robotTagSessionID: config.robotTagSessionID,
+                robotTagMounts: config.robotTagMounts, robotTagSessionID: config.robotTagSessionID,
                 exposureUnixUs: timestamp, delivery: timing
             )
             guard runtimeConfig.withLock({ $0.orientation }) == config.orientation,

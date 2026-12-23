@@ -4,6 +4,7 @@ pub mod chassis;
 pub mod contact;
 pub mod gears;
 pub use gears as gear;
+pub mod polycarbonate;
 pub mod rubber_band;
 pub mod spring;
 pub mod structure;

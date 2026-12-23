@@ -14,6 +14,7 @@ use crate::{desktop_field::Source, desktop_shell::Page, open_dialog, write_json,
 pub(crate) struct RunEntry {
     pub path: PathBuf,
     pub bytes: u64,
+    pub modified_unix_ms: Option<u64>,
 }
 
 pub struct Loaded {
@@ -191,9 +192,15 @@ impl App {
                     return None;
                 }
                 let metadata = fs::metadata(&path).ok()?;
+                let modified_unix_ms = metadata
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64);
                 metadata.is_file().then_some(RunEntry {
                     path,
                     bytes: metadata.len(),
+                    modified_unix_ms,
                 })
             })
             .collect();
@@ -289,6 +296,8 @@ impl App {
 
     pub(crate) fn poll(&mut self, dt: f64) {
         self.geometry_cache.poll(&mut self.feedback);
+        let v5_paused = self.deployment.busy() || self.field.usb_active() || self.terminal.busy();
+        self.v5.poll(v5_paused, self.page == Page::Deploy);
         let root = self.root().map(Path::to_path_buf);
         for result in self.field.poll(root.as_deref(), dt) {
             self.refresh_runs();
@@ -342,6 +351,7 @@ impl App {
             }
         }
         if let Some(result) = self.deployment.poll() {
+            self.v5.trigger_refresh();
             match result {
                 Ok(message) => {
                     self.succeed(message);

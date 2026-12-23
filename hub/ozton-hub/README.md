@@ -5,7 +5,7 @@
 From the repository root:
 
 ```sh
-nix run .#hub
+cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
 ```
 
 Use the launcher to open a project or go directly to **Field sessions**. Field tabs support independent USB captures, replays, simulations, and camera feeds. Turn on **Tile** and pin the sessions you want to see together. Standard field meshes ship inside the Hub, and projects can supply their own assets.
@@ -15,7 +15,6 @@ See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls 
 ## Agent CLI
 
 ```sh
-nix develop .#hub
 cargo build --release --locked --manifest-path hub/Cargo.toml -p ozton-cli
 ./hub/target/release/ozton-cli capabilities
 ./hub/target/release/ozton-cli inspect /path/to/52.log
@@ -33,7 +32,7 @@ Use the CLI or `ozton-cli serve` for versioned newline-delimited JSON. Use `ozto
 ./hub/target/release/ozton-cli validate ~/robots/override
 ./hub/target/release/ozton-cli import ~/robots/override /path/to/52.log
 ./hub/target/release/ozton-cli runs ~/robots/override
-nix run .#hub
+cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
 ```
 
 The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and CAD references. The Robot workspace opens on the configured chassis and sensor directions. Use **Field** to show the event field around the robot. The Field workspace uses the same match summary as the CLI.
@@ -47,9 +46,9 @@ The manifest records geometry, pivot offset, range mounts, drive gearing and por
 See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Use `ozton-cli export LOG jsonl|text` for export.
 
 
-## Launch without Nix
+## Building from source
 
-From the repository root on a desktop with the pinned Rust nightly and native graphics dependencies (`GPUI` + `wgpu`):
+From the repository root on Windows, macOS, or Linux with the pinned Rust toolchain and native graphics dependencies (`GPUI` + `wgpu`):
 
 ```sh
 cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
@@ -129,36 +128,28 @@ Example scene configuration:
 
 Without robot CAD, the robot is a solid cuboid aligned with the logged heading. Its white arrow points forward. The native renderer supports static GLB node hierarchy, embedded geometry, base colors, triangle meshes, supplied normals or calculated face normals, and simple directional shading. The Override layout uses the captured nominal CAD tile transforms (598.058 mm pitch, upside-down local mesh), goal colors, tape orientation, loader positions and toggle mounts. The opaque perimeter GLB is restored. Toggle faces, transparent materials, full PBR, textures, moving scoring objects and all-season field assembly are not fully implemented. The default Match arrangement shows 37 pins (including 16 nested and 5 goal pins) and 36 cups. Skills removes the five goal pins; Empty hides loose objects. The field selector changes these reference layers without reloading meshes or altering localization. Actual object trajectories and off-field supplies are not shown. Verify alignment against surveyed field data.
 
-## NixOS desktop development
-
-Use the Hub Nix shell for Wayland, X11, fonts and GPU runtime dependencies.
-
-```sh
-nix develop .#hub -c cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
-```
-
 ## Desktop visual design
 
-The [HTML design reference](../../design/ozton-hub.html) shows the launcher and Field workspace. GPUI renders the native app. Field places sources on the left, session tabs above the scene, the inspector on the right and the timeline below. The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop uses native system fonts through GPUI. `wgpu` draws the 3D views.
+The [HTML design reference](../../design/ozton-hub.html) shows the launcher and Field workspace. GPUI renders the native app. Field places sources on the left, session tabs above the scene, the inspector on the right and the timeline below. Panels and the split viewport are resizable by dragging their borders (double-click to reset). The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop uses native system fonts through GPUI. `wgpu` draws the 3D views.
 
 ## Rust project IDE and deployment
 
 Open the Rust application directory containing `Cargo.toml`, such as `override/`. `ozton.json` stores Hub metadata, CAD references, and the tag survey. `robot.yaml` stores hardware configuration. `Cargo.toml` owns the firmware package, binary, and V5 deployment metadata. Robot behavior stays in application Rust.
 
-In **Deploy**, choose the firmware profile and whether to use the project development shell. **Build** stages a checksum-verified firmware binary and its provenance in `.ozton/builds/<id>/`. The header **Upload** action builds and uploads without starting the program. **Run** also starts the selected Brain slot. The staged-build **Upload now** action transfers the selected artifact. USB capture must be stopped before the Hub can upload.
+Use the top-right **Build**, **Upload**, and **Run** buttons from any workspace. **Build** stages a checksum-verified firmware binary and its provenance in `.ozton/builds/<id>/`. **Upload** builds and uploads to the selected Brain slot without starting it. **Run** builds, uploads, and starts the selected Brain slot. In **Firmware**, choose the logging profile, manage staged builds, or click **Upload selected** to transfer a previously staged artifact. USB capture must be stopped before the Hub can upload.
 
 Agent commands:
 ```sh
 ozton-cli project-info /path/to/override
-ozton-cli build /path/to/override competition nix
+ozton-cli build /path/to/override competition
 ozton-cli builds /path/to/override
 ozton-cli verify-build /path/to/override BUILD_ID
 ozton-cli upload /path/to/override BUILD_ID 1 --confirm
 ```
-Physical upload is deliberately not exposed as an MCP tool. The current project state is not a guarantee of the staged build's source state; confirm the build ID, logging mode and slot before deploying. Real hardware transfer and Nix builds must be verified before retiring Override's existing upload script.
+Physical upload is deliberately not exposed as an MCP tool. The current project state is not a guarantee of the staged build's source state; confirm the build ID, logging mode and slot before deploying. Real hardware transfer should be verified before retiring Override's existing upload script.
 
 ## Toolchain
-The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code generation. The Hub invokes the pinned compiler for firmware builds, not the compiler inherited from the desktop process. An application's own pin must match Ozton's; incompatible pins are rejected. The Vexide release is locked to 0.9.0-beta.1. Nix reads the same root toolchain file; CI reads its channel rather than maintaining a second compiler pin.
+The root rust-toolchain.toml pins the compiler for firmware, Hub, and host code generation. When `rustup` is installed, the Hub invokes the pinned compiler for firmware builds; otherwise it uses `cargo` on `PATH`. An application's own pin must match Ozton's; incompatible pins are rejected. The Vexide release is locked to 0.9.0-beta.1. CI reads the same root toolchain file rather than maintaining a second compiler pin.
 
 ## USB captures
 
@@ -166,10 +157,10 @@ In the **Field** workspace's Sessions list, choose **Source → USB robot**, the
 
 ## Workspace terminal and diagnostics
 
-Open **Terminal** from the bottom status bar, resize the docked panel, or pop it out into a floating panel. Build and upload automatically reveal the console. Cargo's actual completed/total unit counts drive compilation progress; preparation, staging and transfers without a known total remain indeterminate. Ctrl+` toggles the terminal. Filter and Clear view affect only the visible console, not the persistent log. The terminal can run non-interactive shell commands in the active project (no PTY or interactive stdin). Do not enter secrets: commands and output are recorded locally.
+Open **Terminal** from the bottom status bar, drag its top edge (or the top edge of the status bar) up to resize it, expand it with the maximize toggle, or pop it out into a floating panel. Output is shown chronologically with color-coded errors and warnings, level filters, search, auto-scroll to tail, and command history (Up/Down arrows). Build and upload automatically reveal the console, and the status bar shows an error count badge when errors arrive while closed. Cargo's actual completed/total unit counts drive compilation progress; preparation, staging and transfers without a known total remain indeterminate. Ctrl+` toggles the terminal. Filter and Clear view affect only the visible console, not the persistent log. The terminal can run non-interactive shell commands in the active project (no PTY or interactive stdin). Do not enter secrets: commands and output are recorded locally.
 
 Hub automatically stores desktop events and connected iPhone diagnostics in a per-launch JSONL file under the settings directory's `logs/` subfolder. Set `OZTON_HUB_LOG_DIR` to choose another location. **Copy diagnostics path** copies the current file's location. The project's `runs/` directory holds structured telemetry for replay.
 
-Adjust the saved UI scale in Settings → Appearance; the default is 125%. The 3D view uses the same effective pixel scale as the UI.
+Adjust **Interface scale** in **Settings → General**. Hub saves your choice from 80% to 200%. Reset returns it to 100%.
 
 Controller USB captures tolerate temporary `USER_READ` packet timeouts, including while waiting for robot firmware to start. The Hub waits up to 900 ms per request, backs off from 100 ms to 2 s between missed replies, retains the same capture file, and records retry/recovery in the Hub diagnostic journal. Disconnect explicitly to stop recording; genuine serial errors still terminate the capture.

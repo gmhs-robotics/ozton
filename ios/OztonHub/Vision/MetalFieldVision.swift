@@ -98,7 +98,8 @@ final class MetalFieldVision {
         intrinsics: CameraIntrinsics?,
         detectRobotTags: Bool = false,
         collectDiagnostics: Bool = false,
-        robotTagMount: ChassisTagMount? = nil
+        robotTagMount: ChassisTagMount? = nil,
+        robotTagMounts: [ChassisTagMount] = []
     ) -> FieldAnalysis {
         lastGPUTime = nil
         lastCommandTime = nil
@@ -147,17 +148,25 @@ final class MetalFieldVision {
             lastGPUTime = totalGPU
             lastCommandTime = totalCmd
 
+            let effectiveMounts: [ChassisTagMount] = if !robotTagMounts.isEmpty {
+                robotTagMounts
+            } else if let mount = robotTagMount {
+                [mount]
+            } else {
+                []
+            }
+
             // Compose robot pose strictly *after* independent GPS and AprilTag detection complete
             // on the same exposure. Never feeds back into camera pose localization.
             let robotFit: RobotTagFit? = if detectRobotTags,
                                             let cameraPose = gpsResult.pose,
-                                            let mount = robotTagMount,
+                                            !effectiveMounts.isEmpty,
                                             let k = cameraPose.intrinsics {
-                RobotPoseComposer.fit(
+                RobotPoseComposer.fitBest(
                     cameraPose: cameraPose,
                     tagOutlines: tagOutlines,
                     intrinsics: k,
-                    mount: mount
+                    mounts: effectiveMounts
                 )
             } else {
                 nil

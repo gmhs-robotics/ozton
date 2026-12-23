@@ -1,6 +1,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use super::*;
+use crate::theme::ui_px;
 
 fn timestamp(t: f64) -> String {
     let cs = (t * 100.).round() as u64;
@@ -33,7 +34,7 @@ impl Hub {
         let clock = |t| {
             div()
                 .font_family(crate::theme::mono_font())
-                .text_size(px(12.))
+                .text_size(ui_px(12.))
                 .child(timestamp(t))
         };
         let left = div()
@@ -117,7 +118,7 @@ impl Hub {
             .id(("track", id))
             .relative()
             .flex_1()
-            .h(px(36.))
+            .h(ui_px(36.))
             .cursor_pointer()
             .child(
                 canvas(
@@ -159,7 +160,7 @@ impl Hub {
             .items_center()
             .gap_3()
             .px_4()
-            .h(px(56.))
+            .h(ui_px(56.))
             .bg(p.panel)
             .border_t_1()
             .border_color(p.border)

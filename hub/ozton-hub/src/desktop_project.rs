@@ -10,16 +10,34 @@ impl App {
             ipc: ozton_workspace::instance::HubServer::start(),
             ..Self::default()
         };
-        if let Some(path) = app.prefs.last_project.clone() {
-            if path.exists()
-                || path
-                    .parent()
-                    .is_some_and(|dir| dir.join("Cargo.toml").is_file())
-            {
-                app.open_project(path);
+        app.apply_viewport_prefs();
+        if app.prefs.reopen_last_project() {
+            if let Some(path) = app.prefs.last_project.clone() {
+                if path.exists()
+                    || path
+                        .parent()
+                        .is_some_and(|dir| dir.join("Cargo.toml").is_file())
+                {
+                    app.open_project(path);
+                }
             }
         }
         app
+    }
+
+    pub(crate) fn apply_viewport_prefs(&mut self) {
+        let ortho = self.prefs.default_orthographic();
+        let detail = self.prefs.render_detail();
+        let reflections = self.prefs.render_reflections();
+        let full_cad = self.prefs.render_full_cad();
+        let stats = self.prefs.show_render_stats();
+        self.preview_field = self.prefs.show_preview_field();
+        self.preview
+            .apply_render_prefs(ortho, detail, reflections, full_cad, stats);
+        for tab in &mut self.field.tabs {
+            tab.replay
+                .apply_render_prefs(ortho, detail, reflections, full_cad, stats);
+        }
     }
 
     fn reset_project_views(&mut self) {
@@ -56,6 +74,11 @@ impl App {
             Ok(project) => {
                 self.project = Some(project);
                 self.deployment.set_root(path.parent());
+                self.deployment.apply_defaults(
+                    self.prefs.default_slot,
+                    self.prefs.default_logging_build,
+                    self.prefs.default_cold_upload,
+                );
                 self.reset_project_views();
                 self.description
                     .open(path.parent().unwrap_or(Path::new(".")));

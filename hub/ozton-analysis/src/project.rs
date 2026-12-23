@@ -54,6 +54,8 @@ pub struct Project {
     pub simulation_replay_joints: BTreeMap<String, CadJoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub robot_tag: Option<RobotTag>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub robot_tags: Vec<RobotTag>,
 }
 
 impl Project {
@@ -74,6 +76,29 @@ impl Project {
             cad: None,
             simulation_replay_joints: BTreeMap::new(),
             robot_tag: None,
+            robot_tags: Vec::new(),
+        }
+    }
+
+    /// Returns all configured robot-mounted AprilTags, preferring `robot_tags`
+    /// while remaining backwards-compatible with single-tag `robot_tag`.
+    pub fn all_robot_tags(&self) -> Vec<RobotTag> {
+        if !self.robot_tags.is_empty() {
+            self.robot_tags.clone()
+        } else if let Some(tag) = self.robot_tag {
+            vec![tag]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Replaces the project's robot-mounted AprilTags, keeping `robot_tag` synced to the first tag.
+    pub fn set_robot_tags(&mut self, tags: Vec<RobotTag>) {
+        self.robot_tag = tags.first().copied();
+        if tags.len() > 1 {
+            self.robot_tags = tags;
+        } else {
+            self.robot_tags.clear();
         }
     }
 
@@ -82,8 +107,12 @@ impl Project {
             return Err("Expected project schema_version=1 and nonempty name".into());
         }
         self.scene.validate()?;
-        if let Some(tag) = self.robot_tag {
+        let mut seen_tags = std::collections::BTreeSet::new();
+        for tag in self.all_robot_tags() {
             tag.validate()?;
+            if !seen_tags.insert(tag.id) {
+                return Err(format!("Duplicate robot AprilTag ID {}", tag.id));
+            }
         }
         let mut warnings = Vec::new();
         if !self.geometry_measured {

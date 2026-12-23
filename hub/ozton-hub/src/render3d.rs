@@ -47,14 +47,7 @@ impl Color {
 }
 
 pub const WHITE: Color = Color::new(1.0, 1.0, 1.0, 1.0);
-pub const RED: Color = Color::new(0.90, 0.16, 0.22, 1.0);
-pub const LIME: Color = Color::new(0.0, 0.62, 0.18, 1.0);
-pub const GREEN: Color = Color::new(0.0, 0.89, 0.19, 1.0);
-pub const SKYBLUE: Color = Color::new(0.40, 0.75, 1.0, 1.0);
-pub const ORANGE: Color = Color::new(1.0, 0.63, 0.0, 1.0);
-pub const MAGENTA: Color = Color::new(1.0, 0.0, 1.0, 1.0);
 pub const YELLOW: Color = Color::new(0.99, 0.98, 0.0, 1.0);
-pub const PINK: Color = Color::new(1.0, 0.43, 0.76, 1.0);
 pub const BROWN: Color = Color::new(0.50, 0.42, 0.31, 1.0);
 
 #[derive(Clone, Copy, Debug)]
@@ -215,6 +208,26 @@ pub(crate) struct TexturedDraw {
 
 type MeshDraw = (Arc<GpuMeshData>, Mat4, Option<Color>);
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct LineSegment {
+    pub a: [f32; 3],
+    pub width_px: f32,
+    pub b: [f32; 3],
+    pub feather_px: f32,
+    pub color_a: [f32; 4],
+    pub color_b: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct GridSpec {
+    pub half_extent_m: f32,
+    pub minor_step_m: f32,
+    pub major_step_m: f32,
+    pub height_m: f32,
+}
+
 pub(crate) struct ScenePass {
     pub view_proj: Mat4,
     pub camera_pos: Vec3,
@@ -222,7 +235,10 @@ pub(crate) struct ScenePass {
     pub effects: Effects,
     pub static_draws: Vec<MeshDraw>,
     pub triangles: Vec<GpuVertex>,
-    pub lines: Vec<GpuVertex>,
+    pub overlay_tris: Vec<GpuVertex>,
+    pub grid: Option<GridSpec>,
+    pub underlay_lines: Vec<LineSegment>,
+    pub lines: Vec<LineSegment>,
     pub textured: Vec<TexturedDraw>,
 }
 
@@ -235,6 +251,9 @@ impl ScenePass {
             effects,
             static_draws: Vec::new(),
             triangles: Vec::new(),
+            overlay_tris: Vec::new(),
+            grid: None,
+            underlay_lines: Vec::new(),
             lines: Vec::new(),
             textured: Vec::new(),
         }
@@ -288,12 +307,62 @@ pub(crate) fn record_gpu_mesh(data: &Arc<GpuMeshData>, world: Mat4, tint: Option
     });
 }
 
-pub fn draw_line_3d(start: Vec3, end: Vec3, color: Color) {
-    let c = color.to_f32_array();
+pub fn draw_line_styled(start: Vec3, end: Vec3, width_px: f32, color_a: Color, color_b: Color) {
     ACTIVE_PASS.with(|cell| {
         if let Some(pass) = cell.borrow_mut().as_mut() {
-            pass.lines.push(GpuVertex::unlit(start.to_array(), c));
-            pass.lines.push(GpuVertex::unlit(end.to_array(), c));
+            pass.lines.push(LineSegment {
+                a: start.to_array(),
+                width_px,
+                b: end.to_array(),
+                feather_px: 0.0,
+                color_a: color_a.to_f32_array(),
+                color_b: color_b.to_f32_array(),
+            });
+        }
+    });
+}
+
+pub fn draw_underlay_line(start: Vec3, end: Vec3, width_px: f32, color_a: Color, color_b: Color) {
+    ACTIVE_PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            pass.underlay_lines.push(LineSegment {
+                a: start.to_array(),
+                width_px,
+                b: end.to_array(),
+                feather_px: 0.85,
+                color_a: color_a.to_f32_array(),
+                color_b: color_b.to_f32_array(),
+            });
+        }
+    });
+}
+
+pub fn draw_overlay_tri(a: Vec3, b: Vec3, c: Vec3, color: Color) {
+    draw_overlay_tri_colored(a, b, c, color, color, color);
+}
+
+pub fn draw_overlay_tri_colored(a: Vec3, b: Vec3, c: Vec3, ca: Color, cb: Color, cc: Color) {
+    ACTIVE_PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            pass.overlay_tris
+                .push(GpuVertex::unlit(a.to_array(), ca.to_f32_array()));
+            pass.overlay_tris
+                .push(GpuVertex::unlit(b.to_array(), cb.to_f32_array()));
+            pass.overlay_tris
+                .push(GpuVertex::unlit(c.to_array(), cc.to_f32_array()));
+        }
+    });
+}
+
+pub fn draw_floor_grid(half_extent_m: f32, minor_step_m: f32, major_step_m: f32, height_m: f32) {
+    ACTIVE_PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            pass.grid = Some(GridSpec {
+                half_extent_m,
+                minor_step_m,
+                major_step_m,
+                height_m,
+            });
         }
     });
 }
@@ -378,35 +447,6 @@ pub fn draw_cube(position: Vec3, size: Vec3, _texture: Option<&Texture2D>, color
                         0.12,
                         0.45,
                     ));
-                }
-            }
-        }
-    });
-}
-
-pub fn draw_sphere(center: Vec3, radius: f32, _texture: Option<&Texture2D>, color: Color) {
-    const STACKS: usize = 8;
-    const SLICES: usize = 14;
-    let c = color.to_f32_array();
-    ACTIVE_PASS.with(|cell| {
-        if let Some(pass) = cell.borrow_mut().as_mut() {
-            pass.triangles.reserve(STACKS * SLICES * 6);
-            let point = |i: usize, j: usize| {
-                let phi = std::f32::consts::PI * i as f32 / STACKS as f32;
-                let theta = std::f32::consts::TAU * j as f32 / SLICES as f32;
-                let n = vec3(phi.sin() * theta.cos(), phi.cos(), phi.sin() * theta.sin());
-                (center + n * radius, n.to_array())
-            };
-            for i in 0..STACKS {
-                for j in 0..SLICES {
-                    let p00 = point(i, j);
-                    let p10 = point(i + 1, j);
-                    let p11 = point(i + 1, j + 1);
-                    let p01 = point(i, j + 1);
-                    for (p, n) in [p00, p10, p11, p00, p11, p01] {
-                        pass.triangles
-                            .push(GpuVertex::lit(p.to_array(), n, c, 0.12, 0.40));
-                    }
                 }
             }
         }

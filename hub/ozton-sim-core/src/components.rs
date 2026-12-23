@@ -5,7 +5,7 @@ mod profile;
 pub mod sensors;
 pub use electrical::{battery::BatteryComponent, brain::BrainComponent, smart_port};
 pub(crate) use mechanical::{chassis, contact};
-pub use mechanical::{gear, spring, wheel};
+pub use mechanical::{gear, polycarbonate, spring, wheel};
 pub use profile::ComponentProfiles;
 pub use sensors::{distance, imu, rotation};
 

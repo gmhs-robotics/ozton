@@ -16,11 +16,13 @@ const GL_TO_WGPU: Mat4 = Mat4::from_cols_array(&[
 const MSAA_SAMPLES: u32 = 4;
 
 const COLOR_SHADER: &str = include_str!("surface.wgsl");
+const LINE_SHADER: &str = include_str!("line.wgsl");
+const GRID_SHADER: &str = include_str!("grid.wgsl");
 
 #[cfg(test)]
 #[test]
 fn scene_shaders_validate() {
-    for source in [COLOR_SHADER, TEXTURED_SHADER] {
+    for source in [COLOR_SHADER, TEXTURED_SHADER, LINE_SHADER, GRID_SHADER] {
         let module = naga::front::wgsl::parse_str(source)
             .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
         naga::valid::Validator::new(
@@ -39,6 +41,7 @@ const TEXTURED_SHADER: &str = include_str!("textured.wgsl");
 struct FrameUniforms {
     view_proj: [[f32; 4]; 4],
     camera_pos: [f32; 4],
+    viewport: [f32; 4],
 }
 
 #[repr(C)]
@@ -92,6 +95,9 @@ struct OffscreenTarget {
     frame_bg: wgpu::BindGroup,
     instance_buf: ResizableBuffer,
     dyn_tri_buf: ResizableBuffer,
+    overlay_tri_buf: ResizableBuffer,
+    grid_buf: ResizableBuffer,
+    underlay_line_buf: ResizableBuffer,
     dyn_line_buf: ResizableBuffer,
 }
 
@@ -104,7 +110,11 @@ pub(crate) struct SceneRenderer {
     sampler: wgpu::Sampler,
     tri_inst_double: wgpu::RenderPipeline,
     tri_inst_cull: wgpu::RenderPipeline,
+    tri_inst_trans_double: wgpu::RenderPipeline,
+    tri_inst_trans_cull: wgpu::RenderPipeline,
     dyn_tri_pipe: wgpu::RenderPipeline,
+    overlay_tri_pipe: wgpu::RenderPipeline,
+    grid_pipe: wgpu::RenderPipeline,
     lines_pipe: wgpu::RenderPipeline,
     textured_pipe: wgpu::RenderPipeline,
     meshes: HashMap<u64, CachedMesh>,
@@ -215,6 +225,15 @@ impl SceneRenderer {
                     wgpu::BufferUsages::VERTEX,
                 ),
                 dyn_tri_buf: ResizableBuffer::new("ozton-dyn-tris", wgpu::BufferUsages::VERTEX),
+                overlay_tri_buf: ResizableBuffer::new(
+                    "ozton-overlay-tris",
+                    wgpu::BufferUsages::VERTEX,
+                ),
+                grid_buf: ResizableBuffer::new("ozton-grid", wgpu::BufferUsages::VERTEX),
+                underlay_line_buf: ResizableBuffer::new(
+                    "ozton-underlay-lines",
+                    wgpu::BufferUsages::VERTEX,
+                ),
                 dyn_line_buf: ResizableBuffer::new("ozton-dyn-lines", wgpu::BufferUsages::VERTEX),
             },
         );
@@ -224,6 +243,7 @@ impl SceneRenderer {
 pub(super) struct Frame {
     pub target_key: u64,
     pub size: [u32; 2],
+    pub scale_factor: f32,
     pub bg: [f64; 4],
     pub pass: ScenePass,
 }

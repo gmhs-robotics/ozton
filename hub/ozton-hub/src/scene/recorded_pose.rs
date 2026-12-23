@@ -1,16 +1,16 @@
 //! Field poses from camera observations and offline fusion.
 use ozton_scene::poses::{Source as Stream, MAX_AGE_S};
 
-use super::{ground, line, Config, Pose, Session, Trail};
-use crate::render3d::{Color, ORANGE, SKYBLUE};
+use super::{ground, overlays, Config, Pose, Session, Trail};
+use crate::render3d::Color;
 
 #[derive(Clone, Copy)]
 pub(super) struct Source(pub Stream);
 impl Source {
     fn color(self) -> Color {
         match self.0 {
-            Stream::Camera => SKYBLUE,
-            Stream::Fusion => ORANGE,
+            Stream::Camera => Color::new(0.33, 0.80, 0.91, 1.0),
+            Stream::Fusion => Color::new(0.95, 0.60, 0.23, 1.0),
         }
     }
 
@@ -35,10 +35,13 @@ impl Source {
             if let Some((prior_time, prior_identity, other)) = previous {
                 let other: Pose = other;
                 if at - prior_time <= MAX_AGE_S && identity == prior_identity {
-                    line(
+                    let is_future = at > trail.cursor;
+                    overlays::stroke(
                         ground(other.x, other.y, 0.025),
                         ground(position.x, position.y, 0.025),
+                        if is_future { 1.4 } else { 2.2 },
                         trail.color(at, self.color()),
+                        !is_future,
                     );
                 }
             }
@@ -46,7 +49,7 @@ impl Source {
         }
         if let Some(position) = self.0.at(session, trail.cursor).map(Pose::from) {
             super::chassis(position, cfg, model);
-            super::outline(position, cfg, 0.028, self.color());
+            super::outline(position, cfg, 0.028, self.color(), false);
         }
     }
 }

@@ -81,9 +81,16 @@ impl Workspace {
         notices
     }
 
-    pub fn publish(&self, robot_tag: Option<ozton_analysis::project::RobotTag>) {
+    pub fn publish(&self, robot_tags: Vec<ozton_analysis::project::RobotTag>) {
         if let Some(listener) = &self.listener {
-            listener.publish(self.statuses(), robot_tag);
+            listener.publish(self.statuses(), robot_tags);
+        }
+    }
+
+    pub fn companion_sync_status(&self) -> (bool, bool) {
+        match &self.listener {
+            Some(listener) => (true, listener.has_recent_status_poll()),
+            None => (false, false),
         }
     }
 

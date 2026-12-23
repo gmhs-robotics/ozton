@@ -3,8 +3,8 @@ use std::time::Duration;
 use vex_v5_serial::{
     Connection,
     protocol::cdc2::file::{
-        FileLoadAction, FileLoadActionPacket, FileLoadActionPayload, FileLoadActionReplyPacket,
-        FileVendor,
+        FileErasePacket, FileErasePayload, FileEraseReplyPacket, FileLoadAction,
+        FileLoadActionPacket, FileLoadActionPayload, FileLoadActionReplyPacket, FileVendor,
     },
     serial::SerialConnection,
 };
@@ -36,6 +36,43 @@ pub async fn run_slot_over_usb(preferred_port: Option<&str>, slot: u8) -> V5Resu
 pub async fn stop_slot_over_usb(preferred_port: Option<&str>, slot: u8) -> V5Result<String> {
     let (mut conn, info) = open_device(preferred_port)?;
     stop_slot(&mut conn, slot).await?;
+    Ok(info.system_port)
+}
+
+/// Erases `slot_N.bin`, `slot_N.ini`, and `slot_N.base.bin` (when present) from user flash.
+pub async fn erase_slot(conn: &mut SerialConnection, slot: u8) -> V5Result<()> {
+    if !(1..=8).contains(&slot) {
+        return Err(V5Error::InvalidSlot(slot));
+    }
+    for name in [
+        format!("slot_{slot}.bin"),
+        format!("slot_{slot}.ini"),
+        format!("slot_{slot}.base.bin"),
+    ] {
+        let reply = conn
+            .handshake::<FileEraseReplyPacket>(
+                Duration::from_millis(800),
+                2,
+                FileErasePacket::new(FileErasePayload {
+                    vendor: FileVendor::User,
+                    reserved: 0,
+                    file_name: fixed_name(name)?,
+                }),
+            )
+            .await?;
+        if let Err(ack) = reply.payload
+            && !matches!(ack, vex_v5_serial::protocol::cdc2::Cdc2Ack::NackProgramFile)
+        {
+            return Err(V5Error::Nack(ack));
+        }
+    }
+    Ok(())
+}
+
+/// Opens USB/controller connection and erases `slot` (1..=8) user files.
+pub async fn erase_slot_over_usb(preferred_port: Option<&str>, slot: u8) -> V5Result<String> {
+    let (mut conn, info) = open_device(preferred_port)?;
+    erase_slot(&mut conn, slot).await?;
     Ok(info.system_port)
 }
 

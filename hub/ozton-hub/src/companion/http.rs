@@ -64,12 +64,16 @@ async fn authenticate(
 async fn status(State(state): State<Connection>) -> Json<serde_json::Value> {
     let mut data = state.data.lock().expect("companion data lock poisoned");
     data.last_status_poll = Some(Instant::now());
-    Json(serde_json::json!({
+    let mut payload = serde_json::json!({
         "schema_version": 1,
         "field_map": crate::field_map::field_map().identity,
         "sessions": data.sessions,
         "robot_tag": data.robot_tag
-    }))
+    });
+    if !data.robot_tags.is_empty() {
+        payload["robot_tags"] = serde_json::json!(data.robot_tags);
+    }
+    Json(payload)
 }
 
 async fn frame(

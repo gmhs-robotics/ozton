@@ -1,6 +1,6 @@
-use ozton_sim_core::{competition::MatchTiming, SimFidelity};
+use ozton_sim_core::{SimFidelity, competition::MatchTiming};
 
-use super::{ipc::SimCommand, route_display_name, Sim, SimMode};
+use super::{Sim, SimMode, ipc::SimCommand, route_display_name};
 use crate::Form;
 
 const M_TO_IN: f64 = 39.3701;
@@ -41,10 +41,34 @@ impl Sim {
         ui.panel(|ui| {
             ui.weak("Start mode");
             ui.segmented(|ui| {
-                ui.seg(&mut self.mode, SimMode::Driver, "Driver", p.blue, gpui::rgb(0xFFFFFF));
-                ui.seg(&mut self.mode, SimMode::Autonomous, "Auton", p.green, gpui::rgb(0x121317));
-                ui.seg(&mut self.mode, SimMode::Match, "Match", p.accent, p.on_action);
-                ui.seg(&mut self.mode, SimMode::Disabled, "Off", p.yellow, gpui::rgb(0x121317));
+                ui.seg(
+                    &mut self.mode,
+                    SimMode::Driver,
+                    "Driver",
+                    p.blue,
+                    gpui::rgb(0xFFFFFF),
+                );
+                ui.seg(
+                    &mut self.mode,
+                    SimMode::Autonomous,
+                    "Auton",
+                    p.green,
+                    gpui::rgb(0x121317),
+                );
+                ui.seg(
+                    &mut self.mode,
+                    SimMode::Match,
+                    "Match",
+                    p.accent,
+                    p.on_action,
+                );
+                ui.seg(
+                    &mut self.mode,
+                    SimMode::Disabled,
+                    "Off",
+                    p.yellow,
+                    gpui::rgb(0x121317),
+                );
             });
             if self.mode == SimMode::Match {
                 ui.separator();
@@ -109,25 +133,18 @@ impl Sim {
                 let [x, y, h] = self.start_pose();
                 [x, y, h.to_degrees()]
             };
-            let mut x_in = (display[0] * M_TO_IN * 10.0).round() / 10.0;
-            let mut y_in = (display[1] * M_TO_IN * 10.0).round() / 10.0;
-            let mut h_deg = (display[2] * 10.0).round() / 10.0;
-            let mut changed = false;
-            ui.row(|ui| {
-                ui.weak("X");
-                changed |= ui.number(&mut x_in, Some(-72.0..=72.0), "in");
-            });
-            ui.row(|ui| {
-                ui.weak("Y");
-                changed |= ui.number(&mut y_in, Some(-72.0..=72.0), "in");
-            });
-            ui.row(|ui| {
-                ui.weak("Angle");
-                changed |= ui.number(&mut h_deg, Some(-360.0..=360.0), "°");
-            });
-            if changed {
+            let mut x_m = display[0];
+            let mut y_m = display[1];
+            let mut h_rad = display[2].to_radians();
+            if ui.pose2d_field(
+                "Pose (X, Y, Heading)",
+                &mut x_m,
+                &mut y_m,
+                &mut h_rad,
+                crate::desktop_shell::form::units::LengthUnit::In,
+            ) {
                 self.practice.custom = true;
-                self.practice.pose = [x_in / M_TO_IN, y_in / M_TO_IN, h_deg];
+                self.practice.pose = [x_m, y_m, h_rad.to_degrees()];
             }
         });
     }

@@ -28,6 +28,7 @@ mod desktop_storage;
 mod desktop_tasks;
 mod desktop_terminal;
 mod desktop_theme;
+mod desktop_v5;
 use ozton_scene::field_map;
 mod models;
 mod render3d;
@@ -54,8 +55,10 @@ fn open_dialog(ext: &[&str]) -> Option<PathBuf> {
 #[derive(Default)]
 struct App {
     deployment: desktop_deploy::Deployment,
+    v5: desktop_v5::V5Monitor,
     terminal: desktop_terminal::Terminal,
     prefs: Preferences,
+    themes: theme::ThemeCatalog,
     page: Page,
     field: desktop_field::Workspace,
     project: Option<Project>,
@@ -66,6 +69,7 @@ struct App {
     pending_project: Option<PathBuf>,
     pending_quit: bool,
     exit: bool,
+    open_settings_requested: bool,
     command: Option<desktop_commands::QuickActions>,
     recordings: Runs,
     runs: Vec<desktop_tasks::RunEntry>,
@@ -73,6 +77,7 @@ struct App {
     feedback: Feedback,
     description: desktop_description::DescriptionEditor,
     editor: desktop_editor::Editor,
+    robot_ui: desktop_robot::RobotInteraction,
     preview: desktop_replay::Replay,
     preview_field: bool,
     sim_config: desktop_sim_config::SimConfigPanel,
@@ -94,7 +99,7 @@ impl App {
     }
 
     fn has_changes(&self) -> bool {
-        self.dirty || self.description.has_changes()
+        self.dirty || self.description.has_changes() || self.sim_config.has_changes()
     }
 
     fn busy(&self) -> bool {

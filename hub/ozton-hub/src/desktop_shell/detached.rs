@@ -1,5 +1,6 @@
 //! A detached view observes the same session and clock as the primary window.
 use super::*;
+use crate::theme::ui_px;
 
 struct Detached {
     owner: WeakEntity<Hub>,
@@ -10,6 +11,7 @@ impl Render for Detached {
         let id = self.id;
         self.owner
             .update(cx, |hub, cx| {
+                w.set_rem_size(crate::theme::ui_rem_size(hub.model.prefs.ui_scale()));
                 if !hub
                     .model
                     .field
@@ -21,7 +23,10 @@ impl Render for Detached {
                     w.remove_window();
                     return div();
                 }
-                let p = Palette::new(hub.model.prefs.light, hub.model.prefs.accent);
+                let p = hub
+                    .model
+                    .prefs
+                    .resolve_palette(&mut hub.model.themes, is_system_light(w));
 
                 div()
                     .size_full()
@@ -29,7 +34,7 @@ impl Render for Detached {
                     .bg(p.bg)
                     .text_color(p.text)
                     .font_family(crate::theme::ui_font())
-                    .text_size(px(13.))
+                    .text_size(ui_px(13.))
                     .child(hub.pane(id, p, w, cx))
             })
             .unwrap_or_else(|_| {

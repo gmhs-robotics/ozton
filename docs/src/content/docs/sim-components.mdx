@@ -52,6 +52,17 @@ To customize backlash, rolling resistance, motor resistance, or sensor limits wi
 
 </details>
 
+## Mark a custom CAD part as polycarbonate
+
+Polycarbonate sheets are custom Onshape parts rather than auto-detected catalog SKUs. Under VEX V5RC rules (R19), legal polycarbonate sheets are up to `0.070"` (`1.778 mm`) thick.
+
+1. Open the **Robot** workspace in Ozton Hub and click any custom plastic plate directly on the 3D robot.
+2. Click **Set as Polycarbonate (0.070" Clear)** (or pick `Tinted`, `Frosted`, or `Black`).
+3. Adjust gauge (`1/32"`, `1/16"`, `0.070"`, or custom thickness), contact material, restitution, or density in the popover or **Mechanics → Polycarbonate** sidebar.
+4. Click **Save** to persist `configuration.components.polycarbonates` into `cad/robot.ozcad/bundle.json`.
+
+Assigned polycarbonate parts render with dielectric Fresnel translucency (`IOR 1.585`), apply `ContactMaterial::Polycarbonate` and per-collider restitution (`0.15`) in Rapier, adjust rigid-body mass/inertia from sheet area and thickness, and allow clear/tinted plates to transmit 940 nm V5 Distance Sensor rays at near-normal incidence.
+
 ## Add a rubber band to an odometry pod
 
 1. Add two named **Mate connectors** in Onshape (one on the chassis, one on the moving pod).

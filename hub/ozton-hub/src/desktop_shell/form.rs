@@ -8,10 +8,11 @@ use std::{
 use gpui::{prelude::*, *};
 
 use super::Hub;
-use crate::theme::Palette;
+use crate::theme::{ui_px, Palette};
 mod inputs;
 mod layout;
 mod media;
+pub(crate) mod units;
 
 #[derive(Default)]
 pub(super) struct Fields {
@@ -20,6 +21,7 @@ pub(super) struct Fields {
     pub(super) held: Option<u64>,
     pads: HashMap<u64, Bounds<Pixels>>,
     expanded: HashMap<u64, bool>,
+    unit_choices: HashMap<u64, usize>,
     inputs: HashMap<u64, inputs::Field>,
     used: HashSet<u64>,
 }
@@ -103,7 +105,7 @@ impl<'a, 'b> Form<'a, 'b> {
         self.push(
             div()
                 .pt_1()
-                .text_size(px(16.))
+                .text_size(ui_px(16.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(label.to_string()),
         )

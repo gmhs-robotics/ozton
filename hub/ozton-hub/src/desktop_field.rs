@@ -42,6 +42,7 @@ pub(crate) struct Workspace {
     pub hide_sidebar: bool,
     pub hide_timeline: bool,
     pub show_inspector_drawer: bool,
+    pub inspector_tab: usize,
     pub pending_close: Option<u64>,
     listener: Option<companion::Listener>,
     pub(crate) pairing_code: Option<companion::PairingCode>,
@@ -54,6 +55,14 @@ pub(crate) struct Workspace {
 }
 
 impl Workspace {
+    pub(crate) fn companion_url(&self) -> Option<String> {
+        self.listener.as_ref().map(companion::Listener::url)
+    }
+
+    pub(crate) fn companion_publisher_count(&self) -> usize {
+        self.publishers.len()
+    }
+
     pub fn add(&mut self, source: Source) -> u64 {
         self.next_id += 1;
         let id = self.next_id;

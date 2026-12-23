@@ -1,8 +1,25 @@
-use super::{navigator::button, *};
+use super::{navigator::button, rail, *};
+use crate::{desktop_robot::RobotSection, theme::ui_px};
+
+const FIELD_RAIL_ITEMS: [rail::RailItem; 4] = [
+    rail::RailItem::new("sim", "Control & Pose"),
+    rail::RailItem::new("layers", "Display & Overlays"),
+    rail::RailItem::new("pulse", "Telemetry & Motion"),
+    rail::RailItem::new("list", "Events, Logs & Diagnostics"),
+];
+
+const FIELD_RAIL_TITLES: [&str; 4] = [
+    "Control & Pose",
+    "Display & Overlays",
+    "Telemetry & Motion",
+    "Events & Diagnostics",
+];
+
 impl Hub {
     pub(super) fn workspace(&mut self, p: Palette, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let m = &mut self.model;
-        let layout = crate::theme::responsive_layout(w.viewport_size().width.into());
+        let vw = f32::from(w.viewport_size().width);
+        let layout = crate::theme::responsive_layout(vw / m.prefs.ui_scale());
         let launch = m.project.is_none() && matches!(m.page, Page::Robot | Page::Deploy);
         let scene = !launch && matches!(m.page, Page::Field | Page::Robot);
         let sidebar = if layout.inspector_overlay {
@@ -15,10 +32,15 @@ impl Hub {
         if launch {
             root = root.child(self.launch(p, w, cx));
         } else {
-            root = root.child(self.bar(p, !layout.workspace_tabs, cx));
+            root = root.child(self.bar(p, !layout.workspace_tabs, layout.inspector_overlay, cx));
             let mut center = div().relative().flex().flex_1().min_h_0().min_w_0();
             if layout.workspace_tabs {
-                center = center.child(self.navigator(p, cx));
+                center = center.child(self.navigator(p, cx)).child(self.v_splitter(
+                    "nav-resize",
+                    resize::PanelTarget::Navigator,
+                    p,
+                    cx,
+                ));
             }
             if scene {
                 let mut stage = div().flex_1().flex().flex_col().min_h_0().min_w_0();
@@ -28,18 +50,31 @@ impl Hub {
                 center = center.child(stage.child(self.viewports(p, w, cx)));
             }
             if !scene || sidebar {
-                let mut fields = Form::new(page.label(), p, &mut self.fields, w, cx);
-                self.model.page_form(&mut fields);
-                let fields = fields.finish();
+                let page_body = match page {
+                    Page::Deploy => self.deploy_view(p, w, cx).into_any_element(),
+                    Page::Runs => self.runs_view(p, w, cx).into_any_element(),
+                    _ => {
+                        let mut fields = Form::new(page.label(), p, &mut self.fields, w, cx);
+                        self.model.page_form(&mut fields);
+                        fields.finish().into_any_element()
+                    }
+                };
+                let robot = page == Page::Robot;
+                let inspector_w = self
+                    .model
+                    .prefs
+                    .inspector_width(robot)
+                    .min((vw - if layout.workspace_tabs { 360. } else { 140. }).max(248.));
+
                 let mut inspector = div()
                     .flex()
-                    .flex_col()
+                    .flex_row()
                     .min_h_0()
                     .min_w_0()
                     .when_else(
                         scene,
                         |el| {
-                            el.w(px(if page == Page::Robot { 360. } else { 288. }))
+                            el.w(px(inspector_w))
                                 .bg(p.panel)
                                 .border_l_1()
                                 .border_color(p.border)
@@ -49,102 +84,220 @@ impl Hub {
                     .when(scene && layout.inspector_overlay, |el| {
                         el.absolute().right_0().top_0().bottom_0().occlude()
                     });
+
+                // Blender-style vertical icon rail attached flush to the left edge of the sidebar!
                 if scene {
-                    inspector = inspector.child(
+                    let side_rail = if robot {
+                        let has_unwired = self.model.sim_config.unwired_component_count() > 0;
+                        let has_tags = self
+                            .model
+                            .project
+                            .as_ref()
+                            .is_some_and(|proj| !proj.all_robot_tags().is_empty());
+                        let items = RobotSection::rail_items(has_unwired, has_tags, p);
+                        rail::vertical_rail(
+                            "robot-rail",
+                            &items,
+                            self.model.robot_ui.section.index(),
+                            p,
+                            cx,
+                            |hub, idx, w, cx| {
+                                hub.focus.focus(w, cx);
+                                hub.model
+                                    .robot_ui
+                                    .set_section(RobotSection::from_index(idx));
+                                if let Some(view) = hub.views.get_mut(&0) {
+                                    view.dirty = true;
+                                }
+                            },
+                        )
+                    } else {
+                        rail::vertical_rail(
+                            "field-rail",
+                            &FIELD_RAIL_ITEMS,
+                            self.model.field.inspector_tab,
+                            p,
+                            cx,
+                            |hub, idx, w, cx| {
+                                hub.focus.focus(w, cx);
+                                hub.model.field.inspector_tab = idx;
+                            },
+                        )
+                    };
+                    inspector = inspector.child(side_rail);
+                }
+
+                let mut body_col = div().flex().flex_col().flex_1().min_h_0().min_w_0();
+                if scene {
+                    let section_title = if robot {
+                        self.model.robot_ui.section.title()
+                    } else {
+                        FIELD_RAIL_TITLES
+                            .get(self.model.field.inspector_tab)
+                            .copied()
+                            .unwrap_or("Inspector")
+                    };
+                    body_col = body_col.child(
                         div()
                             .flex()
                             .items_center()
                             .gap_2()
-                            .pl_4()
+                            .pl_3()
                             .pr_2()
                             .flex_none()
-                            .h(px(44.))
+                            .h(ui_px(38.))
                             .border_b_1()
                             .border_color(p.border)
-                            .child(icon("side", p.dim))
-                            .child("Inspector")
+                            .child(
+                                div()
+                                    .text_size(ui_px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .truncate()
+                                    .child(section_title),
+                            )
                             .child(div().flex_1())
                             .child(button("hide", "close", "", p, cx, Self::toggle_inspector)),
                     );
                 }
-                center = center.child(
-                    inspector
-                        .child(
-                            div()
-                                .id(("page", page as usize))
-                                .flex_1()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .p_3()
-                                .child(fields),
-                        )
-                        .when(scene && page == Page::Field, |el| {
-                            el.child(self.field_inspector_footer(p, cx))
-                        }),
-                );
+
+                body_col = body_col
+                    .child(
+                        div()
+                            .id(("page", page as usize))
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .p_3()
+                            .child(page_body),
+                    )
+                    .when(scene && robot, |el| {
+                        el.child(self.robot_inspector_footer(p, cx))
+                    })
+                    .when(scene && page == Page::Field, |el| {
+                        el.child(self.field_inspector_footer(p, cx))
+                    });
+
+                inspector = inspector.child(body_col);
+
+                if scene && !layout.inspector_overlay {
+                    center = center.child(self.v_splitter(
+                        "inspector-resize",
+                        resize::PanelTarget::Inspector { robot },
+                        p,
+                        cx,
+                    ));
+                }
+                center = center.child(inspector);
             }
             root = root.child(center);
         }
-        let mut terminal = Form::new("terminal", p, &mut self.fields, w, cx);
-        self.model.terminal_ui(&mut terminal);
+        self.model.sync_terminal();
         if self.model.terminal.open {
-            root = root.child(
-                div()
-                    .id("terminal")
-                    .h(px(220.))
-                    .flex_none()
-                    .overflow_y_scroll()
-                    .p_3()
-                    .bg(p.panel)
-                    .when(self.model.terminal.floating, |el| {
-                        el.absolute()
-                            .left_6()
-                            .right_6()
-                            .bottom_8()
-                            .h(relative(0.55))
-                            .occlude()
-                            .border_1()
-                            .border_color(p.border)
-                    })
-                    .child(terminal.finish()),
-            );
+            root = root.child(self.terminal_panel(p, w, cx));
+        } else {
+            self.terminal_view.mark_closed();
         }
         if !launch || self.model.feedback.latest().is_some() {
             root = root.child(self.status(p, cx));
         }
-        if self.model.modal_open() || self.menu.is_some() {
+        if self.model.v5.popover_open {
+            root = root.child(self.device_popover(p, cx));
+        }
+        if self.model.command.is_some() {
+            root = root.child(self.command_palette(p, w, cx));
+        }
+        if (self.model.modal_open() && self.model.command.is_none()) || self.menu.is_some() {
             root = root.child(self.dialog(p, w, cx));
+        }
+        if let Some(modal) = self.settings_modal(p, w, cx) {
+            root = root.child(modal);
+        }
+        if let Some(dialog) = self.appearance_dialog(p, w, cx) {
+            root = root.child(dialog);
         }
         root
     }
+
+    fn robot_inspector_footer(&self, p: Palette, cx: &Context<Self>) -> Div {
+        let dirty = self.model.robot_has_unsaved_changes();
+        let blocked = self.model.deployment.busy()
+            || self.model.sim_config.importing()
+            || self.model.description.editing_device();
+        let can_save = dirty && !blocked;
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .border_t_1()
+            .border_color(p.border)
+            .bg(p.panel)
+            .child(
+                div()
+                    .id("robot-save-btn")
+                    .flex_1()
+                    .h(ui_px(30.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_1p5()
+                    .rounded_md()
+                    .border_1()
+                    .bg(if can_save { p.accent } else { p.raised })
+                    .border_color(if can_save { p.accent } else { p.border })
+                    .text_size(ui_px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if can_save { p.on_action } else { p.dim })
+                    .when(!can_save, |el| el.opacity(0.6))
+                    .when(can_save, |el| {
+                        el.cursor_pointer()
+                            .hover(move |s| s.border_color(p.outline))
+                            .on_click(cx.listener(|hub, _, w, cx| {
+                                hub.focus.focus(w, cx);
+                                hub.model.save_robot_changes();
+                                if let Some(view) = hub.views.get_mut(&0) {
+                                    view.dirty = true;
+                                }
+                                cx.notify();
+                            }))
+                    })
+                    .child(if dirty { "Save changes" } else { "Saved" }),
+            )
+            .child(
+                div()
+                    .id("robot-reload-btn")
+                    .px_2p5()
+                    .h(ui_px(30.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.raised)
+                    .text_size(ui_px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.text)
+                    .when(blocked, |el| el.opacity(0.5))
+                    .when(!blocked, |el| {
+                        el.cursor_pointer()
+                            .hover(move |s| s.border_color(p.outline))
+                            .on_click(cx.listener(|hub, _, w, cx| {
+                                hub.focus.focus(w, cx);
+                                hub.model.reload_robot_changes();
+                                if let Some(view) = hub.views.get_mut(&0) {
+                                    view.dirty = true;
+                                }
+                                cx.notify();
+                            }))
+                    })
+                    .child("Reload"),
+            )
+    }
+
     fn field_inspector_footer(&self, p: Palette, cx: &Context<Self>) -> Div {
-        use brain_overlay::BrainDock;
-        let dock = self.brain.dock;
-        let pill = |id: &'static str, label: &'static str, active: bool, target: BrainDock| {
-            div()
-                .id(id)
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(24.))
-                .rounded(px(4.))
-                .cursor_pointer()
-                .text_size(px(11.))
-                .font_weight(if active {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::MEDIUM
-                })
-                .bg(if active { p.raised } else { rgba(0x00000000) })
-                .text_color(if active { p.accent } else { p.muted })
-                .hover(move |s| s.bg(p.raised).text_color(p.text))
-                .child(label)
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    hub.brain.dock = target;
-                    cx.notify();
-                }))
-        };
         div()
             .flex()
             .flex_col()
@@ -155,45 +308,18 @@ impl Hub {
             .bg(p.panel)
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(p.dim)
-                            .child("V5 Brain"),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .flex()
-                            .gap_0p5()
-                            .p_0p5()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(p.border)
-                            .bg(p.bg)
-                            .child(pill("br-corner", "Corner", dock == BrainDock::Corner, BrainDock::Corner))
-                            .child(pill("br-pop", "Pop out", dock == BrainDock::PopOut, BrainDock::PopOut))
-                            .child(pill("br-hide", "Hide", dock == BrainDock::Hidden, BrainDock::Hidden)),
-                    ),
-            )
-            .child(
-                div()
                     .id("open-tech-inspector")
                     .flex()
                     .items_center()
                     .justify_center()
                     .gap_2()
-                    .h(px(30.))
+                    .h(ui_px(30.))
                     .rounded_md()
                     .border_1()
                     .border_color(p.border)
                     .bg(p.raised)
                     .cursor_pointer()
-                    .text_size(px(12.))
+                    .text_size(ui_px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text)
                     .hover(move |s| s.border_color(p.outline))
@@ -234,37 +360,64 @@ impl Hub {
             m.page.help().into()
         };
         let (label, error) = m.feedback.latest().unwrap_or((&state, false));
-        div()
-            .h(px(26.))
-            .flex_none()
-            .border_t_1()
-            .border_color(p.border)
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .text_size(px(12.))
-            .text_color(p.muted)
-            .child(
-                button("term", "terminal", "Terminal", p, cx, |h| {
-                    h.model.terminal.toggle()
-                })
-                .h(px(24.)),
+        let unread_errors = if m.terminal.open {
+            0
+        } else {
+            m.terminal.snapshot().unread_errors
+        };
+        let term_open = m.terminal.open;
+        let term_bar = button("term", "terminal", "Terminal", p, cx, |h| {
+            h.model.terminal.toggle()
+        })
+        .h(ui_px(24.))
+        .when(term_open, |el| el.bg(p.raised).text_color(p.text))
+        .when(unread_errors > 0, |el| {
+            el.child(
+                div()
+                    .px_1()
+                    .rounded_sm()
+                    .bg(rgba(0xE0414A28))
+                    .text_size(ui_px(11.))
+                    .text_color(p.red)
+                    .child(format!("{unread_errors} err")),
             )
-            .child(div().w_px().h(px(14.)).bg(p.border))
+        })
+        .child(icon(if term_open { "down" } else { "chevron_up" }, p.dim));
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .when(!term_open, |el| {
+                el.child(self.h_splitter("status-pull-up", resize::PanelTarget::Terminal, p, cx))
+            })
             .child(
                 div()
-                    .flex_1()
-                    .truncate()
-                    .text_color(if error { p.red } else { p.muted })
-                    .child(label.to_owned()),
-            )
-            .when(m.has_changes(), |el| el.child("Unsaved changes"))
-            .child(
-                button("journal", "pulse", "Diagnostics", p, cx, |h| {
-                    h.menu = Some(Menu::Diagnostics)
-                })
-                .h(px(24.)),
+                    .h(ui_px(26.))
+                    .flex_none()
+                    .border_t_1()
+                    .border_color(p.border)
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .text_size(ui_px(12.))
+                    .text_color(p.muted)
+                    .child(term_bar)
+                    .child(div().w_px().h(ui_px(14.)).bg(p.border))
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .text_color(if error { p.red } else { p.muted })
+                            .child(label.to_owned()),
+                    )
+                    .when(m.has_changes(), |el| el.child("Unsaved changes"))
+                    .child(
+                        button("journal", "pulse", "Diagnostics", p, cx, |h| {
+                            h.menu = Some(Menu::Diagnostics)
+                        })
+                        .h(ui_px(24.)),
+                    ),
             )
     }
 }
