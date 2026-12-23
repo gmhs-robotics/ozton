@@ -1,7 +1,7 @@
 //! Simulator LCD at the shared timeline cursor.
 use ozton_sim_core::protocol::{ScreenPlane, DISPLAY_HEIGHT, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH};
 
-use crate::{log::Session, render3d::*, scene, sim_events, Form};
+use crate::{log::Session, render3d::*, scene, sim_events};
 
 #[derive(Default)]
 pub struct BrainScreen {
@@ -45,20 +45,6 @@ impl BrainScreen {
             .as_ref()
             .filter(|_| self.visible)
             .map(|img| (img.clone(), self.frame_height))
-    }
-
-    pub fn panel(&self, ui: &mut Form, interactive: bool) -> Option<(i16, i16)> {
-        let panel = self.panel.as_ref().filter(|_| self.visible)?;
-        ui.strong("V5 Brain");
-        let uv = ui.image(
-            panel.clone(),
-            f32::from(DISPLAY_WIDTH) / f32::from(self.frame_height),
-            interactive,
-        )?;
-        let pixel =
-            |v: f32, extent: u16| (v * f32::from(extent)).clamp(0.0, f32::from(extent - 1)) as i16;
-        let y = pixel(uv.y, self.frame_height) - (self.frame_height - DISPLAY_HEIGHT) as i16;
-        (y >= 0).then(|| (pixel(uv.x, DISPLAY_WIDTH), y))
     }
 
     pub fn map_touch(uv: emath::Pos2, frame_height: u16) -> Option<(i16, i16)> {

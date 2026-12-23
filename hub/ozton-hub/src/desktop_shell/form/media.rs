@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use super::*;
 
 impl Form<'_, '_> {
@@ -79,53 +77,6 @@ impl Form<'_, '_> {
                 .size_full(),
             ),
         )
-    }
-    #[track_caller]
-    pub fn image(
-        &mut self,
-        image: Arc<RenderImage>,
-        aspect: f32,
-        interactive: bool,
-    ) -> Option<emath::Pos2> {
-        let key = self.key("screen");
-        self.fields.used.insert(key);
-        if let Some(old) = self.fields.media.insert(key, image.clone()) {
-            if !Arc::ptr_eq(&old, &image) {
-                self.cx.drop_image(old, None);
-            }
-        }
-        let area = std::rc::Rc::new(std::cell::Cell::new(Bounds::default()));
-        let measure = area.clone();
-        self.push(
-            div()
-                .id(("screen", key))
-                .w_full()
-                .aspect_ratio(aspect)
-                .relative()
-                .child(
-                    canvas(move |b, _, _| measure.set(b), |_, _, _, _| {})
-                        .absolute()
-                        .size_full(),
-                )
-                .child(img(image).size_full())
-                .when(interactive, |el| {
-                    el.cursor_pointer().on_click(self.cx.listener(
-                        move |hub, e: &ClickEvent, _, cx| {
-                            let b = area.get();
-                            let pos = e.position() - b.origin;
-                            hub.fields.tap = Some((
-                                key,
-                                emath::pos2(pos.x / b.size.width, pos.y / b.size.height),
-                            ));
-                            cx.notify();
-                        },
-                    ))
-                }),
-        );
-        self.fields
-            .tap
-            .filter(|(k, _)| *k == key)
-            .map(|(_, pos)| pos)
     }
     fn pad(&mut self, key: u64, label: &str, active: bool, joystick: bool) {
         let p = self.p;
