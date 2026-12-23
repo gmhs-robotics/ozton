@@ -1,5 +1,7 @@
+mod fixtures;
 mod measurement;
 mod projection;
+mod release;
 use std::sync::Arc;
 
 use rapier3d_f64::{
@@ -17,6 +19,8 @@ use crate::{
 
 #[derive(Default)]
 pub(super) struct Judging {
+    slides: Vec<fixtures::Slide>,
+    slide_m: Vec<f64>,
     referee: Option<Box<dyn Referee>>,
     zones: Vec<(Arc<str>, SharedShape, rapier3d_f64::prelude::Aabb)>,
     robot: RobotScorePose,
@@ -59,6 +63,7 @@ impl PhysicsWorld {
         let Some(mut referee) = self.field_impl.referee() else {
             return;
         };
+        self.install_slides(referee.slides(&self.field_spec));
         self.measure_robot();
         referee.inspect(&self.robot, &self.judging.robot);
         self.judging.referee = Some(referee);
@@ -73,6 +78,7 @@ impl PhysicsWorld {
             time_s: self.sim_time_s,
             phase: self.judging.phase,
             remaining_ms: self.judging.remaining_ms,
+            slide_m: &self.judging.slide_m,
         }
     }
     pub fn set_competition(&mut self, flags: u32, remaining_ms: Option<u64>) {
@@ -95,7 +101,12 @@ impl PhysicsWorld {
             return;
         };
         self.measure_robot();
+        self.read_slides();
         judge.observe(&self.frame());
+        self.drive_slides(judge.as_ref());
+        if let Some(release) = judge.pending(&self.frame()) {
+            let _ = self.release(judge.as_mut(), release);
+        }
         self.judging.referee = Some(judge);
     }
 
@@ -120,46 +131,5 @@ impl PhysicsWorld {
             judge.adjudicate(&self.frame(), &mut score);
         }
         Some(score)
-    }
-
-    pub fn game_action(&mut self, id: &str) -> Result<(), String> {
-        let judge = self
-            .judging
-            .referee
-            .as_ref()
-            .ok_or("No referee for this field")?;
-        let result = judge.action(id, &self.frame()).and_then(|piece| {
-            let default = Default::default();
-            let material = self
-                .field_impl
-                .components()
-                .map(|c| &c.pieces)
-                .unwrap_or(&default);
-            let shape = piece.collider(material).build();
-            let at = world::pose(piece.pos_m, piece.quat_xyzw) * *shape.position();
-            let bounds = shape.shape().compute_aabb(&at);
-            for (_, c) in self
-                .engine
-                .sim
-                .colliders
-                .iter()
-                .filter(|(_, c)| c.is_enabled() && !c.is_sensor())
-            {
-                if bounds.intersects(&c.compute_aabb())
-                    && !query::intersection_test(&at, shape.shape(), c.position(), c.shape())
-                        .is_ok_and(|hit| !hit.intersecting)
-                {
-                    return Err("Release obstructed".into());
-                }
-            }
-            self.engine.insert_piece(&piece, material);
-
-            self.pieces.push(piece.state(self.pieces.len()));
-            Ok(())
-        });
-        if let Some(judge) = &mut self.judging.referee {
-            judge.action_result(id, result.as_ref().map(|_| ()).map_err(String::as_str));
-        }
-        result
     }
 }

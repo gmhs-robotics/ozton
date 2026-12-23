@@ -23,10 +23,11 @@ pub(super) fn load_controller_script(path: &Path) -> VecDeque<ControllerKeyframe
         let input = item
             .get("input")
             .and_then(|v| serde_json::from_value::<ControllerInput>(v.clone()).ok());
-        let game_action = item
-            .get("game_action")
-            .and_then(|v| v.as_str())
-            .map(str::to_owned);
+        let game_action = item.get("game_action").and_then(|v| match v {
+            serde_json::Value::String(id) => Some(id.clone()),
+            serde_json::Value::Object(_) => Some(v.to_string()),
+            _ => None,
+        });
         if at_s.is_finite() && (input.is_some() || game_action.is_some()) {
             frames.push(ControllerKeyframe {
                 at_s,

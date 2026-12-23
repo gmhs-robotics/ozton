@@ -1,12 +1,13 @@
-use ozton_sim_core::{SimFidelity, competition::MatchTiming};
+use ozton_sim_core::{competition::MatchTiming, FieldRegistry, MatchMode, SimFidelity};
 
-use super::{Sim, SimMode, ipc::SimCommand, route_display_name};
+use super::{ipc::SimCommand, route_display_name, Sim, SimMode};
 use crate::Form;
 
 const M_TO_IN: f64 = 39.3701;
 
 #[derive(Default)]
 pub(super) struct Practice {
+    pub alliance: Option<&'static str>,
     pub starts: std::collections::BTreeMap<String, [f64; 3]>,
     pub timing: MatchTiming,
     pub active: Option<MatchTiming>,
@@ -70,20 +71,18 @@ impl Sim {
                     gpui::rgb(0x121317),
                 );
             });
+            let mode = FieldRegistry::builtin(self.effective_field_id()).map(|l| l.mode);
+            if mode == Some(MatchMode::HeadToHead) {
+                ui.row(|ui| {
+                    ui.label("Alliance");
+                    ui.choice(&mut self.practice.alliance, None, "Route");
+                    ui.choice(&mut self.practice.alliance, Some("red"), "Red");
+                    ui.choice(&mut self.practice.alliance, Some("blue"), "Blue");
+                });
+            }
             if self.mode == SimMode::Match {
                 ui.separator();
-                let t = &mut self.practice.timing;
-                for (label, value) in [
-                    ("Ready", &mut t.ready_s),
-                    ("Auton", &mut t.autonomous_s),
-                    ("Pause", &mut t.intermission_s),
-                    ("Driver", &mut t.driver_s),
-                ] {
-                    ui.row(|ui| {
-                        ui.label(label);
-                        ui.number(value, Some(0..=3600), "s");
-                    });
-                }
+                super::timing::controls(ui, mode, &mut self.practice.timing);
             }
         });
 

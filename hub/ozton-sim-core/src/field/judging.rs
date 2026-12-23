@@ -109,6 +109,7 @@ pub struct Frame<'a> {
     pub time_s: f64,
     pub phase: Phase,
     pub remaining_ms: Option<u64>,
+    pub slide_m: &'a [f64],
 }
 
 /// A new instance is created on every field reset. Decisions persist between
@@ -117,8 +118,33 @@ pub trait Referee: Send + Sync {
     fn inspect(&mut self, robot: &crate::SimRobotSpec, pose: &RobotScorePose);
     fn observe(&mut self, frame: &Frame<'_>);
     fn adjudicate(&self, frame: &Frame<'_>, score: &mut ScoreBreakdown);
-    fn action(&self, _id: &str, _frame: &Frame<'_>) -> Result<GamePieceSpec, String> {
+    fn slides(&self, _field: &FieldSpec) -> Vec<SlideSpec> {
+        Vec::new()
+    }
+    fn slide_target(&self, _index: usize) -> f64 {
+        0.
+    }
+    fn action(&mut self, _id: &str, _frame: &Frame<'_>) -> Result<Option<Release>, String> {
         Err("Unknown field action".into())
     }
-    fn action_result(&mut self, _id: &str, _result: Result<(), &str>) {}
+    fn pending(&self, _frame: &Frame<'_>) -> Option<Release> {
+        None
+    }
+    fn released(&mut self, _release: &Release, _time: f64, _result: Result<(), &str>) {}
+}
+
+/// A force-limited vertical carriage, built from a group of obstacle colliders.
+pub struct SlideSpec {
+    pub parts: Vec<usize>,
+    pub travel_m: f64,
+    pub mass_kg: f64,
+    pub max_force_n: f64,
+    pub response_rad_s: f64,
+}
+
+/// A group released together. The game supplies a non-interpenetrating arrangement.
+pub struct Release {
+    pub source: usize,
+    pub pieces: Vec<GamePieceSpec>,
+    pub velocity_mps: [f64; 3],
 }

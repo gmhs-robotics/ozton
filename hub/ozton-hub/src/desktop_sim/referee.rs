@@ -15,7 +15,7 @@ use ozton_sim_core::field::judging::Decision;
 use super::{ipc::SimCommand, Form, Sim};
 
 impl Sim {
-    pub(super) fn referee_panel(&self, ui: &mut Form) {
+    pub(super) fn referee_panel(&mut self, ui: &mut Form) {
         let Some(view) = self.view() else { return };
         let session = view.live_scene.as_ref().unwrap_or(&view.session);
         let Some(score) = crate::sim_events::sim_score_at(session, session.duration) else {
@@ -27,7 +27,13 @@ impl Sim {
         }
         let p = ui.p;
         if let Some(bridge) = &self.bridge {
-            if !report.actions.is_empty() {
+            if let Some(status) = &score.loaders {
+                super::override_game::controls(ui, &mut self.load_plan, status, |request| {
+                    let payload =
+                        serde_json::to_string(&request).expect("serializable loader controls");
+                    bridge.send(SimCommand::GameAction(payload));
+                });
+            } else if !report.actions.is_empty() {
                 ui.panel(|ui| {
                     ui.strong("Field actions");
                     for action in &report.actions {
@@ -35,11 +41,11 @@ impl Sim {
                             bridge.send(SimCommand::GameAction(action.id.clone()));
                         }
                     }
-                    if let Some(result) = &report.last_action {
-                        ui.weak(result);
-                    }
                 });
             }
+        }
+        if let Some(result) = &report.last_action {
+            ui.weak(result);
         }
         let flags = report
             .findings

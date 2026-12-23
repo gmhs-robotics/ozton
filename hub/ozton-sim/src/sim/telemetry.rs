@@ -17,8 +17,12 @@ impl SimWorld {
             self.ipc.send_joints(&joints);
         }
 
-        // Emit 5 Hz score breakdown over IPC only for fields that implement scoring.
-        if finished || now_ms - self.last_score_ms >= 200.0 {
+        // Scores carry measured fixture poses. Increase their rate during motion.
+        let since_score = now_ms - self.last_score_ms;
+        if finished
+            || since_score >= 200.0
+            || (since_score >= 33.0 && self.physics.field_in_motion())
+        {
             self.last_score_ms = now_ms;
             let auton_phase = (self.comp_status & COMP_AUTONOMOUS) != 0;
             if let Some(score) = self.physics.evaluate_score(auton_phase) {

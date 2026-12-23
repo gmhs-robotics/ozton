@@ -2,7 +2,7 @@
 mod geometry;
 mod inspection;
 mod layout;
-mod loaders;
+pub mod loaders;
 mod placements;
 mod referee;
 mod rules;

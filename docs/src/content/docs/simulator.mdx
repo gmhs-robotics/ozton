@@ -61,6 +61,7 @@ Open the returned `log_path` in **Field → + Source → Replay recording…** t
 | Variable | What it does |
 | --- | --- |
 | `OZTON_SIM_MODE` | `auton` (default), `disabled`, `driver`, or `match` |
+| `OZTON_SIM_ALLIANCE` | `red` or `blue` for head-to-head play. Defaults to the route and field. |
 | `OZTON_SIM_START_POSE` | Override start pose as `'x_m,y_m,heading_rad'` |
 | `OZTON_SIM_NO_THERMAL=1` | Skip motor heating |
 | `OZTON_SIM_NO_BATTERY_SAG=1` | Hold battery voltage steady |
@@ -75,13 +76,43 @@ Choose **Override Match** or **Override Skills** in a simulation. Expand **Refer
 
 The field marks the recorded contact point. For a zone entry, a fading curtain connects the intersecting robot part to its clipped footprint. A raised arm can enter Midfield or a Load Zone without touching the floor. The autonomous line rule uses physical contact. The first finding of each kind stays visible for that period in the recording.
 
-During driver control, use **Field actions** to release a pin over the north or south loader. Both loaders share stock. An obstructed release leaves stock unchanged. Skills uses the red loaders and also allows autonomous releases. **Reset field** restores stock and clears calls. A controller script can include a release alongside normal inputs. For example, a blue driver run can use
+### Run a match or Skills challenge
+
+Select **Override Match**, choose the alliance and use **Match → Standard match**. The clock runs a 3-second countdown, 15 seconds of autonomous, a 3-second pause and 105 seconds of driver control. For **Override Skills**, choose **Match → Driver skills** or **Coding skills** for a 3-second countdown and a single 60-second period.
+
+### Operate a match loader
+
+1. Pick **North** or **South**. In **Auto**, the loader rises when any robot solid projects into its Load Zone. It stays up for half a second after the robot leaves. **Up** and **Down** hold a manual target. The height shown is the measured position, so a jam can leave the loader partway up.
+2. Choose a pin, a cup or both. A pair starts nested. Pick which ends face up and whether the pin sits below the cup. **Top** drops from the current lip height. **Raised back** waits for the carriage to rise and releases inside the rear opening above the perimeter.
+3. Set the quantity and interval, then choose **Drop**. An accepted batch reserves stock shared by both loaders. Each release checks for physical clearance. A blocked first drop costs nothing. Later drops wait for space. Cancel pending drops to free unused stock. **Reset field** restores the starting inventory and clears calls.
+
+[SG11](https://events.vex.com/storage/game_manual/VEX_V5_Robotics_Competition_2026-2027_Override/rules/SG11.html) allows match loading during driver control. Each alliance has ten alliance/yellow pins, one yellow/yellow pin and ten cups. Skills uses the red loaders during either Skills period, with three red/yellow pins, four blue/yellow pins and seven cups.
+
+Under **Release pose and curve**, set yaw, tilt and roll in degrees. The simulator applies roll about X, tilt about Y, then yaw about Z. Positive inward offsets point toward the field center from either wall. North is positive field Y. Offsets are in metres. A curve specifies where the piece would be relative to its release point after a given time in free fall. The simulator calculates a downward or level initial velocity capped at 1 m/s. Gravity, friction and collisions take over immediately. A sideways pin can bridge the opening.
+
+### Script a repeatable drop
+
+Set `OZTON_SIM_CONTROLLER_SCRIPT` to a JSON file. Times include the countdown and any earlier periods. This blue match example requests a nested pair through the north loader and two single pins through the south loader.
 
 ```json
-[{ "at_s": 1.0, "game_action": "north_blue" }]
+[
+  { "at_s": 22, "game_action": {
+    "loader": "north", "entry": "back", "pin": "blue", "cup": true,
+    "color_up": true, "gray_up": false, "pin_below": false
+  }},
+  { "at_s": 28, "game_action": { "loader": "south", "lift": "up" }},
+  { "at_s": 30, "game_action": {
+    "loader": "south", "pin": "blue", "quantity": 2, "interval_s": 1.5,
+    "yaw_deg": 15, "tilt_deg": 1, "roll_deg": 0, "inward_m": 0.001,
+    "curve": { "time_s": 0.1, "inward_m": 0.005, "north_m": 0, "down_m": 0.06 }
+  }},
+  { "at_s": 38, "game_action": { "loader": "south", "lift": "auto" }}
+]
 ```
 
-The single-robot referee estimates standard event scores. It flags situations that require human judgment, including possession, intent, preloads and uncertain end states. It cannot certify physical parts, determine opponent interference or issue disqualifications. Inspection uses the solid colliders and motor connections in the model. Loader guides are fixed in their lowered position. Toggle detents, contact materials and settling tolerances are simulation estimates.
+Omit `pin` for a cup alone. Use `"cancel": true` with a loader name to stop its queue. Existing short commands such as `"north_blue"` still work. For a complete headless match, use `OZTON_SIM_MODE=match` and allow 127 seconds including settling. For Driver Skills, use the Skills field, `OZTON_SIM_TIMING='{"ready_s":3,"autonomous_s":0,"intermission_s":0,"driver_s":60}'` and 64 seconds. Swap the two enabled durations for Coding Skills.
+
+The single-robot referee estimates standard event scores. It flags situations that require human judgment, including possession, intent, preloads and uncertain end states. It cannot certify physical parts, determine opponent interference or issue disqualifications. Inspection uses the solid colliders and motor connections in the model. The 210 mm loader travel is estimated from the field model. Actuator force and response, guide clearances, toggle detents, contact materials and settling tolerances still need physical validation.
 
 ### Adding a game
 

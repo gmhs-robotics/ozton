@@ -3,8 +3,10 @@
 mod dashboard;
 mod gamepad;
 mod ipc;
+mod override_game;
 mod practice;
 mod referee;
+mod timing;
 
 use std::{
     path::{Path, PathBuf},
@@ -113,6 +115,7 @@ pub struct Sim {
     last_error: Option<String>,
     last_view: Option<Arc<std::sync::Mutex<Arc<SimView>>>>,
     practice: practice::Practice,
+    load_plan: override_game::DropPlan,
     pads: gamepad::Gamepads,
     ui_controller: ControllerInput,
     last_sent_controllers: [ControllerInput; 2],
@@ -139,6 +142,7 @@ impl Default for Sim {
             last_error: None,
             last_view: None,
             practice: Default::default(),
+            load_plan: Default::default(),
             pads: Default::default(),
             ui_controller: ControllerInput::default(),
             last_sent_controllers: [ControllerInput::idle(0), ControllerInput::idle(1)],
@@ -416,6 +420,10 @@ impl Sim {
             .env("OZTON_SIM_SOCKET", &socket_path)
             .env("OZTON_SIM_FIELD", self.effective_field_id())
             .env("OZTON_SIM_ROUTE", &self.route)
+            .env(
+                "OZTON_SIM_ALLIANCE",
+                self.practice.alliance.unwrap_or("auto"),
+            )
             .env("OZTON_SIM_MODE", self.mode.env_name())
             .env("OZTON_SIM_SPEED", self.speed.env_name())
             .env("OZTON_SIM_SEED", self.seed.to_string())
@@ -540,6 +548,11 @@ impl Sim {
                     for &id in FieldRegistry::list_ids() {
                         let selected = !self.use_custom_field && self.field_id == id;
                         if ui.action(true, selected, field_display_name(id)) {
+                            if !selected {
+                                if let Some(layout) = FieldRegistry::builtin(id) {
+                                    self.practice.timing = timing::preset(layout.mode);
+                                }
+                            }
                             self.use_custom_field = false;
                             self.field_id = id.to_owned();
                         }

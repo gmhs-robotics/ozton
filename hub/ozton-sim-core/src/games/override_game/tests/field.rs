@@ -43,8 +43,20 @@ fn skills_only_uses_red_loaders_and_has_no_auton_awards() {
     let sc = w.evaluate_score(true).unwrap();
     assert_eq!(sc.placed_pins, 0);
     assert_eq!((sc.red_auton_bonus, sc.blue_auton_bonus), (0, 0));
-    assert_eq!(sc.referee.actions.len(), 4);
-    assert!(sc.referee.actions.iter().all(|a| a.remaining == 3));
+    assert_eq!(sc.mode, MatchMode::CodingSkills);
+    w.set_competition(competition::DRIVER, None);
+    w.set_competition(competition::DISABLED, None);
+    assert_eq!(
+        w.evaluate_score(false).unwrap().mode,
+        MatchMode::DriverSkills
+    );
+    assert_eq!(sc.referee.actions.len(), 6);
+    assert!(
+        sc.referee
+            .actions
+            .iter()
+            .all(|a| a.remaining == if a.id.ends_with("cup") { 7 } else { 3 })
+    );
 }
 
 #[test]

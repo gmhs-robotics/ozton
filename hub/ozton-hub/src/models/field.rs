@@ -10,6 +10,7 @@ pub struct Assets {
     base: Group,
     fixtures: Group,
     bars: Option<Bars>,
+    carriages: Group,
     initial: [Vec<Piece>; 2],
     pins: Vec<GpuMesh>,
     cups: Vec<GpuMesh>,
@@ -45,7 +46,10 @@ impl Group {
                 .or_default()
                 .push(part.transform);
         }
-        let mut meshes = vec![(GpuMesh::from_meshes(&ink)?, vec![Mat4::IDENTITY])];
+        let mut meshes = vec![];
+        if !ink.is_empty() {
+            meshes.push((GpuMesh::from_meshes(&ink)?, vec![Mat4::IDENTITY]));
+        }
         for ((root, tint), transforms) in groups {
             let vertices = model.instance(layout, root, tint)?;
             meshes.push((GpuMesh::from_meshes(&vertices)?, transforms));
@@ -89,9 +93,14 @@ impl Assets {
         )?;
         let mut fixtures = Group::default();
         let mut bars = None;
+        let mut carriages = Group::default();
         let mut initial = Default::default();
         if let Some(game) = game {
             let mut fixed = layout.fixtures()?;
+            let moving = fixed
+                .extract_if(.., |part| part.root == "loader_body")
+                .collect();
+            carriages = Group::prepare(&game, &layout, moving, vec![])?;
             fixed.retain(|part| part.root != "toggle_bar");
             fixtures = Group::prepare(&game, &layout, fixed, vec![])?;
             let mut faces = vec![];
@@ -123,6 +132,7 @@ impl Assets {
             base,
             fixtures,
             bars,
+            carriages,
             initial,
             pins: variants("pin", &layout.pins)?,
             cups: variants("cup", &layout.cups)?,
@@ -140,6 +150,14 @@ impl Assets {
     pub fn draw_bars(&self, score: Option<&ozton_sim_core::ScoreBreakdown>) {
         use ozton_sim_core::ToggleState;
         let Some(bars) = &self.bars else { return };
+        let loaders = score.and_then(|s| s.loaders.as_ref());
+        for (mesh, mounts) in &self.carriages.meshes {
+            for mount in mounts {
+                let pos = mount.transform_point3(Vec3::ZERO);
+                let height = loaders.map_or(0., |s| s.height(pos.x > 0., pos.z < 0.));
+                mesh.draw(Mat4::from_translation(Vec3::Y * height as f32) * *mount);
+            }
+        }
         for (key, mount) in &bars.mounts {
             let state = score
                 .and_then(|s| s.toggle_states.get(key))
@@ -171,6 +189,15 @@ impl Assets {
 fn bundled_field_shares_tile_and_game_piece_geometry() {
     let field = Assets::bundled(3.5668, 3.5668, true).unwrap();
     assert_eq!(field.base.meshes.len(), 4);
+    assert_eq!(
+        field
+            .carriages
+            .meshes
+            .iter()
+            .map(|(_, m)| m.len())
+            .sum::<usize>(),
+        4
+    );
     assert_eq!(field.initial[0].len(), field.initial[1].len() + 5);
     for p in field.initial.iter().flatten() {
         assert!(p.transform().is_finite());

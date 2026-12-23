@@ -135,21 +135,12 @@ const INITIAL_CUPS: [InitialCup; 36] = [
 
 pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
     for (i, c) in INITIAL_CUPS.iter().enumerate() {
-        field.pieces.push(GamePieceSpec {
-            id: format!("cup_{i}"),
-            kind: GamePieceKind::Cup,
-            variant: c.variant,
-            shape: None,
-            static_body: false,
-            pos_m: [c.x_m, c.y_m, 0.0825],
-            quat_xyzw: Rotation::from_rotation_z(c.yaw).to_array(),
-            mass_kg: 0.115,
-            radius_m: 0.0398,
-            half_len_m: 0.0825,
-            pin_halves: None,
-            cup_top_opaque: c.variant == CUP_VAR_FLIPPED,
-            nested_in: None,
-        });
+        field.pieces.push(cup(
+            i,
+            [c.x_m, c.y_m, 0.0825],
+            Rotation::from_rotation_z(c.yaw),
+            c.variant == CUP_VAR_FLIPPED,
+        ));
     }
     for (i, c) in INITIAL_CUPS.iter().enumerate() {
         if let Some(v) = c.nested_pin_variant {

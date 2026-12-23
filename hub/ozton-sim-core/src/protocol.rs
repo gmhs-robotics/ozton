@@ -438,7 +438,7 @@ pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
             f64::from_le_bytes(body[16..24].try_into().ok()?),
         )),
         CMD_SET_SPEED if !body.is_empty() => Some(HubCommand::SetSpeed(SimSpeed::decode(body))),
-        CMD_GAME_ACTION if (1..=64).contains(&body.len()) => Some(HubCommand::GameAction(
+        CMD_GAME_ACTION if (1..=1024).contains(&body.len()) => Some(HubCommand::GameAction(
             std::str::from_utf8(body).ok()?.to_owned(),
         )),
         CMD_CONTROLLER => ControllerInput::decode(body).map(HubCommand::Controller),
