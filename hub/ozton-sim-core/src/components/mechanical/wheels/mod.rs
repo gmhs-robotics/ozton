@@ -6,9 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{PhysicsParams, WheelSurfaceKind};
 
-/// Shared provisional rubber-on-tile parameters for both families.
-pub const DEFAULT_PEAK_GRIP: f64 = 0.98;
-pub const DEFAULT_SLIDING_GRIP: f64 = 0.84;
+/// Provisional foam peak from the four 4-inch omniwheel incline runs.
+/// <https://www.vexforum.com/t/anyone-have-friction-coefficient-of-vex-wheels/19261/19>
+pub const DEFAULT_PEAK_GRIP: f64 = 0.7137;
+/// The incline test measured breakaway only. Retain the previous sliding-to-peak ratio.
+pub const DEFAULT_SLIDING_GRIP: f64 = DEFAULT_PEAK_GRIP * (0.84 / 0.98);
 pub const DEFAULT_ROLLING_RESISTANCE: f64 = 0.035;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

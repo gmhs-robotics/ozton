@@ -33,7 +33,7 @@ impl CompetitionField for OverrideCompetitionField {
             half_extents_m: [1.7832, 1.7832],
             wall_height_m: 11.54 * 0.0254,
             wall_thickness_m: 0.04,
-            floor_friction: 0.45,
+            floor_friction: crate::components::mechanical::wheels::DEFAULT_PEAK_GRIP,
             floor_restitution: 0.18,
             static_obstacles: Vec::new(),
             goals: Vec::new(),
