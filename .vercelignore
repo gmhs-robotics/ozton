@@ -1,6 +1,7 @@
 /*
 !/docs
 !/vercel.json
+!/package.json
 /docs/node_modules
 /docs/dist
 /docs/.astro
