@@ -1,9 +1,9 @@
-use rapier3d_f64::prelude::Vector;
+use rapier3d_f64::prelude::{RigidBodySet, Vector};
 
-use super::world::Engine;
+use super::robot::RobotPhysics;
 use crate::{SimRobotSpec, components::mechanical::rubber_band::InstalledBand};
 
-impl Engine {
+impl RobotPhysics {
     pub(super) fn install_rubber_bands(&mut self, robot: &SimRobotSpec) {
         self.rubber_bands = robot
             .components
@@ -27,9 +27,9 @@ impl Engine {
             .collect();
     }
 
-    pub(super) fn step_rubber_bands(&mut self, dt: f64) {
+    pub(super) fn step_rubber_bands(&self, bodies: &mut RigidBodySet, dt: f64) {
         for band in &self.rubber_bands {
-            band.step(&mut self.sim.bodies, dt);
+            band.step(bodies, dt);
         }
     }
 }

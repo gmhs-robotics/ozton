@@ -9,7 +9,7 @@ struct Shaft {
 
 impl PhysicsWorld {
     pub(super) fn transmit_impulses(&self, dt: f64, efforts: &[f64], impulses: &mut [f64]) {
-        let net = &self.engine.mechanics;
+        let net = &self.robot_physics.mechanics;
         let mut endpoints = vec![(0, 0.0); self.joints.len()];
         let mut weights = vec![0.; self.joints.len()];
         let mut shafts = Vec::with_capacity(net.trains.len());
@@ -20,7 +20,7 @@ impl PhysicsWorld {
                 let i = j.index;
                 let live = joint_effective_inertia(
                     &self.engine.sim,
-                    &self.engine.links,
+                    &self.robot_physics.links,
                     &self.robot.joints[i],
                 );
                 endpoints[i] = (index, j.rho);

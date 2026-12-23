@@ -135,7 +135,7 @@ fn changing_robot_mass_keeps_measured_balance_point() {
     });
     let mut moment = rapier3d_f64::prelude::Vector::ZERO;
     let mut mass = 0.;
-    for &h in w.engine.links.values() {
+    for &h in w.robot_physics.links.values() {
         let b = &w.engine.sim.bodies[h];
         moment += b.center_of_mass() * b.mass();
         mass += b.mass();

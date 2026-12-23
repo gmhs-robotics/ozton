@@ -31,13 +31,13 @@ impl PhysicsWorld {
     pub(super) fn step_contact_surfaces(&mut self, dt: f64) {
         let params = self.robot.physics;
         let fidelity = params.fidelity;
-        if self.engine.wheel_colliders.is_empty() {
+        if self.robot_physics.wheel_colliders.is_empty() {
             return;
         }
 
-        let mut slip_accum = Vec::with_capacity(self.engine.wheel_colliders.len());
+        let mut slip_accum = Vec::with_capacity(self.robot_physics.wheel_colliders.len());
 
-        for entry in &mut self.engine.wheel_colliders {
+        for entry in &mut self.robot_physics.wheel_colliders {
             if let Some(bank) = &mut entry.rollers {
                 bank.coast(entry.wheel.drag(&params), dt);
             }
@@ -264,7 +264,7 @@ impl PhysicsWorld {
             slip_accum.push((wheel_com, max_wheel_slip));
         }
 
-        let ch = &mut self.engine.sim.bodies[self.engine.chassis];
+        let ch = &mut self.engine.sim.bodies[self.robot_physics.chassis];
         let v_ch = ch.linvel();
         let w_ch = ch.angvel();
         if fidelity.drag_and_stiction && params.viscous_lin_drag > 0.0 {
@@ -282,7 +282,7 @@ impl PhysicsWorld {
             );
         }
 
-        let ch_pose = *self.engine.sim.bodies[self.engine.chassis].position();
+        let ch_pose = *self.engine.sim.bodies[self.robot_physics.chassis].position();
         let mut slip_l = 0.0_f64;
         let mut slip_r = 0.0_f64;
         for (wc, s) in slip_accum {
@@ -293,7 +293,7 @@ impl PhysicsWorld {
                 slip_r = slip_r.max(s);
             }
         }
-        self.engine.slip_left_mps = slip_l;
-        self.engine.slip_right_mps = slip_r;
+        self.robot_physics.slip_left_mps = slip_l;
+        self.robot_physics.slip_right_mps = slip_r;
     }
 }

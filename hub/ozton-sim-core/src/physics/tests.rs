@@ -13,6 +13,33 @@ use crate::{
     WheelSurfaceKind, add_wheel_assembly,
 };
 
+#[test]
+fn robot_bindings_use_distinct_handles_in_one_scene() {
+    use super::{robot::RobotPhysics, world::PhysicsScene};
+    use crate::field::FieldRegistry;
+
+    let (_, field) = FieldRegistry::resolve("empty").unwrap();
+    let mut scene = PhysicsScene::new(&field, None);
+    let spec = build_geared_drivetrain(WheelSurfaceKind::Omni, BatteryModelSpec::default());
+    let field_colliders = scene.sim.colliders.len();
+    let first = RobotPhysics::insert(&mut scene.sim, &spec, (-1.0, 0.0, 0.0));
+    let robot_colliders = scene.sim.colliders.len() - field_colliders;
+    let second = RobotPhysics::insert(&mut scene.sim, &spec, (1.0, 0.0, 0.0));
+
+    assert_eq!(
+        scene.sim.colliders.len(),
+        field_colliders + 2 * robot_colliders
+    );
+    assert!(
+        first
+            .links
+            .values()
+            .all(|handle| !second.links.values().any(|other| other == handle))
+    );
+    assert_eq!(scene.sim.bodies[first.chassis].translation().x, -1.0);
+    assert_eq!(scene.sim.bodies[second.chassis].translation().x, 1.0);
+}
+
 fn build_geared_drivetrain(
     wheel_kind: WheelSurfaceKind,
     battery_model: BatteryModelSpec,

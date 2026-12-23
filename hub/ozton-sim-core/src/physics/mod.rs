@@ -2,6 +2,8 @@
 
 mod contacts;
 mod mechanics;
+mod robot;
+mod robot_joints;
 mod rubber_bands;
 mod sensors;
 #[cfg(test)]
@@ -119,7 +121,8 @@ pub struct PhysicsWorld {
     pub battery_current_a: f64,
     pub rng: SimRng,
     pub alliance: Alliance,
-    engine: world::Engine,
+    engine: world::PhysicsScene,
+    robot_physics: robot::RobotPhysics,
     seed: u64,
 }
 
@@ -149,13 +152,15 @@ impl PhysicsWorld {
         if let Some(c) = parts {
             c.place(&mut field_spec, seed);
         }
-        let engine = world::Engine::new(&robot, &field_spec, start_pose, parts);
+        let mut engine = world::PhysicsScene::new(&field_spec, parts);
+        let robot_physics = robot::RobotPhysics::insert(&mut engine.sim, &robot, start_pose);
         let battery = BatteryComponent::from_spec(robot.battery.as_ref());
         let brain = BrainComponent::from_spec(robot.brain.as_ref(), &battery);
         let battery_v = battery.terminal_v;
         let battery_current_a = battery.current_a;
         let mut world = Self {
             engine,
+            robot_physics,
             seed,
             robot,
             field_spec,
@@ -265,7 +270,7 @@ impl PhysicsWorld {
     /// Apply an external world-frame impulse `(Fx*dt, Fy*dt, Fz*dt)` (N*s) to the robot chassis CoM
     /// (e.g. for testing lateral pushing on omniwheel rollers or robot-robot contact forces).
     pub fn apply_chassis_impulse_world(&mut self, impulse_ns: [f64; 3]) {
-        self.engine.sim.bodies[self.engine.chassis].apply_impulse(impulse_ns.into(), true);
+        self.engine.sim.bodies[self.robot_physics.chassis].apply_impulse(impulse_ns.into(), true);
     }
 
     /// Advance the 3D Rapier physics world, explicit gear network, anisotropic wheel contacts,
@@ -286,11 +291,12 @@ impl PhysicsWorld {
         let dt = dt_s / steps as f64;
         for _ in 0..steps {
             self.step_mechanics(dt);
-            self.engine.step_rubber_bands(dt);
-            self.engine.sim.integration_parameters.dt = dt;
-            self.engine.sim.step();
+            self.robot_physics
+                .step_rubber_bands(&mut self.engine.sim.bodies, dt);
+            self.engine.step(dt);
             self.step_contact_surfaces(dt);
-            self.read_world();
+            self.read_chassis();
+            self.read_field();
             self.read_joints();
             self.step_power(dt);
             self.sim_time_s += dt;
@@ -300,7 +306,8 @@ impl PhysicsWorld {
 
     pub fn set_physics_params(&mut self, params: PhysicsParams) {
         self.robot.physics = params;
-        self.engine.update_mass(&self.robot);
+        self.robot_physics
+            .update_mass(&mut self.engine.sim, &self.robot);
         for m in &mut self.motors {
             m.calibrate(&params);
             if !params.fidelity.thermal_simulation {
@@ -377,12 +384,8 @@ impl PhysicsWorld {
         self.brain = BrainComponent::from_spec(self.robot.brain.as_ref(), &self.battery);
         self.battery_v = self.battery.terminal_v;
         self.battery_current_a = self.battery.current_a;
-        self.engine = world::Engine::new(
-            &self.robot,
-            &self.field_spec,
-            pose,
-            self.field_impl.components(),
-        );
+        self.engine = world::PhysicsScene::new(&self.field_spec, self.field_impl.components());
+        self.robot_physics = robot::RobotPhysics::insert(&mut self.engine.sim, &self.robot, pose);
         self.chassis = ChassisTruth {
             heading_rad,
             ..Default::default()
@@ -398,7 +401,7 @@ impl PhysicsWorld {
 
     pub fn start_imu_calibration(&mut self, port: u8, now_ms: u32) {
         let h = self.chassis.heading_rad;
-        let duration = self.engine.sensors.zero(Some(port), h, true);
+        let duration = self.robot_physics.sensors.zero(Some(port), h, true);
         if let Some(imu) = self.sensors.imus.get_mut(&port) {
             imu.calib_until_ms = now_ms.saturating_add(duration);
             imu.heading_zero_rad = h;
@@ -407,7 +410,7 @@ impl PhysicsWorld {
     }
 
     pub fn zero_imu_heading(&mut self, heading_rad: f64) {
-        self.engine.sensors.zero(None, heading_rad, false);
+        self.robot_physics.sensors.zero(None, heading_rad, false);
         for imu in self.sensors.imus.values_mut() {
             imu.heading_zero_rad = heading_rad;
             imu.sampled_heading_rad = heading_rad;
@@ -459,7 +462,7 @@ impl PhysicsWorld {
     }
 
     pub fn body_poses(&self) -> BTreeMap<&str, BodyPose> {
-        self.engine
+        self.robot_physics
             .links
             .iter()
             .map(|(id, handle)| {
@@ -481,7 +484,7 @@ impl PhysicsWorld {
             .engine
             .sim
             .bodies
-            .get(*self.engine.links.get(&screen.body_id)?)?;
+            .get(*self.robot_physics.links.get(&screen.body_id)?)?;
         let pose = body.position();
         let center = pose.transform_point(screen.center_m.into());
         let right =
