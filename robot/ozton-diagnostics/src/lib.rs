@@ -6,7 +6,6 @@ use std::{
     time::Duration,
 };
 
-pub mod calibration;
 pub mod profile;
 #[cfg(all(feature = "logging", any(target_os = "vexos", test)))]
 pub mod sd;

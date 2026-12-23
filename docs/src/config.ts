@@ -65,9 +65,8 @@ export const SIDEBAR: SidebarGroup[] = [
     ],
   },
   {
-    title: "Testing and tuning",
+    title: "Testing and replay",
     items: [
-      { label: "Calibrating a robot", slug: "calibration", href: "/docs/calibration/" },
       { label: "Recording and replay", slug: "recording", href: "/docs/recording/" },
       { label: "Design system", slug: "design-system", href: "/docs/design-system/" },
     ],

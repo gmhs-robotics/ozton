@@ -1,17 +1,17 @@
-//! General-purpose headless 3D physics simulator runner, batch sweep, log calibration,
+//! General-purpose headless 3D physics simulator runner, batch sweep, 
 //! Onshape CAD robot spec import, and competition field registry helpers.
 
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
+    path::Path,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use ozton_sim_core::{FieldRegistry, SimRng, SimRobotSpec};
 use ozton_sim_opt::{
-    build_host_sim_binary, calibrate_from_logs, run_parallel_batch, run_single_rollout,
-    save_calibrated_params, BatchRolloutConfig, CalibrationConfig, SingleRolloutRequest,
+    build_host_sim_binary, run_parallel_batch, run_single_rollout,
+    BatchRolloutConfig, SingleRolloutRequest,
 };
 use serde_json::{json, Value};
 
@@ -197,40 +197,6 @@ pub fn batch(
         "route": route,
         "pose_jitter_mm": jitter_mm,
         "heading_jitter_deg": heading_deg,
-        "report": report,
-    }))
-}
-
-/// Calibrate `PhysicsParams` against a real binary `.log` recording (`sim-calibrate`).
-pub fn calibrate(
-    project_root: &Path,
-    log_path: &Path,
-    max_iters: usize,
-    out_params_json: Option<&Path>,
-    camera_json: Option<&Path>,
-) -> Result<Value, String> {
-    let spec = SimRobotSpec::discover(project_root).map_err(|e| e.to_string())?;
-    let cfg = CalibrationConfig {
-        max_iterations: max_iters.clamp(1, 2000),
-        ..CalibrationConfig::default()
-    };
-    let report = if let Some(path) = camera_json {
-        let mut reference: ozton_sim_opt::calibrate::CameraReference =
-            serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-        reference.log = path.parent().unwrap_or(Path::new(".")).join(reference.log);
-        reference.calibrate(&spec, log_path, &cfg)
-    } else {
-        calibrate_from_logs(&spec, &[log_path.to_path_buf()], &cfg)
-    }
-    .map_err(|e| e.to_string())?;
-    if let Some(out_path) = out_params_json {
-        save_calibrated_params(out_path, &report.fitted_params).map_err(|e| e.to_string())?;
-    }
-    Ok(json!({
-        "robot": spec.name,
-        "log": log_path,
-        "written_params_path": out_params_json.map(PathBuf::from),
         "report": report,
     }))
 }

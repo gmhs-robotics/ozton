@@ -5082,7 +5082,6 @@ dependencies = [
  "getrandom 0.4.4",
  "ozton-analysis",
  "ozton-log",
- "ozton-robot",
  "ozton-sim-core",
  "rayon",
  "serde",

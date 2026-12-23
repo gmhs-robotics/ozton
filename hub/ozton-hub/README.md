@@ -39,11 +39,8 @@ The manifest records geometry, pivot offset, range mounts, drive gearing and por
 
 ## Calibration and tuning
 
-- `calibrate CSV [EXPERIMENT]`: existing reference calibration for wheel diameters, track width, pod offsets, range bias/sigma, and Ks/Kv/Ka.
 - `tracking-error`: time-aligned reference/measurement error.
 - `step`: observed rise time, overshoot, settling.
-- `fit-response`: delayed first-order ARX with a chronological holdout and conservative candidate SIMC PI gains where justified.
-- `fit-feedforward`: fit applied voltage against measured speed and acceleration.
 - `query`, `series`, `decode`: paginated records/series for agent analysis.
 
 See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command discovery. Do not use computed coefficients as automatically safe robot settings. All analysis and decoding live in the Hub; use `ozton-cli export LOG jsonl|text` for export.

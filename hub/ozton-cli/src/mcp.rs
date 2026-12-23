@@ -10,11 +10,6 @@ const SESSION_TOOLS: &[&str] = &[
     "query",
     "series",
     "tracking_error",
-    "fit_response",
-    "fit_feedforward",
-    "fit_drive_load",
-    "fit_pulses",
-    "fit_coast",
     "step",
 ];
 
@@ -153,11 +148,6 @@ const TOOLS: &[ToolDef] = &[
         ],
     ),
     (
-        "calibrate",
-        "Fit reference calibration CSV; optionally select one experiment.",
-        &[("csv", "string"), ("experiment", "optional_string")],
-    ),
-    (
         "tracking_error",
         "Compare same-unit target and measured channels; previous-sample alignment (defaults to the open Hub log/session).",
         &[
@@ -169,56 +159,6 @@ const TOOLS: &[ToolDef] = &[
             ("end_s", "number"),
             ("max_age_s", "number"),
         ],
-    ),
-    (
-        "fit_response",
-        "Fit first-order delayed physical response with chronological holdout; optional PI candidate.",
-        &[
-            ("log", "optional_string"),
-            ("session", "optional_integer"),
-            ("input", "string"),
-            ("output", "string"),
-            ("start_s", "number"),
-            ("end_s", "number"),
-            ("dt_s", "number"),
-            ("max_delay_s", "number"),
-            ("lambda_s", "number"),
-        ],
-    ),
-    (
-        "fit_feedforward",
-        "Fit Ks, Kv, Ka from measured SI speed, acceleration and applied volts.",
-        &[
-            ("log", "optional_string"),
-            ("session", "optional_integer"),
-            ("speed", "string"),
-            ("accel", "string"),
-            ("volts", "string"),
-            ("start_s", "number"),
-            ("end_s", "number"),
-            ("max_age_s", "number"),
-        ],
-    ),
-    (
-        "fit_drive_load",
-        "Estimate differential drive load from clean straight motor telemetry and measured RON gearing.",
-        &[
-            ("log", "optional_string"),
-            ("session", "optional_integer"),
-            ("project", "string"),
-            ("start_s", "number"),
-            ("end_s", "number"),
-        ],
-    ),
-    (
-        "fit_pulses",
-        "Fit integrated voltage response and separate coast/brake stopping distances from calibration pulses.",
-        &[("log", "optional_string"), ("session", "optional_integer")],
-    ),
-    (
-        "fit_coast",
-        "Fit coast deceleration, glide distances, stopping reversals, and recommended StoppingConfig from recorded DRIVE logs.",
-        &[("log", "optional_string"), ("session", "optional_integer")],
     ),
     (
         "step",
@@ -300,17 +240,6 @@ const TOOLS: &[ToolDef] = &[
         ],
     ),
     (
-        "sim_calibrate",
-        "Calibrate physical robot parameters (mass, inertia, drag, friction, efficiency) against a real binary .log recording.",
-        &[
-            ("directory", "string"),
-            ("log", "string"),
-            ("max_iters", "optional_integer"),
-            ("out_params_json", "optional_string"),
-            ("camera_json", "optional_string"),
-        ],
-    ),
-    (
         "sim_import_onshape",
         "Import an Onshape assembly URL into a project's canonical cad/robot.ozcad/ bundle (meshes + explicit mates & gear relations).",
         &[("url", "string"), ("directory", "string")],
@@ -365,7 +294,6 @@ fn definitions() -> Vec<Value> {
                             | "import"
                             | "sim_run"
                             | "sim_batch"
-                            | "sim_calibrate"
                             | "sim_import_onshape"
                             | "fuse_poses"
                             | "session_fuse"
@@ -482,36 +410,6 @@ fn call(params: &Value) -> Result<Value, String> {
                 Some(v) => format_arg("heading_jitter_deg", "optional_number", v)?,
             },
         ]);
-    }
-    if name == "sim_calibrate" {
-        let dir = input
-            .get("directory")
-            .and_then(Value::as_str)
-            .ok_or("Missing directory")?;
-        let log_path = input
-            .get("log")
-            .and_then(Value::as_str)
-            .ok_or("Missing log")?;
-        let max_iters = match input.get("max_iters") {
-            None => "120".to_owned(),
-            Some(v) => format_arg("max_iters", "optional_integer", v)?,
-        };
-        let mut args = vec![
-            "sim-calibrate".into(),
-            dir.to_owned(),
-            log_path.to_owned(),
-            max_iters,
-        ];
-        if let Some(v) = input.get("out_params_json") {
-            args.push(format_arg("out_params_json", "optional_string", v)?);
-        }
-        if let Some(v) = input.get("camera_json") {
-            if args.len() == 4 {
-                args.push(String::new());
-            }
-            args.push(format_arg("camera_json", "optional_string", v)?);
-        }
-        return crate::agent::dispatch(&args);
     }
 
     let is_session_tool = SESSION_TOOLS.contains(&name);
@@ -703,7 +601,6 @@ mod tests {
         assert!(tools.iter().any(|t| t["name"] == "workspace_state"));
         assert!(tools.iter().any(|t| t["name"] == "sim_run"));
         assert!(tools.iter().any(|t| t["name"] == "sim_batch"));
-        assert!(tools.iter().any(|t| t["name"] == "sim_calibrate"));
         assert!(tools.iter().any(|t| t["name"] == "sim_import_onshape"));
         assert!(tools.iter().any(|t| t["name"] == "sim_fields"));
         let comparison = tools.iter().find(|t| t["name"] == "compare_poses").unwrap();

@@ -26,7 +26,6 @@ mod desktop_sim_config;
 mod desktop_tasks;
 mod desktop_terminal;
 mod desktop_theme;
-mod desktop_tuning;
 use ozton_scene::field_map;
 mod models;
 mod render3d;
@@ -74,7 +73,6 @@ struct App {
     preview: desktop_replay::Replay,
     preview_field: bool,
     sim_config: desktop_sim_config::SimConfigPanel,
-    tuning: desktop_tuning::Tuning,
     geometry_cache: desktop_geometry::Cache,
     preview_geometry: desktop_geometry::Geometry,
 

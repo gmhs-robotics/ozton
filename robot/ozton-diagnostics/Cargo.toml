@@ -1,6 +1,6 @@
 [package]
 name = "ozton-diagnostics"
-description = "Bounded telemetry and calibration inputs for Ozton."
+description = "Bounded telemetry for Ozton."
 repository.workspace = true
 license.workspace = true
 version = "0.4.0"

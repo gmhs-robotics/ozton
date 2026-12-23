@@ -1,8 +1,6 @@
-//! Physical parameter calibration against real robot logs and headless parallel
-//! simulation runner for autonomous robustness and parameter optimization.
+//! Headless simulation batches and autonomous parameter optimization.
 
 pub mod batch;
-pub mod calibrate;
 mod host_build;
 pub mod recording;
 
@@ -12,7 +10,6 @@ pub use batch::{
     AutonCandidateEval, AutonOptConfig, AutonOptReport, ParamAxis, SingleRolloutRequest,
     optimize_auton, pose_jitter_for_seed, run_parallel_batch, run_single_rollout,
 };
-pub use calibrate::{calibrate_from_logs, calibrate_from_sessions};
 pub use host_build::build_host_sim_binary;
 use ozton_sim_core::{PhysicsParams, ScoreBreakdown};
 use serde::{Deserialize, Serialize};
@@ -22,40 +19,10 @@ use thiserror::Error;
 pub enum OptError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
-    #[error("Calibration error: {0}")]
-    Calibration(String),
+    #[error("Physics parameter serialization error: {0}")]
+    Parameters(#[from] serde_json::Error),
     #[error("Simulation error: {0}")]
     Sim(String),
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CalibrationConfig {
-    pub max_iterations: usize,
-    pub holdout_fraction: f64,
-    pub seed: u64,
-}
-
-impl Default for CalibrationConfig {
-    fn default() -> Self {
-        Self {
-            max_iterations: 120,
-            holdout_fraction: 0.25,
-            seed: 0x2800_2A00_CAFE_BABE,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CalibrationReport {
-    pub initial_params: PhysicsParams,
-    pub fitted_params: PhysicsParams,
-    pub train_rmse_before: f64,
-    pub train_rmse_after: f64,
-    pub holdout_rmse_before: f64,
-    pub holdout_rmse_after: f64,
-    pub samples_used: usize,
-    pub iterations: usize,
-    pub notes: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -129,14 +96,14 @@ pub struct BatchReport {
     pub outcomes: Vec<RolloutOutcome>,
 }
 
-pub fn save_calibrated_params(path: &Path, params: &PhysicsParams) -> Result<(), OptError> {
+fn save_physics_params(path: &Path, params: &PhysicsParams) -> Result<(), OptError> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
         std::fs::create_dir_all(parent)?;
     }
     let json =
-        serde_json::to_string_pretty(params).map_err(|e| OptError::Calibration(e.to_string()))?;
+        serde_json::to_string_pretty(params)?;
     std::fs::write(path, json)?;
     Ok(())
 }
