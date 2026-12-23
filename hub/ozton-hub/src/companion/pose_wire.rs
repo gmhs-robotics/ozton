@@ -1,8 +1,8 @@
 //! Decode the native phone upload into the live camera model. Recording retains the raw frames.
 use axum::http::StatusCode;
-use ozton_log::{self as wire, Packet, PoseMethod, Value};
+use ozton_log::{self as wire, flat, Packet, PoseMethod};
 
-use super::{Pose, RobotReference};
+use super::{Pose, Projection, RobotReference};
 use crate::field_map::Identity;
 
 pub(super) const MEDIA_TYPE: &str = "application/vnd.ozton.ozlog";
@@ -21,25 +21,28 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Vec<Pose>, StatusCode> {
     }
     let mut poses: Vec<Pose> = Vec::new();
     for packet in decoder.by_ref() {
-        if packet.stream_id() != 0
-            || (packet.kind() == "CAMERA_POSE" && poses.len() >= super::poses::MAX_POSES)
-        {
+        if packet.stream_id() != 0 {
             return Err(invalid);
         }
-        match packet.kind() {
-            "CAMERA_POSE" => poses.push(camera_pose(&packet).ok_or(invalid)?),
-            "ROBOT_POSE" => {
-                let pose = poses.last_mut().ok_or(invalid)?;
-                if pose.robot_reference.is_some()
-                    || unsigned(&packet, "sequence") != Some(pose.sequence)
-                    || packet.micros() != pose.capture_time_unix_us
-                    || identity(&packet) != pose.field_map
-                {
-                    return Err(invalid);
-                }
-                pose.robot_reference = Some(reference(&packet).ok_or(invalid)?);
+        let record = packet.record();
+        if let Some(camera) = record.payload_as_camera_pose() {
+            if poses.len() >= super::poses::MAX_POSES {
+                return Err(invalid);
             }
-            _ => return Err(invalid),
+            poses.push(camera_pose(camera, packet.micros().ok_or(invalid)?).ok_or(invalid)?);
+        } else if let Some(observed) = record.payload_as_robot_pose() {
+            let camera = poses.last_mut().ok_or(invalid)?;
+            let observation = observed.observation().ok_or(invalid)?;
+            if camera.robot_reference.is_some()
+                || observation.sequence() != camera.sequence
+                || packet.micros() != camera.capture_time_unix_us
+                || identity(observation.field_map()) != camera.field_map
+            {
+                return Err(invalid);
+            }
+            camera.robot_reference = Some(reference(&packet, observation).ok_or(invalid)?);
+        } else {
+            return Err(invalid);
         }
     }
     if poses.is_empty()
@@ -52,73 +55,61 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Vec<Pose>, StatusCode> {
     Ok(poses)
 }
 
-fn value<'a>(packet: &'a Packet, key: &str) -> Option<Value<'a>> {
-    packet
-        .fields()
-        .filter(|(name, _)| *name == key)
-        .map(|(_, value)| value)
-        .last()
-}
-
-fn unsigned(packet: &Packet, key: &str) -> Option<u64> {
-    match value(packet, key)? {
-        Value::Unsigned(value) => Some(value),
-        _ => None,
-    }
-}
-
-fn text<'a>(packet: &'a Packet, key: &str) -> Option<&'a str> {
-    match value(packet, key)? {
-        Value::Text(value) => Some(value),
-        _ => None,
-    }
-}
-
-fn number(packet: &Packet, key: &str) -> Option<f32> {
-    let value = value(packet, key)?.as_number()? as f32;
-    value.is_finite().then_some(value)
-}
-
-fn identity(packet: &Packet) -> Option<Identity> {
+fn identity(map: flat::FieldMap<'_>) -> Option<Identity> {
     Some(Identity {
-        id: text(packet, "field_map_id")?.into(),
-        revision: unsigned(packet, "field_map_revision")?.try_into().ok()?,
+        id: map.id().into(),
+        revision: map.revision().try_into().ok()?,
     })
 }
 
-fn camera_pose(packet: &Packet) -> Option<Pose> {
-    let optics = |key| match value(packet, key) {
-        Some(Value::Text(json)) => serde_json::from_str(json).ok().map(Some),
-        None => Some(None),
-        _ => None,
-    };
+fn camera_pose(camera: flat::CameraPose<'_>, micros: u64) -> Option<Pose> {
+    let position = camera.position();
     Some(Pose {
-        sequence: unsigned(packet, "sequence")?,
-        capture_time_unix_us: Some(packet.micros()?),
-        field_map: Some(identity(packet)?),
-        x_m: number(packet, "x_m")?,
-        y_m: number(packet, "y_m")?,
-        heading_rad: number(packet, "heading_rad")?,
-        projection: optics("projection")?,
-        viewpoint: optics("viewpoint")?,
+        sequence: camera.sequence(),
+        capture_time_unix_us: Some(micros),
+        field_map: Some(identity(camera.field_map())?),
+        x_m: position.x_m() as f32,
+        y_m: position.y_m() as f32,
+        heading_rad: position.heading_rad() as f32,
+        projection: camera.projection().map(projection).transpose().ok()?,
+        viewpoint: camera.viewpoint().map(projection).transpose().ok()?,
         robot_reference: None,
     })
 }
 
-fn reference(packet: &Packet) -> Option<RobotReference> {
+fn projection(projection: flat::CameraProjection<'_>) -> Result<Projection, ()> {
+    let vector = |v: &flat::Vector3| [v.x() as f32, v.y() as f32, v.z() as f32];
+    Ok(Projection {
+        field_map: projection
+            .field_map()
+            .map(|map| identity(map).ok_or(()))
+            .transpose()?,
+        frame_sequence: projection.frame_sequence(),
+        image_aspect_ratio: projection.image_aspect_ratio().map(|v| v as f32),
+        height_m: projection.height_m() as f32,
+        forward: vector(projection.forward()),
+        up: vector(projection.up()),
+        fx: projection.fx() as f32,
+        fy: projection.fy() as f32,
+        cx: projection.cx() as f32,
+        cy: projection.cy() as f32,
+    })
+}
+
+fn reference(packet: &Packet, observation: flat::Observation<'_>) -> Option<RobotReference> {
     let pose = packet.robot_pose()?;
     if pose.method != PoseMethod::Observed {
         return None;
     }
     Some(RobotReference {
-        lock_id: text(packet, "lock_id")?.into(),
-        tag_id: unsigned(packet, "tag_id")?.try_into().ok()?,
+        lock_id: observation.lock_id().into(),
+        tag_id: observation.tag_id().try_into().ok()?,
         capture_unix_us: packet.micros()?,
         x_m: pose.x_m as f32,
         y_m: pose.y_m as f32,
         heading_rad: pose.heading_rad as f32,
-        confidence: number(packet, "confidence")?,
-        reprojection_rmse_px: number(packet, "reprojection_rmse_px")?,
+        confidence: observation.confidence() as f32,
+        reprojection_rmse_px: observation.reprojection_rmse_px() as f32,
         uncertainty: pose.uncertainty,
     })
 }

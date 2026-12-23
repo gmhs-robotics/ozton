@@ -108,13 +108,9 @@ mod tests {
             bytes.extend_from_slice(&frame);
         }
         if simulation {
-            wire::encode(
-                &mut frame,
-                "ROBOT_POSE",
-                Some(time),
-                [("method", Value::Text("truth"))],
-            )
-            .unwrap();
+            wire::RobotPose::new(wire::PoseMethod::Truth, [0.0; 3])
+                .encode(&mut frame, time, [])
+                .unwrap();
             bytes.extend_from_slice(&frame);
         }
         crate::log::parse(bytes.as_slice()).unwrap().remove(0)

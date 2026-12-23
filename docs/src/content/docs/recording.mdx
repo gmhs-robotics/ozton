@@ -6,7 +6,7 @@ section: "Testing and tuning"
 
 import Figure from "../../components/Figure.astro";
 
-Turn on the `logging` feature in firmware to record compact, CRC-checked **OZLOG v5** (`.log`) files. Default standard builds have logging off for zero overhead.
+Turn on the `logging` feature in firmware to record CRC-checked **OZLOG v5** (`.log`) files. Default standard builds have logging off for zero overhead.
 
 <Figure
   src="/diagrams/sim-telemetry.svg"
@@ -84,8 +84,9 @@ The manifest can reference open capture files and saved recordings together. Eac
 <details>
 <summary>OZLOG v5 frames and diagnostics</summary>
 
-- The header is `OZLOG` followed by version byte `05`. Each record has sync marker `D3 05`, little-endian length, a payload beginning with its stream ID, and a CRC-16/CCITT-FALSE checksum.
-- USB framing is decoded before writing the capture. Simulation sends native records over its own channel. iPhone pose uploads contain an OZLOG header and native records.
+- The header is `OZLOG 05 FB`. Each record contains sync bytes `D3 FB`, a little-endian 16-bit payload length (up to 8,192 bytes), a FlatBuffers `Record` with identifier `OZFB`, and a little-endian CRC-16/CCITT-FALSE over the length and payload. The record header and checksum let readers recover after incomplete or damaged writes.
+- `robot/ozton-log/schema/ozlog.fbs` defines telemetry for Rust and Swift. Run `robot/ozton-log/schema/generate.sh` with `flatc` 25.12.19 to regenerate both bindings. The header identifies the FlatBuffers v5 format. Recordings from the earlier development codec need to be recorded again.
+- SD and iPhone HTTPS use whole native OZLOG files. The simulator's internal telemetry channel carries native records directly. The VEX USB adapter escapes reserved bytes and marks record boundaries so the Hub can remove Controller FIFO padding and recover after partial reads. The Hub removes the adapter framing before saving a USB capture.
 - Readers automatically recover after damaged frames and report counts under `recording_integrity` in CLI/MCP.
 - Desktop Hub, CLI, and MCP also write process JSONL journals under the Hub settings `logs/` folder (find it via `ozton-cli diagnostics-path` or `OZTON_HUB_LOG_DIR`). Paired iPhone scanner summaries flow into that journal every ~5 seconds.
 

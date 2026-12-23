@@ -7,7 +7,7 @@ use std::{
 };
 
 use ozton_log::{self as wire, Value as Wire};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 #[test]
 fn cli_and_mcp_compare_independently_captured_pose_logs() {
@@ -113,32 +113,18 @@ fn write_pose(path: &Path, source: &str, timestamp_ms: u64, x_m: f64, trusted: b
         .unwrap();
         recording.write_all(&frame).unwrap();
     }
-    let mut fields = vec![
-        (
-            "method",
-            Wire::Text(if source == "camera" {
-                "observed"
-            } else {
-                "estimated"
-            }),
-        ),
-        ("x_m", Wire::Number(x_m)),
-        ("y_m", Wire::Number(0.0)),
-        ("heading_rad", Wire::Number(0.0)),
-    ];
-    if source == "camera" {
+    let mut fields = Vec::new();
+    let method = if source == "camera" {
         fields.push(("tag_id", Wire::Unsigned(201)));
+        wire::PoseMethod::Observed
     } else {
         fields.push(("registered", Wire::Bool(true)));
         fields.push(("trusted", Wire::Bool(trusted)));
-    }
-    wire::encode(
-        &mut frame,
-        "ROBOT_POSE",
-        Some(Duration::from_millis(timestamp_ms)),
-        fields,
-    )
-    .unwrap();
+        wire::PoseMethod::Estimated
+    };
+    wire::RobotPose::new(method, [x_m, 0.0, 0.0])
+        .encode(&mut frame, Duration::from_millis(timestamp_ms), fields)
+        .unwrap();
     recording.write_all(&frame).unwrap();
 }
 

@@ -2,7 +2,7 @@
 
 use std::{io, time::Duration};
 
-use super::{StreamId, Value, encode_typed_in, invalid};
+use super::{StreamId, Value, encode::field_vector, encode_record, flat, invalid};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PoseMethod {
@@ -19,6 +19,25 @@ impl PoseMethod {
             Self::Truth => "truth",
             Self::Observed => "observed",
             Self::Fused => "fused",
+        }
+    }
+
+    pub(super) fn from_flat(method: flat::PoseMethod) -> Option<Self> {
+        Some(match method {
+            flat::PoseMethod::Estimated => Self::Estimated,
+            flat::PoseMethod::Truth => Self::Truth,
+            flat::PoseMethod::Observed => Self::Observed,
+            flat::PoseMethod::Fused => Self::Fused,
+            _ => return None,
+        })
+    }
+
+    fn as_flat(self) -> flat::PoseMethod {
+        match self {
+            Self::Estimated => flat::PoseMethod::Estimated,
+            Self::Truth => flat::PoseMethod::Truth,
+            Self::Observed => flat::PoseMethod::Observed,
+            Self::Fused => flat::PoseMethod::Fused,
         }
     }
 
@@ -82,10 +101,40 @@ impl RobotPose {
         })
     }
 
+    pub(super) fn from_flat(pose: flat::RobotPose<'_>) -> Option<Self> {
+        let position = pose.position();
+        let pose = Self {
+            method: PoseMethod::from_flat(pose.method())?,
+            x_m: position.x_m(),
+            y_m: position.y_m(),
+            heading_rad: position.heading_rad(),
+            uncertainty: PoseUncertainty {
+                x_std_m: pose.x_std_m(),
+                y_std_m: pose.y_std_m(),
+                heading_std_rad: pose.heading_std_rad(),
+            },
+        };
+        pose.is_valid().then_some(pose)
+    }
+
+    fn is_valid(self) -> bool {
+        let uncertainty = self.uncertainty;
+        [self.x_m, self.y_m, self.heading_rad]
+            .into_iter()
+            .all(f64::is_finite)
+            && [
+                uncertainty.x_std_m,
+                uncertainty.y_std_m,
+                uncertainty.heading_std_rad,
+            ]
+            .into_iter()
+            .flatten()
+            .all(|v| v.is_finite() && v >= 0.0)
+    }
+
     pub fn encode<'a, I>(self, out: &mut Vec<u8>, time: Duration, context: I) -> io::Result<()>
     where
         I: IntoIterator<Item = (&'a str, Value<'a>)>,
-        I::IntoIter: Clone,
     {
         self.encode_in(out, 0, time, context)
     }
@@ -99,42 +148,73 @@ impl RobotPose {
     ) -> io::Result<()>
     where
         I: IntoIterator<Item = (&'a str, Value<'a>)>,
-        I::IntoIter: Clone,
     {
-        let deviations = [
-            ("x_std_m", self.uncertainty.x_std_m),
-            ("y_std_m", self.uncertainty.y_std_m),
-            ("heading_std_rad", self.uncertainty.heading_std_rad),
-        ];
-        if [self.x_m, self.y_m, self.heading_rad]
-            .iter()
-            .any(|v| !(*v as f32).is_finite())
-            || deviations
-                .iter()
-                .filter_map(|(_, v)| *v)
-                .any(|v| v < 0.0 || !(v as f32).is_finite())
-        {
+        let uncertainty = self.uncertainty;
+        if !self.is_valid() {
             out.clear();
             return Err(invalid("invalid robot pose or standard deviation"));
         }
-        encode_typed_in(
-            out,
-            stream,
-            "ROBOT_POSE",
-            Some(time),
-            [
-                ("method", Value::Text(self.method.label())),
-                ("x_m", Value::measurement(self.x_m)),
-                ("y_m", Value::measurement(self.y_m)),
-                ("heading_rad", Value::measurement(self.heading_rad)),
-            ]
-            .into_iter()
-            .chain(
-                deviations
-                    .into_iter()
-                    .filter_map(|(key, v)| Some((key, Value::measurement(v?)))),
-            )
-            .chain(context),
-        )
+        encode_record(out, stream, Some(time), |builder| {
+            let position = flat::PlanarPose::new(self.x_m, self.y_m, self.heading_rad);
+            let fields = field_vector(builder, context, |name| check_context_name(name, false))?;
+            let pose = flat::RobotPose::create(
+                builder,
+                &flat::RobotPoseArgs {
+                    method: self.method.as_flat(),
+                    position: Some(&position),
+                    x_std_m: uncertainty.x_std_m,
+                    y_std_m: uncertainty.y_std_m,
+                    heading_std_rad: uncertainty.heading_std_rad,
+                    observation: None,
+                    fields,
+                },
+            );
+            Ok((flat::Payload::RobotPose, pose.as_union_value()))
+        })
     }
+}
+
+pub(super) fn check_context_name(name: &str, has_observation: bool) -> io::Result<()> {
+    if matches!(
+        name,
+        "method" | "x_m" | "y_m" | "heading_rad" | "x_std_m" | "y_std_m" | "heading_std_rad"
+    ) || has_observation
+        && matches!(
+            name,
+            "sequence"
+                | "field_map_id"
+                | "field_map_revision"
+                | "lock_id"
+                | "tag_id"
+                | "confidence"
+                | "reprojection_rmse_px"
+        )
+    {
+        return Err(invalid("pose context duplicates a schema-defined field"));
+    }
+    Ok(())
+}
+
+#[test]
+fn pose_round_trips_full_precision_and_distinguishes_unknown_uncertainty() {
+    let mut pose = RobotPose::new(PoseMethod::Estimated, [1.234_567_890_123, -0.5, 1.25]);
+    pose.uncertainty.x_std_m = Some(0.0);
+    pose.uncertainty.heading_std_rad = Some(0.02);
+    let mut bytes = Vec::new();
+    pose.encode_in(
+        &mut bytes,
+        7,
+        Duration::ZERO,
+        [("trusted", Value::Bool(true))],
+    )
+    .unwrap();
+    let packet = super::Packet::from_frame(&bytes).unwrap();
+    assert_eq!(packet.stream_id(), 7);
+    assert_eq!(packet.micros(), Some(0));
+    assert_eq!(packet.robot_pose(), Some(pose));
+    assert!(
+        packet
+            .fields()
+            .any(|field| field == ("trusted", Value::Bool(true)))
+    );
 }

@@ -2,7 +2,7 @@
 
 use std::io;
 
-use crate::{Packet, StreamId, Value, encode_in};
+use crate::{Packet, StreamId, Value, encode_record, flat};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -31,21 +31,32 @@ impl Source {
         }
     }
 
+    pub(super) fn from_flat(category: flat::SourceCategory) -> Option<Self> {
+        Some(match category {
+            flat::SourceCategory::PhysicalHardware => Self::PhysicalHardware,
+            flat::SourceCategory::Simulation => Self::Simulation,
+            flat::SourceCategory::ExternalObservation => Self::ExternalObservation,
+            _ => return None,
+        })
+    }
+
     pub fn encode(self, out: &mut Vec<u8>, stream: StreamId) -> io::Result<()> {
-        encode_in(
-            out,
-            stream,
-            Self::KIND,
-            None,
-            [("category", Value::Text(self.label()))],
-        )
+        let category = match self {
+            Self::PhysicalHardware => flat::SourceCategory::PhysicalHardware,
+            Self::Simulation => flat::SourceCategory::Simulation,
+            Self::ExternalObservation => flat::SourceCategory::ExternalObservation,
+        };
+        encode_record(out, stream, None, |builder| {
+            let source = flat::StreamSource::create(builder, &flat::StreamSourceArgs { category });
+            Ok((flat::Payload::StreamSource, source.as_union_value()))
+        })
     }
 
     pub fn from_packet(packet: &Packet) -> Option<Self> {
-        if packet.kind() != Self::KIND || packet.micros().is_some() {
+        if packet.micros().is_some() {
             return None;
         }
-        Self::from_fields(packet.fields())
+        Self::from_flat(packet.record().payload_as_stream_source()?.category())
     }
 
     pub fn from_fields<'a>(mut fields: impl Iterator<Item = (&'a str, Value<'a>)>) -> Option<Self> {

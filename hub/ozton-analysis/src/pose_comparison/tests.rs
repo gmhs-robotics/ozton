@@ -39,25 +39,18 @@ fn recording_with_clock(
         bytes.extend_from_slice(&frame);
     }
     for &(elapsed_ms, x, heading) in poses {
-        wire::encode(
-            &mut frame,
-            "ROBOT_POSE",
-            Some(Duration::from_millis(origin_ms + elapsed_ms)),
-            [
-                (
-                    "method",
-                    Wire::Text(match source {
-                        "camera" => "observed",
-                        "simulation" => "truth",
-                        _ => "estimated",
-                    }),
-                ),
-                ("x_m", Wire::Number(x)),
-                ("y_m", Wire::Number(0.0)),
-                ("heading_rad", Wire::Number(heading)),
-            ],
-        )
-        .unwrap();
+        let method = match source {
+            "camera" => wire::PoseMethod::Observed,
+            "simulation" => wire::PoseMethod::Truth,
+            _ => wire::PoseMethod::Estimated,
+        };
+        wire::RobotPose::new(method, [x, 0.0, heading])
+            .encode(
+                &mut frame,
+                Duration::from_millis(origin_ms + elapsed_ms),
+                [],
+            )
+            .unwrap();
         bytes.extend_from_slice(&frame);
     }
     log::parse(bytes.as_slice()).unwrap().remove(0)
@@ -84,26 +77,36 @@ fn discovers_robot_tag_streams_from_camera_publisher() {
     )
     .unwrap();
     bytes.extend_from_slice(&frame);
-    for (kind, tag, x) in [
-        ("ROBOT_POSE", 203, 1.0),
-        ("ROBOT_POSE", 211, 4.0),
-        ("CAMERA_POSE", 207, 8.0),
-    ] {
-        wire::encode(
-            &mut frame,
-            kind,
-            Some(Duration::from_secs(27)),
-            [
-                ("method", Wire::Text("observed")),
-                ("tag_id", Wire::Unsigned(tag)),
-                ("x_m", Wire::Number(x)),
-                ("y_m", Wire::Number(0.0)),
-                ("heading_rad", Wire::Number(0.0)),
-            ],
-        )
-        .unwrap();
+    let time = Duration::from_secs(27);
+    for (tag, x) in [(203, 1.0), (211, 4.0)] {
+        wire::RobotPose::new(wire::PoseMethod::Observed, [x, 0.0, 0.0])
+            .encode(&mut frame, time, [("tag_id", Wire::Unsigned(tag))])
+            .unwrap();
         bytes.extend_from_slice(&frame);
     }
+    use wire::flat;
+    wire::encode_record(&mut frame, 0, Some(time), |builder| {
+        let id = builder.create_string("field");
+        let field_map = flat::FieldMap::create(
+            builder,
+            &flat::FieldMapArgs {
+                id: Some(id),
+                revision: 1,
+            },
+        );
+        let camera = flat::CameraPose::create(
+            builder,
+            &flat::CameraPoseArgs {
+                sequence: 1,
+                position: Some(&flat::PlanarPose::new(8.0, 0.0, 0.0)),
+                field_map: Some(field_map),
+                ..Default::default()
+            },
+        );
+        Ok((flat::Payload::CameraPose, camera.as_union_value()))
+    })
+    .unwrap();
+    bytes.extend_from_slice(&frame);
     let camera = log::parse(bytes.as_slice()).unwrap().remove(0);
     assert_eq!(sources(&camera), ["camera:phone:203", "camera:phone:211"]);
     let robot = recording("robot", 9_000, &[(0, 3.0, 0.0)]);

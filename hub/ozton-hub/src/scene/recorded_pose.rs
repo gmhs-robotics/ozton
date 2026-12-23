@@ -61,20 +61,16 @@ fn replay_reads_fused_poses_and_checks_the_field_map() {
     let mut frame = Vec::new();
     let map = &crate::field_map::field_map().identity;
     for (time_ms, revision) in [(1000, map.revision), (2000, map.revision + 1)] {
-        wire::encode(
-            &mut frame,
-            "ROBOT_POSE",
-            Some(Duration::from_millis(time_ms)),
-            [
-                ("method", Value::Text("fused")),
-                ("x_m", Value::Number(1.5)),
-                ("y_m", Value::Number(2.5)),
-                ("heading_rad", Value::Number(0.25)),
-                ("field_map_id", Value::Text(&map.id)),
-                ("field_map_revision", Value::Unsigned(u64::from(revision))),
-            ],
-        )
-        .unwrap();
+        wire::RobotPose::new(wire::PoseMethod::Fused, [1.5, 2.5, 0.25])
+            .encode(
+                &mut frame,
+                Duration::from_millis(time_ms),
+                [
+                    ("field_map_id", Value::Text(&map.id)),
+                    ("field_map_revision", Value::Unsigned(u64::from(revision))),
+                ],
+            )
+            .unwrap();
         recording.extend_from_slice(&frame);
     }
     let sessions = crate::log::parse(recording.as_slice()).unwrap();

@@ -154,34 +154,39 @@ fn capture_records_sim_events_into_unified_session_and_log() {
     let mut cap = Some(Capture::open(&path, Arc::clone(&view), None).unwrap());
     let mut telemetry = super::capture::Telemetry::new();
     let mut buf = Vec::new();
-    let mut firmware = |kind, time, fields: &[(&str, Value<'_>)]| {
-        wire::encode(&mut buf, kind, Some(time), fields.iter().copied()).unwrap();
+    let mut receive_firmware = |buf: &[u8]| {
         let midpoint = buf.len() / 2;
         telemetry.receive(MSG_OZLOG, &buf[..midpoint], &status, &mut cap);
         telemetry.receive(MSG_OZLOG, &buf[midpoint..], &status, &mut cap);
     };
-    firmware(
+    wire::encode(
+        &mut buf,
         "STREAM_CONTEXT",
-        Duration::from_micros(snap.time_us),
-        &[("clock", Value::Text(wire::TRACKING_CLOCK))],
-    );
+        Some(Duration::from_micros(snap.time_us)),
+        [("clock", Value::Text(wire::TRACKING_CLOCK))],
+    )
+    .unwrap();
+    receive_firmware(&buf);
     for time_us in [snap.time_us, snap.time_us + 10_000] {
-        firmware(
-            "ROBOT_POSE",
+        wire::RobotPose::new(
+            wire::PoseMethod::Estimated,
+            [snap.x_m, snap.y_m, snap.heading_rad],
+        )
+        .encode(
+            &mut buf,
             Duration::from_micros(time_us),
-            &[
-                ("method", Value::Text("estimated")),
-                ("x_m", Value::measurement(snap.x_m)),
-                ("y_m", Value::measurement(snap.y_m)),
-                ("heading_rad", Value::measurement(snap.heading_rad)),
-                ("registered", Value::Bool(true)),
-            ],
-        );
-        firmware(
+            [("registered", Value::Bool(true))],
+        )
+        .unwrap();
+        receive_firmware(&buf);
+        wire::encode(
+            &mut buf,
             "TRACKING_UPDATE",
-            Duration::from_micros(time_us + 3_000),
-            &[("snapshot_ms", Value::Unsigned(time_us / 1_000))],
-        );
+            Some(Duration::from_micros(time_us + 3_000)),
+            [("snapshot_ms", Value::Unsigned(time_us / 1_000))],
+        )
+        .unwrap();
+        receive_firmware(&buf);
     }
     let mut cap = cap.unwrap();
     let mut snapshots = crate::sim_events::SnapshotEncoder::default();

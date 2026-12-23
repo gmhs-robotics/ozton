@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B100000000000000000000FC /* ozlog_generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = F100000000000000000000FC /* ozlog_generated.swift */; };
+		B100000000000000000000FD /* FlatBuffers in Frameworks */ = {isa = PBXBuildFile; productRef = C100000000000000000000FB /* FlatBuffers */; };
 		B10000000000000000000001 /* OztonHubApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* OztonHubApp.swift */; };
 		B10000000000000000000002 /* CompanionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* CompanionStore.swift */; };
 		B10000000000000000000003 /* CompanionProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* CompanionProtocol.swift */; };
@@ -106,6 +108,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		F100000000000000000000FC /* ozlog_generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ozlog_generated.swift; sourceTree = "<group>"; };
 		A10000000000000000000001 /* Ozton Hub.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Ozton Hub.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000002 /* Ozton Hub Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Ozton Hub Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		F10000000000000000000001 /* OztonHubApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OztonHubApp.swift; sourceTree = "<group>"; };
@@ -213,6 +216,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B100000000000000000000FD /* FlatBuffers in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -269,6 +273,7 @@
 				F10000000000000000000051 /* CompanionPairingCode.swift */,
 				F10000000000000000000004 /* CompanionModels.swift */,
 				F100000000000000000000FB /* OZLOG.swift */,
+				F100000000000000000000FC /* ozlog_generated.swift */,
 			);
 			path = Protocol;
 			sourceTree = "<group>";
@@ -460,6 +465,9 @@
 			dependencies = (
 			);
 			name = "Ozton Hub";
+			packageProductDependencies = (
+				C100000000000000000000FB /* FlatBuffers */,
+			);
 			productName = "Ozton Hub";
 			productReference = A10000000000000000000001 /* Ozton Hub.app */;
 			productType = "com.apple.product-type.application";
@@ -510,6 +518,9 @@
 				Base,
 			);
 			mainGroup = E10000000000000000000001;
+			packageReferences = (
+				C100000000000000000000FA /* flatbuffers */,
+			);
 			productRefGroup = E10000000000000000000009 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -567,6 +578,7 @@
 				B10000000000000000000051 /* CompanionPairingCode.swift in Sources */,
 				B10000000000000000000004 /* CompanionModels.swift in Sources */,
 				B100000000000000000000FB /* OZLOG.swift in Sources */,
+				B100000000000000000000FC /* ozlog_generated.swift in Sources */,
 				B10000000000000000000005 /* CompanionClient.swift in Sources */,
 				B10000000000000000000026 /* CompanionTLS.swift in Sources */,
 				B10000000000000000000027 /* CompanionDiagnostics.swift in Sources */,
@@ -807,6 +819,26 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C100000000000000000000FA /* flatbuffers */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/flatbuffers.git";
+			requirement = {
+				kind = exactVersion;
+				version = 25.12.19;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C100000000000000000000FB /* FlatBuffers */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C100000000000000000000FA /* flatbuffers */;
+			productName = FlatBuffers;
+		};
+/* End XCSwiftPackageProductDependency section */
+
 	};
 	rootObject = P10000000000000000000001 /* Project object */;
 }
