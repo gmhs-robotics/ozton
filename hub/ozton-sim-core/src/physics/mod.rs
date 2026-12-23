@@ -2,6 +2,7 @@
 
 mod contact_materials;
 mod contacts;
+mod judging;
 mod mechanics;
 mod robot;
 mod robot_joints;
@@ -121,6 +122,7 @@ pub struct PhysicsWorld {
     pub toggles: Vec<DynamicToggleState>,
     pub rng: SimRng,
     pub alliance: Alliance,
+    judging: judging::Judging,
     engine: world::PhysicsScene,
     robot_physics: robot::RobotPhysics,
     seed: u64,
@@ -157,6 +159,8 @@ impl PhysicsWorld {
         let battery = BatteryComponent::from_spec(robot.battery.as_ref());
         let brain = BrainComponent::from_spec(robot.brain.as_ref(), &battery);
         let mut world = Self {
+            judging: Default::default(),
+            alliance: field_impl.default_alliance(field_spec.mode),
             engine,
             robot_physics,
             seed,
@@ -186,7 +190,6 @@ impl PhysicsWorld {
             pieces: Vec::new(),
             toggles: Vec::new(),
             rng: SimRng::new(seed),
-            alliance: Alliance::Blue,
         };
         world.initialize_state();
         world
@@ -304,6 +307,7 @@ impl PhysicsWorld {
             self.step_power(dt);
             self.sim_time_s += dt;
             self.sample_sensors(dt);
+            self.observe_game();
         }
     }
 
@@ -402,30 +406,6 @@ impl PhysicsWorld {
         if let Some(rot) = self.sensors.rotations.get_mut(&port_1based) {
             rot.reverse = reverse;
         }
-    }
-
-    pub fn evaluate_score(&self, auton_phase: bool) -> ScoreBreakdown {
-        let (left, right, rear, front) = self.robot.footprint.tracking_bounds_m();
-        let (s, c) = self.chassis.heading_rad.sin_cos();
-        let (x, y) = ((left + right) * 0.5, (rear + front) * 0.5);
-        let robot_pose = RobotScorePose {
-            alliance: self.alliance,
-            x_m: self.chassis.x_m + c * x - s * y,
-            y_m: self.chassis.y_m + s * x + c * y,
-            heading_rad: self.chassis.heading_rad,
-            footprint_half_extents_m: [
-                self.robot.footprint.width_m() * 0.5,
-                self.robot.footprint.length_m() * 0.5,
-            ],
-            touching_perimeter: self.chassis.touching_perimeter,
-        };
-        self.field_impl.evaluate_score(
-            &self.field_spec,
-            &self.pieces,
-            &self.toggles,
-            &[robot_pose],
-            auton_phase,
-        )
     }
 
     pub fn body_poses(&self) -> BTreeMap<&str, BodyPose> {

@@ -2,10 +2,19 @@
 use rapier3d_f64::prelude::{Rotation, Vector};
 
 use super::{
-    ChassisTruth, DynamicPieceState, DynamicToggleState, JointStateSnapshot, PhysicsWorld,
-    world::{GOAL, ROBOT, SEAT, WALL, hinge_angle, quat_to_ypr, seat_angle, unwrap},
+    ChassisTruth, DynamicToggleState, JointStateSnapshot, PhysicsWorld,
+    world::{OBSTACLE, ROBOT, TOGGLE_BASE, WALL, hinge_angle, quat_to_ypr, unwrap},
 };
 use crate::{JointKind, ToggleState};
+
+// Active pairs include predictive contacts separated by a positive gap.
+fn touching(pair: &rapier3d_f64::geometry::ContactPair) -> bool {
+    pair.has_any_active_contact()
+        && pair
+            .manifolds()
+            .iter()
+            .any(|m| m.points.iter().any(|p| p.dist <= 0. || p.data.impulse > 0.))
+}
 
 impl PhysicsWorld {
     pub(super) fn initialize_state(&mut self) {
@@ -14,25 +23,7 @@ impl PhysicsWorld {
             .pieces
             .iter()
             .enumerate()
-            .map(|(id, p)| DynamicPieceState {
-                id,
-                kind: p.kind.clone(),
-                variant: p.variant,
-                active: true,
-                static_body: p.static_body,
-                moved: false,
-                pos_m: p.pos_m,
-                quat_xyzw: p.quat_xyzw,
-                vel_mps: [0.0; 3],
-                angvel_radps: [0.0; 3],
-                radius_m: p.radius_m,
-                half_len_m: p.half_len_m,
-                pin_halves: p.pin_halves,
-                cup_top_opaque: p.cup_top_opaque,
-                nested_in: p.nested_in,
-                captured_by: None,
-                init_pos_m: p.pos_m,
-            })
+            .map(|(id, p)| p.state(id))
             .collect();
 
         self.toggles = self
@@ -43,7 +34,8 @@ impl PhysicsWorld {
                 id: t.id.clone(),
                 quadrant: t.quadrant.clone(),
                 state: t.initial_state,
-                angle_rad: seat_angle(t.initial_state),
+                angle_rad: t.initial_state.angle(),
+                angular_speed_radps: 0.,
                 touched_by_robot: false,
             })
             .collect();
@@ -64,6 +56,7 @@ impl PhysicsWorld {
         self.read_chassis();
         self.read_field();
         self.read_joints();
+        self.reset_judging();
     }
 
     pub(super) fn read_chassis(&mut self) {
@@ -85,7 +78,7 @@ impl PhysicsWorld {
         for &rb_h in self.robot_physics.links.values() {
             for &c_handle in self.engine.sim.bodies[rb_h].colliders() {
                 for pair in self.engine.sim.narrow_phase.contact_pairs_with(c_handle) {
-                    if !pair.has_any_active_contact() {
+                    if !touching(pair) {
                         continue;
                     }
                     let other = if pair.collider1 == c_handle {
@@ -99,7 +92,7 @@ impl PhysicsWorld {
                                 colliding = true;
                                 touching_perimeter = true;
                             }
-                            GOAL => {
+                            OBSTACLE..TOGGLE_BASE => {
                                 colliding = true;
                             }
                             _ => {}
@@ -150,9 +143,6 @@ impl PhysicsWorld {
                 (piece.pos_m[0] - piece.init_pos_m[0]).hypot(piece.pos_m[1] - piece.init_pos_m[1]);
             piece.moved = !piece.static_body && disp > 0.015;
             piece.captured_by = None;
-            if self.engine.nests.get(i).is_none_or(|n| n.is_none()) {
-                piece.nested_in = None;
-            }
         }
 
         // Sync toggles from Rapier bodies & check robot contact.
@@ -165,18 +155,14 @@ impl PhysicsWorld {
             };
             let axis = Vector::from(self.field_spec.toggles[i].hinge_axis).normalize_or(Vector::X);
             let angle = hinge_angle(rb.position().rotation, axis);
+            let angle = angle.sin().atan2(angle.cos());
             tog_state.angle_rad = angle;
-            tog_state.state = if angle <= -SEAT * 0.72 {
-                ToggleState::Red
-            } else if angle >= SEAT * 0.72 {
-                ToggleState::Blue
-            } else {
-                ToggleState::Neutral
-            };
+            tog_state.angular_speed_radps = rb.angvel().dot(axis);
+            tog_state.state = ToggleState::nearest(angle);
             let mut touched = false;
             for &ch in rb.colliders() {
                 for pair in self.engine.sim.narrow_phase.contact_pairs_with(ch) {
-                    if !pair.has_any_active_contact() {
+                    if !touching(pair) {
                         continue;
                     }
                     let other = if pair.collider1 == ch {

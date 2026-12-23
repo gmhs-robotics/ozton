@@ -5,7 +5,8 @@ pub use components::electrical::{battery, motor};
 pub mod competition;
 pub mod components;
 pub mod field;
-pub mod fields;
+pub mod games;
+pub use games as fields;
 pub mod materials;
 pub use materials::{ContactMaterial, FrictionPair, friction_between};
 

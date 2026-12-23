@@ -11,10 +11,7 @@ use std::collections::BTreeMap;
 
 use rapier3d_f64::prelude::*;
 
-use super::{
-    PhysicsWorld,
-    world::{SEAT, hinge_angle},
-};
+use super::{PhysicsWorld, world::hinge_angle};
 use crate::{components::gear::GearMesh, spec::JointKind};
 
 #[derive(Clone, Debug)]
@@ -266,14 +263,7 @@ impl PhysicsWorld {
             let rb = &mut self.engine.sim.bodies[th];
             let angle = hinge_angle(rb.position().rotation, axis);
             let w_ax = rb.angvel().dot(axis);
-            let target = if angle < -SEAT * 0.55 {
-                -SEAT
-            } else if angle > SEAT * 0.55 {
-                SEAT
-            } else {
-                0.0
-            };
-            let tau = (target - angle) * 1.6 - w_ax * 0.12;
+            let tau = self.field_spec.toggles[i].torque(angle, w_ax);
             rb.apply_torque_impulse(axis * (tau * dt), true);
         }
     }

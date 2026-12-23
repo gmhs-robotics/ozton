@@ -9,11 +9,16 @@ use crate::{render3d::*, scene::FieldLayout};
 pub struct Assets {
     base: Group,
     fixtures: Group,
+    bars: Option<Bars>,
     initial: [Vec<Piece>; 2],
     pins: Vec<GpuMesh>,
     cups: Vec<GpuMesh>,
 }
 
+struct Bars {
+    faces: Vec<GpuMesh>,
+    mounts: Vec<(String, Mat4)>,
+}
 #[derive(Default)]
 struct Group {
     meshes: Vec<(GpuMesh, Vec<Mat4>)>,
@@ -83,9 +88,24 @@ impl Assets {
             strips.into_iter().collect(),
         )?;
         let mut fixtures = Group::default();
+        let mut bars = None;
         let mut initial = Default::default();
         if let Some(game) = game {
-            fixtures = Group::prepare(&game, &layout, layout.fixtures()?, vec![])?;
+            let mut fixed = layout.fixtures()?;
+            fixed.retain(|part| part.root != "toggle_bar");
+            fixtures = Group::prepare(&game, &layout, fixed, vec![])?;
+            let mut faces = vec![];
+            for tint in ["yellow", "red", "blue"] {
+                faces.push(GpuMesh::from_meshes(&game.instance(
+                    &layout,
+                    "toggle_bar",
+                    Some(tint),
+                )?)?);
+            }
+            bars = Some(Bars {
+                faces,
+                mounts: field::toggle_mounts(),
+            });
             initial = [field::pieces(false), field::pieces(true)];
         }
         let variants = |kind: &str, pairs: &[[String; 2]]| {
@@ -102,6 +122,7 @@ impl Assets {
         Ok(Self {
             base,
             fixtures,
+            bars,
             initial,
             pins: variants("pin", &layout.pins)?,
             cups: variants("cup", &layout.cups)?,
@@ -110,10 +131,33 @@ impl Assets {
     pub fn draw_field(&self, layout: FieldLayout) {
         match layout {
             FieldLayout::Empty => self.base.draw(),
-            FieldLayout::Match => self.draw_field_dynamic(&self.initial[0]),
-            FieldLayout::Skills => self.draw_field_dynamic(&self.initial[1]),
+            FieldLayout::Match | FieldLayout::Skills => {
+                self.draw_field_dynamic(&self.initial[usize::from(layout == FieldLayout::Skills)]);
+                self.draw_bars(None);
+            }
         }
     }
+    pub fn draw_bars(&self, score: Option<&ozton_sim_core::ScoreBreakdown>) {
+        use ozton_sim_core::ToggleState;
+        let Some(bars) = &self.bars else { return };
+        for (key, mount) in &bars.mounts {
+            let state = score
+                .and_then(|s| s.toggle_states.get(key))
+                .copied()
+                .unwrap_or_default();
+            let angle = score
+                .and_then(|s| s.toggle_angles_rad.get(key))
+                .copied()
+                .unwrap_or_else(|| state.angle());
+            let index = match state {
+                ToggleState::Neutral => 0,
+                ToggleState::Red => 1,
+                ToggleState::Blue => 2,
+            };
+            bars.faces[index].draw(*mount * Mat4::from_rotation_x(angle as f32));
+        }
+    }
+
     pub fn draw_field_dynamic(&self, pieces: &[Piece]) {
         self.base.draw();
         self.fixtures.draw();

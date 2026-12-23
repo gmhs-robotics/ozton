@@ -4,6 +4,7 @@ mod dashboard;
 mod gamepad;
 mod ipc;
 mod practice;
+mod referee;
 
 use std::{
     path::{Path, PathBuf},
@@ -529,6 +530,8 @@ impl Sim {
             }
         });
 
+        self.referee_panel(ui);
+
         // 2. When stopped, show clear Field, Mode, and Start Position cards!
         if !self.running() && !self.building() {
             ui.panel(|ui| {
@@ -702,13 +705,7 @@ fn stick_pad(ui: &mut Form, title: &str, _: i8, _: i8, _: Palette) -> (i8, i8) {
     ui.stick(title)
 }
 fn field_display_name(id: &str) -> &str {
-    match id {
-        "override_match" => "Override Match",
-        "override_skills" => "Override Skills",
-        "empty" => "Empty 12x12",
-        "calibration_arena" => "Calibration Arena",
-        other => other,
-    }
+    FieldRegistry::builtin(id).map_or(id, |layout| layout.label)
 }
 
 fn route_display_name(route: &str) -> String {

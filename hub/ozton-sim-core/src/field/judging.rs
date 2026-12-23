@@ -1,0 +1,124 @@
+//! Per-world game rules. Only the simulator owns bodies and advances time.
+use super::*;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    #[default]
+    Disabled,
+    Autonomous,
+    Driver,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RobotScorePose {
+    pub alliance: Alliance,
+    pub touching_perimeter: bool,
+    /// Intersections of the actual robot solids with vertical zone prisms.
+    pub projections: Vec<Projection>,
+    /// Width, length and height in a level frame aligned to chassis yaw.
+    pub size_m: Option<[f64; 3]>,
+    pub moving: bool,
+    pub contacts: Vec<(Contact, [f64; 3])>,
+}
+
+impl RobotScorePose {
+    pub fn in_zone(&self, id: &str) -> bool {
+        self.projections.iter().any(|z| z.id.as_ref() == id)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Projection {
+    pub id: std::sync::Arc<str>,
+    pub point_m: [f64; 3],
+    pub(crate) pose: rapier3d_f64::math::Pose,
+    pub(crate) shape: rapier3d_f64::prelude::SharedShape,
+}
+
+/// Solver witness and, for a projection, the clipped plan view in metres.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Mark {
+    pub point_m: [f64; 3],
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outline: Vec<[f64; 2]>,
+}
+
+impl Mark {
+    pub fn contact(point_m: [f64; 3]) -> Self {
+        Self {
+            point_m,
+            outline: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Contact {
+    Floor([f64; 2]),
+    Wall([f64; 2]),
+    Goal(usize),
+    Piece(usize),
+    Toggle(usize),
+    Obstacle(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Pass,
+    Fail,
+    Violation,
+    Review,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Finding {
+    pub rule: String,
+    pub decision: Decision,
+    pub message: String,
+    pub time_s: f64,
+    pub phase: Phase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Mark>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Action {
+    pub id: String,
+    pub label: String,
+    pub remaining: u8,
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Report {
+    pub manual: String,
+    pub findings: Vec<Finding>,
+    pub actions: Vec<Action>,
+    pub zones: Vec<String>,
+    pub last_action: Option<String>,
+    pub provisional: bool,
+}
+
+pub struct Frame<'a> {
+    pub field: &'a FieldSpec,
+    pub pieces: &'a [DynamicPieceState],
+    pub toggles: &'a [DynamicToggleState],
+    pub robot: &'a RobotScorePose,
+    pub time_s: f64,
+    pub phase: Phase,
+    pub remaining_ms: Option<u64>,
+}
+
+/// A new instance is created on every field reset. Decisions persist between
+/// telemetry packets. An action is committed only after a clear spawn check.
+pub trait Referee: Send + Sync {
+    fn inspect(&mut self, robot: &crate::SimRobotSpec, pose: &RobotScorePose);
+    fn observe(&mut self, frame: &Frame<'_>);
+    fn adjudicate(&self, frame: &Frame<'_>, score: &mut ScoreBreakdown);
+    fn action(&self, _id: &str, _frame: &Frame<'_>) -> Result<GamePieceSpec, String> {
+        Err("Unknown field action".into())
+    }
+    fn action_result(&mut self, _id: &str, _result: Result<(), &str>) {}
+}

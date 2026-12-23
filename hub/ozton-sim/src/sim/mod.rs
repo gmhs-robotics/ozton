@@ -36,10 +36,11 @@ struct PendingTouch {
     y: i16,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct ControllerKeyframe {
     at_s: f64,
-    input: ControllerInput,
+    input: Option<ControllerInput>,
+    game_action: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -113,6 +114,19 @@ impl SimWorld {
     }
 
     fn update_competition(&mut self) {
+        self.update_switch();
+        let remaining = self.auto_start.and_then(|(_, mode)| match mode {
+            RunMode::Match(timing) => {
+                timing
+                    .phase((self.physics.sim_time_s * 1000.).round() as u64)
+                    .1
+            }
+            _ => None,
+        });
+        self.physics.set_competition(self.comp_status, remaining);
+    }
+
+    fn update_switch(&mut self) {
         let Some((at_ms, target)) = self.auto_start else {
             return;
         };

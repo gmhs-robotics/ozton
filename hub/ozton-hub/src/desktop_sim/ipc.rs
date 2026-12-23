@@ -52,6 +52,7 @@ impl From<&TruthSnapshot> for SimStatus {
 }
 
 pub enum SimCommand {
+    GameAction(String),
     SetCompetition(u32),
     Touch(i16, i16),
     ResetPose(f64, f64, f64),
@@ -172,6 +173,13 @@ fn run_bridge(
             match cmd_rx.try_recv() {
                 Ok(SimCommand::SetCompetition(flags)) => {
                     let _ = send_cmd(&mut stream, CMD_SET_COMP, &[(flags & 0xFF) as u8]);
+                }
+                Ok(SimCommand::GameAction(id)) => {
+                    let _ = send_cmd(
+                        &mut stream,
+                        ozton_sim_core::protocol::CMD_GAME_ACTION,
+                        id.as_bytes(),
+                    );
                 }
                 Ok(SimCommand::Touch(x, y)) => {
                     let [xl, xh] = x.to_le_bytes();
