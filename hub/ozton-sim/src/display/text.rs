@@ -1,6 +1,6 @@
 use core::ffi::{VaList, c_char, c_int};
 
-use super::{W, display};
+use super::{W, display, glyphs::TextStyle};
 
 unsafe extern "C" {
     fn vsnprintf(
@@ -46,7 +46,14 @@ pub unsafe extern "C" fn vexDisplayVString(
 ) {
     let text = unsafe { format_c_va(format, args) };
     if let Ok(mut d) = display().lock() {
-        d.draw_text_scaled(4, nLineNumber.max(0) * 20, true, &text, 10, 16);
+        let style = TextStyle::named("monospace", (1, 3));
+        d.draw_styled_text(
+            4,
+            nLineNumber.max(0).saturating_mul(20),
+            true,
+            &text,
+            &style,
+        );
     }
 }
 
@@ -59,7 +66,8 @@ pub unsafe extern "C" fn vexDisplayVStringAt(
 ) {
     let text = unsafe { format_c_va(format, args) };
     if let Ok(mut d) = display().lock() {
-        d.draw_text_scaled(xpos, ypos, true, &text, 10, 16);
+        let style = TextStyle::named("monospace", (1, 3));
+        d.draw_styled_text(xpos, ypos, true, &text, &style);
     }
 }
 
@@ -71,7 +79,14 @@ pub unsafe extern "C" fn vexDisplayVBigString(
 ) {
     let text = unsafe { format_c_va(format, args) };
     if let Ok(mut d) = display().lock() {
-        d.draw_text_scaled(4, nLineNumber.max(0) * 32, true, &text, 16, 26);
+        let style = TextStyle::named("monospace", (2, 3));
+        d.draw_styled_text(
+            4,
+            nLineNumber.max(0).saturating_mul(32),
+            true,
+            &text,
+            &style,
+        );
     }
 }
 
@@ -84,7 +99,8 @@ pub unsafe extern "C" fn vexDisplayVBigStringAt(
 ) {
     let text = unsafe { format_c_va(format, args) };
     if let Ok(mut d) = display().lock() {
-        d.draw_text_scaled(xpos, ypos, true, &text, 16, 26);
+        let style = TextStyle::named("monospace", (2, 3));
+        d.draw_styled_text(xpos, ypos, true, &text, &style);
     }
 }
 
@@ -97,7 +113,8 @@ pub unsafe extern "C" fn vexDisplayVSmallStringAt(
 ) {
     let text = unsafe { format_c_va(format, args) };
     if let Ok(mut d) = display().lock() {
-        d.draw_text_scaled(xpos, ypos, true, &text, 7, 11);
+        let style = TextStyle::named("NotoMono_39pt", (1, 3));
+        d.draw_styled_text(xpos, ypos, true, &text, &style);
     }
 }
 
@@ -109,9 +126,16 @@ pub unsafe extern "C" fn vexDisplayVCenteredString(
 ) {
     let text = unsafe { format_c_va(format, args) };
     if let Ok(mut d) = display().lock() {
-        let w = text.chars().count() as i32 * 10;
+        let style = TextStyle::named("monospace", (1, 3));
+        let w = style.width(&text);
         let x = ((W as i32 - w) / 2).max(0);
-        d.draw_text_scaled(x, nLineNumber.max(0) * 20, true, &text, 10, 16);
+        d.draw_styled_text(
+            x,
+            nLineNumber.max(0).saturating_mul(20),
+            true,
+            &text,
+            &style,
+        );
     }
 }
 
@@ -123,9 +147,16 @@ pub unsafe extern "C" fn vexDisplayVBigCenteredString(
 ) {
     let text = unsafe { format_c_va(format, args) };
     if let Ok(mut d) = display().lock() {
-        let w = text.chars().count() as i32 * 16;
+        let style = TextStyle::named("monospace", (2, 3));
+        let w = style.width(&text);
         let x = ((W as i32 - w) / 2).max(0);
-        d.draw_text_scaled(x, nLineNumber.max(0) * 32, true, &text, 16, 26);
+        d.draw_styled_text(
+            x,
+            nLineNumber.max(0).saturating_mul(32),
+            true,
+            &text,
+            &style,
+        );
     }
 }
 
