@@ -1,10 +1,6 @@
-//! Host-only robot telemetry, log analysis, fitting, project, and deployment core.
+//! Host-only robot telemetry, log analysis, project, and deployment core.
 pub mod analysis;
-pub mod calibration;
-pub mod coast_fit;
-pub mod csv;
 pub mod deploy;
-pub mod drivetrain_fit;
 pub mod journal;
 pub mod log;
 pub mod mechanism_playback;

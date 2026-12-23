@@ -1,23 +1,21 @@
 //! Agent-facing interface. One request and one JSON result; never starts a GUI.
 mod channels;
 
-use std::{collections::HashSet, fs::File, io::BufReader, path::Path, sync::OnceLock};
+use std::{collections::HashSet, path::Path, sync::OnceLock};
 
 use serde_json::{Value, json};
 
-use crate::{analysis, calibration, coast_fit, csv, log, project, tuning};
+use crate::{analysis, log, project, tuning};
 pub fn capabilities() -> Value {
     json!({"name":"ozton-hub","schema_version":1,"protocol":"CLI JSON or newline-delimited JSON over stdio (serve) or local MCP (mcp)",
         "commands":[
         "capabilities","workspace-state","diagnostics-path","inspect LOG","compare LOG LOG ...",crate::pose_comparison::USAGE,crate::pose_comparison::FUSION_USAGE,"channels LOG SESSION","events LOG SESSION [OFFSET LIMIT]",
         "query LOG SESSION KIND START_S END_S OFFSET LIMIT","series LOG SESSION CHANNEL START_S END_S OFFSET LIMIT",
         "session MANIFEST START_US END_US","session-compare MANIFEST INPUT SOURCE INPUT SOURCE GAP_S","session-fuse MANIFEST INPUT SOURCE INPUT SOURCE GAP_S OPTIONS_JSON NEW_LOG",
-        "decode LOG SESSION OFFSET LIMIT","export LOG jsonl|text (CLI only; streaming output)","calibrate CSV [EXPERIMENT]",
+        "decode LOG SESSION OFFSET LIMIT","export LOG jsonl|text (CLI only; streaming output)",
         "tracking-error LOG SESSION TARGET MEASURED START_S END_S MAX_AGE_S",
-        "fit-response LOG SESSION INPUT OUTPUT START_S END_S DT_S MAX_DELAY_S LAMBDA_S",
-        "fit-feedforward LOG SESSION SPEED ACCEL VOLTS START_S END_S MAX_AGE_S",
-        "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION","fit-drive-load LOG SESSION PROJECT START_S END_S","fit-pulses LOG SESSION","fit-coast LOG SESSION",
-        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS] [HEADING_JITTER_DEG]","sim-calibrate DIRECTORY LOG [MAX_ITERS] [OUT_PARAMS_JSON] [CAMERA_JSON]","sim-import-onshape ONSHAPE_URL PROJECT_DIR","sim-fields","init DIRECTORY NAME","validate DIRECTORY","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
+        "step LOG SESSION OUTPUT START_S END_S INITIAL TARGET BAND_FRACTION",
+        "description-read DIRECTORY","project-info DIRECTORY","build DIRECTORY competition|logging [nix]","builds DIRECTORY","verify-build DIRECTORY ID","upload DIRECTORY ID SLOT --confirm [cold] (CLI only)","sim-run DIRECTORY [ROUTE] [FIELD] [DURATION_S] [SEED]","sim-batch DIRECTORY [ROUTE] [FIELD] [COUNT] [DURATION_S] [JITTER_MM] [WORKERS] [HEADING_JITTER_DEG]","sim-import-onshape ONSHAPE_URL PROJECT_DIR","sim-fields","init DIRECTORY NAME","validate DIRECTORY","import DIRECTORY LOG","runs DIRECTORY","serve","mcp"],
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "pose_comparison":crate::pose_comparison::help(),
         "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
@@ -153,32 +151,6 @@ pub fn dispatch_on_session(
             num(a, 6)?,
             num(a, 7)?,
         )?,
-        "fit-response" => tuning::response(
-            s,
-            arg(a, 3)?,
-            arg(a, 4)?,
-            num(a, 5)?,
-            num(a, 6)?,
-            num(a, 7)?,
-            num(a, 8)?,
-            num(a, 9)?,
-        )?,
-        "fit-feedforward" => tuning::feedforward(
-            s,
-            arg(a, 3)?,
-            arg(a, 4)?,
-            arg(a, 5)?,
-            num(a, 6)?,
-            num(a, 7)?,
-            num(a, 8)?,
-        )?,
-        "fit-drive-load" => {
-            let robot = ozton_sim_core::load_project_description(Path::new(arg(a, 3)?))
-                .map_err(|e| e.to_string())?;
-            crate::drivetrain_fit::load(s, &robot, num(a, 4)?, num(a, 5)?)?
-        }
-        "fit-pulses" => crate::drivetrain_fit::pulses(s)?,
-        "fit-coast" => coast_fit::fit_coast(s)?,
         "step" => tuning::step(
             s,
             arg(a, 3)?,
@@ -266,12 +238,6 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
                 num(a, 7)?,
             )?
         }
-        "calibrate" => {
-            let reader = BufReader::new(File::open(arg(a, 1)?).map_err(|e| e.to_string())?);
-            let data =
-                csv::read(reader, a.get(2).map(String::as_str)).map_err(|e| e.to_string())?;
-            json!({"estimates":calibration::fit(&data).map_err(|e|e.to_string())?,"source":arg(a,1)?,"experiment":a.get(2),"warning":"Reference measurement quality determines accuracy; validate independently."})
-        }
         "tracking-error" => tuning::error(
             &session(a)?,
             arg(a, 3)?,
@@ -280,32 +246,6 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             num(a, 6)?,
             num(a, 7)?,
         )?,
-        "fit-response" => tuning::response(
-            &session(a)?,
-            arg(a, 3)?,
-            arg(a, 4)?,
-            num(a, 5)?,
-            num(a, 6)?,
-            num(a, 7)?,
-            num(a, 8)?,
-            num(a, 9)?,
-        )?,
-        "fit-feedforward" => tuning::feedforward(
-            &session(a)?,
-            arg(a, 3)?,
-            arg(a, 4)?,
-            arg(a, 5)?,
-            num(a, 6)?,
-            num(a, 7)?,
-            num(a, 8)?,
-        )?,
-        "fit-drive-load" => {
-            let robot = ozton_sim_core::load_project_description(Path::new(arg(a, 3)?))
-                .map_err(|e| e.to_string())?;
-            crate::drivetrain_fit::load(&session(a)?, &robot, num(a, 4)?, num(a, 5)?)?
-        }
-        "fit-pulses" => crate::drivetrain_fit::pulses(&session(a)?)?,
-        "fit-coast" => coast_fit::fit_coast(&session(a)?)?,
         "step" => tuning::step(
             &session(a)?,
             arg(a, 3)?,
@@ -376,19 +316,6 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
                 workers,
             )?
         }
-        "sim-calibrate" => {
-            let root = Path::new(arg(a, 1)?);
-            let log_path = Path::new(arg(a, 2)?);
-            let max_iters: usize = if a.len() > 3 { num(a, 3)? } else { 120 };
-            let out_params = a.get(4).filter(|s| !s.is_empty()).map(Path::new);
-            crate::sim::calibrate(
-                root,
-                log_path,
-                max_iters,
-                out_params,
-                a.get(5).map(Path::new),
-            )?
-        }
         "sim-import-onshape" => {
             if a.len() != 3 {
                 return Err("Usage: sim-import-onshape ONSHAPE_URL PROJECT_DIR".into());
@@ -441,7 +368,6 @@ mod tests {
         for expected in [
             "sim-run",
             "sim-batch",
-            "sim-calibrate",
             "sim-import-onshape",
             "sim-fields",
         ] {

@@ -216,7 +216,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         Some(p.to_path_buf())
     } else if let Some(params) = req.physics_params {
         let tmp_params = std::env::temp_dir().join(format!("ozton-opt-params-{tag}.json"));
-        crate::save_calibrated_params(&tmp_params, params)?;
+        crate::save_physics_params(&tmp_params, params)?;
         _params_guard = Some(TempFileGuard(tmp_params.clone()));
         Some(tmp_params)
     } else {

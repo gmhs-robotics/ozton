@@ -125,7 +125,7 @@
           shellHook = replayShellHook;
         };
 
-        # Headless simulator, Onshape importer, log calibration, and parallel optimization shell.
+        # Headless simulator, Onshape importer, and parallel optimization shell.
         devShells.sim = pkgs.mkShell {
           nativeBuildInputs = [ devRust pkgs.pkg-config ];
           buildInputs = [ pkgs.git pkgs.ripgrep ]

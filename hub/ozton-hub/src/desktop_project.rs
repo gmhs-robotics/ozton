@@ -101,7 +101,6 @@ impl App {
                 self.dirty = false;
                 self.recordings = Runs::default();
                 self.field.reset_project();
-                self.tuning = Default::default();
                 self.editor = Default::default();
                 self.sim_config = Default::default();
                 self.description
@@ -137,7 +136,6 @@ impl App {
         self.recordings = Runs::default();
         self.runs.clear();
         self.field.reset_project();
-        self.tuning = Default::default();
         self.editor = Default::default();
         self.sim_config = Default::default();
         self.description = Default::default();

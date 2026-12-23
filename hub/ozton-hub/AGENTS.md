@@ -16,15 +16,14 @@ cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-cli -- insp
 
 Agents should build once (`cargo build --release --locked --manifest-path hub/Cargo.toml -p ozton-cli`) then invoke `hub/target/release/ozton-cli` directly. The default target must be a desktop host, not thumbv7a-vex-v5. If the root Cargo config sets a VEX target, run in this crate directory or add an explicit host target. No X11, GPU, simulator, or Brain connection is needed for the CLI.
 
-All analysis commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. The CLI-only export command emits JSONL or human-readable text. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes recording analysis, calibration, and simulation over local JSON-RPC stdio. Configure the agent with the absolute binary path and args `["mcp"]`. Call `workspace_state` for the active Hub project and recording. Use `sim_run`, `compare_poses`, and `fuse_poses` for headless simulation and localization analysis.
+All analysis commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. The CLI-only export command emits JSONL or human-readable text. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes recording analysis and simulation over local JSON-RPC stdio. Configure the agent with the absolute binary path and args `["mcp"]`. Call `workspace_state` for the active Hub project and recording. Use `sim_run`, `compare_poses`, and `fuse_poses` for headless simulation and localization analysis.
 
 ## Typical agent workflow
 
 1. Inspect a log. Verify build provenance, sessions, clock offset, mode intervals, registration and recorded outcome. Preserve source line numbers. Do not infer actual contact or score from estimated pose.
 2. Discover channels with `channels LOG 0`; exact channel names include stream identity. Use `events LOG 0 0 200`, `query LOG 0 KIND START END OFFSET LIMIT`, or `series LOG 0 CHANNEL START END OFFSET LIMIT`. Time is seconds relative to the session; raw timestamps remain in fields.
 3. Select the appropriate enabled interval, exclude collisions, stale samples, interrupted commands and estimator resets, and verify units. Compare repeated runs; no global claim from a single experiment.
-4. For geometry and feedforward, use `calibrate CSV [EXPERIMENT]`. The CSV schema is version,time_us,kind,name,a,b,c,d,e. Inspect calibration::COLUMNS for meanings. Fit-response uses a first-order delayed model and a chronological holdout; only a candidate PI is returned when the fitted positive-gain model beats a persistence baseline. Never treat it as proof of stability or deploy it automatically.
-5. Report parameters, units, sample counts, error/holdout metrics, evidence and limitations. Preserve unmeasured values as missing. Do not convert request values to measured voltage or RPM without checking the logged semantics.
+4. Report parameters, units, sample counts, error/holdout metrics, evidence and limitations. Preserve unmeasured values as missing. Do not convert request values to measured voltage or RPM without checking the logged semantics.
 
 ## Robot projects
 
