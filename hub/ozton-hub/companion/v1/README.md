@@ -36,10 +36,11 @@ configuration. Poll it at most once a second.
 ## Pose recording
 
 Use `Content-Type: application/vnd.ozton.ozlog`. Each request starts with
-the OZLOG v5 file header and an untimed `STREAM_SOURCE` declaration with
-`category=external_observation` for stream 0. Write each optics observation
-as `CAMERA_POSE` with its exposure timestamp in Unix microseconds, `sequence`,
-`field_map_id`, `field_map_revision`, `x_m`, `y_m`, and `heading_rad`. Send
+the FlatBuffers OZLOG v5 file header and an untimed `StreamSource` record with
+category `ExternalObservation` for stream 0. Write each optics observation as
+`CameraPose` with its exposure timestamp in Unix microseconds, sequence, field map
+identity, planar pose, and any available projection or viewpoint. Rust and Swift
+use bindings generated from [the shared FlatBuffers schema](../../../robot/ozton-log/schema/ozlog.fbs). Send
 observations in increasing sequence and exposure order. Hub validates the whole
 batch before appending it. A resend with the same observation values as the
 most recently accepted batch returns 204 without appending rows or refreshing
@@ -51,7 +52,7 @@ center with +x right and +y forward. Positive heading turns left from forward.
 The recording retains each accepted exposure timestamp. The live camera pose
 shows the latest accepted observation and uses arrival time for freshness.
 
-An optional `ROBOT_POSE` with `method=observed` describes a chassis observed in
+An optional `RobotPose` with method `Observed` describes a chassis observed in
 the same exposure. Its frame carries the same timestamp and sequence. See the
 [robot reference fields](robot-reference.json) for the observation metadata.
 Use an independent `tag36h11` chassis tag ID in 200–255. The `lock_id` field

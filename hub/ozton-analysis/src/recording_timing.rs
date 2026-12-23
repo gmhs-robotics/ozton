@@ -88,13 +88,20 @@ mod tests {
             ("JOINT_POSITION", 325),
         ] {
             let mut frame = Vec::new();
-            wire::encode(
-                &mut frame,
-                kind,
-                Some(Duration::from_millis(time_ms)),
-                [("source", wire::Value::Text("robot"))],
-            )
-            .unwrap();
+            let time = Duration::from_millis(time_ms);
+            if kind == "ROBOT_POSE" {
+                wire::RobotPose::new(wire::PoseMethod::Estimated, [0.0; 3])
+                    .encode(&mut frame, time, [])
+                    .unwrap();
+            } else {
+                wire::encode(
+                    &mut frame,
+                    kind,
+                    Some(time),
+                    [("source", wire::Value::Text("robot"))],
+                )
+                .unwrap();
+            }
             recording.extend(frame);
         }
         let sessions = log::parse(recording.as_slice()).unwrap();
@@ -137,18 +144,40 @@ mod tests {
         let mut recording = wire::FILE_HEADER.to_vec();
         let mut frame = Vec::new();
         for (index, &sequence) in sequences.iter().enumerate() {
-            let time = Some(Duration::from_millis(10 * index as u64));
-            let fields = sequence.map(|value| ("sequence", wire::Value::Unsigned(value)));
-            wire::encode(&mut frame, "CAMERA_POSE", time, fields).unwrap();
+            use wire::flat;
+            let time = Duration::from_millis(10 * index as u64);
+            wire::encode_record(&mut frame, 0, Some(time), |builder| {
+                let id = builder.create_string("field");
+                let field_map = flat::FieldMap::create(
+                    builder,
+                    &flat::FieldMapArgs {
+                        id: Some(id),
+                        revision: 1,
+                    },
+                );
+                let camera = flat::CameraPose::create(
+                    builder,
+                    &flat::CameraPoseArgs {
+                        sequence: sequence.unwrap_or_default(),
+                        position: Some(&flat::PlanarPose::new(0.0, 0.0, 0.0)),
+                        field_map: Some(field_map),
+                        ..Default::default()
+                    },
+                );
+                Ok((flat::Payload::CameraPose, camera.as_union_value()))
+            })
+            .unwrap();
             recording.extend_from_slice(&frame);
             if index == 0 || index == sequences.len() - 1 {
-                wire::encode(&mut frame, "ROBOT_POSE", time, fields).unwrap();
+                wire::RobotPose::new(wire::PoseMethod::Estimated, [0.0; 3])
+                    .encode(&mut frame, time, [])
+                    .unwrap();
                 recording.extend_from_slice(&frame);
             }
         }
         let sessions = log::parse(recording.as_slice()).unwrap();
         let timing: std::collections::BTreeMap<_, _> = streams(&sessions[0]).collect();
-        assert_eq!(timing["ROBOT_POSE"].missing_sequences, None);
+        assert_eq!(timing["ROBOT_POSE [source=robot]"].missing_sequences, None);
         timing["CAMERA_POSE"].missing_sequences
     }
 }

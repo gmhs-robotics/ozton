@@ -178,26 +178,12 @@ fn range_mount_for_index_resolves_by_distance_packet_port_and_estimate_interpola
             ("occluded", Value::Bool(false)),
         ],
     );
-    push(
-        2_000,
-        "ROBOT_POSE",
-        vec![
-            ("method", Value::Text("estimated")),
-            ("x_m", Value::measurement(0.0)),
-            ("y_m", Value::measurement(0.0)),
-            ("heading_rad", Value::measurement(3.041_592_65)),
-        ],
-    );
-    push(
-        52_000,
-        "ROBOT_POSE",
-        vec![
-            ("method", Value::Text("estimated")),
-            ("x_m", Value::measurement(1.0)),
-            ("y_m", Value::measurement(0.0)),
-            ("heading_rad", Value::measurement(-3.041_592_65)),
-        ],
-    );
+    for (time, x, heading) in [(2_000, 0.0, 3.041_592_65), (52_000, 1.0, -3.041_592_65)] {
+        wire::RobotPose::new(wire::PoseMethod::Estimated, [x, 0.0, heading])
+            .encode(&mut frame, Duration::from_micros(time), [])
+            .unwrap();
+        recording.extend_from_slice(&frame);
+    }
     let sessions = crate::log::parse(recording.as_slice()).unwrap();
     let session = &sessions[0];
     let mut cfg = Config::default();

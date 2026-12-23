@@ -1,96 +1,5 @@
-use super::{MAX_PAYLOAD, PREFIX, SYNC, Value, crc, packed, schema};
-
-/// One validated packet. Keep the original frame when capturing USB telemetry.
-pub struct Packet {
-    bytes: Vec<u8>,
-    micros: u64,
-    stream: super::StreamId,
-    kind_start: usize,
-    kind_end: usize,
-    kind_id: u64,
-}
-
-impl Packet {
-    pub fn from_frame(frame: &[u8]) -> Option<Self> {
-        if !frame.starts_with(&SYNC) || frame_len(frame)? != frame.len() {
-            return None;
-        }
-        Self::from_sized_frame(frame)
-    }
-
-    fn from_sized_frame(frame: &[u8]) -> Option<Self> {
-        let checksum = frame.len() - 2;
-        let expected = u16::from_le_bytes([frame[checksum], frame[checksum + 1]]);
-        if crc(&frame[SYNC.len()..checksum]) != expected {
-            return None;
-        }
-        let (stream, micros, kind_id, kind_start, kind_end) = metadata(&frame[PREFIX..checksum])?;
-        Some(Self {
-            bytes: frame.to_vec(),
-            micros,
-            stream,
-            kind_start: PREFIX + kind_start,
-            kind_end: PREFIX + kind_end,
-            kind_id,
-        })
-    }
-
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    pub fn stream_id(&self) -> super::StreamId {
-        self.stream
-    }
-
-    pub fn micros(&self) -> Option<u64> {
-        (self.micros != u64::MAX).then_some(self.micros)
-    }
-
-    pub fn kind(&self) -> &str {
-        if self.kind_id != 0 {
-            schema::kind(if self.kind_id >= packed::PACKED {
-                self.kind_id - packed::PACKED
-            } else {
-                self.kind_id
-            })
-            .unwrap_or_default()
-        } else {
-            std::str::from_utf8(&self.bytes[self.kind_start..self.kind_end]).unwrap_or_default()
-        }
-    }
-
-    pub fn robot_pose(&self) -> Option<super::RobotPose> {
-        if self.kind() != "ROBOT_POSE" {
-            return None;
-        }
-        super::RobotPose::from_fields(|key| {
-            self.fields()
-                .filter(|(name, _)| *name == key)
-                .map(|(_, value)| value)
-                .last()
-        })
-    }
-
-    pub fn fields(&self) -> impl Iterator<Item = (&str, Value<'_>)> {
-        let mut input = &self.bytes[self.kind_end..self.bytes.len() - 2];
-        let layout = if self.kind_id >= packed::PACKED {
-            packed::layout(self.kind_id - packed::PACKED)
-        } else {
-            None
-        };
-        let mut position = 0;
-        std::iter::from_fn(move || {
-            if let Some(layout) = layout {
-                let &(key, ty) = layout.get(position)?;
-                position += 1;
-                Some((key, packed::read_value(&mut input, ty)?))
-            } else {
-                field(&mut input)
-            }
-        })
-    }
-}
+use super::{MAX_PAYLOAD, PREFIX, SYNC};
+use crate::Packet;
 
 /// Incremental recovery from a stream that may also carry human console output.
 #[derive(Default)]
@@ -180,101 +89,11 @@ impl Iterator for Decoder {
     }
 }
 
-fn frame_len(input: &[u8]) -> Option<usize> {
+pub(super) fn frame_len(input: &[u8]) -> Option<usize> {
     let len = usize::from(u16::from_le_bytes(
         input.get(SYNC.len()..PREFIX)?.try_into().ok()?,
     ));
-    (3..=MAX_PAYLOAD).contains(&len).then_some(PREFIX + len + 2)
-}
-
-fn metadata(mut input: &[u8]) -> Option<(super::StreamId, u64, u64, usize, usize)> {
-    let len = input.len();
-    let stream = varint(&mut input)?;
-    let micros = varint(&mut input)?.wrapping_sub(1);
-    let kind_id = varint(&mut input)?;
-    let kind_start = if kind_id == 0 {
-        let start = len - input.len() + 1;
-        label(&mut input)?;
-        start
-    } else {
-        schema::kind(if kind_id >= packed::PACKED {
-            kind_id - packed::PACKED
-        } else {
-            kind_id
-        })?;
-        len - input.len()
-    };
-    let kind_end = len - input.len();
-    if kind_id >= packed::PACKED {
-        for &(_, ty) in packed::layout(kind_id - packed::PACKED)? {
-            packed::read_value(&mut input, ty)?;
-        }
-        if !input.is_empty() {
-            return None;
-        }
-    } else {
-        while !input.is_empty() {
-            field(&mut input)?;
-        }
-    }
-    Some((stream, micros, kind_id, kind_start, kind_end))
-}
-
-pub(super) fn varint(input: &mut &[u8]) -> Option<u64> {
-    let mut value = 0u64;
-    for shift in (0..=63).step_by(7) {
-        let byte = *input.split_off_first()?;
-        if shift == 63 && byte > 1 {
-            return None;
-        }
-        value |= u64::from(byte & 0x7f) << shift;
-        if byte & 0x80 == 0 {
-            return Some(value);
-        }
-    }
-    None
-}
-
-fn label<'a>(input: &mut &'a [u8]) -> Option<&'a str> {
-    let len = usize::from(*input.split_off_first()?);
-    let name = std::str::from_utf8(input.split_off(..len)?).ok()?;
-    (!name.is_empty()).then_some(name)
-}
-
-fn field<'a>(input: &mut &'a [u8]) -> Option<(&'a str, Value<'a>)> {
-    let header = varint(input)?;
-    let id = header >> 3;
-    let key = if id == 0 {
-        label(input)?
-    } else {
-        schema::key(id)?
-    };
-    let value = match header & 7 {
-        0 => {
-            let len = usize::try_from(varint(input)?).ok()?;
-            Value::Text(std::str::from_utf8(input.split_off(..len)?).ok()?)
-        }
-        1 => Value::Bool(false),
-        2 => Value::Bool(true),
-        3 => Value::Unsigned(varint(input)?),
-        4 => {
-            let n = varint(input)?;
-            Value::Signed(((n >> 1) as i64) ^ -((n & 1) as i64))
-        }
-        5 => Value::Number(f64::from_le_bytes(input.split_off(..8)?.try_into().ok()?)),
-        6 => Value::Number(f64::from(f32::from_le_bytes(
-            input.split_off(..4)?.try_into().ok()?,
-        ))),
-        7 => match varint(input)? {
-            0 => {
-                let len = usize::try_from(varint(input)?).ok()?;
-                Value::Bytes(input.split_off(..len)?)
-            }
-            symbol => Value::Text(schema::symbol(symbol)?),
-        },
-        _ => return None,
-    };
-    Some((key, value))
+    (8..=MAX_PAYLOAD).contains(&len).then_some(PREFIX + len + 2)
 }
 
 #[cfg(test)]
@@ -282,10 +101,10 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate as wire;
+    use crate::{self as wire, Value, crc};
 
     #[test]
-    fn compact_known_fields_preserve_values_and_extensions() {
+    fn event_preserves_values_and_extensions() {
         let mut bytes = Vec::new();
         let fields = [
             ("x_m", Value::Number(1.25)),
@@ -304,7 +123,7 @@ mod tests {
             fields,
         )
         .unwrap();
-        assert!(bytes.len() < 85);
+        assert_eq!(&bytes[PREFIX + 4..PREFIX + 8], b"OZFB");
         let mut decoder = Decoder::default();
         decoder.push(&bytes);
         let packet = decoder.next().unwrap();
@@ -343,6 +162,17 @@ mod tests {
             (b"VEX user stdout\r\n".len() + damaged.len()) as u64
         );
         assert_eq!(stream.trailing_bytes(), 0);
+    }
+
+    #[test]
+    fn rejects_invalid_flatbuffer_even_with_valid_envelope() {
+        let mut bytes = Vec::new();
+        wire::encode(&mut bytes, "POSE", None, [("x", Value::Number(1.0))]).unwrap();
+        bytes[PREFIX..PREFIX + 4].fill(u8::MAX);
+        let checksum = bytes.len() - 2;
+        let corrected = crc(&bytes[SYNC.len()..checksum]);
+        bytes[checksum..].copy_from_slice(&corrected.to_le_bytes());
+        assert!(Packet::from_frame(&bytes).is_none());
     }
 
     #[test]

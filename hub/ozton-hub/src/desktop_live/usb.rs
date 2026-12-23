@@ -451,19 +451,9 @@ fn capture_matches_sd_recording_byte_for_byte() {
     let view = Arc::new(Mutex::new(Arc::new(View::default())));
     let mut capture = Capture::open(&path, Arc::clone(&view)).unwrap();
     let mut frame = Vec::new();
-    wire::encode(
-        &mut frame,
-        "ROBOT_POSE",
-        None,
-        [
-            ("method", Value::Text("estimated")),
-            ("x_m", Value::Number(0.25)),
-            ("y_m", Value::Number(-0.5)),
-            ("heading_rad", Value::Number(1.25)),
-            ("trusted", Value::Bool(true)),
-        ],
-    )
-    .unwrap();
+    wire::RobotPose::new(wire::PoseMethod::Estimated, [0.25, -0.5, 1.25])
+        .encode(&mut frame, Duration::ZERO, [("trusted", Value::Bool(true))])
+        .unwrap();
     let mut envelope = Vec::new();
     ozton_diagnostics::transport::wrap(&frame, &mut envelope);
     let mut sample = None;

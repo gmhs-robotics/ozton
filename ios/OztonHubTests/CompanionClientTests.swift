@@ -1,3 +1,4 @@
+import FlatBuffers
 import Foundation
 import os
 import XCTest
@@ -191,8 +192,13 @@ final class CompanionClientTests: XCTestCase {
         let poseData = try FixtureLoader.loadData(named: "pose.json")
         let fixture = try JSONDecoder().decode(PoseObservation.self, from: poseData)
         let pose = timestampedFixture(fixture)
-        let goldenHex = String(decoding: try FixtureLoader.loadData(named: "pose-v5.hex"), as: UTF8.self)
+        let fixtureHex = String(decoding: try FixtureLoader.loadData(named: "pose-v5.hex"), as: UTF8.self)
             .filter { !$0.isWhitespace }
+        let digits = Array(fixtureHex)
+        let bytes = try stride(from: 0, to: digits.count, by: 2).map {
+            try XCTUnwrap(UInt8(String(digits[$0...$0 + 1]), radix: 16))
+        }
+        try Self.assertCameraRecording(Data(bytes), matches: pose)
         let (host, config, client) = makeFixtureClient()
         let cameraID = CompanionProtocol.newCameraID()
         defer { MockURLProtocol.unregister(host: host) }
@@ -203,7 +209,7 @@ final class CompanionClientTests: XCTestCase {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer secret-token-xyz")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), OZLOG.contentType)
             let sent = MockURLProtocol.readBody(from: request)
-            XCTAssertEqual(sent.map { String(format: "%02x", $0) }.joined(), goldenHex)
+            try Self.assertCameraRecording(sent, matches: pose)
             let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
             return (response, Data())
         }
@@ -223,13 +229,45 @@ final class CompanionClientTests: XCTestCase {
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.path(), "/v1/cameras/\(cameraID)/poses")
             let sent = MockURLProtocol.readBody(from: request)
-            XCTAssertTrue(sent.starts(with: OZLOG.header))
-            XCTAssertEqual(sent, try OZLOG.encode(PoseBatch(poses: [pose])))
+            try Self.assertCameraRecording(sent, matches: pose)
             let response = HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!
             return (response, Data())
         }
 
         try await client.uploadPoses(configuration: config, cameraID: cameraID, poses: [pose])
+    }
+
+    private static func assertCameraRecording(_ data: Data, matches pose: PoseObservation) throws {
+        XCTAssertTrue(data.starts(with: OZLOG.header))
+        var frames = Array(data.dropFirst(OZLOG.header.count))[...]
+        func next() throws -> OzLog_Record {
+            guard frames.count >= 6 else { throw CompanionError.invalidPoseBatch }
+            XCTAssertEqual(Array(frames.prefix(2)), [0xd3, 0xfb])
+            let count = Int(frames[frames.startIndex + 2]) | Int(frames[frames.startIndex + 3]) << 8
+            guard frames.count >= count + 6 else { throw CompanionError.invalidPoseBatch }
+            var buffer = ByteBuffer(bytes: Array(frames.dropFirst(4).prefix(count)))
+            frames = frames.dropFirst(count + 6)
+            return try getCheckedRoot(byteBuffer: &buffer, fileId: OzLog_Record.id)
+        }
+        let source = try next()
+        XCTAssertEqual(source.payloadType, .streamsource)
+        XCTAssertNil(source.timestampUs)
+        let provenance: OzLog_StreamSource = try XCTUnwrap(source.payload(type: OzLog_StreamSource.self))
+        XCTAssertEqual(provenance.category, .externalobservation)
+        let record = try next()
+        XCTAssertTrue(frames.isEmpty)
+        XCTAssertEqual(record.timestampUs, pose.captureTimeUnixUs.map(UInt64.init))
+        XCTAssertEqual(record.payloadType, .camerapose)
+        let camera: OzLog_CameraPose = try XCTUnwrap(record.payload(type: OzLog_CameraPose.self))
+        XCTAssertEqual(camera.sequence, pose.sequence)
+        XCTAssertEqual(camera.position.xM, pose.xM)
+        XCTAssertEqual(camera.position.yM, pose.yM)
+        XCTAssertEqual(camera.position.headingRad, pose.headingRad)
+        XCTAssertEqual(camera.fieldMap.id, pose.fieldMap?.id)
+        XCTAssertEqual(camera.fieldMap.revision, pose.fieldMap.map { UInt64($0.revision) })
+        XCTAssertEqual(camera.projection?.frameSequence, pose.projection?.frameSequence)
+        XCTAssertEqual(camera.projection?.forward?.z, pose.projection?.forward.last)
+        XCTAssertEqual(camera.projection?.fy, pose.projection?.fy)
     }
 
     private func timestampedFixture(_ fixture: PoseObservation) -> PoseObservation {

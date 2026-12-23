@@ -1,126 +1,99 @@
+import FlatBuffers
 import Foundation
 
-/// Native OZLOG v5 encoding for camera observations. HTTPS carries these bytes unchanged.
+/// Native OZLOG v5 recording bytes. HTTPS carries them unchanged.
 enum OZLOG {
     static let contentType = "application/vnd.ozton.ozlog"
-    static let header = Data([0x4f, 0x5a, 0x4c, 0x4f, 0x47, 5])
+    static let header = Data([0x4f, 0x5a, 0x4c, 0x4f, 0x47, 5, 0xfb])
+    private static let maximumPayloadBytes = 8_192
 
     static func encode(_ batch: PoseBatch) throws -> Data {
         var output = header
-        var source = Frame(name: "STREAM_SOURCE", time: nil)
-        source.text("category", "external_observation")
-        try source.append(to: &output)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
+        var builder = FlatBufferBuilder(initialSize: 512)
+        let source = OzLog_StreamSource.createStreamSource(&builder, category: .externalobservation)
+        try append(&builder, .streamsource, source, time: nil, to: &output)
+
         for pose in batch.poses {
-            guard let exposure = pose.captureTimeUnixUs, exposure > 0,
-                  let map = pose.fieldMap, let revision = UInt64(exactly: map.revision)
+            guard let exposure = pose.captureTimeUnixUs, exposure > 0, let map = pose.fieldMap
             else { throw CompanionError.invalidPoseBatch }
 
-            var camera = Frame(name: "CAMERA_POSE", time: UInt64(exposure))
-            camera.unsigned("sequence", pose.sequence)
-            camera.position(pose.xM, pose.yM, pose.headingRad)
-            camera.text("field_map_id", map.id)
-            camera.unsigned("field_map_revision", revision)
-            // Intrinsics and projection are companion-specific camera metadata.
-            if let projection = pose.projection {
-                camera.text("projection", String(decoding: try encoder.encode(projection), as: UTF8.self))
-            }
-            if let viewpoint = pose.viewpoint {
-                camera.text("viewpoint", String(decoding: try encoder.encode(viewpoint), as: UTF8.self))
-            }
-            try camera.append(to: &output)
+            let fieldMap = try encode(map, into: &builder)
+            let projection = try encode(pose.projection, into: &builder)
+            let viewpoint = try encode(pose.viewpoint, into: &builder)
+            let camera = OzLog_CameraPose.createCameraPose(
+                &builder, sequence: pose.sequence,
+                position: OzLog_PlanarPose(xM: pose.xM, yM: pose.yM, headingRad: pose.headingRad),
+                fieldMapOffset: fieldMap, projectionOffset: projection, viewpointOffset: viewpoint
+            )
+            try append(&builder, .camerapose, camera, time: UInt64(exposure), to: &output)
 
             if let reference = pose.robotReference {
-                guard reference.captureUnixUs == exposure, let tagID = UInt64(exactly: reference.tagID)
+                guard reference.captureUnixUs == exposure, let tagID = UInt64(exactly: reference.tagID),
+                      reference.lockID.utf8.count <= maximumPayloadBytes
                 else { throw CompanionError.invalidPoseBatch }
-                var robot = Frame(name: "ROBOT_POSE", time: UInt64(exposure))
-                robot.text("method", "observed")
-                robot.position(reference.xM, reference.yM, reference.headingRad)
-                robot.unsigned("sequence", pose.sequence)
-                robot.text("field_map_id", map.id)
-                robot.unsigned("field_map_revision", revision)
-                robot.text("lock_id", reference.lockID)
-                robot.unsigned("tag_id", tagID)
-                robot.number("confidence", reference.confidence)
-                robot.number("reprojection_rmse_px", reference.reprojectionRMSEPx)
-                if let value = reference.xStdM { robot.number("x_std_m", value) }
-                if let value = reference.yStdM { robot.number("y_std_m", value) }
-                if let value = reference.headingStdRad { robot.number("heading_std_rad", value) }
-                try robot.append(to: &output)
+                let observationMap = try encode(map, into: &builder)
+                let lockID = builder.create(string: reference.lockID)
+                let observation = OzLog_Observation.createObservation(
+                    &builder, sequence: pose.sequence, fieldMapOffset: observationMap, lockIdOffset: lockID,
+                    tagId: tagID, confidence: reference.confidence, reprojectionRmsePx: reference.reprojectionRMSEPx
+                )
+                let robot = OzLog_RobotPose.createRobotPose(
+                    &builder, method: .observed,
+                    position: OzLog_PlanarPose(xM: reference.xM, yM: reference.yM, headingRad: reference.headingRad),
+                    xStdM: reference.xStdM, yStdM: reference.yStdM, headingStdRad: reference.headingStdRad,
+                    observationOffset: observation
+                )
+                try append(&builder, .robotpose, robot, time: UInt64(exposure), to: &output)
             }
         }
         return output
     }
 
-    private struct Frame {
-        var payload = Data()
+    private static func encode(_ map: FieldMapIdentity, into builder: inout FlatBufferBuilder) throws -> Offset {
+        guard let revision = UInt64(exactly: map.revision), map.id.utf8.count <= maximumPayloadBytes
+        else { throw CompanionError.invalidPoseBatch }
+        let id = builder.create(string: map.id)
+        return OzLog_FieldMap.createFieldMap(&builder, idOffset: id, revision: revision)
+    }
 
-        init(name: String, time: UInt64?) {
-            varint(0) // Default stream.
-            varint(time.map { $0 + 1 } ?? 0)
-            varint(0)
-            label(name)
-        }
+    private static func encode(_ projection: PoseProjection?, into builder: inout FlatBufferBuilder) throws -> Offset {
+        guard let projection else { return Offset() }
+        guard projection.forward.count == 3, projection.up.count == 3
+        else { throw CompanionError.invalidPoseBatch }
+        let forward = projection.forward
+        let up = projection.up
+        let map = try projection.fieldMap.map { try encode($0, into: &builder) } ?? Offset()
+        return OzLog_CameraProjection.createCameraProjection(
+            &builder, frameSequence: projection.frameSequence, heightM: projection.heightM,
+            forward: OzLog_Vector3(x: forward[0], y: forward[1], z: forward[2]),
+            up: OzLog_Vector3(x: up[0], y: up[1], z: up[2]),
+            fx: projection.fx, fy: projection.fy, cx: projection.cx, cy: projection.cy,
+            fieldMapOffset: map, imageAspectRatio: projection.imageAspectRatio
+        )
+    }
 
-        mutating func position(_ x: Double, _ y: Double, _ heading: Double) {
-            number("x_m", x)
-            number("y_m", y)
-            number("heading_rad", heading)
+    private static func append(
+        _ builder: inout FlatBufferBuilder, _ type: OzLog_Payload, _ payload: Offset,
+        time: UInt64?, to output: inout Data
+    ) throws {
+        let record = OzLog_Record.createRecord(&builder, timestampUs: time, payloadType: type, payloadOffset: payload)
+        OzLog_Record.finish(&builder, end: record)
+        guard builder.size <= maximumPayloadBytes else { throw CompanionError.invalidPoseBatch }
+        let length = Int(builder.size)
+        let size = [UInt8(length & 255), UInt8(length >> 8)]
+        let bytes = builder.data
+        output.append(contentsOf: [0xd3, 0xfb])
+        output.append(contentsOf: size)
+        output.append(bytes)
+        var crc: UInt16 = 0xffff
+        func update(_ byte: UInt8) {
+            let mixed = (crc >> 8) ^ UInt16(byte)
+            let folded = mixed ^ (mixed >> 4)
+            crc = (crc << 8) ^ (folded << 12) ^ (folded << 5) ^ folded
         }
-
-        mutating func text(_ key: String, _ value: String) {
-            field(key, tag: 0)
-            varint(UInt64(value.utf8.count))
-            payload.append(contentsOf: value.utf8)
-        }
-
-        mutating func unsigned(_ key: String, _ value: UInt64) {
-            field(key, tag: 3)
-            varint(value)
-        }
-
-        mutating func number(_ key: String, _ value: Double) {
-            field(key, tag: 6)
-            var bits = Float(value).bitPattern.littleEndian
-            withUnsafeBytes(of: &bits) { payload.append(contentsOf: $0) }
-        }
-
-        private mutating func field(_ key: String, tag: UInt64) {
-            // Inline field names are part of OZLOG and need no Swift symbol table.
-            varint(tag)
-            label(key)
-        }
-
-        private mutating func varint(_ value: UInt64) {
-            var remaining = value
-            while remaining >= 128 {
-                payload.append(UInt8(remaining & 127) | 128)
-                remaining >>= 7
-            }
-            payload.append(UInt8(remaining))
-        }
-
-        private mutating func label(_ name: String) {
-            payload.append(UInt8(name.utf8.count))
-            payload.append(contentsOf: name.utf8)
-        }
-
-        func append(to output: inout Data) throws {
-            guard payload.count <= 4096 else { throw CompanionError.invalidPoseBatch }
-            output.append(contentsOf: [0xd3, 5])
-            let size = [UInt8(payload.count & 255), UInt8(payload.count >> 8)]
-            output.append(contentsOf: size)
-            output.append(payload)
-            var crc: UInt16 = 0xffff
-            func update(_ byte: UInt8) {
-                let mixed = (crc >> 8) ^ UInt16(byte)
-                let folded = mixed ^ (mixed >> 4)
-                crc = (crc << 8) ^ (folded << 12) ^ (folded << 5) ^ folded
-            }
-            size.forEach(update)
-            payload.forEach(update)
-            output.append(contentsOf: [UInt8(crc & 255), UInt8(crc >> 8)])
-        }
+        size.forEach(update)
+        bytes.forEach(update)
+        output.append(contentsOf: [UInt8(crc & 255), UInt8(crc >> 8)])
+        builder.clear(keepingCapacity: true)
     }
 }

@@ -6,5 +6,8 @@ license.workspace = true
 version = "0.5.0"
 edition = "2024"
 
+[dependencies]
+flatbuffers = "=25.12.19"
+
 [lints]
 workspace = true

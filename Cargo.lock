@@ -121,6 +121,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "flatbuffers"
+version = "25.12.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "35f6839d7b3b98adde531effaf34f0c2badc6f4735d26fe74709d8e513a96ef3"
+dependencies = [
+ "bitflags",
+ "rustc_version",
+]
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -280,6 +290,9 @@ dependencies = [
 [[package]]
 name = "ozton-log"
 version = "0.5.0"
+dependencies = [
+ "flatbuffers",
+]
 
 [[package]]
 name = "ozton-macros"

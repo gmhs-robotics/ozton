@@ -368,89 +368,9 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     }
 }
 
-pub(super) fn ozlog_batch(poses: &[Value]) -> Vec<u8> {
-    use ozton_log::{self as wire, Value as Field};
-
-    let mut output = wire::FILE_HEADER.to_vec();
-    let mut frame = Vec::new();
-    wire::Source::ExternalObservation
-        .encode(&mut frame, 0)
-        .unwrap();
-    output.extend_from_slice(&frame);
-    for pose in poses {
-        let optics =
-            ["projection", "viewpoint"].map(|key| (key, pose.get(key).map(Value::to_string)));
-        let map = &pose["field_map"];
-        let metadata = [
-            pose["sequence"]
-                .as_u64()
-                .map(|value| ("sequence", Field::Unsigned(value))),
-            map["id"]
-                .as_str()
-                .map(|value| ("field_map_id", Field::Text(value))),
-            map["revision"]
-                .as_u64()
-                .map(|value| ("field_map_revision", Field::Unsigned(value))),
-        ]
-        .into_iter()
-        .flatten();
-        let position =
-            |sample: &Value| ["x_m", "y_m", "heading_rad"].map(|key| sample[key].as_f64().unwrap());
-        let [x, y, heading] = position(pose);
-        let time = pose["capture_time_unix_us"]
-            .as_u64()
-            .map(Duration::from_micros);
-        wire::encode(
-            &mut frame,
-            "CAMERA_POSE",
-            time,
-            [
-                ("x_m", Field::measurement(x)),
-                ("y_m", Field::measurement(y)),
-                ("heading_rad", Field::measurement(heading)),
-            ]
-            .into_iter()
-            .chain(metadata.clone())
-            .chain(
-                optics
-                    .iter()
-                    .filter_map(|(key, value)| Some((*key, Field::Text(value.as_deref()?)))),
-            ),
-        )
-        .unwrap();
-        output.extend_from_slice(&frame);
-        if let Some(reference) = pose.get("robot_reference").filter(|value| !value.is_null()) {
-            wire::RobotPose::new(wire::PoseMethod::Observed, position(reference))
-                .encode(
-                    &mut frame,
-                    Duration::from_micros(reference["capture_unix_us"].as_u64().unwrap()),
-                    [
-                        (
-                            "tag_id",
-                            Field::Unsigned(reference["tag_id"].as_u64().unwrap()),
-                        ),
-                        (
-                            "lock_id",
-                            Field::Text(reference["lock_id"].as_str().unwrap()),
-                        ),
-                        (
-                            "confidence",
-                            Field::measurement(reference["confidence"].as_f64().unwrap()),
-                        ),
-                        (
-                            "reprojection_rmse_px",
-                            Field::measurement(reference["reprojection_rmse_px"].as_f64().unwrap()),
-                        ),
-                    ]
-                    .into_iter()
-                    .chain(metadata),
-                )
-                .unwrap();
-            output.extend_from_slice(&frame);
-        }
-    }
-    output
-}
+#[path = "test_ozlog.rs"]
+mod test_ozlog;
+pub(super) use test_ozlog::ozlog_batch;
 
 #[test]
 fn decodes_swift_ozlog_fixture() {
