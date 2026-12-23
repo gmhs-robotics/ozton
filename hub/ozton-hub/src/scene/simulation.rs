@@ -1,0 +1,71 @@
+use super::*;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_sim(
+    s: Option<&Session>,
+    cfg: &Config,
+    trail: Trail,
+    layers: &[bool; 5],
+    ranges: bool,
+    reference: bool,
+    assets: Option<&crate::models::Assets>,
+    robot_model: Option<&crate::models::RobotModel>,
+    layout: FieldLayout,
+    dynamic_pieces: Option<&[DynamicPiece]>,
+    truth_3d: Option<TruthPose3D>,
+    estimate: Option<Pose>,
+    bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
+    score: Option<&ozton_sim_core::ScoreBreakdown>,
+    show_screen: bool,
+    colliding: bool,
+) {
+    if let Some(session) = s {
+        draw_inner(
+            session,
+            cfg,
+            trail,
+            layers,
+            ranges,
+            reference,
+            assets,
+            None,
+            layout,
+            dynamic_pieces,
+            false,
+            estimate.filter(|_| layers[0]),
+        );
+    } else if let Some(assets) = assets {
+        draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
+    }
+
+    if let Some(sc) = score.filter(|_| layout != FieldLayout::Empty) {
+        draw_toggle_indicators(sc);
+    }
+
+    // Draw true physics trail in bright cyan
+    let trail_color = Color::new(0.15, 0.95, 0.85, 0.95);
+    if let Some(session) = s {
+        trail.draw_simulation(session, trail_color);
+    }
+
+    // Draw actual robot CAD model & articulated mechanisms at the TRUE simulated 3D pose
+    if let Some(pose_3d) = truth_3d {
+        let world = chassis_3d(pose_3d, cfg, robot_model, bodies, show_screen);
+        let ring = if colliding { RED } else { trail_color };
+        world::outline_world(pose_3d, world, cfg, 0.012, ring);
+        if layers[0] {
+            if let (Some(model), Some(pose)) = (robot_model, estimate) {
+                // Only shift the planar pose. Keep the simulated height, tilt and joint angles.
+                let actual = Mat4::from_translation(ground(pose_3d.x, pose_3d.y, 0.0))
+                    * Mat4::from_rotation_y(pose_3d.heading);
+                let shift = pose.world_transform(cfg) * actual.inverse();
+                model.draw_sim_in_frame(
+                    shift * world,
+                    bodies,
+                    shift,
+                    Some(Color { a: 0.22, ..YELLOW }),
+                );
+            }
+        }
+    }
+}
