@@ -10,11 +10,11 @@ impl SimWorld {
             let time_us = self.elapsed_us();
             let snap = self.physics.truth_snapshot(time_us, self.comp_status);
             self.ipc.send_truth(snap);
-            self.ipc.send_bodies(&self.physics);
-            let pieces = self.physics.wire_pieces();
-            self.ipc.send_pieces(&pieces);
-            let joints = self.physics.wire_joints();
-            self.ipc.send_joints(&joints);
+            if self.ipc.streams_scene() {
+                self.ipc.send_bodies(&self.physics);
+                self.ipc.send_pieces(&self.physics.wire_pieces());
+                self.ipc.send_joints(&self.physics.wire_joints());
+            }
         }
 
         // Scores carry measured fixture poses. Increase their rate during motion.
@@ -31,7 +31,7 @@ impl SimWorld {
         }
 
         // Emit 5 Hz host resource usage and simulated power state.
-        if finished || now_ms - self.last_stats_ms >= 200.0 {
+        if self.ipc.streams_scene() && (finished || now_ms - self.last_stats_ms >= 200.0) {
             self.last_stats_ms = now_ms;
             let time_us = self.elapsed_us();
             let hw = self

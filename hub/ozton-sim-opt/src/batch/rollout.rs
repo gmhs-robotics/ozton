@@ -1,3 +1,5 @@
+use ozton_sim_core::behavior::{Library, Report, Trace};
+
 use super::*;
 
 /// Request options for `run_single_rollout`.
@@ -36,6 +38,14 @@ pub(super) fn next_unique_tag() -> u64 {
 
 /// Run a single headless simulation rollout against a pre-built robot binary.
 pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutcome, OptError> {
+    let profiles = Library::load(req.project_root).map_err(OptError::Sim)?;
+    run_single_rollout_with_profiles(req, &profiles)
+}
+
+pub(super) fn run_single_rollout_with_profiles(
+    req: &SingleRolloutRequest<'_>,
+    profiles: &Library,
+) -> Result<RolloutOutcome, OptError> {
     use ozton_sim_core::local_socket::{UnixListener, UnixStream, temp_root};
 
     if !req.duration_s.is_finite() {
@@ -77,8 +87,6 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         .map_err(|e| OptError::Sim(format!("Could not bind sim IPC socket: {e}")))?;
     listener.set_nonblocking(true)?;
 
-    use ozton_sim_core::behavior::{Library, Report, Trace};
-    let profiles = Library::load(req.project_root).map_err(OptError::Sim)?;
     let assigned = !profiles.assigned(req.route).is_empty();
     let trace = req
         .save_log_path
@@ -90,19 +98,18 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     if assigned {
         cmd.env(Trace::ENV, std::path::absolute(&trace)?);
     }
+    let scene = if req.save_log_path.is_some() {
+        "1"
+    } else {
+        "0"
+    };
     cmd.current_dir(req.project_root)
         .env("OZTON_SIM_SOCKET", &socket_path)
         .env("OZTON_SIM_ROUTE", req.route)
         .env("OZTON_SIM_FIELD", req.field_id)
         .env("OZTON_SIM_SPEED", "sprint")
-        .env(
-            "OZTON_SIM_DISPLAY",
-            if req.save_log_path.is_some() {
-                "1"
-            } else {
-                "0"
-            },
-        )
+        .env("OZTON_SIM_SCENE", scene)
+        .env("OZTON_SIM_DISPLAY", scene)
         .env("OZTON_SIM_SEED", req.seed.to_string())
         .env("OZTON_SIM_DURATION_S", format!("{duration_s:.2}"))
         .stdin(Stdio::null())
@@ -121,12 +128,18 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
 
     let clock =
         crate::recording::SimulationClock::new(req.robot_spec.map(|spec| spec.name.as_str()))?;
+    let mut metadata = Vec::new();
+    clock.encode_source(&mut metadata)?;
+    let mut receiver = Decoder::default();
+    receiver.push(&metadata);
+    let mut rows = Vec::new();
+    for packet in receiver.by_ref() {
+        rows.push(log::Row::from_packet(&packet, rows.len() + 1));
+    }
     let mut log_writer = if let Some(path) = req.save_log_path {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let mut metadata = Vec::new();
-        clock.encode_source(&mut metadata)?;
         Some(log::RecordingFile::create(path, &metadata)?)
     } else {
         None
@@ -140,7 +153,16 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     let mut stream: UnixStream = loop {
         match listener.accept() {
             Ok((s, _)) => {
-                let _ = s.set_nonblocking(true);
+                let timeout = Some(Duration::from_millis(25));
+                if let Err(e) = s
+                    .set_nonblocking(false)
+                    .and_then(|()| s.set_read_timeout(timeout))
+                    .and_then(|()| s.set_write_timeout(timeout))
+                {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(e.into());
+                }
                 break s;
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
@@ -166,12 +188,8 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         }
     };
 
-    let mut raw_log_bytes = Vec::<u8>::with_capacity(64 * 1024);
-    clock.write_header(&mut raw_log_bytes)?;
-
-    let mut receiver = Decoder::default();
-    let mut rx_buf = Vec::<u8>::with_capacity(16_384);
-    let mut tmp = [0u8; 4096];
+    let mut frames = FrameDecoder::with_capacity(16_384);
+    let mut tmp = [0u8; 16_384];
     let mut truth = Vec::<TruthSnapshot>::with_capacity(2048);
     let mut latest_score: Option<ScoreBreakdown> = None;
     let mut expects_route = false;
@@ -184,7 +202,6 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     let mut capture_result = Ok(());
     let start = Instant::now();
     let deadline = start + Duration::from_secs_f64(duration_s + 5.0);
-    let mut total_rows = 0usize;
 
     'capture: loop {
         if Instant::now() >= deadline {
@@ -193,46 +210,35 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
             break;
         }
 
-        let mut got_data = false;
-        let mut eof = false;
-        loop {
-            match stream.read(&mut tmp) {
-                Ok(0) => {
-                    eof = true;
-                    break;
-                }
-                Ok(n) => {
-                    rx_buf.extend_from_slice(&tmp[..n]);
-                    got_data = true;
-                }
-                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-                Err(_) => {
-                    eof = true;
-                    break;
-                }
+        match stream.read(&mut tmp) {
+            Ok(0) => break,
+            Ok(n) => frames.push(&tmp[..n]),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                ) =>
+            {
+                continue;
+            }
+            Err(e) => {
+                capture_result = capture_result.and(Err(e));
+                break;
             }
         }
 
-        while rx_buf.len() >= 5 {
-            let kind = rx_buf[0];
-            let len = u32::from_le_bytes([rx_buf[1], rx_buf[2], rx_buf[3], rx_buf[4]]) as usize;
-            if rx_buf.len() < 5 + len {
-                break;
-            }
-            let body = &rx_buf[5..5 + len];
+        while let Some((kind, body)) = frames.next_frame() {
             match kind {
                 MSG_OZLOG => {
                     receiver.push(body);
                     for packet in receiver.by_ref() {
                         let bytes = packet.bytes();
-                        raw_log_bytes.extend_from_slice(bytes);
                         if let Some(w) = log_writer.as_mut()
                             && capture_result.is_ok()
                         {
                             capture_result = w.append(bytes);
                         }
-                        total_rows += 1;
-                        let row = log::Row::from_packet(&packet, total_rows);
+                        let row = log::Row::from_packet(&packet, rows.len() + 1);
                         if row.kind == "EVENT"
                             && let Some(text) = row.label("message").or_else(|| row.label("text"))
                         {
@@ -260,6 +266,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                                 );
                             }
                         }
+                        rows.push(row);
                     }
                 }
                 MSG_TRUTH => {
@@ -330,14 +337,6 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                 }
                 _ => {}
             }
-            rx_buf.drain(..5 + len);
-        }
-
-        if eof {
-            break;
-        }
-        if !got_data {
-            std::thread::sleep(Duration::from_millis(3));
         }
     }
 
@@ -362,10 +361,11 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
             duration_s,
         )
     });
+    let session = log::Session::from_rows(rows, 0);
     let mut outcome = analyze_rollout_capture(
         req.seed,
         req.field_id,
-        &raw_log_bytes,
+        &session,
         &truth,
         latest_score,
         completed_event,
@@ -373,7 +373,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         sim_duration_s,
         req.save_log_path.map(Path::to_path_buf),
         req.robot_spec,
-    )?;
+    );
     if let Some(goal) = goal {
         goal.evaluate(&mut outcome);
     }
