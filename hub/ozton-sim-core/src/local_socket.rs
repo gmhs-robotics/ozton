@@ -1,5 +1,13 @@
 //! Filesystem-backed sockets for local desktop IPC.
 
+/// Child startup can fail before a socket connection exists. Both launchers
+/// own a fresh private directory per child and remove it after exit.
+pub const FAILURE_FILE: &str = "simulation-error";
+
+pub fn child_failure(dir: &std::path::Path) -> Option<String> {
+    std::fs::read_to_string(dir.join(FAILURE_FILE)).ok()
+}
+
 #[cfg(unix)]
 pub use std::os::unix::net::{UnixListener, UnixStream};
 

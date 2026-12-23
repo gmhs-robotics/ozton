@@ -94,9 +94,9 @@ impl PhysicsWorld {
                 continue;
             }
             let index = (id as u32) as usize;
-            for m in pair.manifolds() {
-                for pt in &m.points {
-                    if pt.dist > 0. && pt.data.impulse <= 0. {
+            for (mi, m) in pair.manifolds().iter().enumerate() {
+                for (pi, pt) in m.points.iter().enumerate() {
+                    if pt.dist > 0. && self.solver.normal_impulse(pair, mi, pi) <= 0. {
                         continue;
                     }
                     let p =

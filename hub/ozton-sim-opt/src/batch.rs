@@ -15,7 +15,8 @@ mod goal;
 use ozton_analysis::log;
 use ozton_log::Decoder;
 use ozton_sim_core::{
-    FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
+    FieldRegistry, MatchMode, PhysicsBackend, PhysicsParams, ScoreBreakdown, SensorKind, SimRng,
+    SimRobotSpec,
     competition::RunMode,
     protocol::{
         CMD_QUIT, FrameDecoder, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG, MSG_PIECES,
@@ -90,6 +91,15 @@ fn build_rayon_pool(workers: usize, tasks: usize) -> Result<rayon::ThreadPool, O
 
 /// Run a batch sweep across multiple seeds concurrently using Rayon.
 pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptError> {
+    run_parallel_batch_with_backend(cfg, PhysicsBackend::from_env().map_err(OptError::Sim)?)
+}
+
+/// Pin every worker to the backend selected for this sweep without changing
+/// the environment of other live simulations.
+pub fn run_parallel_batch_with_backend(
+    cfg: &BatchRolloutConfig,
+    backend: PhysicsBackend,
+) -> Result<BatchReport, OptError> {
     if cfg.seeds.is_empty() {
         return Err(OptError::Sim(
             "BatchRolloutConfig.seeds must not be empty".into(),
@@ -101,6 +111,7 @@ pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptEr
     let binary = build_host_sim_binary(&cfg.project_root)?;
     let pool = build_rayon_pool(cfg.workers, cfg.seeds.len())?;
     let mut env = BTreeMap::new();
+    env.insert(PhysicsBackend::ENV.into(), backend.as_str().into());
     if let Some(mode) = &cfg.mode {
         env.insert("OZTON_SIM_MODE".into(), mode.clone());
     }

@@ -1,8 +1,12 @@
 //! Rapier 3D rigid-body physics world facade (`PhysicsWorld`) for VEX V5 robots & fields.
 
+mod backend;
+pub use backend::PhysicsBackend;
 mod contact_materials;
 mod contacts;
 mod flex;
+#[cfg(feature = "gpu")]
+mod gpu;
 mod judging;
 mod mechanics;
 mod robot;
@@ -127,6 +131,7 @@ pub struct PhysicsWorld {
     pub alliance: Alliance,
     judging: judging::Judging,
     engine: world::PhysicsScene,
+    solver: backend::Solver,
     robot_physics: robot::RobotPhysics,
     seed: u64,
 }
@@ -165,6 +170,7 @@ impl PhysicsWorld {
             judging: Default::default(),
             alliance: field_impl.default_alliance(field_spec.mode),
             engine,
+            solver: backend::Solver::default(),
             robot_physics,
             seed,
             robot,
@@ -275,11 +281,25 @@ impl PhysicsWorld {
         self.engine.sim.bodies[self.robot_physics.chassis].apply_impulse(impulse_ns.into(), true);
     }
 
-    /// Advance the 3D Rapier physics world, explicit gear network, anisotropic wheel contacts,
+    /// Select the solver before the first step. Resets retain the selected device.
+    pub fn with_backend(mut self, backend: PhysicsBackend) -> Result<Self, String> {
+        if self.sim_time_s != 0. {
+            return Err("Select the physics backend before starting the simulation".into());
+        }
+        self.solver = backend::Solver::new(backend)?;
+        Ok(self)
+    }
+
+    /// Advance the 3D physics world, explicit gear network, anisotropic wheel contacts,
     /// real V5 battery discharge, and sensors by fixed step `dt_s`.
     pub fn step(&mut self, dt_s: f64, disabled: bool) {
+        self.try_step(dt_s, disabled).expect("physics step failed");
+    }
+
+    /// A device error ends this run. Discard the world on failure.
+    pub fn try_step(&mut self, dt_s: f64, disabled: bool) -> Result<(), String> {
         if !dt_s.is_finite() || dt_s <= 0.0 {
-            return;
+            return Ok(());
         }
         self.brain.sync_power(&self.battery);
         if disabled || !self.brain.is_powered {
@@ -302,7 +322,8 @@ impl PhysicsWorld {
                     dt,
                 );
             }
-            self.engine.step(dt, &self.robot_physics.flex);
+            self.solver
+                .step(&mut self.engine.sim, dt, &self.robot_physics.flex)?;
             self.robot_physics.flex.solve(&mut self.engine.sim, dt);
             self.step_contact_surfaces(dt);
             self.read_chassis();
@@ -313,6 +334,7 @@ impl PhysicsWorld {
             self.sample_sensors(dt);
             self.observe_game();
         }
+        Ok(())
     }
 
     pub fn set_physics_params(&mut self, params: PhysicsParams) {
