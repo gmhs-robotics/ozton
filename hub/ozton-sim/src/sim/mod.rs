@@ -579,7 +579,10 @@ impl SimWorld {
         // Emit up to 30 Hz V5 Brain screen framebuffer updates when dirty (simulator-only IPC).
         if self.ipc.streams_display()
             && (finished || now_ms - self.last_display_ms >= 33.0)
-            && let Some(frame) = crate::display::take_dirty_frame()
+            && let Some(frame) = crate::display::take_dirty_frame(
+                self.elapsed_us(),
+                self.physics.battery.capacity_pct(),
+            )
         {
             self.last_display_ms = now_ms;
             self.ipc.send_display(&frame);
