@@ -29,8 +29,8 @@ nix develop .#hub -c cargo fmt --manifest-path hub/Cargo.toml -- --check
 
 ```sh
 cd docs
-npm install
-npm run build
+bun install
+bun run build
 ```
 
 ### iOS companion (`ios/`, macOS with Xcode 27.2+)
