@@ -6,6 +6,7 @@ mod robot;
 mod robot_joints;
 mod rubber_bands;
 mod sensors;
+mod state;
 #[cfg(test)]
 mod tests;
 pub(crate) mod world;
