@@ -12,7 +12,7 @@ use std::{
 
 use ozton_analysis::project::CadJoint;
 use ozton_log::JointPosition;
-use ozton_sim_core::{SimRobotSpec, protocol::BodyPose};
+use ozton_sim_core::{protocol::BodyPose, SimRobotSpec};
 
 use self::glb::Assembly;
 use super::gpu::GpuMesh;
@@ -347,31 +347,28 @@ impl RobotModel {
     ) {
         let body_to_view = world_to_view * z_up_to_view();
         let rest_to_view = chassis_in_view * self.root;
-        GpuMesh::draw_tinted(
-            self.assembly
-                .instances
-                .iter()
-                .enumerate()
-                .map(|(i, instance)| {
-                    let transform = self
-                        .bindings
-                        .get(i)
-                        .and_then(Option::as_ref)
-                        .and_then(|binding| {
-                            let body = body_poses?.get(&binding.body_id)?;
-                            Some(
-                                body_to_view
-                                    * rigid_transform(body.position_m, body.rotation_xyzw)
-                                    * binding.local_mesh,
-                            )
-                        })
-                        .unwrap_or_else(|| rest_to_view * instance.transform);
-                    (
-                        &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu,
-                        transform,
-                    )
-                }),
-            tint,
-        );
+        for (i, instance) in self.assembly.instances.iter().enumerate() {
+            let mesh = &self.assembly.meshes[instance.mesh].as_ref().unwrap().gpu;
+            let bound = self
+                .bindings
+                .get(i)
+                .and_then(Option::as_ref)
+                .and_then(|binding| Some((binding, body_poses?.get(&binding.body_id)?)));
+            if let Some((binding, body)) = bound {
+                let body_view = body_to_view * rigid_transform(body.position_m, body.rotation_xyzw);
+                let mut patches = body
+                    .tread_patches
+                    .iter()
+                    .filter(|p| p.occurrence == instance.path)
+                    .peekable();
+                if patches.peek().is_some() {
+                    mesh.draw_compressed(body_view, binding.local_mesh, tint, patches);
+                } else {
+                    mesh.draw_tinted_single(body_view * binding.local_mesh, tint);
+                }
+            } else {
+                mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
+            }
+        }
     }
 }

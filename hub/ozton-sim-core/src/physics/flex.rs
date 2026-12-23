@@ -1,0 +1,151 @@
+//! A compliant normal and a friction cone at the *compressed* contact radius.
+//! Rapier retains the rigid limit at the hub. Treads can be mounted on any link.
+
+mod contact;
+#[cfg(test)]
+mod tests;
+use contact::{apply, compress};
+use rapier3d_f64::prelude::*;
+
+use crate::{components::wheel::Tread, protocol::TreadPatch};
+
+#[derive(Default)]
+pub(super) struct Treads(Vec<Mounted>);
+
+struct Mounted {
+    collider: ColliderHandle,
+    occurrence: Vec<String>,
+    tread: Tread,
+    wheel: crate::components::wheel::Wheel,
+    patches: Vec<(Vector, f64)>,
+}
+
+impl Treads {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn insert(
+        &mut self,
+        collider: ColliderHandle,
+        occurrence: Vec<String>,
+        tread: Tread,
+        wheel: crate::components::wheel::Wheel,
+    ) {
+        self.0.push(Mounted {
+            collider,
+            occurrence,
+            tread,
+            wheel,
+            patches: Vec::new(),
+        });
+    }
+
+    fn index(&self, h: ColliderHandle) -> Option<usize> {
+        self.0.iter().position(|m| m.collider == h)
+    }
+
+    pub fn stroke(&self, h: ColliderHandle, col: &Collider, normal: Vector) -> f64 {
+        self.index(h).map_or(0., |i| {
+            self.0[i].tread.stroke * radial(col, normal).length()
+        })
+    }
+
+    pub fn patches(&self, sim: &PhysicsWorld, body: RigidBodyHandle) -> Vec<TreadPatch> {
+        let mut out = Vec::new();
+        for m in &self.0 {
+            let c = &sim.colliders[m.collider];
+            if c.parent() != Some(body) {
+                continue;
+            }
+            let local = c.position_wrt_parent().unwrap();
+            for &(normal, x) in &m.patches {
+                let n = sim.bodies[body].rotation().inverse() * normal;
+                // Support distance of a cylinder along an oblique contact normal.
+                let axis = local.rotation * Vector::Y;
+                let support = m.tread.radius * axis.cross(n).length()
+                    + 0.5 * m.tread.width * axis.dot(n).abs();
+                out.push(TreadPatch {
+                    occurrence: m.occurrence.clone(),
+                    outward: n.to_array().map(|v| v as f32),
+                    plane_m: (n.dot(local.translation) + support - x) as f32,
+                    compression_m: x as f32,
+                });
+            }
+        }
+        out
+    }
+
+    pub fn solve(&mut self, sim: &mut PhysicsWorld, dt: f64) {
+        for m in &mut self.0 {
+            m.patches.clear();
+        }
+        for i in 0..self.0.len() {
+            let h = self.0[i].collider;
+            let a = &sim.colliders[h];
+            for pair in sim.narrow_phase.contact_pairs_with(h) {
+                let first = pair.collider1 == h;
+                let other = if first {
+                    pair.collider2
+                } else {
+                    pair.collider1
+                };
+                let j = self.index(other);
+                if j.is_some_and(|j| j < i) || !pair.has_any_active_contact() {
+                    continue;
+                }
+                let b = &sim.colliders[other];
+                for manifold in pair.manifolds() {
+                    let n = if first {
+                        manifold.data.normal
+                    } else {
+                        -manifold.data.normal
+                    };
+                    let ra = radial(a, n);
+                    let rb = radial(b, -n);
+                    let a_tread = self.0[i].tread;
+                    let b_tread = j.map(|k| self.0[k].tread);
+                    let mut depth = 0_f64;
+                    let mut center = Vector::ZERO;
+                    let mut weight = 0.;
+                    // Multiple sample points describe one contact patch, not
+                    // parallel springs with stiffness dependent on tessellation.
+                    for pt in &manifold.points {
+                        if pt.dist >= 0. {
+                            continue;
+                        }
+                        depth = depth.max(-pt.dist);
+                        center += (if first { pt.local_p1 } else { pt.local_p2 }) * -pt.dist;
+                        weight -= pt.dist;
+                    }
+                    if weight == 0. {
+                        continue;
+                    }
+                    let Some(load) = compress(
+                        (a_tread, ra.length()),
+                        b_tread.map(|t| (t, rb.length())),
+                        depth,
+                    ) else {
+                        continue;
+                    };
+                    let shift = n * load.x;
+                    let point = a.position().transform_point(center / weight) - shift;
+                    if load.x > 0. {
+                        self.0[i].patches.push((n, load.x));
+                    }
+                    if let Some(j) = j
+                        && load.y > 0.
+                    {
+                        self.0[j].patches.push((-n, load.y));
+                    }
+                    apply(&mut sim.bodies, [a, b], point, n, load, dt, self.0[i].wheel);
+                }
+            }
+        }
+    }
+}
+
+fn radial(c: &Collider, n: Vector) -> Vector {
+    let axle = c.rotation() * Vector::Y;
+    n - axle * axle.dot(n)
+}

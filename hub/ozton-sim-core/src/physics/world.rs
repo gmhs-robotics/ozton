@@ -101,9 +101,9 @@ impl PhysicsScene {
         e
     }
 
-    pub(super) fn step(&mut self, dt: f64) {
+    pub(super) fn step(&mut self, dt: f64, flex: &super::flex::Treads) {
         self.sim.integration_parameters.dt = dt;
-        self.sim.step_with_events(&MaterialHooks, &());
+        self.sim.step_with_events(&MaterialHooks(flex), &());
     }
 
     pub(super) fn insert_piece(

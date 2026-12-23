@@ -21,6 +21,9 @@ pub(crate) fn wheel_by_sku(name: &str, part_number: &str) -> Option<WheelSize> {
 fn diameter_inches(s: &str) -> Option<f64> {
     let normalized = s
         .replace(['″', '”'], "\"")
+        .replace('⅝', ".625")
+        .replace(" 5/8", ".625")
+        .replace("-5/8", ".625")
         .replace('½', ".5")
         .replace(" 1/2", ".5")
         .replace("-1/2", ".5")
@@ -76,6 +79,13 @@ pub(super) fn recognize(s: &str, dimensions: Option<V>) -> Option<Component> {
     ]) {
         return None;
     }
+    use ozton_sim_core::components::wheel::FlexWheel;
+    if FlexWheel::is_family(s) {
+        let radius = FlexWheel::catalog_radius_m(s)
+            .or_else(|| round.then_some(d / 2.))
+            .or_else(|| diameter_inches(s).map(|d| d * INCH_M / 2.))?;
+        return Some(Component::Wheel(WheelSurfaceKind::Traction, radius));
+    }
     if has(&["wheel", "omni", "traction"]) {
         let radius = diameter_inches(s)
             .map(|d| d * INCH_M / 2.)
@@ -114,6 +124,22 @@ pub(super) fn recognize(s: &str, dimensions: Option<V>) -> Option<Component> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn compression_and_flex_sizes_from_sku_and_label() {
+        for (label, diameter) in [
+            ("276-8823", 2.),
+            ("276-8877", 1.625),
+            ("217-6450", 4.),
+            ("1-5/8 inch compression wheel", 1.625),
+        ] {
+            let Some(Component::Wheel(WheelSurfaceKind::Traction, r)) = recognize(label, None)
+            else {
+                panic!("{label}")
+            };
+            assert!((2. * r - diameter * INCH_M).abs() < 1e-9);
+        }
+    }
+
     #[test]
     fn flex_tread_is_not_an_omniwheel() {
         assert!(matches!(

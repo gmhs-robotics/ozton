@@ -136,6 +136,10 @@ pub struct CadMotorSpec {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct CadWheelSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flex_shore_a: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rubber_volume_m3: Option<f64>,
     pub body_id: String,
     pub name: String,
     pub occurrence: Vec<String>,

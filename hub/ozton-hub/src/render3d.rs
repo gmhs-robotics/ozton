@@ -299,6 +299,14 @@ pub(crate) fn take_scene_pass() -> Option<ScenePass> {
     ACTIVE_PASS.with(|cell| cell.borrow_mut().take())
 }
 
+pub(crate) fn record_triangles(vertices: impl Iterator<Item = GpuVertex>) {
+    ACTIVE_PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            pass.triangles.extend(vertices);
+        }
+    });
+}
+
 pub(crate) fn record_gpu_mesh(data: &Arc<GpuMeshData>, world: Mat4, tint: Option<Color>) {
     ACTIVE_PASS.with(|cell| {
         if let Some(pass) = cell.borrow_mut().as_mut() {

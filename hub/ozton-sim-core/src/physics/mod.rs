@@ -2,6 +2,7 @@
 
 mod contact_materials;
 mod contacts;
+mod flex;
 mod judging;
 mod mechanics;
 mod robot;
@@ -301,7 +302,8 @@ impl PhysicsWorld {
                     dt,
                 );
             }
-            self.engine.step(dt);
+            self.engine.step(dt, &self.robot_physics.flex);
+            self.robot_physics.flex.solve(&mut self.engine.sim, dt);
             self.step_contact_surfaces(dt);
             self.read_chassis();
             self.read_field();
@@ -419,6 +421,7 @@ impl PhysicsWorld {
                 (
                     id.as_str(),
                     BodyPose {
+                        tread_patches: self.robot_physics.flex.patches(&self.engine.sim, *handle),
                         position_m: pose.translation.to_array().map(|x| x as f32),
                         rotation_xyzw: pose.rotation.to_array().map(|x| x as f32),
                     },

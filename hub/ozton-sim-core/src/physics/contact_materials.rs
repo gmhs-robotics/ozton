@@ -56,15 +56,24 @@ pub(super) fn is_optically_clear(collider: &Collider) -> bool {
     collider.user_data & OPTICAL_CLEAR_FLAG != 0
 }
 
-pub(super) struct MaterialHooks;
+pub(super) struct MaterialHooks<'a>(pub &'a super::flex::Treads);
 
-impl PhysicsHooks for MaterialHooks {
+impl PhysicsHooks for MaterialHooks<'_> {
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext<'_>) {
         let a = &context.colliders[context.collider1];
         let b = &context.colliders[context.collider2];
         let ModifiableContacts::Rigid(contacts) = &mut context.contacts else {
             return;
         };
+        // Leave the web to the spring solver. The hub and flat end faces
+        // remain hard constraints even while the tread is compressed.
+        let stroke = self.0.stroke(context.collider1, a, *contacts.normal)
+            + self.0.stroke(context.collider2, b, *contacts.normal);
+        if stroke > 0. {
+            for point in contacts.solver_contacts.iter_mut() {
+                point.dist += stroke;
+            }
+        }
         // One anisotropic wheel uses its own tread/roller solver. Two wheels share
         // a single rigid friction constraint to avoid resolving the same pair twice.
         if is_wheel(a) != is_wheel(b) {
@@ -120,7 +129,7 @@ mod tests {
                 ),
             );
             for _ in 0..12 {
-                world.step_with_events(&MaterialHooks, &());
+                world.step_with_events(&MaterialHooks(&Default::default()), &());
             }
             world.bodies[handle].linvel().x
         };

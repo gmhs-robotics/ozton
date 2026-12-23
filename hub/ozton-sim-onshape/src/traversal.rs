@@ -20,6 +20,8 @@ pub(crate) struct Part {
     pub fixed: bool,
     pub pose: Matrix,
     pub component: Component,
+    pub is_flex: bool,
+    pub flex_shore_a: Option<u8>,
     pub wheel_size: Option<ozton_sim_core::components::wheel::WheelSize>,
     pub size: V,
     pub center: V,
@@ -324,8 +326,23 @@ impl<'a> Walker<'a> {
             .or(info.part_number.as_ref())
             .map_or("", String::as_str);
         let component = recognize(&name, sku, dimensions);
+        use ozton_sim_core::components::wheel::FlexWheel;
+        let label = format!("{name} {sku}");
+        let is_flex = matches!(component, Component::Wheel(..)) && FlexWheel::is_family(&label);
+        let flex_shore_a = FlexWheel::detect(&label).map(|w| w.shore_a);
         let size = dimensions
-            .unwrap_or_else(|| component.defaults().0)
+            .unwrap_or_else(|| {
+                let mut size = component.defaults().0;
+                if is_flex {
+                    let inch = ozton_sim_core::spec::INCH_M;
+                    size[0] = if size[1] >= 3. * inch {
+                        inch
+                    } else {
+                        inch / 2.
+                    };
+                }
+                size
+            })
             .map(|x| x.abs().max(0.0001));
         let center = bounds.map_or([0.0; 3], Bounds::center);
         let mass = [&key, &i.id, &i.part_id]
@@ -356,6 +373,8 @@ impl<'a> Walker<'a> {
             fixed,
             pose,
             component,
+            is_flex,
+            flex_shore_a,
             wheel_size: crate::vex_catalog::wheel_by_sku(&name, sku),
             raw_name: name,
             size,

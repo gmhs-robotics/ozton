@@ -263,6 +263,13 @@ fn preserve_configuration(
         .retain(|rid, _| same_assembly && rel_ids.contains(rid.as_str()));
     ov.wheel_friction
         .retain(|bid, _| same_assembly && body_ids.contains(bid.as_str()));
+    ov.components.flex_wheels.retain(|id, _| {
+        same_assembly
+            && constraints.wheels.iter().any(|w| {
+                w.is_flex_wheel()
+                    && ozton_sim_core::components::wheel::FlexWheel::key(&w.occurrence) == *id
+            })
+    });
     ov.sensor_overrides.retain(|sid, sensor| {
         if !same_assembly || !sensor_ids.contains(sid.as_str()) {
             return false;

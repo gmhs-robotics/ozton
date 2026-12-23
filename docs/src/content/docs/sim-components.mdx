@@ -14,6 +14,18 @@ In Ozton’s simulator, each bolted assembly shares one rigid physics body, whil
 | High-strength v2 gears | 24, 36, 48, 60, 72, 84T | 24T pinion treated as steel |
 | Omni wheels | 2, 2.75, 3.25, 4 in | Lateral rollers spin freely with optional per-roller inertia |
 | Traction wheels | 2.75, 3.25, 4 in | Continuous tread resists sideways motion |
+| [Flex Wheels](https://events.vex.com/V5RC/2025-2026/QA/3023) | 1.625, 2, 3, 4 in | Compliant tread on a roller, drive axle or passive arm |
+| [Compression Wheels](https://www.vexrobotics.com/compression-wheels.html) | 1.625, 2 in | Uses the same FlexWheel component |
+
+## Set wheel hardness
+
+Open **Wheel Treads** in the simulator configuration. Choose the wheel by its CAD path and enter a Shore A value from 20 to 80. Two wheels on the same shaft can have different values. **Reset** restores the marking from the part name or the catalog value from the part number. If both are missing, the wheel stays rigid until you set a hardness. Reimporting the same assembly keeps overrides for matching wheel occurrences.
+
+Contact flattens the tread locally. The simulator uses the compressed contact point for friction and torque, so a driven wheel can pull a piece through a gap. When the surfaces separate, the tread recovers. Live and recorded body poses carry the contact planes. A recording made before this feature shows the original mesh.
+
+The model estimates elastic modulus from [Shore A hardness using Gent’s correlation](https://pmc.ncbi.nlm.nih.gov/articles/PMC9370756/). The wheel diameter, width and nominal hub size determine available travel. The model estimates spoke stiffness from the cube of the rubber volume fraction, then integrates pressure over the flattened segment. Reimport older bundles to capture mesh volume. Without it the model assumes a solid annulus.
+
+This approximation omits individual spoke buckling and lateral bulging. Friction comes from the material pair below. Check force versus deflection and slip on a real wheel before relying on predicted feed rates or impact forces.
 
 ## Contact materials and slip
 

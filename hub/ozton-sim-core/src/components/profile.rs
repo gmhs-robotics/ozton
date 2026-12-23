@@ -10,6 +10,8 @@ use crate::{SensorKind, spec::SimRobotSpec};
 #[serde(default, deny_unknown_fields)]
 pub struct ComponentProfiles {
     pub motors: BTreeMap<String, crate::motor::MotorProfile>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub flex_wheels: BTreeMap<String, super::wheel::FlexWheel>,
     pub wheels: BTreeMap<String, super::wheel::Wheel>,
     pub self_contacts: Vec<[String; 2]>,
     pub imus: BTreeMap<String, Imu>,
@@ -70,6 +72,9 @@ impl ComponentProfiles {
             if !robot.motors.iter().any(|m| m.id == *id) || !profile.valid() {
                 return Err(format!("invalid motor profile {id}"));
             }
+        }
+        for (id, flex) in &self.flex_wheels {
+            flex.validate(id, robot)?;
         }
         for (id, wheel) in &self.wheels {
             let mut surfaces = robot

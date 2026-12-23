@@ -1,4 +1,5 @@
 //! Persistent GPU-resident static meshes uploaded lazily into WebGPU VRAM buffers.
+mod tread;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,

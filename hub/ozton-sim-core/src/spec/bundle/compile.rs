@@ -41,6 +41,14 @@ impl RobotCadBundle {
             start_poses: self.overrides.start_poses.clone(),
         };
 
+        for wheel in &self.constraints.wheels {
+            let id = crate::components::wheel::FlexWheel::key(&wheel.occurrence);
+            if let Some(profile) = spec.components.flex_wheels.get_mut(&id) {
+                profile.rubber_volume_m3 = wheel.rubber_volume_m3;
+            } else if let Some(profile) = wheel.flex_wheel() {
+                spec.components.flex_wheels.insert(id, profile);
+            }
+        }
         crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)
             .map_err(SpecError::Validation)?;
         spec.validate()?;
