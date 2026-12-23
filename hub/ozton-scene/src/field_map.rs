@@ -75,7 +75,7 @@ impl Gps {
 pub fn field_map() -> &'static FieldMap {
     static MAP: LazyLock<FieldMap> = LazyLock::new(|| {
         let map: FieldMap =
-            serde_json::from_str(include_str!("../../ozton-hub/companion/field-map/v1.json"))
+            serde_json::from_str(include_str!("../../../assets/field-map/v1.json"))
                 .expect("valid bundled field map");
         assert_eq!(map.schema_version, 1);
         assert_eq!(map.apriltag.family, "tag36h11");
