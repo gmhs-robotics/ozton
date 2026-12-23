@@ -38,7 +38,7 @@ pub(crate) fn pose(p: [f64; 3], q: [f64; 4]) -> Pose {
     Pose::from_parts(p.into(), rot)
 }
 
-pub(super) fn collider(shape: &ColliderShape, mut at: Pose) -> ColliderBuilder {
+pub(crate) fn collider(shape: &ColliderShape, mut at: Pose) -> ColliderBuilder {
     let c = match *shape {
         ColliderShape::Box {
             half_extents_m: [x, y, z],

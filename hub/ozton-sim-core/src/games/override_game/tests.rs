@@ -1,5 +1,6 @@
 mod delivery;
 mod field;
+mod power;
 use rapier3d_f64::math::Rotation;
 
 use super::*;
@@ -197,32 +198,4 @@ fn shared_line_objects_and_midfield_do_not_trigger_an_autonomous_foul() {
             .iter()
             .any(|r| r.rule.starts_with("SG7"))
     );
-}
-
-#[test]
-fn inspection_counts_declared_motors_and_flags_unverified_drive_paths() {
-    let mut bot = robot();
-    for port in 1..=9 {
-        bot.motors.push(crate::MotorSpec {
-            id: format!("m{port}"),
-            name: format!("Motor {port}"),
-            port,
-            gearset: crate::MotorGearset::Green,
-            reversed: false,
-            firmware_reversed: false,
-            joint_id: None,
-        });
-    }
-    let mut judge = referee::Judge::default();
-    inspection::inspect(&mut judge, &bot, &RobotScorePose::default());
-    let decision = |rule: &str| {
-        judge
-            .findings
-            .iter()
-            .find(|r| r.rule == rule)
-            .unwrap()
-            .decision
-    };
-    assert_eq!(decision("R10"), Decision::Fail);
-    assert_eq!(decision("R11"), Decision::Review);
 }

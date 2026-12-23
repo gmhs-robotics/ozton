@@ -50,13 +50,70 @@ pub(super) fn inspect(judge: &mut Judge, robot: &SimRobotSpec, r: &RobotScorePos
         record("R3", Review, "No solid robot geometry".into())
     }
 
+    let drive = wheel_paths(robot, true);
+    let wheels = wheel_paths(robot, false);
+    let mut raised = 0.;
+    let mut total = 0.;
+    let mut base = 0.;
+    let mut incomplete = false;
+    for motor in &robot.motors {
+        let watts = if motor.gearset.is_exp() { 5.5 } else { 11. };
+        total += watts;
+        match motor.joint_id.as_deref() {
+            Some(j) if drive.contains(j) => base += watts,
+            Some(j) if wheels.contains(j) => raised += watts,
+            None => incomplete = true,
+            _ => {}
+        }
+    }
+    record(
+        "R10",
+        if total > 88. {
+            Fail
+        } else if total == 0. {
+            Review
+        } else {
+            Pass
+        },
+        format!("Declared motors {total} W / 88 W"),
+    );
+    record(
+        "R11",
+        if base > 55. {
+            Fail
+        } else if incomplete || base == 0. || base + raised > 55. {
+            Review
+        } else {
+            Pass
+        },
+        format!(
+            "Floor wheel motors {base} W / 55 W. Raised wheel motors {raised} W. Verify deployable and shared drives."
+        ),
+    );
+    record(
+        "R2",
+        Review,
+        "Verify parts, wiring, battery, plates, safety and legal configurations in person.".into(),
+    );
+}
+
+// A powered wheel can be a raised roller. Use the solver's assembled shape
+// at the initial pose, and flag other powered wheels for mechanism review.
+fn wheel_paths(robot: &SimRobotSpec, grounded: bool) -> HashSet<&str> {
+    use crate::physics::{CONTACT_TOLERANCE_M, pose, world::collider};
+
     let mut drive = HashSet::new();
     for body in &robot.bodies {
-        if body
-            .colliders
-            .iter()
-            .any(|c| matches!(c.surface, ColliderSurface::AnisotropicWheel { .. }))
-        {
+        let at = pose(body.initial_pos_local_m, body.initial_quat_xyzw);
+        if body.colliders.iter().any(|c| {
+            if c.is_sensor || !matches!(c.surface, ColliderSurface::AnisotropicWheel { .. }) {
+                return false;
+            }
+            let local = pose(c.local_pos_m, c.local_quat_xyzw);
+            !grounded
+                || collider(&c.shape, at * local).build().compute_aabb().mins.z
+                    <= CONTACT_TOLERANCE_M
+        }) {
             drive.extend(
                 robot
                     .joints
@@ -77,45 +134,5 @@ pub(super) fn inspect(judge: &mut Judge, robot: &SimRobotSpec, r: &RobotScorePos
             break;
         }
     }
-    let mut total = 0.;
-    let mut base = 0.;
-    let mut incomplete = false;
-    for motor in &robot.motors {
-        let watts = if motor.gearset.is_exp() { 5.5 } else { 11. };
-        total += watts;
-        match motor.joint_id.as_deref() {
-            Some(j) if drive.contains(j) => base += watts,
-            None => incomplete = true,
-            _ => {}
-        }
-    }
-    record(
-        "R10",
-        if total > 88. {
-            Fail
-        } else if total == 0. {
-            Review
-        } else {
-            Pass
-        },
-        format!("Declared motors {total} W / 88 W"),
-    );
-    record(
-        "R11",
-        if base > 55. {
-            Fail
-        } else if incomplete || base == 0. {
-            Review
-        } else {
-            Pass
-        },
-        format!(
-            "Wheel-linked motors {base} W / 55 W. Verify all drive paths and shared mechanisms."
-        ),
-    );
-    record(
-        "R2",
-        Review,
-        "Verify parts, wiring, battery, plates, safety and legal configurations in person.".into(),
-    );
+    drive
 }
