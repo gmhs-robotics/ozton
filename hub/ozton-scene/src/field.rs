@@ -76,8 +76,13 @@ impl Layout {
         });
         crate::materials::library()?.get(tint.unwrap_or(id))
     }
+    /// All perimeter-mounted artwork shares the CAD reference span, including
+    /// the difference between the wall centre and its inner optical face.
+    pub fn perimeter_transform(&self, width: f32, length: f32) -> Mat4 {
+        Mat4::from_scale(vec3(width / self.span, 1., length / self.span))
+    }
     pub fn base(&self, width: f32, length: f32) -> Vec<Placement> {
-        let scale = Mat4::from_scale(vec3(width / self.span, 1., length / self.span));
+        let scale = self.perimeter_transform(width, length);
         let mut placements = vec![Placement {
             root: "perimeter",
             transform: scale,

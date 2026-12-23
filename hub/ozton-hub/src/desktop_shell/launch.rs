@@ -91,17 +91,7 @@ impl Hub {
                 .w(px(720.))
                 .max_w_full()
                 .px_6()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .mb_8()
-                        .text_size(px(26.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(mark(p))
-                        .child("Ozton Hub"),
-                )
+                .child(brand(self.model.prefs.light, 40.).mb_8())
                 .child(
                     div()
                         .flex()

@@ -96,12 +96,16 @@ impl Replay {
         if !self.user_adjusted && field {
             self.distance = self.fit_field_distance(rect.aspect_ratio());
         }
-        let before = self.distance;
-        self.distance = (before / crate::scene::wheel_zoom(wheel)).clamp(0.5, 30.);
         self.user_adjusted = true;
-        let (right, up) = self.axes();
-        self.pan += (right * cursor.x - up * cursor.y)
-            * ((before - self.distance) * self.zoom_factor() / rect.height().max(1.));
+        // Optical zoom around the cursor. Scale clip space about the pointer,
+        // keeping the eye, near plane and orbit pivot fixed at every depth.
+        let anchor = glam::vec2(
+            cursor.x * 2. / rect.width().max(1.),
+            -cursor.y * 2. / rect.height().max(1.),
+        );
+        let old = self.magnification;
+        self.magnification = (old * crate::scene::wheel_zoom(wheel)).clamp(0.25, 64.);
+        self.lens_shift = anchor + (self.lens_shift - anchor) * (self.magnification / old);
     }
     pub(crate) fn align(&mut self, offset: emath::Vec2) {
         let (right, up) = self.axes();

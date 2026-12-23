@@ -5,6 +5,7 @@ pub(crate) use scene_view::SceneView;
 
 use crate::{render3d::*, scene, Form};
 
+const HALF_FOV: f32 = 22.5_f32.to_radians();
 const DEFAULT_CAMERA_DISTANCE: f32 = 5.2;
 const DEFAULT_CAMERA_AZIMUTH: f32 = 0.65;
 const DEFAULT_CAMERA_PITCH: f32 = 0.88;
@@ -22,6 +23,9 @@ pub struct Replay {
     play: bool,
     speed: f64,
     top: bool,
+    pub(crate) orthographic: bool,
+    magnification: f32,
+    lens_shift: Vec2,
     follow: bool,
     future: bool,
     full_trail: bool,
@@ -57,6 +61,9 @@ impl Default for Replay {
             play: false,
             speed: 1.0,
             top: false,
+            orthographic: false,
+            magnification: 1.,
+            lens_shift: Vec2::ZERO,
             follow: false,
             future: false,
             full_trail: false,
@@ -106,6 +113,7 @@ impl Replay {
         self.az = DEFAULT_CAMERA_AZIMUTH;
         self.pitch = DEFAULT_CAMERA_PITCH;
         self.distance = DEFAULT_CAMERA_DISTANCE;
+        self.reset_lens();
         self.pan = Vec3::ZERO;
         self.top = false;
         self.follow = false;
@@ -116,17 +124,8 @@ impl Replay {
     /// inside a viewport of the given width/height aspect ratio with comfortable padding.
     pub(crate) fn fit_field_distance(&self, aspect: f32) -> f32 {
         let aspect = aspect.max(0.1);
-        if self.top {
-            let span = (2.0 * FIELD_HALF_M) / FIELD_FIT_MARGIN;
-            return span.max(span / aspect).clamp(0.5, 30.0);
-        }
-        let tan_y = 22.5_f32.to_radians().tan();
+        let tan_y = HALF_FOV.tan();
         let tan_x = tan_y * aspect;
-        let dir_to_cam = vec3(
-            self.pitch.cos() * self.az.sin(),
-            self.pitch.sin(),
-            self.pitch.cos() * self.az.cos(),
-        );
         let (right, up) = self.axes();
 
         let mut needed = 0.5_f32;
@@ -136,7 +135,7 @@ impl Replay {
                     let corner = vec3(sx, sy, sz);
                     let cx = corner.dot(right).abs();
                     let cy = corner.dot(up).abs();
-                    let z_toward_cam = corner.dot(dir_to_cam);
+                    let z_toward_cam = corner.dot(right.cross(up));
                     let req_x = z_toward_cam + cx / (FIELD_FIT_MARGIN * tan_x);
                     let req_y = z_toward_cam + cy / (FIELD_FIT_MARGIN * tan_y);
                     needed = needed.max(req_x).max(req_y);
@@ -261,18 +260,20 @@ impl Replay {
         ui.toggle(&mut self.full_trail, "Full trail");
         ui.toggle(&mut self.future, "Future trail");
     }
-    fn zoom_factor(&self) -> f32 {
-        if self.top {
-            1.
-        } else {
-            2. * 22.5f32.to_radians().tan()
-        }
+    fn reset_lens(&mut self) {
+        self.orthographic = false;
+        self.magnification = 1.;
+        self.lens_shift = Vec2::ZERO;
+    }
+    fn half_height_ratio(&self) -> f32 {
+        HALF_FOV.tan() / self.magnification
     }
     fn pan_scale(&self, rect: emath::Rect) -> f32 {
-        self.distance * self.zoom_factor() / rect.height().max(1.)
+        self.distance * 2. * self.half_height_ratio() / rect.height().max(1.)
     }
 
     pub fn orbit_from_camera(&mut self, eye: Vec3, forward: Vec3) {
+        self.reset_lens();
         let distance_to_floor = -eye.y / forward.y;
         // A ray grazing the floor can hit far beyond the field. Pivot in front of
         // the camera in that case, preserving its position and viewing direction.

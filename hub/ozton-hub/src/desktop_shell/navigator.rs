@@ -79,13 +79,7 @@ impl Hub {
                     .items_center()
                     .gap_2()
                     .px_1()
-                    .child(mark(p))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(px(15.))
-                            .child("Ozton Hub"),
-                    ),
+                    .child(brand(self.model.prefs.light, 28.)),
             )
             .child(div().mx_2().h(px(20.)).w_px().bg(p.border))
             .child(

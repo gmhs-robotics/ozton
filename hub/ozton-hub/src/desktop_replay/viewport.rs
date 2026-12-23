@@ -150,15 +150,11 @@ impl Replay {
             },
             models::RobotModel::bounds,
         );
-        let vertical = 22.5_f32.to_radians();
+        let vertical = super::HALF_FOV;
         let aspect = (rect.width() / rect.height()).max(0.1);
         let radius = (max - min).length() * 0.5;
-        let distance = if self.top {
-            2.0 * radius / aspect.min(1.0)
-        } else {
-            let horizontal = (vertical.tan() * aspect).atan();
-            radius / vertical.min(horizontal).sin()
-        };
+        let horizontal = (vertical.tan() * aspect).atan();
+        let distance = radius / vertical.min(horizontal).sin();
         let scale = (distance / super::FIELD_FIT_MARGIN).max(0.1) / DEFAULT_CAMERA_DISTANCE;
         let center = (min + max) * 0.5;
         let camera = self.build_camera(rect, center + self.pan * scale, scale, false);
@@ -168,7 +164,7 @@ impl Replay {
     }
 
     fn set_scene_camera(&self, camera: &Camera3D) {
-        scene::set_camera_scale(camera.position, self.top.then_some(camera.fovy));
+        scene::set_camera_scale(camera.position, self.orthographic.then_some(camera.fovy));
         set_camera(camera, self.effects);
     }
 
@@ -200,15 +196,16 @@ impl Replay {
             position,
             target,
             up: self.axes().1,
-            projection: if self.top {
+            lens_shift: self.lens_shift,
+            projection: if self.orthographic {
                 Projection::Orthographics
             } else {
                 Projection::Perspective
             },
-            fovy: if self.top {
-                distance
+            fovy: if self.orthographic {
+                2. * distance * self.half_height_ratio()
             } else {
-                45.0_f32.to_radians()
+                2. * self.half_height_ratio().atan()
             },
             z_near: 0.08 * scale.min(1.0),
             z_far: 35.0 * scale.max(1.0),
@@ -286,6 +283,7 @@ mod tests {
 
         // Top-down orthographic view also fits across aspects.
         replay.top = true;
+        replay.orthographic = true;
         for (w, h, label) in [
             (912.0, 750.0, "top 1440x900"),
             (450.0, 750.0, "top split-right"),
@@ -310,5 +308,37 @@ mod tests {
         replay.reset_camera();
         assert!(!replay.user_adjusted);
         assert_field_fits(&replay, 450.0, 750.0, "after reset in narrow split");
+    }
+}
+
+#[test]
+fn lens_zoom_keeps_eye_and_pointer_fixed_for_both_projections() {
+    let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(900., 600.));
+    for orthographic in [false, true] {
+        let mut replay = Replay {
+            orthographic,
+            ..Default::default()
+        };
+        let before = replay.build_camera(rect, replay.pan, 1., true);
+        let pointer = emath::vec2(120., 60.);
+        let anchor = vec3(
+            2. * pointer.x / rect.width(),
+            -2. * pointer.y / rect.height(),
+            0.,
+        );
+        let point = before.matrix().inverse().project_point3(anchor);
+        replay.zoom(pointer, rect, 1., true);
+        let after = replay.build_camera(rect, replay.pan, 1., true);
+        assert!(before.position.abs_diff_eq(after.position, 1e-5));
+        assert!(after.fovy < before.fovy);
+        assert!(after
+            .matrix()
+            .project_point3(point)
+            .abs_diff_eq(anchor, 0.0001));
+        replay.zoom(pointer, rect, -1., true);
+        assert!(replay
+            .build_camera(rect, replay.pan, 1., true)
+            .matrix()
+            .abs_diff_eq(before.matrix(), 1e-5));
     }
 }
