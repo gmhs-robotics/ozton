@@ -1,5 +1,6 @@
 //! WebGPU-backed 3D scene recording and viewport painting for Ozton Hub.
 pub(crate) mod lod;
+mod picking;
 mod presentation;
 mod textures;
 mod wgpu_pass;
@@ -167,6 +168,9 @@ impl Default for Camera3D {
 pub trait Camera {
     fn matrix(&self) -> Mat4;
     fn eye(&self) -> Vec3;
+    fn orbit_target(&self) -> Option<Vec3> {
+        None
+    }
 }
 
 impl Camera for Camera3D {
@@ -189,6 +193,10 @@ impl Camera for Camera3D {
     fn eye(&self) -> Vec3 {
         self.position
     }
+
+    fn orbit_target(&self) -> Option<Vec3> {
+        Some(self.target)
+    }
 }
 
 #[repr(C)]
@@ -205,11 +213,14 @@ pub(crate) struct TexturedDraw {
     pub indices: Vec<u16>,
 }
 
+type MeshDraw = (Arc<GpuMeshData>, Mat4, Option<Color>);
+
 pub(crate) struct ScenePass {
     pub view_proj: Mat4,
     pub camera_pos: Vec3,
+    pub orbit_target: Option<Vec3>,
     pub effects: Effects,
-    pub static_draws: Vec<(Arc<GpuMeshData>, Mat4, Option<Color>)>,
+    pub static_draws: Vec<MeshDraw>,
     pub triangles: Vec<GpuVertex>,
     pub lines: Vec<GpuVertex>,
     pub textured: Vec<TexturedDraw>,
@@ -220,6 +231,7 @@ impl ScenePass {
         Self {
             view_proj,
             camera_pos,
+            orbit_target: None,
             effects,
             static_draws: Vec::new(),
             triangles: Vec::new(),
@@ -251,10 +263,16 @@ pub fn surface_params(f: ozton_scene::materials::Finish, axis: usize) -> [f32; 4
 }
 
 pub fn set_camera(camera: &dyn Camera, effects: Effects) {
+    record_camera(camera, effects, camera.orbit_target());
+}
+
+pub(crate) fn record_camera(camera: &dyn Camera, effects: Effects, orbit_target: Option<Vec3>) {
     let vp = camera.matrix();
     let eye = camera.eye();
     ACTIVE_PASS.with(|cell| {
-        *cell.borrow_mut() = Some(ScenePass::new(vp, eye, effects));
+        let mut pass = ScenePass::new(vp, eye, effects);
+        pass.orbit_target = orbit_target;
+        *cell.borrow_mut() = Some(pass);
     });
 }
 

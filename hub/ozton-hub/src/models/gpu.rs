@@ -55,6 +55,14 @@ pub(crate) struct GpuMeshData {
     pub has_transparency: bool,
     pub vertices: Vec<GpuVertex>,
     pub indices: Vec<u32>,
+    pub bounds: (Vec3, Vec3),
+}
+
+fn vertex_bounds(vertices: &[GpuVertex]) -> (Vec3, Vec3) {
+    vertices.iter().map(|v| Vec3::from_array(v.pos)).fold(
+        (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+        |(min, max), point| (min.min(point), max.max(point)),
+    )
 }
 
 pub struct GpuMesh {
@@ -71,6 +79,7 @@ impl GpuMesh {
                 detail: None,
                 id: NEXT_MESH_ID.fetch_add(1, Ordering::Relaxed),
                 cull_back,
+                bounds: vertex_bounds(vertices),
                 has_transparency,
                 vertices: vertices.to_vec(),
                 indices,
@@ -86,6 +95,7 @@ impl GpuMesh {
                 detail: None,
                 id: NEXT_MESH_ID.fetch_add(1, Ordering::Relaxed),
                 cull_back: false,
+                bounds: vertex_bounds(&vertices),
                 has_transparency,
                 vertices,
                 indices,
