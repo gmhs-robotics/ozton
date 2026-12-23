@@ -15,6 +15,8 @@ In Ozton’s simulator, each bolted assembly shares one rigid physics body, whil
 | Omni wheels | 2, 2.75, 3.25, 4 in | Lateral rollers spin freely with optional per-roller inertia |
 | Traction wheels | 2.75, 3.25, 4 in | Continuous tread resists sideways motion |
 
+The built-in VEX foam fields use a provisional peak friction coefficient of 0.7137, from an incline test with four 4-inch omni wheels. Ozton uses it as the fallback for uncalibrated wheels and estimates sliding grip at about 0.612 using its existing sliding-to-peak ratio. The same test reported 0.6717 for a chassis with two omni wheels and two high-traction tires. That figure measures the combined setup and depends on how much weight each tire carries. [VEX Forum measurements](https://www.vexforum.com/t/anyone-have-friction-coefficient-of-vex-wheels/19261/19)
+
 To customize backlash, friction, motor resistance, or sensor limits without editing CAD meshes, merge entries under `configuration.components` in `cad/robot.ozcad/bundle.json`.
 
 <details>
