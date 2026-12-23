@@ -15,9 +15,19 @@ In Ozton’s simulator, each bolted assembly shares one rigid physics body, whil
 | Omni wheels | 2, 2.75, 3.25, 4 in | Lateral rollers spin freely with optional per-roller inertia |
 | Traction wheels | 2.75, 3.25, 4 in | Continuous tread resists sideways motion |
 
-The built-in VEX foam fields use a provisional peak friction coefficient of 0.7137, from an incline test with four 4-inch omni wheels. Ozton uses it as the fallback for uncalibrated wheels and estimates sliding grip at about 0.612 using its existing sliding-to-peak ratio. The same test reported 0.6717 for a chassis with two omni wheels and two high-traction tires. That figure measures the combined setup and depends on how much weight each tire carries. [VEX Forum measurements](https://www.vexforum.com/t/anyone-have-friction-coefficient-of-vex-wheels/19261/19)
+## Contact materials and slip
 
-To customize backlash, friction, motor resistance, or sensor limits without editing CAD meshes, merge entries under `configuration.components` in `cad/robot.ozcad/bundle.json`.
+Each collider has a surface material. Omni and traction wheels infer their tread material from the wheel type. A custom field can set `floor_material` and `wall_material`, and robot colliders and static obstacles accept `material`. Available materials include `eva_foam`, `omniwheel_rubber`, `traction_rubber`, `aluminum`, `steel`, `acetal`, `nylon`, `polycarbonate`, `acrylic`, and `field_plastic`.
+
+Wheel and rigid-body contacts use the same pair lookup. When a pair has no entry, Ozton estimates peak and sliding friction by taking the geometric mean of the corresponding reference coefficients. This is the friction combination rule used by Box2D. [Box2D friction documentation](https://box2d.org/documentation/md_simulation.html)
+
+The VEX foam and omniwheel rubber pair uses a breakaway coefficient of 0.7137 from an incline test with four 4-inch omni wheels. Its sliding coefficient of about 0.612 is an estimate. The test also reported 0.6717 for a chassis with two omni wheels and two high-traction tires. That result measures the combined setup and depends on the load carried by each tire. [VEX Forum measurements](https://www.vexforum.com/t/anyone-have-friction-coefficient-of-vex-wheels/19261/19)
+
+A separate pull test on worn wheels reported effective longitudinal grip of 0.65 for traction rubber on foam and acrylic, and 0.70 for omniwheel rubber on acrylic. These are approximate pair entries. Their sliding coefficients use the same estimated ratio as the incline entry. [VEX Forum locked-wheel pull test](https://www.vexforum.com/t/omni-wheel-vs-mecanum/48151/13)
+
+Older models still load. Material defaults replace the former global, collider, and per-wheel grip coefficients. Roller bearing resistance and rolling resistance are configured separately.
+
+To customize backlash, rolling resistance, motor resistance, or sensor limits without editing CAD meshes, merge entries under `configuration.components` in `cad/robot.ozcad/bundle.json`.
 
 <details>
 <summary>Example <code>configuration</code> component entries</summary>
@@ -29,7 +39,7 @@ To customize backlash, friction, motor resistance, or sensor limits without edit
       "intake-pinion": { "joint_id": "shaft-a", "backlash_rad": 0.012 }
     },
     "wheels": {
-      "wheel-body": { "mu_slide": 0.55, "peak_slip_mps": 0.07 }
+      "wheel-body": { "peak_slip_mps": 0.07 }
     },
     "motors": {
       "left-front": { "series_resistance_ohm": 0.08, "initial_temperature_c": 32.0 }

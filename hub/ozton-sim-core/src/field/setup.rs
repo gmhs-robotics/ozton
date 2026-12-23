@@ -10,17 +10,49 @@ pub struct Tile {
     pub grip_scale: f64,
 }
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "PieceMaterialInput")]
 pub struct PieceMaterial {
-    pub friction: f64,
+    pub material: crate::ContactMaterial,
     pub restitution: f64,
 }
 
 impl Default for PieceMaterial {
     fn default() -> Self {
         Self {
-            friction: 0.48,
+            material: crate::ContactMaterial::FieldPlastic,
             restitution: 0.14,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PieceMaterialInput {
+    material: crate::ContactMaterial,
+    restitution: f64,
+    #[serde(rename = "friction")]
+    _old_friction: Option<serde::de::IgnoredAny>,
+}
+
+impl Default for PieceMaterialInput {
+    fn default() -> Self {
+        let PieceMaterial {
+            material,
+            restitution,
+        } = PieceMaterial::default();
+        Self {
+            material,
+            restitution,
+            _old_friction: None,
+        }
+    }
+}
+
+impl From<PieceMaterialInput> for PieceMaterial {
+    fn from(input: PieceMaterialInput) -> Self {
+        Self {
+            material: input.material,
+            restitution: input.restitution,
         }
     }
 }
@@ -86,8 +118,6 @@ impl Setup {
         let c = self.components;
         if !c.placement_jitter_m.is_finite()
             || c.placement_jitter_m < 0.
-            || !c.pieces.friction.is_finite()
-            || c.pieces.friction < 0.
             || !(0.0..=1.).contains(&c.pieces.restitution)
             || c.tiles.iter().any(|t| {
                 !t.grip_scale.is_finite()

@@ -10,15 +10,15 @@ fn encoder_revs(world: &PhysicsWorld, port: u8) -> f64 {
 fn floor_material_changes_wheel_slip_against_the_perimeter() {
     use crate::field::FieldRegistry;
 
-    let run = |floor_friction| {
+    let run = |floor_material| {
         let mut spec = build_geared_drivetrain(WheelSurfaceKind::Omni, BatteryModelSpec::default());
         // Let the bumper carry the perimeter reaction while the wheels stay on the floor.
         spec.bodies[0].colliders[0].shape = ColliderShape::Box {
             half_extents_m: [0.14, 0.20, 0.03],
         };
-        spec.physics.mass_kg += 1.;
+        spec.bodies[0].mass_kg += 1.;
         let (field, mut geometry) = FieldRegistry::resolve("empty").unwrap();
-        geometry.floor_friction = floor_friction;
+        geometry.floor_material = floor_material;
         let start = (0., geometry.half_extents_m[1] - 0.4, 0.);
         let mut world = PhysicsWorld::from_parts(spec, field, geometry, start, 42);
         for _ in 0..50 {
@@ -36,8 +36,8 @@ fn floor_material_changes_wheel_slip_against_the_perimeter() {
         world.motors[0].velocity_rpm.abs()
     };
 
-    let low_grip_rpm = run(0.3);
-    let high_grip_rpm = run(0.9);
+    let low_grip_rpm = run(crate::ContactMaterial::Acetal);
+    let high_grip_rpm = run(crate::ContactMaterial::EvaFoam);
     assert!(
         low_grip_rpm > high_grip_rpm + 100.,
         "motor speed at the wall: {low_grip_rpm:.1} RPM on low grip, {high_grip_rpm:.1} RPM on high grip"
@@ -50,11 +50,8 @@ fn wheel_slip_causes_measurable_drift_and_imu_reduces_estimation_error() {
     // 1. Open-loop / motor-encoder-only odometry (no IMU, no lateral/ground tracking)
     // 2. Drive encoders + IMU heading
     // 3. Fidelity toggle `wheel_slip = false` (idealized grip)
-    let mut spec_realistic =
+    let spec_realistic =
         build_geared_drivetrain(WheelSurfaceKind::Omni, BatteryModelSpec::default());
-    // Realistic EVA foam tile longitudinal friction under aggressive V5 omniwheel maneuvers.
-    spec_realistic.physics.mu_long_peak = 0.65;
-    spec_realistic.physics.mu_long_slide = 0.48;
 
     let mut spec_no_slip = spec_realistic.clone();
     spec_no_slip.physics.fidelity.wheel_slip = false;
@@ -63,7 +60,10 @@ fn wheel_slip_causes_measurable_drift_and_imu_reduces_estimation_error() {
     let track_w = 2.0 * 0.164;
 
     let run_maneuver = |spec: SimRobotSpec| -> (f64, f64, f64, f64) {
-        let mut world = PhysicsWorld::new(spec, "empty", (0.0, 0.0, 0.0), 42).unwrap();
+        let (field, mut geometry) = crate::field::FieldRegistry::resolve("empty").unwrap();
+        // Use the same low-grip floor for both runs to force slip in the open field.
+        geometry.floor_material = crate::ContactMaterial::Acetal;
+        let mut world = PhysicsWorld::from_parts(spec, field, geometry, (0., 0., 0.), 42);
         for _ in 0..40 {
             world.step(0.001, true);
         }

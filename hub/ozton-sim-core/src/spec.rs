@@ -28,7 +28,7 @@ use thiserror::Error;
 
 use crate::{
     battery::BatteryModelSpec,
-    components::mechanical::wheels::{self, omni, traction},
+    components::mechanical::wheels::{self, omni},
     motor::MotorGearset,
 };
 

@@ -47,7 +47,7 @@ fn test_drivetrain_spec() -> SimRobotSpec {
             shape: ColliderShape::Box {
                 half_extents_m: [0.15, 0.16, 0.03],
             },
-            friction: 0.3,
+            material: None,
             restitution: 0.1,
             is_sensor: false,
             surface: ColliderSurface::Standard,
@@ -71,8 +71,6 @@ fn test_drivetrain_spec() -> SimRobotSpec {
             kind: WheelSurfaceKind::Omni,
             spin_axis_local: [-1.0, 0.0, 0.0],
             radius_m: r,
-            mu_long: None,
-            mu_lat: None,
         },
     );
     let j_right = add_wheel_assembly(
@@ -90,8 +88,6 @@ fn test_drivetrain_spec() -> SimRobotSpec {
             kind: WheelSurfaceKind::Omni,
             spin_axis_local: [-1.0, 0.0, 0.0],
             radius_m: r,
-            mu_long: None,
-            mu_lat: None,
         },
     );
     SimRobotSpec {

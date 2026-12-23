@@ -55,10 +55,8 @@ pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
             let mut changed = false;
             ui.table("physics_params_grid",|ui| {
                     changed |= param_row(ui, "Mass", &mut params.mass_kg, 0.5..=30.0, " kg");
-                    changed |= param_row(ui, "Longitudinal Grip (mu_long_peak)", &mut params.mu_long_peak, 0.1..=2.0, "");
-                    changed |= param_row(ui, "Omni Roller Friction (mu_lat_omni)", &mut params.mu_lat_omni, 0.01..=1.5, "");
+                    changed |= param_row(ui, "Dry Omni Roller Resistance", &mut params.roller_resistance, 0.01..=1.5, "");
                     changed |= param_row(ui, "Omni Roller Viscous Drag", &mut params.roller_viscous_drag, 0.0..=5.0, " N/(m/s)");
-                    changed |= param_row(ui, "Traction Lateral Grip", &mut params.mu_lat_traction, 0.1..=2.0, "");
                     changed |= param_row(ui, "Rolling Resistance (c_rr)", &mut params.rolling_resistance_coeff, 0.0..=0.40, "");
                     changed |= param_row(ui, "Linear Viscous Drag", &mut params.viscous_lin_drag, 0.0..=25.0, " N/(m/s)");
                     changed |= param_row(ui, "Transmission Efficiency", &mut params.transmission_efficiency, 0.2..=1.0, "");

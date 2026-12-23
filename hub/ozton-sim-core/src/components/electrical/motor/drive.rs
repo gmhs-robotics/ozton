@@ -8,8 +8,8 @@ impl MotorState {
     }
 
     pub(crate) fn back_emf_damping(&self) -> f64 {
-        STALL_CURRENT_RATIO * self.stall_torque_nm() * 60.0
-            / (core::f64::consts::TAU * self.max_rpm().max(1.0))
+        self.torque_per_amp() * self.back_emf_volts_per_rpm() * 60.0
+            / (core::f64::consts::TAU * self.circuit_resistance_ohm())
     }
 
     pub(crate) fn compute_loaded_torque_with_fidelity(
@@ -122,7 +122,7 @@ impl MotorState {
                     } else {
                         10.0 * V5_PID_PERIOD_S
                     };
-                    let volts_per_rpm = self.gearset.nominal_voltage_v() / max_rpm;
+                    let volts_per_rpm = self.back_emf_volts_per_rpm();
                     let correction = (target - actual_rpm) * volts_per_rpm / response_s;
                     let voltage =
                         target * volts_per_rpm + correction * load_time_s + self.vel_integral;
@@ -142,22 +142,27 @@ impl MotorState {
         }
 
         let mut v_cmd = self.latched_v_cmd.clamp(-v_max, v_max);
-        let v_nominal = self.gearset.nominal_voltage_v();
-        let back_emf = (actual_rpm / max_rpm) * v_nominal;
-        let i_rated_limit = self.gearset.rated_current_a();
-        let i_unconstrained_stall = i_rated_limit * STALL_CURRENT_RATIO;
-        let r_arm = v_nominal / i_unconstrained_stall + self.profile.series_resistance_ohm;
-        let mut target_current = (v_cmd - back_emf) / r_arm;
-        if target_current.abs() > i_max {
-            target_current = target_current.signum() * i_max;
-            v_cmd = (back_emf + target_current * r_arm).clamp(-v_max, v_max);
+        let back_emf = actual_rpm * self.back_emf_volts_per_rpm();
+        let resistance = self.circuit_resistance_ohm();
+        let mut target_current = (v_cmd - back_emf) / resistance;
+        let drive_limit = if current_limit_enabled
+            && self.gearset.is_exp()
+            && target_current * actual_rpm >= 0.
+        {
+            i_max.min(self.exp_motoring_limit_a(actual_rpm) * thermal_scale)
+        } else {
+            i_max
+        };
+        if target_current.abs() > drive_limit {
+            target_current = target_current.signum() * drive_limit;
+            v_cmd = (back_emf + target_current * resistance).clamp(-v_max, v_max);
         }
 
         let alpha = (dt / TAU_ELEC_S).min(1.0);
         self.filtered_current_a += (target_current - self.filtered_current_a) * alpha;
         let current = self.filtered_current_a.clamp(-i_max, i_max);
 
-        let mut torque = (current / i_rated_limit) * tau_stall;
+        let mut torque = self.shaft_torque(current);
         let omega = actual_rpm * core::f64::consts::TAU / 60.0;
         let max_power_w = self.gearset.max_power_w() * self.torque_scale * self.speed_scale;
         if omega.abs() > 0.5 && torque * omega > max_power_w {

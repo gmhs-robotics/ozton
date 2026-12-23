@@ -30,6 +30,15 @@ pub enum WheelSurfaceKind {
     Traction,
 }
 
+impl WheelSurfaceKind {
+    pub const fn contact_material(self) -> crate::ContactMaterial {
+        match self {
+            Self::Omni => crate::ContactMaterial::OmniwheelRubber,
+            Self::Traction => crate::ContactMaterial::TractionRubber,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "surface", rename_all = "snake_case")]
 pub enum ColliderSurface {
@@ -41,10 +50,6 @@ pub enum ColliderSurface {
         /// Unit spin axle in the parent rigid body's local frame.
         spin_axis_local: [f64; 3],
         radius_m: f64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        mu_long: Option<f64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        mu_lat: Option<f64>,
     },
 }
 
@@ -54,8 +59,9 @@ pub struct ColliderSpec {
     #[serde(default = "identity_quat")]
     pub local_quat_xyzw: [f64; 4],
     pub shape: ColliderShape,
-    #[serde(default = "default_friction")]
-    pub friction: f64,
+    /// When omitted, infer a wheel tread from the wheel kind or use aluminum.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<crate::ContactMaterial>,
     #[serde(default = "default_restitution")]
     pub restitution: f64,
     #[serde(default)]
@@ -64,9 +70,15 @@ pub struct ColliderSpec {
     pub surface: ColliderSurface,
 }
 
-fn default_friction() -> f64 {
-    0.35
+impl ColliderSpec {
+    pub fn contact_material(&self) -> crate::ContactMaterial {
+        self.material.unwrap_or_else(|| match self.surface {
+            ColliderSurface::Standard => crate::ContactMaterial::Aluminum,
+            ColliderSurface::AnisotropicWheel { kind, .. } => kind.contact_material(),
+        })
+    }
 }
+
 fn default_restitution() -> f64 {
     0.10
 }

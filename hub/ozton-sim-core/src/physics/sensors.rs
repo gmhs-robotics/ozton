@@ -116,7 +116,7 @@ impl PhysicsWorld {
                                 Some((
                                     hit.time_of_impact,
                                     hit.normal,
-                                    sim.colliders[h].user_data >= PIECE,
+                                    super::contact_materials::tag(&sim.colliders[h]) >= PIECE,
                                 ))
                             },
                         );

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use rapier3d_f64::prelude::{PhysicsWorld as RapierWorld, *};
 
 use super::{
+    contact_materials::collider_material,
     contacts::AnisotropicCollider,
     mechanics::MechanicalNetwork,
     world::{ROBOT, collider, pose},
@@ -49,8 +50,6 @@ impl RobotPhysics {
             link_id: String,
             kind: crate::WheelSurfaceKind,
             spin_axis_local: [f64; 3],
-            mu_long: Option<f64>,
-            mu_lat: Option<f64>,
         }
         let mut pending_wheels: Vec<PendingWheel> = Vec::new();
 
@@ -66,22 +65,20 @@ impl RobotPhysics {
             physics.links.insert(link.id.clone(), handle);
             for c in &link.colliders {
                 let is_aniso = matches!(c.surface, ColliderSurface::AnisotropicWheel { .. });
-                let mut cb = collider(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
-                    .friction(if is_aniso { 0.0 } else { c.friction })
-                    .restitution(c.restitution)
-                    .density(0.0)
-                    .sensor(c.is_sensor)
-                    .collision_groups(groups)
-                    .user_data(ROBOT);
-                if is_aniso {
-                    cb = cb.friction_combine_rule(CoefficientCombineRule::Min);
-                }
+                let cb = collider_material(
+                    collider(&c.shape, pose(c.local_pos_m, c.local_quat_xyzw))
+                        .restitution(c.restitution)
+                        .density(0.0)
+                        .sensor(c.is_sensor)
+                        .collision_groups(groups),
+                    ROBOT,
+                    c.contact_material(),
+                    is_aniso,
+                );
                 let col_h = sim.insert_collider(cb, Some(handle));
                 if let ColliderSurface::AnisotropicWheel {
                     kind,
                     spin_axis_local,
-                    mu_long,
-                    mu_lat,
                     ..
                 } = c.surface
                 {
@@ -91,8 +88,6 @@ impl RobotPhysics {
                         link_id: link.id.clone(),
                         kind,
                         spin_axis_local,
-                        mu_long,
-                        mu_lat,
                     });
                 }
             }
@@ -148,8 +143,6 @@ impl RobotPhysics {
             link_id,
             kind,
             spin_axis_local,
-            mu_long,
-            mu_lat,
         } in pending_wheels
         {
             let joint_match = robot
@@ -175,8 +168,6 @@ impl RobotPhysics {
                 wheel,
                 kind,
                 spin_axis_local: Vector::from(spin_axis_local).normalize_or(Vector::X),
-                mu_long,
-                mu_lat,
                 last_slip_mps: 0.0,
             });
         }

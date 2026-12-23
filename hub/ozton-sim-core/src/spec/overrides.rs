@@ -38,10 +38,6 @@ pub struct GearRelationOverride {
 pub struct WheelFrictionOverride {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<WheelSurfaceKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mu_long: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mu_lat: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -94,7 +90,7 @@ pub struct CadOverrides {
     /// Manual overrides for imported Onshape gear relations.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub gear_relations: BTreeMap<String, GearRelationOverride>,
-    /// Manual overrides for wheel surface kind (`Omni`/`Traction`) and roller friction coefficients.
+    /// Manual overrides for wheel surface kind (`Omni`/`Traction`) and its inferred tread material.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wheel_friction: BTreeMap<String, WheelFrictionOverride>,
     /// Manual overrides for future sensors (Distance laser origin, Rotation revolute joint, IMU).

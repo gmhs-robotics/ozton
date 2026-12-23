@@ -69,7 +69,8 @@ pub struct StaticObstacleSpec {
     pub pos_m: [f64; 3],
     pub quat_xyzw: [f64; 4],
     pub shape: ColliderShape,
-    pub friction: f64,
+    #[serde(default)]
+    pub material: crate::ContactMaterial,
     pub restitution: f64,
 }
 
@@ -140,13 +141,24 @@ pub struct FieldSpec {
     pub half_extents_m: [f64; 2],
     pub wall_height_m: f64,
     pub wall_thickness_m: f64,
-    pub floor_friction: f64,
+    #[serde(default = "default_floor_material")]
+    pub floor_material: crate::ContactMaterial,
+    #[serde(default = "default_wall_material")]
+    pub wall_material: crate::ContactMaterial,
     pub floor_restitution: f64,
     pub static_obstacles: Vec<StaticObstacleSpec>,
     pub goals: Vec<GoalSpec>,
     pub toggles: Vec<ToggleSpec>,
     pub zones: Vec<ZoneSpec>,
     pub pieces: Vec<GamePieceSpec>,
+}
+
+fn default_floor_material() -> crate::ContactMaterial {
+    crate::ContactMaterial::EvaFoam
+}
+
+fn default_wall_material() -> crate::ContactMaterial {
+    crate::ContactMaterial::FieldPlastic
 }
 
 /// Live dynamic state of one game piece in the simulation.

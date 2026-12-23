@@ -9,8 +9,11 @@
 
 use rapier3d_f64::prelude::*;
 
-use super::PhysicsWorld;
-use crate::spec::WheelSurfaceKind;
+use super::{
+    PhysicsWorld,
+    contact_materials::{is_wheel, material, tag},
+};
+use crate::{WheelSurfaceKind, friction_between};
 
 #[derive(Debug)]
 pub(super) struct AnisotropicCollider {
@@ -21,8 +24,6 @@ pub(super) struct AnisotropicCollider {
     pub wheel: crate::components::wheel::Wheel,
     pub kind: WheelSurfaceKind,
     pub spin_axis_local: Vector,
-    pub mu_long: Option<f64>,
-    pub mu_lat: Option<f64>,
     pub last_slip_mps: f64,
 }
 
@@ -45,6 +46,7 @@ impl PhysicsWorld {
                 continue;
             };
             let wheel_col_pose = *wheel_col.position();
+            let wheel_material = material(wheel_col);
             let wheel_rb = &self.engine.sim.bodies[entry.body];
             let wheel_pose = *wheel_rb.position();
             let wheel_com = wheel_rb.center_of_mass();
@@ -91,11 +93,13 @@ impl PhysicsWorld {
                     pair.collider1
                 };
                 let other = &self.engine.sim.colliders[other_col_h];
+                if is_wheel(other) {
+                    continue;
+                }
                 let other_body_h = other.parent();
-                let is_floor = other.user_data == super::world::FLOOR;
-                // Rapier supplies the normal load, but wheel tangential friction is solved here.
-                let surface_mu =
-                    (is_floor && fidelity.wheel_slip).then(|| other.friction().max(0.));
+                let is_floor = tag(other) == super::world::FLOOR;
+                let other_material = material(other);
+                let friction = friction_between(wheel_material, other_material);
 
                 for manifold in pair.manifolds() {
                     let mut j_n_sum = 0.0;
@@ -126,15 +130,22 @@ impl PhysicsWorld {
                     } else {
                         1.
                     };
-                    let j_n = j_n_sum * grip;
-                    let surface_cap = surface_mu.map_or(f64::INFINITY, |mu| mu * j_n);
-                    contacts.push((other_body_h, n, p_world, j_n, surface_cap));
+                    let traction_load = j_n_sum * grip.max(0.);
+                    let floor_load = if is_floor { j_n_sum } else { 0. };
+                    contacts.push((
+                        other_body_h,
+                        n,
+                        p_world,
+                        traction_load,
+                        floor_load,
+                        friction,
+                    ));
                 }
             }
 
             let mut max_wheel_slip = 0.0_f64;
 
-            for (other_body_h, n, p_world, j_n, surface_cap) in contacts {
+            for (other_body_h, n, p_world, traction_load, floor_load, friction) in contacts {
                 let v_a = self.engine.sim.bodies[entry.body].velocity_at_point(p_world);
                 let (v_b, other_inv_mass, other_com, other_ii, other_is_dynamic) =
                     if let Some(oh) = other_body_h {
@@ -194,8 +205,8 @@ impl PhysicsWorld {
                     if speed > 1e-6 {
                         let u = v_t / speed;
                         // An axle-end contact cannot roll about the tread.
-                        let mu = entry.mu_long.unwrap_or(params.mu_long_peak);
-                        let j_mag = (speed / eff_k(u)).min(mu * j_n).min(surface_cap);
+                        let mu = entry.wheel.traction(speed, friction);
+                        let j_mag = (speed / eff_k(u)).min(mu * traction_load);
                         (-u * j_mag, 0.0)
                     } else {
                         (Vector::ZERO, 0.0)
@@ -209,20 +220,14 @@ impl PhysicsWorld {
                     let v_roll = v_rel.dot(t_roll);
                     let v_lat = v_rel.dot(t_lat);
 
-                    let v_hub = self.engine.sim.bodies[entry.body].linvel() - v_b;
                     let patch = crate::components::wheel::Contact {
                         kind: entry.kind,
-                        peak: entry.mu_long,
-                        lateral: entry.mu_lat,
-                        normal_impulse: j_n,
-                        surface_cap,
+                        friction,
+                        normal_impulse: traction_load,
                         long_slip: v_roll,
                         lateral_slip: v_lat,
                         inv_mass_long: eff_k(t_roll),
                         inv_mass_lateral: eff_k(t_lat),
-                        hub_speed: v_hub.dot(t_roll),
-                        inv_mass_hub: sys_inv_mass,
-                        fixed_surface: !other_is_dynamic,
                     };
                     let roller = entry.rollers.as_mut().map(|bank| {
                         // The wheel cylinder's axis is local Y in Rapier.
@@ -245,7 +250,7 @@ impl PhysicsWorld {
                     {
                         let w_n = wb_mut.angvel().dot(n);
                         if w_n.abs() > 1e-4 {
-                            let scrub_cap = params.contact_scrub_radius_m * j_n;
+                            let scrub_cap = params.contact_scrub_radius_m * traction_load;
                             let scrub_imp = -(scrub_cap * (w_n / 0.35).tanh()) * n;
                             if let Some(ph) = entry.parent_body {
                                 self.engine.sim.bodies[ph].apply_torque_impulse(scrub_imp, true);
@@ -257,6 +262,20 @@ impl PhysicsWorld {
 
                     if other_is_dynamic && let Some(oh) = other_body_h {
                         self.engine.sim.bodies[oh].apply_impulse_at_point(-j_tan, p_world, true);
+                    }
+                }
+                if floor_load > 0. && a_proj_len >= 1e-4 {
+                    let wb = &mut self.engine.sim.bodies[entry.body];
+                    let radius = r_w.cross(n.cross(a_proj / a_proj_len)).dot(a_world).abs();
+                    let j = entry.wheel.rolling_impulse(
+                        &params,
+                        floor_load,
+                        radius,
+                        wb.angvel().dot(a_world),
+                        inv_i_body_ax,
+                    );
+                    if j != 0. {
+                        wb.apply_torque_impulse(a_world * j, true);
                     }
                 }
             }

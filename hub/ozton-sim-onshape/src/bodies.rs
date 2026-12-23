@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use ozton_sim_core::{
     CadBodySpec, CadWheelSpec, ColliderShape, ColliderSpec, ColliderSurface, DrivetrainOrigin,
-    MassBreakdown, WheelSurfaceKind, fit_custom_mesh_colliders, quat_from_z_to,
+    ContactMaterial, MaterialKind, MassBreakdown, WheelSurfaceKind, fit_custom_mesh_colliders, quat_from_z_to,
 };
 
 use crate::{
@@ -226,15 +226,13 @@ fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64
             half_height_m: width_m * 0.5,
             radius_m,
         },
-        friction: 0.0,
+        material: None,
         restitution: 0.05,
         is_sensor: false,
         surface: ColliderSurface::AnisotropicWheel {
             kind,
             spin_axis_local,
             radius_m,
-            mu_long: None,
-            mu_lat: None,
         },
     }
 }
@@ -262,6 +260,20 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
         return Vec::new();
     }
 
+    let material_name = p.material.to_ascii_lowercase();
+    let is_acrylic = ["acrylic", "plexiglass", "plexiglas", "pmma"]
+        .iter()
+        .any(|name| material_name.contains(name) || lower.contains(name));
+    let material = match crate::mass::classify_material(p).0 {
+        MaterialKind::Aluminum6061 => ContactMaterial::Aluminum,
+        MaterialKind::Steel | MaterialKind::StainlessSteel => ContactMaterial::Steel,
+        MaterialKind::AcetalDelrin => ContactMaterial::Acetal,
+        MaterialKind::Nylon => ContactMaterial::Nylon,
+        MaterialKind::Polycarbonate if is_acrylic => ContactMaterial::Acrylic,
+        MaterialKind::Polycarbonate => ContactMaterial::Polycarbonate,
+        _ => ContactMaterial::FieldPlastic,
+    };
+
     // For custom/non-boxy Onshape parts (curved gussets, cutouts, brackets, scoops), fit a tight
     // convex hull or precomputed VHACD convex decomposition once at import time. Boxy VEX parts
     // (C-channels, motors, Brain, Battery, sensors) use exact fast OBBs.
@@ -280,7 +292,7 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
                         local_pos_m: pos(local),
                         local_quat_xyzw: quat(local),
                         shape,
-                        friction: 0.35,
+                        material: Some(material),
                         restitution: 0.10,
                         is_sensor: false,
                         surface: ColliderSurface::Standard,
@@ -299,7 +311,7 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
         local_pos_m: pos(pose),
         local_quat_xyzw: quat(pose),
         shape: ColliderShape::Box { half_extents_m },
-        friction: 0.35,
+        material: Some(material),
         restitution: 0.10,
         is_sensor: false,
         surface: ColliderSurface::Standard,

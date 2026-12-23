@@ -59,16 +59,11 @@ pub struct PhysicsParams {
     pub com_offset_m: [f64; 3],
     /// Principal moments of inertia `[ixx, iyy, izz]` about CoM (kg*m^2).
     pub inertia_diag_kg_m2: [f64; 3],
-    /// Peak longitudinal tire/omni traction coefficient on EVA foam tiles.
-    pub mu_long_peak: f64,
-    /// Kinetic longitudinal sliding friction coefficient.
-    pub mu_long_slide: f64,
-    /// Lateral friction coefficient along free-spinning omniwheel rollers on EVA foam tiles.
-    pub mu_lat_omni: f64,
+    /// Normalized dry resistance to free omniwheel roller rotation.
+    #[serde(alias = "mu_lat_omni")]
+    pub roller_resistance: f64,
     /// Lateral viscous bearing damping along omniwheel rollers (N / (m/s) per wheel).
     pub roller_viscous_drag: f64,
-    /// Lateral friction coefficient for high-grip traction wheels.
-    pub mu_lat_traction: f64,
     /// Rolling resistance coefficient at wheel/foam contacts (`F_rr = c_rr * F_n`).
     pub rolling_resistance_coeff: f64,
     /// Linear aerodynamic / carpet viscous damping on chassis (N / (m/s)).
@@ -104,11 +99,8 @@ impl Default for PhysicsParams {
             mass_kg: 12.0 * LBS_TO_KG,
             com_offset_m: [0.0, 0.0, 0.06],
             inertia_diag_kg_m2: [0.08, 0.10, 0.14],
-            mu_long_peak: wheels::DEFAULT_PEAK_GRIP,
-            mu_long_slide: wheels::DEFAULT_SLIDING_GRIP,
-            mu_lat_omni: omni::DEFAULT_RESISTANCE,
+            roller_resistance: omni::DEFAULT_RESISTANCE,
             roller_viscous_drag: omni::DEFAULT_VISCOUS_DRAG,
-            mu_lat_traction: traction::DEFAULT_GRIP,
             rolling_resistance_coeff: wheels::DEFAULT_ROLLING_RESISTANCE,
             viscous_lin_drag: 0.25,
             viscous_yaw_drag: 0.12,
