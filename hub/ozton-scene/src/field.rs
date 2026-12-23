@@ -7,7 +7,7 @@ use std::{
 use glam::{Mat4, Quat, vec3};
 use ozton_sim_core::{
     field::{Alliance, CompetitionField, GamePieceKind, MatchMode},
-    fields::override_game::OverrideCompetitionField,
+    games::override_game::OverrideCompetitionField,
 };
 use serde::Deserialize;
 
@@ -22,7 +22,6 @@ pub struct Layout {
     tile_height: f32,
     tape_height: f32,
     loader: [f32; 2],
-    toggle_offset: f32,
     pub pins: [[String; 2]; 5],
     pub cups: [[String; 2]; 2],
     tags: BTreeMap<String, usize>,
@@ -138,17 +137,7 @@ impl Layout {
                 tag: Some(tag),
             });
         }
-        for toggle in spec.toggles {
-            let [x, y, h] = toggle.center_m.map(|v| v as f32);
-            let offset = |v: f32| {
-                if v == 0. {
-                    0.
-                } else {
-                    v + self.toggle_offset * v.signum()
-                }
-            };
-            let transform = tr(offset(x), h, -offset(y))
-                * Mat4::from_rotation_y(if x == 0. { 0. } else { FRAC_PI_2 });
+        for (_, transform) in toggle_mounts() {
             for root in ["toggle_mount", "toggle_bar"] {
                 out.push(Placement {
                     root,
@@ -175,4 +164,21 @@ impl Layout {
         }
         Ok(out)
     }
+}
+
+/// Use the same positive rotation about local X as the physics hinge.
+pub fn toggle_mounts() -> Vec<(String, Mat4)> {
+    OverrideCompetitionField
+        .build_spec(MatchMode::HeadToHead)
+        .toggles
+        .into_iter()
+        .map(|t| {
+            let [x, y, h] = t.center_m.map(|v| v as f32);
+            let [dx, dy, _] = t.hinge_axis.map(|v| v as f32);
+            (
+                t.quadrant,
+                Mat4::from_translation(vec3(x, h, -y)) * Mat4::from_rotation_y(dy.atan2(dx)),
+            )
+        })
+        .collect()
 }

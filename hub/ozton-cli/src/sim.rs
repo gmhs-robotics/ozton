@@ -31,7 +31,7 @@ fn resolve_field_id(spec: &SimRobotSpec, route: &str, field_opt: Option<&str>) -
         return field_id;
     }
     if route.to_ascii_lowercase().contains("skills") {
-        "override_skills".into()
+        ozton_sim_core::games::default_layout(true).id.into()
     } else {
         "empty".into()
     }

@@ -153,6 +153,12 @@ impl CompetitionField for ConfiguredField {
     fn name(&self) -> &str {
         self.base.name()
     }
+    fn default_alliance(&self, mode: MatchMode) -> Alliance {
+        self.base.default_alliance(mode)
+    }
+    fn referee(&self) -> Option<Box<dyn judging::Referee>> {
+        self.base.referee()
+    }
     fn components(&self) -> Option<&FieldComponents> {
         Some(&self.components)
     }
@@ -166,7 +172,7 @@ impl CompetitionField for ConfiguredField {
         toggles: &[DynamicToggleState],
         robots: &[RobotScorePose],
         auton_phase: bool,
-    ) -> ScoreBreakdown {
+    ) -> Option<ScoreBreakdown> {
         self.base
             .evaluate_score(spec, pieces, toggles, robots, auton_phase)
     }

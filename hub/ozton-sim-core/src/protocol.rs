@@ -44,6 +44,7 @@ pub const CMD_RESET_WORLD: u8 = 0x17;
 pub const CMD_RECHARGE_BATTERY: u8 = 0x18;
 pub const CMD_COOL_MOTORS: u8 = 0x19;
 pub const CMD_SET_FIDELITY: u8 = 0x1A;
+pub const CMD_GAME_ACTION: u8 = 0x1B;
 
 // V5 competition-control flags carried by SET_COMP and TruthSnapshot.
 pub const COMP_DISABLED: u32 = 1 << 0;
@@ -178,6 +179,7 @@ impl ControllerInput {
 
 #[derive(Clone, Debug)]
 pub enum HubCommand {
+    GameAction(String),
     SetCompetition(u32),
     Touch(i16, i16),
     ResetPose(f64, f64, f64),
@@ -436,6 +438,9 @@ pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
             f64::from_le_bytes(body[16..24].try_into().ok()?),
         )),
         CMD_SET_SPEED if !body.is_empty() => Some(HubCommand::SetSpeed(SimSpeed::decode(body))),
+        CMD_GAME_ACTION if (1..=64).contains(&body.len()) => Some(HubCommand::GameAction(
+            std::str::from_utf8(body).ok()?.to_owned(),
+        )),
         CMD_CONTROLLER => ControllerInput::decode(body).map(HubCommand::Controller),
         CMD_LOAD_PARAMS => serde_json::from_slice::<PhysicsParams>(body)
             .ok()

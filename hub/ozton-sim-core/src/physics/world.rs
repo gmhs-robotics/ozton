@@ -1,6 +1,6 @@
 //! Rapier 3D field construction in a Z-up field frame.
 
-use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+use core::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use rapier3d_f64::prelude::*;
 
@@ -8,23 +8,23 @@ use super::{
     FieldSpec,
     contact_materials::{MaterialHooks, collider_material},
 };
-use crate::{ColliderShape, ContactMaterial, GamePieceKind, GamePieceSpec, ToggleState};
+use crate::{ColliderShape, ContactMaterial, GamePieceSpec};
 
 pub(super) const G: f64 = 9.80665;
-pub(super) const SEAT: f64 = 25_f64.to_radians();
+
 pub(super) const ROBOT: u128 = 1;
 pub(super) const FLOOR: u128 = 2;
 pub(super) const WALL: u128 = 3;
-pub(super) const GOAL: u128 = 4;
-pub(super) const TOGGLE_BASE: u128 = 50;
-pub(super) const PIECE: u128 = 100;
+pub(super) const OBSTACLE: u128 = 1 << 32;
+pub(super) const GOAL: u128 = 2 << 32;
+pub(super) const TOGGLE_BASE: u128 = 3 << 32;
+pub(super) const PIECE: u128 = 4 << 32;
 
 /// The shared field, game pieces, and Rapier solver. Robot handles live in each robot binding.
 #[derive(Default)]
 pub(super) struct PhysicsScene {
     pub sim: rapier3d_f64::prelude::PhysicsWorld,
     pub pieces: Vec<RigidBodyHandle>,
-    pub nests: Vec<Option<ImpulseJointHandle>>,
     pub toggles: Vec<RigidBodyHandle>,
 }
 
@@ -60,67 +60,20 @@ pub(super) fn collider(shape: &ColliderShape, mut at: Pose) -> ColliderBuilder {
     c.position(at)
 }
 
-// An octagonal rim made of individual convex wedges leaves the opening hollow.
-fn ring(inner: f64, outer: f64, half_height: f64) -> ColliderBuilder {
-    let mut shapes = Vec::new();
-    for i in 0..8 {
-        let mut vertices = Vec::new();
-        for x in [inner, outer] {
-            for sign in [-1.0, 1.0] {
-                for z in [-half_height, half_height] {
-                    vertices.push(Vector::new(x, sign * x * (PI / 8.0).tan(), z));
-                }
-            }
-        }
-        if let Some(hull) = SharedShape::convex_hull(&vertices) {
-            shapes.push((
-                Pose::from_parts(
-                    Vector::ZERO,
-                    Rotation::from_rotation_z(i as f64 * FRAC_PI_4),
-                ),
-                hull,
-            ));
-        }
+impl GamePieceSpec {
+    pub(super) fn collider(
+        &self,
+        material: &crate::field::setup::PieceMaterial,
+    ) -> ColliderBuilder {
+        self.shape
+            .as_ref()
+            .map_or_else(
+                || self.default_collider(),
+                |shape| collider(shape, Pose::IDENTITY),
+            )
+            .mass(self.mass_kg)
+            .restitution(material.restitution)
     }
-    if shapes.is_empty() {
-        ColliderBuilder::cylinder(half_height, outer)
-    } else {
-        ColliderBuilder::compound(shapes)
-    }
-}
-
-fn piece_collider(
-    p: &GamePieceSpec,
-    material: &crate::field::setup::PieceMaterial,
-) -> ColliderBuilder {
-    let z_up = Rotation::from_rotation_x(FRAC_PI_2);
-    let cylinder = |h, r| {
-        (
-            Pose::from_parts(Vector::ZERO, z_up),
-            SharedShape::cylinder(h, r),
-        )
-    };
-    let (h, r) = (p.half_len_m, p.radius_m);
-    match p.kind {
-        GamePieceKind::Cup => {
-            // Hollow double-sided hexagonal rim + central divider (fast narrowphase & true pin nesting).
-            let mut shapes = vec![cylinder(0.002, r * 0.9)];
-            for i in 0..6 {
-                let q = Rotation::from_rotation_z(i as f64 * TAU / 6.0);
-                shapes.push((
-                    Pose::from_parts(q * Vector::X * (r * 0.9), q),
-                    SharedShape::cuboid(r * 0.11, r * 0.48, h),
-                ));
-            }
-            ColliderBuilder::compound(shapes)
-        }
-        GamePieceKind::Pin => {
-            ColliderBuilder::compound(vec![cylinder(h, r), cylinder(0.002, r * 1.95)])
-        }
-        _ => ColliderBuilder::cylinder(h, r).position(Pose::from_parts(Vector::ZERO, z_up)),
-    }
-    .mass(p.mass_kg)
-    .restitution(material.restitution)
 }
 
 impl PhysicsScene {
@@ -141,6 +94,31 @@ impl PhysicsScene {
         self.sim.step_with_events(&MaterialHooks, &());
     }
 
+    pub(super) fn insert_piece(
+        &mut self,
+        p: &GamePieceSpec,
+        material: &crate::field::setup::PieceMaterial,
+    ) {
+        let i = self.pieces.len();
+        let body = if p.static_body {
+            RigidBodyBuilder::fixed()
+        } else {
+            RigidBodyBuilder::dynamic()
+        };
+        let (handle, _) = self.sim.insert(
+            body.pose(pose(p.pos_m, p.quat_xyzw))
+                .linear_damping(0.12)
+                .angular_damping(0.65),
+            collider_material(
+                p.collider(material),
+                PIECE + i as u128,
+                material.material,
+                false,
+            ),
+        );
+        self.pieces.push(handle);
+    }
+
     fn build_field(&mut self, f: &FieldSpec, material: &crate::field::setup::PieceMaterial) {
         let [x, y] = f.half_extents_m;
         let (t, h) = (f.wall_thickness_m * 0.5, f.wall_height_m * 0.5);
@@ -155,6 +133,9 @@ impl PhysicsScene {
             ),
             None,
         );
+        // Mount the hinges on the perimeter body. Linked parts do not
+        // collide with their own support, but still contact robots and pieces.
+        let ground = self.sim.insert_body(RigidBodyBuilder::fixed());
         for s in [-1.0, 1.0] {
             for (dx, dy, px, py) in [(x + 2.0 * t, t, 0.0, s * (y + t)), (t, y, s * (x + t), 0.0)] {
                 self.sim.insert_collider(
@@ -164,127 +145,51 @@ impl PhysicsScene {
                         f.wall_material,
                         false,
                     ),
-                    None,
+                    Some(ground),
                 );
             }
         }
-        for o in &f.static_obstacles {
+        for (i, o) in f.static_obstacles.iter().enumerate() {
             self.sim.insert_collider(
                 collider_material(
                     collider(&o.shape, pose(o.pos_m, o.quat_xyzw)).restitution(o.restitution),
-                    GOAL,
+                    OBSTACLE + i as u128,
                     o.material,
                     false,
                 ),
                 None,
             );
         }
-        for g in &f.goals {
-            let [gx, gy] = g.center_m;
-            let base = g.riser_m + 0.002;
-            self.sim.insert_collider(
-                collider_material(
-                    ring(0.0, g.housing_half_m, base * 0.5).translation(Vector::new(
-                        gx,
-                        gy,
-                        base * 0.5,
-                    )),
-                    GOAL,
-                    ContactMaterial::FieldPlastic,
-                    false,
-                ),
-                None,
-            );
-            self.sim.insert_collider(
-                collider_material(
-                    ring(g.opening_radius_m, g.upper_half_m, (g.top_m - base) * 0.5)
-                        .translation(Vector::new(gx, gy, (g.top_m + base) * 0.5)),
-                    GOAL,
-                    ContactMaterial::FieldPlastic,
-                    false,
-                ),
-                None,
-            );
+        for (i, g) in f.goals.iter().enumerate() {
+            for builder in g.colliders() {
+                self.sim.insert_collider(
+                    collider_material(
+                        builder,
+                        GOAL + i as u128,
+                        ContactMaterial::FieldPlastic,
+                        false,
+                    ),
+                    None,
+                );
+            }
         }
-        let ground = self.sim.insert_body(RigidBodyBuilder::fixed());
         for (i, t) in f.toggles.iter().enumerate() {
-            let axis = Vector::from(t.hinge_axis).normalize_or(Vector::X);
-            let center = Vector::from(t.center_m);
-            let angle = seat_angle(t.initial_state);
-            let q = Rotation::from_rotation_arc(Vector::X, axis);
+            let (body, shape, hinge) = t.builders();
             let (bar, _) = self.sim.insert(
-                RigidBodyBuilder::dynamic()
-                    .pose(Pose::from_parts(
-                        center,
-                        Rotation::from_axis_angle(axis, angle),
-                    ))
-                    .angular_damping(1.2),
+                body,
                 collider_material(
-                    ColliderBuilder::cuboid(
-                        t.length_m * 0.5,
-                        t.face_width_m * 0.5,
-                        t.face_width_m * 0.36,
-                    )
-                    .position(Pose::from_parts(Vector::ZERO, q))
-                    .mass(0.36),
+                    shape,
                     TOGGLE_BASE + i as u128,
                     ContactMaterial::FieldPlastic,
                     false,
                 ),
             );
-            self.sim.insert_impulse_joint(
-                ground,
-                bar,
-                RevoluteJointBuilder::new(axis)
-                    .local_anchor1(center)
-                    .limits([-SEAT, SEAT]),
-            );
+            self.sim.insert_impulse_joint(ground, bar, hinge);
             self.toggles.push(bar);
         }
-        for (i, p) in f.pieces.iter().enumerate() {
-            let body = if p.static_body {
-                RigidBodyBuilder::fixed()
-            } else {
-                RigidBodyBuilder::dynamic()
-            };
-            let (handle, _) = self.sim.insert(
-                body.pose(pose(p.pos_m, p.quat_xyzw))
-                    .linear_damping(0.12)
-                    .angular_damping(0.65),
-                collider_material(
-                    piece_collider(p, material),
-                    PIECE + i as u128,
-                    material.material,
-                    false,
-                ),
-            );
-            self.pieces.push(handle);
+        for p in &f.pieces {
+            self.insert_piece(p, material);
         }
-        for (i, p) in f.pieces.iter().enumerate() {
-            self.nests.push(p.nested_in.and_then(|parent| {
-                let &a = self.pieces.get(parent)?;
-                let b = self.pieces[i];
-                let relative =
-                    self.sim.bodies[a].position().inverse() * *self.sim.bodies[b].position();
-                Some(
-                    self.sim.insert_impulse_joint(
-                        a,
-                        b,
-                        FixedJointBuilder::new()
-                            .local_frame1(relative)
-                            .contacts_enabled(false),
-                    ),
-                )
-            }));
-        }
-    }
-}
-
-pub(super) fn seat_angle(state: ToggleState) -> f64 {
-    match state {
-        ToggleState::Neutral => 0.0,
-        ToggleState::Red => -SEAT,
-        ToggleState::Blue => SEAT,
     }
 }
 

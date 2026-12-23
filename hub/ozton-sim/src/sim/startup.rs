@@ -102,11 +102,9 @@ impl SimWorld {
             .filter(|s| !s.is_empty())
             .or_else(|| pose_spec.and_then(|sp| sp.field_id.clone()))
             .unwrap_or_else(|| {
-                if route == "skills" {
-                    "override_skills".to_string()
-                } else {
-                    "override_match".to_string()
-                }
+                ozton_sim_core::games::default_layout(route == "skills")
+                    .id
+                    .to_owned()
             });
 
         let seed = std::env::var("OZTON_SIM_SEED")
@@ -123,8 +121,6 @@ impl SimWorld {
 
         if route.to_ascii_lowercase().contains("red") {
             physics.alliance = Alliance::Red;
-        } else {
-            physics.alliance = Alliance::Blue;
         }
 
         if let Ok(params_path) = std::env::var("OZTON_SIM_PARAMS_FILE")

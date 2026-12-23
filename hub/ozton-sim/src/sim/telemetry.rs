@@ -17,12 +17,13 @@ impl SimWorld {
             self.ipc.send_joints(&joints);
         }
 
-        // Emit 5 Hz score breakdown over IPC
+        // Emit 5 Hz score breakdown over IPC only for fields that implement scoring.
         if finished || now_ms - self.last_score_ms >= 200.0 {
             self.last_score_ms = now_ms;
             let auton_phase = (self.comp_status & COMP_AUTONOMOUS) != 0;
-            let score = self.physics.evaluate_score(auton_phase);
-            self.ipc.send_score(&score);
+            if let Some(score) = self.physics.evaluate_score(auton_phase) {
+                self.ipc.send_score(&score);
+            }
         }
 
         // Emit 5 Hz host resource usage and simulated power state.

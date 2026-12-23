@@ -69,6 +69,24 @@ Open the returned `log_path` in **Field → + Source → Replay recording…** t
 | `OZTON_SIM_NO_CURRENT_LIMIT=1` | Disable normal current limit |
 | `OZTON_SIM_NO_DRAG=1` | Disable rolling drag and stiction |
 
+## Referee and field actions
+
+Choose **Override Match** or **Override Skills** in a simulation. Expand **Referee and inspection** to see the measured size, motor budgets and calls from the [Override v2.2 manual](https://manuals.vex.com/pdf/vex-v5-override-game-manual-v2.2.pdf). A red whistle marks a finding. The rule number, time and decision distinguish a measured issue from a request for review.
+
+The field marks the recorded contact point. For a zone entry, a fading curtain connects the intersecting robot part to its clipped footprint. A raised arm can enter Midfield or a Load Zone without touching the floor. The autonomous line rule uses physical contact. The first finding of each kind stays visible for that period in the recording.
+
+During driver control, use **Field actions** to release a pin over the north or south loader. Both loaders share stock. An obstructed release leaves stock unchanged. Skills uses the red loaders and also allows autonomous releases. **Reset field** restores stock and clears calls. A controller script can include a release alongside normal inputs. For example, a blue driver run can use
+
+```json
+[{ "at_s": 1.0, "game_action": "north_blue" }]
+```
+
+The single-robot referee estimates standard event scores. It flags situations that require human judgment, including possession, intent, preloads and uncertain end states. It cannot certify physical parts, determine opponent interference or issue disqualifications. Inspection uses the solid colliders and motor connections in the model. Loader guides are fixed in their lowered position. Toggle detents, contact materials and settling tolerances are simulation estimates.
+
+### Adding a game
+
+Create a sibling of `override_game` under `hub/ozton-sim-core/src/games`. Register its `Layout` entries in `LAYOUTS`. Implement `CompetitionField` to supply the field, score and optional per-run `Referee`. Give convex zones stable IDs. The engine measures projections and contacts each physics step and checks release clearance before committing actions. Unscored fields can use the defaults. Provide the artwork and rendering adapter for new fixtures separately.
+
 ## Import your own Onshape robot
 
 1. Save your Onshape API keys (`access_key` and `secret_key`) in `~/.config/ozton/onshape.json` with `chmod 600`. *(Or set `ONSHAPE_ACCESS_KEY` and `ONSHAPE_SECRET_KEY`.)*

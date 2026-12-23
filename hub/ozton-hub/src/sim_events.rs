@@ -3,12 +3,13 @@ pub use ozton_scene::simulation::*;
 use crate::log::Session;
 pub fn field_layout(id: &str) -> Option<crate::scene::FieldLayout> {
     use crate::scene::FieldLayout;
-    match id {
-        "empty" | "calibration_arena" | "practice" => Some(FieldLayout::Empty),
-        "override_skills" | "skills" => Some(FieldLayout::Skills),
-        "override_match" | "match" | "override" => Some(FieldLayout::Match),
-        _ => None,
-    }
+    use ozton_sim_core::MatchMode;
+    let layout = ozton_sim_core::FieldRegistry::builtin(id)?;
+    Some(match layout.mode {
+        MatchMode::Practice => FieldLayout::Empty,
+        MatchMode::DriverSkills | MatchMode::CodingSkills => FieldLayout::Skills,
+        MatchMode::HeadToHead => FieldLayout::Match,
+    })
 }
 
 /// Scores carry the resolved layout, even if a field setup file supplied the material properties.

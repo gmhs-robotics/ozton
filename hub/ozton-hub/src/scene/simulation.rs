@@ -38,8 +38,15 @@ pub(crate) fn draw_sim(
         draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
     }
 
-    if let Some(sc) = score.filter(|_| layout != FieldLayout::Empty) {
-        draw_toggle_indicators(sc);
+    if layout != FieldLayout::Empty {
+        if dynamic_pieces.is_some() {
+            if let Some(assets) = assets {
+                draw_toggle_indicators(assets, score);
+            }
+        }
+        if let Some(score) = score {
+            field::draw_judgments(&score.referee);
+        }
     }
 
     // Draw true physics trail in bright cyan

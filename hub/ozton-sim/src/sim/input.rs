@@ -20,14 +20,19 @@ pub(super) fn load_controller_script(path: &Path) -> VecDeque<ControllerKeyframe
         let Some(at_s) = item.get("at_s").and_then(|v| v.as_f64()) else {
             continue;
         };
-        let Some(input_val) = item.get("input") else {
-            continue;
-        };
-        let Ok(input) = serde_json::from_value::<ControllerInput>(input_val.clone()) else {
-            continue;
-        };
-        if at_s.is_finite() {
-            frames.push(ControllerKeyframe { at_s, input });
+        let input = item
+            .get("input")
+            .and_then(|v| serde_json::from_value::<ControllerInput>(v.clone()).ok());
+        let game_action = item
+            .get("game_action")
+            .and_then(|v| v.as_str())
+            .map(str::to_owned);
+        if at_s.is_finite() && (input.is_some() || game_action.is_some()) {
+            frames.push(ControllerKeyframe {
+                at_s,
+                input,
+                game_action,
+            });
         }
     }
     frames.sort_by(|a, b| a.at_s.total_cmp(&b.at_s));
@@ -46,11 +51,23 @@ impl SimWorld {
         while let Some(front) = self.controller_script.front() {
             if now_s + 1e-9 >= front.at_s {
                 let kf = self.controller_script.pop_front().expect("checked front");
-                self.apply_controller_input(kf.input);
+                if let Some(input) = kf.input {
+                    self.apply_controller_input(input);
+                }
+                if let Some(id) = kf.game_action {
+                    self.game_action(&id);
+                }
             } else {
                 break;
             }
         }
+    }
+
+    fn game_action(&mut self, id: &str) {
+        if let Err(e) = self.physics.game_action(id) {
+            eprintln!("[ozton-sim] Field action rejected: {e}");
+        }
+        self.last_score_ms = self.physics.sim_time_s * 1000. - 200.;
     }
 
     pub(super) fn deliver_touch(&mut self, now_ms: f64) {
@@ -84,7 +101,9 @@ impl SimWorld {
                         self.controllers = self.controllers.map(ControllerInput::released);
                     }
                     self.comp_status = flags;
+                    self.update_competition();
                 }
+                HubCommand::GameAction(id) => self.game_action(&id),
                 HubCommand::Touch(x, y) => {
                     self.touch_queue.push_back(PendingTouch {
                         at_ms: now_ms,
