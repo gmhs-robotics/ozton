@@ -58,41 +58,6 @@ pub fn set_text(text: &str) -> bool {
     false
 }
 
-/// Reads plain text from the OS clipboard using `arboard`, falling back to `wl-paste` / `xclip`.
-#[allow(dead_code)]
-pub fn get_text() -> Option<String> {
-    if let Some(text) =
-        with_clipboard(|clipboard| clipboard.get_text().ok().filter(|text| !text.is_empty()))
-    {
-        return Some(text);
-    }
-    if cfg!(target_os = "linux") {
-        let try_read = |program: &str, args: &[&str]| -> Option<String> {
-            let out = Command::new(program)
-                .args(args)
-                .stdin(Stdio::null())
-                .stderr(Stdio::null())
-                .output()
-                .ok()?;
-            out.status
-                .success()
-                .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
-                .filter(|s| !s.is_empty())
-        };
-        if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|display| !display.is_empty()) {
-            if let Some(text) = try_read("wl-paste", &["--no-newline"]) {
-                return Some(text);
-            }
-        }
-        if let Some(text) = try_read("xclip", &["-selection", "clipboard", "-out"])
-            .or_else(|| try_read("xsel", &["--clipboard", "--output"]))
-        {
-            return Some(text);
-        }
-    }
-    None
-}
-
 /// Opens the directory containing `path` (or `path` itself if it is a directory) in the OS file manager.
 pub fn open_folder(path: &Path) {
     let dir = if path.is_dir() {

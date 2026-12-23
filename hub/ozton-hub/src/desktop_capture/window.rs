@@ -98,7 +98,6 @@ impl Window {
         View {
             rows: self.total as u64,
             bytes: checkpoint.bytes,
-            rejected: checkpoint.rejected,
             session,
             report,
             live_scene: None,
