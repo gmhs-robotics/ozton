@@ -70,10 +70,27 @@ pub(crate) enum Data {
 #[derive(Default)]
 pub(crate) struct Telemetry {
     pub session: Option<Arc<log::Session>>,
+    live_scene: Option<Arc<log::Session>>,
     pub report: Option<Arc<Value>>,
     pub streaming: bool,
     pub fallback_pose: Option<[f32; 3]>,
     pub layout: Option<scene::FieldLayout>,
+}
+
+impl Telemetry {
+    pub fn scene_session(&self, follow_live: bool) -> Option<&log::Session> {
+        if let Some(scene) = self.live_scene.as_deref().filter(|scene| {
+            follow_live
+                && self.streaming
+                && self
+                    .session
+                    .as_ref()
+                    .is_none_or(|history| scene.duration >= history.duration)
+        }) {
+            return Some(scene);
+        }
+        self.session.as_deref()
+    }
 }
 
 impl Tab {
@@ -106,18 +123,12 @@ impl Tab {
                 ..Default::default()
             }),
             Source::Simulation(sim) => {
-                let (session, report) =
-                    sim.view()
-                        .filter(|view| view.rows != 0)
-                        .map_or((None, None), |view| {
-                            (
-                                Some(Arc::clone(&view.session)),
-                                Some(Arc::clone(&view.report)),
-                            )
-                        });
+                let view = sim.view();
+                let history = view.as_ref().filter(|view| view.rows != 0);
                 Some(Telemetry {
-                    session,
-                    report,
+                    session: history.map(|v| Arc::clone(&v.session)),
+                    report: history.map(|v| Arc::clone(&v.report)),
+                    live_scene: view.and_then(|v| v.live_scene.clone()),
                     streaming: sim.running(),
                     layout: Some(sim.field_layout()),
                     fallback_pose: Some(sim.start_pose().map(|v| v as f32)),

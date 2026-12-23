@@ -40,7 +40,13 @@ fn reader_stops_at_the_flushed_checkpoint() {
         Condvar::new(),
     ));
     let view = Arc::new(Mutex::new(Arc::new(View::default())));
-    follow(File::open(path).unwrap(), progress, view.clone()).unwrap();
+    reader::follow(
+        File::open(path).unwrap(),
+        progress,
+        view.clone(),
+        Duration::ZERO,
+    )
+    .unwrap();
     let view = view.lock().unwrap();
     assert_eq!(view.rows, 1);
     assert_eq!(view.bytes, checkpoint.bytes);
@@ -77,4 +83,57 @@ fn producer_publishes_bursts_while_the_inspector_view_is_held() {
         assert_eq!((live.line, live.time), (saved.line, saved.time));
         assert_eq!(live.num("position_m"), saved.num("position_m"));
     }
+}
+
+#[test]
+fn simulation_publishes_latest_pose_and_sparse_display_without_joint_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sim.log");
+    let view = Arc::new(Mutex::new(Arc::new(View::default())));
+    let mut source = Vec::new();
+    ozton_sim_opt::recording::SimulationClock::new(None)
+        .unwrap()
+        .encode_source(&mut source)
+        .unwrap();
+    let mut writer = Recording::open_simulation(&path, Arc::clone(&view), &source).unwrap();
+    let mut bytes = Vec::new();
+    wire::encode(
+        &mut bytes,
+        "STREAM_CONTEXT",
+        None,
+        [("clock", Value::Text(wire::TRACKING_CLOCK))],
+    )
+    .unwrap();
+    writer.append(&bytes).unwrap();
+    frame(&mut bytes, 0);
+    writer.append(&bytes).unwrap();
+    let display = (0..12_000).map(|i| (i % 251) as u8).collect::<Vec<_>>();
+    crate::sim_events::encode_display_frames(&mut bytes, 1, &display).unwrap();
+    writer.append(&bytes).unwrap();
+
+    for tick in 1..5_000 {
+        frame(&mut bytes, tick);
+        writer.append(&bytes).unwrap();
+    }
+
+    bytes.clear();
+    wire::RobotPose::new(wire::PoseMethod::Truth, [0.25, 0.5, 0.0])
+        .encode(&mut bytes, Duration::from_secs(5), [])
+        .unwrap();
+    writer.append(&bytes).unwrap();
+    writer.finish().unwrap();
+
+    let published = view.lock().unwrap();
+    let history = &published.session;
+    let scene = published.live_scene.as_deref().unwrap();
+    assert!(history.rows.len() >= 5_000);
+    assert!(scene.rows.len() < 20);
+    assert_eq!(scene.origin, history.origin);
+    assert_eq!(scene.duration, history.duration);
+    assert_eq!(scene.tracking_offset_ms, Some(0.0));
+    assert_eq!(scene.tracking_offset_ms, history.tracking_offset_ms);
+    let truth = crate::sim_events::sim_truth_at(scene, 5.0).unwrap();
+    assert_eq!(truth.pose.x, 0.25);
+    let chunks = ozton_scene::simulation::display_chunks_at(scene, scene.duration).unwrap();
+    assert_eq!(crate::sim_events::decode_chunks(chunks).unwrap(), display);
 }

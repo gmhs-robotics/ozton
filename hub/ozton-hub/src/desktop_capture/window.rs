@@ -101,6 +101,7 @@ impl Window {
             rejected: checkpoint.rejected,
             session,
             report,
+            live_scene: None,
         }
     }
 }

@@ -26,7 +26,7 @@ impl Capture {
         let mut source = Vec::new();
         ozton_sim_opt::recording::SimulationClock::new(robot)?.encode_source(&mut source)?;
         Ok(Self {
-            file: Recording::open(path, view, "sim", &source)?,
+            file: Recording::open_simulation(path, view, &source)?,
         })
     }
 

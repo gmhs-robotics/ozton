@@ -439,6 +439,7 @@ pub(crate) fn draw(
         layout,
         None,
         true,
+        estimate_at(s, trail.cursor),
     );
 }
 
@@ -710,6 +711,7 @@ pub(crate) fn draw_sim(
     layout: FieldLayout,
     dynamic_pieces: Option<&[DynamicPiece]>,
     truth_3d: Option<TruthPose3D>,
+    estimate: Option<Pose>,
     bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
     score: Option<&ozton_sim_core::ScoreBreakdown>,
     show_screen: bool,
@@ -728,6 +730,7 @@ pub(crate) fn draw_sim(
             layout,
             dynamic_pieces,
             false,
+            estimate.filter(|_| layers[0]),
         );
     } else if let Some(assets) = assets {
         draw_field_maybe_dynamic(cfg, assets, layout, dynamic_pieces);
@@ -749,10 +752,7 @@ pub(crate) fn draw_sim(
         let ring = if colliding { RED } else { trail_color };
         outline_world(pose_3d, world, cfg, 0.012, ring);
         if layers[0] {
-            if let (Some(model), Some(pose)) = (
-                robot_model,
-                s.and_then(|session| registered_estimate(session, trail.cursor)),
-            ) {
+            if let (Some(model), Some(pose)) = (robot_model, estimate) {
                 // Only shift the planar pose. Keep the simulated height, tilt and joint angles.
                 let actual = Mat4::from_translation(ground(pose_3d.x, pose_3d.y, 0.0))
                     * Mat4::from_rotation_y(pose_3d.heading);
@@ -781,6 +781,7 @@ fn draw_inner(
     layout: FieldLayout,
     dynamic_pieces: Option<&[DynamicPiece]>,
     draw_estimate_chassis: bool,
+    estimate: Option<Pose>,
 ) {
     let t = trail.cursor;
     let reg = s.latest("LOCALIZATION_REGISTER", t);
@@ -869,11 +870,7 @@ fn draw_inner(
         outline(p, cfg, 0.03, GREEN);
         draw_sphere(ground(p.x, p.y, 0.03), 0.03, None, GREEN);
     }
-    if let Some(p) = if draw_estimate_chassis {
-        estimate_at(s, t)
-    } else {
-        registered_estimate(s, t).filter(|_| layers[0])
-    } {
+    if let Some(p) = estimate {
         if draw_estimate_chassis {
             if let Some(model) = robot_model {
                 model.draw_recorded(
