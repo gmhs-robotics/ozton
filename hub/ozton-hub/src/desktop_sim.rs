@@ -130,7 +130,7 @@ pub struct Sim {
     practice: practice::Practice,
     pads: gamepad::Gamepads,
     ui_controller: ControllerInput,
-    last_sent_controller: ControllerInput,
+    last_sent_controllers: [ControllerInput; 2],
     last_controller_send: Instant,
 }
 
@@ -159,7 +159,7 @@ impl Default for Sim {
             practice: Default::default(),
             pads: Default::default(),
             ui_controller: ControllerInput::default(),
-            last_sent_controller: ControllerInput::default(),
+            last_sent_controllers: [ControllerInput::idle(0), ControllerInput::idle(1)],
             last_controller_send: Instant::now(),
         }
     }
@@ -294,7 +294,7 @@ impl Sim {
 
     pub fn stop(&mut self) {
         self.ui_controller = ControllerInput::default();
-        self.last_sent_controller = ControllerInput::default();
+        self.last_sent_controllers = [ControllerInput::idle(0), ControllerInput::idle(1)];
         #[cfg(unix)]
         if let Some(bridge) = self.bridge.take() {
             self.last_capture = Some(bridge.capture_path.clone());
@@ -380,35 +380,31 @@ impl Sim {
         if !self.running() {
             return;
         }
-        let gamepad = self.pads.poll();
-        let active_sim_source = active_sim_source && ctx.input(|input| input.focused);
-        if !self.is_driver_active() {
-            self.ui_controller = ControllerInput::default();
-            self.last_sent_controller = ControllerInput::default();
-            return;
-        }
-        let kb = if active_sim_source && !ctx.wants_keyboard_input() {
-            poll_keyboard_controller(ctx)
-        } else {
-            ControllerInput::default()
-        };
-        let combined = if active_sim_source {
-            combine_controller(
-                combine_controller(gamepad, kb),
+        let mut inputs = self.pads.poll();
+        if self.is_driver_active() && active_sim_source && ctx.input(|input| input.focused) {
+            let keyboard = if ctx.wants_keyboard_input() {
+                ControllerInput::idle(0)
+            } else {
+                poll_keyboard_controller(ctx)
+            };
+            inputs[0] = combine_controller(
+                combine_controller(inputs[0], keyboard),
                 std::mem::take(&mut self.ui_controller),
-            )
+            );
         } else {
-            self.ui_controller = ControllerInput::default();
-            ControllerInput::default()
-        };
-        if combined != self.last_sent_controller
-            || self.last_controller_send.elapsed() >= CONTROLLER_SEND_INTERVAL
-        {
+            self.ui_controller = ControllerInput::idle(0);
+            inputs = inputs.map(ControllerInput::released);
+        }
+
+        let refresh = self.last_controller_send.elapsed() >= CONTROLLER_SEND_INTERVAL;
+        if refresh || inputs != self.last_sent_controllers {
             #[cfg(unix)]
             if let Some(bridge) = &self.bridge {
-                bridge.send(ipc::SimCommand::Controller(combined));
+                for input in inputs {
+                    bridge.send(ipc::SimCommand::Controller(input));
+                }
             }
-            self.last_sent_controller = combined;
+            self.last_sent_controllers = inputs;
             self.last_controller_send = Instant::now();
         }
     }
@@ -721,8 +717,8 @@ impl Sim {
 
     fn controller_widget(&mut self, ui: &mut eg::Ui, p: Palette) {
         let driver = self.is_driver_active();
-        let active_input = self.last_sent_controller;
-        ui.collapsing("Virtual V5 Controller", |ui| {
+        let active_input = self.last_sent_controllers[0];
+        ui.collapsing("Virtual primary controller", |ui| {
             if !driver {
                 ui.label(
                     eg::RichText::new("Switch to Driver Control to drive with keyboard or virtual controller.")
