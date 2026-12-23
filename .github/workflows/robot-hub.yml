@@ -35,7 +35,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: hub
@@ -51,19 +51,15 @@ jobs:
           test -n "$pin"
           rustup toolchain install "$pin" --profile minimal --component rust-src
           echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
-      - run: cargo check -p ozton-cli
-      - run: cargo check --locked -p ozton-hub
-      - run: cargo test -p ozton-analysis --lib
-      - run: cargo test --locked -p ozton-sim-onshape
-      - run: cargo test --locked -p ozton-scene
-      - run: cargo test --locked -p ozton-hub --bin ozton-hub
-      - run: cargo run --quiet -p ozton-cli -- capabilities
+      - run: bash check-boundaries.sh
+      - run: cargo check --workspace --all-targets --locked
+      - run: cargo test --workspace --locked
+      - run: cargo test --manifest-path ozton-sim/Cargo.toml --locked --lib
+      - run: cargo run --locked --quiet -p ozton-cli -- capabilities
       - run: |
-          printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo run --quiet -p ozton-cli -- serve
+          printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo run --locked --quiet -p ozton-cli -- serve
       - run: |
-          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo run --quiet -p ozton-cli -- mcp
-      - run: cargo test --locked -p ozton-robot
-      - run: cargo test --locked -p ozton-v5 --lib
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo run --locked --quiet -p ozton-cli -- mcp
 
   windows:
     runs-on: windows-2025
