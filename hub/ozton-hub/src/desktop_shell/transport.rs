@@ -32,7 +32,7 @@ impl Hub {
         };
         let clock = |t| {
             div()
-                .font_family("monospace")
+                .font_family(crate::theme::mono_font())
                 .text_size(px(12.))
                 .child(timestamp(t))
         };
@@ -163,6 +163,14 @@ impl Hub {
             .bg(p.panel)
             .border_t_1()
             .border_color(p.border)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    let items = hub.transport_menu_items(id, duration, live);
+                    hub.open_context_menu(e.position, items, w, cx);
+                }),
+            )
             .child(div().flex_none().child(left))
             .child(track)
             .child(div().flex_none().child(right))

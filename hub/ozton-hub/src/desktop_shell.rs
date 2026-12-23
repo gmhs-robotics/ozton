@@ -1,15 +1,19 @@
 //! Native GPUI application lifecycle and workspace routing.
+mod brain_overlay;
 mod commands;
+mod context_menu;
 mod detached;
 mod dialogs;
 pub(crate) mod form;
 mod gestures;
 mod header;
 mod icons;
+mod inspector_window;
 mod launch;
 mod markers;
 mod navigator;
 mod pages;
+mod scoreboard;
 mod sessions;
 mod shortcuts;
 mod toolbar;
@@ -46,6 +50,9 @@ use crate::{
 };
 struct Hub {
     menu: Option<Menu>,
+    context_menu: Option<context_menu::ContextMenu>,
+    brain: brain_overlay::BrainState,
+    inspector_window_open: bool,
     detached: HashSet<u64>,
     model: Model,
     fields: Fields,
@@ -58,6 +65,8 @@ struct Hub {
 pub(crate) fn run() {
     gpui_platform::application().run(|cx| {
         gpui_component::init(cx);
+        crate::theme::init_fonts(cx);
+        crate::theme::apply_fonts(cx);
         let bounds = Bounds::centered(None, size(px(1340.), px(840.)), cx);
         cx.open_window(
             WindowOptions {
@@ -105,6 +114,9 @@ pub(crate) fn run() {
                     Hub {
                         model,
                         menu: None,
+                        context_menu: None,
+                        brain: brain_overlay::BrainState::default(),
+                        inspector_window_open: false,
                         detached: HashSet::new(),
                         fields: Fields::default(),
                         focus,
@@ -171,10 +183,12 @@ impl Render for Hub {
                 Some(window),
                 cx,
             );
+            crate::theme::apply_fonts(cx);
         }
         let p = Palette::new(m.prefs.light, m.prefs.accent);
 
         self.sync_views(cx);
+        self.sync_brain_window(cx);
         let content = self.workspace(p, window, cx);
         if std::mem::take(&mut self.fields.changed) {
             for view in self.views.values_mut() {
@@ -183,12 +197,15 @@ impl Render for Hub {
             cx.notify();
         }
         self.fields.finish(cx);
+        let ctx_menu = self.render_context_menu(p, window, cx);
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(p.bg)
             .text_color(p.text)
+            .font_family(crate::theme::ui_font())
             .text_size(px(13. * scale))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
@@ -196,8 +213,16 @@ impl Render for Hub {
                 hub.keys.pressed.remove(&e.keystroke.key);
                 hub.keys.modifiers = e.keystroke.modifiers;
             }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|hub, e: &MouseDownEvent, w, cx| {
+                    let items = hub.global_menu_items();
+                    hub.open_context_menu(e.position, items, w, cx);
+                }),
+            )
             .on_mouse_up(MouseButton::Left, cx.listener(Self::release_pad))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_pad))
             .child(content)
+            .children(ctx_menu)
     }
 }

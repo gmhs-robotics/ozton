@@ -68,15 +68,19 @@ impl Hub {
                     );
                 }
                 center = center.child(
-                    inspector.child(
-                        div()
-                            .id(("page", page as usize))
-                            .flex_1()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .p_4()
-                            .child(fields),
-                    ),
+                    inspector
+                        .child(
+                            div()
+                                .id(("page", page as usize))
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .p_3()
+                                .child(fields),
+                        )
+                        .when(scene && page == Page::Field, |el| {
+                            el.child(self.field_inspector_footer(p, cx))
+                        }),
                 );
             }
             root = root.child(center);
@@ -112,6 +116,93 @@ impl Hub {
             root = root.child(self.dialog(p, w, cx));
         }
         root
+    }
+    fn field_inspector_footer(&self, p: Palette, cx: &Context<Self>) -> Div {
+        use brain_overlay::BrainDock;
+        let dock = self.brain.dock;
+        let pill = |id: &'static str, label: &'static str, active: bool, target: BrainDock| {
+            div()
+                .id(id)
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .h(px(24.))
+                .rounded(px(4.))
+                .cursor_pointer()
+                .text_size(px(11.))
+                .font_weight(if active {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .bg(if active { p.raised } else { rgba(0x00000000) })
+                .text_color(if active { p.accent } else { p.muted })
+                .hover(move |s| s.bg(p.raised).text_color(p.text))
+                .child(label)
+                .on_click(cx.listener(move |hub, _, _, cx| {
+                    hub.brain.dock = target;
+                    cx.notify();
+                }))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .border_t_1()
+            .border_color(p.border)
+            .bg(p.panel)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(p.dim)
+                            .child("V5 Brain"),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .gap_0p5()
+                            .p_0p5()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(p.border)
+                            .bg(p.bg)
+                            .child(pill("br-corner", "Corner", dock == BrainDock::Corner, BrainDock::Corner))
+                            .child(pill("br-pop", "Pop out", dock == BrainDock::PopOut, BrainDock::PopOut))
+                            .child(pill("br-hide", "Hide", dock == BrainDock::Hidden, BrainDock::Hidden)),
+                    ),
+            )
+            .child(
+                div()
+                    .id("open-tech-inspector")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .h(px(30.))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(p.border)
+                    .bg(p.raised)
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.text)
+                    .hover(move |s| s.border_color(p.outline))
+                    .child(icon("info", p.accent))
+                    .child("Full Robot Inspector…")
+                    .on_click(cx.listener(|hub, _, _, cx| {
+                        hub.open_tech_inspector(cx);
+                    })),
+            )
     }
     fn status(&self, p: Palette, cx: &Context<Self>) -> Div {
         let m = &self.model;

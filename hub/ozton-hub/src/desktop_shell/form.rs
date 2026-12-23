@@ -98,7 +98,7 @@ impl<'a, 'b> Form<'a, 'b> {
         self.push(
             div()
                 .min_w_0()
-                .font_family("monospace")
+                .font_family(crate::theme::mono_font())
                 .child(label.to_string()),
         )
     }

@@ -38,7 +38,15 @@ impl Hub {
                         hub.focus.focus(w, cx);
                         hub.model.field.focus(id);
                         cx.notify();
-                    })),
+                    }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
+                            cx.stop_propagation();
+                            let items = hub.tab_menu_items(id);
+                            hub.open_context_menu(e.position, items, w, cx);
+                        }),
+                    ),
             );
         }
         div()

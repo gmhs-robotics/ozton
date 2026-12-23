@@ -1,8 +1,10 @@
+use gpui::{div, prelude::*, px, FontWeight};
+
 use super::super::{Data, Source, Tab};
 use crate::{theme, Form};
 
 impl Tab {
-    /// Plate 02 structured top summary in the Inspector: ROBOT POSE (X, Y, Heading) + DISPLAY.
+    /// Compact 3-column live pose summary (less visual clutter, monospace numbers).
     pub(super) fn summary_inspector(&mut self, ui: &mut Form) {
         if let Some(Data::Telemetry(data)) = &self.data {
             let pose = data.session.as_ref().and_then(|s| {
@@ -13,23 +15,60 @@ impl Tab {
                     })
             });
             let pose = pose.or_else(|| data.fallback_pose.map(|[x, y, h]| (x, y, h)));
-            theme::inspector_eyebrow(ui, "ROBOT POSE");
-            match pose {
-                Some((x, y, h)) => {
-                    theme::inspector_row(ui, "X", &format!("{:.1} in", x * 39.3701), true);
-                    theme::inspector_row(ui, "Y", &format!("{:.1} in", y * 39.3701), true);
-                    theme::inspector_row(ui, "Heading", &format!("{:.1}°", h.to_degrees()), true);
-                }
-                None => {
-                    theme::inspector_row(ui, "X", "—", false);
-                    theme::inspector_row(ui, "Y", "—", false);
-                    theme::inspector_row(ui, "Heading", "—", false);
-                }
-            }
+            let p = ui.p;
+            let (xv, yv, hv, ok) = match pose {
+                Some((x, y, h)) => (
+                    format!("{:.1}\"", x * 39.3701),
+                    format!("{:.1}\"", y * 39.3701),
+                    format!("{:.0}°", h.to_degrees()),
+                    true,
+                ),
+                None => ("—".into(), "—".into(), "—".into(), false),
+            };
+            let cell = |label: &'static str, value: String| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .py_1p5()
+                    .px_1()
+                    .rounded_md()
+                    .bg(p.bg)
+                    .border_1()
+                    .border_color(p.border)
+                    .child(div().text_size(px(10.)).text_color(p.dim).child(label))
+                    .child(
+                        div()
+                            .font_family(theme::mono_font())
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(if ok { p.text } else { p.dim })
+                            .child(value),
+                    )
+            };
+            ui.push(
+                div()
+                    .flex()
+                    .w_full()
+                    .gap_1p5()
+                    .child(cell("X", xv))
+                    .child(cell("Y", yv))
+                    .child(cell("ANGLE", hv)),
+            );
+        }
+    }
 
-            theme::inspector_eyebrow(ui, "DISPLAY");
-            self.replay
-                .display_inspector_rows(ui, self.default_view(), data.layout);
+    pub(super) fn display_card(&mut self, ui: &mut Form) {
+        if let Some(Data::Telemetry(data)) = &self.data {
+            let default_view = self.default_view();
+            let layout = data.layout;
+            ui.card_section("Display", false, |ui| {
+                self.replay
+                    .display_inspector_rows(ui, default_view, layout);
+                self.replay.overlay_menu(ui);
+            });
         }
     }
 
@@ -41,21 +80,19 @@ impl Tab {
                 }
                 if let Source::Replay { run, index } = &self.source {
                     if let Some(streams) = run.stream_timing.get(*index) {
-                        self.replay.recording_timing(ui, streams);
+                        ui.card_section("Timing", false, |ui| {
+                            self.replay.recording_timing(ui, streams);
+                        });
                     }
                 }
                 if let (Some(session), Some(report)) = (&data.session, &data.report) {
-                    let interactive = matches!(&self.source, Source::Simulation(_))
-                        && data.streaming
-                        && self.replay.follow_live;
-                    if let Some((x, y)) = self.replay.brain_screen.panel(ui, interactive) {
-                        if let Source::Simulation(sim) = &self.source {
-                            sim.touch(x, y);
-                        }
-                    }
-                    self.replay.inspector(ui, session, report);
+                    ui.card_section("Details & logs", false, |ui| {
+                        self.replay.inspector(ui, session, report);
+                    });
                 } else if let Source::Usb(live) = &self.source {
-                    live.inspector(ui);
+                    ui.card_section("USB details", false, |ui| {
+                        live.inspector(ui);
+                    });
                 }
             }
             Some(Data::Camera(camera)) => {

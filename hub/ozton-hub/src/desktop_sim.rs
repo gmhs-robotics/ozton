@@ -445,164 +445,163 @@ impl Sim {
         let p = ui.p;
         let mut review_capture = None;
 
-        // 1. Field selector
-        let field_label = if self.use_custom_field {
-            "Custom field".to_owned()
-        } else {
-            field_display_name(&self.field_id).to_owned()
-        };
-        ui.enabled(!self.running() && !self.building(), |ui| {
-            ui.menu(field_label, |ui| {
-                for &id in FieldRegistry::list_ids() {
-                    let selected = !self.use_custom_field && self.field_id == id;
-                    if ui.action(true, selected, field_display_name(id)) {
-                        self.use_custom_field = false;
-                        self.field_id = id.to_owned();
+        // 1. Live status + primary action card
+        ui.panel(|ui| {
+            if self.building() {
+                ui.colored_label(p.yellow, "Building simulator…");
+            } else if self.running() {
+                if let Some(s) = self.status() {
+                    if s.colliding {
+                        ui.colored_label(p.yellow, "● Contact");
+                    } else if (s.comp_status & 0x01) != 0 {
+                        ui.colored_label(p.yellow, "● Disabled");
+                    } else if (s.comp_status & 0x02) != 0 {
+                        ui.colored_label(p.green, "● Autonomous");
+                    } else {
+                        ui.colored_label(p.blue, "● Driver control");
+                    }
+                    if let Some(left) = self.match_time_left_s(s.time_s) {
+                        ui.strong(if left <= 0.0 {
+                            "Match over".to_owned()
+                        } else {
+                            format!("{left:.0}s remaining")
+                        });
+                    }
+                } else {
+                    ui.colored_label(p.yellow, "Starting…");
+                }
+            } else {
+                ui.weak("Ready to run");
+            }
+
+            let can_run = root.is_some() && !self.building();
+            let run_label = if self.running() {
+                "Restart"
+            } else {
+                match self.mode {
+                    SimMode::Autonomous => "Start Auton",
+                    SimMode::Driver => "Start Driver",
+                    SimMode::Disabled => "Start Sim",
+                    SimMode::Match => "Start Match",
+                }
+            };
+            ui.row(|ui| {
+                if ui.enabled(can_run, |ui| ui.primary(run_label)) {
+                    if let Some(root) = root {
+                        self.start(root);
                     }
                 }
-                if ui.action(true, self.use_custom_field, "Custom JSON/YAML…") {
-                    self.use_custom_field = true;
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Field spec", &["json", "yaml", "yml"])
-                        .pick_file()
-                    {
-                        self.custom_field_path = path.display().to_string();
-                    }
+                if self.running() && ui.button("Stop") {
+                    self.stop();
                 }
             });
 
-            if self.use_custom_field {
-                ui.text(&mut self.custom_field_path, "Path to field JSON/YAML…");
-                if ui.button("Browse…") {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .add_filter("Field spec", &["json", "yaml", "yml"])
-                        .pick_file()
-                    {
-                        self.custom_field_path = path.display().to_string();
+            // Live competition state switch when running — prominent and 1-click!
+            if self.running() {
+                if let Some(bridge) = &self.bridge {
+                    let comp = self
+                        .status()
+                        .map_or(ozton_sim_core::competition::DISABLED, |s| s.comp_status);
+                    let is_disabled = (comp & 0x01) != 0;
+                    let is_auton = !is_disabled && (comp & 0x02) != 0;
+                    let is_driver = !is_disabled && (comp & 0x02) == 0;
+                    ui.segmented(|ui| {
+                        if ui.seg_button("Off", is_disabled, p.yellow, gpui::rgb(0x121317)) {
+                            self.practice.active = None;
+                            bridge.send(ipc::SimCommand::SetCompetition(
+                                ozton_sim_core::competition::DISABLED,
+                            ));
+                        }
+                        if ui.seg_button("Auton", is_auton, p.green, gpui::rgb(0x121317)) {
+                            self.practice.active = None;
+                            bridge.send(ipc::SimCommand::SetCompetition(
+                                ozton_sim_core::competition::AUTONOMOUS,
+                            ));
+                        }
+                        if ui.seg_button("Driver", is_driver, p.blue, gpui::rgb(0xFFFFFF)) {
+                            self.practice.active = None;
+                            bridge.send(ipc::SimCommand::SetCompetition(
+                                ozton_sim_core::competition::DRIVER,
+                            ));
+                        }
+                    });
+                    ui.row(|ui| {
+                        if ui.button("Reset robot") {
+                            let [x, y, h] = self.start_pose();
+                            bridge.send(ipc::SimCommand::ResetPose(x, y, h));
+                        }
+                        if ui.button("Reset field") {
+                            bridge.send(ipc::SimCommand::ResetWorld);
+                        }
+                    });
+                }
+            }
+        });
+
+        // 2. When stopped, show clear Field, Mode, and Start Position cards!
+        if !self.running() && !self.building() {
+            ui.panel(|ui| {
+                ui.weak("Field");
+                ui.row(|ui| {
+                    for &id in FieldRegistry::list_ids() {
+                        let selected = !self.use_custom_field && self.field_id == id;
+                        if ui.action(true, selected, field_display_name(id)) {
+                            self.use_custom_field = false;
+                            self.field_id = id.to_owned();
+                        }
+                    }
+                    if ui.action(true, self.use_custom_field, "Custom…") {
+                        self.use_custom_field = true;
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("Field spec", &["json", "yaml", "yml"])
+                            .pick_file()
+                        {
+                            self.custom_field_path = path.display().to_string();
+                        }
+                    }
+                });
+                if self.use_custom_field {
+                    ui.text(&mut self.custom_field_path, "Field JSON/YAML path…");
+                }
+            });
+            self.mode_and_start(ui);
+        }
+
+        // 3. Sim settings (speed + physics) tucked cleanly into a collapsible card
+        ui.card_section("Sim settings", false, |ui| {
+            ui.weak("Speed");
+            let prev_speed = self.speed;
+            ui.segmented(|ui| {
+                for s in SimSpeed::ALL {
+                    ui.seg(&mut self.speed, s, s.label(), p.accent, p.on_action);
+                }
+            });
+            if self.speed != prev_speed {
+                if let Some(bridge) = &self.bridge {
+                    bridge.send(ipc::SimCommand::SetSpeed(self.speed.to_protocol()));
+                }
+            }
+            ui.separator();
+            ui.weak("Physics");
+            self.physics_settings(ui);
+            if !self.running() {
+                if let Some(path) = self
+                    .capture_path()
+                    .filter(|p| p.is_file())
+                    .map(Path::to_path_buf)
+                {
+                    ui.separator();
+                    if ui.button("Open last log") {
+                        review_capture = Some(path);
                     }
                 }
             }
         });
-        self.setup(ui);
-
-        // 4. Speed selector
-        let prev_speed = self.speed;
-        ui.menu(self.speed.label(), |ui| {
-            for s in SimSpeed::ALL {
-                ui.choice(&mut self.speed, s, s.label());
-            }
-        });
-        if self.speed != prev_speed {
-            if let Some(bridge) = &self.bridge {
-                bridge.send(ipc::SimCommand::SetSpeed(self.speed.to_protocol()));
-            }
-        }
-
-        // 5. Run / Rebuild / Stop
-        let can_run = root.is_some() && !self.building();
-        let run_label = if self.running() {
-            "Restart"
-        } else {
-            match self.mode {
-                SimMode::Autonomous => "Run Auton",
-                SimMode::Driver => "Run Driver",
-                SimMode::Disabled => "Start Sim",
-                SimMode::Match => "Run match",
-            }
-        };
-        if ui.enabled(can_run, |ui| ui.primary(run_label)) {
-            if let Some(root) = root {
-                self.start(root);
-            }
-        }
-
-        if self.running() {
-            if ui.button("Stop") {
-                self.stop();
-            }
-            if let Some(bridge) = &self.bridge {
-                let comp = self
-                    .status()
-                    .map_or(ozton_sim_core::competition::DISABLED, |s| s.comp_status);
-                let is_disabled = (comp & 0x01) != 0;
-                let is_auton = !is_disabled && (comp & 0x02) != 0;
-                let is_driver = !is_disabled && (comp & 0x02) == 0;
-
-                if ui.action(true, is_disabled, "Disabled") {
-                    self.practice.active = None;
-                    bridge.send(ipc::SimCommand::SetCompetition(
-                        ozton_sim_core::competition::DISABLED,
-                    ));
-                }
-                if ui.action(true, is_auton, "Autonomous") {
-                    self.practice.active = None;
-                    bridge.send(ipc::SimCommand::SetCompetition(
-                        ozton_sim_core::competition::AUTONOMOUS,
-                    ));
-                }
-                if ui.action(true, is_driver, "Driver Control") {
-                    self.practice.active = None;
-                    bridge.send(ipc::SimCommand::SetCompetition(
-                        ozton_sim_core::competition::DRIVER,
-                    ));
-                }
-                if ui.button("Reset Pose") {
-                    let [x, y, h] = self.start_pose();
-                    bridge.send(ipc::SimCommand::ResetPose(x, y, h));
-                }
-                if ui.button("Reset World") {
-                    bridge.send(ipc::SimCommand::ResetWorld);
-                }
-            }
-        }
-
-        if !self.running() {
-            if let Some(path) = self
-                .capture_path()
-                .filter(|p| p.is_file())
-                .map(Path::to_path_buf)
-            {
-                if ui.button("Review log") {
-                    review_capture = Some(path);
-                }
-            }
-        }
-
-        if self.building() {
-            ui.weak("Working…");
-            ui.colored_label(p.yellow, "Building host sim binary…");
-        } else if self.running() {
-            if let Some(s) = self.status() {
-                if s.colliding {
-                    ui.colored_label(p.yellow, format!("CONTACT · {:.1}s", s.time_s));
-                } else if (s.comp_status & 0x01) != 0 {
-                    ui.colored_label(p.yellow, format!("DISABLED · {:.1}s", s.time_s));
-                } else if (s.comp_status & 0x02) != 0 {
-                    ui.colored_label(p.green, format!("AUTONOMOUS · {:.1}s", s.time_s));
-                } else {
-                    ui.colored_label(p.blue, format!("DRIVER · {:.1}s", s.time_s));
-                }
-            } else {
-                ui.weak("Working…");
-                ui.colored_label(p.yellow, "Starting…");
-            }
-        }
-
-        if let Some(v) = self.view() {
-            if v.rows > 0 {
-                ui.label(format!(
-                    "{} records · {:.1} KiB",
-                    v.rows,
-                    v.bytes as f64 / 1024.0
-                ));
-            }
-        }
 
         review_capture
     }
 
-    /// Simulator-only interactive controls (error banner + Virtual V5 Controller).
-    /// All telemetry, pose, joints, and scoreboard live in the unified `Replay::inspector`.
+    /// Simulator-only interactive controls (error banner + battery + controller).
     pub fn controls_panel(&mut self, ui: &mut Form, has_session: bool) {
         let p = ui.p;
         if let Some(err) = &self.last_error {
@@ -614,17 +613,15 @@ impl Sim {
                     self.dashboard(ui, stats, &status.hardware);
                 }
             }
-            self.pads.controls(ui);
-            self.controller_widget(ui, p);
-        } else if !has_session {
-            ui.panel( |ui| {
-
-                ui.heading("Simulation");
-                ui.colored_label(
-                    p.dim,
-                    "Select a competition field, start pose, and mode above, then click Run to launch the 3D physics simulator.",
-                );
+            if self.is_driver_active() {
+                ui.weak("Use a plugged-in controller, or WASD + Arrows to drive.");
+            }
+            ui.card_section("Controllers", false, |ui| {
+                self.pads.controls(ui);
+                self.controller_widget(ui, p);
             });
+        } else if !has_session {
+            ui.weak("Pick a field, mode, and start position above, then click Start.");
         }
     }
 

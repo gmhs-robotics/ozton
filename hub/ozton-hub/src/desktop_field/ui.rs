@@ -3,7 +3,7 @@ mod layout;
 mod panes;
 mod source_controls;
 use super::{Data, Source, SplitMode, Workspace};
-use crate::{theme, App, Form, Page};
+use crate::{App, Form, Page};
 
 impl App {
     pub(crate) fn field_inspector(&mut self, ui: &mut Form) {
@@ -18,13 +18,12 @@ impl App {
         }
         if let Some(id) = self.field.active {
             ui.scope(id, |ui| {
-                if let Some(tab) = self.field.tab_mut(id) {
-                    tab.summary_inspector(ui);
-                    ui.separator();
-                    theme::eyebrow(ui, tab.source.kind());
-                }
+                // 1. Primary actions, competition mode & start position FIRST
                 self.source_controls(ui, id);
                 if let Some(tab) = self.field.tab_mut(id) {
+                    // 2. Compact 3-column pose summary
+                    tab.summary_inspector(ui);
+                    // 3. Driving hint, battery & details (collapsed)
                     match &mut tab.source {
                         Source::Camera(view) => {
                             view.controls(ui);
@@ -32,7 +31,7 @@ impl App {
                                 view.toggle_follow(&mut tab.replay);
                             }
                         }
-                        _ => tab.replay.overlay_menu(ui),
+                        _ => tab.display_card(ui),
                     }
                     tab.properties(ui);
                     if let Some(Data::Telemetry(data)) = &tab.data {

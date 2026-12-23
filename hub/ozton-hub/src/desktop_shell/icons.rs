@@ -14,14 +14,7 @@ pub(super) fn brand(light: bool, height: f32) -> Div {
         .flex()
         .flex_none()
         .items_center()
-        .gap_2()
         .child(img(lockup).w(px(height * 292. / 64.)).h(px(height)))
-        .child(
-            div()
-                .font_weight(FontWeight::MEDIUM)
-                .text_size(px(height * 0.60))
-                .child("Hub"),
-        )
 }
 pub(super) fn icon(name: &str, color: Rgba) -> impl IntoElement {
     let path=match name{
@@ -55,6 +48,16 @@ pub(super) fn icon(name: &str, color: Rgba) -> impl IntoElement {
 "usb"=>"M12 22V3m-3 3 3-3 3 3M6 9v4l6 4 6-4V9",
 "camera"=>"M3 6h12v12H3zM15 10l6-3v10l-6-3",
 "sim"=>"M3 13h18v6H3zM6 13V9h12v4M12 9V4m-2 2 2-2 2 2",
+"popout"=>"M14 4h6v6M10 14 20 4M18 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h6",
+"dock"=>"M4 4h16v16H4zM4 13h7v7M11 13l5-5M16 12V8h-4",
+"corner"=>"M4 9V4h5M20 15v5h-5M9 20H4v-5M15 4h5v5",
+"check"=>"M5 12l5 5L20 7",
+"minus"=>"M5 12h14",
+"info"=>"M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM12 11v5m0-8h.01",
+"refresh"=>"M20 11a8 8 0 1 0-2 5.3M20 4v7h-7",
+"stop"=>"M6 6h12v12H6z",
+"eye"=>"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+"copy"=>"M9 9h10v10H9zM5 15V5h10",
 _=>"",
  };
     let data = format!(

@@ -36,7 +36,7 @@ pub struct SimStatus {
     pub comp_status: u32,
     pub received: bool,
     pub stats: Option<Arc<SimHardwareStats>>,
-    pub(super) hardware: HardwareReadings,
+    pub(crate) hardware: HardwareReadings,
 }
 
 impl From<&TruthSnapshot> for SimStatus {

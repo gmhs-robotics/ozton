@@ -126,23 +126,49 @@ impl Hub {
                     if id != 0 {
                         hub.model.field.focus(id);
                     }
-                    if button != MouseButton::Left {
+                    if button == MouseButton::Right {
+                        cx.stop_propagation();
+                        hub.begin_drag(id, event, cx);
+                        if let Some(view) = hub.views.get_mut(&id) {
+                            view.right_down = Some(event.position);
+                        }
+                    } else if button == MouseButton::Middle {
                         hub.begin_drag(id, event, cx);
                     }
                     cx.notify();
                 }),
             );
             if button != MouseButton::Left {
-                let release = || {
-                    cx.listener(move |hub, _: &MouseUpEvent, _, _| {
-                        if let Some(view) = hub.views.get_mut(&id) {
-                            view.drag = None;
+                let release_in = cx.listener(move |hub, event: &MouseUpEvent, window, cx| {
+                    let mut open_menu = None;
+                    if let Some(view) = hub.views.get_mut(&id) {
+                        view.drag = None;
+                        if button == MouseButton::Right {
+                            if let Some(start) = view.right_down.take() {
+                                let dist = f32::from(event.position.x - start.x)
+                                    .hypot(f32::from(event.position.y - start.y));
+                                if dist < 5.0 {
+                                    open_menu = Some(event.position);
+                                }
+                            }
                         }
-                    })
-                };
+                    }
+                    if let Some(pos) = open_menu {
+                        let items = hub.viewport_menu_items(id);
+                        hub.open_context_menu(pos, items, window, cx);
+                    }
+                });
+                let release_out = cx.listener(move |hub, _: &MouseUpEvent, _, _| {
+                    if let Some(view) = hub.views.get_mut(&id) {
+                        view.drag = None;
+                        if button == MouseButton::Right {
+                            view.right_down = None;
+                        }
+                    }
+                });
                 area = area
-                    .on_mouse_up(button, release())
-                    .on_mouse_up_out(button, release());
+                    .on_mouse_up(button, release_in)
+                    .on_mouse_up_out(button, release_out);
             }
         }
         area.on_key_down(cx.listener(move |hub, e, _, cx| hub.viewport_key(id, e, cx)))

@@ -30,75 +30,71 @@ impl App {
         };
         ui.scope(id, |ui| {
             let mut select = None;
-            ui.row(|ui| match &mut tab.source {
-                Source::Usb(live) => {
-                    live.ensure_scanned();
-                    live.toolbar(ui, blocked, root.as_deref(), &occupied);
-                    if live.active() && !live.stopping() && ui.button("Stop & review") {
-                        live.stop_and_review();
+            if let Source::Simulation(sim) = &mut tab.source {
+                review = sim.toolbar(ui, root.as_deref());
+            } else {
+                ui.row(|ui| match &mut tab.source {
+                    Source::Usb(live) => {
+                        live.ensure_scanned();
+                        live.toolbar(ui, blocked, root.as_deref(), &occupied);
+                        if live.active() && !live.stopping() && ui.button("Stop & review") {
+                            live.stop_and_review();
+                        }
+                        if let Some(path) = live.capture_path() {
+                            let status = if live.stopping() {
+                                "Finalizing log"
+                            } else if live.connected() {
+                                "Recording"
+                            } else if live.active() {
+                                "Opening capture"
+                            } else if path.is_file() {
+                                "Capture saved"
+                            } else {
+                                "Capture unavailable"
+                            };
+                            ui.label(status);
+                            capture_actions(
+                                ui,
+                                path.to_path_buf(),
+                                !live.active(),
+                                busy,
+                                &mut review,
+                                &mut copy,
+                            );
+                        }
                     }
-                    if let Some(path) = live.capture_path() {
-                        let status = if live.stopping() {
-                            "Finalizing log"
-                        } else if live.connected() {
-                            "Recording"
-                        } else if live.active() {
-                            "Opening capture"
-                        } else if path.is_file() {
-                            "Capture saved"
-                        } else {
-                            "Capture unavailable"
-                        };
-                        ui.label(status);
-                        capture_actions(
-                            ui,
-                            path.to_path_buf(),
-                            !live.active(),
-                            busy,
-                            &mut review,
-                            &mut copy,
-                        );
-                    }
-                    if let Some(view) = live.view() {
-                        ui.label(format!(
-                            "{} records · {:.1} KiB · {} corrupt",
-                            view.rows,
-                            view.bytes as f64 / 1024.0,
-                            view.session.skipped
-                        ));
-                    }
-                }
-                Source::Simulation(sim) => review = sim.toolbar(ui, root.as_deref()),
-                Source::Replay { run, index } => {
-                    if run.sessions.len() > 1 {
-                        ui.menu(format!("Session {}", *index + 1), |ui| {
-                            for i in 0..run.sessions.len() {
-                                if ui.action(true, i == *index, format!("Session {}", i + 1)) {
-                                    select = Some(i);
+                    Source::Replay { run, index } => {
+                        if run.sessions.len() > 1 {
+                            ui.menu(format!("Session {}", *index + 1), |ui| {
+                                for i in 0..run.sessions.len() {
+                                    if ui.action(true, i == *index, format!("Session {}", i + 1)) {
+                                        select = Some(i);
+                                    }
                                 }
+                            });
+                        }
+                        ui.menu("Recording", |ui| {
+                            if ui.button("Copy path") {
+                                clipboard::set_text(&run.path.display().to_string());
+                            }
+                            if ui.button("Open folder") {
+                                clipboard::open_folder(&run.path);
+                            }
+                            if ui.button("Save copy…") {
+                                copy = Some(run.path.clone());
                             }
                         });
                     }
-                    ui.menu("Recording", |ui| {
-                        if ui.button("Copy path") {
-                            clipboard::set_text(&run.path.display().to_string());
+                    Source::Camera(_) => {
+                        if let Some(path) = camera_capture {
+                            capture_actions(ui, path, false, busy, &mut review, &mut copy);
+                        } else {
+                            ui.label("Waiting for the first field pose");
                         }
-                        if ui.button("Open folder") {
-                            clipboard::open_folder(&run.path);
-                        }
-                        if ui.button("Save copy…") {
-                            copy = Some(run.path.clone());
-                        }
-                    });
-                }
-                Source::Camera(_) => {
-                    if let Some(path) = camera_capture {
-                        capture_actions(ui, path, false, busy, &mut review, &mut copy);
-                    } else {
-                        ui.label("Waiting for the first field pose");
                     }
-                }
-            });
+                    Source::Simulation(_) => {}
+                });
+            }
             if let Some(index) = select {
                 tab.select_recording_session(index);
                 tab.data = tab.telemetry().map(super::super::Data::Telemetry);

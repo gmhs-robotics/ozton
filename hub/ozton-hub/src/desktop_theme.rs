@@ -1,8 +1,63 @@
 //! Native desktop styling from the Ozton Design Contract v2.1.
-use gpui::{div, prelude::*, rgb, Rgba};
+use std::sync::OnceLock;
+
+use gpui::{div, prelude::*, rgb, App, Rgba};
 use serde::{Deserialize, Serialize};
 
 use crate::Form;
+
+static UI_FONT: OnceLock<String> = OnceLock::new();
+static MONO_FONT: OnceLock<String> = OnceLock::new();
+
+pub fn init_fonts(cx: &App) {
+    let available = cx.text_system().all_font_names();
+    let pick = |candidates: &[&str], fallback: &str| {
+        candidates
+            .iter()
+            .find(|name| available.iter().any(|f| f == **name))
+            .map(|s| (*s).to_owned())
+            .unwrap_or_else(|| fallback.to_owned())
+    };
+    let _ = UI_FONT.set(pick(
+        &[
+            "Geist",
+            "Inter",
+            "SF Pro Text",
+            "Segoe UI",
+            "Noto Sans",
+            "Liberation Sans",
+        ],
+        ".SystemUIFont",
+    ));
+    let _ = MONO_FONT.set(pick(
+        &[
+            "Geist Mono",
+            "JetBrains Mono",
+            "JetBrainsMono Nerd Font Mono",
+            "CaskaydiaCove Nerd Font Mono",
+            "SF Mono",
+            "Cascadia Mono",
+            "Liberation Mono",
+        ],
+        "monospace",
+    ));
+}
+
+pub fn apply_fonts(cx: &mut App) {
+    let ui = ui_font();
+    let mono = mono_font();
+    let theme = gpui_component::Theme::global_mut(cx);
+    theme.font_family = ui.into();
+    theme.mono_font_family = mono.into();
+}
+
+pub fn ui_font() -> &'static str {
+    UI_FONT.get().map_or("Geist", String::as_str)
+}
+
+pub fn mono_font() -> &'static str {
+    MONO_FONT.get().map_or("Geist Mono", String::as_str)
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Accent {
@@ -127,7 +182,6 @@ pub fn metric(ui: &mut Form, label: &str, value: &str, color: Rgba) {
         ui.colored_label(color, value)
     });
 }
-pub use eyebrow as inspector_eyebrow;
 pub use metric as compact_metric;
 pub fn inspector_row(ui: &mut Form, label: &str, value: &str, available: bool) {
     ui.push(
@@ -139,7 +193,7 @@ pub fn inspector_row(ui: &mut Form, label: &str, value: &str, available: bool) {
             .child(div().text_color(ui.p.muted).child(label.to_string()))
             .child(
                 div()
-                    .font_family("monospace")
+                    .font_family(mono_font())
                     .text_color(if available { ui.p.text } else { ui.p.dim })
                     .child(value.to_owned()),
             ),
