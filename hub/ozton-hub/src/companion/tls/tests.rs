@@ -1,12 +1,12 @@
 use std::sync::Mutex;
 
-use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
+use rustls::{pki_types::ServerName, ClientConfig, RootCertStore};
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_rustls::TlsConnector;
 
 use super::*;
-use crate::companion::{Data, http};
+use crate::companion::{http, Data};
 
 #[test]
 fn direct_address_requires_rfc1918_ipv4() -> Result<(), Box<dyn std::error::Error>> {

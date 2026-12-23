@@ -1,7 +1,8 @@
 //! Desktop HID input. Only translated V5 values cross the simulator boundary.
-use eframe::egui as eg;
 use gilrs::{Axis, Button, Gamepad, GamepadId, Gilrs, GilrsBuilder};
 use ozton_sim_core::protocol::{btn, ControllerInput};
+
+use crate::Form;
 
 // SDL's V5 Game Pad layout, with the Linux evdev GUID (2888:0503, HID 1.11).
 const V5_LINUX: &str = "03000000882800000305000011010000,V5 Game Pad,a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b8,leftshoulder:b4,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,righttrigger:b7,rightx:a2,righty:a3,x:b2,y:b3,platform:Linux,";
@@ -57,14 +58,14 @@ impl Gamepads {
         })
     }
 
-    pub fn controls(&mut self, ui: &mut eg::Ui) {
+    pub fn controls(&mut self, ui: &mut Form) {
         match &self.backend {
             Some(Ok(pads)) => {
                 for (slot, label) in ["Primary controller", "Partner controller"]
                     .into_iter()
                     .enumerate()
                 {
-                    ui.horizontal(|ui| {
+                    ui.row(|ui| {
                         ui.label(label);
                         let binding = self.bindings[slot];
                         let pad = self.assigned[slot].and_then(|id| pads.connected_gamepad(id));
@@ -77,28 +78,26 @@ impl Gamepads {
                             },
                             |pad| pad.name(),
                         );
-                        eg::ComboBox::from_id_salt(("driver_pad", slot))
-                            .selected_text(name)
-                            .show_ui(ui, |ui| {
-                                let binding = &mut self.bindings[slot];
-                                ui.selectable_value(binding, Binding::Automatic, "Automatic");
-                                ui.selectable_value(
+                        ui.menu(name, |ui| {
+                            let binding = &mut self.bindings[slot];
+                            ui.choice(binding, Binding::Automatic, "Automatic");
+                            ui.choice(
+                                binding,
+                                Binding::Unbound,
+                                if slot == 0 {
+                                    "Keyboard / virtual"
+                                } else {
+                                    "Unbound"
+                                },
+                            );
+                            for (id, pad) in pads.gamepads() {
+                                ui.choice(
                                     binding,
-                                    Binding::Unbound,
-                                    if slot == 0 {
-                                        "Keyboard / virtual"
-                                    } else {
-                                        "Unbound"
-                                    },
+                                    Binding::Gamepad(id),
+                                    format!("{} ({})", pad.name(), usize::from(id) + 1),
                                 );
-                                for (id, pad) in pads.gamepads() {
-                                    ui.selectable_value(
-                                        binding,
-                                        Binding::Gamepad(id),
-                                        format!("{} ({})", pad.name(), usize::from(id) + 1),
-                                    );
-                                }
-                            });
+                            }
+                        });
                         if self.bindings[slot] != binding {
                             self.assigned[slot] = None;
                             if matches!(self.bindings[slot], Binding::Gamepad(_))
@@ -116,7 +115,7 @@ impl Gamepads {
             }
             None => {}
         }
-        ui.small("Keyboard and virtual controls use the primary slot.");
+        ui.weak("Keyboard and virtual controls use the primary slot.");
     }
 }
 

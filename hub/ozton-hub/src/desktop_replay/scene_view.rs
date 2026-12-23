@@ -1,8 +1,7 @@
-use eframe::egui as eg;
 use ozton_analysis::mechanism_playback;
 
 use super::Replay;
-use crate::{log::Session, models, render3d::Mat4, scene, sim_events};
+use crate::{log::Session, models, render3d::Mat4, scene, sim_events, Form};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SceneView {
@@ -38,27 +37,26 @@ impl Replay {
         default.map_or(SceneView::Field, |view| self.scene_view.unwrap_or(view))
     }
 
-    pub(crate) fn scene_menu(&mut self, ui: &mut eg::Ui, default: SceneView) {
+    pub(crate) fn scene_menu(&mut self, ui: &mut Form, default: SceneView) {
         let selected = self.current_scene(Some(default));
-        ui.menu_button(selected.label(), |ui| self.scene_choices(ui, default));
+        ui.menu(selected.label(), |ui| self.scene_choices(ui, default));
     }
 
-    pub(super) fn scene_choices(&mut self, ui: &mut eg::Ui, default: SceneView) {
+    pub(super) fn scene_choices(&mut self, ui: &mut Form, default: SceneView) {
         let current = self.current_scene(Some(default));
         for view in [SceneView::Field, SceneView::Robot] {
-            if ui.selectable_label(view == current, view.label()).clicked() {
+            if ui.action(true, view == current, view.label()) {
                 self.scene_view = Some(view);
                 if view != current {
                     self.reset_camera();
                 }
-                ui.close_menu();
             }
         }
     }
 
     pub(crate) fn render_robot(
         &self,
-        rect: eg::Rect,
+        rect: emath::Rect,
         session: &Session,
         cfg: &scene::Config,
         robot: &models::RobotModel,

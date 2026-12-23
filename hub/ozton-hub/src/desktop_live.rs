@@ -7,12 +7,7 @@ use std::{
     time::Duration,
 };
 
-use eframe::egui as eg;
-
-use crate::{
-    theme::{self, Palette},
-    App,
-};
+use crate::{App, Form};
 
 const STALE_AFTER: Duration = Duration::from_millis(1500);
 
@@ -233,38 +228,30 @@ impl Live {
 
     pub(crate) fn toolbar(
         &mut self,
-        ui: &mut eg::Ui,
+        ui: &mut Form,
         uploading: bool,
         root: Option<&Path>,
         occupied: &[String],
     ) {
-        let p = Palette::from_ui(ui);
+        let p = ui.p;
         if let Some(stream) = self.stream.as_mut() {
             ui.monospace(&stream.port);
             if self.retrying {
                 ui.colored_label(p.yellow, "Waiting for radio reply · retrying");
             }
             if !self.connected || self.retrying {
-                ui.spinner();
+                ui.weak("Working…");
             }
-            if ui
-                .add_enabled(!stream.stopping(), eg::Button::new("Disconnect"))
-                .on_hover_text("Release the USB controller")
-                .clicked()
-            {
+            if ui.enabled_action(!stream.stopping(), "Disconnect") {
                 stream.disconnect();
                 self.connected = false;
             }
         } else {
-            if ui
-                .add_enabled(self.scan.is_none(), eg::Button::new("Find V5 devices"))
-                .on_hover_text("Scan USB for V5 Brains and Controllers")
-                .clicked()
-            {
+            if ui.enabled_action(self.scan.is_none(), "Find V5 devices") {
                 self.scan = Some(usb::scan());
             }
             if self.scan.is_some() {
-                ui.spinner();
+                ui.weak("Working…");
             }
             if !self.ports.is_empty() {
                 let selected_label = self
@@ -272,38 +259,29 @@ impl Live {
                     .as_deref()
                     .and_then(|port| self.ports.iter().find(|d| d.system_port == port))
                     .map(ozton_v5::V5DeviceInfo::label);
-                eg::ComboBox::from_id_salt("live_controller")
-                    .selected_text(selected_label.as_deref().unwrap_or("Choose V5 device"))
-                    .show_ui(ui, |ui| {
+                ui.menu(
+                    selected_label.as_deref().unwrap_or("Choose V5 device"),
+                    |ui| {
                         for device in &self.ports {
-                            ui.add_enabled_ui(!occupied.contains(&device.system_port), |ui| {
-                                ui.selectable_value(
+                            ui.enabled(!occupied.contains(&device.system_port), |ui| {
+                                ui.choice(
                                     &mut self.selected,
                                     Some(device.system_port.clone()),
                                     device.label(),
                                 )
                             });
                         }
-                    });
-                if ui
-                    .add_enabled_ui(
-                        !uploading
-                            && self
-                                .selected
-                                .as_ref()
-                                .is_some_and(|port| !occupied.contains(port))
-                            && self.scan.is_none(),
-                        |ui| theme::primary(ui, "Connect"),
-                    )
-                    .inner
-                    .on_disabled_hover_text(if uploading {
-                        "Wait for the firmware upload"
-                    } else {
-                        "Choose a V5 device not in use by another tab"
-                    })
-                    .on_hover_text("Capture binary telemetry from the selected device")
-                    .clicked()
-                {
+                    },
+                );
+                if ui.enabled(
+                    !uploading
+                        && self
+                            .selected
+                            .as_ref()
+                            .is_some_and(|port| !occupied.contains(port))
+                        && self.scan.is_none(),
+                    |ui| ui.primary("Connect"),
+                ) {
                     if let Some(port) = self.selected.clone() {
                         let name = crate::desktop_field::capture_name("usb");
                         let capture = if let Some(root) = root {
@@ -332,8 +310,8 @@ impl Live {
         }
     }
 
-    pub(crate) fn inspector(&self, ui: &mut eg::Ui) {
-        let p = Palette::from_ui(ui);
+    pub(crate) fn inspector(&self, ui: &mut Form) {
+        let p = ui.p;
         let sample = self.latest();
         let (status, color) = if !self.connected {
             (
@@ -356,46 +334,29 @@ impl Live {
                 Some(_) => ("Receiving pose", p.green),
             }
         };
-        theme::panel(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
+        ui.panel(|ui| {
             ui.heading("Localization");
             ui.colored_label(color, status);
             ui.separator();
             let pose = self.pose();
-            eg::Grid::new("live_pose")
-                .spacing([18.0, 8.0])
-                .show(ui, |ui| {
-                    for (label, value, unit) in [
-                        ("Field X", pose.map(|p| p[0]), "m"),
-                        ("Field Y", pose.map(|p| p[1]), "m"),
-                        ("Heading", pose.map(|p| p[2].to_degrees()), "°"),
-                    ] {
-                        ui.label(label);
-                        ui.monospace(
-                            value.map_or("—".into(), |value| format!("{value:.2} {unit}")),
-                        );
-                        ui.end_row();
-                    }
-                });
+            ui.table("live_pose", |ui| {
+                for (label, value, unit) in [
+                    ("Field X", pose.map(|p| p[0]), "m"),
+                    ("Field Y", pose.map(|p| p[1]), "m"),
+                    ("Heading", pose.map(|p| p[2].to_degrees()), "°"),
+                ] {
+                    ui.label(label);
+                    ui.monospace(value.map_or("—".into(), |value| format!("{value:.2} {unit}")));
+                    ui.end_row();
+                }
+            });
         });
         if self.retrying {
             ui.label("Start logging-enabled firmware on the paired Brain. Capture remains open and retries automatically.");
         } else if self.connected {
-            ui.add_space(7.0);
-            ui.label(
-                eg::RichText::new(
-                    "Run logging-enabled firmware and register the robot’s start pose.",
-                )
-                .color(p.dim),
-            );
+            ui.label("Run logging-enabled firmware and register the robot’s start pose.");
         } else if !self.active() {
-            ui.add_space(7.0);
-            ui.label(
-                eg::RichText::new(
-                    "Connect a V5 Brain directly or a paired V5 Controller over USB.",
-                )
-                .color(p.dim),
-            );
+            ui.label("Connect a V5 Brain directly or a paired V5 Controller over USB.");
         }
     }
 }

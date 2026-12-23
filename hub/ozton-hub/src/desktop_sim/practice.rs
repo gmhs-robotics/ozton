@@ -1,9 +1,9 @@
-use eframe::egui as eg;
 use ozton_sim_core::{competition::MatchTiming, SimFidelity};
 
 #[cfg(unix)]
 use super::ipc::SimCommand;
 use super::{route_display_name, Sim, SimMode};
+use crate::Form;
 
 #[derive(Default)]
 pub(super) struct Practice {
@@ -29,71 +29,65 @@ impl Sim {
         }
     }
 
-    pub(super) fn setup(&mut self, ui: &mut eg::Ui) {
-        ui.add_enabled_ui(!self.running() && !self.building(), |ui| {
+    pub(super) fn setup(&mut self, ui: &mut Form) {
+        ui.enabled(!self.running() && !self.building(), |ui| {
             let label = if self.practice.custom {
                 "Custom".into()
             } else {
                 route_display_name(&self.route)
             };
-            ui.menu_button(format!("Start · {label}"), |ui| {
+            ui.menu(format!("Start · {label}"), |ui| {
                 ui.label("Route preset");
                 for route in &self.available_routes {
-                    if ui
-                        .selectable_value(&mut self.route, route.clone(), route_display_name(route))
-                        .clicked()
-                    {
+                    if ui.choice(&mut self.route, route.clone(), route_display_name(route)) {
                         self.practice.custom = false;
                     }
                 }
                 ui.separator();
                 ui.label("Practice positions");
-                ui.horizontal(|ui| {
+                ui.row(|ui| {
                     for (name, pose) in [
                         ("West", [-1.2, 0., -90.]),
                         ("Center", [0.; 3]),
                         ("East", [1.2, 0., 90.]),
                     ] {
-                        if ui.button(name).clicked() {
+                        if ui.button(name) {
                             self.practice.custom = true;
                             self.practice.pose = pose;
                         }
                     }
                 });
-                ui.checkbox(&mut self.practice.custom, "Override field position");
-                ui.add_enabled_ui(self.practice.custom, |ui| {
+                ui.toggle(&mut self.practice.custom, "Override field position");
+                ui.enabled(self.practice.custom, |ui| {
                     for (i, label) in ["X · right", "Y · forward", "Heading"]
                         .into_iter()
                         .enumerate()
                     {
-                        ui.horizontal(|ui| {
+                        ui.row(|ui| {
                             ui.label(label);
                             let angle = i == 2;
-                            ui.add(
-                                eg::DragValue::new(&mut self.practice.pose[i])
-                                    .speed(if angle { 1.0 } else { 0.01 })
-                                    .suffix(if angle { "°" } else { " m" }),
+                            ui.number(
+                                &mut self.practice.pose[i],
+                                None,
+                                if angle { "°" } else { " m" },
                             );
                         });
                     }
                 });
-                ui.small("Changes the physical start only. Firmware owns localization.");
+                ui.weak("Changes the physical start only. Firmware owns localization.");
             });
-            eg::ComboBox::from_id_salt("sim_mode")
-                .width(110.0)
-                .selected_text(self.mode.label())
-                .show_ui(ui, |ui| {
-                    for m in [
-                        SimMode::Disabled,
-                        SimMode::Autonomous,
-                        SimMode::Driver,
-                        SimMode::Match,
-                    ] {
-                        ui.selectable_value(&mut self.mode, m, m.label());
-                    }
-                });
+            ui.menu(self.mode.label(), |ui| {
+                for m in [
+                    SimMode::Disabled,
+                    SimMode::Autonomous,
+                    SimMode::Driver,
+                    SimMode::Match,
+                ] {
+                    ui.choice(&mut self.mode, m, m.label());
+                }
+            });
             if self.mode == SimMode::Match {
-                ui.menu_button("Timers", |ui| {
+                ui.menu("Timers", |ui| {
                     let t = &mut self.practice.timing;
                     for (label, value) in [
                         ("Ready", &mut t.ready_s),
@@ -101,12 +95,12 @@ impl Sim {
                         ("Disabled", &mut t.intermission_s),
                         ("Driver", &mut t.driver_s),
                     ] {
-                        ui.horizontal(|ui| {
-                            ui.add(eg::DragValue::new(value).range(0..=3600).suffix(" s"));
+                        ui.row(|ui| {
+                            ui.number(value, Some(0..=3600), " s");
                             ui.label(label);
                         });
                     }
-                    ui.small("Zero skips a phase. Switching modes ends the timer.");
+                    ui.weak("Zero skips a phase. Switching modes ends the timer.");
                 });
             }
         });
@@ -122,23 +116,23 @@ impl Sim {
         }
         let f = &mut self.practice.fidelity;
         let old = *f;
-        ui.menu_button("Physics", |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("Realistic").clicked() {
+        ui.menu("Physics", |ui| {
+            ui.row(|ui| {
+                if ui.button("Realistic") {
                     *f = SimFidelity::realistic();
                 }
-                if ui.button("Short auton").clicked() {
+                if ui.button("Short auton") {
                     *f = SimFidelity::fast_auton();
                 }
             });
             ui.separator();
-            ui.checkbox(&mut f.thermal_simulation, "Motor heating and throttling");
-            ui.checkbox(&mut f.battery_simulation, "Battery sag and discharge");
-            ui.checkbox(&mut f.wheel_slip, "Longitudinal wheel slip");
-            ui.checkbox(&mut f.sensor_noise, "Sensor noise");
-            ui.checkbox(&mut f.motor_current_limit, "Motor current limits");
-            ui.checkbox(&mut f.drag_and_stiction, "Drag and stiction");
-            ui.small("Turning off heat or discharge resets that hardware to cool or full.");
+            ui.toggle(&mut f.thermal_simulation, "Motor heating and throttling");
+            ui.toggle(&mut f.battery_simulation, "Battery sag and discharge");
+            ui.toggle(&mut f.wheel_slip, "Longitudinal wheel slip");
+            ui.toggle(&mut f.sensor_noise, "Sensor noise");
+            ui.toggle(&mut f.motor_current_limit, "Motor current limits");
+            ui.toggle(&mut f.drag_and_stiction, "Drag and stiction");
+            ui.weak("Turning off heat or discharge resets that hardware to cool or full.");
         });
         #[cfg(unix)]
         if old != *f {

@@ -68,6 +68,9 @@
           wayland
           dbus
           libxkbcommon
+          fontconfig
+          freetype
+          libxcb
           libdecor
           alsa-lib
         ]);
@@ -76,6 +79,9 @@
         replayDevLibraries = pkgs.lib.optionals isLinux (map pkgs.lib.getDev [
           pkgs.wayland
           pkgs.libxkbcommon
+          pkgs.fontconfig
+          pkgs.freetype
+          pkgs.libxcb
           pkgs.dbus
           pkgs.libglvnd
           pkgs.udev

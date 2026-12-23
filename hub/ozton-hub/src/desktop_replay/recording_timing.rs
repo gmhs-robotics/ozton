@@ -1,11 +1,10 @@
-use eframe::egui as eg;
 use ozton_analysis::recording_timing::StreamTiming;
 
 use super::Replay;
-use crate::theme;
+use crate::{theme, Form};
 
 impl Replay {
-    pub(crate) fn recording_timing(&mut self, ui: &mut eg::Ui, streams: &[(String, StreamTiming)]) {
+    pub(crate) fn recording_timing(&mut self, ui: &mut Form, streams: &[(String, StreamTiming)]) {
         ui.collapsing("Recording timing", |ui| {
             if streams.is_empty() {
                 ui.label("No timestamped streams");
@@ -19,18 +18,11 @@ impl Replay {
                     .unwrap_or(0)
             });
             let name = &streams[*selected].0;
-            eg::ComboBox::from_id_salt("recording_stream")
-                .selected_text(name)
-                .width(ui.available_width())
-                .height(260.0)
-                .truncate()
-                .show_ui(ui, |ui| {
-                    for (index, (name, _)) in streams.iter().enumerate() {
-                        ui.selectable_value(selected, index, name);
-                    }
-                })
-                .response
-                .on_hover_text(&streams[*selected].0);
+            ui.menu(name, |ui| {
+                for (index, (name, _)) in streams.iter().enumerate() {
+                    ui.choice(selected, index, name);
+                }
+            });
 
             let timing = &streams[*selected].1;
             theme::inspector_row(ui, "Records", &timing.records.to_string(), true);
@@ -69,7 +61,6 @@ impl Replay {
             if let Some(missing) = timing.missing_sequences {
                 theme::inspector_row(ui, "Missing pose sequences", &missing.to_string(), true);
             }
-            ui.add_space(4.0);
         });
     }
 }

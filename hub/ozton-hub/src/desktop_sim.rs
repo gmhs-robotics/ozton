@@ -15,7 +15,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use eframe::egui as eg;
 #[cfg(unix)]
 pub use ipc::{SimStatus, SimView};
 use ozton_sim_core::{
@@ -23,7 +22,7 @@ use ozton_sim_core::{
     FieldRegistry, PhysicsParams, SimRobotSpec,
 };
 
-use crate::{theme, theme::Palette};
+use crate::{theme::Palette, Form};
 
 const DEFAULT_ROUTES: [&str; 1] = ["default"];
 const CONTROLLER_SEND_INTERVAL: Duration = Duration::from_millis(33);
@@ -376,13 +375,13 @@ impl Sim {
 
     /// Poll keyboard & interactive virtual controller inputs and stream `CMD_CONTROLLER`
     /// over IPC whenever state changes or at 30 Hz.
-    pub fn poll_driver_input(&mut self, ctx: &eg::Context, active_sim_source: bool) {
+    pub fn poll_driver_input(&mut self, ctx: &crate::desktop_shell::Keys, active_sim_source: bool) {
         if !self.running() {
             return;
         }
         let mut inputs = self.pads.poll();
-        if self.is_driver_active() && active_sim_source && ctx.input(|input| input.focused) {
-            let keyboard = if ctx.wants_keyboard_input() {
+        if self.is_driver_active() && active_sim_source && ctx.active {
+            let keyboard = if ctx.typing {
                 ControllerInput::idle(0)
             } else {
                 poll_keyboard_controller(ctx)
@@ -475,9 +474,9 @@ impl Sim {
         }
     }
 
-    pub fn toolbar(&mut self, ui: &mut eg::Ui, root: Option<&Path>) -> Option<PathBuf> {
+    pub fn toolbar(&mut self, ui: &mut Form, root: Option<&Path>) -> Option<PathBuf> {
         self.refresh_routes(root);
-        let p = Palette::from_ui(ui);
+        let p = ui.p;
         let mut review_capture = None;
 
         // 1. Field selector
@@ -486,44 +485,29 @@ impl Sim {
         } else {
             field_display_name(&self.field_id).to_owned()
         };
-        ui.add_enabled_ui(!self.running() && !self.building(), |ui| {
-            eg::ComboBox::from_id_salt("sim_field")
-                .width(120.0)
-                .selected_text(field_label)
-                .show_ui(ui, |ui| {
-                    for &id in FieldRegistry::list_ids() {
-                        let selected = !self.use_custom_field && self.field_id == id;
-                        if ui
-                            .selectable_label(selected, field_display_name(id))
-                            .clicked()
-                        {
-                            self.use_custom_field = false;
-                            self.field_id = id.to_owned();
-                        }
+        ui.enabled(!self.running() && !self.building(), |ui| {
+            ui.menu(field_label, |ui| {
+                for &id in FieldRegistry::list_ids() {
+                    let selected = !self.use_custom_field && self.field_id == id;
+                    if ui.action(true, selected, field_display_name(id)) {
+                        self.use_custom_field = false;
+                        self.field_id = id.to_owned();
                     }
-                    if ui
-                        .selectable_label(self.use_custom_field, "Custom JSON/YAML…")
-                        .clicked()
+                }
+                if ui.action(true, self.use_custom_field, "Custom JSON/YAML…") {
+                    self.use_custom_field = true;
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Field spec", &["json", "yaml", "yml"])
+                        .pick_file()
                     {
-                        self.use_custom_field = true;
-                        if let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Field spec", &["json", "yaml", "yml"])
-                            .pick_file()
-                        {
-                            self.custom_field_path = path.display().to_string();
-                        }
+                        self.custom_field_path = path.display().to_string();
                     }
-                })
-                .response
-                .on_hover_text("Competition field or calibration arena");
+                }
+            });
 
             if self.use_custom_field {
-                ui.add(
-                    eg::TextEdit::singleline(&mut self.custom_field_path)
-                        .hint_text("Path to field JSON/YAML…")
-                        .desired_width(140.0),
-                );
-                if ui.small_button("Browse…").clicked() {
+                ui.text(&mut self.custom_field_path, "Path to field JSON/YAML…");
+                if ui.button("Browse…") {
                     if let Some(path) = rfd::FileDialog::new()
                         .add_filter("Field spec", &["json", "yaml", "yml"])
                         .pick_file()
@@ -537,16 +521,11 @@ impl Sim {
 
         // 4. Speed selector
         let prev_speed = self.speed;
-        eg::ComboBox::from_id_salt("sim_speed")
-            .width(62.0)
-            .selected_text(self.speed.label())
-            .show_ui(ui, |ui| {
-                for s in SimSpeed::ALL {
-                    ui.selectable_value(&mut self.speed, s, s.label());
-                }
-            })
-            .response
-            .on_hover_text("Simulation clock rate (0.5x, 1x, 2x, 4x, or Sprint)");
+        ui.menu(self.speed.label(), |ui| {
+            for s in SimSpeed::ALL {
+                ui.choice(&mut self.speed, s, s.label());
+            }
+        });
         if self.speed != prev_speed {
             #[cfg(unix)]
             if let Some(bridge) = &self.bridge {
@@ -566,19 +545,14 @@ impl Sim {
                 SimMode::Match => "Run match",
             }
         };
-        if ui
-            .add_enabled_ui(can_run, |ui| theme::primary(ui, run_label))
-            .inner
-            .on_hover_text("Build the current firmware and launch the 3D simulation")
-            .clicked()
-        {
+        if ui.enabled(can_run, |ui| ui.primary(run_label)) {
             if let Some(root) = root {
                 self.start(root);
             }
         }
 
         if self.running() {
-            if ui.button("Stop").clicked() {
+            if ui.button("Stop") {
                 self.stop();
             }
             #[cfg(unix)]
@@ -590,49 +564,29 @@ impl Sim {
                 let is_auton = !is_disabled && (comp & 0x02) != 0;
                 let is_driver = !is_disabled && (comp & 0x02) == 0;
 
-                if ui
-                    .selectable_label(is_disabled, "Disabled")
-                    .on_hover_text("Put simulated V5 competition switch in Disabled")
-                    .clicked()
-                {
+                if ui.action(true, is_disabled, "Disabled") {
                     self.practice.active = None;
                     bridge.send(ipc::SimCommand::SetCompetition(
                         ozton_sim_core::competition::DISABLED,
                     ));
                 }
-                if ui
-                    .selectable_label(is_auton, "Autonomous")
-                    .on_hover_text("Switch simulated V5 competition switch to Autonomous")
-                    .clicked()
-                {
+                if ui.action(true, is_auton, "Autonomous") {
                     self.practice.active = None;
                     bridge.send(ipc::SimCommand::SetCompetition(
                         ozton_sim_core::competition::AUTONOMOUS,
                     ));
                 }
-                if ui
-                    .selectable_label(is_driver, "Driver Control")
-                    .on_hover_text("Switch simulated V5 competition switch to Driver Control")
-                    .clicked()
-                {
+                if ui.action(true, is_driver, "Driver Control") {
                     self.practice.active = None;
                     bridge.send(ipc::SimCommand::SetCompetition(
                         ozton_sim_core::competition::DRIVER,
                     ));
                 }
-                if ui
-                    .button("Reset Pose")
-                    .on_hover_text("Reset robot pose to the selected route's start pose")
-                    .clicked()
-                {
+                if ui.button("Reset Pose") {
                     let [x, y, h] = self.start_pose();
                     bridge.send(ipc::SimCommand::ResetPose(x, y, h));
                 }
-                if ui
-                    .button("Reset World")
-                    .on_hover_text("Reset robot pose, field pieces, toggles, and score")
-                    .clicked()
-                {
+                if ui.button("Reset World") {
                     bridge.send(ipc::SimCommand::ResetWorld);
                 }
             }
@@ -644,18 +598,14 @@ impl Sim {
                 .filter(|p| p.is_file())
                 .map(Path::to_path_buf)
             {
-                if ui
-                    .button("Review log")
-                    .on_hover_text("Open the simulated run recording to scrub the full timeline")
-                    .clicked()
-                {
+                if ui.button("Review log") {
                     review_capture = Some(path);
                 }
             }
         }
 
         if self.building() {
-            ui.spinner();
+            ui.weak("Working…");
             ui.colored_label(p.yellow, "Building host sim binary…");
         } else if self.running() {
             #[cfg(unix)]
@@ -670,7 +620,7 @@ impl Sim {
                     ui.colored_label(p.blue, format!("DRIVER · {:.1}s", s.time_s));
                 }
             } else {
-                ui.spinner();
+                ui.weak("Working…");
                 ui.colored_label(p.yellow, "Starting…");
             }
         }
@@ -691,8 +641,8 @@ impl Sim {
 
     /// Simulator-only interactive controls (error banner + Virtual V5 Controller).
     /// All telemetry, pose, joints, and scoreboard live in the unified `Replay::inspector`.
-    pub fn controls_panel(&mut self, ui: &mut eg::Ui, has_session: bool) {
-        let p = Palette::from_ui(ui);
+    pub fn controls_panel(&mut self, ui: &mut Form, has_session: bool) {
+        let p = ui.p;
         if let Some(err) = &self.last_error {
             ui.colored_label(p.red, err);
         }
@@ -704,8 +654,8 @@ impl Sim {
             self.pads.controls(ui);
             self.controller_widget(ui, p);
         } else if !has_session {
-            theme::panel(ui).show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
+            ui.panel( |ui| {
+
                 ui.heading("Simulation");
                 ui.colored_label(
                     p.dim,
@@ -715,21 +665,19 @@ impl Sim {
         }
     }
 
-    fn controller_widget(&mut self, ui: &mut eg::Ui, p: Palette) {
+    fn controller_widget(&mut self, ui: &mut Form, p: Palette) {
         let driver = self.is_driver_active();
         let active_input = self.last_sent_controllers[0];
         ui.collapsing("Virtual primary controller", |ui| {
             if !driver {
                 ui.label(
-                    eg::RichText::new("Switch to Driver Control to drive with keyboard or virtual controller.")
-                        .small()
-                        .color(p.dim),
+                    "Switch to Driver Control to drive with keyboard or virtual controller.",
                 );
             }
             let mut next_ui = ControllerInput::default();
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
+            ui.row(|ui| {
+                ui.stack(|ui| {
+                    ui.row(|ui| {
                         if hold_button(ui, "L1", (active_input.buttons & btn::L1) != 0, p) {
                             next_ui.buttons |= btn::L1;
                         }
@@ -748,10 +696,10 @@ impl Sim {
                     next_ui.left_y = ly;
                 });
 
-                ui.add_space(8.0);
 
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
+
+                ui.stack(|ui| {
+                    ui.row(|ui| {
                         if hold_button(ui, "R1", (active_input.buttons & btn::R1) != 0, p) {
                             next_ui.buttons |= btn::R1;
                         }
@@ -771,8 +719,8 @@ impl Sim {
                 });
             });
 
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
+
+            ui.row(|ui| {
                 for (label, mask) in [
                     ("Up", btn::UP),
                     ("Down", btn::DOWN),
@@ -789,69 +737,19 @@ impl Sim {
                 }
             });
             ui.label(
-                eg::RichText::new("Keys: WASD = L stick · Arrows = R stick · Q/E = L1/L2 · U/O or Shift/Ctrl = R1/R2 · Space/B, X, Y, Z = B/X/Y/A")
-                    .small()
-                    .color(p.dim),
+                "Keys: WASD = L stick · Arrows = R stick · Q/E = L1/L2 · U/O or Shift/Ctrl = R1/R2 · Space/B, X, Y, Z = B/X/Y/A",
             );
             self.ui_controller = next_ui;
         });
     }
 }
 
-fn hold_button(ui: &mut eg::Ui, label: &str, active: bool, p: Palette) -> bool {
-    let text = eg::RichText::new(label).small();
-    let btn = eg::Button::new(text)
-        .selected(active)
-        .fill(if active {
-            p.accent.lerp_to_gamma(p.panel, 0.45)
-        } else {
-            p.raised
-        })
-        .sense(eg::Sense::click_and_drag());
-    let resp = ui.add(btn);
-    resp.is_pointer_button_down_on()
+fn hold_button(ui: &mut Form, label: &str, active: bool, _: Palette) -> bool {
+    ui.hold(label, active)
 }
-
-fn stick_pad(ui: &mut eg::Ui, title: &str, x: i8, y: i8, p: Palette) -> (i8, i8) {
-    let size = eg::vec2(72.0, 72.0);
-    let (rect, resp) = ui.allocate_exact_size(size, eg::Sense::click_and_drag());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 6.0, p.deep);
-    painter.rect_stroke(
-        rect,
-        6.0,
-        eg::Stroke::new(1.0_f32, p.border),
-        eg::StrokeKind::Inside,
-    );
-    let center = rect.center();
-    let radius = rect.width().min(rect.height()) * 0.42;
-    painter.circle_stroke(center, radius, eg::Stroke::new(1.0_f32, p.dimmer));
-
-    let mut out_x = 0i8;
-    let mut out_y = 0i8;
-    if resp.is_pointer_button_down_on() {
-        if let Some(pos) = resp.interact_pointer_pos() {
-            let nx = ((pos.x - center.x) / radius).clamp(-1.0, 1.0);
-            let ny = ((center.y - pos.y) / radius).clamp(-1.0, 1.0);
-            out_x = (nx * 127.0).round() as i8;
-            out_y = (ny * 127.0).round() as i8;
-        }
-    }
-
-    let knob = eg::pos2(
-        center.x + (f32::from(x) / 127.0) * radius,
-        center.y - (f32::from(y) / 127.0) * radius,
-    );
-    painter.line_segment([center, knob], eg::Stroke::new(1.5_f32, p.accent));
-    painter.circle_filled(knob, 5.5, p.accent);
-    ui.label(
-        eg::RichText::new(format!("{title}: ({x}, {y})"))
-            .small()
-            .monospace(),
-    );
-    (out_x, out_y)
+fn stick_pad(ui: &mut Form, title: &str, _: i8, _: i8, _: Palette) -> (i8, i8) {
+    ui.stick(title)
 }
-
 fn field_display_name(id: &str) -> &str {
     match id {
         "override_match" => "Override Match",
@@ -872,52 +770,50 @@ fn route_display_name(route: &str) -> String {
     }
 }
 
-fn poll_keyboard_controller(ctx: &eg::Context) -> ControllerInput {
-    ctx.input(|i| {
-        let axis = |pos: eg::Key, neg: eg::Key| -> i8 {
-            match (i.key_down(pos), i.key_down(neg)) {
-                (true, false) => 127,
-                (false, true) => -127,
-                _ => 0,
-            }
-        };
+fn poll_keyboard_controller(ctx: &crate::desktop_shell::Keys) -> ControllerInput {
+    let axis = |pos: &str, neg: &str| -> i8 {
+        match (ctx.key_down(pos), ctx.key_down(neg)) {
+            (true, false) => 127,
+            (false, true) => -127,
+            _ => 0,
+        }
+    };
 
-        let mut buttons = 0u16;
-        if i.key_down(eg::Key::Q) {
-            buttons |= btn::L1;
-        }
-        if i.key_down(eg::Key::E) {
-            buttons |= btn::L2;
-        }
-        if i.key_down(eg::Key::U) || i.modifiers.shift {
-            buttons |= btn::R1;
-        }
-        if i.key_down(eg::Key::O) || i.modifiers.ctrl {
-            buttons |= btn::R2;
-        }
-        if i.key_down(eg::Key::Space) || i.key_down(eg::Key::B) {
-            buttons |= btn::B;
-        }
-        if i.key_down(eg::Key::X) {
-            buttons |= btn::X;
-        }
-        if i.key_down(eg::Key::Y) {
-            buttons |= btn::Y;
-        }
-        if i.key_down(eg::Key::Z) {
-            buttons |= btn::A;
-        }
+    let mut buttons = 0u16;
+    if ctx.key_down("q") {
+        buttons |= btn::L1;
+    }
+    if ctx.key_down("e") {
+        buttons |= btn::L2;
+    }
+    if ctx.key_down("u") || ctx.modifiers.shift {
+        buttons |= btn::R1;
+    }
+    if ctx.key_down("o") || ctx.modifiers.control {
+        buttons |= btn::R2;
+    }
+    if ctx.key_down("space") || ctx.key_down("b") {
+        buttons |= btn::B;
+    }
+    if ctx.key_down("x") {
+        buttons |= btn::X;
+    }
+    if ctx.key_down("y") {
+        buttons |= btn::Y;
+    }
+    if ctx.key_down("z") {
+        buttons |= btn::A;
+    }
 
-        ControllerInput {
-            id: 0,
-            connected: true,
-            left_x: axis(eg::Key::D, eg::Key::A),
-            left_y: axis(eg::Key::W, eg::Key::S),
-            right_x: axis(eg::Key::ArrowRight, eg::Key::ArrowLeft),
-            right_y: axis(eg::Key::ArrowUp, eg::Key::ArrowDown),
-            buttons,
-        }
-    })
+    ControllerInput {
+        id: 0,
+        connected: true,
+        left_x: axis("d", "a"),
+        left_y: axis("w", "s"),
+        right_x: axis("right", "left"),
+        right_y: axis("up", "down"),
+        buttons,
+    }
 }
 
 fn combine_controller(kb: ControllerInput, ui: ControllerInput) -> ControllerInput {

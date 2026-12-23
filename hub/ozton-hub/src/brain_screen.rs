@@ -1,20 +1,19 @@
 //! Simulator LCD at the shared timeline cursor.
-use eframe::egui as eg;
-use ozton_sim_core::protocol::{DISPLAY_HEIGHT, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH, ScreenPlane};
+use ozton_sim_core::protocol::{ScreenPlane, DISPLAY_HEIGHT, DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH};
 
-use crate::{log::Session, render3d::*, scene, sim_events};
+use crate::{log::Session, render3d::*, scene, sim_events, Form};
 
 #[derive(Default)]
 pub struct BrainScreen {
     chunks: Vec<String>,
-    panel: Option<eg::TextureHandle>,
+    panel: Option<std::sync::Arc<gpui::RenderImage>>,
     surface: Option<Texture2D>,
     visible: bool,
     frame_height: u16,
 }
 
 impl BrainScreen {
-    pub fn update(&mut self, ctx: &eg::Context, session: &Session, t: f64) {
+    pub fn update(&mut self, session: &Session, t: f64) {
         self.visible = false;
         let Some(chunks) = sim_events::display_chunks_at(session, t) else {
             return;
@@ -29,13 +28,8 @@ impl BrainScreen {
                 return;
             }
             self.frame_height = height;
-            let image =
-                eg::ColorImage::from_rgba_unmultiplied([width.into(), height.into()], &rgba);
-            if let Some(panel) = &mut self.panel {
-                panel.set(image, eg::TextureOptions::LINEAR);
-            } else {
-                self.panel = Some(ctx.load_texture("V5 Brain", image, eg::TextureOptions::LINEAR));
-            }
+
+            self.panel = pixels(width.into(), height.into(), &rgba);
             if let Some(surface) = &self.surface {
                 surface.update_from_bytes(width.into(), height.into(), &rgba);
             } else {
@@ -46,23 +40,14 @@ impl BrainScreen {
         self.visible = true;
     }
 
-    pub fn panel(&self, ui: &mut eg::Ui, interactive: bool) -> Option<(i16, i16)> {
+    pub fn panel(&self, ui: &mut Form, interactive: bool) -> Option<(i16, i16)> {
         let panel = self.panel.as_ref().filter(|_| self.visible)?;
-        ui.strong("V5 Brain screen");
-        let width = ui.available_width().min(f32::from(DISPLAY_WIDTH));
-        let size = eg::vec2(
-            width,
-            width * f32::from(self.frame_height) / f32::from(DISPLAY_WIDTH),
-        );
-        let mut image = eg::Image::new((panel.id(), size));
-        if interactive {
-            image = image.sense(eg::Sense::click());
-        }
-        let response = ui.add(image);
-        if !response.clicked() {
-            return None;
-        }
-        let uv = (response.interact_pointer_pos()? - response.rect.min) / response.rect.size();
+        ui.strong("V5 Brain");
+        let uv = ui.image(
+            panel.clone(),
+            f32::from(DISPLAY_WIDTH) / f32::from(self.frame_height),
+            interactive,
+        )?;
         let pixel =
             |v: f32, extent: u16| (v * f32::from(extent)).clamp(0.0, f32::from(extent - 1)) as i16;
         let y = pixel(uv.y, self.frame_height) - (self.frame_height - DISPLAY_HEIGHT) as i16;
@@ -90,4 +75,15 @@ impl BrainScreen {
             texture: Some(texture.clone()),
         });
     }
+}
+
+pub(crate) fn pixels(w: u32, h: u32, rgba: &[u8]) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    let mut bytes = rgba.to_vec();
+    for px in bytes.as_chunks_mut::<4>().0 {
+        px.swap(0, 2);
+    }
+    let image = image::RgbaImage::from_raw(w, h, bytes)?;
+    Some(std::sync::Arc::new(gpui::RenderImage::new(
+        smallvec::smallvec![image::Frame::new(image)],
+    )))
 }

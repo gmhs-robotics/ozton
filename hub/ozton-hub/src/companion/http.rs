@@ -6,19 +6,19 @@ use std::{
 };
 
 use axum::{
-    Json, Router,
     body::to_bytes,
     extract::{Path, Request, State},
-    http::{StatusCode, header},
+    http::{header, StatusCode},
     middleware::{self, Next},
     response::Response,
     routing::{get, post},
+    Json, Router,
 };
 use image::{ImageFormat, ImageReader, Limits};
 use subtle::ConstantTimeEq;
 use tokio::sync::Semaphore;
 
-use super::{Data, Frame, Sample, cameras::store};
+use super::{cameras::store, Data, Frame, Sample};
 
 pub(super) const MAX_JPEG: usize = 1024 * 1024;
 const MAX_EDGE: u32 = 1280;

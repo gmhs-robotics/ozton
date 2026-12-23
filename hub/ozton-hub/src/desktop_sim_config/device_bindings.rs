@@ -3,15 +3,14 @@
 
 use std::collections::BTreeMap;
 
-use eframe::egui as eg;
 use ozton_robot::{DeviceKind, Robot};
 use ozton_sim_core::{BatteryModelSpec, CadSensorKind, RobotCadBundle};
 
 use super::compact_cad_label;
-use crate::theme::Palette;
+use crate::{theme::Palette, Form};
 
 pub(super) fn show(
-    ui: &mut eg::Ui,
+    ui: &mut Form,
     bundle: &mut RobotCadBundle,
     hardware: Option<&Robot>,
     p: Palette,
@@ -19,146 +18,97 @@ pub(super) fn show(
     let mut edited = false;
     edited |= brain_and_battery_ui(ui, bundle, p);
     edited |= port_wiring_ui(ui, bundle, hardware, p);
-    edited |= sensor_overrides_ui(ui, bundle, p);
+    edited |= sensor_overrides_ui(ui, bundle);
     edited
 }
 
-fn brain_and_battery_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -> bool {
+fn brain_and_battery_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bool {
     let mut edited = false;
     let has_brain = bundle.constraints.detected_brain.is_some();
     let has_battery = bundle.constraints.detected_battery.is_some();
     let missing_required = (!has_brain && !bundle.overrides.include_brain)
         || (!has_battery && !bundle.overrides.include_battery);
 
-    eg::CollapsingHeader::new("V5 Brain & Battery (Required)")
-        .default_open(missing_required)
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                if has_brain {
-                    ui.colored_label(p.green, "V5 Brain: Detected in CAD");
-                } else {
-                    edited |= ui
-                        .checkbox(
-                            &mut bundle.overrides.include_brain,
-                            "Add V5 Brain (not in CAD)",
-                        )
-                        .changed();
-                }
-                ui.separator();
-                if has_battery {
-                    ui.colored_label(p.green, "V5 Battery: Detected in CAD");
-                } else {
-                    edited |= ui
-                        .checkbox(
-                            &mut bundle.overrides.include_battery,
-                            "Add V5 Battery (not in CAD)",
-                        )
-                        .changed();
-                }
-                if missing_required && ui.small_button("Add Brain & Battery").clicked() {
-                    if !has_brain {
-                        bundle.overrides.include_brain = true;
-                    }
-                    if !has_battery {
-                        bundle.overrides.include_battery = true;
-                    }
-                    edited = true;
-                }
-            });
-
-            if (!has_brain && bundle.overrides.include_brain)
-                || (!has_battery && bundle.overrides.include_battery)
-            {
-                edited |= ui
-                    .checkbox(
-                        &mut bundle.overrides.include_device_mass,
-                        "Include real VEX mass for Brain (+0.380 kg) & Battery (+0.415 kg)",
-                    )
-                    .changed();
+    ui.section("V5 Brain & Battery (Required)", missing_required, |ui| {
+        ui.row(|ui| {
+            if has_brain {
+                ui.colored_label(p.green, "V5 Brain: Detected in CAD");
+            } else {
+                edited |= ui.toggle(
+                    &mut bundle.overrides.include_brain,
+                    "Add V5 Brain (not in CAD)",
+                );
             }
-
-            let bat = &mut bundle.overrides.battery_model;
-            ui.add_space(4.0);
-            eg::Grid::new("battery_model_grid")
-                .spacing([12.0, 4.0])
-                .show(ui, |ui| {
-                    ui.label("Initial Charge");
-                    let mut soc_pct = bat.initial_soc * 100.0;
-                    if ui
-                        .add(
-                            eg::DragValue::new(&mut soc_pct)
-                                .speed(1.0)
-                                .range(0.0..=100.0)
-                                .suffix(" %")
-                                .fixed_decimals(1),
-                        )
-                        .changed()
-                    {
-                        bat.initial_soc = (soc_pct / 100.0).clamp(0.0, 1.0);
-                        edited = true;
-                    }
-                    ui.end_row();
-
-                    ui.label("Pack Capacity");
-                    edited |= ui
-                        .add(
-                            eg::DragValue::new(&mut bat.capacity_wh)
-                                .speed(0.1)
-                                .range(0.1..=50.0)
-                                .suffix(" Wh")
-                                .fixed_decimals(2),
-                        )
-                        .changed();
-                    ui.end_row();
-
-                    ui.label("Internal Resistance");
-                    edited |= ui
-                        .add(
-                            eg::DragValue::new(&mut bat.internal_resistance_ohm)
-                                .speed(0.005)
-                                .range(0.0..=1.0)
-                                .suffix(" Ω")
-                                .fixed_decimals(3),
-                        )
-                        .changed();
-                    ui.end_row();
-
-                    ui.label("Brownout Cutoff");
-                    edited |= ui
-                        .add(
-                            eg::DragValue::new(&mut bat.cutoff_v)
-                                .speed(0.1)
-                                .range(0.0..=12.5)
-                                .suffix(" V")
-                                .fixed_decimals(2),
-                        )
-                        .changed();
-                    ui.end_row();
-                });
-            if ui.small_button("Reset Battery Defaults").clicked() {
-                *bat = BatteryModelSpec::default();
+            ui.separator();
+            if has_battery {
+                ui.colored_label(p.green, "V5 Battery: Detected in CAD");
+            } else {
+                edited |= ui.toggle(
+                    &mut bundle.overrides.include_battery,
+                    "Add V5 Battery (not in CAD)",
+                );
+            }
+            if missing_required && ui.button("Add Brain & Battery") {
+                if !has_brain {
+                    bundle.overrides.include_brain = true;
+                }
+                if !has_battery {
+                    bundle.overrides.include_battery = true;
+                }
                 edited = true;
             }
         });
+
+        if (!has_brain && bundle.overrides.include_brain)
+            || (!has_battery && bundle.overrides.include_battery)
+        {
+            edited |= ui.toggle(
+                &mut bundle.overrides.include_device_mass,
+                "Include real VEX mass for Brain (+0.380 kg) & Battery (+0.415 kg)",
+            );
+        }
+
+        let bat = &mut bundle.overrides.battery_model;
+
+        ui.table("battery_model_grid", |ui| {
+            ui.label("Initial Charge");
+            let mut soc_pct = bat.initial_soc * 100.0;
+            if ui.number(&mut soc_pct, Some(0.0..=100.0), " %") {
+                bat.initial_soc = (soc_pct / 100.0).clamp(0.0, 1.0);
+                edited = true;
+            }
+            ui.end_row();
+
+            ui.label("Pack Capacity");
+            edited |= ui.number(&mut bat.capacity_wh, Some(0.1..=50.0), " Wh");
+            ui.end_row();
+
+            ui.label("Internal Resistance");
+            edited |= ui.number(&mut bat.internal_resistance_ohm, Some(0.0..=1.0), " Ω");
+            ui.end_row();
+
+            ui.label("Brownout Cutoff");
+            edited |= ui.number(&mut bat.cutoff_v, Some(0.0..=12.5), " V");
+            ui.end_row();
+        });
+        if ui.button("Reset Battery Defaults") {
+            *bat = BatteryModelSpec::default();
+            edited = true;
+        }
+    });
     edited
 }
 
 fn port_wiring_ui(
-    ui: &mut eg::Ui,
+    ui: &mut Form,
     bundle: &mut RobotCadBundle,
     hardware: Option<&Robot>,
     p: Palette,
 ) -> bool {
     let mut edited = false;
-    eg::CollapsingHeader::new("Brain Port Wiring (robot.yaml)")
-        .default_open(true)
-        .show(ui, |ui| {
+    ui.section("Brain Port Wiring (robot.yaml)",true,|ui| {
             ui.label(
-                eg::RichText::new(
-                    "Wires are never modeled in CAD. Assign each CAD motor or sensor to its V5 Smart Port in robot.yaml.",
-                )
-                .small()
-                .color(p.dim),
+                "Wires are never modeled in CAD. Assign each CAD motor or sensor to its V5 Smart Port in robot.yaml.",
             );
             let Some(hardware) = hardware else {
                 ui.colored_label(
@@ -167,10 +117,7 @@ fn port_wiring_ui(
                 );
                 return;
             };
-            eg::Grid::new("cad_device_bindings")
-                .striped(true)
-                .spacing([10.0, 4.0])
-                .show(ui, |ui| {
+            ui.table("cad_device_bindings",|ui| {
                     for motor in &bundle.constraints.motors {
                         edited |= row(
                             ui,
@@ -202,23 +149,18 @@ fn port_wiring_ui(
     edited
 }
 
-fn sensor_overrides_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -> bool {
+fn sensor_overrides_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
     if bundle.constraints.sensors.is_empty() {
         return false;
     }
     let mut edited = false;
     let joints = bundle.constraints.joints.clone();
-    eg::CollapsingHeader::new(format!(
+    ui.section(format!(
         "Sensor Overrides ({})",
         bundle.constraints.sensors.len()
-    ))
-    .show(ui, |ui| {
+    ),false,|ui| {
         ui.label(
-            eg::RichText::new(
-                "Override Rotation sensor revolute mates (shared motor+sensor shafts supported) or Distance laser emission origins.",
-            )
-            .small()
-            .color(p.dim),
+            "Override Rotation sensor revolute mates (shared motor+sensor shafts supported) or Distance laser emission origins.",
         );
         for sensor in &bundle.constraints.sensors {
             if sensor.kind == CadSensorKind::Rotation {
@@ -228,14 +170,12 @@ fn sensor_overrides_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette)
                     None => sensor.auto_revolute_joint_id.clone(),
                 };
                 let mut selected = effective.clone();
-                ui.horizontal(|ui| {
+                ui.row(|ui| {
                     ui.label(&sensor.name);
-                    eg::ComboBox::from_id_salt(("rot_sensor_joint", &sensor.id))
-                        .selected_text(selected.as_deref().unwrap_or("Unassigned"))
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut selected, None, "Unassigned");
+                    ui.menu(effective.as_deref().unwrap_or("Unassigned"),|ui| {
+                            ui.choice(&mut selected, None, "Unassigned");
                             for j in &joints {
-                                ui.selectable_value(
+                                ui.choice(
                                     &mut selected,
                                     Some(j.id.clone()),
                                     format!("{} ({})", j.name, j.id),
@@ -259,7 +199,7 @@ fn sensor_overrides_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette)
 }
 
 fn row(
-    ui: &mut eg::Ui,
+    ui: &mut Form,
     id: &str,
     component: &str,
     kind: DeviceKind,
@@ -274,28 +214,24 @@ fn row(
             None => format!("Missing device '{key}'"),
         },
     );
-    ui.label(compact_cad_label(component))
-        .on_hover_text(component);
+    ui.label(compact_cad_label(component));
     let original = bound.clone();
-    eg::ComboBox::from_id_salt(("wiring", id))
-        .width(155.0)
-        .selected_text(label)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(&mut bound, None, "Unwired (auto port)");
-            for (key, device) in &hardware.devices {
-                if device.kind == kind
-                    && !bindings
-                        .iter()
-                        .any(|(owner, used)| owner != id && used == key)
-                {
-                    ui.selectable_value(
-                        &mut bound,
-                        Some(key.clone()),
-                        format!("{} · port {}", device.display_label(key), device.port),
-                    );
-                }
+    ui.menu(label, |ui| {
+        ui.choice(&mut bound, None, "Unwired (auto port)");
+        for (key, device) in &hardware.devices {
+            if device.kind == kind
+                && !bindings
+                    .iter()
+                    .any(|(owner, used)| owner != id && used == key)
+            {
+                ui.choice(
+                    &mut bound,
+                    Some(key.clone()),
+                    format!("{} · port {}", device.display_label(key), device.port),
+                );
             }
-        });
+        }
+    });
     ui.end_row();
     if bound != original {
         if let Some(key) = bound {

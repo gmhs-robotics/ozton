@@ -1,37 +1,30 @@
 //! Manual overrides for motor -> revolute mate assignments, explicit gear relations,
 //! and wheel / omniwheel roller friction surfaces.
 
-use eframe::egui as eg;
 use ozton_sim_core::{
     GearRelationOverride, MotorGearset, RobotCadBundle, WheelFrictionOverride, WheelSurfaceKind,
 };
 
 use super::compact_cad_label;
-use crate::theme::Palette;
+use crate::{theme::Palette, Form};
 
-pub(super) fn show(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -> bool {
+pub(super) fn show(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bool {
     let mut edited = false;
     edited |= motor_assignments_ui(ui, bundle, p);
-    edited |= gear_relations_ui(ui, bundle, p);
-    edited |= wheel_friction_ui(ui, bundle, p);
+    edited |= gear_relations_ui(ui, bundle);
+    edited |= wheel_friction_ui(ui, bundle);
     edited
 }
 
-fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -> bool {
+fn motor_assignments_ui(ui: &mut Form, bundle: &mut RobotCadBundle, p: Palette) -> bool {
     let mut edited = false;
     let header = format!(
         "Motor → Revolute Mate Assignments ({})",
         bundle.constraints.motors.len()
     );
-    eg::CollapsingHeader::new(header)
-        .default_open(true)
-        .show(ui, |ui| {
+    ui.section(header,true,|ui| {
             ui.label(
-                eg::RichText::new(
-                    "Auto-detection only assigns a motor when a part is directly mated to it with a Revolute mate. Override any assignment below.",
-                )
-                .small()
-                .color(p.dim),
+                "Auto-detection only assigns a motor when a part is directly mated to it with a Revolute mate. Override any assignment below.",
             );
             let joints = bundle.constraints.joints.clone();
             let joint_label = |jid: &str| -> String {
@@ -42,13 +35,8 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                     .unwrap_or_else(|| jid.to_owned())
             };
 
-            eg::ScrollArea::horizontal()
-                .id_salt("motor_overrides_hscroll")
-                .show(ui, |ui| {
-            eg::Grid::new("motor_revolute_overrides_grid")
-                .striped(true)
-                .spacing([6.0, 4.0])
-                .show(ui, |ui| {
+            ui.stack(|ui| {
+            ui.table("motor_revolute_overrides_grid",|ui| {
                     ui.strong("CAD Motor");
                     ui.strong("Src");
                     ui.strong("Revolute Mate");
@@ -77,8 +65,9 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                             .unwrap_or(false);
 
                         let watt = if motor.is_5_5w { "5.5W" } else { "11W" };
+                        ui.weak(watt);
                         ui.label(compact_cad_label(&motor.name))
-                            .on_hover_text(format!("{} ({watt})", motor.name));
+                            ;
 
                         let (badge, col) = if is_manual_joint {
                             ("Manual", p.yellow)
@@ -93,13 +82,10 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                             .as_deref()
                             .map(joint_label)
                             .unwrap_or_else(|| "Unassigned".into());
-                        eg::ComboBox::from_id_salt(("motor_joint", &motor.id))
-                            .width(150.0)
-                            .selected_text(selected_text)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut selected_joint, None, "Unassigned");
+                        ui.menu(selected_text,|ui| {
+                                ui.choice(&mut selected_joint, None, "Unassigned");
                                 for j in &joints {
-                                    ui.selectable_value(
+                                    ui.choice(
                                         &mut selected_joint,
                                         Some(j.id.clone()),
                                         compact_cad_label(&j.name),
@@ -108,22 +94,19 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                             });
 
                         let prev_gearset = gearset;
-                        eg::ComboBox::from_id_salt(("motor_gearset", &motor.id))
-                            .width(82.0)
-                            .selected_text(gearset_label(gearset))
-                            .show_ui(ui, |ui| {
+                        ui.menu(gearset_label(gearset),|ui| {
                                 for gs in [
                                     MotorGearset::Red,
                                     MotorGearset::Green,
                                     MotorGearset::Blue,
                                     MotorGearset::Exp,
                                 ] {
-                                    ui.selectable_value(&mut gearset, gs, gearset_label(gs));
+                                    ui.choice(&mut gearset, gs, gearset_label(gs));
                                 }
                             });
 
                         let prev_rev = reversed;
-                        ui.checkbox(&mut reversed, "");
+                        ui.toggle(&mut reversed, "");
 
                         if selected_joint != effective_joint {
                             let entry = bundle
@@ -154,9 +137,7 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
                         }
 
                         let has_override = bundle.overrides.motor_assignments.contains_key(&motor.id);
-                        if ui
-                            .add_enabled(has_override, eg::Button::new("Reset").small())
-                            .clicked()
+                        if ui.enabled_action(has_override,"Reset")
                         {
                             bundle.overrides.motor_assignments.remove(&motor.id);
                             edited = true;
@@ -169,26 +150,17 @@ fn motor_assignments_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette
     edited
 }
 
-fn gear_relations_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -> bool {
+fn gear_relations_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
     let mut edited = false;
     let header = format!(
         "Explicit Gear Relations ({})",
         bundle.constraints.gear_relations.len()
     );
-    eg::CollapsingHeader::new(header)
-        .default_open(false)
-        .show(ui, |ui| {
+    ui.section(header,false,|ui| {
             ui.label(
-                eg::RichText::new(
-                    "Imported verbatim from Onshape GEAR mate relations. Override ratio, direction, or active state below.",
-                )
-                .small()
-                .color(p.dim),
+                "Imported verbatim from Onshape GEAR mate relations. Override ratio, direction, or active state below.",
             );
-            eg::Grid::new("gear_relations_override_grid")
-                .striped(true)
-                .spacing([8.0, 4.0])
-                .show(ui, |ui| {
+            ui.table("gear_relations_override_grid",|ui| {
                     ui.strong("Relation");
                     ui.strong("On");
                     ui.strong("Ratio (B/A)");
@@ -209,17 +181,10 @@ fn gear_relations_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -
                             .unwrap_or(rel.reverse_direction);
 
                         ui.label(compact_cad_label(&rel.name))
-                            .on_hover_text(format!("{}\n{} ↔ {}", rel.name, rel.joint_a, rel.joint_b));
-                        let active_changed = ui.checkbox(&mut active, "").changed();
-                        let ratio_changed = ui
-                            .add(
-                                eg::DragValue::new(&mut ratio)
-                                    .speed(0.01)
-                                    .range(0.05..=20.0)
-                                    .fixed_decimals(4),
-                            )
-                            .changed();
-                        let rev_changed = ui.checkbox(&mut rev, "").changed();
+                            ;
+                        let active_changed = ui.toggle(&mut active, "");
+                        let ratio_changed = ui.number(&mut ratio,Some(0.05..=20.0),"");
+                        let rev_changed = ui.toggle(&mut rev, "");
 
                         if active_changed || ratio_changed || rev_changed {
                             bundle.overrides.gear_relations.insert(
@@ -233,9 +198,7 @@ fn gear_relations_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -
                             edited = true;
                         }
                         let has_ov = bundle.overrides.gear_relations.contains_key(&rel.id);
-                        if ui
-                            .add_enabled(has_ov, eg::Button::new("Reset").small())
-                            .clicked()
+                        if ui.enabled_action(has_ov,"Reset")
                         {
                             bundle.overrides.gear_relations.remove(&rel.id);
                             edited = true;
@@ -247,26 +210,17 @@ fn gear_relations_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -
     edited
 }
 
-fn wheel_friction_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -> bool {
+fn wheel_friction_ui(ui: &mut Form, bundle: &mut RobotCadBundle) -> bool {
     let mut edited = false;
     let header = format!(
         "Wheel & Omniwheel Roller Friction ({})",
         bundle.constraints.wheels.len()
     );
-    eg::CollapsingHeader::new(header)
-        .default_open(false)
-        .show(ui, |ui| {
+    ui.section(header,false,|ui| {
             ui.label(
-                eg::RichText::new(
-                    "Omni wheels model low lateral roller friction while preserving longitudinal drive grip.",
-                )
-                .small()
-                .color(p.dim),
+                "Omni wheels model low lateral roller friction while preserving longitudinal drive grip.",
             );
-            eg::Grid::new("wheel_friction_override_grid")
-                .striped(true)
-                .spacing([8.0, 4.0])
-                .show(ui, |ui| {
+            ui.table("wheel_friction_override_grid",|ui| {
                     ui.strong("Wheel");
                     ui.strong("Type");
                     ui.strong("μ_long");
@@ -288,31 +242,14 @@ fn wheel_friction_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -
                             compact_cad_label(&wheel.name),
                             wheel.radius_m * 2.0 / 0.0254
                         ))
-                        .on_hover_text(&wheel.name);
+                        ;
                         let prev_kind = kind;
-                        eg::ComboBox::from_id_salt(("wheel_kind", &wheel.body_id))
-                            .width(88.0)
-                            .selected_text(wheel_kind_label(kind))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut kind, WheelSurfaceKind::Omni, "Omni");
-                                ui.selectable_value(&mut kind, WheelSurfaceKind::Traction, "Traction");
+                        ui.menu(wheel_kind_label(kind),|ui| {
+                                ui.choice(&mut kind, WheelSurfaceKind::Omni, "Omni");
+                                ui.choice(&mut kind, WheelSurfaceKind::Traction, "Traction");
                             });
-                        let long_changed = ui
-                            .add(
-                                eg::DragValue::new(&mut mu_long)
-                                    .speed(0.01)
-                                    .range(0.05..=2.0)
-                                    .fixed_decimals(3),
-                            )
-                            .changed();
-                        let lat_changed = ui
-                            .add(
-                                eg::DragValue::new(&mut mu_lat)
-                                    .speed(0.005)
-                                    .range(0.01..=2.0)
-                                    .fixed_decimals(3),
-                            )
-                            .changed();
+                        let long_changed = ui.number(&mut mu_long,Some(0.05..=2.0),"");
+                        let lat_changed = ui.number(&mut mu_lat,Some(0.01..=2.0),"");
 
                         if kind != prev_kind || long_changed || lat_changed {
                             bundle.overrides.wheel_friction.insert(
@@ -330,9 +267,7 @@ fn wheel_friction_ui(ui: &mut eg::Ui, bundle: &mut RobotCadBundle, p: Palette) -
                             edited = true;
                         }
                         let has_ov = bundle.overrides.wheel_friction.contains_key(&wheel.body_id);
-                        if ui
-                            .add_enabled(has_ov, eg::Button::new("Reset").small())
-                            .clicked()
+                        if ui.enabled_action(has_ov,"Reset")
                         {
                             bundle.overrides.wheel_friction.remove(&wheel.body_id);
                             edited = true;

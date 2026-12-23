@@ -1,23 +1,20 @@
-use std::{net::SocketAddr, time::Duration};
-
-use eframe::egui as eg;
+use std::net::SocketAddr;
 
 use super::super::{camera::CameraView, Source, Workspace};
-use crate::{clipboard, companion, theme};
+use crate::{clipboard, companion, Form};
 
 impl Workspace {
-    pub(crate) fn companion_menu(&mut self, ui: &mut eg::Ui) {
+    pub(crate) fn companion_menu(&mut self, ui: &mut Form) {
         if let Some(listener) = &self.listener {
             let url = listener.url();
             ui.monospace(&url);
             if listener.address.ip().is_loopback() {
                 ui.label("Local testing only");
-            } else if ui.button("Show pairing QR").clicked() {
+            } else if ui.button("Show pairing QR") {
                 match companion::PairingCode::for_listener(listener) {
                     Ok(code) => {
                         self.pairing_code = Some(code);
                         self.listener_error.clear();
-                        ui.close_menu();
                     }
                     Err(error) => self.listener_error = error.into(),
                 }
@@ -28,38 +25,32 @@ impl Workspace {
                 } else {
                     "Waiting for a companion connection"
                 });
-                ui.ctx().request_repaint_after(Duration::from_secs(1));
             }
-            ui.menu_button("Manual pairing", |ui| {
-                if ui.button("Copy Hub URL").clicked() {
+            ui.menu("Manual pairing", |ui| {
+                if ui.button("Copy Hub URL") {
                     clipboard::set_text(&url);
                 }
-                if ui.button("Copy pairing token").clicked() {
+                if ui.button("Copy pairing token") {
                     clipboard::set_text(&listener.token);
                 }
                 if let Some(fingerprint) = &listener.certificate_fingerprint {
-                    if ui.button("Copy certificate fingerprint").clicked() {
+                    if ui.button("Copy certificate fingerprint") {
                         clipboard::set_text(fingerprint);
                     }
                 }
             });
-            if ui.button("Stop listener").clicked() {
+            if ui.button("Stop listener") {
                 self.listener = None;
                 self.pairing_code = None;
                 self.listener_error.clear();
             }
         } else if let Some(project) = &self.companion_project {
             address_picker(ui, &mut self.listen_address);
-            ui.add(
-                eg::TextEdit::singleline(&mut self.listen_address).hint_text("Hub address:port"),
-            );
-            if ui
-                .add_enabled(
-                    !self.listen_address.trim().is_empty(),
-                    eg::Button::new("Start private listener"),
-                )
-                .clicked()
-            {
+            ui.text(&mut self.listen_address, "Hub address:port");
+            if ui.enabled_action(
+                !self.listen_address.trim().is_empty(),
+                "Start private listener",
+            ) {
                 let result = self
                     .listen_address
                     .trim()
@@ -78,13 +69,12 @@ impl Workspace {
             ui.label("Open a project to record iPhone sessions.");
         }
         if !self.listener_error.is_empty() {
-            ui.colored_label(theme::Palette::from_ui(ui).red, &self.listener_error);
+            ui.colored_label(ui.p.red, &self.listener_error);
         }
         let mut open = None;
         for publisher in self.publishers.keys() {
-            if ui.button(format!("Open {publisher}")).clicked() {
+            if ui.button(format!("Open {publisher}")) {
                 open = Some(publisher.clone());
-                ui.close_menu();
             }
         }
         if let Some(publisher) = open {
@@ -99,67 +89,56 @@ impl Workspace {
         }
     }
 
-    pub(super) fn pairing_window(&mut self, ctx: &eg::Context) {
+    pub(crate) fn pairing_window(&mut self, ui: &mut Form) {
         let (Some(code), Some(listener)) = (&self.pairing_code, &self.listener) else {
             return;
         };
-        let mut open = true;
-        eg::Window::new("Pair an iPhone")
-            .open(&mut open)
-            .anchor(eg::Align2::CENTER_CENTER, eg::Vec2::ZERO)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                ui.label("In Ozton on iPhone, open Hub → Scan pairing QR.");
-                draw_qr(ui, code.code());
-                ui.monospace(listener.url());
-                ui.weak("This code gives access until the listener stops.");
-            });
-        if !open {
+        ui.heading("Pair an iPhone");
+        ui.label("In Ozton on iPhone, open Hub → Scan pairing QR.");
+        let code = code.code();
+        let modules = code.width() + 8;
+        let colors = code.to_colors();
+        use gpui::{prelude::*, *};
+        ui.push(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let step = (f32::from(bounds.size.width) / modules as f32)
+                        .floor()
+                        .max(1.);
+                    window.paint_quad(fill(bounds, rgb(0xffffff)));
+                    for (i, c) in colors.iter().enumerate() {
+                        if *c == qrcode::Color::Dark {
+                            let origin = bounds.origin
+                                + point(
+                                    px(((i % (modules - 8)) + 4) as f32 * step),
+                                    px(((i / (modules - 8)) + 4) as f32 * step),
+                                );
+                            window.paint_quad(fill(
+                                Bounds::new(origin, size(px(step), px(step))),
+                                rgb(0),
+                            ));
+                        }
+                    }
+                },
+            )
+            .size(px(280.)),
+        );
+        ui.monospace(listener.url());
+        ui.weak("This code gives access until the listener stops.");
+        if ui.button("Done") {
             self.pairing_code = None;
         }
     }
 }
-
-fn draw_qr(ui: &mut eg::Ui, code: &qrcode::QrCode) {
-    const QUIET_ZONE: usize = 4;
-    let grid = code.width() + 2 * QUIET_ZONE;
-    let scale = ui.pixels_per_point();
-    let module = (280.0 * scale / grid as f32).floor().max(1.0) / scale;
-    let size = eg::Vec2::splat(grid as f32 * module);
-    let (response, painter) = ui.allocate_painter(size, eg::Sense::hover());
-    let rect = response.rect;
-    let origin = eg::pos2(
-        (rect.min.x * scale).round() / scale,
-        (rect.min.y * scale).round() / scale,
-    );
-    painter.rect_filled(
-        eg::Rect::from_min_size(origin, size),
-        0.0,
-        eg::Color32::WHITE,
-    );
-    for (index, color) in code.to_colors().into_iter().enumerate() {
-        if color == qrcode::Color::Dark {
-            let column = index % code.width() + QUIET_ZONE;
-            let row = index / code.width() + QUIET_ZONE;
-            let corner = origin + eg::vec2(column as f32, row as f32) * module;
-            painter.rect_filled(
-                eg::Rect::from_min_size(corner, eg::Vec2::splat(module)),
-                0.0,
-                eg::Color32::BLACK,
-            );
-        }
-    }
-}
-
-fn address_picker(ui: &mut eg::Ui, address: &mut String) {
+fn address_picker(ui: &mut Form, address: &mut String) {
     const DEFAULT_PORT: u16 = 8710;
     let port = address
         .trim()
         .parse::<SocketAddr>()
         .map_or(DEFAULT_PORT, |current| current.port());
 
-    ui.menu_button("Choose network interface", |ui| {
+    ui.menu("Choose network interface", |ui| {
         #[cfg(unix)]
         match private_interfaces() {
             Ok(interfaces) if interfaces.is_empty() => {
@@ -171,9 +150,8 @@ fn address_picker(ui: &mut eg::Ui, address: &mut String) {
                         "oztoniphone" => "iPhone USB tether",
                         _ => &name,
                     };
-                    if ui.button(format!("{name} · {ip}")).clicked() {
+                    if ui.button(format!("{name} · {ip}")) {
                         *address = SocketAddr::from((ip, port)).to_string();
-                        ui.close_menu();
                     }
                 }
             }
@@ -183,11 +161,9 @@ fn address_picker(ui: &mut eg::Ui, address: &mut String) {
         }
         #[cfg(not(unix))]
         ui.label("Enter the Hub address below.");
-        if ui.button("This computer only · 127.0.0.1").clicked() {
+        if ui.button("This computer only · 127.0.0.1") {
             *address = SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port)).to_string();
-            ui.close_menu();
         }
-        ui.ctx().request_repaint_after(Duration::from_secs(1));
     });
 }
 

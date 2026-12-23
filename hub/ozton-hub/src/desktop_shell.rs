@@ -1,192 +1,204 @@
-//! Shared application frame, workspace routing and keyboard commands.
+//! Native GPUI application lifecycle and workspace routing.
 mod commands;
+mod detached;
+mod dialogs;
+pub(crate) mod form;
+mod gestures;
 mod header;
-use eframe::egui as eg;
-use eg::Frame;
-
-use crate::{desktop_feedback, theme::Palette, App};
-
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum Page {
-    #[default]
-    Robot,
-    Field,
-    Runs,
-    Analysis,
-    Tuning,
-    Deploy,
-    Settings,
+mod icons;
+mod launch;
+mod markers;
+mod navigator;
+mod pages;
+mod sessions;
+mod shortcuts;
+mod toolbar;
+mod transport;
+mod viewport;
+use icons::{icon, mark};
+pub(crate) use pages::Page;
+pub(crate) use shortcuts::Keys;
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Menu {
+    Project,
+    Source,
+    Layout,
+    Navigation,
+    Phone,
+    Diagnostics,
 }
 
-impl Page {
-    pub(crate) const ALL: [Self; 7] = [
-        Self::Robot,
-        Self::Field,
-        Self::Runs,
-        Self::Analysis,
-        Self::Tuning,
-        Self::Deploy,
-        Self::Settings,
-    ];
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Robot => "Robot",
-            Self::Field => "Field",
-            Self::Runs => "Recordings",
-            Self::Analysis => "Diagnostics",
-            Self::Tuning => "Tuning",
-            Self::Deploy => "Firmware",
-            Self::Settings => "Settings",
-        }
-    }
+use form::Fields;
+use gpui::{prelude::*, *};
+use gpui_component::Root;
 
-    pub(crate) fn help(self) -> &'static str {
-        match self {
-            Self::Robot => "Configure robot geometry, hardware devices, and sensor mounts",
-            Self::Field => "View and tile live USB, camera, simulation and replay sessions",
-            Self::Runs => "Browse, import, and delete recorded runs",
-            Self::Analysis => "Review and compare recorded evidence",
-            Self::Tuning => "Fit calibration, response, and coast-stopping parameters",
-            Self::Deploy => "Build release firmware and upload over USB/controller",
-            Self::Settings => "Change appearance and view agent MCP connection details",
-        }
-    }
+use crate::{
+    desktop_field::{Data, Source},
+    render3d::{Scenes, Viewport},
+    theme::Palette,
+    App as Model, Form,
+};
+struct Hub {
+    menu: Option<Menu>,
+    detached: HashSet<u64>,
+    model: Model,
+    fields: Fields,
+    focus: FocusHandle,
+    keys: Keys,
+    scenes: Scenes,
+    views: HashMap<u64, viewport::Pane>,
+    last: Instant,
 }
-
-impl App {
-    pub(crate) fn ui(&mut self, ctx: &eg::Context) {
-        self.poll_robot_sim_config();
-        self.viewport = None;
-        let modal = self.modal_open();
-        if !modal {
-            self.shortcuts(ctx);
-        }
-
-        self.header(ctx);
-        if self.project.is_some() {
-            if self.busy() || self.has_changes() {
-                self.status_bar(ctx);
-            }
-            self.terminal_ui(ctx);
-        }
-        match self.page {
-            Page::Field => self.field_workspace_ui(ctx),
-            Page::Settings => self.form_workspace(ctx),
-            _ if self.project.is_none() => self.launcher(ctx),
-            Page::Robot if ctx.screen_rect().width() >= 800.0 => {
-                eg::SidePanel::right("robot_editor")
-                    .resizable(true)
-                    .default_width(408.0)
-                    .width_range(352.0..=(ctx.screen_rect().width() - 440.0).min(560.0))
-                    .frame(
-                        Frame::new()
-                            .fill(Palette::from_ui_context(ctx).panel)
-                            .inner_margin(12),
-                    )
-                    .show(ctx, |ui| {
-                        eg::ScrollArea::vertical().show(ui, |ui| self.robot_ui(ui));
-                    });
-                eg::CentralPanel::default()
-                    .frame(Frame::NONE.fill(Palette::from_ui_context(ctx).deep))
-                    .show(ctx, |ui| {
-                        self.robot_view(
-                            ui,
-                            "Robot preview",
-                            "Orbit with right drag · Pan with middle drag · Scroll to zoom",
-                            ui.available_height(),
-                        );
-                    });
-            }
-            _ => self.form_workspace(ctx),
-        };
-        self.dialogs(ctx);
-        let obscured = self.show_new
-            || self.pending_project.is_some()
-            || self.pending_quit
-            || self.command.is_some();
-        self.feedback.show(ctx, obscured);
-    }
-
-    fn form_workspace(&mut self, ctx: &eg::Context) {
-        eg::CentralPanel::default()
-            .frame(Frame::central_panel(&ctx.style()).inner_margin(eg::Margin::same(16)))
-            .show(ctx, |ui| {
-                eg::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| match self.page {
-                        Page::Robot => {
-                            self.robot_view(
-                                ui,
-                                "Robot preview",
-                                "Orbit with right drag · Pan with middle drag · Scroll to zoom",
-                                310.0,
-                            );
-                            self.robot_ui(ui);
-                        }
-                        Page::Deploy => {
-                            let blocked = self.build_blocked();
-                            if self.deployment.ui(
-                                ui,
-                                blocked,
-                                self.field.usb_active() || self.terminal.busy(),
-                            ) {
-                                self.start_build();
-                            }
-                            self.firmware_pipeline(ui);
-                        }
-                        Page::Runs => self.runs_ui(ui),
-                        Page::Analysis => self.analysis_ui(ui),
-                        Page::Tuning => {
-                            let recording = self.field.recording();
-                            let session = recording
-                                .and_then(|(run, index)| run.sessions.get(index))
-                                .map(std::sync::Arc::as_ref);
-                            let loaded_log = recording.map(|(run, _)| run.path.as_path());
-                            let root = self.manifest.as_deref().and_then(|path| path.parent());
-                            if let Some(params) = self.tuning.ui(ui, session, root, loaded_log) {
-                                if let Some(r) = root {
-                                    self.sim_config.reload(r);
+pub(crate) fn run() {
+    gpui_platform::application().run(|cx| {
+        gpui_component::init(cx);
+        let bounds = Bounds::centered(None, size(px(1340.), px(840.)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(640.), px(420.))),
+                ..Default::default()
+            },
+            |window, cx| {
+                window.set_window_title("Ozton Hub");
+                let hub = cx.new(|cx| {
+                    let mut model = Model::new();
+                    model
+                        .field
+                        .pending_recordings
+                        .extend(std::env::args_os().skip(1).map(PathBuf::from));
+                    let focus = cx.focus_handle();
+                    focus.focus(window, cx);
+                    cx.spawn(async move |hub, cx| {
+                        let mut interval = 16;
+                        loop {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(interval))
+                                .await;
+                            let Ok(next) = hub.update(cx, |hub: &mut Hub, cx| {
+                                cx.notify();
+                                if hub
+                                    .model
+                                    .field
+                                    .tabs
+                                    .iter()
+                                    .any(|t| t.replay.is_playing() || t.source.streaming())
+                                    || hub.views.values().any(|v| v.dirty || v.pending())
+                                {
+                                    16
+                                } else {
+                                    100
                                 }
-                                #[cfg(unix)]
-                                for sim in self.field.sims() {
-                                    sim.load_params(params);
-                                }
-                            }
+                            }) else {
+                                break;
+                            };
+                            interval = next;
                         }
-                        Page::Settings => self.settings_ui(ui, ctx),
-                        Page::Field => unreachable!(),
-                    });
-            });
-    }
-
-    fn status_bar(&mut self, ctx: &eg::Context) {
-        let p = Palette::from_ui_context(ctx);
-        eg::TopBottomPanel::bottom("status")
-            .frame(
-                Frame::new()
-                    .fill(p.panel)
-                    .stroke(eg::Stroke::new(1.0_f32, p.border))
-                    .inner_margin(eg::Margin::symmetric(15, 4)),
-            )
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    if let Some(task) = self.deployment.progress() {
-                        status_task(ui, task, self.deployment.fraction());
+                    })
+                    .detach();
+                    Hub {
+                        model,
+                        menu: None,
+                        detached: HashSet::new(),
+                        fields: Fields::default(),
+                        focus,
+                        keys: Keys::default(),
+                        scenes: Scenes::default(),
+                        views: HashMap::new(),
+                        last: Instant::now(),
                     }
-                    if let Some((task, progress)) = self.recordings.progress() {
-                        status_task(ui, task, progress);
-                    }
-                    if !self.busy() && self.has_changes() {
-                        ui.colored_label(p.yellow, "Unsaved changes");
-                    }
-                    self.terminal_toggle(ui);
                 });
-            });
-    }
+                let weak = hub.downgrade();
+                window.on_window_should_close(cx, move |_, cx| {
+                    weak.update(cx, |hub, cx| {
+                        hub.model.request_close();
+                        cx.notify();
+                        if hub.model.exit {
+                            cx.quit();
+                        }
+                        hub.model.exit
+                    })
+                    .unwrap_or(true)
+                });
+                cx.new(|cx| Root::new(hub, window, cx))
+            },
+        )
+        .detach_and_log_err(cx);
+        cx.activate(true);
+    });
 }
+impl Render for Hub {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let dt = self.last.elapsed().as_secs_f64();
+        self.last = Instant::now();
+        self.keys.active = window.is_window_active();
+        self.keys.modifiers = window.modifiers();
+        self.keys.typing = !self.focus.is_focused(window);
+        if !self.keys.active || self.keys.typing {
+            self.keys.pressed.clear();
+            self.fields.held = None;
+        }
+        let m = &mut self.model;
+        m.poll(dt);
+        #[cfg(unix)]
+        m.sync_ipc();
+        m.poll_robot_sim_config();
+        m.field
+            .publish(m.project.as_ref().and_then(|proj| proj.robot_tag));
+        if self.menu.is_some() {
+            self.keys.active = false;
+            self.keys.pressed.clear();
+            self.fields.held = None;
+        }
+        m.update_sim_input(&self.keys);
+        if m.exit {
+            cx.quit();
+        }
+        let scale = m.prefs.ui_scale();
+        window.set_rem_size(px(16. * scale));
+        if gpui_component::Theme::global(cx).is_dark() == m.prefs.light {
+            gpui_component::Theme::change(
+                if m.prefs.light {
+                    gpui_component::ThemeMode::Light
+                } else {
+                    gpui_component::ThemeMode::Dark
+                },
+                Some(window),
+                cx,
+            );
+        }
+        let p = Palette::new(m.prefs.light, m.prefs.accent);
 
-fn status_task(ui: &mut eg::Ui, label: &str, fraction: Option<f32>) {
-    ui.label(eg::RichText::new(label).small());
-    desktop_feedback::progress(ui, 110.0, fraction);
+        self.sync_views(cx);
+        let content = self.workspace(p, window, cx);
+        if std::mem::take(&mut self.fields.changed) {
+            for view in self.views.values_mut() {
+                view.dirty = true;
+            }
+            cx.notify();
+        }
+        self.fields.finish(cx);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(p.bg)
+            .text_color(p.text)
+            .text_size(px(13. * scale))
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .on_key_up(cx.listener(|hub, e: &KeyUpEvent, _, _| {
+                hub.keys.pressed.remove(&e.keystroke.key);
+                hub.keys.modifiers = e.keystroke.modifiers;
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::release_pad))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::release_pad))
+            .child(content)
+    }
 }

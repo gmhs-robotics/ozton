@@ -1,36 +1,29 @@
-//! Screen-space controls for surveyed devices on the shared robot preview.
-use std::path::Path;
-
-use eframe::egui as eg;
 use glam::{Mat4, Vec3};
 use ozton_robot::Device;
 
-use crate::{
-    project,
-    render3d::{self, Camera},
-    scene, theme, App,
-};
-
-const MARKER_RADIUS: f32 = 11.0;
-
-struct Marker {
-    key: String,
-    label: String,
-    port: u8,
-    position: eg::Pos2,
-    direction: Option<eg::Vec2>,
-    depth: f32,
-    editing: bool,
+use crate::scene;
+pub(crate) struct Marker {
+    pub(crate) key: String,
+    pub(crate) label: String,
+    pub(crate) port: u8,
+    pub(crate) position: emath::Pos2,
+    pub(crate) direction: Option<emath::Vec2>,
+    pub(crate) depth: f32,
+    pub(crate) editing: bool,
 }
 
-pub(super) fn project_point(matrix: Mat4, rect: eg::Rect, point: Vec3) -> Option<(eg::Pos2, f32)> {
+pub(super) fn project_point(
+    matrix: Mat4,
+    rect: emath::Rect,
+    point: Vec3,
+) -> Option<(emath::Pos2, f32)> {
     let clip = matrix * point.extend(1.0);
     if !clip.is_finite() || clip.w <= 0.0 || clip.z.abs() > clip.w {
         return None;
     }
     let ndc = clip.truncate() / clip.w;
     Some((
-        eg::pos2(
+        emath::pos2(
             rect.center().x + ndc.x * rect.width() * 0.5,
             rect.center().y - ndc.y * rect.height() * 0.5,
         ),
@@ -38,8 +31,11 @@ pub(super) fn project_point(matrix: Mat4, rect: eg::Rect, point: Vec3) -> Option
     ))
 }
 
+use std::path::Path;
+
+use crate::{project, App};
 impl App {
-    pub(crate) fn paint_robot_preview(&mut self, ui: &eg::Ui, view: &eg::Response, rect: eg::Rect) {
+    pub(crate) fn prepare_preview(&mut self) {
         let root = self
             .manifest
             .as_deref()
@@ -63,33 +59,12 @@ impl App {
             None,
             &mut self.feedback,
         );
+    }
 
-        let mut cfg = self.preview_geometry.cfg.clone();
-        if draft.is_some() {
-            // The interactive overlay draws all surveyed device kinds.
-            cfg.sensors.clear();
-        }
-
-        let bg = theme::Palette::from_ui(ui).deep;
-        let mut camera = None;
-        render3d::paint_viewport(ui, rect, bg, || {
-            camera = self.preview.render_setup(
-                rect,
-                &cfg,
-                self.preview_geometry.assets.as_deref(),
-                self.preview_geometry.robot(),
-                self.preview_field,
-            );
-        });
-        let Some(camera) = camera else { return };
-        let matrix = camera.matrix();
-        let tag = project
-            .and_then(|project| project.robot_tag)
-            .filter(|tag| tag.validate().is_ok());
-        if let Some(tag) = tag {
-            super::tag::paint(ui, rect, matrix, tag);
-        }
-        let Some(robot) = draft else { return };
+    pub(crate) fn markers(&self, matrix: Mat4, rect: emath::Rect) -> Vec<Marker> {
+        let Some(robot) = self.description.draft() else {
+            return vec![];
+        };
         let origin = robot.geometry.tracking_origin;
         let edit = self.description.device_draft();
         let mut markers = Vec::new();
@@ -125,77 +100,40 @@ impl App {
         if let Some((key, device, port)) = edit {
             add(key, device, port, true);
         }
-        self.paint_device_markers(ui, view, rect, markers);
-    }
 
-    fn paint_device_markers(
-        &mut self,
-        ui: &eg::Ui,
-        view: &eg::Response,
-        rect: eg::Rect,
-        mut markers: Vec<Marker>,
-    ) {
-        // Paint distant labels first so overlapping targets match the visible port.
         markers.sort_by(|a, b| b.depth.total_cmp(&a.depth));
-        let hot = view
-            .hover_pos()
-            .or_else(|| view.interact_pointer_pos())
-            .and_then(|pointer| {
-                markers
-                    .iter()
-                    .enumerate()
-                    .rev()
-                    .filter_map(|(index, marker)| {
-                        let distance = pointer.distance_sq(marker.position);
-                        (distance <= MARKER_RADIUS.powi(2)).then_some((index, distance))
-                    })
-                    .min_by(|(_, a), (_, b)| a.total_cmp(b))
-                    .map(|(index, _)| index)
-            });
-        let palette = theme::Palette::from_ui(ui);
-        let painter = ui.painter().with_clip_rect(rect);
-        for (index, marker) in markers.iter().enumerate() {
-            let highlighted = hot == Some(index) || marker.editing;
-            let border = if highlighted {
-                palette.blue
-            } else {
-                palette.dim
-            };
-            if let Some(direction) = marker.direction {
-                painter.line_segment(
-                    [
-                        marker.position,
-                        marker.position + direction * (MARKER_RADIUS + 12.0),
-                    ],
-                    eg::Stroke::new(2.0_f32, border),
-                );
-            }
-            painter.circle(
-                marker.position,
-                MARKER_RADIUS,
-                palette.panel,
-                eg::Stroke::new(2.0_f32, border),
-            );
-            painter.text(
-                marker.position,
-                eg::Align2::CENTER_CENTER,
-                marker.port,
-                eg::FontId::proportional(11.0),
-                palette.text,
-            );
-        }
-        if let Some(marker) = hot.map(|index| &markers[index]) {
-            let can_edit = !self.deployment.busy() && !self.description.editing_device();
-            let response = view
-                .clone()
-                .on_hover_text(format!("{} · Port {}", marker.label, marker.port));
-            if can_edit {
-                let response = response.on_hover_cursor(eg::CursorIcon::PointingHand);
-                if response.clicked_by(eg::PointerButton::Primary) {
-                    self.editor.section = 0;
-                    self.description.select_device(&marker.key);
-                }
-            }
-        }
+        markers
+    }
+    pub(crate) fn tag_outline(
+        &self,
+        matrix: Mat4,
+        rect: emath::Rect,
+    ) -> Option<(u32, Vec<emath::Pos2>)> {
+        let tag = self
+            .project
+            .as_ref()?
+            .robot_tag
+            .filter(|tag| tag.validate().is_ok())?;
+        let yaw = tag.top_yaw_rad as f32;
+        let (sin, cos) = yaw.sin_cos();
+        let half = tag.size_m as f32 * 0.5;
+        let center = crate::scene::ground(
+            tag.right_m as f32,
+            tag.forward_m as f32,
+            tag.height_m as f32,
+        );
+        let top = crate::scene::ground(-sin * half, cos * half, 0.0);
+        let right = crate::scene::ground(cos * half, sin * half, 0.0);
+        let project = |point| project_point(matrix, rect, point).map(|(pos, _)| pos);
+        let points: Option<Vec<_>> = [
+            center + top - right,
+            center + top + right,
+            center - top + right,
+            center - top - right,
+        ]
+        .into_iter()
+        .map(project)
+        .collect();
+        Some((tag.id, points?))
     }
 }

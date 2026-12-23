@@ -1,12 +1,10 @@
 use std::path::PathBuf;
 
-use eframe::egui as eg;
-
 use super::super::Source;
-use crate::{App, clipboard};
+use crate::{clipboard, App, Form};
 
 impl App {
-    pub(super) fn source_controls(&mut self, ui: &mut eg::Ui, id: u64) {
+    pub(super) fn source_controls(&mut self, ui: &mut Form, id: u64) {
         let root = self.root().map(std::path::Path::to_path_buf);
         let blocked = self.deployment.busy() || self.terminal.busy();
         let busy = self.recordings.busy();
@@ -30,13 +28,13 @@ impl App {
         let Some(tab) = self.field.tab_mut(id) else {
             return;
         };
-        ui.push_id(id, |ui| {
+        ui.scope(id, |ui| {
             let mut select = None;
-            ui.horizontal_wrapped(|ui| match &mut tab.source {
+            ui.row(|ui| match &mut tab.source {
                 Source::Usb(live) => {
                     live.ensure_scanned();
                     live.toolbar(ui, blocked, root.as_deref(), &occupied);
-                    if live.active() && !live.stopping() && ui.button("Stop & review").clicked() {
+                    if live.active() && !live.stopping() && ui.button("Stop & review") {
                         live.stop_and_review();
                     }
                     if let Some(path) = live.capture_path() {
@@ -73,31 +71,23 @@ impl App {
                 Source::Simulation(sim) => review = sim.toolbar(ui, root.as_deref()),
                 Source::Replay { run, index } => {
                     if run.sessions.len() > 1 {
-                        eg::ComboBox::from_id_salt("replay_session")
-                            .selected_text(format!("Session {}", *index + 1))
-                            .show_ui(ui, |ui| {
-                                for i in 0..run.sessions.len() {
-                                    if ui
-                                        .selectable_label(i == *index, format!("Session {}", i + 1))
-                                        .clicked()
-                                    {
-                                        select = Some(i);
-                                    }
+                        ui.menu(format!("Session {}", *index + 1), |ui| {
+                            for i in 0..run.sessions.len() {
+                                if ui.action(true, i == *index, format!("Session {}", i + 1)) {
+                                    select = Some(i);
                                 }
-                            });
+                            }
+                        });
                     }
-                    ui.menu_button("Recording", |ui| {
-                        if ui.button("Copy path").clicked() {
+                    ui.menu("Recording", |ui| {
+                        if ui.button("Copy path") {
                             clipboard::set_text(&run.path.display().to_string());
-                            ui.close_menu();
                         }
-                        if ui.button("Open folder").clicked() {
+                        if ui.button("Open folder") {
                             clipboard::open_folder(&run.path);
-                            ui.close_menu();
                         }
-                        if ui.button("Save copy…").clicked() {
+                        if ui.button("Save copy…") {
                             copy = Some(run.path.clone());
-                            ui.close_menu();
                         }
                     });
                 }
@@ -124,29 +114,23 @@ impl App {
 }
 
 fn capture_actions(
-    ui: &mut eg::Ui,
+    ui: &mut Form,
     path: PathBuf,
     finalized: bool,
     busy: bool,
     review: &mut Option<PathBuf>,
     copy: &mut Option<PathBuf>,
 ) {
-    if ui
-        .add_enabled(path.is_file() && !busy, eg::Button::new("Review capture"))
-        .clicked()
-    {
+    if ui.enabled_action(path.is_file() && !busy, "Review capture") {
         *review = Some(path.clone());
     }
-    if ui.small_button("Copy path").clicked() {
+    if ui.button("Copy path") {
         clipboard::set_text(&path.display().to_string());
     }
-    if ui.small_button("Open folder").clicked() {
+    if ui.button("Open folder") {
         clipboard::open_folder(&path);
     }
-    if ui
-        .add_enabled(finalized && path.is_file(), eg::Button::new("Save copy…"))
-        .clicked()
-    {
+    if ui.enabled_action(finalized && path.is_file(), "Save copy…") {
         *copy = Some(path);
     }
 }

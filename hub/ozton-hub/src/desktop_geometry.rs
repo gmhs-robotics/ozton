@@ -22,6 +22,9 @@ pub(crate) struct Geometry {
 }
 
 impl Geometry {
+    pub fn revision(&self) -> (&str, bool) {
+        (&self.key, self.robot().is_some())
+    }
     pub fn robot(&self) -> Option<&models::RobotModel> {
         self.robot.as_deref()?.model()
     }

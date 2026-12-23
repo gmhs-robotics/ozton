@@ -1,19 +1,15 @@
-use eframe::egui as eg;
 use ozton_analysis::project::{CadJoint, CadJointMotion};
 
-pub(super) fn edit(ui: &mut eg::Ui, joint: &mut CadJoint) -> bool {
-    let mut changed = ui
-        .horizontal(|ui| {
-            ui.selectable_value(
-                &mut joint.motion,
-                CadJointMotion::Translation,
-                "Translation",
-            )
-            .changed()
-                | ui.selectable_value(&mut joint.motion, CadJointMotion::Rotation, "Rotation")
-                    .changed()
-        })
-        .inner;
+use crate::Form;
+
+pub(super) fn edit(ui: &mut Form, joint: &mut CadJoint) -> bool {
+    let mut changed = ui.row(|ui| {
+        ui.choice(
+            &mut joint.motion,
+            CadJointMotion::Translation,
+            "Translation",
+        ) | ui.choice(&mut joint.motion, CadJointMotion::Rotation, "Rotation")
+    });
     changed |= vector(ui, "Axis", &mut joint.axis_right_forward_up, "");
     if joint.motion == CadJointMotion::Rotation {
         changed |= vector(
@@ -23,35 +19,25 @@ pub(super) fn edit(ui: &mut eg::Ui, joint: &mut CadJoint) -> bool {
             " m",
         );
     }
-    changed |= ui
-        .horizontal(|ui| {
-            ui.label("Position in the imported model");
-            ui.add(
-                eg::DragValue::new(&mut joint.position_at_rest)
-                    .speed(0.01)
-                    .suffix(format!(" {}", joint.motion.unit())),
-            )
-            .changed()
-        })
-        .inner;
+    changed |= ui.row(|ui| {
+        ui.label("Position in the imported model");
+        ui.number(
+            &mut joint.position_at_rest,
+            None,
+            &format!(" {}", joint.motion.unit()),
+        )
+    });
     changed
 }
 
-fn vector(ui: &mut eg::Ui, label: &str, values: &mut [f32; 3], unit: &str) -> bool {
-    ui.horizontal(|ui| {
+fn vector(ui: &mut Form, label: &str, values: &mut [f32; 3], unit: &str) -> bool {
+    ui.row(|ui| {
         ui.label(label);
         let mut changed = false;
         for (value, name) in values.iter_mut().zip(["Right", "Forward", "Up"]) {
-            changed |= ui
-                .add(
-                    eg::DragValue::new(value)
-                        .speed(0.01)
-                        .prefix(format!("{name} "))
-                        .suffix(unit),
-                )
-                .changed();
+            ui.weak(name);
+            changed |= ui.number(value, None, unit);
         }
         changed
     })
-    .inner
 }

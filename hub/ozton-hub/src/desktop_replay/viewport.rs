@@ -1,12 +1,10 @@
-use eframe::egui as eg;
-
 use super::{Replay, DEFAULT_CAMERA_DISTANCE};
 use crate::{log::Session, models, render3d::*, scene};
 
 impl Replay {
     pub fn render(
         &self,
-        rect: eg::Rect,
+        rect: emath::Rect,
         s: &Session,
         cfg: &scene::Config,
         assets: Option<&models::Assets>,
@@ -15,7 +13,6 @@ impl Replay {
         if rect.width() < 2.0 || rect.height() < 2.0 {
             return;
         }
-        // egui points and Macroquad screen coordinates may differ on HiDPI screens.
         let target = if self.follow {
             scene::estimate_at(s, self.t).map_or(Vec3::ZERO, |p| scene::ground(p.x, p.y, 0.0))
         } else {
@@ -42,7 +39,7 @@ impl Replay {
     #[allow(clippy::too_many_arguments)]
     pub fn render_live(
         &self,
-        rect: eg::Rect,
+        rect: emath::Rect,
         cfg: &scene::Config,
         assets: Option<&models::Assets>,
         robot_model: Option<&models::RobotModel>,
@@ -67,7 +64,7 @@ impl Replay {
     #[allow(clippy::too_many_arguments)]
     pub fn render_sim(
         &self,
-        rect: eg::Rect,
+        rect: emath::Rect,
         session: Option<&Session>,
         cfg: &scene::Config,
         assets: Option<&models::Assets>,
@@ -112,7 +109,7 @@ impl Replay {
 
     pub fn render_setup(
         &self,
-        rect: eg::Rect,
+        rect: emath::Rect,
         cfg: &scene::Config,
         assets: Option<&models::Assets>,
         robot: Option<&models::RobotModel>,
@@ -137,7 +134,7 @@ impl Replay {
 
     pub(super) fn draw_robot_stage(
         &self,
-        rect: eg::Rect,
+        rect: emath::Rect,
         cfg: &scene::Config,
         robot: Option<&models::RobotModel>,
     ) -> Camera3D {
@@ -177,7 +174,7 @@ impl Replay {
 
     pub(crate) fn build_camera(
         &self,
-        rect: eg::Rect,
+        rect: emath::Rect,
         target: Vec3,
         scale: f32,
         auto_fit_field: bool,
@@ -221,7 +218,7 @@ impl Replay {
 
     fn activate_camera(
         &self,
-        rect: eg::Rect,
+        rect: emath::Rect,
         target: Vec3,
         scale: f32,
         auto_fit_field: bool,
@@ -250,53 +247,13 @@ fn draw_robot_grid() {
     }
 }
 
-impl Replay {
-    pub(crate) fn simulation_legend(&self, ui: &eg::Ui, rect: eg::Rect, session: &Session) {
-        let Some(truth) = crate::sim_events::sim_truth_at(session, self.t) else {
-            return;
-        };
-        let paint = ui.painter_at(rect);
-        let mut anchor = rect.left_bottom() + eg::vec2(14., -14.);
-        let mut entry = |text: &str, color| {
-            let galley =
-                paint.layout_no_wrap(text.to_owned(), eg::FontId::proportional(13.), color);
-            let pos = anchor - eg::vec2(0., galley.size().y);
-            paint.rect_filled(
-                eg::Rect::from_min_size(pos, galley.size()).expand(4.),
-                3.,
-                eg::Color32::from_black_alpha(210),
-            );
-            paint.galley(pos, galley, color);
-            anchor.y -= 26.;
-        };
-        entry("Actual", eg::Color32::from_rgb(38, 242, 217));
-        if self.layers[0] {
-            if let Some(p) = scene::registered_estimate(session, self.t) {
-                let mm = (truth.pose.x - p.x).hypot(truth.pose.y - p.y) * 1000.;
-                entry(
-                    &format!("Estimated · {mm:.0} mm drift"),
-                    eg::Color32::YELLOW,
-                );
-            } else {
-                entry("No registered estimate", eg::Color32::LIGHT_GRAY);
-            }
-        }
-        if self.reference
-            && (session.active_path_id(self.t).is_some()
-                || session.latest("MOTION_TARGET", self.t).is_some())
-        {
-            entry("– – Intended", eg::Color32::WHITE);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::desktop_replay::{FIELD_HALF_M, FIELD_WALL_TOP_M};
 
     fn assert_field_fits(replay: &Replay, width: f32, height: f32, label: &str) {
-        let rect = eg::Rect::from_min_size(eg::Pos2::ZERO, eg::vec2(width, height));
+        let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(width, height));
         let cam = replay.build_camera(rect, Vec3::ZERO, 1.0, true);
         let vp = cam.matrix();
         for sx in [-FIELD_HALF_M, FIELD_HALF_M] {
@@ -342,7 +299,7 @@ mod tests {
         replay.user_adjusted = true;
         replay.distance = 3.2;
         let cam_narrow = replay.build_camera(
-            eg::Rect::from_min_size(eg::Pos2::ZERO, eg::vec2(400.0, 800.0)),
+            emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(400.0, 800.0)),
             Vec3::ZERO,
             1.0,
             true,

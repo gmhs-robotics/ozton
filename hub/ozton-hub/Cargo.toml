@@ -10,13 +10,18 @@ name = "ozton-hub"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "0.31", default-features = false, features = ["wgpu", "wayland", "x11", "default_fonts"] }
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "font-kit"] }
+gpui-component = "=1.1.0"
+wgpu = "24"
+pollster = "0.4"
+smallvec = "1"
+emath = "0.31"
 glam = "0.29"
 bytemuck = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extensions"] }
-egui_plot = "0.31"
 rfd = "0.15.4"
 arboard = { version = "3", features = ["wayland-data-control"] }
 tempfile = "3"

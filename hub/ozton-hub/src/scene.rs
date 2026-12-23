@@ -131,7 +131,7 @@ pub fn range_color(index: &str) -> Color {
         _ => MAGENTA,
     }
 }
-/// Convert egui's fractional wheel points to a cursor-centered zoom.
+/// Convert fractional wheel points to a cursor-centered zoom.
 pub fn wheel_zoom(scroll: f32) -> f32 {
     (scroll * 0.35).clamp(-0.55, 0.55).exp()
 }
@@ -249,60 +249,6 @@ fn screen_radius(point: Vec3, scale: f32, min_r: f32, max_r: f32) -> f32 {
     (dist * scale).clamp(min_r, max_r)
 }
 
-#[cfg(test)]
-fn framebuffer_viewport(
-    rect: eframe::egui::Rect,
-    screen: eframe::egui::Rect,
-    width: f32,
-    height: f32,
-) -> (i32, i32, i32, i32) {
-    let sx = width / screen.width().max(1.0);
-    let sy = height / screen.height().max(1.0);
-    let left = ((rect.min.x - screen.min.x) * sx).round() as i32;
-    let right = ((rect.max.x - screen.min.x) * sx).round() as i32;
-    let bottom = (height - (rect.max.y - screen.min.y) * sy).round() as i32;
-    let top = (height - (rect.min.y - screen.min.y) * sy).round() as i32;
-    (left, bottom, right - left, top - bottom)
-}
-
-/// Reusable multi-touch tracker placeholder (egui handles native multi-touch directly).
-#[derive(Default)]
-pub struct TouchTracker;
-
-pub struct TouchFrame {
-    pub active_count: usize,
-    pub one_delta: eframe::egui::Vec2,
-    pub pan_delta: eframe::egui::Vec2,
-    pub zoom_ratio: f32,
-    pub center: Option<eframe::egui::Pos2>,
-}
-
-impl TouchTracker {
-    pub fn sample(&mut self, _rect: eframe::egui::Rect) -> TouchFrame {
-        TouchFrame {
-            active_count: 0,
-            one_delta: eframe::egui::Vec2::ZERO,
-            pan_delta: eframe::egui::Vec2::ZERO,
-            zoom_ratio: 1.0,
-            center: None,
-        }
-    }
-}
-#[test]
-fn viewport_tracks_resize_and_ui_scale() {
-    use eframe::egui::{pos2, Rect};
-    let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0));
-    let rect = Rect::from_min_max(pos2(100.0, 50.0), pos2(500.0, 450.0));
-    assert_eq!(
-        framebuffer_viewport(rect, screen, 1600.0, 1200.0),
-        (200, 300, 800, 800)
-    );
-    let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(1280.0, 720.0));
-    assert_eq!(
-        framebuffer_viewport(screen, screen, 1920.0, 1080.0),
-        (0, 0, 1920, 1080)
-    );
-}
 pub fn draw_field(cfg: &Config, assets: &crate::models::Assets, layout: FieldLayout) {
     assets.draw_field(layout);
     for obstacle in &cfg.obstacles {

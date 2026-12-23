@@ -145,61 +145,19 @@ fn split_focus_keeps_both_sessions_visible_and_replaces_closed_panes() {
 }
 
 #[test]
-fn field_controls_fit_long_names_at_desktop_breakpoints() {
-    use eframe::egui as eg;
-
-    use crate::{theme, App, Page, Project};
-    let mut app = App {
-        project: Some(Project::new("long project name ".repeat(15))),
-        page: Page::Field,
-        ..Default::default()
-    };
-    let id = app.field.add(recording(&"recording".repeat(20), &[30.0]));
-    app.field.poll(None, 0.0);
-    for width in [480.0, 640.0, 768.0, 769.0, 1009.0, 1010.0, 1280.0] {
-        let ctx = eg::Context::default();
-        theme::install_fonts(&ctx);
-        theme::apply(&ctx, width <= 769.0, theme::Accent::Cyan);
-        let screen = eg::Rect::from_min_size(eg::Pos2::ZERO, eg::vec2(width, 540.0));
-        let output = ctx.run(
-            eg::RawInput {
-                screen_rect: Some(screen),
-                ..Default::default()
-            },
-            |ctx| app.ui(ctx),
-        );
-        let rect = app.field.tab_mut(id).unwrap().viewport.unwrap();
-        assert!(
-            rect.width() >= 480.0 && rect.top() <= 92.0,
-            "width {width}, field {rect:?}"
-        );
-        let labels: Vec<_> = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                eg::Shape::Text(t) if t.pos.y < 92.0 || t.pos.y > rect.bottom() => {
-                    Some((t.galley.text(), t.visual_bounding_rect()))
-                }
-                _ => None,
-            })
-            .collect();
-        for expected in ["+ Source", "Layout", "Inspector", "More", "Graphs"] {
-            assert!(
-                labels
-                    .iter()
-                    .any(|(label, bounds)| *label == expected && screen.contains_rect(*bounds)),
-                "width {width}, missing {expected} in {labels:?}"
-            );
-        }
-        for expected in ["⏷", "Top", "Front", "Right"] {
-            assert!(
-                output.shapes.iter().any(|shape| {
-                    matches!(&shape.shape, eg::Shape::Text(text)
-                    if text.galley.text() == expected
-                        && rect.contains_rect(text.visual_bounding_rect()))
-                }),
-                "width {width}, missing viewport control {expected}"
-            );
-        }
-    }
+fn split_views_exclude_detached_sessions_and_keep_independent_transport() {
+    let mut workspace = Workspace::default();
+    let first = workspace.add(recording("one.log", &[20.0]));
+    let second = workspace.new_view_of(first).unwrap();
+    workspace.set_split(super::SplitMode::SplitRight);
+    assert_eq!(workspace.visible(), vec![first, second]);
+    workspace.tab_mut(first).unwrap().detached = true;
+    assert_eq!(workspace.visible(), vec![second]);
+    workspace.tab_mut(first).unwrap().replay.seek(10.);
+    workspace.tab_mut(first).unwrap().replay.transport(20.);
+    workspace.poll(None, 0.25);
+    assert_eq!(workspace.tab_mut(first).unwrap().replay.t, 10.25);
+    assert_eq!(workspace.tab_mut(second).unwrap().replay.t, 0.);
+    workspace.tab_mut(first).unwrap().detached = false;
+    assert_eq!(workspace.visible(), vec![first, second]);
 }

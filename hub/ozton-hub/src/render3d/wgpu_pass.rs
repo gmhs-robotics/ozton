@@ -1,10 +1,6 @@
-//! Offscreen WebGPU 3D pass + blit into egui_wgpu viewports (main & detached windows).
+//! Persistent WebGPU pipelines, instance buffers and multisampled scene targets.
 use std::{collections::HashMap, sync::atomic::Ordering};
 
-use eframe::{
-    egui as eg,
-    egui_wgpu::{self, wgpu},
-};
 use glam::Mat4;
 
 use super::{ScenePass, TexturedVertex};
@@ -61,35 +57,6 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) uv: vec2<f32>, @location(2)
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return textureSample(t_tex, s_tex, in.uv) * in.color;
-}
-"#;
-
-const BLIT_SHADER: &str = r#"
-@group(0) @binding(0) var t_src: texture_2d<f32>;
-@group(0) @binding(1) var s_src: sampler;
-
-struct VsOut {
-    @builtin(position) pos: vec4<f32>,
-    @location(0) uv: vec2<f32>,
-};
-
-@vertex
-fn vs_main(@builtin(vertex_index) idx: u32) -> VsOut {
-    var pts = array<vec2<f32>, 3>(
-        vec2<f32>(-1.0, -1.0),
-        vec2<f32>(3.0, -1.0),
-        vec2<f32>(-1.0, 3.0),
-    );
-    var out: VsOut;
-    let p = pts[idx];
-    out.pos = vec4<f32>(p, 0.0, 1.0);
-    out.uv = vec2<f32>(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-    return out;
-}
-
-@fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    return textureSample(t_src, s_src, in.uv);
 }
 "#;
 
@@ -183,7 +150,9 @@ struct OffscreenTarget {
     msaa_color_view: wgpu::TextureView,
     resolve_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
-    blit_bg: wgpu::BindGroup,
+    resolve_tex: wgpu::Texture,
+    staging: wgpu::Buffer,
+    stride: u32,
     frame_uniform_buf: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
     instance_buf: ResizableBuffer,
@@ -203,15 +172,14 @@ pub(crate) struct SceneRenderer {
     dyn_tri_pipe: wgpu::RenderPipeline,
     lines_pipe: wgpu::RenderPipeline,
     textured_pipe: wgpu::RenderPipeline,
-    blit_pipe: wgpu::RenderPipeline,
     meshes: HashMap<u64, CachedMesh>,
     textures: HashMap<u64, CachedTexture>,
     targets: HashMap<u64, OffscreenTarget>,
 }
 
 impl SceneRenderer {
-    fn new(device: &wgpu::Device, queue: &wgpu::Queue, target_format: wgpu::TextureFormat) -> Self {
-        let offscreen_format = wgpu::TextureFormat::Rgba8Unorm;
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let offscreen_format = wgpu::TextureFormat::Bgra8Unorm;
         let uniform_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ozton-3d-uniform-bgl"),
             entries: &[
@@ -497,41 +465,6 @@ impl SceneRenderer {
             cache: None,
         });
 
-        let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("ozton-3d-blit"),
-            source: wgpu::ShaderSource::Wgsl(BLIT_SHADER.into()),
-        });
-        let blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("ozton-3d-blit-layout"),
-            bind_group_layouts: &[&tex_bgl],
-            push_constant_ranges: &[],
-        });
-        let blit_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ozton-3d-blit-pipe"),
-            layout: Some(&blit_layout),
-            vertex: wgpu::VertexState {
-                module: &blit_shader,
-                entry_point: Some("vs_main"),
-                buffers: &[],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &blit_shader,
-                entry_point: Some("fs_main"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: target_format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
-
         Self {
             surfaces: super::textures::surfaces(device, queue),
             grain_sampler: device.create_sampler(&wgpu::SamplerDescriptor {
@@ -551,11 +484,14 @@ impl SceneRenderer {
             dyn_tri_pipe,
             lines_pipe,
             textured_pipe,
-            blit_pipe,
             meshes: HashMap::new(),
             textures: HashMap::new(),
             targets: HashMap::new(),
         }
+    }
+
+    pub(super) fn release_target(&mut self, key: u64) {
+        self.targets.remove(&key);
     }
 
     fn ensure_target(&mut self, device: &wgpu::Device, key: u64, width: u32, height: u32) {
@@ -592,7 +528,7 @@ impl SceneRenderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: self.offscreen_format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let resolve_view = resolve_tex.create_view(&Default::default());
@@ -611,19 +547,12 @@ impl SceneRenderer {
             view_formats: &[],
         });
         let depth_view = depth_tex.create_view(&Default::default());
-        let blit_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("ozton-3d-blit-bg"),
-            layout: &self.tex_bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&resolve_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-            ],
+        let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let staging = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GPUI scene readback"),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            size: u64::from(stride) * u64::from(height),
+            mapped_at_creation: false,
         });
         let frame_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ozton-3d-frame-uniform"),
@@ -657,7 +586,9 @@ impl SceneRenderer {
                 msaa_color_view,
                 resolve_view,
                 depth_view,
-                blit_bg,
+                resolve_tex,
+                staging,
+                stride,
                 frame_uniform_buf,
                 frame_bg,
                 instance_buf: ResizableBuffer::new(
@@ -671,43 +602,22 @@ impl SceneRenderer {
     }
 }
 
-pub fn init_renderer(render_state: &egui_wgpu::RenderState) {
-    let renderer = SceneRenderer::new(
-        &render_state.device,
-        &render_state.queue,
-        render_state.target_format,
-    );
-    render_state
-        .renderer
-        .write()
-        .callback_resources
-        .insert(renderer);
+pub(super) struct Frame {
+    pub target_key: u64,
+    pub size: [u32; 2],
+    pub bg: [f64; 4],
+    pub pass: ScenePass,
 }
-
-struct SceneCallback {
-    target_key: u64,
-    rect: eg::Rect,
-    bg: [f64; 4],
-    pass: ScenePass,
-}
-
-impl egui_wgpu::CallbackTrait for SceneCallback {
-    fn prepare(
+impl Frame {
+    pub fn draw(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        screen_descriptor: &egui_wgpu::ScreenDescriptor,
-        encoder: &mut wgpu::CommandEncoder,
-        callback_resources: &mut egui_wgpu::CallbackResources,
-    ) -> Vec<wgpu::CommandBuffer> {
+        renderer: &mut SceneRenderer,
+    ) -> Result<image::RgbaImage, String> {
         use wgpu::util::DeviceExt;
-        let Some(renderer) = callback_resources.get_mut::<SceneRenderer>() else {
-            return Vec::new();
-        };
-        let ppp = screen_descriptor.pixels_per_point.max(1.0);
-        let max_dim = device.limits().max_texture_dimension_2d.max(1);
-        let width = ((self.rect.width() * ppp).round() as u32).clamp(1, max_dim);
-        let height = ((self.rect.height() * ppp).round() as u32).clamp(1, max_dim);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let [width, height] = self.size;
         renderer.ensure_target(device, self.target_key, width, height);
 
         renderer.meshes.retain(|_, m| m.source.strong_count() != 0);
@@ -875,9 +785,10 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             })
             .collect();
 
-        let Some(target) = renderer.targets.get_mut(&self.target_key) else {
-            return Vec::new();
-        };
+        let target = renderer
+            .targets
+            .get_mut(&self.target_key)
+            .ok_or("Missing scene target")?;
         queue.write_buffer(
             &target.frame_uniform_buf,
             0,
@@ -970,49 +881,37 @@ impl egui_wgpu::CallbackTrait for SceneCallback {
             rpass.draw_indexed(0..*count, 0, 0..1);
         }
 
-        Vec::new()
+        drop(rpass);
+        encoder.copy_texture_to_buffer(
+            target.resolve_tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &target.staging,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(target.stride),
+                    rows_per_image: None,
+                },
+            },
+            target.resolve_tex.size(),
+        );
+        queue.submit([encoder.finish()]);
+        let slice = target.staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        let mut bytes = Vec::with_capacity(width as usize * height as usize * 4);
+        for row in slice
+            .get_mapped_range()
+            .chunks_exact(target.stride as usize)
+        {
+            bytes.extend_from_slice(&row[..width as usize * 4]);
+        }
+        target.staging.unmap();
+        image::RgbaImage::from_raw(width, height, bytes).ok_or("Invalid frame size".into())
     }
-
-    fn paint(
-        &self,
-        _info: eg::PaintCallbackInfo,
-        render_pass: &mut wgpu::RenderPass<'static>,
-        callback_resources: &egui_wgpu::CallbackResources,
-    ) {
-        let Some(renderer) = callback_resources.get::<SceneRenderer>() else {
-            return;
-        };
-        let Some(target) = renderer.targets.get(&self.target_key) else {
-            return;
-        };
-        render_pass.set_pipeline(&renderer.blit_pipe);
-        render_pass.set_bind_group(0, &target.blit_bg, &[]);
-        render_pass.draw(0..3, 0..1);
-    }
-}
-
-pub(super) fn paint_pass(ui: &eg::Ui, rect: eg::Rect, bg: eg::Color32, pass: ScenePass) {
-    let target_key = {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        ui.ctx().viewport_id().hash(&mut h);
-        rect.min.x.to_bits().hash(&mut h);
-        rect.min.y.to_bits().hash(&mut h);
-        rect.width().to_bits().hash(&mut h);
-        rect.height().to_bits().hash(&mut h);
-        h.finish()
-    };
-    let cb = SceneCallback {
-        target_key,
-        rect,
-        bg: [
-            f64::from(bg.r()) / 255.0,
-            f64::from(bg.g()) / 255.0,
-            f64::from(bg.b()) / 255.0,
-            1.0,
-        ],
-        pass,
-    };
-    ui.painter()
-        .add(egui_wgpu::Callback::new_paint_callback(rect, cb));
 }

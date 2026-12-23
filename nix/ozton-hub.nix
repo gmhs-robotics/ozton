@@ -14,7 +14,7 @@ let
   icon = ../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png;
   source = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [ ../Cargo.toml ../rust-toolchain.toml ../hub ../robot ../assets icon ];
+    fileset = lib.fileset.unions [ ../Cargo.toml ../rust-toolchain.toml ../hub ../robot ../assets ../design/mark.svg icon ];
   };
   # The installed host tools also compile project firmware and simulation binaries.
   tools = with pkgs; [ git pkg-config stdenv.cc rustToolchain ];

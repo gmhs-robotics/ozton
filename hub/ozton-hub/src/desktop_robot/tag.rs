@@ -1,15 +1,12 @@
 //! Robot-mounted AprilTag shared through the project's saved metadata.
-use eframe::egui as eg;
 use ozton_analysis::project::RobotTag;
 
-use crate::theme;
+use crate::Form;
 
-pub(super) fn ui(ui: &mut eg::Ui, tag: &mut Option<RobotTag>) -> bool {
+pub(super) fn ui(ui: &mut Form, tag: &mut Option<RobotTag>) -> bool {
     ui.heading("Robot AprilTag");
     let mut enabled = tag.is_some();
-    let mut changed = ui
-        .checkbox(&mut enabled, "Use a chassis tag for camera tracking")
-        .changed();
+    let mut changed = ui.toggle(&mut enabled, "Use a chassis tag for camera tracking");
     if changed {
         *tag = enabled.then_some(RobotTag {
             id: 200,
@@ -21,12 +18,10 @@ pub(super) fn ui(ui: &mut eg::Ui, tag: &mut Option<RobotTag>) -> bool {
         });
     }
     let Some(tag) = tag else { return changed };
-    ui.small("Measure a flat tag36h11 from the field floor and the robot tracking origin.");
-    eg::Grid::new("robot_tag_mount").show(ui, |ui| {
+    ui.weak("Measure a flat tag36h11 from the field floor and the robot tracking origin.");
+    ui.table("robot_tag_mount", |ui| {
         ui.label("Tag ID");
-        changed |= ui
-            .add(eg::DragValue::new(&mut tag.id).range(200..=255))
-            .changed();
+        changed |= ui.number(&mut tag.id, Some(200..=255), "");
         ui.end_row();
         for (label, value) in [
             ("Black square side", &mut tag.size_m),
@@ -36,10 +31,7 @@ pub(super) fn ui(ui: &mut eg::Ui, tag: &mut Option<RobotTag>) -> bool {
         ] {
             ui.label(label);
             let mut mm = *value * 1000.0;
-            if ui
-                .add(eg::DragValue::new(&mut mm).speed(0.5).suffix(" mm"))
-                .changed()
-            {
+            if ui.number(&mut mm, None, " mm") {
                 *value = mm / 1000.0;
                 changed = true;
             }
@@ -47,57 +39,17 @@ pub(super) fn ui(ui: &mut eg::Ui, tag: &mut Option<RobotTag>) -> bool {
         }
         ui.label("Tag top CCW from forward");
         let mut degrees = tag.top_yaw_rad.to_degrees();
-        if ui
-            .add(eg::DragValue::new(&mut degrees).speed(0.1).suffix("°"))
-            .changed()
-        {
+        if ui.number(&mut degrees, None, "°") {
             tag.top_yaw_rad = degrees.to_radians();
             changed = true;
         }
         ui.end_row();
     });
     if let Err(error) = tag.validate() {
-        ui.colored_label(theme::Palette::from_ui(ui).red, error);
+        ui.colored_label(ui.p.red, error);
     }
     changed
 }
-
-pub(super) fn paint(ui: &eg::Ui, rect: eg::Rect, matrix: glam::Mat4, tag: RobotTag) {
-    let yaw = tag.top_yaw_rad as f32;
-    let (sin, cos) = yaw.sin_cos();
-    let half = tag.size_m as f32 * 0.5;
-    let center = crate::scene::ground(
-        tag.right_m as f32,
-        tag.forward_m as f32,
-        tag.height_m as f32,
-    );
-    let top = crate::scene::ground(-sin * half, cos * half, 0.0);
-    let right = crate::scene::ground(cos * half, sin * half, 0.0);
-    let project = |point| super::preview::project_point(matrix, rect, point).map(|(pos, _)| pos);
-    let points: Option<Vec<_>> = [
-        center + top - right,
-        center + top + right,
-        center - top + right,
-        center - top - right,
-    ]
-    .into_iter()
-    .map(project)
-    .collect();
-    if let (Some(points), Some(label)) = (points, project(center + top)) {
-        let palette = theme::Palette::from_ui(ui);
-        let painter = ui.painter().with_clip_rect(rect);
-        let stroke = eg::Stroke::new(1.5_f32, palette.yellow);
-        painter.add(eg::Shape::closed_line(points, stroke));
-        painter.text(
-            label,
-            eg::Align2::CENTER_BOTTOM,
-            format!("Tag {}", tag.id),
-            eg::FontId::proportional(11.0),
-            palette.yellow,
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use ozton_analysis::project::{metadata_value, Project};

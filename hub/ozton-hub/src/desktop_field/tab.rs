@@ -1,11 +1,10 @@
 use std::{path::Path, sync::Arc};
 
-use eframe::egui as eg;
 use serde_json::Value;
 
 use super::camera;
 use crate::{
-    companion::{self, STALE_AFTER},
+    companion::{self},
     desktop_geometry::Geometry,
     desktop_live::Live,
     desktop_replay::{Replay, SceneView},
@@ -55,7 +54,6 @@ pub(crate) struct Tab {
     pub source: Source,
     pub replay: Replay,
     pub geometry: Geometry,
-    pub viewport: Option<eg::Rect>,
     pub data: Option<Data>,
     pub(super) pinned: bool,
     pub(super) closing: bool,
@@ -79,33 +77,6 @@ pub(crate) struct Telemetry {
 }
 
 impl Tab {
-    pub(super) fn viewport_controls(&mut self, ui: &mut eg::Ui, rect: eg::Rect) {
-        let changed = self.replay.navigation(ui, self.viewport.unwrap_or(rect));
-        if let Source::Camera(view) = &mut self.source {
-            if changed {
-                view.detach();
-            }
-            let mut controls = ui.new_child(
-                eg::UiBuilder::new()
-                    .id_salt(("phone-controls", self.id))
-                    .max_rect(rect.shrink(6.))
-                    .layout(eg::Layout::left_to_right(eg::Align::Min)),
-            );
-            if controls.button(view.follow_label()).clicked() {
-                view.toggle_follow(&mut self.replay);
-            }
-            if let Some(Data::Camera(camera)) = &self.data {
-                if camera
-                    .frame
-                    .as_ref()
-                    .is_some_and(|frame| frame.received.elapsed() < STALE_AFTER)
-                {
-                    view.controls(&mut controls);
-                }
-            }
-        }
-    }
-
     pub fn default_view(&self) -> Option<SceneView> {
         let Some(Data::Telemetry(data)) = &self.data else {
             return None;
@@ -178,6 +149,18 @@ impl Tab {
             Source::Usb(live) => live.active() && live.capture_path() == Some(path),
             Source::Simulation(sim) => sim.running() && sim.capture_path() == Some(path),
             _ => false,
+        }
+    }
+}
+
+impl Source {
+    /// A disconnected USB session and a stopped simulation can reuse their last frame.
+    pub fn streaming(&self) -> bool {
+        match self {
+            Self::Usb(live) => live.active(),
+            Self::Simulation(sim) => sim.running(),
+            Self::Camera(_) => true,
+            Self::Replay { .. } => false,
         }
     }
 }

@@ -5,6 +5,7 @@ on:
     paths:
       - 'hub/**'
       - 'assets/**'
+      - 'design/mark.svg'
       - 'examples/drivetrain-28002a/cad/**'
       - '.github/workflows/robot-hub.yml'
       - 'robot/ozton-diagnostics/**'
@@ -19,6 +20,7 @@ on:
     paths:
       - 'hub/**'
       - 'assets/**'
+      - 'design/mark.svg'
       - 'examples/drivetrain-28002a/cad/**'
       - 'robot/**'
       - '.github/workflows/robot-hub.yml'
@@ -39,7 +41,7 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev pkg-config libgl1-mesa-dev libudev-dev
+      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev pkg-config libgl1-mesa-dev libudev-dev libfontconfig1-dev libfreetype-dev libxcb1-dev libxkbcommon-x11-dev libx11-xcb-dev
       - name: Install Ozton pinned toolchain
         working-directory: .
         run: |

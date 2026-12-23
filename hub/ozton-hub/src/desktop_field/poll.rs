@@ -65,6 +65,13 @@ impl Workspace {
             if let Some(Data::Telemetry(data)) = &tab.data {
                 if let Some(session) = &data.session {
                     tab.replay.advance(session.duration, data.streaming, dt);
+                    if tab.replay.is_playing()
+                        || Some(tab.id) == self.active
+                        || tab.detached
+                        || tab.pinned
+                    {
+                        tab.replay.brain_screen.update(session, tab.replay.t);
+                    }
                 }
             }
         }

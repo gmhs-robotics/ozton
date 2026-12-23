@@ -1,0 +1,54 @@
+use super::*;
+impl Hub {
+    pub(super) fn scene_tools(&mut self, id: u64, p: Palette, cx: &Context<Self>) -> Div {
+        let Some(replay) = self.model.replay(id) else {
+            return div();
+        };
+        let mut tools = div()
+            .flex()
+            .items_center()
+            .rounded_md()
+            .bg(p.panel)
+            .border_1()
+            .border_color(p.border)
+            .occlude();
+        let controls = replay
+            .effect_controls()
+            .map(|(glyph, label, active)| (glyph, label, *active));
+        for (glyph, label, active) in controls.into_iter().chain((id == 0).then_some((
+            "field",
+            "Show field",
+            self.model.preview_field,
+        ))) {
+            let colors = if active {
+                Palette {
+                    muted: p.accent,
+                    ..p
+                }
+            } else {
+                p
+            };
+            tools = tools.child(
+                navigator::button((glyph, id), glyph, "", colors, cx, move |hub| {
+                    if glyph == "field" {
+                        hub.model.preview_field ^= true;
+                    } else if let Some(r) = hub.model.replay(id) {
+                        if let Some((_, _, flag)) = r
+                            .effect_controls()
+                            .into_iter()
+                            .find(|(name, ..)| *name == glyph)
+                        {
+                            *flag ^= true;
+                        }
+                    }
+                    if let Some(view) = hub.views.get_mut(&id) {
+                        view.dirty = true;
+                    }
+                })
+                .when(active, |el| el.bg(p.raised))
+                .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(label).build(w, cx)),
+            );
+        }
+        tools
+    }
+}
