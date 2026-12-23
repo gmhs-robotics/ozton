@@ -65,10 +65,10 @@ impl PhysicsWorld {
         let params = self.robot.physics;
         let noise = params.fidelity.sensor_noise;
         let sim = &self.engine.sim;
-        for (i, encoder) in &mut self.engine.sensors.encoders {
+        for (i, encoder) in &mut self.robot_physics.sensors.encoders {
             encoder.step(now, &self.motors[*i], &mut self.sensors);
         }
-        for d in &mut self.engine.sensors.devices {
+        for d in &mut self.robot_physics.sensors.devices {
             if let Sensor::Imu(imu) = &mut d.sensor {
                 let body = &sim.bodies[d.body];
                 imu.observe(

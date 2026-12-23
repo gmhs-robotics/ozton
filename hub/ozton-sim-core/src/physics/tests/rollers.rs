@@ -23,7 +23,7 @@ fn measured_roller_bank_is_per_wheel_and_rebuilt_on_reset() {
     let mut w = PhysicsWorld::new(spec, "empty", start, 2).unwrap();
     let push = |w: &mut PhysicsWorld| {
         assert_eq!(
-            w.engine
+            w.robot_physics
                 .wheel_colliders
                 .iter()
                 .filter(|e| e.rollers.is_some())

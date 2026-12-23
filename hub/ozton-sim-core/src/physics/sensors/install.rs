@@ -81,11 +81,11 @@ impl Sampling {
                 sensor,
                 next,
                 body: world
-                    .engine
+                    .robot_physics
                     .links
                     .get(&s.body_id)
                     .copied()
-                    .unwrap_or(world.engine.chassis),
+                    .unwrap_or(world.robot_physics.chassis),
                 mount: s.mount_m.into(),
                 orientation: Rotation::from_rotation_z(z)
                     * Rotation::from_rotation_y(y)
