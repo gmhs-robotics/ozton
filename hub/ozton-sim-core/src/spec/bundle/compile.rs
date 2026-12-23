@@ -1,0 +1,49 @@
+use super::{RobotCadBundle, SpecError};
+use crate::spec::{SIM_SPEC_SCHEMA_VERSION, SimRobotSpec, SpecSource};
+
+impl RobotCadBundle {
+    /// Compile geometry and wiring into the simulation's physical robot.
+    pub fn compile(&self) -> Result<SimRobotSpec, SpecError> {
+        self.validate_hardware()?;
+        let origin = self.effective_drivetrain_origin();
+
+        let bodies = self.compile_bodies(origin);
+        let chassis_id = bodies
+            .iter()
+            .find(|b| b.is_chassis)
+            .map(|b| b.id.as_str())
+            .unwrap_or("chassis");
+
+        let (motors, sensors) = self.compile_devices(origin, chassis_id);
+        let mut spec = SimRobotSpec {
+            components: self.overrides.components.clone(),
+            schema_version: SIM_SPEC_SCHEMA_VERSION,
+            name: self.manifest.name.clone(),
+            source: SpecSource::Onshape {
+                url: self.manifest.onshape.url.clone(),
+                document_id: self.manifest.onshape.document_id.clone(),
+                wvm_type: self.manifest.onshape.wvm_type.clone(),
+                wvm_id: self.manifest.onshape.wvm_id.clone(),
+                microversion: self.manifest.onshape.microversion.clone(),
+                element_id: self.manifest.onshape.element_id.clone(),
+            },
+            drivetrain_origin: origin,
+            footprint: self.cad_footprint(),
+            physics: self.compile_physics(origin, &bodies),
+            brain: self.compile_brain(origin, chassis_id),
+            battery: self.compile_battery(),
+            joints: self.compile_joints(origin, chassis_id),
+            connections: self.compile_connections(),
+            cad: Some(self.compile_geometry(origin, chassis_id)),
+            bodies,
+            motors,
+            sensors,
+            start_poses: self.overrides.start_poses.clone(),
+        };
+
+        crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)
+            .map_err(SpecError::Validation)?;
+        spec.validate()?;
+        Ok(spec)
+    }
+}
