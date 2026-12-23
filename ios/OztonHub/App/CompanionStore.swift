@@ -50,7 +50,6 @@ final class CompanionStore {
     private static let savedUnitsKey = "ozton.hub.units"
     private static let savedAppearanceKey = "ozton.hub.appearance"
     static let savedCaptureModeKey = "ozton.hub.captureMode"
-    static let savedRobotTagMountKey = "ozton.hub.robotTagMount"
 
     // MARK: - Hub Connection (App-Level Shared State)
 
@@ -90,7 +89,7 @@ final class CompanionStore {
     private(set) var sendPoseState: SendPoseState = .idle
     private(set) var robotTagMount: ChassisTagMount?
     private(set) var robotTagSessionID: UUID?
-    private var lastSentRobotReferenceUs: Int64?
+    private var referenceGate = RobotReferenceGate()
     private var isRecordingDiagnostics = false
     private let diagnosticsRecorder = ScannerDiagnosticsRecorder()
     private let companionDiagnostics: CompanionDiagnostics
@@ -101,7 +100,7 @@ final class CompanionStore {
         didSet {
             captureService.setDetectRobotTags(detectRobotTags)
             if !detectRobotTags {
-                lastSentRobotReferenceUs = nil
+                referenceGate.reset()
             }
             rotateRobotTagSessionIfNeeded()
         }
@@ -158,7 +157,7 @@ final class CompanionStore {
         self.poller = StatusPoller()
         self.publisher = CameraPublisher(transport: client)
         self.companionDiagnostics = CompanionDiagnostics(client: client)
-        self.robotTagMount = Self.loadRobotTagMount(from: defaults)
+        self.robotTagMount = RobotTagMountStorage.load(from: defaults)
         self.hubURLInput = defaults.string(forKey: Self.savedHubURLKey) ?? ""
         self.selectedAccent = defaults.string(forKey: Self.savedAccentKey)
             .flatMap(OztonAccent.init(rawValue:)) ?? .gold
@@ -322,14 +321,14 @@ final class CompanionStore {
         guard mount.isValid else { return }
         if mount == robotTagMount { return }
         robotTagMount = mount
-        Self.saveRobotTagMount(mount, to: defaults)
+        RobotTagMountStorage.save(mount, to: defaults)
         rotateRobotTagSession()
     }
 
     func clearRobotTagMount() {
         guard robotTagMount != nil else { return }
         robotTagMount = nil
-        defaults.removeObject(forKey: Self.savedRobotTagMountKey)
+        RobotTagMountStorage.save(nil, to: defaults)
         rotateRobotTagSession()
     }
 
@@ -343,7 +342,7 @@ final class CompanionStore {
     }
 
     private func rotateRobotTagSession() {
-        lastSentRobotReferenceUs = nil
+        referenceGate.reset()
         if let mount = robotTagMount {
             let sessionID = UUID()
             robotTagSessionID = sessionID
@@ -354,42 +353,18 @@ final class CompanionStore {
         }
     }
 
-    /// Ensures each exposure's robot pose reference is emitted at most once across
-    /// both one-shot and live sharing paths.
+    private var eligibleRobotTagSession: UUID? {
+        guard detectRobotTags, isConnected, robotTagMount != nil else { return nil }
+        return robotTagSessionID
+    }
+
     private func takeRobotReference(_ reference: RobotReference?, exposure: Int64?) -> RobotReference? {
-        guard detectRobotTags,
-              let reference,
-              let sessionID = robotTagSessionID,
-              reference.lockID == sessionID.uuidString.lowercased(),
-              reference.captureUnixUs == exposure,
-              reference.isFresh(at: Date()),
-              reference.captureUnixUs > (lastSentRobotReferenceUs ?? 0),
-              isConnected
-        else { return nil }
-        lastSentRobotReferenceUs = reference.captureUnixUs
-        return reference
+        let session = eligibleRobotTagSession
+        return referenceGate.take(reference, exposure: exposure, sessionID: session)
     }
 
     private func isRobotReferenceEligible(_ lockID: String) -> Bool {
-        guard detectRobotTags,
-              isConnected,
-              robotTagMount != nil,
-              let sessionID = robotTagSessionID
-        else { return false }
-        return sessionID.uuidString.lowercased() == lockID
-    }
-
-    private static func loadRobotTagMount(from defaults: UserDefaults) -> ChassisTagMount? {
-        guard let data = defaults.data(forKey: savedRobotTagMountKey),
-              let mount = try? JSONDecoder().decode(ChassisTagMount.self, from: data),
-              mount.isValid
-        else { return nil }
-        return mount
-    }
-
-    private static func saveRobotTagMount(_ mount: ChassisTagMount, to defaults: UserDefaults) {
-        guard let data = try? JSONEncoder().encode(mount) else { return }
-        defaults.set(data, forKey: savedRobotTagMountKey)
+        eligibleRobotTagSession?.uuidString.lowercased() == lockID
     }
 
     // MARK: - Explicit Fresh Send Pose
@@ -526,7 +501,7 @@ final class CompanionStore {
 
     func stopCameraPreview(reason: String? = nil) {
         if isPreviewing { companionDiagnostics.record(.info, .scanner, "Field scan stopped") }
-        lastSentRobotReferenceUs = nil
+        referenceGate.reset()
         captureGeneration &+= 1
         stopStreamingToHub(reason: reason)
         captureService.stop()
@@ -651,7 +626,7 @@ final class CompanionStore {
         case .interruptionEnded:
             break
         case .formatSelected(let profile, _, let reconfigured):
-            if reconfigured { lastSentRobotReferenceUs = nil }
+            if reconfigured { referenceGate.reset() }
             captureProfile = profile
             cameraStatusNote = nil
             let detail = reconfigured ? " (reconfigured)" : ""
