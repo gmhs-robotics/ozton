@@ -56,27 +56,6 @@ impl crate::App {
         let duration_s = active_session
             .as_ref()
             .map_or(0.0, |session| session.duration);
-        let row_count = active_session.as_ref().map_or(0, |s| s.rows.len());
-        let sig = format!(
-            "{:?}|{:?}|{:?}|{}|{}|{}|{}|{}|{}|{:?}|{}|{}|{}",
-            self.manifest,
-            selected,
-            open_log,
-            self.page.label(),
-            session_index,
-            session_count,
-            (cursor_s * 20.0).round(),
-            duration_s,
-            live_connected,
-            live_pose,
-            row_count,
-            live_active,
-            live_bytes,
-        );
-        if self.ipc_sig == sig {
-            return;
-        }
-        self.ipc_sig = sig;
         ipc.update(HubSnapshot {
             summary: WorkspaceSummary {
                 project_dir: self.root().map(Path::to_path_buf),

@@ -1,53 +1,12 @@
-//! Project selection, metadata, and persisted desktop preferences.
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+//! Project selection, metadata, and changes of project ownership.
+use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
-
-use crate::{desktop_tasks::Runs, project, theme, App, Page};
-
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
-pub(crate) struct Preferences {
-    pub(crate) recent: Vec<PathBuf>,
-    pub(crate) light: bool,
-    pub(crate) last_project: Option<PathBuf>,
-    pub(crate) accent: theme::Accent,
-    pub(crate) scale: Option<f32>,
-}
-
-impl Preferences {
-    pub(crate) fn ui_scale(&self) -> f32 {
-        self.scale
-            .filter(|v| v.is_finite())
-            .unwrap_or(1.0)
-            .clamp(0.8, 2.0)
-    }
-}
-
-pub(crate) fn prefs_path() -> PathBuf {
-    ozton_analysis::journal::settings_dir().join("settings.json")
-}
-
-pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))
-        .map_err(|e| e.to_string())?;
-    serde_json::to_writer_pretty(temp.as_file_mut(), value).map_err(|e| e.to_string())?;
-    temp.as_file().sync_all().map_err(|e| e.to_string())?;
-    temp.persist(path).map_err(|e| e.to_string())?;
-    Ok(())
-}
+use crate::{desktop_tasks::Runs, project, write_json, App, Page, Preferences};
 
 impl App {
     pub(crate) fn new() -> Self {
-        let prefs = fs::File::open(prefs_path())
-            .ok()
-            .and_then(|file| serde_json::from_reader(file).ok())
-            .unwrap_or_default();
         let mut app = Self {
-            prefs,
+            prefs: Preferences::load(),
             ipc: ozton_workspace::instance::HubServer::start(),
             ..Self::default()
         };
@@ -63,17 +22,16 @@ impl App {
         app
     }
 
-    pub(crate) fn persist_preferences(&mut self) {
-        let path = prefs_path();
-        if let Some(parent) = path.parent() {
-            if let Err(error) = fs::create_dir_all(parent) {
-                self.fail(error);
-                return;
-            }
-        }
-        if let Err(error) = write_json(&path, &self.prefs) {
-            self.fail(error);
-        }
+    fn reset_project_views(&mut self) {
+        self.dirty = false;
+        self.recordings = Runs::default();
+        self.runs.clear();
+        self.field.reset_project();
+        self.editor = Default::default();
+        self.sim_config = Default::default();
+        self.description = Default::default();
+        self.preview_geometry = Default::default();
+        self.page = Page::Robot;
     }
 
     pub(crate) fn open_project(&mut self, path: PathBuf) {
@@ -98,22 +56,13 @@ impl App {
             Ok(project) => {
                 self.project = Some(project);
                 self.deployment.set_root(path.parent());
-                self.dirty = false;
-                self.recordings = Runs::default();
-                self.field.reset_project();
-                self.editor = Default::default();
-                self.sim_config = Default::default();
+                self.reset_project_views();
                 self.description
                     .open(path.parent().unwrap_or(Path::new(".")));
-                self.preview_geometry = Default::default();
-                self.prefs.recent.retain(|recent| recent != &path);
-                self.prefs.recent.insert(0, path.clone());
-                self.prefs.recent.truncate(12);
-                self.prefs.last_project = Some(path.clone());
+                self.prefs.remember(&path);
                 self.manifest = Some(path);
                 self.refresh_runs();
                 self.persist_preferences();
-                self.page = Page::Robot;
                 self.succeed("Project opened");
             }
             Err(error) => self.fail(error),
@@ -131,18 +80,10 @@ impl App {
         }
         self.project = None;
         self.manifest = None;
-        self.dirty = false;
         self.deployment.set_root(None);
-        self.recordings = Runs::default();
-        self.runs.clear();
-        self.field.reset_project();
-        self.editor = Default::default();
-        self.sim_config = Default::default();
-        self.description = Default::default();
-        self.preview_geometry = Default::default();
+        self.reset_project_views();
         self.prefs.last_project = None;
         self.persist_preferences();
-        self.page = Page::Robot;
     }
 
     pub(crate) fn save(&mut self) -> bool {
