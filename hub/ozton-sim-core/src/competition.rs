@@ -28,6 +28,15 @@ impl Default for MatchTiming {
 }
 
 impl MatchTiming {
+    pub fn skills(driver: bool) -> Self {
+        Self {
+            ready_s: 3,
+            autonomous_s: if driver { 0 } else { 60 },
+            intermission_s: 0,
+            driver_s: if driver { 60 } else { 0 },
+        }
+    }
+
     /// A zero duration skips a phase. The field stays disabled after the match.
     pub fn phase(self, elapsed_ms: u64) -> (u32, Option<u64>) {
         let mut end = 0;
@@ -65,6 +74,8 @@ impl RunMode {
                 .map(str::to_ascii_lowercase)
                 .as_deref()
             {
+                Some("coding_skills") => Self::Match(MatchTiming::skills(false)),
+                Some("driver_skills") => Self::Match(MatchTiming::skills(true)),
                 Some("match") => Self::Match(
                     read("OZTON_SIM_TIMING")
                         .map(|raw| serde_json::from_str(&raw))

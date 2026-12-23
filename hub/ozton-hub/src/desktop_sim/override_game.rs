@@ -152,3 +152,37 @@ fn pose(ui: &mut Form, p: &mut DropPlan) {
         }
     }
 }
+
+pub(super) fn default_item() -> serde_json::Value {
+    serde_json::json!({"pin":"red"})
+}
+pub(super) fn sequence_item(ui: &mut Form, value: &mut serde_json::Value) {
+    let Ok(mut plan) = serde_json::from_value::<DropPlan>(value.clone()) else {
+        ui.colored_label(ui.p.danger, "Invalid Override load");
+        return;
+    };
+    let original = plan;
+    ui.row(|ui| {
+        for end in [Loader::North, Loader::South] {
+            ui.choice(&mut plan.loader, end, format!("{end:?}"));
+        }
+    });
+    ui.row(|ui| {
+        ui.choice(&mut plan.pin, None, "No pin");
+        for pin in [Pin::Red, Pin::Blue, Pin::Yellow] {
+            ui.choice(&mut plan.pin, Some(pin), format!("{pin:?}"));
+        }
+    });
+    ui.toggle(&mut plan.cup, "Cup");
+    ui.toggle(&mut plan.color_up, "Color up");
+    ui.toggle(&mut plan.gray_up, "Gray up");
+    ui.toggle(&mut plan.pin_below, "Pin below cup");
+    ui.row(|ui| {
+        ui.choice(&mut plan.entry, Entry::Top, "Top");
+        ui.choice(&mut plan.entry, Entry::Back, "Raised back");
+    });
+    pose(ui, &mut plan);
+    if original != plan {
+        *value = serde_json::json!(plan)
+    }
+}

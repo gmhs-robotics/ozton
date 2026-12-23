@@ -1,5 +1,6 @@
 //! Native host autonomous and driver physics simulator runner.
 
+mod behaviors;
 mod dashboard;
 mod gamepad;
 mod ipc;
@@ -114,6 +115,7 @@ pub struct Sim {
     last_capture: Option<PathBuf>,
     last_error: Option<String>,
     last_view: Option<Arc<std::sync::Mutex<Arc<SimView>>>>,
+    behaviors: behaviors::Editor,
     practice: practice::Practice,
     load_plan: override_game::DropPlan,
     pads: gamepad::Gamepads,
@@ -141,6 +143,7 @@ impl Default for Sim {
             last_capture: None,
             last_error: None,
             last_view: None,
+            behaviors: Default::default(),
             practice: Default::default(),
             load_plan: Default::default(),
             pads: Default::default(),
@@ -159,7 +162,7 @@ impl Drop for Sim {
 
 impl Sim {
     pub fn building(&self) -> bool {
-        self.build_rx.is_some()
+        self.build_rx.is_some() || self.behaviors.batch.running()
     }
 
     pub fn running(&self) -> bool {
@@ -196,6 +199,7 @@ impl Sim {
     pub fn force_refresh_routes(&mut self, root: Option<&Path>) {
         let changed_project = self.routes_root.as_deref() != root;
         if changed_project {
+            self.behaviors = Default::default();
             self.practice = Default::default();
             // Discard the build result when switching to another project.
             self.build_rx = None;
@@ -207,6 +211,7 @@ impl Sim {
                 if changed_project {
                     self.practice.fidelity = spec.physics.fidelity;
                 }
+                self.behaviors.links = spec.bodies.iter().map(|b| b.id.clone()).collect();
                 self.practice.starts = spec
                     .start_poses
                     .iter()
@@ -308,6 +313,9 @@ impl Sim {
     pub fn poll(&mut self, root: Option<&Path>) -> Option<Result<&'static str, String>> {
         self.refresh_routes(root);
 
+        if let Some(result) = self.behaviors.batch.poll() {
+            return Some(result);
+        }
         // Check if child exited on its own
         if let Some(child) = self.child.as_mut() {
             if let Ok(Some(_status)) = child.try_wait() {
@@ -397,8 +405,21 @@ impl Sim {
         let robot = ozton_sim_core::load_project_description(root)
             .ok()
             .map(|manifest| manifest.name);
+        let trace = ozton_sim_core::behavior::Trace::path(&capture_path);
+        let profiles = ozton_sim_core::behavior::Library::load(root)?;
         let bridge = ipc::IpcBridge::bind(socket_path.clone(), capture_path, robot)?;
         let mut cmd = Command::new(binary);
+        cmd.env_remove("OZTON_SIM_BEHAVIOR_STRESS")
+            .env_remove(ozton_sim_core::behavior::Trace::ENV);
+        if !profiles.assigned(&self.route).is_empty() {
+            cmd.env(
+                ozton_sim_core::behavior::Trace::ENV,
+                std::path::absolute(trace).map_err(|e| e.to_string())?,
+            );
+            if self.behaviors.stress {
+                cmd.env("OZTON_SIM_BEHAVIOR_STRESS", "1");
+            }
+        }
         self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
         if let Some(timing) = self.practice.active {
             cmd.env(
@@ -538,6 +559,19 @@ impl Sim {
             }
         });
 
+        if let Some(root) = root {
+            let capture = self.capture_path().map(Path::to_owned);
+            let field = self.effective_field_id().to_string();
+            self.behaviors.panel(
+                ui,
+                root,
+                &self.route,
+                &field,
+                capture.as_deref(),
+                self.running(),
+            );
+            review_capture = self.test_panel(ui, root, &field);
+        }
         self.referee_panel(ui);
 
         // 2. When stopped, show clear Field, Mode, and Start Position cards!

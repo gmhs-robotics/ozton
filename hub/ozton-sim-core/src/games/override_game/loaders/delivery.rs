@@ -34,7 +34,7 @@ pub enum Pin {
 }
 
 /// A desired free-flight point relative to release. Contacts always take precedence.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Flight {
     pub time_s: f64,
@@ -43,7 +43,7 @@ pub struct Flight {
     pub down_m: f64,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DropPlan {
     pub loader: Loader,
@@ -90,24 +90,27 @@ impl Default for DropPlan {
 }
 
 impl DropPlan {
-    pub(super) fn velocity(&self) -> Result<Vector, String> {
+    pub(super) fn velocity(&self, fitted: Option<[f64; 3]>) -> Result<Vector, String> {
         // Keep the center over the opening, including the nested pin's flange.
         let radius = if self.cup { 0.040 } else { 0.039 };
         if self.inward_m.abs() + radius > X - FRONT || self.north_m.abs() + radius > HALF_WIDTH {
             return Err("Center the release inside the loader opening".into());
         }
-        let Some(c) = self.curve else {
-            return Ok(Vector::ZERO);
+        let v = if let Some([inward, north, down]) = fitted {
+            Vector::new(inward, north, -down)
+        } else if let Some(c) = self.curve {
+            let t = c.time_s;
+            if !(0.01..=1.).contains(&t) {
+                return Err("Curve time must be 0.01–1 s".into());
+            }
+            Vector::new(
+                c.inward_m / t,
+                c.north_m / t,
+                0.5 * crate::physics::GRAVITY * t - c.down_m / t,
+            )
+        } else {
+            Vector::ZERO
         };
-        let t = c.time_s;
-        if !(0.01..=1.).contains(&t) {
-            return Err("Curve time must be 0.01–1 s".into());
-        }
-        let v = Vector::new(
-            c.inward_m / t,
-            c.north_m / t,
-            0.5 * crate::physics::GRAVITY * t - c.down_m / t,
-        );
         // A gentle hand-off only. Don't launch pieces over the loader.
         if !v.is_finite()
             || v.z > 1e-9

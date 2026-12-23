@@ -9,6 +9,7 @@ fn dummy_outcome(
 ) -> RolloutOutcome {
     RolloutOutcome {
         success: None,
+        behavior: None,
         failed_criteria: vec![],
         seed,
         completed,

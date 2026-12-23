@@ -180,6 +180,7 @@ impl SimWorld {
         let ipc = IpcClient::connect_from_env();
 
         Self {
+            behavior: super::behavior::Session::load(&cwd, &route, seed),
             started_ns,
             physics,
             start_pose,

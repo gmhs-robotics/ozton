@@ -6,11 +6,19 @@ mod reporting;
 
 const HOLD_S: f64 = 0.5;
 
+/// A graph rechecks its gate on each attempt and owns all retry timing.
+#[derive(Default, Clone, Copy)]
+struct Attempt {
+    stress: bool,
+    velocity: Option<[f64; 3]>,
+}
+
 struct Job {
     plan: DropPlan,
     velocity: Vector,
     next: f64,
     accepted: bool,
+    stress: bool,
 }
 
 #[derive(Default)]
@@ -61,10 +69,38 @@ impl Stock {
     }
 
     pub fn command(&mut self, id: &str, f: &Frame) -> Result<Option<Release>, String> {
+        self.submit(DropPlan::parse(id)?, f, None)
+    }
+
+    pub fn behavior(
+        &mut self,
+        item: &serde_json::Value,
+        velocity: Option<[f64; 3]>,
+        stress: bool,
+        f: &Frame<'_>,
+    ) -> Result<Release, String> {
+        let plan: DropPlan = serde_json::from_value(item.clone()).map_err(|e| e.to_string())?;
+        if plan.quantity != 1 || plan.cancel || (!plan.cup && plan.pin.is_none()) {
+            return Err("Each sequence entry must be one pin, cup or nested pair".into());
+        }
+        self.submit(plan, f, Some(Attempt { stress, velocity }))?
+            .ok_or_else(|| "Waiting for raised loader".into())
+    }
+
+    fn submit(
+        &mut self,
+        plan: DropPlan,
+        f: &Frame<'_>,
+        behavior: Option<Attempt>,
+    ) -> Result<Option<Release>, String> {
+        let Attempt {
+            stress,
+            velocity: curve,
+        } = behavior.unwrap_or_default();
         if !enabled(f) {
             return Err("Match loading is closed this period".into());
         }
-        let plan = DropPlan::parse(id)?;
+
         let end = plan.loader as usize;
         let lift = plan.lift.unwrap_or(self.lifts[end]);
         if plan.cancel {
@@ -96,20 +132,27 @@ impl Stock {
         if plan.quantity == 0 || !(0.05..=60.).contains(&plan.interval_s) {
             return Err("Use a positive quantity and a 0.05–60 s interval".into());
         }
-        if counts(&plan, plan.quantity)
-            .into_iter()
-            .zip(self.available(f))
-            .any(|(n, left)| n > left)
+        if !stress
+            && counts(&plan, plan.quantity)
+                .into_iter()
+                .zip(self.available(f))
+                .any(|(n, left)| n > left)
         {
             return Err("Insufficient match loads for this alliance".into());
         }
         if plan.entry == Entry::Back && lift == Lift::Down {
             return Err("Select Auto or Up for back loading".into());
         }
-        let velocity = plan.velocity()?;
+        let velocity = plan.velocity(curve)?;
         let release = plan.release(f, velocity);
         self.lifts[end] = lift;
+        if behavior.is_some() && release.is_none() {
+            // Raise the carriage without queuing an unconditional future release.
+            self.hold_until[end] = f.time_s + HOLD_S;
+            return Ok(None);
+        }
         self.jobs[end] = Some(Job {
+            stress,
             plan,
             velocity,
             next: f.time_s,
@@ -141,7 +184,9 @@ impl Stock {
             return;
         }
         for (n, used) in self.used.iter_mut().zip(counts(&job.plan, 1)) {
-            *n += used;
+            if !job.stress {
+                *n += used;
+            }
         }
         if job.plan.entry == Entry::Back {
             self.hold_until[end] = time + HOLD_S;

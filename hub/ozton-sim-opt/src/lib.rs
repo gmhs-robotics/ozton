@@ -34,6 +34,12 @@ pub struct BatchRolloutConfig {
     pub seeds: Vec<u64>,
     pub pose_jitter_m: f64,
     pub heading_jitter_rad: f64,
+    #[serde(default)]
+    pub behavior_stress: bool,
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub timing: Option<ozton_sim_core::competition::MatchTiming>,
     pub workers: usize,
 }
 
@@ -46,6 +52,8 @@ pub struct RolloutEvent {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RolloutOutcome {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behavior: Option<ozton_sim_core::behavior::Report>,
     #[serde(default)]
     pub success: Option<bool>,
     #[serde(default)]
