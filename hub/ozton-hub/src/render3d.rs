@@ -1,5 +1,6 @@
 //! WebGPU-backed 3D scene recording and viewport painting for Ozton Hub.
 pub(crate) mod lod;
+mod presentation;
 mod textures;
 mod wgpu_pass;
 
@@ -136,6 +137,7 @@ pub enum Projection {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Camera3D {
+    pub lens_shift: Vec2,
     pub position: Vec3,
     pub target: Vec3,
     pub up: Vec3,
@@ -149,6 +151,7 @@ pub struct Camera3D {
 impl Default for Camera3D {
     fn default() -> Self {
         Self {
+            lens_shift: Vec2::ZERO,
             position: vec3(0.0, 2.0, 4.0),
             target: Vec3::ZERO,
             up: Vec3::Y,
@@ -180,7 +183,7 @@ impl Camera for Camera3D {
                 Mat4::orthographic_rh_gl(-right, right, -top, top, self.z_near, self.z_far)
             }
         };
-        proj * view
+        Mat4::from_translation(self.lens_shift.extend(0.)) * proj * view
     }
 
     fn eye(&self) -> Vec3 {

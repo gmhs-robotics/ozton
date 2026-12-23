@@ -13,7 +13,7 @@ path = "src/main.rs"
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "font-kit"] }
 gpui-component = "=1.1.0"
-wgpu = "24"
+wgpu = "31.0.1"
 pollster = "0.4"
 smallvec = "1"
 emath = "0.31"
@@ -58,4 +58,7 @@ nix = { version = "0.31.4", features = ["net"] }
 [lints]
 
 [dev-dependencies]
-naga = { version = "24", features = ["wgsl-in"] }
+naga = { version = "31", features = ["wgsl-in"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+gpui_renderer_wgpu = "=0.3.0"

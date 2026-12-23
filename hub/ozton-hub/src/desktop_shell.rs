@@ -15,7 +15,7 @@ mod shortcuts;
 mod toolbar;
 mod transport;
 mod viewport;
-use icons::{icon, mark};
+use icons::{brand, icon};
 pub(crate) use pages::Page;
 pub(crate) use shortcuts::Keys;
 #[derive(Copy, Clone, PartialEq, Eq)]

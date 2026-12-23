@@ -75,8 +75,7 @@ impl Assets {
         length: f32,
     ) -> Result<Self, String> {
         let layout = Layout::load()?;
-        let span = 2. * crate::field_map::field_map().gps.inner_wall_m;
-        let strips = markers::gps_strips(Mat4::from_scale(vec3(width / span, 1., length / span)));
+        let strips = field_strips(&layout, width, length);
         let base = Group::prepare(
             &model,
             &layout,
@@ -139,5 +138,44 @@ fn bundled_field_shares_tile_and_game_piece_geometry() {
                     field.pins.len()
                 }
         );
+    }
+}
+
+fn field_strips(layout: &Layout, width: f32, length: f32) -> [Mesh; 4] {
+    markers::gps_strips(layout.perimeter_transform(width, length))
+}
+
+#[test]
+fn gps_ink_sits_inside_all_four_cad_walls() {
+    let layout = Layout::load().unwrap();
+    let model = Model::bundled(field::FIELD).unwrap();
+    for (width, length) in [(3.5668, 3.5668), (3.4, 3.8)] {
+        let transform = layout.base(width, length)[0].transform;
+        for (ink, normal) in field_strips(&layout, width, length).iter().zip([
+            Vec3::X,
+            Vec3::Z,
+            Vec3::NEG_X,
+            Vec3::NEG_Z,
+        ]) {
+            let wall = model.parts["perimeter"]
+                .iter()
+                .flat_map(|part| &part.mesh.vertices)
+                .map(|v| transform.transform_point3(v.position))
+                .filter(|p| {
+                    (0.233..0.290).contains(&p.y)
+                        && p.dot(normal) > 1.5
+                        && p.dot(normal.cross(Vec3::Y)).abs() < 1.4
+                })
+                .map(|p| p.dot(normal))
+                .reduce(f32::min)
+                .unwrap();
+            for v in &ink.vertices {
+                let gap = wall - v.position.dot(normal);
+                assert!(
+                    (0.0002..0.0005).contains(&gap),
+                    "{normal:?} ink clearance {gap} m"
+                );
+            }
+        }
     }
 }

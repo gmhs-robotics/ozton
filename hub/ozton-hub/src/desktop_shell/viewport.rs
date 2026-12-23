@@ -25,7 +25,7 @@ impl Pane {
         self.gpu.pending()
     }
     pub fn release(&mut self, cx: &mut App) {
-        for image in [self.gpu.image.take(), self.video.take()]
+        for image in [self.gpu.image.take().map(|i| i.key), self.video.take()]
             .into_iter()
             .flatten()
         {
@@ -125,7 +125,7 @@ impl Hub {
             || pane.revision.0 != revision
             || pane.revision.1 != loaded
             || continuous
-            || pane.gpu.image.is_none();
+            || pane.gpu.image.as_ref().is_none_or(|image| !image.current());
         if pane.gpu.error.is_some() {
             pane.dirty = false;
         }
@@ -177,7 +177,7 @@ impl Hub {
         let measurement = pane.bounds.clone();
         let mut image = div().relative().w(px(size[0])).h(px(size[1]));
         if let Some(frame) = &pane.gpu.image {
-            image = image.child(img(frame.clone()).size_full());
+            image = image.child(frame.element());
         }
         if let Some(frame) = video {
             image = image.child(img(frame).absolute().inset_0().size_full().opacity(0.5));

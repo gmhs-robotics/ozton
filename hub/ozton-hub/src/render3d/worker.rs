@@ -1,21 +1,18 @@
 //! One GPU owner for all Hub windows. Never wait for a GPU fence on GPUI's thread.
 use std::{
-    sync::{
-        mpsc::{self, Receiver, Sender, TryRecvError},
-        Arc,
-    },
+    sync::mpsc::{self, Receiver, Sender, TryRecvError},
     thread,
 };
 
-use gpui::RenderImage;
-
 use super::{
-    lod, take_scene_pass,
+    lod,
+    presentation::Image,
+    take_scene_pass,
     wgpu_pass::{Frame, SceneRenderer},
     ACTIVE_PASS,
 };
 
-type Output = Result<(Arc<RenderImage>, (usize, usize)), String>;
+type Output = Result<(Image, (usize, usize)), String>;
 enum Job {
     Draw(Box<Frame>, Sender<Output>),
     Release(u64),
@@ -23,12 +20,14 @@ enum Job {
 #[derive(Default)]
 pub(crate) struct Scenes {
     sender: Option<Sender<Job>>,
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    device: Option<wgpu::Device>,
 }
 
 #[derive(Default)]
 pub(crate) struct Viewport {
     pending: Option<Receiver<Output>>,
-    pub image: Option<Arc<RenderImage>>,
+    pub image: Option<Image>,
     pub stats: (usize, usize),
     pub error: Option<String>,
 }
@@ -41,11 +40,24 @@ impl Scenes {
     }
 
     fn start(&mut self) -> Result<&Sender<Job>, String> {
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        let shared = {
+            let handles = gpui_renderer_wgpu::shared_texture::shared_device()
+                .ok_or("No GPUI graphics device")?;
+            if self.device.as_ref() != Some(&handles.0) {
+                self.sender = None;
+                self.device = Some(handles.0.clone());
+            }
+            handles
+        };
         if self.sender.is_none() {
             let (tx, rx) = mpsc::channel::<Job>();
             thread::Builder::new()
                 .name("ozton-scenes".into())
                 .spawn(move || {
+                    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+                    let mut renderer: Result<Gpu, String> = Ok(Gpu::new(shared.0, shared.1));
+                    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
                     let mut renderer = pollster::block_on(Gpu::open());
                     for job in rx {
                         match job {
@@ -88,7 +100,9 @@ impl Viewport {
         match result {
             Ok((image, stats)) => {
                 if let Some(previous) = self.image.replace(image) {
-                    cx.drop_image(previous, None);
+                    if self.image.as_ref().map(|next| next.key.id) != Some(previous.key.id) {
+                        cx.drop_image(previous.key, None);
+                    }
                 }
                 self.stats = stats;
             }
@@ -137,6 +151,7 @@ struct Gpu {
     renderer: SceneRenderer,
 }
 impl Gpu {
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     async fn open() -> Result<Self, String> {
         let adapter = wgpu::Instance::default()
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -144,17 +159,20 @@ impl Gpu {
                 ..Default::default()
             })
             .await
-            .ok_or("No compatible WebGPU adapter")?;
+            .map_err(|e| e.to_string())?;
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(&wgpu::DeviceDescriptor::default())
             .await
             .map_err(|e| e.to_string())?;
+        Ok(Self::new(device, queue))
+    }
+    fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
         let renderer = SceneRenderer::new(&device, &queue);
-        Ok(Self {
+        Self {
             device,
             queue,
             renderer,
-        })
+        }
     }
     fn render(&mut self, mut frame: Frame) -> Output {
         let max = self.device.limits().max_texture_dimension_2d;
@@ -164,8 +182,7 @@ impl Gpu {
             .map(|v| ((v as f32 * factor).round() as u32).max(1));
         let [w, h] = frame.size;
         let stats = lod::select(&mut frame.pass, emath::vec2(w as f32, h as f32));
-        let bgra = frame.draw(&self.device, &self.queue, &mut self.renderer)?;
-        let image = RenderImage::new(smallvec::smallvec![image::Frame::new(bgra)]);
-        Ok((Arc::new(image), stats))
+        let image = frame.draw(&self.device, &self.queue, &mut self.renderer)?;
+        Ok((image, stats))
     }
 }

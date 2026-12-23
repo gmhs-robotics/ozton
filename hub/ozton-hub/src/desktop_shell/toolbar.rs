@@ -12,6 +12,17 @@ impl Hub {
             .border_1()
             .border_color(p.border)
             .occlude();
+        let (glyph, tip) = if replay.orthographic {
+            ("ortho", "Switch to perspective")
+        } else {
+            ("perspective", "Switch to orthographic")
+        };
+        tools = tools.child(
+            navigator::button(("projection", id), glyph, "", p, cx, move |hub| {
+                hub.camera(id, |r, _, _| r.orthographic ^= true)
+            })
+            .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)),
+        );
         let controls = replay
             .effect_controls()
             .map(|(glyph, label, active)| (glyph, label, *active));

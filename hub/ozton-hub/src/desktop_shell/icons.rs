@@ -1,13 +1,32 @@
 //! Monochrome paths from the Hub design reference.
 use super::*;
-pub(super) fn mark(p: Palette) -> impl IntoElement {
-    svg()
-        .data(include_bytes!("../../../../design/mark.svg"))
-        .size(px(22.))
-        .text_color(p.accent)
+pub(super) fn brand(light: bool, height: f32) -> Div {
+    use std::sync::{Arc, LazyLock};
+    static LOCKUPS: LazyLock<[Arc<Image>; 2]> = LazyLock::new(|| {
+        [
+            include_bytes!("../../../../design/lockup.svg").as_slice(),
+            include_bytes!("../../../../design/lockup-light.svg").as_slice(),
+        ]
+        .map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec())))
+    });
+    let lockup = LOCKUPS[usize::from(light)].clone();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_2()
+        .child(img(lockup).w(px(height * 292. / 64.)).h(px(height)))
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(height * 0.60))
+                .child("Hub"),
+        )
 }
 pub(super) fn icon(name: &str, color: Rgba) -> impl IntoElement {
     let path=match name{
+"ortho"=>"M3 7h14v14H3zM3 7l4-4h14v14l-4 4M17 7l4-4",
+"perspective"=>"M2 3l13 3v12L2 21zM15 6l7-2v16l-7-2M2 3l8-1 12 2",
 "menu"=>"M3 5h18M3 12h18M3 19h18",
 "folder"=>"M3 5h7l2 3h9v11H3zM3 11h18",
 "down"=>"M6 9l6 6 6-6",

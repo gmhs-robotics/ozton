@@ -14,7 +14,7 @@ fn delta(p: Point<Pixels>) -> emath::Vec2 {
 }
 
 impl Hub {
-    fn camera(
+    pub(super) fn camera(
         &mut self,
         id: u64,
         edit: impl FnOnce(&mut crate::desktop_replay::Replay, emath::Rect, bool),

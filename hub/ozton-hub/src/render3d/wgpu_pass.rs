@@ -150,9 +150,7 @@ struct OffscreenTarget {
     msaa_color_view: wgpu::TextureView,
     resolve_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
-    resolve_tex: wgpu::Texture,
-    staging: wgpu::Buffer,
-    stride: u32,
+    presentation: super::presentation::Target,
     frame_uniform_buf: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
     instance_buf: ResizableBuffer,
@@ -245,8 +243,8 @@ impl SceneRenderer {
         });
         let color_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ozton-3d-color-layout"),
-            bind_group_layouts: &[&uniform_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&uniform_bgl)],
+            immediate_size: 0,
         });
         let vertex_layout = wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<GpuVertex>() as wgpu::BufferAddress,
@@ -320,52 +318,55 @@ impl SceneRenderer {
                 },
             ],
         };
-        let make_color_pipe =
-            |label, entry, buffers: &[wgpu::VertexBufferLayout<'_>], topology, cull_mode| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some(label),
-                    layout: Some(&color_layout),
-                    vertex: wgpu::VertexState {
-                        module: &color_shader,
-                        entry_point: Some(entry),
-                        buffers,
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &color_shader,
-                        entry_point: Some("fs_main"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: offscreen_format,
-                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: wgpu::PrimitiveState {
-                        topology,
-                        front_face: wgpu::FrontFace::Ccw,
-                        cull_mode,
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: wgpu::TextureFormat::Depth32Float,
-                        depth_write_enabled: true,
-                        depth_compare: wgpu::CompareFunction::LessEqual,
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    multisample: wgpu::MultisampleState {
-                        count: MSAA_SAMPLES,
-                        mask: !0,
-                        alpha_to_coverage_enabled: false,
-                    },
-                    multiview: None,
-                    cache: None,
-                })
-            };
+        let make_color_pipe = |label,
+                               entry,
+                               buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
+                               topology,
+                               cull_mode| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&color_layout),
+                vertex: wgpu::VertexState {
+                    module: &color_shader,
+                    entry_point: Some(entry),
+                    buffers,
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &color_shader,
+                    entry_point: Some("fs_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: offscreen_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: MSAA_SAMPLES,
+                    mask: !0,
+                    alpha_to_coverage_enabled: false,
+                },
+                multiview_mask: None,
+                cache: None,
+            })
+        };
 
-        let inst_buffers = [vertex_layout.clone(), instance_layout];
-        let dyn_buffers = [vertex_layout];
+        let inst_buffers = [Some(vertex_layout.clone()), Some(instance_layout)];
+        let dyn_buffers = [Some(vertex_layout)];
         let tri_inst_double = make_color_pipe(
             "ozton-3d-tri-inst-double",
             "vs_static",
@@ -401,8 +402,8 @@ impl SceneRenderer {
         });
         let tex_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ozton-3d-tex-layout"),
-            bind_group_layouts: &[&uniform_bgl, &tex_bgl],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&uniform_bgl), Some(&tex_bgl)],
+            immediate_size: 0,
         });
         let textured_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ozton-3d-tex-pipe"),
@@ -410,7 +411,7 @@ impl SceneRenderer {
             vertex: wgpu::VertexState {
                 module: &tex_shader,
                 entry_point: Some("vs_main"),
-                buffers: &[wgpu::VertexBufferLayout {
+                buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<TexturedVertex>() as wgpu::BufferAddress,
                     step_mode: wgpu::VertexStepMode::Vertex,
                     attributes: &[
@@ -430,7 +431,7 @@ impl SceneRenderer {
                             format: wgpu::VertexFormat::Float32x4,
                         },
                     ],
-                }],
+                })],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -451,8 +452,8 @@ impl SceneRenderer {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -461,7 +462,7 @@ impl SceneRenderer {
                 mask: !0,
                 alpha_to_coverage_enabled: false,
             },
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
@@ -472,7 +473,7 @@ impl SceneRenderer {
                 address_mode_v: wgpu::AddressMode::Repeat,
                 min_filter: wgpu::FilterMode::Linear,
                 mag_filter: wgpu::FilterMode::Linear,
-                mipmap_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
                 ..Default::default()
             }),
             offscreen_format,
@@ -515,6 +516,7 @@ impl SceneRenderer {
             format: self.offscreen_format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let msaa_color_view = msaa_color_tex.create_view(&Default::default());
         let resolve_tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -528,8 +530,11 @@ impl SceneRenderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: self.offscreen_format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let resolve_view = resolve_tex.create_view(&Default::default());
         let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -545,15 +550,9 @@ impl SceneRenderer {
             format: wgpu::TextureFormat::Depth32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let depth_view = depth_tex.create_view(&Default::default());
-        let stride = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let staging = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("GPUI scene readback"),
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            size: u64::from(stride) * u64::from(height),
-            mapped_at_creation: false,
-        });
         let frame_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ozton-3d-frame-uniform"),
             size: std::mem::size_of::<FrameUniforms>() as u64,
@@ -586,9 +585,7 @@ impl SceneRenderer {
                 msaa_color_view,
                 resolve_view,
                 depth_view,
-                resolve_tex,
-                staging,
-                stride,
+                presentation: super::presentation::Target::new(device, resolve_tex),
                 frame_uniform_buf,
                 frame_bg,
                 instance_buf: ResizableBuffer::new(
@@ -614,7 +611,7 @@ impl Frame {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         renderer: &mut SceneRenderer,
-    ) -> Result<image::RgbaImage, String> {
+    ) -> Result<super::presentation::Image, String> {
         use wgpu::util::DeviceExt;
         let mut encoder = device.create_command_encoder(&Default::default());
         let [width, height] = self.size;
@@ -668,6 +665,7 @@ impl Frame {
                             usage: wgpu::TextureUsages::TEXTURE_BINDING
                                 | wgpu::TextureUsages::COPY_DST,
                             view_formats: &[],
+                            texture_binding_view_dimension: None,
                         });
                         queue.write_texture(
                             wgpu::TexelCopyTextureInfo {
@@ -806,7 +804,9 @@ impl Frame {
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ozton-3d-offscreen-pass"),
+            multiview_mask: None,
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                depth_slice: None,
                 view: &target.msaa_color_view,
                 resolve_target: Some(&target.resolve_view),
                 ops: wgpu::Operations {
@@ -882,36 +882,6 @@ impl Frame {
         }
 
         drop(rpass);
-        encoder.copy_texture_to_buffer(
-            target.resolve_tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &target.staging,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(target.stride),
-                    rows_per_image: None,
-                },
-            },
-            target.resolve_tex.size(),
-        );
-        queue.submit([encoder.finish()]);
-        let slice = target.staging.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| {
-            let _ = tx.send(result);
-        });
-        device.poll(wgpu::Maintain::Wait);
-        rx.recv()
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
-        let mut bytes = Vec::with_capacity(width as usize * height as usize * 4);
-        for row in slice
-            .get_mapped_range()
-            .chunks_exact(target.stride as usize)
-        {
-            bytes.extend_from_slice(&row[..width as usize * 4]);
-        }
-        target.staging.unmap();
-        image::RgbaImage::from_raw(width, height, bytes).ok_or("Invalid frame size".into())
+        target.presentation.present(device, queue, encoder)
     }
 }

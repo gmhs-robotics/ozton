@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["vendor/gpui_renderer_wgpu"]
 members = [
     "ozton-v5",
     "ozton-robot",
@@ -29,3 +30,6 @@ match_same_arms = "deny"
 cast_lossless = "deny"
 uninlined_format_args = "deny"
 semicolon_if_nothing_returned = "deny"
+
+[patch.crates-io]
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
