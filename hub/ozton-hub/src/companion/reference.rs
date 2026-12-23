@@ -10,6 +10,8 @@ pub(crate) struct RobotReference {
     pub heading_rad: f32,
     pub confidence: f32,
     pub reprojection_rmse_px: f32,
+    #[serde(skip)]
+    pub uncertainty: ozton_log::PoseUncertainty,
 }
 
 impl RobotReference {

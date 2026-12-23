@@ -109,9 +109,7 @@ pub(crate) fn start_diagnostics() -> Task<()> {
 }
 
 fn record_competition_status(status: competition::CompetitionStatus) {
-    use ozton_diagnostics::wire::{
-        CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem,
-    };
+    use ozton_log::{CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem};
 
     let mode = match status.mode() {
         competition::CompetitionMode::Disabled => CompetitionMode::Disabled,

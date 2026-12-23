@@ -4916,7 +4916,7 @@ name = "ozton-analysis"
 version = "0.1.0"
 dependencies = [
  "fs2",
- "ozton-diagnostics",
+ "ozton-log",
  "ozton-robot",
  "ozton-v5",
  "serde",
@@ -4933,7 +4933,7 @@ version = "0.1.0"
 dependencies = [
  "fs2",
  "ozton-analysis",
- "ozton-diagnostics",
+ "ozton-log",
  "ozton-robot",
  "ozton-sim-core",
  "ozton-sim-onshape",
@@ -4946,6 +4946,9 @@ dependencies = [
 [[package]]
 name = "ozton-diagnostics"
 version = "0.4.0"
+dependencies = [
+ "ozton-log",
+]
 
 [[package]]
 name = "ozton-hub"
@@ -4972,6 +4975,7 @@ dependencies = [
  "ozton-analysis",
  "ozton-cli",
  "ozton-diagnostics",
+ "ozton-log",
  "ozton-robot",
  "ozton-scene",
  "ozton-sim-core",
@@ -4997,6 +5001,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozton-log"
+version = "0.5.0"
+
+[[package]]
 name = "ozton-robot"
 version = "0.2.0"
 dependencies = [
@@ -5012,7 +5020,7 @@ dependencies = [
  "glam 0.29.3",
  "gltf",
  "ozton-analysis",
- "ozton-diagnostics",
+ "ozton-log",
  "ozton-sim-core",
  "ozton-sim-onshape",
  "ozton-sim-opt",
@@ -5056,10 +5064,9 @@ dependencies = [
 name = "ozton-sim-opt"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "getrandom 0.4.4",
  "ozton-analysis",
- "ozton-diagnostics",
+ "ozton-log",
  "ozton-robot",
  "ozton-sim-core",
  "rayon",

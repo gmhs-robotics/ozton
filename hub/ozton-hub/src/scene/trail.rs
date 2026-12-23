@@ -106,7 +106,7 @@ impl Trail {
 fn simulation_trail_clips_history_and_fades_future_without_crossing_gaps() {
     use std::time::Duration;
 
-    use ozton_diagnostics::wire::{self, Value};
+    use ozton_log::{self as wire, Value};
 
     use crate::render3d::{self, Camera3D};
 
@@ -121,7 +121,7 @@ fn simulation_trail_clips_history_and_fades_future_without_crossing_gaps() {
             "ROBOT_POSE",
             Some(Duration::from_millis(time_ms)),
             [
-                ("source", Value::Text("simulation")),
+                ("method", Value::Text("truth")),
                 ("x_m", Value::Number(time_ms as f64 / 1000.0)),
                 ("y_m", Value::Number(0.0)),
                 ("heading_rad", Value::Number(0.0)),

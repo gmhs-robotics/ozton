@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use glam::{Mat4, Quat, Vec3, vec3};
 use ozton_analysis::project::{CadJoint, CadJointMotion};
-use ozton_diagnostics::wire::{JointPosition, JointSource};
+use ozton_log::{JointPosition, JointSource};
 
 use crate::cad::Instance;
 

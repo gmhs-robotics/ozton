@@ -19,10 +19,8 @@ pub fn recorded_layout(session: &Session) -> Option<crate::scene::FieldLayout> {
 
 #[cfg(test)]
 mod tests {
-    use ozton_diagnostics::wire::{
-        self,
-        transport::{wrap, Receiver},
-    };
+    use ozton_diagnostics::transport::{wrap, Receiver};
+    use ozton_log as wire;
     use ozton_sim_core::{protocol::BodyPose, ScoreBreakdown, TruthSnapshot, WirePiece};
 
     use super::*;
@@ -116,8 +114,6 @@ mod tests {
             heading_rad: 1.57,
             pitch_rad: 0.03,
             roll_rad: -0.02,
-            battery_v: 12.6,
-            battery_capacity_pct: 94.0,
             ..Default::default()
         };
         let joints = vec![ozton_sim_core::WireJoint {
@@ -180,7 +176,6 @@ mod tests {
 
         let tr = sim_truth_at(session, 0.0).expect("truth decoded from .log");
         assert!((tr.pose.x - 1.25).abs() < 1e-4);
-        assert!((tr.battery_capacity_pct - 94.0).abs() < 1e-2);
 
         let sample = session
             .latest("JOINT_POSITION [source=simulation name=lift_joint]", 0.0)

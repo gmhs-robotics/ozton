@@ -13,13 +13,13 @@ use std::{
 mod completion;
 mod goal;
 use ozton_analysis::log;
-use ozton_diagnostics::wire::{Packet, transport::Receiver};
+use ozton_log::Decoder;
 use ozton_sim_core::{
     FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
     competition::RunMode,
     protocol::{
-        CMD_QUIT, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_PIECES, MSG_SCORE, MSG_SERIAL,
-        MSG_STATS, MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score, decode_stats,
+        CMD_QUIT, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG, MSG_PIECES, MSG_SCORE, MSG_STATS,
+        MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score, decode_stats,
         encode_frame,
     },
 };
@@ -257,7 +257,8 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
         cmd.env(k, v);
     }
 
-    let clock = crate::recording::SimulationClock::new()?;
+    let clock =
+        crate::recording::SimulationClock::new(req.robot_spec.map(|spec| spec.name.as_str()))?;
     let mut log_writer = if let Some(path) = req.save_log_path {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -306,7 +307,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
     let mut raw_log_bytes = Vec::<u8>::with_capacity(64 * 1024);
     clock.write_header(&mut raw_log_bytes)?;
 
-    let mut receiver = Receiver::default();
+    let mut receiver = Decoder::default();
     let mut rx_buf = Vec::<u8>::with_capacity(16_384);
     let mut tmp = [0u8; 4096];
     let mut truth = Vec::<TruthSnapshot>::with_capacity(2048);
@@ -358,8 +359,9 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
             }
             let body = &rx_buf[5..5 + len];
             match kind {
-                MSG_SERIAL => {
-                    receiver.push(body, |packet: Packet| {
+                MSG_OZLOG => {
+                    receiver.push(body);
+                    for packet in receiver.by_ref() {
                         let bytes = packet.bytes();
                         raw_log_bytes.extend_from_slice(bytes);
                         if let Some(w) = log_writer.as_mut()
@@ -372,7 +374,8 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                         if row.kind == "EVENT"
                             && let Some(text) = row.label("message").or_else(|| row.label("text"))
                         {
-                            expects_route |= text.starts_with("Starting route");
+                            expects_route |= text == "Autonomous route required"
+                                || text.starts_with("Starting route");
                             if text.contains("Completed route") && completed_event.is_none() {
                                 completed_event = Some(text.to_owned());
                                 if matches!(mode, RunMode::Autonomous) {
@@ -384,7 +387,9 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                                 }
                             } else if (text.contains("stopped (")
                                 || text.contains("Auton stopped")
-                                || text.contains("Fault"))
+                                || text.contains("Fault")
+                                || (matches!(mode, RunMode::Autonomous)
+                                    && text.starts_with("Aborted route")))
                                 && stopped_event.is_none()
                             {
                                 stopped_event = Some(text.to_owned());
@@ -393,7 +398,7 @@ pub fn run_single_rollout(req: &SingleRolloutRequest<'_>) -> Result<RolloutOutco
                                 );
                             }
                         }
-                    });
+                    }
                 }
                 MSG_TRUTH => {
                     if let Some(snap) = TruthSnapshot::decode(body) {
@@ -626,21 +631,18 @@ fn analyze_rollout_capture(
                 });
             }
 
-            let is_est = (row.kind == "ROBOT_POSE" && row.text("source") == "robot")
-                || (row.kind == "LOCALIZATION_POSE" && row.text("source") == "estimate");
-            if is_est {
-                if let (Some(t_s), Some(ex), Some(ey), Some(eh)) = (
-                    row.time,
-                    row.num("x_m"),
-                    row.num("y_m"),
-                    row.num("heading_rad"),
-                ) && let Some(tr) = truth_at(t_s + origin_s)
-                {
-                    let err_mm = (ex - tr.x_m).hypot(ey - tr.y_m) * 1000.0;
+            if let Some(pose) = row
+                .robot_pose()
+                .filter(|pose| pose.method == ozton_log::PoseMethod::Estimated)
+            {
+                if let Some(tr) = row.time.and_then(|t_s| truth_at(t_s + origin_s)) {
+                    let err_mm = (pose.x_m - tr.x_m).hypot(pose.y_m - tr.y_m) * 1000.0;
                     max_loc_error_mm = max_loc_error_mm.max(err_mm);
                     sum_loc_err_mm += err_mm;
                     loc_count += 1;
-                    let dh = ((eh - tr.heading_rad).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
+                    let dh = ((pose.heading_rad - tr.heading_rad).to_degrees() + 180.0)
+                        .rem_euclid(360.0)
+                        - 180.0;
                     max_heading_error_deg = max_heading_error_deg.max(dh.abs());
                 }
             } else if row.kind == "DISTANCE" {

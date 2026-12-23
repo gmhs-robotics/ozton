@@ -237,7 +237,6 @@ dependencies = [
  "ozton-runtime",
  "ozton-tracking",
  "ozton-ui",
- "v5-sim",
  "vexide",
 ]
 
@@ -245,6 +244,7 @@ dependencies = [
 name = "ozton-diagnostics"
 version = "0.4.0"
 dependencies = [
+ "ozton-log",
  "vex-sdk",
 ]
 
@@ -273,8 +273,13 @@ dependencies = [
  "glam",
  "ozton-diagnostics",
  "ozton-field",
+ "ozton-log",
  "ozton-math",
 ]
+
+[[package]]
+name = "ozton-log"
+version = "0.5.0"
 
 [[package]]
 name = "ozton-macros"
@@ -305,6 +310,7 @@ dependencies = [
  "ozton-drivetrain",
  "ozton-field",
  "ozton-localization",
+ "ozton-log",
  "ozton-math",
  "ozton-tracking",
  "vexide",
@@ -327,11 +333,11 @@ dependencies = [
  "ozton-drivetrain",
  "ozton-field",
  "ozton-localization",
+ "ozton-log",
  "ozton-math",
  "ozton-motion",
  "ozton-tracking",
  "ozton-ui",
- "v5-sim",
  "vexide",
 ]
 
@@ -343,6 +349,7 @@ dependencies = [
  "futures-util",
  "glam",
  "ozton-diagnostics",
+ "ozton-log",
  "ozton-math",
  "vex-sdk",
  "vexide",
@@ -650,10 +657,6 @@ dependencies = [
  "num-traits",
  "typenum",
 ]
-
-[[package]]
-name = "v5-sim"
-version = "0.1.0"
 
 [[package]]
 name = "vex-sdk"

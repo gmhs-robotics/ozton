@@ -1,8 +1,6 @@
 use std::{io, time::Duration};
 
-use ozton_diagnostics::wire::{
-    self, CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem,
-};
+use ozton_log::{self, CompetitionMode, CompetitionSource, CompetitionStatus, CompetitionSystem};
 use ozton_sim_core::{
     TruthSnapshot,
     protocol::{COMP_AUTONOMOUS, COMP_CONNECTED, COMP_DISABLED, COMP_SYSTEM_FIELD},
@@ -35,8 +33,9 @@ impl SnapshotEncoder {
         };
         let status = CompetitionStatus { mode, system };
         if self.last_status != Some(status) {
-            wire::encode(
+            ozton_log::encode_in(
                 &mut self.status_packet,
+                super::PHYSICS_STREAM,
                 CompetitionStatus::KIND,
                 Some(Duration::from_micros(snapshot.time_us)),
                 status.fields(CompetitionSource::Simulation),

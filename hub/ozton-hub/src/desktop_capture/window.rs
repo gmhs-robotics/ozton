@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use ozton_diagnostics::wire::Packet;
+use ozton_log::Packet;
 
 use super::{Checkpoint, View};
 use crate::log::{Row, Session};
@@ -18,8 +18,9 @@ pub(super) struct Window {
     registration: Option<Row>,
     path: Vec<Row>,
     range_setup: BTreeMap<String, Row>,
-    simulation_source: Option<Row>,
-    robot_source: Option<Row>,
+    clock_origin: Option<Row>,
+    stream_sources: BTreeMap<ozton_log::StreamId, Vec<Row>>,
+    other_recording_headers: BTreeMap<ozton_log::StreamId, Row>,
     total: usize,
 }
 
@@ -27,20 +28,32 @@ impl Window {
     pub fn push(&mut self, packet: &Packet) {
         self.total += 1;
         let row = Row::from_packet(packet, self.total);
+        if let Some(timestamp) = row.timestamp_us {
+            if self
+                .clock_origin
+                .as_ref()
+                .and_then(|first| first.timestamp_us)
+                .is_none_or(|first| timestamp < first)
+            {
+                self.clock_origin = Some(row.clone());
+            }
+        }
         match row.kind.as_str() {
-            "RECORDING_SOURCE" => {
-                let source = match row.text("source") {
-                    "simulation" => Some(&mut self.simulation_source),
-                    "robot" => Some(&mut self.robot_source),
-                    _ => None,
-                };
-                if let Some(source) = source {
-                    source.get_or_insert_with(|| {
-                        let mut declaration = row.clone();
-                        declaration.time = None;
-                        declaration
-                    });
+            ozton_log::Source::KIND => {
+                let declarations = self.stream_sources.entry(row.stream_id).or_default();
+                if declarations.len() < 2
+                    && !declarations.iter().any(|decl| {
+                        decl.text("category") == row.text("category")
+                            && decl.timestamp_us == row.timestamp_us
+                    })
+                {
+                    declarations.push(row.clone());
                 }
+            }
+            "STREAM_CONTEXT" => {
+                self.other_recording_headers
+                    .entry(row.stream_id)
+                    .or_insert_with(|| row.clone());
             }
             "LOCALIZATION_REGISTER" => {
                 self.registration = Some(row.clone());
@@ -71,12 +84,14 @@ impl Window {
             .iter()
             .chain(&self.path)
             .chain(self.range_setup.values())
-            .chain(&self.simulation_source)
-            .chain(&self.robot_source)
+            .chain(&self.clock_origin)
+            .chain(self.other_recording_headers.values())
+            .chain(self.stream_sources.values().flatten())
             .filter(|r| r.line < first_line)
             .cloned()
             .collect();
         rows.sort_by_key(|r| r.line);
+        rows.dedup_by_key(|r| r.line);
         rows.extend(self.rows.iter().cloned());
         let session = Arc::new(Session::from_rows(rows, checkpoint.rejected as usize));
         let report = Arc::new(ozton_analysis::analysis::summary(&session));

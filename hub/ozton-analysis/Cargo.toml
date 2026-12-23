@@ -10,6 +10,7 @@ name = "ozton_analysis"
 path = "src/lib.rs"
 
 [dependencies]
+ozton-log = { path = "../../robot/ozton-log" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
@@ -19,7 +20,6 @@ fs2 = "0.4"
 tokio = { version = "1", features = ["rt", "time"] }
 
 ozton-robot = { path = "../ozton-robot" }
-ozton-diagnostics = { path = "../../robot/ozton-diagnostics" }
 ozton-v5 = { path = "../ozton-v5" }
 
 [lints]

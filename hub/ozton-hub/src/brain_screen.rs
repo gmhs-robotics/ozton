@@ -5,7 +5,7 @@ use crate::{log::Session, render3d::*, scene, sim_events, Form};
 
 #[derive(Default)]
 pub struct BrainScreen {
-    chunks: Vec<String>,
+    chunks: Vec<Vec<u8>>,
     panel: Option<std::sync::Arc<gpui::RenderImage>>,
     surface: Option<Texture2D>,
     visible: bool,
@@ -35,7 +35,7 @@ impl BrainScreen {
             } else {
                 self.surface = Some(Texture2D::from_rgba8(width, height, &rgba));
             }
-            self.chunks = chunks.into_iter().map(str::to_owned).collect();
+            self.chunks = chunks.into_iter().map(<[u8]>::to_vec).collect();
         }
         self.visible = true;
     }

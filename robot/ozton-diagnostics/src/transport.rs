@@ -1,7 +1,7 @@
 //! Binary USB envelope. The V5 controller FIFO can append NUL padding;
 //! reserve NUL, escape it on the wire, and delimit independently of USB reads.
 //! The recovered packet is exactly the SD packet, including its CRC.
-use super::{MAX_PAYLOAD, PREFIX, Packet};
+use ozton_log::{MAX_FRAME_LEN, Packet};
 
 const DELIMITER: u8 = 0xfe;
 const ESCAPE: u8 = 0xff;
@@ -70,7 +70,7 @@ impl Receiver {
             } else {
                 self.bytes.push(byte);
             }
-            if self.bytes.len() > PREFIX + MAX_PAYLOAD + 2 {
+            if self.bytes.len() > MAX_FRAME_LEN {
                 self.started = false;
                 self.bytes.clear();
                 self.rejected = self.rejected.saturating_add(1);
@@ -81,8 +81,9 @@ impl Receiver {
 
 #[cfg(test)]
 mod tests {
+    use ozton_log::{FILE_HEADER, Value, encode};
+
     use super::*;
-    use crate::wire::{FILE_HEADER, Value, encode};
     #[test]
     fn arbitrary_chunks_padding_and_corruption_preserve_sd_bytes() {
         let mut frame = Vec::new();

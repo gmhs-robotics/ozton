@@ -55,7 +55,7 @@ impl Source {
 fn replay_reads_fused_poses_and_checks_the_field_map() {
     use std::time::Duration;
 
-    use ozton_diagnostics::wire::{self, Value};
+    use ozton_log::{self as wire, Value};
 
     let mut recording = wire::FILE_HEADER.to_vec();
     let mut frame = Vec::new();
@@ -66,7 +66,7 @@ fn replay_reads_fused_poses_and_checks_the_field_map() {
             "ROBOT_POSE",
             Some(Duration::from_millis(time_ms)),
             [
-                ("source", Value::Text("fusion")),
+                ("method", Value::Text("fused")),
                 ("x_m", Value::Number(1.5)),
                 ("y_m", Value::Number(2.5)),
                 ("heading_rad", Value::Number(0.25)),

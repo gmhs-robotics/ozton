@@ -8,6 +8,14 @@ pub struct Pose {
 }
 impl Pose {
     pub fn read(row: &Row) -> Option<Self> {
+        if row.kind == "ROBOT_POSE" {
+            let pose = row.robot_pose()?;
+            return Some(Self {
+                x: pose.x_m as f32,
+                y: pose.y_m as f32,
+                h: pose.heading_rad as f32,
+            });
+        }
         let get = |k: &str| row.num(k).map(|v| v as f32).filter(|v| v.is_finite());
         Some(Self {
             x: get("x_m")?,

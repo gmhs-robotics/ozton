@@ -21,7 +21,9 @@ use ozton_sim_core::{
 
 pub use crate::desktop_capture::View as SimView;
 mod capture;
+mod hardware;
 use capture::{record, Capture, Telemetry};
+pub(super) use hardware::HardwareReadings;
 
 const VIEW_INTERVAL: Duration = Duration::from_millis(25);
 
@@ -34,6 +36,7 @@ pub struct SimStatus {
     pub comp_status: u32,
     pub received: bool,
     pub stats: Option<Arc<SimHardwareStats>>,
+    pub(super) hardware: HardwareReadings,
 }
 
 impl From<&TruthSnapshot> for SimStatus {
@@ -43,7 +46,7 @@ impl From<&TruthSnapshot> for SimStatus {
             colliding: s.colliding,
             comp_status: s.comp_status,
             received: true,
-            stats: None,
+            ..Self::default()
         }
     }
 }
@@ -70,7 +73,11 @@ pub struct IpcBridge {
 }
 
 impl IpcBridge {
-    pub fn bind(socket_path: PathBuf, capture_path: PathBuf) -> Result<Self, String> {
+    pub fn bind(
+        socket_path: PathBuf,
+        capture_path: PathBuf,
+        robot: Option<String>,
+    ) -> Result<Self, String> {
         let _ = std::fs::remove_file(&socket_path);
         let listener = UnixListener::bind(&socket_path)
             .map_err(|e| format!("Could not bind sim IPC socket: {e}"))?;
@@ -88,7 +95,14 @@ impl IpcBridge {
         let sock_cleanup = socket_path.clone();
 
         thread::spawn(move || {
-            run_bridge(listener, cap_path, t_status, t_view, cmd_rx);
+            run_bridge(
+                listener,
+                cap_path,
+                t_status,
+                t_view,
+                cmd_rx,
+                robot.as_deref(),
+            );
             let _ = std::fs::remove_file(&sock_cleanup);
         });
 
@@ -111,6 +125,7 @@ fn run_bridge(
     status: Arc<Mutex<SimStatus>>,
     view: Arc<Mutex<Arc<SimView>>>,
     cmd_rx: mpsc::Receiver<SimCommand>,
+    robot: Option<&str>,
 ) {
     let wait_start = Instant::now();
     let mut stream = loop {
@@ -134,7 +149,7 @@ fn run_bridge(
         }
     };
 
-    let mut capture = match Capture::open(&capture_path, view) {
+    let mut capture = match Capture::open(&capture_path, view, robot) {
         Ok(capture) => Some(capture),
         Err(error) => {
             crate::desktop_journal::event(

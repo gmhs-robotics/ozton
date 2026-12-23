@@ -1,6 +1,7 @@
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use super::{Stream, seconds};
+use super::{seconds, Stream};
+use crate::synchronized::ClockMap;
 
 /// Seconds from each recording's origin to corresponding observed events.
 #[derive(Clone, Copy)]
@@ -8,27 +9,63 @@ pub enum Alignment {
     ElapsedOrigins { left_s: f64, right_s: f64 },
     TwoEvents { left_s: [f64; 2], right_s: [f64; 2] },
     SharedClock,
+    Synchronized { left: ClockMap, right: ClockMap },
 }
 
 pub(super) struct Timing {
     pub origins: [i128; 2],
     pub report: Value,
     scale: f64,
+    left_rate: f64,
 }
 
 impl Timing {
+    pub(super) fn elapsed_s(&self, left_delta_us: i128) -> f64 {
+        seconds(left_delta_us) / self.left_rate
+    }
+
+    pub(super) fn right_rate(&self) -> f64 {
+        self.left_rate * self.scale
+    }
+
+    pub(super) fn right_gap_us(&self, session_gap_us: i128) -> i128 {
+        (session_gap_us as f64 * self.right_rate()).floor() as i128
+    }
+
     pub(super) fn new(
         left: &Stream<'_>,
         right: &Stream<'_>,
         alignment: Alignment,
     ) -> Result<Self, String> {
+        let mut left_rate = 1.0;
         let (events, scale, report) = match alignment {
+            Alignment::Synchronized { left, right } => {
+                left.validate()?;
+                right.validate()?;
+                left_rate = left.source_seconds_per_session_second();
+                let right_rate = right.source_seconds_per_session_second();
+                (
+                    [
+                        elapsed_us(left.elapsed_us(0) * 1e-6)?,
+                        elapsed_us(right.elapsed_us(0) * 1e-6)?,
+                    ],
+                    right_rate / left_rate,
+                    json!({
+                        "basis": "synchronized_session",
+                        "left_clock": left,
+                        "right_clock": right,
+                        "right_seconds_per_left_second": right_rate / left_rate,
+                    }),
+                )
+            }
+
             Alignment::SharedClock => {
                 let (origins, report) = left.shared_clock(right)?;
                 return Ok(Self {
                     origins,
                     report,
                     scale: 1.0,
+                    left_rate,
                 });
             }
             Alignment::ElapsedOrigins { left_s, right_s } => {
@@ -71,6 +108,7 @@ impl Timing {
                 right.session_origin_us() + events[1],
             ],
             scale,
+            left_rate,
             report,
         })
     }

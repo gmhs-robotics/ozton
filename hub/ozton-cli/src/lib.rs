@@ -5,6 +5,7 @@ pub mod instance;
 pub mod mcp;
 mod pose_comparison;
 pub mod sim;
+mod synchronized;
 
 pub use ozton_analysis::{
     analysis, calibration, coast_fit, csv, deploy, drivetrain_fit, log, project, tuning,

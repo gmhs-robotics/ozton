@@ -4,13 +4,14 @@ use super::{MAX_PAYLOAD, PREFIX, SYNC, Value, crc, packed, schema};
 pub struct Packet {
     bytes: Vec<u8>,
     micros: u64,
+    stream: super::StreamId,
     kind_start: usize,
     kind_end: usize,
     kind_id: u64,
 }
 
 impl Packet {
-    pub(super) fn from_frame(frame: &[u8]) -> Option<Self> {
+    pub fn from_frame(frame: &[u8]) -> Option<Self> {
         if !frame.starts_with(&SYNC) || frame_len(frame)? != frame.len() {
             return None;
         }
@@ -23,10 +24,11 @@ impl Packet {
         if crc(&frame[SYNC.len()..checksum]) != expected {
             return None;
         }
-        let (micros, kind_id, kind_start, kind_end) = metadata(&frame[PREFIX..checksum])?;
+        let (stream, micros, kind_id, kind_start, kind_end) = metadata(&frame[PREFIX..checksum])?;
         Some(Self {
             bytes: frame.to_vec(),
             micros,
+            stream,
             kind_start: PREFIX + kind_start,
             kind_end: PREFIX + kind_end,
             kind_id,
@@ -35,6 +37,10 @@ impl Packet {
 
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    pub fn stream_id(&self) -> super::StreamId {
+        self.stream
     }
 
     pub fn micros(&self) -> Option<u64> {
@@ -52,6 +58,18 @@ impl Packet {
         } else {
             std::str::from_utf8(&self.bytes[self.kind_start..self.kind_end]).unwrap_or_default()
         }
+    }
+
+    pub fn robot_pose(&self) -> Option<super::RobotPose> {
+        if self.kind() != "ROBOT_POSE" {
+            return None;
+        }
+        super::RobotPose::from_fields(|key| {
+            self.fields()
+                .filter(|(name, _)| *name == key)
+                .map(|(_, value)| value)
+                .last()
+        })
     }
 
     pub fn fields(&self) -> impl Iterator<Item = (&str, Value<'_>)> {
@@ -166,11 +184,12 @@ fn frame_len(input: &[u8]) -> Option<usize> {
     let len = usize::from(u16::from_le_bytes(
         input.get(SYNC.len()..PREFIX)?.try_into().ok()?,
     ));
-    (2..=MAX_PAYLOAD).contains(&len).then_some(PREFIX + len + 2)
+    (3..=MAX_PAYLOAD).contains(&len).then_some(PREFIX + len + 2)
 }
 
-fn metadata(mut input: &[u8]) -> Option<(u64, u64, usize, usize)> {
+fn metadata(mut input: &[u8]) -> Option<(super::StreamId, u64, u64, usize, usize)> {
     let len = input.len();
+    let stream = varint(&mut input)?;
     let micros = varint(&mut input)?.wrapping_sub(1);
     let kind_id = varint(&mut input)?;
     let kind_start = if kind_id == 0 {
@@ -198,7 +217,7 @@ fn metadata(mut input: &[u8]) -> Option<(u64, u64, usize, usize)> {
             field(&mut input)?;
         }
     }
-    Some((micros, kind_id, kind_start, kind_end))
+    Some((stream, micros, kind_id, kind_start, kind_end))
 }
 
 pub(super) fn varint(input: &mut &[u8]) -> Option<u64> {
@@ -246,7 +265,13 @@ fn field<'a>(input: &mut &'a [u8]) -> Option<(&'a str, Value<'a>)> {
         6 => Value::Number(f64::from(f32::from_le_bytes(
             input.split_off(..4)?.try_into().ok()?,
         ))),
-        7 => Value::Text(schema::symbol(varint(input)?)?),
+        7 => match varint(input)? {
+            0 => {
+                let len = usize::try_from(varint(input)?).ok()?;
+                Value::Bytes(input.split_off(..len)?)
+            }
+            symbol => Value::Text(schema::symbol(symbol)?),
+        },
         _ => return None,
     };
     Some((key, value))
@@ -257,7 +282,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::wire;
+    use crate as wire;
 
     #[test]
     fn compact_known_fields_preserve_values_and_extensions() {
@@ -269,6 +294,7 @@ mod tests {
             ("port", Value::Unsigned(21)),
             ("index", Value::Signed(i64::MIN)),
             ("custom_key", Value::Text("arbitrary")),
+            ("binary", Value::Bytes(&[0, 0xff, 0xd3, 5])),
             ("trusted", Value::Bool(true)),
         ];
         wire::encode(
@@ -278,7 +304,7 @@ mod tests {
             fields,
         )
         .unwrap();
-        assert!(bytes.len() < 70);
+        assert!(bytes.len() < 85);
         let mut decoder = Decoder::default();
         decoder.push(&bytes);
         let packet = decoder.next().unwrap();

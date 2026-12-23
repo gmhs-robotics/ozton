@@ -486,10 +486,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ozton-diagnostics"
-version = "0.4.0"
-
-[[package]]
 name = "ozton-robot"
 version = "0.2.0"
 dependencies = [
@@ -873,10 +869,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "673aac59facbab8a9007c7f6108d11f63b603f7cabff99fabf650fea5c32b861"
 
 [[package]]
-name = "v5-sim"
-version = "0.1.0"
-
-[[package]]
 name = "vex-sdk"
 version = "0.29.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -888,11 +880,9 @@ version = "0.2.0"
 dependencies = [
  "ab_glyph",
  "fast_image_resize",
- "ozton-diagnostics",
  "ozton-sim-core",
  "png",
  "serde_json",
- "v5-sim",
  "vex-sdk",
 ]
 

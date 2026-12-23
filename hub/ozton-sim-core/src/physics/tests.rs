@@ -354,7 +354,7 @@ fn dead_battery_cuts_motor_power_and_stops_propulsion() {
         world.battery.is_dead,
         "low-capacity battery should deplete under motor load"
     );
-    assert_eq!(world.battery_v, 0.0);
+    assert_eq!(world.battery.terminal_v, 0.0);
 
     // Step further after battery death: motors must produce zero torque and robot must coast to stop.
     for port in [0usize, 1] {
@@ -413,7 +413,7 @@ fn battery_recharge_recovers_dead_battery_and_repowers_brain() {
     assert!(!world.battery.is_dead);
     assert!(world.brain.is_powered);
     assert!((world.battery.capacity_pct() - 100.0).abs() < 1e-6);
-    assert!(world.battery_v > 12.5);
+    assert!(world.battery.terminal_v > 12.5);
 }
 mod components;
 mod rollers;

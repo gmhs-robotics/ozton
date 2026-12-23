@@ -559,7 +559,7 @@ impl SimWorld {
             self.ipc.send_score(&score);
         }
 
-        // Emit 5 Hz live hardware & profiling stats (CPU, RAM, battery, motor temps/throttling)
+        // Emit 5 Hz host resource usage and simulated power state.
         if finished || now_ms - self.last_stats_ms >= 200.0 {
             self.last_stats_ms = now_ms;
             let time_us = self.elapsed_us();

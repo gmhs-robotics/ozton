@@ -1,6 +1,6 @@
 //! Unified binary event codec and time-indexed queries for simulation records
 //! (`ROBOT_POSE`, `JOINT_POSITION`, `SIM_PIECES`, `SIM_SCORE`) stored in the standard
-//! `ozton-diagnostics::wire` binary `.log` format.
+//! `ozton-log` binary `.log` format.
 //!
 //! Because USB, Replay, and Simulation all share the same binary event stream,
 //! scrubbing live simulations or replaying saved simulation `.log` files uses
@@ -48,18 +48,16 @@ pub struct SessionTruth {
     pub slip_left_mps: f32,
     pub slip_right_mps: f32,
     pub colliding: bool,
-    pub battery_v: f32,
-    pub battery_current_a: f32,
-    pub battery_capacity_pct: f32,
 }
 
 fn read_truth_row(r: &Row) -> Option<SessionTruth> {
+    let pose = r.robot_pose()?;
     Some(SessionTruth {
         pose: TruthPose3D {
-            x: r.num("x_m")? as f32,
-            y: r.num("y_m")? as f32,
+            x: pose.x_m as f32,
+            y: pose.y_m as f32,
             z: r.num("z_m").unwrap_or(0.0) as f32,
-            heading: r.num("heading_rad")? as f32,
+            heading: pose.heading_rad as f32,
             pitch: r.num("pitch_rad").unwrap_or(0.0) as f32,
             roll: r.num("roll_rad").unwrap_or(0.0) as f32,
         },
@@ -69,9 +67,6 @@ fn read_truth_row(r: &Row) -> Option<SessionTruth> {
         slip_left_mps: r.num("slip_left_mps").unwrap_or(0.0) as f32,
         slip_right_mps: r.num("slip_right_mps").unwrap_or(0.0) as f32,
         colliding: r.text("colliding") == "true" || r.num("colliding").is_some_and(|v| v > 0.5),
-        battery_v: r.num("battery_v").unwrap_or(12.8) as f32,
-        battery_current_a: r.num("battery_current_a").unwrap_or(0.0) as f32,
-        battery_capacity_pct: r.num("battery_capacity_pct").unwrap_or(100.0) as f32,
     })
 }
 
@@ -119,7 +114,7 @@ pub fn screen_plane_at(s: &Session, t: f64) -> Option<ScreenPlane> {
     plane.is_valid().then_some(plane)
 }
 
-pub fn display_chunks_at(s: &Session, t: f64) -> Option<Vec<&str>> {
+pub fn display_chunks_at(s: &Session, t: f64) -> Option<Vec<&[u8]>> {
     chunks_at(s, KIND_SIM_DISPLAY, t, MAX_DISPLAY_CHUNKS)
 }
 
@@ -128,7 +123,7 @@ pub fn sim_bodies_at(s: &Session, t: f64) -> Option<std::collections::BTreeMap<S
     serde_json::from_slice(&decode_chunks(chunks)?).ok()
 }
 
-fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&'a str>> {
+fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&'a [u8]>> {
     let indices = s.streams.get(kind)?;
     let end = indices.partition_point(|&i| s.rows[i].time.is_some_and(|time| time <= t));
     let last = &s.rows[*indices.get(end.checked_sub(1)?)?];
@@ -142,18 +137,18 @@ fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&
         .enumerate()
         .map(|(i, &row)| {
             let row = &s.rows[row];
-            (row.timestamp_us == last.timestamp_us
+            let same_batch = row.timestamp_us == last.timestamp_us
+                && row.stream_id == last.stream_id
                 && row.num("chunk") == Some(i as f64)
-                && row.num("chunks") == Some(count as f64))
-            .then(|| row.text("b64"))
+                && row.num("chunks") == Some(count as f64);
+            same_batch.then(|| row.bytes("payload")).flatten()
         })
         .collect()
 }
 
 pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
-    let row = s.latest(KIND_SIM_PIECES, t)?;
-    let b64 = row.label("b64")?;
-    let list = decode_pieces(b64)?;
+    let chunks = chunks_at(s, KIND_SIM_PIECES, t, usize::MAX)?;
+    let list = ozton_sim_core::WirePiece::decode_batch(&decode_chunks(chunks)?);
     if list.is_empty() {
         return None;
     }
@@ -175,7 +170,6 @@ pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
 }
 
 pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
-    let row = s.latest(KIND_SIM_SCORE, t)?;
-    let text = row.label("json")?;
-    serde_json::from_str(text).ok()
+    let chunks = chunks_at(s, KIND_SIM_SCORE, t, usize::MAX)?;
+    serde_json::from_slice(&decode_chunks(chunks)?).ok()
 }

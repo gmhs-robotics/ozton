@@ -2,10 +2,8 @@
 
 use std::time::Duration;
 
-use ozton_diagnostics::{
-    serial::{Frame, Level},
-    wire::Value,
-};
+use ozton_diagnostics::serial::{Frame, Level};
+use ozton_log::Value;
 use ozton_math::{
     geometry::Pose, localization::observation::RangeObservation, uom::si::f64::Length,
 };
@@ -46,9 +44,22 @@ impl Telemetry {
         };
         let pose = update.pose;
         let trust = localizer.pose_trust();
+        use ozton_log::{PoseMethod, RobotPose};
+        let mut robot_pose = RobotPose::new(
+            PoseMethod::Estimated,
+            [pose.position.x, pose.position.y, pose.heading.value],
+        );
+        if let Some(covariance) = localizer.position_covariance() {
+            robot_pose.uncertainty.x_std_m = (covariance.x_axis.x >= 0.0)
+                .then(|| covariance.x_axis.x.sqrt())
+                .filter(|v| v.is_finite());
+            robot_pose.uncertainty.y_std_m = (covariance.y_axis.y >= 0.0)
+                .then(|| covariance.y_axis.y.sqrt())
+                .filter(|v| v.is_finite());
+        }
         ozton_diagnostics::serial::robot_pose(
             frame,
-            [pose.position.x, pose.position.y, pose.heading.value],
+            robot_pose,
             trust != PoseTrust::Unregistered,
             trust == PoseTrust::Trusted,
         );

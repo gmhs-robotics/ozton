@@ -1,8 +1,9 @@
 //! Shared simulation recording format for headless and desktop runs.
 use std::time::Duration;
 
-use base64::{Engine, engine::general_purpose::STANDARD};
-use ozton_diagnostics::wire::{self, JointPosition, JointSource, JointUnit, Value};
+use ozton_log::{
+    self as wire, JointPosition, JointSource, JointUnit, PoseMethod, RobotPose, Value,
+};
 use ozton_sim_core::{
     ScoreBreakdown, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
     protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH},
@@ -13,6 +14,8 @@ mod snapshot;
 pub use clock::SimulationClock;
 pub use snapshot::SnapshotEncoder;
 
+pub const PHYSICS_STREAM: wire::StreamId = 1;
+
 pub const SIM_POSE_STREAM: &str = "ROBOT_POSE [source=simulation]";
 pub const KIND_SIM_PIECES: &str = "SIM_PIECES";
 pub const KIND_SIM_SCORE: &str = "SIM_SCORE";
@@ -20,8 +23,7 @@ pub const KIND_SIM_STATS: &str = "SIM_STATS";
 pub const KIND_SIM_DISPLAY: &str = "SIM_DISPLAY";
 pub const KIND_SIM_BODIES: &str = "SIM_BODIES";
 
-// Base64 leaves ample room for the event header and metadata in a 4096-byte packet.
-pub const RECORDING_CHUNK_BYTES: usize = 2_880;
+pub const RECORDING_CHUNK_BYTES: usize = 4_000;
 pub const MAX_DISPLAY_CHUNKS: usize =
     (5 + 3 * DISPLAY_WIDTH as usize * DISPLAY_LCD_HEIGHT as usize).div_ceil(RECORDING_CHUNK_BYTES);
 
@@ -58,15 +60,15 @@ pub fn encode_chunked_frame(
     // wire::encode rewrites its buffer, so append each packet to the capture separately.
     let mut packet = Vec::new();
     for (i, chunk) in chunks.enumerate() {
-        let b64 = STANDARD.encode(chunk);
-        wire::encode(
+        wire::encode_in(
             &mut packet,
+            PHYSICS_STREAM,
             kind,
             Some(Duration::from_micros(time_us)),
             [
                 ("chunk", Value::Unsigned(i as u64)),
                 ("chunks", Value::Unsigned(count as u64)),
-                ("b64", Value::Text(&b64)),
+                ("payload", Value::Bytes(chunk)),
             ],
         )?;
         out.extend_from_slice(&packet);
@@ -75,18 +77,18 @@ pub fn encode_chunked_frame(
 }
 
 pub fn decode_display_chunks<'a>(
-    chunks: impl IntoIterator<Item = &'a str>,
+    chunks: impl IntoIterator<Item = &'a [u8]>,
 ) -> Option<(u16, u16, Vec<u8>)> {
     ozton_sim_core::protocol::decode_display_rgba(&decode_chunks(chunks)?)
 }
 
-pub fn decode_chunks<'a>(chunks: impl IntoIterator<Item = &'a str>) -> Option<Vec<u8>> {
+pub fn decode_chunks<'a>(chunks: impl IntoIterator<Item = &'a [u8]>) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     for chunk in chunks {
-        if chunk.len() > RECORDING_CHUNK_BYTES * 4 / 3 {
+        if chunk.len() > RECORDING_CHUNK_BYTES {
             return None;
         }
-        STANDARD.decode_vec(chunk, &mut bytes).ok()?;
+        bytes.extend_from_slice(chunk);
     }
     Some(bytes)
 }
@@ -98,11 +100,7 @@ pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::R
         .and_then(|p| serde_json::to_string(&p).ok());
     let mut fields = Vec::with_capacity(20);
     fields.extend([
-        ("source", Value::Text("simulation")),
-        ("x_m", Value::measurement(snap.x_m)),
-        ("y_m", Value::measurement(snap.y_m)),
         ("z_m", Value::measurement(snap.z_m)),
-        ("heading_rad", Value::measurement(snap.heading_rad)),
         ("pitch_rad", Value::measurement(snap.pitch_rad)),
         ("roll_rad", Value::measurement(snap.roll_rad)),
         ("vx_mps", Value::measurement(snap.vx_mps)),
@@ -111,23 +109,14 @@ pub fn encode_truth_frame(out: &mut Vec<u8>, snap: &TruthSnapshot) -> std::io::R
         ("slip_left_mps", Value::measurement(snap.slip_left_mps)),
         ("slip_right_mps", Value::measurement(snap.slip_right_mps)),
         ("colliding", Value::Bool(snap.colliding)),
-        ("battery_v", Value::measurement(snap.battery_v)),
-        (
-            "battery_current_a",
-            Value::measurement(snap.battery_current_a),
-        ),
-        (
-            "battery_capacity_pct",
-            Value::measurement(snap.battery_capacity_pct),
-        ),
     ]);
     if let Some(lcd) = &lcd {
         fields.push(("screen_plane", Value::Text(lcd)));
     }
-    wire::encode(
+    RobotPose::new(PoseMethod::Truth, [snap.x_m, snap.y_m, snap.heading_rad]).encode_in(
         out,
-        "ROBOT_POSE",
-        Some(Duration::from_micros(snap.time_us)),
+        PHYSICS_STREAM,
+        Duration::from_micros(snap.time_us),
         fields,
     )
 }
@@ -152,7 +141,7 @@ pub fn encode_joints_frame(
             position: joint.position,
             velocity: Some(joint.velocity),
         }
-        .encode(&mut packet, at)?;
+        .encode_in(&mut packet, PHYSICS_STREAM, at)?;
         out.extend_from_slice(&packet);
     }
     Ok(())
@@ -163,17 +152,11 @@ pub fn encode_pieces_frame(
     time_us: u64,
     pieces: &[WirePiece],
 ) -> std::io::Result<()> {
-    out.clear();
-    let raw = WirePiece::encode_batch(pieces);
-    let b64 = STANDARD.encode(raw);
-    if b64.len() > 3950 {
-        return Ok(());
-    }
-    wire::encode(
+    encode_chunked_frame(
         out,
         KIND_SIM_PIECES,
-        Some(Duration::from_micros(time_us)),
-        [("b64", Value::Text(&b64))],
+        time_us,
+        &WirePiece::encode_batch(pieces),
     )
 }
 
@@ -182,17 +165,7 @@ pub fn encode_score_frame(
     time_us: u64,
     score: &ScoreBreakdown,
 ) -> std::io::Result<()> {
-    out.clear();
-    let json = serde_json::to_string(score).unwrap_or_else(|_| "{}".into());
-    if json.len() > 3800 {
-        return Ok(());
-    }
-    wire::encode(
-        out,
-        KIND_SIM_SCORE,
-        Some(Duration::from_micros(time_us)),
-        [("json", Value::Text(&json))],
-    )
+    encode_chunked_frame(out, KIND_SIM_SCORE, time_us, &serde_json::to_vec(score)?)
 }
 
 pub fn encode_stats_frame(
@@ -202,9 +175,4 @@ pub fn encode_stats_frame(
 ) -> std::io::Result<()> {
     let json = serde_json::to_vec(stats)?;
     encode_chunked_frame(out, KIND_SIM_STATS, time_us, &json)
-}
-
-pub fn decode_pieces(text: &str) -> Option<Vec<WirePiece>> {
-    let bytes = STANDARD.decode(text).ok()?;
-    Some(WirePiece::decode_batch(&bytes))
 }

@@ -89,6 +89,7 @@ fn analyze(
     left.check_field_frame(&right)?;
     let timing = Timing::new(&left, &right, alignment)?;
     let [left_origin, right_origin] = timing.origins;
+    let right_gap_us = timing.right_gap_us(max_gap_us);
     let mut recording = out
         .zip(fusion.as_ref())
         .map(|(path, fusion)| {
@@ -111,7 +112,7 @@ fn analyze(
         {
             next_right += 1;
         }
-        let matched = bracket(&right.samples, next_right, target, max_gap_us);
+        let matched = bracket(&right.samples, next_right, target, right_gap_us);
         let (right_sample, right_interpolated) = match matched {
             Match::Exact(sample) => {
                 exact += 1;
@@ -134,7 +135,7 @@ fn analyze(
                 continue;
             }
         };
-        let time_s = seconds(aligned_time);
+        let time_s = timing.elapsed_s(aligned_time);
         errors.push(time_s, [*sample, right_sample], right_interpolated)?;
         if let Some(fusion) = &mut fusion {
             if !sample.trusted || !right_sample.trusted {
@@ -159,8 +160,8 @@ fn analyze(
     };
     let mut report = json!({
         "alignment": timing.report,
-        "left": left.report(left_origin),
-        "right": right.report(right_origin),
+        "left": left.report(left_origin, |delta| timing.elapsed_s(delta)),
+        "right": right.report(right_origin, |delta| seconds(delta) / timing.right_rate()),
         "coverage": {
             "max_gap_s": seconds(max_gap_us),
             "left_samples": left_count,

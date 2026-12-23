@@ -21,7 +21,7 @@ use crate::{
         FieldSpec, RobotScorePose, ScoreBreakdown,
     },
     motor::{MotorGearset, MotorState},
-    protocol::{BodyPose, MotorStats, ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
+    protocol::{BodyPose, ScreenPlane, TruthSnapshot, WireJoint, WirePiece},
     rng::SimRng,
     spec::{PhysicsParams, SensorKind, SimFidelity, SimRobotSpec},
 };
@@ -117,8 +117,6 @@ pub struct PhysicsWorld {
     pub joints: Vec<JointStateSnapshot>,
     pub pieces: Vec<DynamicPieceState>,
     pub toggles: Vec<DynamicToggleState>,
-    pub battery_v: f64,
-    pub battery_current_a: f64,
     pub rng: SimRng,
     pub alliance: Alliance,
     engine: world::PhysicsScene,
@@ -156,8 +154,6 @@ impl PhysicsWorld {
         let robot_physics = robot::RobotPhysics::insert(&mut engine.sim, &robot, start_pose);
         let battery = BatteryComponent::from_spec(robot.battery.as_ref());
         let brain = BrainComponent::from_spec(robot.brain.as_ref(), &battery);
-        let battery_v = battery.terminal_v;
-        let battery_current_a = battery.current_a;
         let mut world = Self {
             engine,
             robot_physics,
@@ -187,8 +183,6 @@ impl PhysicsWorld {
             joints: Vec::new(),
             pieces: Vec::new(),
             toggles: Vec::new(),
-            battery_v,
-            battery_current_a,
             rng: SimRng::new(seed),
             alliance: Alliance::Blue,
         };
@@ -315,10 +309,7 @@ impl PhysicsWorld {
             }
         }
         if !params.fidelity.battery_simulation {
-            self.battery.recharge();
-            self.brain.sync_power(&self.battery);
-            self.battery_v = self.battery.terminal_v;
-            self.battery_current_a = self.battery.current_a;
+            self.recharge_battery();
         }
     }
 
@@ -336,8 +327,6 @@ impl PhysicsWorld {
     pub fn recharge_battery(&mut self) {
         self.battery.recharge();
         self.brain.sync_power(&self.battery);
-        self.battery_v = self.battery.terminal_v;
-        self.battery_current_a = self.battery.current_a;
     }
 
     /// Reset all simulated motor temperatures back to ambient.
@@ -347,43 +336,12 @@ impl PhysicsWorld {
         }
     }
 
-    /// Snapshot live telemetry for every configured robot motor.
-    pub fn motor_stats(&self) -> Vec<MotorStats> {
-        let mut stats: Vec<_> = self
-            .robot
-            .motors
-            .iter()
-            .filter(|m| (1..=21).contains(&m.port))
-            .map(|spec| {
-                let st = &self.motors[usize::from(spec.port - 1)];
-                let power_w =
-                    (st.torque_nm * st.velocity_rpm * core::f64::consts::TAU / 60.0).abs();
-                MotorStats {
-                    port: spec.port,
-                    name: spec.name.clone(),
-                    temperature_c: st.temperature_c,
-                    thermal_level: st.thermal_level(),
-                    current_a: st.current_a,
-                    voltage_v: st.applied_voltage_v,
-                    velocity_rpm: st.velocity_rpm,
-                    power_w,
-                    over_temp: st.over_temp_flag(),
-                    current_limited: st.current_limit_flag(),
-                }
-            })
-            .collect();
-        stats.sort_unstable_by_key(|m| m.port);
-        stats
-    }
-
     pub fn reset_pose(&mut self, x_m: f64, y_m: f64, heading_rad: f64) {
         let pose = (x_m, y_m, heading_rad);
         (self.motors, self.sensors) = Self::devices(&self.robot, pose);
         self.adi = Default::default();
         self.battery = BatteryComponent::from_spec(self.robot.battery.as_ref());
         self.brain = BrainComponent::from_spec(self.robot.brain.as_ref(), &self.battery);
-        self.battery_v = self.battery.terminal_v;
-        self.battery_current_a = self.battery.current_a;
         self.engine = world::PhysicsScene::new(&self.field_spec, self.field_impl.components());
         self.robot_physics = robot::RobotPhysics::insert(&mut self.engine.sim, &self.robot, pose);
         self.chassis = ChassisTruth {
@@ -511,14 +469,9 @@ impl PhysicsWorld {
             slip_right_mps: self.chassis.slip_right_mps,
             colliding: self.chassis.colliding,
             comp_status,
-            lift_deg: 0.0,
-            pivot_deg: 0.0,
             z_m: self.chassis.z_m,
             pitch_rad: self.chassis.pitch_rad,
             roll_rad: self.chassis.roll_rad,
-            battery_v: self.battery_v,
-            battery_current_a: self.battery_current_a,
-            battery_capacity_pct: self.battery.capacity_pct(),
             screen_plane: self.screen_plane(),
         }
     }

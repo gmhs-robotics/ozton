@@ -67,6 +67,9 @@ pub(super) fn open_log(directory: &Path) -> io::Result<(String, File, Option<io:
         // Persist the session before advancing either counter. A numbered
         // file is never reused, even if publishing its reservation fails.
         file.write_all(super::FILE_HEADER)?;
+        let mut source = Vec::new();
+        ozton_log::Source::PhysicalHardware.encode(&mut source, 0)?;
+        file.write_all(&source)?;
         file.sync_all()?;
         // Update the older or invalid copy first. Never risk the latest
         // valid counter until another copy has been written.

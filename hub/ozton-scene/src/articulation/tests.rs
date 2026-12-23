@@ -5,7 +5,7 @@ fn reimport_rebinds_recorded_motion_and_reports_replaced_occurrences() {
     use std::time::Duration;
 
     use ozton_analysis::mechanism_playback;
-    use ozton_diagnostics::wire::{FILE_HEADER, JointUnit};
+    use ozton_log::{FILE_HEADER, JointUnit};
 
     let joint = |part: &str| CadJoint {
         motion: CadJointMotion::Translation,

@@ -1,6 +1,6 @@
 //! Mechanism observations from any canonical recording.
 use ozton_analysis::mechanism_playback;
-use ozton_diagnostics::wire::JointUnit;
+use ozton_log::JointUnit;
 
 use crate::{log::Session, Form};
 

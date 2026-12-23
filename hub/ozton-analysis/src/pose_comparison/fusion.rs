@@ -22,6 +22,7 @@ pub(super) struct FusedPose {
     pub x_m: f64,
     pub y_m: f64,
     pub heading_rad: f64,
+    pub variance: [f64; 3],
 }
 
 pub(super) struct Fusion {
@@ -84,6 +85,7 @@ impl Fusion {
         }
         let pose = FusedPose {
             time_s,
+            variance: self.variance,
             x_m: right.x * (1.0 - self.coefficients[0]) + left.x * self.coefficients[0],
             y_m: right.y * (1.0 - self.coefficients[1]) + left.y * self.coefficients[1],
             heading_rad: wrap(left.heading + angle * (1.0 - self.coefficients[2])),

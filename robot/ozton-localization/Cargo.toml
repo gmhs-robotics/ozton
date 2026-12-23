@@ -10,6 +10,7 @@ edition = "2024"
 workspace = true
 
 [dependencies]
+ozton-log.workspace = true
 ozton-diagnostics = { workspace = true }
 ozton-field = { workspace = true }
 glam = { workspace = true }

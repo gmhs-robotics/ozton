@@ -1,7 +1,10 @@
 //! Fixed-order hot record layouts. A layout ID replaces every field header.
 use std::{io, time::Duration};
 
-use super::{MAX_PAYLOAD, PREFIX, SYNC, Value, decode::varint, encode, finish, put_varint, schema};
+use super::{
+    MAX_PAYLOAD, PREFIX, SYNC, StreamId, Value, decode::varint, encode_in, finish, put_varint,
+    schema,
+};
 
 pub(super) const PACKED: u64 = 64;
 #[derive(Clone, Copy)]
@@ -17,11 +20,11 @@ pub(super) type Layout = &'static [(&'static str, Ty)];
 pub(super) fn layout(kind: u64) -> Option<Layout> {
     Some(match kind {
         3 => &[
-            ("seq", U),
-            ("source", E),
+            ("method", E),
             ("x_m", F),
             ("y_m", F),
             ("heading_rad", F),
+            ("seq", U),
             ("registered", B),
             ("trusted", B),
         ], // ROBOT_POSE (robot)
@@ -143,12 +146,27 @@ where
     I: IntoIterator<Item = (&'a str, Value<'a>)>,
     I::IntoIter: Clone,
 {
+    encode_typed_in(output, 0, kind, time, fields)
+}
+
+pub fn encode_typed_in<'a, I>(
+    output: &mut Vec<u8>,
+    stream: StreamId,
+    kind: &str,
+    time: Option<Duration>,
+    fields: I,
+) -> io::Result<()>
+where
+    I: IntoIterator<Item = (&'a str, Value<'a>)>,
+    I::IntoIter: Clone,
+{
     let fields = fields.into_iter();
     let id = schema::kind_id(kind);
     if let Some(layout) = layout(id) {
         output.clear();
         output.extend_from_slice(&SYNC);
         output.extend_from_slice(&[0; 2]);
+        put_varint(output, stream);
         put_varint(
             output,
             time.map_or(0, |t| {
@@ -166,22 +184,22 @@ where
             return finish(output);
         }
     }
-    encode(output, kind, time, fields)
+    encode_in(output, stream, kind, time, fields)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wire::Decoder;
+    use crate::Decoder;
 
     #[test]
-    fn robot_pose_is_25_bytes_at_ten_seconds() {
+    fn packed_pose_is_compact() {
         let fields = [
-            ("seq", Value::Unsigned(1)),
-            ("source", Value::Text("robot")),
+            ("method", Value::Text("estimated")),
             ("x_m", Value::measurement(1.25)),
             ("y_m", Value::measurement(-0.5)),
             ("heading_rad", Value::measurement(0.25)),
+            ("seq", Value::Unsigned(1)),
             ("registered", Value::Bool(true)),
             ("trusted", Value::Bool(true)),
         ];
@@ -193,7 +211,7 @@ mod tests {
             fields,
         )
         .unwrap();
-        assert_eq!(bytes.len(), 27);
+        assert_eq!(bytes.len(), 28);
         let mut decoder = Decoder::default();
         decoder.push(&bytes);
         let packet = decoder.next().unwrap();

@@ -20,7 +20,7 @@ Endpoints are read-only with respect to robot hardware.
 | Method and route | Body | Success |
 | --- | --- | --- |
 | `GET /v1/status` | Empty | 200 with [status JSON](status.json) |
-| `POST /v1/cameras/{id}/poses` | JSON `poses` array of 1–16 observations, up to 32 KiB | 204 |
+| `POST /v1/cameras/{id}/poses` | Raw OZLOG v5, 1–16 observations, up to 32 KiB | 204 |
 | `POST /v1/cameras/{id}/frame` | Optional upright JPEG with `X-Ozton-Sequence` | 204 |
 | `POST /v1/cameras/{id}/diagnostics` | JSON diagnostic batch up to 8 KiB | 204 |
 
@@ -35,8 +35,11 @@ configuration. Poll it at most once a second.
 
 ## Pose recording
 
-Each observation carries `sequence`, `capture_time_unix_us` (exposure time),
-the exact `field_map` ID and revision, and `x_m`, `y_m`, `heading_rad`. Send
+Use `Content-Type: application/vnd.ozton.ozlog`. Each request starts with
+the OZLOG v5 file header and an untimed `STREAM_SOURCE` declaration with
+`category=external_observation` for stream 0. Write each optics observation
+as `CAMERA_POSE` with its exposure timestamp in Unix microseconds, `sequence`,
+`field_map_id`, `field_map_revision`, `x_m`, `y_m`, and `heading_rad`. Send
 observations in increasing sequence and exposure order. Hub validates the whole
 batch before appending it. A resend with the same observation values as the
 most recently accepted batch returns 204 without appending rows or refreshing
@@ -48,14 +51,15 @@ center with +x right and +y forward. Positive heading turns left from forward.
 The recording retains each accepted exposure timestamp. The live camera pose
 shows the latest accepted observation and uses arrival time for freshness.
 
-The optional [robot_reference](robot-reference.json) describes a chassis observed
-in the same exposure. Its `capture_unix_us` equals the outer capture timestamp.
+An optional `ROBOT_POSE` with `method=observed` describes a chassis observed in
+the same exposure. Its frame carries the same timestamp and sequence. See the
+[robot reference fields](robot-reference.json) for the observation metadata.
 Use an independent `tag36h11` chassis tag ID in 200–255. The `lock_id` field
 carries a lowercase UUID for the current tag mount session. Its position is the robot origin from the
 surveyed tag mount. Heading is in [-π, π]. Confidence is a geometry quality
 score in [0, 1] and reprojection RMS is in full capture pixels. Omit the reference
 when a calibrated camera pose or matching tag pose is unavailable. Hub automatically
-writes `CAMERA_POSE` and camera-sourced `ROBOT_POSE` to the project's `runs/`.
+writes the accepted native frames to the project's `runs/`.
 
 ## Live field viewpoint
 

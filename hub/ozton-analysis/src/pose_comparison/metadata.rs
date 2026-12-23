@@ -1,4 +1,4 @@
-use ozton_diagnostics::wire::{SIMULATION_CLOCK, TRACKING_CLOCK};
+use ozton_log::{SIMULATION_CLOCK, TRACKING_CLOCK};
 use serde_json::{json, Value};
 
 use crate::log::{json_value, FieldValue, Row, Session};
@@ -69,11 +69,14 @@ impl Metadata {
     }
 }
 
-pub(super) fn header<'a>(session: &'a Session, source: &str) -> Result<Option<&'a Row>, String> {
+pub(super) fn header(
+    session: &Session,
+    stream_id: ozton_log::StreamId,
+) -> Result<Option<&Row>, String> {
     let mut headers = session
         .rows
         .iter()
-        .filter(|row| row.kind == "RECORDING_SOURCE" && row.text("source") == source);
+        .filter(|row| row.kind == "STREAM_CONTEXT" && row.stream_id == stream_id);
     let first = headers.next();
     if headers.any(|row| {
         first.is_some_and(|first| {
@@ -84,7 +87,7 @@ pub(super) fn header<'a>(session: &'a Session, source: &str) -> Result<Option<&'
         })
     }) {
         return Err(format!(
-            "Conflicting RECORDING_SOURCE declarations for {source}"
+            "Conflicting STREAM_CONTEXT declarations for stream {stream_id}"
         ));
     }
     Ok(first)

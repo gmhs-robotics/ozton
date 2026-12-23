@@ -4,7 +4,7 @@ use std::{
     path::Path,
 };
 
-use ozton_diagnostics::wire::{self, Packet};
+use ozton_log::{self as wire, Packet};
 
 mod clock;
 mod row;
@@ -28,6 +28,8 @@ impl RecordingIntegrity {
 #[derive(Default)]
 pub struct Session {
     pub rows: Vec<Row>,
+    /// Declared provenance per recording-local stream. Conflicting declarations resolve to unknown.
+    pub stream_sources: BTreeMap<wire::StreamId, Option<wire::Source>>,
     pub skipped: usize,
     /// Present for recordings read from disk.
     pub recording_integrity: Option<RecordingIntegrity>,
@@ -56,6 +58,23 @@ impl Session {
     }
 
     fn finish(&mut self) {
+        for row in self
+            .rows
+            .iter()
+            .filter(|row| row.kind == wire::Source::KIND)
+        {
+            let source = (row.timestamp_us.is_none())
+                .then(|| wire::Source::from_fields(row.fields()))
+                .flatten();
+            self.stream_sources
+                .entry(row.stream_id)
+                .and_modify(|previous| {
+                    if *previous != source {
+                        *previous = None;
+                    }
+                })
+                .or_insert(source);
+        }
         self.tracking_offset_ms = if self.simulated_tracking_clock().is_some() {
             Some(0.0)
         } else {
@@ -71,7 +90,7 @@ impl Session {
                         | "VELOCITY_UNCERTAINTY"
                         | "TRACKING_INPUT"
                         | "TRACKING_WHEEL"
-                ) || (row.kind == "ROBOT_POSE" && row.text("source") == "robot")
+                ) || row.pose_role() == Some("robot")
                 {
                     row.time = row.time.map(|v| v + offset);
                 }
@@ -321,6 +340,7 @@ pub(crate) fn json_value(value: wire::Value<'_>) -> serde_json::Value {
     use serde_json::json;
     match value {
         wire::Value::Text(v) => json!(v),
+        wire::Value::Bytes(v) => json!(v),
         wire::Value::Bool(v) => json!(v),
         wire::Value::Number(v) => json!(v),
         wire::Value::Unsigned(v) => json!(v),
@@ -336,6 +356,7 @@ fn json_record(packet: &Packet) -> serde_json::Value {
         fields.insert(key.into(), json);
     }
     fields.insert("session".into(), json!(1));
+    fields.insert("stream_id".into(), json!(packet.stream_id()));
     fields.insert("kind".into(), json!(packet.kind()));
     if let Some(us) = packet.micros() {
         fields.insert("t_ms".into(), json!(us as f64 / 1000.0));

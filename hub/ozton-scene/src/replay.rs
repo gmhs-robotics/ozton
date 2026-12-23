@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use ozton_analysis::{log::Session, mechanism_playback};
-use ozton_diagnostics::wire::JointPosition;
+use ozton_log::JointPosition;
 use ozton_sim_core::protocol::BodyPose;
 
 use crate::{field::Piece, poses, simulation};

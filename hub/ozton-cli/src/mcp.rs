@@ -1,7 +1,7 @@
 //! Local stdio MCP adapter. Connects to the single running Ozton Hub instance
 //! when available (zero re-parse, works on open logs and live USB captures) and
 //! falls back cleanly to standalone CLI dispatch.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const SESSION_TOOLS: &[&str] = &[
     "inspect",
@@ -74,6 +74,41 @@ const TOOLS: &[ToolDef] = &[
             ("left_second_s", "optional_number"),
             ("right_second_s", "optional_number"),
             ("out_log", "optional_string"),
+        ],
+    ),
+    (
+        "session",
+        "Query telemetry and provenance on the shared timeline of an OZLOG session manifest.",
+        &[
+            ("manifest", "string"),
+            ("start_us", "signed_integer"),
+            ("end_us", "signed_integer"),
+        ],
+    ),
+    (
+        "session_compare",
+        "Compare two pose streams using the clock mappings in a session manifest.",
+        &[
+            ("manifest", "string"),
+            ("left_input", "string"),
+            ("left_source", "string"),
+            ("right_input", "string"),
+            ("right_source", "string"),
+            ("max_gap_s", "number"),
+        ],
+    ),
+    (
+        "session_fuse",
+        "Fuse two aligned pose streams into a new derived OZLOG recording.",
+        &[
+            ("manifest", "string"),
+            ("left_input", "string"),
+            ("left_source", "string"),
+            ("right_input", "string"),
+            ("right_source", "string"),
+            ("max_gap_s", "number"),
+            ("options", "object"),
+            ("output_log", "string"),
         ],
     ),
     (
@@ -260,7 +295,7 @@ const TOOLS: &[ToolDef] = &[
             ("count", "optional_integer"),
             ("duration_s", "optional_number"),
             ("jitter_mm", "optional_number"),
-            ("heading_jitter_deg","optional_number"),
+            ("heading_jitter_deg", "optional_number"),
             ("workers", "optional_integer"),
         ],
     ),
@@ -272,7 +307,7 @@ const TOOLS: &[ToolDef] = &[
             ("log", "string"),
             ("max_iters", "optional_integer"),
             ("out_params_json", "optional_string"),
-            ("camera_json","optional_string"),
+            ("camera_json", "optional_string"),
         ],
     ),
     (
@@ -290,7 +325,7 @@ const TOOLS: &[ToolDef] = &[
 fn schema_type(kind: &str) -> &'static str {
     match kind {
         "string" | "optional_string" => "string",
-        "integer" | "optional_integer" => "integer",
+        "integer" | "optional_integer" | "signed_integer" => "integer",
         "boolean" | "optional_boolean" => "boolean",
         "object" => "object",
         _ => "number",
@@ -333,6 +368,7 @@ fn definitions() -> Vec<Value> {
                             | "sim_calibrate"
                             | "sim_import_onshape"
                             | "fuse_poses"
+                            | "session_fuse"
                     ),
                     "destructiveHint": false
                 }
@@ -570,6 +606,10 @@ fn format_arg(key: &str, kind: &str, v: &Value) -> Result<String, String> {
             .as_u64()
             .ok_or_else(|| format!("{key} must be a nonnegative integer"))?
             .to_string()),
+        "signed_integer" => Ok(v
+            .as_i64()
+            .ok_or_else(|| format!("{key} must be a signed integer"))?
+            .to_string()),
         "boolean" | "optional_boolean" => Ok(v
             .as_bool()
             .ok_or_else(|| format!("{key} must be a boolean"))?
@@ -676,10 +716,12 @@ mod tests {
             .iter()
             .find(|t| t["name"] == "inspect")
             .expect("inspect tool");
-        assert!(inspect["inputSchema"]["required"]
-            .as_array()
-            .expect("required array")
-            .is_empty());
+        assert!(
+            inspect["inputSchema"]["required"]
+                .as_array()
+                .expect("required array")
+                .is_empty()
+        );
     }
 
     #[test]
@@ -699,10 +741,12 @@ mod tests {
         });
         let response = message(&request.to_string()).unwrap();
         assert_eq!(response["result"]["isError"], true);
-        assert!(response["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("both elapsed origins"));
+        assert!(
+            response["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("both elapsed origins")
+        );
     }
 
     #[test]

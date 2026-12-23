@@ -53,7 +53,7 @@ impl Frame {
     #[cfg(feature = "logging")]
     pub fn typed<'a, I>(&self, level: Level, kind: &str, fields: I)
     where
-        I: IntoIterator<Item = (&'a str, crate::wire::Value<'a>)>,
+        I: IntoIterator<Item = (&'a str, ozton_log::Value<'a>)>,
         I::IntoIter: Clone,
     {
         levels::enqueue_typed(level, self.time, kind, Some(self.sequence), fields);
@@ -74,7 +74,7 @@ fn formatted(
     level: Option<&str>,
     fields: &str,
 ) -> io::Result<()> {
-    use crate::wire::{FormattedField, Value, encode};
+    use ozton_log::{FormattedField, Value, encode};
     let sequence = sequence.map(|value| FormattedField::Typed("seq", Value::Unsigned(value)));
     let level = level.map(|value| FormattedField::Typed("level", Value::Text(value)));
     encode(

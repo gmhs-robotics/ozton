@@ -20,10 +20,10 @@ use super::Runtime;
 use crate::clock::CONTROL_PERIOD;
 
 pub(crate) async fn compete<R: 'static, E: Display + 'static>(robot: Runtime<R, E>) -> ! {
-    v5_sim::expect_route();
     let _startup = crate::startup::Startup::begin();
     #[cfg(feature = "logging")]
     let _diagnostics = crate::diagnostics::start_diagnostics();
+    crate::log_event!(Info, "autonomous", "Autonomous route required");
     crate::log_event!(
         Info,
         "competition",
@@ -170,13 +170,11 @@ impl<R: 'static, E: Display + 'static> CompetitionSession<'_, R, E> {
                 route.context.alliance,
                 route.context.side
             );
-            let Some(result) = while_in_mode(route.run(&mut self.0.robot), mode, period).await
-            else {
+            let result = while_in_mode(route.run(&mut self.0.robot), mode, period).await;
+            let Some(result) = result.filter(|_| competition::mode() == mode) else {
+                crate::log_event!(Info, "autonomous", "Aborted route {:?}", route.label);
                 return;
             };
-            if competition::mode() != mode {
-                return;
-            }
             activation.renew();
             let completed = match result {
                 Ok(()) => {

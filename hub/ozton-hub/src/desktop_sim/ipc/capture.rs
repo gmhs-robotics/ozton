@@ -4,10 +4,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use ozton_diagnostics::wire::transport::Receiver;
+use ozton_log::Decoder;
 use ozton_sim_core::protocol::{
     decode_joints, decode_score, TruthSnapshot, WirePiece, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS,
-    MSG_PIECES, MSG_SCORE, MSG_SERIAL, MSG_TRUTH,
+    MSG_OZLOG, MSG_PIECES, MSG_SCORE, MSG_TRUTH,
 };
 
 use super::{SimStatus, SimView};
@@ -15,29 +15,19 @@ use crate::desktop_capture::Recording;
 
 pub(super) struct Capture {
     pub file: Recording,
-    receiver: Receiver,
 }
 
 impl Capture {
-    pub fn open(path: &Path, view: Arc<Mutex<Arc<SimView>>>) -> io::Result<Self> {
+    pub fn open(
+        path: &Path,
+        view: Arc<Mutex<Arc<SimView>>>,
+        robot: Option<&str>,
+    ) -> io::Result<Self> {
         let mut source = Vec::new();
-        ozton_sim_opt::recording::SimulationClock::new()?.encode_source(&mut source)?;
+        ozton_sim_opt::recording::SimulationClock::new(robot)?.encode_source(&mut source)?;
         Ok(Self {
             file: Recording::open(path, view, "sim", &source)?,
-            receiver: Receiver::default(),
         })
-    }
-
-    pub fn push_transport(&mut self, data: &[u8]) -> io::Result<()> {
-        let file = &mut self.file;
-        let mut result = Ok(());
-        self.receiver.push(data, |packet| {
-            if result.is_ok() {
-                result = file.append(packet.bytes());
-            }
-        });
-        file.set_rejected(self.receiver.rejected);
-        result
     }
 
     pub fn append_event(&mut self, encoded: io::Result<()>, bytes: &[u8]) -> io::Result<()> {
@@ -70,6 +60,7 @@ pub(super) fn record(
 }
 
 pub(super) struct Telemetry {
+    receiver: Decoder,
     last_time_us: u64,
     last_pieces_log_us: u64,
     wire_buf: Vec<u8>,
@@ -79,6 +70,7 @@ pub(super) struct Telemetry {
 impl Telemetry {
     pub fn new() -> Self {
         Self {
+            receiver: Decoder::default(),
             last_time_us: 0,
             last_pieces_log_us: 0,
             wire_buf: Vec::with_capacity(4096),
@@ -94,8 +86,19 @@ impl Telemetry {
         capture: &mut Option<Capture>,
     ) {
         match kind {
-            MSG_SERIAL => {
-                record(capture, |cap| cap.push_transport(body));
+            MSG_OZLOG => {
+                self.receiver.push(body);
+                for packet in self.receiver.by_ref() {
+                    if matches!(packet.kind(), "MOTOR" | "BATTERY") {
+                        if let Ok(mut st) = status.lock() {
+                            st.hardware.receive(&packet);
+                        }
+                    }
+                    record(capture, |cap| cap.file.append(packet.bytes()));
+                }
+                if let Some(cap) = capture.as_mut() {
+                    cap.file.set_rejected(self.receiver.corrupt() as u64);
+                }
             }
             ozton_sim_core::protocol::MSG_STATS => {
                 if let (Some(stats), Ok(mut st)) =
@@ -118,11 +121,10 @@ impl Telemetry {
                 if let Some(snap) = TruthSnapshot::decode(body) {
                     self.last_time_us = snap.time_us;
                     if let Ok(mut st) = status.lock() {
-                        let stats = st.stats.take();
-                        *st = SimStatus {
-                            stats,
-                            ..SimStatus::from(&snap)
-                        };
+                        st.time_s = snap.time_us as f64 * 1e-6;
+                        st.colliding = snap.colliding;
+                        st.comp_status = snap.comp_status;
+                        st.received = true;
                     }
                     record(capture, |cap| {
                         let encoded = self.snapshots.encode(&mut self.wire_buf, &snap);
