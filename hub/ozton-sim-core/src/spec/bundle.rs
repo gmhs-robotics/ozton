@@ -2,13 +2,10 @@
 //! in Onshape assembly coordinates `(0, 0, 0)`, plus persisted user overrides.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    fs,
-    io::{ErrorKind, Write},
+    collections::BTreeMap,
     path::{Path, PathBuf},
 };
 
-use ozton_robot::Robot;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -24,11 +21,18 @@ use crate::{
 };
 
 pub const BUNDLE_DIR: &str = "cad/robot.ozcad";
-pub const BUNDLE_SCHEMA_VERSION: u32 = 1;
-pub const BUNDLE_MANIFEST_FILE: &str = "bundle.json";
+pub use ozton_robot::ozcad::{
+    OZCAD_MODEL_FILE as BUNDLE_MANIFEST_FILE, OZCAD_SCHEMA_VERSION as BUNDLE_SCHEMA_VERSION,
+};
 pub const BUNDLE_MESHES_FILE: &str = "meshes.glb";
-pub const BUNDLE_CONSTRAINTS_FILE: &str = "constraints.json";
-pub const BUNDLE_OVERRIDES_FILE: &str = "overrides.json";
+mod hardware;
+mod migration;
+mod storage;
+mod surveyed;
+mod validation;
+
+pub use hardware::{Attachment, CadGroup, CadHardware, GroupMember, HardwareComponent};
+pub use storage::{load_project_description, project_description_path};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OnshapeSource {
@@ -229,109 +233,18 @@ pub struct CadConstraints {
     pub detected_battery: Option<CadBatterySpec>,
 }
 
-/// Loaded canonical `cad/robot.ozcad/` bundle (manifest + constraints + user overrides + mesh path).
+/// Loaded robot model and its directory of assets.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RobotCadBundle {
     pub manifest: BundleManifest,
     pub constraints: CadConstraints,
     pub overrides: CadOverrides,
+    pub hardware: CadHardware,
+    pub groups: BTreeMap<String, CadGroup>,
     pub bundle_dir: PathBuf,
 }
 
 impl RobotCadBundle {
-    pub fn bundle_dir_for_project(project_root: &Path) -> PathBuf {
-        project_root.join(BUNDLE_DIR)
-    }
-
-    pub fn load_from_project(project_root: &Path) -> Result<Self, SpecError> {
-        if let Ok(env_path) = std::env::var("OZTON_SIM_ROBOT_BUNDLE") {
-            let p = PathBuf::from(env_path);
-            if p.is_dir() {
-                return Self::load_from_dir(&p);
-            }
-        }
-        Self::load_from_dir(&Self::bundle_dir_for_project(project_root))
-    }
-
-    pub fn load_from_dir(bundle_dir: &Path) -> Result<Self, SpecError> {
-        let manifest_path = bundle_dir.join(BUNDLE_MANIFEST_FILE);
-        if !manifest_path.is_file() {
-            return Err(SpecError::Validation(format!(
-                "no Robot CAD bundle found at {}; import an Onshape URL first",
-                bundle_dir.display()
-            )));
-        }
-        let manifest: BundleManifest = read_json(&manifest_path)?;
-        if manifest.schema_version != BUNDLE_SCHEMA_VERSION {
-            return Err(SpecError::Validation(format!(
-                "unsupported bundle schema_version {} (expected {BUNDLE_SCHEMA_VERSION})",
-                manifest.schema_version
-            )));
-        }
-        let meshes_path = bundle_dir.join(&manifest.meshes_file);
-        let mesh_meta = fs::metadata(&meshes_path).map_err(|source| SpecError::Io {
-            path: meshes_path.clone(),
-            source,
-        })?;
-        if mesh_meta.len() != manifest.meshes_bytes {
-            return Err(SpecError::Validation(format!(
-                "bundle mesh size mismatch at {} (expected {} bytes, got {})",
-                meshes_path.display(),
-                manifest.meshes_bytes,
-                mesh_meta.len()
-            )));
-        }
-        let mut magic = [0u8; 4];
-        {
-            use std::io::Read;
-            let mut file = fs::File::open(&meshes_path).map_err(|source| SpecError::Io {
-                path: meshes_path.clone(),
-                source,
-            })?;
-            file.read_exact(&mut magic)
-                .map_err(|source| SpecError::Io {
-                    path: meshes_path.clone(),
-                    source,
-                })?;
-        }
-        if &magic != b"glTF" {
-            return Err(SpecError::Validation(format!(
-                "bundle mesh at {} is not a valid binary glTF (.glb)",
-                meshes_path.display()
-            )));
-        }
-        if manifest.meshes_sha256.len() != 64
-            || !manifest
-                .meshes_sha256
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit())
-        {
-            return Err(SpecError::Validation(
-                "bundle manifest has an invalid meshes_sha256 digest".into(),
-            ));
-        }
-
-        let constraints: CadConstraints = read_json(&bundle_dir.join(BUNDLE_CONSTRAINTS_FILE))?;
-        let overrides_path = bundle_dir.join(BUNDLE_OVERRIDES_FILE);
-        let overrides = match fs::read_to_string(&overrides_path) {
-            Ok(text) => serde_json::from_str(&text)?,
-            Err(error) if error.kind() == ErrorKind::NotFound => CadOverrides::default(),
-            Err(source) => {
-                return Err(SpecError::Io {
-                    path: overrides_path,
-                    source,
-                });
-            }
-        };
-
-        Ok(Self {
-            manifest,
-            constraints,
-            overrides,
-            bundle_dir: bundle_dir.to_path_buf(),
-        })
-    }
-
     pub fn meshes_path(&self) -> PathBuf {
         self.bundle_dir.join(&self.manifest.meshes_file)
     }
@@ -342,21 +255,9 @@ impl RobotCadBundle {
             .unwrap_or(self.constraints.default_drivetrain_origin)
     }
 
-    /// Persist only `overrides.json` atomically without touching immutable meshes or constraints.
-    pub fn save_overrides(&self) -> Result<(), SpecError> {
-        self.overrides
-            .battery_model
-            .validate()
-            .map_err(SpecError::Validation)?;
-        write_json_atomic(
-            &self.bundle_dir.join(BUNDLE_OVERRIDES_FILE),
-            &self.overrides,
-        )
-    }
-
-    /// Compile immutable CAD constraints + manual overrides + optional `robot.yaml` into a
-    /// validated, drivetrain-origin-framed [`SimRobotSpec`] ready for Rapier simulation and Hub.
-    pub fn compile(&self, robot: Option<&Robot>) -> Result<SimRobotSpec, SpecError> {
+    /// Compile geometry and wiring into the simulation's physical robot.
+    pub fn compile(&self) -> Result<SimRobotSpec, SpecError> {
+        self.validate_hardware()?;
         let origin = self.effective_drivetrain_origin();
         let (trans_m, rot_xyzw) = origin.onshape_to_drivetrain_transform();
         let total_rot_xyzw = super::quat_mul(rot_xyzw, self.constraints.cad_to_z_up_quat_xyzw);
@@ -530,43 +431,51 @@ impl RobotCadBundle {
             });
         }
 
-        let mut free_ports: BTreeSet<u8> = (1..=21).collect();
-        if let Some(robot) = robot {
-            for dev in robot.devices.values() {
-                free_ports.remove(&dev.port);
-            }
-        }
         let mut component_occurrences = BTreeMap::new();
         let mut motors = Vec::with_capacity(self.constraints.motors.len());
         for m in &self.constraints.motors {
             component_occurrences.insert(m.id.clone(), m.occurrence.clone());
+            let Some(device) = self.hardware.components.get(&m.id) else {
+                continue;
+            };
+            let Some(port) = device.smart_port else {
+                continue;
+            };
             let ov = self.overrides.motor_assignments.get(&m.id);
             let joint_id = match ov.and_then(|o| o.joint_id.as_ref()) {
                 Some(explicit) => explicit.clone(),
                 None => m.auto_revolute_joint_id.clone(),
             };
-            let gearset = ov.and_then(|o| o.gearset).unwrap_or(m.default_gearset);
-            let reversed = ov.and_then(|o| o.reversed).unwrap_or(false);
-            let port = free_ports.pop_first().ok_or_else(|| {
-                SpecError::Validation(format!(
-                    "no free V5 Smart Port available for motor '{}'",
-                    m.name
-                ))
-            })?;
+            let gearset = device
+                .gearset
+                .map(MotorGearset::from_robot_kind)
+                .unwrap_or(m.default_gearset);
             motors.push(MotorSpec {
                 id: m.id.clone(),
-                name: m.name.clone(),
+                name: device.label.clone().unwrap_or_else(|| m.name.clone()),
                 port,
                 gearset,
-                reversed,
-                firmware_reversed: false,
+                reversed: ov.and_then(|o| o.reversed).unwrap_or(false),
+                firmware_reversed: device.reversed,
                 joint_id,
             });
         }
 
+        let tracking_origin = self
+            .hardware
+            .geometry
+            .map_or([ozton_robot::Length::ZERO; 3], |geometry| {
+                geometry.tracking_origin
+            });
         let mut sensors = Vec::with_capacity(self.constraints.sensors.len());
         for s in &self.constraints.sensors {
             component_occurrences.insert(s.id.clone(), s.occurrence.clone());
+            let Some(device) = self.hardware.components.get(&s.id) else {
+                continue;
+            };
+            let Some(port) = device.smart_port else {
+                continue;
+            };
             let ov = self.overrides.sensor_overrides.get(&s.id);
             let pos_onshape = ov
                 .and_then(|o| o.position_onshape_m)
@@ -574,18 +483,19 @@ impl RobotCadBundle {
             let mut rpy = ov
                 .and_then(|o| o.rpy_onshape_rad)
                 .unwrap_or(s.rpy_onshape_rad);
-            let mount_m = if s.body_id == chassis_id {
+            let mut mount_m = if s.body_id == chassis_id {
                 rpy[2] -= origin.yaw_in_onshape_rad;
                 origin.point_to_drivetrain(pos_onshape)
             } else {
                 pos_onshape
             };
-            let port = free_ports.pop_first().ok_or_else(|| {
-                SpecError::Validation(format!(
-                    "no free V5 Smart Port available for sensor '{}'",
-                    s.name
-                ))
-            })?;
+            if let Some(mount) = device.mount
+                && matches!(s.kind, CadSensorKind::Distance | CadSensorKind::Imu)
+                && s.body_id == chassis_id
+            {
+                mount_m = mount.rebased_xyz(tracking_origin);
+                rpy = [0.0, 0.0, mount.yaw.radians()];
+            }
             let kind = match s.kind {
                 CadSensorKind::Radio => SensorKind::Radio,
                 CadSensorKind::Imu => SensorKind::Imu,
@@ -604,40 +514,18 @@ impl RobotCadBundle {
             };
             sensors.push(SensorSpec {
                 id: s.id.clone(),
-                name: s.name.clone(),
+                name: device.label.clone().unwrap_or_else(|| s.name.clone()),
                 port,
                 body_id: s.body_id.clone(),
                 mount_m,
                 mount_rpy_rad: rpy,
-                reversed: ov.and_then(|o| o.reversed).unwrap_or(false),
+                reversed: ov.and_then(|o| o.reversed).unwrap_or(device.reversed),
                 kind,
             });
         }
 
-        // Compute robot footprint relative to drivetrain origin from CAD bounds.
-        let bmin = self.constraints.cad_bounds_min_onshape_m;
-        let bmax = self.constraints.cad_bounds_max_onshape_m;
-        let mut fmin = [f64::INFINITY; 3];
-        let mut fmax = [f64::NEG_INFINITY; 3];
-        for sx in [bmin[0], bmax[0]] {
-            for sy in [bmin[1], bmax[1]] {
-                for sz in [bmin[2], bmax[2]] {
-                    let p = origin.point_to_drivetrain([sx, sy, sz]);
-                    for k in 0..3 {
-                        fmin[k] = fmin[k].min(p[k]);
-                        fmax[k] = fmax[k].max(p[k]);
-                    }
-                }
-            }
-        }
-        let footprint = FootprintSpec {
-            left_m: (-fmin[0]).max(0.05),
-            right_m: fmax[0].max(0.05),
-            rear_m: (-fmin[1]).max(0.05),
-            front_m: fmax[1].max(0.05),
-            height_m: fmax[2].max(0.08),
-            tracking_origin_m: [0.0; 3],
-        };
+        self.add_surveyed_devices(tracking_origin, &mut motors, &mut sensors);
+        let footprint = self.cad_footprint();
 
         let compiled_total_mass_kg: f64 = bodies.iter().map(|b| b.mass_kg).sum();
         let inertia_scale = compiled_total_mass_kg / self.constraints.total_mass_kg.max(1e-6);
@@ -729,7 +617,6 @@ impl RobotCadBundle {
             motors,
             connections,
             sensors,
-            device_bindings: self.overrides.device_bindings.clone(),
             cad: Some(CadModelSpec {
                 glb_path,
                 metres_per_unit: 1.0,
@@ -748,40 +635,35 @@ impl RobotCadBundle {
 
         crate::components::gear::Gear::install(&mut spec, &self.constraints.gears)
             .map_err(SpecError::Validation)?;
-        let resolved = match robot {
-            Some(robot) => spec.with_project_devices(robot)?,
-            None => spec,
-        };
-        resolved.validate()?;
-        Ok(resolved)
+        spec.validate()?;
+        Ok(spec)
     }
-}
 
-pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T, SpecError> {
-    let text = fs::read_to_string(path).map_err(|source| SpecError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    Ok(serde_json::from_str(&text)?)
-}
-
-pub fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), SpecError> {
-    let data = serde_json::to_vec_pretty(value)?;
-    let dir = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(dir).map_err(|source| SpecError::Io {
-        path: dir.to_path_buf(),
-        source,
-    })?;
-    let io = |source| SpecError::Io {
-        path: path.to_path_buf(),
-        source,
-    };
-    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
-    tmp.write_all(&data).map_err(io)?;
-    tmp.as_file().sync_all().map_err(io)?;
-    tmp.persist(path).map_err(|err| io(err.error))?;
-    Ok(())
+    fn cad_footprint(&self) -> FootprintSpec {
+        let origin = self.effective_drivetrain_origin();
+        // Compute robot footprint relative to drivetrain origin from CAD bounds.
+        let bmin = self.constraints.cad_bounds_min_onshape_m;
+        let bmax = self.constraints.cad_bounds_max_onshape_m;
+        let mut fmin = [f64::INFINITY; 3];
+        let mut fmax = [f64::NEG_INFINITY; 3];
+        for sx in [bmin[0], bmax[0]] {
+            for sy in [bmin[1], bmax[1]] {
+                for sz in [bmin[2], bmax[2]] {
+                    let p = origin.point_to_drivetrain([sx, sy, sz]);
+                    for k in 0..3 {
+                        fmin[k] = fmin[k].min(p[k]);
+                        fmax[k] = fmax[k].max(p[k]);
+                    }
+                }
+            }
+        }
+        FootprintSpec {
+            left_m: (-fmin[0]).max(0.05),
+            right_m: fmax[0].max(0.05),
+            rear_m: (-fmin[1]).max(0.05),
+            front_m: fmax[1].max(0.05),
+            height_m: fmax[2].max(0.08),
+            tracking_origin_m: [0.0; 3],
+        }
+    }
 }

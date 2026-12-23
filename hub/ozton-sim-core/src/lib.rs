@@ -27,17 +27,18 @@ pub use protocol::{
 };
 pub use rng::SimRng;
 pub use spec::{
-    BUNDLE_CONSTRAINTS_FILE, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE,
-    BUNDLE_OVERRIDES_FILE, BUNDLE_SCHEMA_VERSION, BatteryDeviceSpec, BodySpec, BrainDeviceSpec,
-    BrainScreenSpec, BundleManifest, CadBatterySpec, CadBodySpec, CadBrainSpec, CadConnector,
-    CadConstraints, CadGearMeta, CadGearRelation, CadModelSpec, CadMotorSpec, CadOverrides,
-    CadRevoluteJoint, CadSensorKind, CadSensorSpec, CadWheelSpec, ColliderShape, ColliderSpec,
-    ColliderSurface, ConnectionKind, DrivetrainOrigin, FootprintSpec, GearRelationOverride,
-    GearSeries, JointKind, JointSpec, MechanicalConnectionSpec, MotorOverride, MotorSpec,
+    Attachment, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE, BUNDLE_SCHEMA_VERSION,
+    BatteryDeviceSpec, BodySpec, BrainDeviceSpec, BrainScreenSpec, BundleManifest, CadBatterySpec,
+    CadBodySpec, CadBrainSpec, CadConnector, CadConstraints, CadGearMeta, CadGearRelation,
+    CadGroup, CadHardware, CadModelSpec, CadMotorSpec, CadOverrides, CadRevoluteJoint,
+    CadSensorKind, CadSensorSpec, CadWheelSpec, ColliderShape, ColliderSpec, ColliderSurface,
+    ConnectionKind, DrivetrainOrigin, FootprintSpec, GearRelationOverride, GearSeries, GroupMember,
+    HardwareComponent, JointKind, JointSpec, MechanicalConnectionSpec, MotorOverride, MotorSpec,
     OnshapeAssemblyId, OnshapeSource, PhysicsParams, RobotCadBundle, RotationalDofChain,
     RotationalDofMember, SIM_SPEC_SCHEMA_VERSION, SensorKind, SensorOverride, SensorSpec,
     SimFidelity, SimRobotSpec, SpecError, SpecSource, StartPoseSpec, WheelFrictionOverride,
-    WheelSurfaceKind, add_wheel_assembly, fit_custom_mesh_colliders, quat_from_z_to, quat_mul,
+    WheelSurfaceKind, add_wheel_assembly, fit_custom_mesh_colliders, load_project_description,
+    project_description_path, quat_from_z_to, quat_mul,
 };
 pub use vex_specs::{MassBreakdown, MassMode, MaterialKind};
 

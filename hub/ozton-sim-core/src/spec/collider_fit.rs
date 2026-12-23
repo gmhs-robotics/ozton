@@ -2,7 +2,7 @@
 //! - Boxy VEX structural parts (C-channels, motors, Brain, Battery) -> tight OBB `Box`
 //! - Sloped/curved convex custom parts -> tight `ConvexPoints` hull (capped vertex budget)
 //! - Concave custom parts (cutouts, U-brackets, curved gussets, scoops) -> precomputed VHACD
-//!   convex decomposition (compact multi-hull `ConvexPoints` saved once in `constraints.json`).
+//!   convex decomposition (compact multi-hull `ConvexPoints` saved once in `the robot model’s CAD constraints`).
 
 use rapier3d_f64::{
     math::Vector,

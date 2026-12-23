@@ -16,6 +16,8 @@ mod icons;
 pub struct DescriptionEditor {
     root: Option<PathBuf>,
     baseline: String,
+    reserved_component_ids: std::collections::BTreeSet<String>,
+    cad: bool,
     draft: Option<Robot>,
     pub dirty: bool,
     tab: usize,
@@ -108,17 +110,35 @@ pub(super) fn angle(ui: &mut Form, label: &str, v: &mut Angle) -> bool {
 impl DescriptionEditor {
     pub fn open(&mut self, root: &Path) {
         *self = Self::default();
-        let path = d::source_path(root);
-        if let Ok(source) = fs::read_to_string(&path) {
-            match Robot::parse(&source) {
-                Ok(r) => {
-                    self.root = Some(root.to_owned());
-                    self.baseline = source;
-                    self.draft = Some(r);
-                }
-                Err(e) => self.message = e.to_string(),
-            }
+        let path = ozton_sim_core::project_description_path(root);
+        self.cad = path.file_name().is_some_and(|name| name == ozton_sim_core::BUNDLE_MANIFEST_FILE);
+        if !path.exists() {
+            return;
         }
+        match fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|source| {
+            let robot = if self.cad {
+                let bundle = ozton_sim_core::RobotCadBundle::load_from_dir(
+                    &ozton_sim_core::RobotCadBundle::bundle_dir_for_project(root),
+                    Some(root),
+                ).map_err(|e| e.to_string())?;
+                self.reserved_component_ids = bundle.hardware.components.keys().cloned().collect();
+                bundle.description()
+            } else {
+                Robot::parse(&source).map_err(|e| e.to_string())?
+            };
+            Ok((source, robot))
+        }) {
+            Ok((source, robot)) => {
+                self.root = Some(root.to_owned());
+                self.baseline = source;
+                self.draft = Some(robot);
+            }
+            Err(e) => self.message = e,
+        }
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
     }
 
     pub fn create(&mut self, root: &Path, name: String) {
@@ -167,13 +187,27 @@ impl DescriptionEditor {
     fn save(&mut self) -> Result<Robot, String> {
         let root = self.root.as_ref().ok_or("No project")?;
         let draft = self.draft.as_ref().ok_or("No description")?;
-        let path = d::source_path(root);
+        let path = ozton_sim_core::project_description_path(root);
         if self.new_file {
             if path.exists() {
-                return Err("robot.yaml already exists; reopen project".into());
+                return Err("Robot description already exists; reopen project".into());
             }
         } else if fs::read_to_string(&path).map_err(|e| e.to_string())? != self.baseline {
-            return Err("robot.yaml changed externally; reopen project before saving".into());
+            return Err("Robot model changed elsewhere; reload before saving".into());
+        }
+        if self.cad {
+            let directory = ozton_sim_core::RobotCadBundle::bundle_dir_for_project(root);
+            let mut bundle = ozton_sim_core::RobotCadBundle::load_from_dir(&directory, Some(root))
+                .map_err(|e| e.to_string())?;
+            bundle.update_description(draft).map_err(|e| e.to_string())?;
+            bundle.save().map_err(|e| e.to_string())?;
+            let robot = bundle.description();
+            self.baseline = fs::read_to_string(path).map_err(|e| e.to_string())?;
+            self.draft = Some(robot.clone());
+            self.reserved_component_ids = bundle.hardware.components.keys().cloned().collect();
+            self.dirty = false;
+            self.message = "Saved robot model".into();
+            return Ok(robot);
         }
         let source = if self.dirty {
             draft.to_yaml().map_err(|e| e.to_string())?
@@ -191,7 +225,7 @@ impl DescriptionEditor {
     pub fn ui(&mut self, ui: &mut Form) -> Option<Robot> {
         let mut saved = None;
         ui.row(|ui| {
-            if ui.enabled(!self.editing_device(), |ui| ui.primary("Save robot.yaml")) {
+            if ui.enabled(!self.editing_device(), |ui| ui.primary(if self.cad { "Save robot model" } else { "Save robot.yaml" })) {
                 match self.save() {
                     Ok(r) => saved = Some(r),
                     Err(e) => self.message = e,
@@ -242,13 +276,14 @@ impl DescriptionEditor {
                 }
             }
             _ => {
-                changed |= devices::devices_ui(ui, r, &mut self.wizard);
+                changed |= devices::devices_ui(ui, r, &mut self.wizard, self.cad.then_some(&self.reserved_component_ids));
             }
         }
         if changed {
             self.dirty = true;
         }
-        match r.validate() {
+        let validity = if self.cad { r.validate_model() } else { r.validate() };
+        match validity {
             Ok(()) => {
                 ui.colored_label(ui.p.green, "VALID DESCRIPTION");
             }
@@ -257,7 +292,7 @@ impl DescriptionEditor {
             }
         }
         if self.has_changes() {
-            ui.label("Unsaved robot.yaml changes");
+            ui.label("Unsaved hardware changes");
         }
         if !self.message.is_empty() {
             ui.label(&self.message);

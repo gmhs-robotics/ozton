@@ -419,7 +419,7 @@ pub(crate) fn build(
         let base_idx = primary_wheel.or(primary_gear).unwrap_or(group[0]);
         let base = &scene.parts[base_idx];
 
-        // Chassis body frame sits at Onshape origin `(0, 0, 0)` (identity) in constraints.json;
+        // Chassis body frame sits at Onshape origin `(0, 0, 0)` (identity) in the robot model’s CAD constraints;
         // moving bodies sit at their primary wheel/gear center with identity orientation.
         let frame_pose = if index == 0 {
             ID

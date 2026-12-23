@@ -24,6 +24,15 @@ impl MotorGearset {
         }
     }
 
+    pub const fn robot_kind(self) -> ozton_robot::MotorKind {
+        match self {
+            Self::Red => ozton_robot::MotorKind::Red,
+            Self::Green => ozton_robot::MotorKind::Green,
+            Self::Blue => ozton_robot::MotorKind::Blue,
+            Self::Exp => ozton_robot::MotorKind::Exp,
+        }
+    }
+
     pub const fn is_exp(self) -> bool {
         matches!(self, Self::Exp)
     }

@@ -394,7 +394,7 @@ impl App {
         if self.terminal.busy() {
             Some("Wait for the terminal command to finish")
         } else if self.description.has_changes() {
-            Some("Save robot.yaml in Robot setup before building")
+            Some("Save the robot model in Robot setup before building")
         } else if self.dirty {
             Some("Save project settings in Robot setup before building")
         } else {

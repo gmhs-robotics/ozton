@@ -1,5 +1,4 @@
-//! Onshape CAD bundle configuration, manual overrides (`cad/robot.ozcad/overrides.json`),
-//! and live `PhysicsParams` editor.
+//! Onshape import, robot model configuration, and live physics parameters.
 
 use std::{
     path::{Path, PathBuf},
@@ -27,7 +26,7 @@ pub struct SimConfigPanel {
     bundle: Option<RobotCadBundle>,
     spec: Option<SimRobotSpec>,
     compile_error: Option<String>,
-    hardware: Option<ozton_robot::Robot>,
+    saved_bundle: Option<RobotCadBundle>,
     onshape_url: String,
     import_rx: Option<mpsc::Receiver<Result<PreparedImport, String>>>,
     last_report: Option<ImportReport>,
@@ -37,6 +36,10 @@ pub struct SimConfigPanel {
 }
 
 impl SimConfigPanel {
+    pub fn has_changes(&self) -> bool {
+        self.dirty
+    }
+
     pub fn ensure_loaded(&mut self, root: &Path) {
         if self.loaded_root.as_deref() == Some(root) {
             return;
@@ -60,16 +63,17 @@ impl SimConfigPanel {
         self.dirty = false;
         self.band_editor = rubber_bands::Editor::default();
         self.loaded_root = Some(root.to_path_buf());
-        self.hardware = ozton_robot::Robot::read(&ozton_robot::source_path(root)).ok();
         match RobotCadBundle::load_from_project(root) {
             Ok(bundle) => {
                 if self.onshape_url.trim().is_empty() {
                     self.onshape_url.clone_from(&bundle.manifest.onshape.url);
                 }
                 self.recompile(&bundle);
+                self.saved_bundle = Some(bundle.clone());
                 self.bundle = Some(bundle);
             }
             Err(error) => {
+                self.saved_bundle = None;
                 self.bundle = None;
                 self.spec = None;
                 self.compile_error = None;
@@ -82,7 +86,7 @@ impl SimConfigPanel {
     }
 
     fn recompile(&mut self, bundle: &RobotCadBundle) {
-        match bundle.compile(self.hardware.as_ref()) {
+        match bundle.compile() {
             Ok(spec) => {
                 self.spec = Some(spec);
                 self.compile_error = None;
@@ -94,7 +98,7 @@ impl SimConfigPanel {
         }
     }
 
-    pub fn poll(&mut self, root: &Path) -> Option<SimRobotSpec> {
+    pub fn poll(&mut self, root: &Path) -> Option<Option<SimRobotSpec>> {
         if self.loaded_root.as_deref() != Some(root) {
             self.import_rx = None;
             return None;
@@ -124,10 +128,11 @@ impl SimConfigPanel {
                 self.onshape_url
                     .clone_from(&result.bundle.manifest.onshape.url);
                 self.recompile(&result.bundle);
+                self.saved_bundle = Some(result.bundle.clone());
                 self.bundle = Some(result.bundle);
                 self.last_report = Some(result.report);
                 self.status_msg = Some((true, message));
-                self.spec.clone()
+                Some(self.spec.clone())
             }
             Err(error) => {
                 let message = format!("Onshape import failed. {error}");
@@ -145,16 +150,16 @@ impl SimConfigPanel {
         ui: &mut Form,
         root: &Path,
         sim_running: bool,
-    ) -> Option<(SimRobotSpec, bool)> {
+    ) -> Option<(Option<SimRobotSpec>, bool)> {
         self.ensure_loaded(root);
-        let mut updated: Option<(SimRobotSpec, bool)> = None;
+        let mut updated: Option<(Option<SimRobotSpec>, bool)> = None;
         let p = ui.p;
 
         ui.separator();
         ui.panel(|ui| {
             ui.heading("Simulation & Onshape CAD");
             ui.label(if self.bundle.is_some() {
-                "Canonical Onshape CAD bundle (cad/robot.ozcad/) with persisted manual overrides."
+                "Robot model and mesh assets in cad/robot.ozcad/."
             } else {
                 "Import an Onshape assembly URL to create cad/robot.ozcad/."
             });
@@ -167,13 +172,16 @@ impl SimConfigPanel {
             self.import_ui(ui, root);
             self.report_ui(ui, p);
 
+            if self.import_rx.is_some() {
+                return;
+            }
             if let Some(bundle) = &mut self.bundle {
                 ui.separator();
                 if let Some(err) = &self.compile_error {
                     ui.colored_label(p.yellow, format!("Bundle validation: {err}"));
                 }
                 let mut edited = false;
-                edited |= device_bindings::show(ui, bundle, self.hardware.as_ref(), p);
+                edited |= device_bindings::show(ui, bundle, p);
                 edited |= origins::show(ui, bundle, p);
                 edited |= assignments::show(ui, bundle, p);
                 edited |= self.band_editor.show(ui, bundle, p);
@@ -186,9 +194,9 @@ impl SimConfigPanel {
                 let mut push_clicked = false;
                 ui.row(|ui| {
                     let label = if self.dirty {
-                        "Save Overrides *"
+                        "Save Robot Model *"
                     } else {
-                        "Save Overrides"
+                        "Save Robot Model"
                     };
                     if ui.enabled(self.import_rx.is_none(), |ui| ui.primary(label)) {
                         save_clicked = true;
@@ -202,10 +210,10 @@ impl SimConfigPanel {
                 });
 
                 if save_clicked {
-                    updated = self.save_overrides(sim_running);
+                    updated = self.save_model(root, sim_running);
                 } else if push_clicked {
                     if let Some(spec) = &self.spec {
-                        updated = Some((spec.clone(), true));
+                        updated = Some((Some(spec.clone()), true));
                         self.status_msg =
                             Some((true, "Sent parameters to running simulations".into()));
                     }
@@ -216,29 +224,24 @@ impl SimConfigPanel {
         updated
     }
 
-    fn save_overrides(&mut self, sim_running: bool) -> Option<(SimRobotSpec, bool)> {
+    fn save_model(&mut self, root: &Path, sim_running: bool) -> Option<(Option<SimRobotSpec>, bool)> {
         let bundle = self.bundle.clone()?;
-        match bundle.save_overrides() {
+        let saved = RobotCadBundle::load_from_dir(&bundle.bundle_dir, Some(root)).and_then(|disk| {
+            if Some(&disk) != self.saved_bundle.as_ref() {
+                return Err(ozton_sim_core::SpecError::Validation(
+                    "Robot model changed elsewhere; reload before saving".into(),
+                ));
+            }
+            bundle.save()
+        });
+        match saved {
             Ok(()) => {
+                self.saved_bundle = Some(bundle.clone());
                 self.revision += 1;
                 self.dirty = false;
                 self.recompile(&bundle);
-                if let Some(spec) = &self.spec {
-                    self.status_msg = Some((
-                        true,
-                        format!(
-                            "Saved overrides to {}",
-                            bundle.bundle_dir.join("overrides.json").display()
-                        ),
-                    ));
-                    return Some((spec.clone(), sim_running));
-                }
-                self.status_msg = Some((
-                    true,
-                    "Saved overrides.json (resolve remaining validation warning above before simulating)"
-                        .into(),
-                ));
-                None
+                self.status_msg = Some((true, "Saved robot model".into()));
+                Some((self.spec.clone(), sim_running))
             }
             Err(error) => {
                 self.status_msg = Some((false, format!("Save failed: {error}")));

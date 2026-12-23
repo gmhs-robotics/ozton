@@ -398,7 +398,7 @@ impl Sim {
             .map_err(|error| format!("Could not create simulator socket directory: {error}"))?;
         let socket_path = socket_dir.path().join("ipc.sock");
 
-        let robot = ozton_robot::Robot::read(&ozton_robot::source_path(root))
+        let robot = ozton_sim_core::load_project_description(root)
             .ok()
             .map(|manifest| manifest.name);
         let bridge = ipc::IpcBridge::bind(socket_path.clone(), capture_path, robot)?;

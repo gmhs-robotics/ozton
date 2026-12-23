@@ -77,6 +77,10 @@ impl App {
     }
 
     fn robot_hardware_ui(&mut self, ui: &mut Form, root: &Path) {
+        if self.sim_config.has_changes() {
+            ui.label("Save or discard your Simulation edits before editing Hardware.");
+            return;
+        }
         if self.description.active() {
             if let Some(robot) = self.description.ui(ui) {
                 if let Some(project) = &mut self.project {
@@ -90,17 +94,36 @@ impl App {
                 }
             }
         } else if let Some(project) = &self.project {
-            ui.label("Create robot.yaml to configure smart ports and mount positions.");
+            if !self.description.message().is_empty() {
+                ui.colored_label(ui.p.red, self.description.message());
+                if ui.button("Reload robot model") {
+                    self.description.open(root);
+                }
+                return;
+            }
+            ui.label("Create robot.yaml to configure smart ports and mount positions for a project without CAD.");
             if ui.primary("Create robot.yaml") {
                 self.description.create(root, project.name.clone());
             }
         }
     }
 
-    fn refresh_robot_sim(&mut self, root: &Path, spec: SimRobotSpec, hot_push: bool) {
+    fn refresh_robot_sim(&mut self, root: &Path, spec: Option<SimRobotSpec>, hot_push: bool) {
+        if !self.description.has_changes() {
+            self.description.open(root);
+        }
+        if let Some(project) = &mut self.project {
+            match ozton_sim_core::load_project_description(root)
+                .map_err(|error| error.to_string())
+                .and_then(|robot| project::apply_description(project, &robot))
+            {
+                Ok(()) => self.preview_geometry = Default::default(),
+                Err(error) => self.fail(error),
+            }
+        }
         for sim in self.field.sims() {
             sim.force_refresh_routes(Some(root));
-            if hot_push {
+            if let Some(spec) = spec.as_ref().filter(|_| hot_push) {
                 sim.load_params(spec.physics);
             }
         }

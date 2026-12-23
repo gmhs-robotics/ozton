@@ -1,5 +1,6 @@
 //! Lean YAML robot physical description (geometry, devices, and sensor mounts).
 
+pub mod ozcad;
 pub mod units;
 
 use std::{
@@ -28,12 +29,14 @@ const RESERVED_FIELDS: &[&str] = &[
 
 #[derive(Debug, Error)]
 pub enum DescriptionError {
-    #[error("failed to read robot YAML at {path}: {source}")]
+    #[error("failed to read robot model at {path}: {source}")]
     Io {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
+    #[error("invalid JSON syntax: {0}")]
+    Json(#[from] serde_json::Error),
     #[error("invalid YAML syntax: {0}")]
     Yaml(#[from] serde_yaml_ng::Error),
     #[error("{0}")]
@@ -210,14 +213,26 @@ impl Robot {
                 self.schema_version, DEFAULT_SCHEMA_VERSION
             )));
         }
+        self.validate_model()?;
+        for name in self.devices.keys() {
+            if !is_valid_ident(name) || RESERVED_FIELDS.contains(&name.as_str()) {
+                return Err(DescriptionError::Validation(format!(
+                    "device key '{name}' must be a valid Rust identifier and not a reserved Hardware field"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Validate physical data independently of the YAML format and its Rust field names.
+    pub fn validate_model(&self) -> Result<(), DescriptionError> {
         if self.name.trim().is_empty() {
             return Err(DescriptionError::Validation(
                 "robot name must not be empty".into(),
             ));
         }
         self.validate_geometry()?;
-        self.validate_devices()?;
-        Ok(())
+        self.validate_devices()
     }
 
     fn validate_geometry(&self) -> Result<(), DescriptionError> {
@@ -254,10 +269,10 @@ impl Robot {
     fn validate_devices(&self) -> Result<(), DescriptionError> {
         let mut ports = BTreeSet::new();
         for (name, dev) in &self.devices {
-            if !is_valid_ident(name) || RESERVED_FIELDS.contains(&name.as_str()) {
-                return Err(DescriptionError::Validation(format!(
-                    "device key '{name}' must be a valid Rust identifier and not a reserved Hardware field"
-                )));
+            if name.trim().is_empty() {
+                return Err(DescriptionError::Validation(
+                    "component ID must not be empty".into(),
+                ));
             }
             if !(1..=21).contains(&dev.port) {
                 return Err(DescriptionError::Validation(format!(

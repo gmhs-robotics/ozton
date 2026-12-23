@@ -136,7 +136,6 @@ mod tests {
             motors: Vec::new(),
             connections: Vec::new(),
             sensors: Vec::new(),
-            device_bindings: BTreeMap::new(),
             cad: Some(CadModelSpec {
                 glb_path: path,
                 metres_per_unit: 1.0,

@@ -163,7 +163,6 @@ fn test_drivetrain_spec() -> SimRobotSpec {
                 kind: SensorKind::Distance,
             },
         ],
-        device_bindings: Default::default(),
         cad: None,
         start_poses: Default::default(),
     }

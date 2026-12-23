@@ -173,7 +173,7 @@ pub fn dispatch_on_session(
             num(a, 8)?,
         )?,
         "fit-drive-load" => {
-            let robot = ozton_robot::Robot::read(&ozton_robot::source_path(Path::new(arg(a, 3)?)))
+            let robot = ozton_sim_core::load_project_description(Path::new(arg(a, 3)?))
                 .map_err(|e| e.to_string())?;
             crate::drivetrain_fit::load(s, &robot, num(a, 4)?, num(a, 5)?)?
         }
@@ -300,7 +300,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             num(a, 8)?,
         )?,
         "fit-drive-load" => {
-            let robot = ozton_robot::Robot::read(&ozton_robot::source_path(Path::new(arg(a, 3)?)))
+            let robot = ozton_sim_core::load_project_description(Path::new(arg(a, 3)?))
                 .map_err(|e| e.to_string())?;
             crate::drivetrain_fit::load(&session(a)?, &robot, num(a, 4)?, num(a, 5)?)?
         }
@@ -317,10 +317,7 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
         )?,
         "description-read" => {
             let root = Path::new(arg(a, 1)?);
-            json!(
-                ozton_robot::Robot::read(&ozton_robot::source_path(root))
-                    .map_err(|e| e.to_string())?
-            )
+            json!(ozton_sim_core::load_project_description(root).map_err(|e| e.to_string())?)
         }
         "project-info" => {
             let root = Path::new(arg(a, 1)?);

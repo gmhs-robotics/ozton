@@ -7,17 +7,17 @@
 mod bundle;
 mod collider_fit;
 mod overrides;
-mod project_devices;
 mod validation;
 
 use std::collections::BTreeMap;
 
 pub use bundle::{
-    BUNDLE_CONSTRAINTS_FILE, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE,
-    BUNDLE_OVERRIDES_FILE, BUNDLE_SCHEMA_VERSION, BundleManifest, CadBatterySpec, CadBodySpec,
-    CadBrainSpec, CadConstraints, CadGearMeta, CadGearRelation, CadMotorSpec, CadRevoluteJoint,
-    CadSensorKind, CadSensorSpec, CadWheelSpec, GearSeries, OnshapeSource, RobotCadBundle,
-    RotationalDofChain, RotationalDofMember,
+    Attachment, BUNDLE_DIR, BUNDLE_MANIFEST_FILE, BUNDLE_MESHES_FILE, BUNDLE_SCHEMA_VERSION,
+    BundleManifest, CadBatterySpec, CadBodySpec, CadBrainSpec, CadConstraints, CadGearMeta,
+    CadGearRelation, CadGroup, CadHardware, CadMotorSpec, CadRevoluteJoint, CadSensorKind,
+    CadSensorSpec, CadWheelSpec, GearSeries, GroupMember, HardwareComponent, OnshapeSource,
+    RobotCadBundle, RotationalDofChain, RotationalDofMember, load_project_description,
+    project_description_path,
 };
 pub use collider_fit::fit_custom_mesh_colliders;
 pub use overrides::{
@@ -46,7 +46,7 @@ pub enum SpecError {
     },
     #[error("failed to parse JSON: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("failed to load robot.yaml: {0}")]
+    #[error("failed to load robot description: {0}")]
     Robot(#[from] ozton_robot::DescriptionError),
     #[error("invalid robot specification: {0}")]
     Validation(String),
@@ -457,7 +457,7 @@ pub struct MotorSpec {
     pub name: String,
     pub port: u8,
     pub gearset: MotorGearset,
-    /// Physical CAD revolute mate polarity override (from `overrides.json`).
+    /// Physical CAD revolute mate polarity override (from the robot model).
     #[serde(default)]
     pub reversed: bool,
     /// Initial V5 SDK / `robot.yaml` software reverse flag (overridden at runtime by firmware).
@@ -687,9 +687,6 @@ pub struct SimRobotSpec {
     pub connections: Vec<MechanicalConnectionSpec>,
     #[serde(default)]
     pub sensors: Vec<SensorSpec>,
-    /// Brain-port wiring: CAD component ID -> `robot.yaml` device key (never CAD wires).
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub device_bindings: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cad: Option<CadModelSpec>,
     #[serde(default)]
@@ -712,16 +709,9 @@ impl SimRobotSpec {
             .unwrap_or_default()
     }
 
-    /// Discover and compile the project's canonical Onshape CAD bundle (`cad/robot.ozcad/`),
-    /// resolving saved Brain port bindings against `robot.yaml` when present.
+    /// Discover and compile the project's robot model.
     pub fn discover(project_root: &std::path::Path) -> Result<Self, SpecError> {
-        let bundle = RobotCadBundle::load_from_project(project_root)?;
-        let robot_path = ozton_robot::source_path(project_root);
-        let robot = robot_path
-            .is_file()
-            .then(|| ozton_robot::Robot::read(&robot_path))
-            .transpose()?;
-        bundle.compile(robot.as_ref())
+        RobotCadBundle::load_from_project(project_root)?.compile()
     }
 }
 

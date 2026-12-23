@@ -8,11 +8,11 @@ use quote::{format_ident, quote};
 use syn::{FnArg, Ident, ItemFn, LitStr, ReturnType, Type, parse_macro_input};
 
 /// Initialize an Ozton runtime, optionally generating a typed `Hardware` struct
-/// directly from a `robot.yaml` description (`#[ozton::main("robot.yaml")]`).
+/// from an `.ozcad` folder or a standalone `robot.yaml` description.
 #[proc_macro_attribute]
 pub fn main(args: TokenStream, input: TokenStream) -> TokenStream {
     let mut function = parse_macro_input!(input as ItemFn);
-    let yaml_arg = if args.is_empty() {
+    let description_arg = if args.is_empty() {
         None
     } else {
         Some(parse_macro_input!(args as LitStr))
@@ -22,9 +22,9 @@ pub fn main(args: TokenStream, input: TokenStream) -> TokenStream {
         return err.to_compile_error().into();
     }
 
-    match yaml_arg {
+    match description_arg {
         None => expand_raw(function),
-        Some(path_lit) => match expand_yaml(&mut function, &path_lit) {
+        Some(path_lit) => match expand_description(&mut function, &path_lit) {
             Ok(tokens) => tokens,
             Err(err) => err.to_compile_error().into(),
         },
@@ -68,17 +68,25 @@ fn expand_raw(mut function: ItemFn) -> TokenStream {
     .into()
 }
 
-fn expand_yaml(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<TokenStream> {
+fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<TokenStream> {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").map_err(|_| {
         syn::Error::new_spanned(path_lit, "CARGO_MANIFEST_DIR is not set during expansion")
     })?;
-    let abs_path = PathBuf::from(manifest_dir).join(path_lit.value());
+    let mut abs_path = PathBuf::from(manifest_dir).join(path_lit.value());
+    let cad = abs_path.extension().is_some_and(|value| value == "ozcad");
+    if cad {
+        abs_path.push(ozton_robot::ozcad::OZCAD_MODEL_FILE);
+    }
     let abs_str = abs_path
         .to_str()
-        .ok_or_else(|| syn::Error::new_spanned(path_lit, "non-UTF-8 robot.yaml path"))?;
+        .ok_or_else(|| syn::Error::new_spanned(path_lit, "non-UTF-8 robot model path"))?;
 
-    let robot = Robot::read(&abs_path)
-        .map_err(|err| syn::Error::new_spanned(path_lit, format!("robot.yaml error: {err}")))?;
+    let robot = if cad {
+        ozton_robot::ozcad::read_firmware_model(&abs_path)
+    } else {
+        Robot::read(&abs_path)
+    }
+    .map_err(|err| syn::Error::new_spanned(path_lit, format!("robot model error: {err}")))?;
 
     let hw_ident = extract_param_type_ident(&function.sig)?;
     let attrs = std::mem::take(&mut function.attrs);
@@ -96,7 +104,7 @@ fn expand_yaml(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<TokenStr
 
     Ok(quote! {
         #[allow(dead_code)]
-        const __OZTON_ROBOT_YAML: &[u8] = include_bytes!(#abs_str);
+        const __OZTON_ROBOT_MODEL: &[u8] = include_bytes!(#abs_str);
 
         #[allow(dead_code)]
         const __OZTON_PORTS: &[::ozton::ui::menu::ExpectedPort] = &[
@@ -132,7 +140,7 @@ fn expand_yaml(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<TokenStr
             .and_then(|f| {
                 f.with_reference_offset(::ozton::math::geometry::DVec2::new(#ox, #oy))
             })
-            .ok_or("invalid chassis footprint or tracking_origin in robot.yaml")?;
+            .ok_or("invalid chassis footprint or tracking_origin in robot model")?;
 
             Ok(#hw_ident {
                 display: __p.display,

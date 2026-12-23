@@ -318,9 +318,9 @@ pub fn manifest_for(path: &Path) -> PathBuf {
     }
 }
 
-/// Converts the lean `robot.yaml` physical description into viewer geometry and mounts.
+/// Converts the robot physical description into viewer geometry and mounts.
 pub fn apply_description(p: &mut Project, r: &ozton_robot::Robot) -> Result<(), String> {
-    r.validate().map_err(|e| e.to_string())?;
+    r.validate_model().map_err(|e| e.to_string())?;
     let [w, l] = r.geometry.size();
     let [x, y] = r.geometry.center();
     p.name.clone_from(&r.name);
@@ -360,11 +360,11 @@ pub fn apply_description(p: &mut Project, r: &ozton_robot::Robot) -> Result<(), 
     Ok(())
 }
 
-/// Only IDE/display metadata is persisted when `robot.yaml` owns hardware.
+/// Only IDE/display metadata is persisted when the robot model owns hardware.
 pub fn metadata_value(p: &Project, path: &Path) -> Result<Value, String> {
     let mut value = serde_json::to_value(p).map_err(|e| e.to_string())?;
     let root = path.parent().unwrap_or(Path::new("."));
-    if ozton_robot::source_path(root).is_file() {
+    if ozton_sim_core::project_description_path(root).is_file() {
         if let Some(root_obj) = value.as_object_mut() {
             for key in ["drive", "ports", "geometry_measured"] {
                 root_obj.remove(key);
@@ -396,9 +396,9 @@ pub fn load(path: &Path) -> Result<Project, String> {
         serde_json::from_reader(fs::File::open(&path).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?
     };
-    let description = ozton_robot::source_path(root);
+    let description = ozton_sim_core::project_description_path(root);
     if description.is_file() {
-        let robot = ozton_robot::Robot::read(&description).map_err(|e| e.to_string())?;
+        let robot = ozton_sim_core::load_project_description(root).map_err(|e| e.to_string())?;
         apply_description(&mut p, &robot)?;
     }
     p.validate()?;
@@ -416,7 +416,7 @@ pub fn read_scene(path: &Path) -> Result<Config, String> {
         } else {
             path.parent().unwrap_or(Path::new("."))
         };
-        if ozton_robot::source_path(root).is_file() {
+        if ozton_sim_core::project_description_path(root).is_file() {
             return Ok(load(root)?.scene);
         }
     }
