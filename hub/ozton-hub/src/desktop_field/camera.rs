@@ -1,6 +1,8 @@
+mod capture;
 mod projection;
-
 use std::{sync::Arc, time::Instant};
+
+pub(super) use capture::Capture;
 
 use self::projection::OpticalCamera;
 use crate::{
@@ -12,6 +14,7 @@ use crate::{
 
 pub(crate) struct CameraView {
     pub publisher: String,
+    pub(super) capture: Capture,
     texture: Option<(Instant, Arc<gpui::RenderImage>)>,
     compare: bool,
     following: bool,
@@ -22,6 +25,7 @@ impl CameraView {
     pub fn new(publisher: String) -> Self {
         Self {
             publisher,
+            capture: Capture::Setup,
             texture: None,
             compare: true,
             following: true,

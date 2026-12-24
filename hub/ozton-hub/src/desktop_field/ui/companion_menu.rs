@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use super::super::{camera::CameraView, Source, Workspace};
+use super::super::Workspace;
 use crate::{clipboard, companion, Form};
 
 impl Workspace {
@@ -40,7 +40,7 @@ impl Workspace {
                 }
             });
             if ui.button("Stop listener") {
-                self.listener = None;
+                self.stop_listener();
                 self.pairing_code = None;
                 self.listener_error.clear();
             }
@@ -70,22 +70,6 @@ impl Workspace {
         }
         if !self.listener_error.is_empty() {
             ui.colored_label(ui.p.red, &self.listener_error);
-        }
-        let mut open = None;
-        for publisher in self.publishers.keys() {
-            if ui.button(format!("Open {publisher}")) {
-                open = Some(publisher.clone());
-            }
-        }
-        if let Some(publisher) = open {
-            if let Some(id) = self.tabs.iter().find_map(|tab| match &tab.source {
-                Source::Camera(camera) if camera.publisher == publisher => Some(tab.id),
-                _ => None,
-            }) {
-                self.focus(id);
-            } else {
-                self.add(Source::Camera(CameraView::new(publisher)));
-            }
         }
     }
 

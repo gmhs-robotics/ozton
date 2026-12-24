@@ -161,3 +161,36 @@ fn split_views_exclude_detached_sessions_and_keep_independent_transport() {
     workspace.tab_mut(first).unwrap().detached = false;
     assert_eq!(workspace.visible(), vec![first, second]);
 }
+
+#[test]
+fn closing_a_capture_waits_for_save_before_queuing_replay() {
+    use std::sync::mpsc;
+
+    use super::camera::Capture;
+
+    let mut field = Workspace::default();
+    let empty = field.add_phone();
+    field.close(empty);
+    assert!(field.tabs.is_empty());
+    assert!(field.pending_recordings.is_empty());
+
+    let camera = field.add_phone();
+    let (saved, saving) = mpsc::channel();
+    let Source::Camera(view) = &mut field.tab_mut(camera).unwrap().source else {
+        panic!("expected a phone tab");
+    };
+    view.capture = Capture::Saving(saving);
+
+    field.close(camera);
+    field.poll(None, 0.);
+    assert!(field.tab_mut(camera).is_some());
+    assert!(field.pending_recordings.is_empty());
+
+    let path = std::path::PathBuf::from("camera.log");
+    saved.send(Ok(Some(path.clone()))).unwrap();
+    field.poll(None, 0.);
+    assert!(field.tabs.is_empty());
+    assert_eq!(field.pending_recordings.pop_front(), Some(path));
+    field.poll(None, 0.);
+    assert!(field.pending_recordings.is_empty());
+}

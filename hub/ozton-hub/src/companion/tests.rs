@@ -266,6 +266,15 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     payload["robot_reference"]["tag_id"] = 1.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 400"));
     payload["robot_reference"]["tag_id"] = 200.into();
+    let mut discovery = payload.clone();
+    let earlier = payload["capture_time_unix_us"].as_u64().unwrap() - 8_333;
+    discovery["capture_time_unix_us"] = earlier.into();
+    discovery["robot_reference"]["capture_unix_us"] = earlier.into();
+    assert!(pose(&discovery).starts_with("HTTP/1.1 204"));
+    assert!(listener.cameras()["phone"].recording_path().is_none());
+    listener.start_camera("phone").unwrap();
+    assert!(listener.start_camera("phone").is_err());
+    payload["sequence"] = 2.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 204"));
     let snapshot = listener.cameras()["phone"].clone();
     assert!(snapshot.frame.is_none());
@@ -277,15 +286,15 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     let path = snapshot.recording_path().unwrap();
     let bytes_before = std::fs::metadata(path).unwrap().len();
 
-    payload["sequence"] = 2.into();
+    payload["sequence"] = 3.into();
     assert!(pose(&payload).starts_with("HTTP/1.1 409"));
     let start = payload["capture_time_unix_us"].as_u64().unwrap();
     let batch: Vec<_> = (1..=super::poses::MAX_POSES as u64)
         .map(|index| {
             let mut payload = payload.clone();
             let stamp = start + index * 8_333;
-            // Sequence 2 never made it into the recording.
-            payload["sequence"] = (index + 2).into();
+            // Sequence 3 never made it into the recording.
+            payload["sequence"] = (index + 3).into();
             payload["capture_time_unix_us"] = stamp.into();
             payload["robot_reference"]["capture_unix_us"] = stamp.into();
             payload
@@ -305,7 +314,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
             .unwrap()
             .value
             .sequence,
-        1
+        2
     );
     assert_eq!(
         listener.cameras()["phone"]
@@ -335,7 +344,7 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
             .unwrap()
             .value
             .sequence,
-        18
+        19
     );
     assert_eq!(
         listener.cameras()["phone"]
@@ -345,6 +354,22 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
             .capture_unix_us,
         start + 16 * 8_333
     );
+    let finalized = listener
+        .stop_camera("phone".into())
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(finalized, path);
+    assert!(listener.cameras()["phone"].recording_path().is_none());
+    let mut after_stop = batch.last().unwrap().clone();
+    let stamp = start + 17 * 8_333;
+    after_stop["sequence"] = 20.into();
+    after_stop["capture_time_unix_us"] = stamp.into();
+    after_stop["robot_reference"]["capture_unix_us"] = stamp.into();
+    assert!(pose(&after_stop).starts_with("HTTP/1.1 204"));
+    assert!(listener.cameras()["phone"].recording_path().is_none());
+    assert_eq!(std::fs::metadata(path).unwrap().len(), bytes_after);
     let original = ozlog_batch(&batch);
     let saved = std::fs::read(path).unwrap();
     assert!(saved.ends_with(&original[ozton_log::FILE_HEADER.len()..]));

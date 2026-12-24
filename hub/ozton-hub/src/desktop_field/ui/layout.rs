@@ -56,14 +56,12 @@ impl Workspace {
             tab.detached = !tab.detached;
             return true;
         }
-        if matches!(tab.source, Source::Replay { .. } | Source::Camera(_))
-            && ui.button("New view of session")
-        {
+        if matches!(tab.source, Source::Replay { .. }) && ui.button("New view of session") {
             self.new_view_of(id);
             return true;
         }
         if ui.button("Close session") {
-            self.request_close(id);
+            self.close(id);
             return true;
         }
 

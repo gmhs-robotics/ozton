@@ -19,7 +19,9 @@ impl Data {
     fn prune_cameras(&mut self) {
         self.cameras.retain(|_, slot| {
             // An upload holds the writer reference from lookup through publication.
-            slot.snapshot.active() || Arc::strong_count(&slot.writer) > 1
+            slot.snapshot.active()
+                || slot.snapshot.recording_enabled
+                || Arc::strong_count(&slot.writer) > 1
         });
     }
 

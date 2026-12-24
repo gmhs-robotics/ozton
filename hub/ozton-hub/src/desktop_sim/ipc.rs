@@ -72,6 +72,7 @@ pub struct IpcBridge {
     pub status: Arc<Mutex<SimStatus>>,
     pub view: Arc<Mutex<Arc<SimView>>>,
     cmd_tx: mpsc::Sender<SimCommand>,
+    pub worker: thread::JoinHandle<Result<(), String>>,
 }
 
 impl IpcBridge {
@@ -97,8 +98,8 @@ impl IpcBridge {
         let cap_path = capture_path.clone();
         let sock_cleanup = socket_path.clone();
 
-        thread::spawn(move || {
-            run_bridge(
+        let worker = thread::spawn(move || {
+            let result = run_bridge(
                 listener,
                 cap_path,
                 t_status,
@@ -108,6 +109,7 @@ impl IpcBridge {
                 output,
             );
             let _ = std::fs::remove_file(&sock_cleanup);
+            result
         });
 
         Ok(Self {
@@ -115,6 +117,7 @@ impl IpcBridge {
             status,
             view,
             cmd_tx,
+            worker,
         })
     }
 
@@ -131,7 +134,7 @@ fn run_bridge(
     cmd_rx: mpsc::Receiver<SimCommand>,
     robot: Option<&str>,
     mut output: ozton_sim_core::launch::Output,
-) {
+) -> Result<(), String> {
     let wait_start = Instant::now();
     let mut stream = loop {
         match listener.accept() {
@@ -146,11 +149,11 @@ fn run_bridge(
                         Ok(SimCommand::Quit) | Err(mpsc::TryRecvError::Disconnected)
                     )
                 {
-                    return;
+                    return Err("Simulator ended before recording telemetry".into());
                 }
                 thread::sleep(Duration::from_millis(10));
             }
-            Err(_) => return,
+            Err(error) => return Err(format!("Could not open simulator telemetry: {error}")),
         }
     };
 
@@ -299,7 +302,11 @@ fn run_bridge(
         }
     }
     drop(stream);
-    record(&mut capture, |cap| cap.file.finish());
+    capture
+        .ok_or("Simulator recording writer failed")?
+        .file
+        .finish()
+        .map_err(|error| format!("Could not save simulator recording: {error}"))
 }
 
 fn send_cmd(stream: &mut UnixStream, kind: u8, body: &[u8]) -> std::io::Result<()> {

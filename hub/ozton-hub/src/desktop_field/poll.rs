@@ -16,11 +16,12 @@ impl Workspace {
     pub fn poll(&mut self, root: Option<&Path>, dt: f64) -> Vec<Result<&'static str, String>> {
         let mut notices = Vec::new();
         if self.companion_project.as_deref() != root {
-            self.listener = None;
+            self.stop_listener();
             self.pairing_code = None;
             self.companion_project = root.map(Path::to_path_buf);
         }
-        let mut closed = Vec::new();
+        let mut completed = Vec::new();
+        let mut expired_cameras = Vec::new();
         let mut ports = self.occupied_ports(0);
         self.publishers = self
             .listener
@@ -35,33 +36,51 @@ impl Workspace {
                         notices.push(result);
                     }
                     if let Some(path) = live.take_review() {
-                        self.pending_recordings.push_back(path);
+                        completed.push((tab.id, Ok(path.is_file().then_some(path))));
                     }
                     if let Some(port) = live.active_port() {
                         if before.is_none() {
                             ports.push(port.to_owned());
                         }
-                    } else if tab.closing {
-                        closed.push(tab.id);
                     }
                 }
                 Source::Simulation(sim) => {
                     if let Some(result) = sim.poll(root) {
                         notices.push(result);
                     }
+                    if let Some(result) = sim.take_finished_capture() {
+                        completed.push((tab.id, result.map(Some)));
+                    }
                 }
-                _ => {}
+                Source::Camera(view) => {
+                    if let Some(result) = view.capture.poll() {
+                        completed.push((tab.id, result));
+                    } else if matches!(view.capture, super::camera::Capture::Recording)
+                        && !self
+                            .publishers
+                            .get(&view.publisher)
+                            .is_some_and(|camera| camera.active())
+                    {
+                        expired_cameras.push(tab.id);
+                    }
+                }
+                Source::Replay { .. } => {}
             }
-            tab.data = if let Source::Camera(view) = &mut tab.source {
-                let camera = self
-                    .publishers
-                    .get(&view.publisher)
-                    .cloned()
-                    .unwrap_or_default();
-                Some(Data::Camera(Box::new(camera)))
-            } else {
-                tab.telemetry().map(Data::Telemetry)
-            };
+            match &tab.source {
+                Source::Camera(view)
+                    if matches!(view.capture, super::camera::Capture::Saving(_)) => {}
+                Source::Camera(view) => {
+                    tab.data = view.capture.started().then(|| {
+                        Data::Camera(Box::new(
+                            self.publishers
+                                .get(&view.publisher)
+                                .cloned()
+                                .unwrap_or_default(),
+                        ))
+                    });
+                }
+                _ => tab.data = tab.telemetry().map(Data::Telemetry),
+            }
             if let Some(Data::Telemetry(data)) = &tab.data {
                 if let Some(session) = data.scene_session(tab.replay.follow_live) {
                     tab.replay.advance(session.duration, data.streaming, dt);
@@ -75,10 +94,37 @@ impl Workspace {
                 }
             }
         }
-        for id in closed {
+        for id in expired_cameras {
             self.close(id);
         }
+        for (id, result) in completed {
+            self.remove_tab(id);
+            match result {
+                Ok(Some(path)) => {
+                    self.pending_recordings.push_back(path);
+                    notices.push(Ok("Recording saved"));
+                }
+                Ok(None) => {}
+                Err(error) => notices.push(Err(error)),
+            }
+        }
         notices
+    }
+
+    pub(super) fn stop_listener(&mut self) {
+        let cameras: Vec<_> = self
+            .tabs
+            .iter()
+            .filter_map(|tab| match &tab.source {
+                Source::Camera(view) if view.capture.started() => Some(tab.id),
+                _ => None,
+            })
+            .collect();
+        for id in cameras {
+            self.close(id);
+        }
+        self.listener = None;
+        self.publishers.clear();
     }
 
     pub fn publish(&self, robot_tags: Vec<ozton_analysis::project::RobotTag>) {
@@ -128,7 +174,10 @@ impl Workspace {
     }
 
     pub fn capture_active(&self, path: &Path) -> bool {
-        self.tabs.iter().any(|tab| tab.capture_active(path))
+        self.tabs.iter().any(|tab| {
+            tab.capture_active(path)
+                || matches!(&tab.data, Some(Data::Camera(camera)) if camera.recording_path() == Some(path))
+        })
             || self
                 .publishers
                 .values()

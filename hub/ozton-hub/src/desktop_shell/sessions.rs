@@ -33,7 +33,7 @@ impl Hub {
                     ))
                     .child(div().max_w(ui_px(176.)).truncate().child(tab.title()))
                     .child(button(("close", id), "close", "", p, cx, move |hub| {
-                        hub.model.field.request_close(id)
+                        hub.model.field.close(id)
                     }))
                     .on_click(cx.listener(move |hub, _, w, cx| {
                         hub.focus.focus(w, cx);

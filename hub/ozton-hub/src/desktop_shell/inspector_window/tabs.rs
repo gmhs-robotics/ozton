@@ -1083,7 +1083,12 @@ pub(super) fn log_tab(
                         .update(cx, |hub, cx| {
                             if let Some(id) = current_id {
                                 if let Some(tab) = hub.model.field.tab_mut(id) {
-                                    tab.replay.seek(ts);
+                                    if matches!(
+                                        tab.source,
+                                        crate::desktop_field::Source::Replay { .. }
+                                    ) {
+                                        tab.replay.seek(ts);
+                                    }
                                 }
                             }
                             cx.notify();

@@ -61,7 +61,7 @@ fn store_poses(
     validate(camera, &poses, camera.last_reference.as_ref(), map)?;
 
     // Keep the live state unchanged unless the whole batch has been written.
-    if let Some(runs) = runs {
+    if let Some(runs) = runs.filter(|_| camera.recording_enabled) {
         record(camera, runs, publisher, frames)?;
     }
     let received = Instant::now();

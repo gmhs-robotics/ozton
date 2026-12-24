@@ -111,9 +111,7 @@ pub struct Sim {
     child: Option<Child>,
     bridge: Option<ipc::IpcBridge>,
     socket_dir: Option<tempfile::TempDir>,
-    last_capture: Option<PathBuf>,
     last_error: Option<String>,
-    last_view: Option<Arc<std::sync::Mutex<Arc<SimView>>>>,
     pub(crate) behaviors: behaviors::Session,
     practice: practice::Practice,
     #[cfg(unix)]
@@ -140,9 +138,7 @@ impl Default for Sim {
             child: None,
             bridge: None,
             socket_dir: None,
-            last_capture: None,
             last_error: None,
-            last_view: None,
             behaviors: Default::default(),
             practice: Default::default(),
             #[cfg(unix)]
@@ -274,17 +270,13 @@ impl Sim {
     }
 
     pub fn capture_path(&self) -> Option<&Path> {
-        if let Some(b) = &self.bridge {
-            return Some(b.capture_path.as_path());
-        }
-        self.last_capture.as_deref()
+        Some(self.bridge.as_ref()?.capture_path.as_path())
     }
 
     pub fn view(&self) -> Option<Arc<SimView>> {
         self.bridge
             .as_ref()
             .map(|bridge| &bridge.view)
-            .or(self.last_view.as_ref())
             .and_then(|view| view.lock().ok().map(|view| Arc::clone(&view)))
     }
 
@@ -314,18 +306,33 @@ impl Sim {
     pub fn stop(&mut self) {
         self.ui_controller = ControllerInput::default();
         self.last_sent_controllers = [ControllerInput::idle(0), ControllerInput::idle(1)];
-        if let Some(bridge) = self.bridge.take() {
-            self.last_capture = Some(bridge.capture_path.clone());
-            self.last_view = Some(Arc::clone(&bridge.view));
-            bridge.send(ipc::SimCommand::Quit);
-        }
-        {
-            self.socket_dir = None;
-        }
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
+        if let Some(bridge) = &self.bridge {
+            bridge.send(ipc::SimCommand::Quit);
+        }
+        self.socket_dir = None;
+    }
+
+    pub fn finishing(&self) -> bool {
+        self.bridge.is_some() && !self.running()
+    }
+
+    pub fn take_finished_capture(&mut self) -> Option<Result<PathBuf, String>> {
+        if !self.finishing() || !self.bridge.as_ref()?.worker.is_finished() {
+            return None;
+        }
+        let bridge = self.bridge.take()?;
+        Some(
+            bridge
+                .worker
+                .join()
+                .map_err(|_| "Simulator recording worker stopped unexpectedly".to_owned())
+                .and_then(|result| result)
+                .map(|()| bridge.capture_path),
+        )
     }
 
     fn start(&mut self, root: &Path) {
@@ -335,7 +342,6 @@ impl Sim {
             return;
         }
         self.last_error = None;
-        self.stop();
         let project_root = root.to_path_buf();
         let (tx, rx) = mpsc::channel();
         self.build_rx = Some(rx);
@@ -352,14 +358,20 @@ impl Sim {
         if let Some(result) = self.behaviors.batch.poll() {
             return Some(result);
         }
-        // Check if child exited on its own
-        if let Some(child) = self.child.as_mut() {
-            if let Ok(Some(_status)) = child.try_wait() {
-                self.child = None;
-                if let Some(b) = &self.bridge {
-                    self.last_capture = Some(b.capture_path.clone());
-                }
-            }
+        let exited = self
+            .child
+            .as_mut()
+            .is_some_and(|child| matches!(child.try_wait(), Ok(Some(_))));
+        if exited {
+            self.child = None;
+            self.stop();
+        } else if self.running()
+            && self
+                .bridge
+                .as_ref()
+                .is_some_and(|bridge| bridge.worker.is_finished())
+        {
+            self.stop();
         }
 
         // Check if build completed
@@ -504,7 +516,6 @@ impl Sim {
             .spawn()
             .map_err(|e| format!("Could not start simulated robot binary: {e}"))?;
 
-        self.last_view = None;
         self.socket_dir = Some(socket_dir);
         self.bridge = Some(bridge);
         self.child = Some(child);
@@ -546,13 +557,17 @@ impl Sim {
                 } else {
                     ui.colored_label(p.yellow, "Starting…");
                 }
+            } else if self.finishing() {
+                ui.weak("Saving recording…");
             } else {
                 ui.weak("Ready to run");
             }
 
-            let can_run = root.is_some() && !self.building();
+            let can_run = root.is_some() && !self.building() && self.bridge.is_none();
             let run_label = if self.running() {
-                "Restart"
+                "Running"
+            } else if self.finishing() {
+                "Saving recording…"
             } else {
                 match self.mode {
                     SimMode::Autonomous => "Start Auton",
@@ -567,7 +582,7 @@ impl Sim {
                         self.start(root);
                     }
                 }
-                if self.running() && ui.button("Stop") {
+                if self.running() && ui.button("Stop & review") {
                     self.stop();
                 }
             });
@@ -674,18 +689,6 @@ impl Sim {
             ui.separator();
             ui.weak("Physics");
             self.physics_settings(ui);
-            if !self.running() {
-                if let Some(path) = self
-                    .capture_path()
-                    .filter(|p| p.is_file())
-                    .map(Path::to_path_buf)
-                {
-                    ui.separator();
-                    if ui.button("Open last log") {
-                        review_capture = Some(path);
-                    }
-                }
-            }
         });
 
         review_capture
