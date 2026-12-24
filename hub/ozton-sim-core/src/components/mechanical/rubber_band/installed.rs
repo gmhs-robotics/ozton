@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{materials::MaterialKind, physics::CONTACT_TOLERANCE_M};
 
+mod routing;
 #[cfg(test)]
 mod tests;
 
@@ -29,7 +30,7 @@ impl InstalledBand {
         let geometry = band.loop_geometry();
         let world = anchors.map(|(body, local)| sim.bodies[body].position().transform_point(local));
         let right = sim.bodies[anchors[0].0].rotation() * Vector::X;
-        let points = geometry.centerline(world, right);
+        let mut points = geometry.centerline(world, right);
         // Rapier needs positive rest edges even for a legacy curve with zero slack spacing.
         let rest_span_m = geometry.slack_spacing_m.max(CONTACT_TOLERANCE_M);
         let rest_points = if world[0].distance(world[1]) < geometry.slack_spacing_m {
@@ -49,7 +50,7 @@ impl InstalledBand {
         ];
         // The mate is the center of an implicit turn. Exempt only colliders that overlap
         // its fixed ends, leaving the free spans in contact with the rest of the assembly.
-        let mount_colliders = mounts
+        let mount_colliders: Vec<_> = mounts
             .iter()
             .flat_map(|(handle, ends)| {
                 let body = &sim.bodies[*handle];
@@ -68,6 +69,13 @@ impl InstalledBand {
                 })
             })
             .collect();
+        routing::fit(
+            &mut points,
+            geometry.radius_m,
+            &collider,
+            sim,
+            &mount_colliders,
+        );
         let particle_mass_kg = (2.0 * rest_span_m + 4.0 * geometry.radius_m)
             * PI
             * geometry.radius_m.powi(2)
