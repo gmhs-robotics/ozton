@@ -67,7 +67,6 @@ impl SimWorld {
     pub(super) fn new() -> Self {
         clock::init();
         clock::set_speed_mode(clock::configured_speed());
-        let started_ns = clock::now_ns();
 
         let cwd = std::env::current_dir().unwrap_or_default();
         let bundle = settings()
@@ -189,9 +188,13 @@ impl SimWorld {
         let auto_start = resolve_auto_start();
         let ipc = IpcClient::connect();
 
+        let behavior = super::behavior::Session::load(&cwd, route, seed);
+        // Model construction and socket setup are outside the simulated match.
+        let started_ns = clock::now_ns();
         Self {
-            behavior: super::behavior::Session::load(&cwd, route, seed),
+            behavior,
             started_ns,
+            next_step_ns: started_ns + super::STEP_NS,
             physics,
             start_pose,
             motor_units: [V5MotorEncoderUnits::kMotorEncoderCounts; 21],

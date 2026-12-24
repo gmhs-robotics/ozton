@@ -2,7 +2,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use crate::sim::world;
+use crate::sim::{clock, world};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexTaskAdd(
@@ -19,16 +19,28 @@ pub extern "C" fn vexTaskGetCallbackAndId(_index: u32, _callback_id: *mut c_int)
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexTaskSleep(time: u32) {
-    if time > 0 {
-        if crate::sim::clock::is_sprint() {
-            for _ in 0..time {
-                vexTasksRun();
-            }
+    if time == 0 {
+        return vexTasksRun();
+    }
+    // A sleeping task still needs physics, controller input and scene updates.
+    let simulator = world();
+    let wake = clock::now_ns() + u64::from(time) * 1_000_000;
+    loop {
+        let Ok(mut sim) = simulator.lock() else {
+            return;
+        };
+        let now = clock::now_ns();
+        if now >= wake && (sim.next_step_ns > wake || clock::is_sprint()) {
             return;
         }
-        crate::sim::clock::sleep_us(u64::from(time) * 1000);
+        if !clock::is_sprint() && now < sim.next_step_ns {
+            let wait_ns = sim.next_step_ns.min(wake) - now;
+            drop(sim);
+            clock::sleep_us(wait_ns.div_ceil(1_000));
+        } else {
+            sim.step_to_now();
+        }
     }
-    vexTasksRun();
 }
 
 #[unsafe(no_mangle)]

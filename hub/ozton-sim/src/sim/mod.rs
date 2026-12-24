@@ -29,7 +29,8 @@ pub use ports::{
 };
 use vex_sdk::{V5_TouchStatus, V5MotorEncoderUnits};
 
-const FIXED_DT_S: f64 = 0.001; // 1000 Hz physics substep
+const STEP_NS: u64 = 1_000_000; // 1000 Hz physics substep
+const FIXED_DT_S: f64 = STEP_NS as f64 * 1e-9;
 
 #[derive(Clone, Copy)]
 struct PendingTouch {
@@ -74,6 +75,7 @@ pub struct GpsConfig {
 
 pub struct SimWorld {
     started_ns: u64,
+    pub(crate) next_step_ns: u64,
     pub physics: PhysicsWorld,
     pub start_pose: (f64, f64, f64),
     pub motor_units: [V5MotorEncoderUnits; 21],
@@ -149,6 +151,7 @@ impl SimWorld {
     }
 
     fn step_physics(&mut self) {
+        self.next_step_ns += STEP_NS;
         self.update_competition();
         self.apply_controller_keyframes();
         if let Some(session) = &mut self.behavior {
@@ -161,23 +164,14 @@ impl SimWorld {
             .record_step_duration_ns(stats::real_wall_ns().saturating_sub(t0));
     }
 
-    /// Advance physics up to current simulation clock in fixed 1 ms substeps.
-    /// In `sprint` mode, advances virtual time and physics by 1 ms per call as fast as CPU goes.
+    /// Yield to firmware and service IPC between fixed steps, even under load.
     pub fn step_to_now(&mut self) {
         if clock::is_sprint() {
-            clock::advance_virtual_ns(1_000_000);
+            clock::advance_virtual_ns(STEP_NS);
             self.step_physics();
-        } else {
-            let target_s = clock::now_ns().saturating_sub(self.started_ns) as f64 * 1e-9;
-            let mut steps = 0;
-            while self.physics.sim_time_s + FIXED_DT_S <= target_s && steps < 2000 {
-                self.step_physics();
-                steps += 1;
-            }
-            // Prevent runaway catch-up if host paused
-            if target_s - self.physics.sim_time_s > 0.25 {
-                self.physics.sim_time_s = target_s;
-            }
+        } else if clock::now_ns() >= self.next_step_ns {
+            self.step_physics();
+            clock::finish_step(self.next_step_ns);
         }
 
         let now_ms = self.physics.sim_time_s * 1000.0;

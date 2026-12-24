@@ -8,10 +8,21 @@
 
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU64, Ordering};
 
+mod pacing;
+
 pub use ozton_sim_core::protocol::SimSpeed;
 
+static PACING: pacing::Pacing = pacing::Pacing::new();
+
+pub fn now_ns() -> u64 {
+    PACING.read(imp::raw_now_ns())
+}
+
+pub(super) fn finish_step(next_tick: u64) {
+    PACING.finish_step(imp::raw_now_ns(), next_tick);
+}
+
 const NS_PER_S: u64 = 1_000_000_000;
-const NS_PER_MS: u64 = 1_000_000;
 
 pub(super) fn configured_speed() -> SimSpeed {
     if super::launch::settings()
@@ -219,7 +230,7 @@ mod imp {
         SPRINT_ACTIVE.load(Ordering::Relaxed)
     }
 
-    pub fn now_ns() -> u64 {
+    pub fn raw_now_ns() -> u64 {
         ensure_init();
         let real_now = read_real_monotonic_ns();
         current_monotonic_ns_raw(real_now)
@@ -259,7 +270,7 @@ mod imp {
         }
         ensure_init();
         if is_monotonic(clk_id) && MODE.load(Ordering::Acquire) != 0 {
-            let ns = current_monotonic_ns_raw(read_real_monotonic_ns());
+            let ns = super::now_ns();
             // SAFETY: caller guarantees `tp` is valid when non-null.
             unsafe {
                 *tp = ns_to_timespec(ns);
@@ -268,7 +279,7 @@ mod imp {
         }
         // In realtime mode or non-monotonic clock, preserve exact monotonic continuity if offset exists.
         if is_monotonic(clk_id) {
-            let ns = current_monotonic_ns_raw(read_real_monotonic_ns());
+            let ns = super::now_ns();
             if ns > 0 {
                 // SAFETY: caller guarantees `tp` is valid when non-null.
                 unsafe {
@@ -342,7 +353,7 @@ mod imp {
 #[cfg(any(not(target_os = "linux"), test))]
 mod portable;
 pub use imp::{
-    advance_virtual_ns, init, is_sprint, now_ns, real_monotonic_ns, real_sleep_us, set_speed_mode,
+    advance_virtual_ns, init, is_sprint, real_monotonic_ns, real_sleep_us, set_speed_mode,
     speed_mode,
 };
 #[cfg(not(target_os = "linux"))]
