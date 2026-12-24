@@ -12,10 +12,7 @@ fn install_with_obstacle(
 ) -> (PhysicsWorld, InstalledBand, [RigidBodyHandle; 2]) {
     let mut sim = PhysicsWorld {
         gravity: Vector::ZERO,
-        integration_parameters: IntegrationParameters {
-            dt: 0.0005,
-            ..crate::physics::world::integration_parameters()
-        },
+        integration_parameters: crate::physics::world::integration_parameters(),
         ..Default::default()
     };
     let mounts = [-spacing / 2.0, spacing / 2.0].map(|y| {
@@ -71,7 +68,7 @@ fn slack_loop_sags_without_pulling_the_mounts_together() {
             sim.bodies[mounts[i]].translation()
         );
     }
-    for _ in 0..50 {
+    for _ in 0..25 {
         band.update_elasticity(&mut sim.soft_bodies);
         sim.step();
     }
@@ -85,7 +82,7 @@ fn slack_loop_sags_without_pulling_the_mounts_together() {
 #[test]
 fn stretched_loop_pulls_both_mounts_inward() {
     let (mut sim, band, mounts) = install(0.18, true);
-    for _ in 0..20 {
+    for _ in 0..10 {
         band.update_elasticity(&mut sim.soft_bodies);
         sim.step();
     }
@@ -105,7 +102,7 @@ fn object_contacts_the_free_spans() {
     );
     sim.insert_collider(ColliderBuilder::ball(0.012).density(0.0), Some(ball));
     let mut max_deflection: f64 = 0.0;
-    for _ in 0..60 {
+    for _ in 0..30 {
         band.update_elasticity(&mut sim.soft_bodies);
         sim.step();
         let soft = sim.soft_bodies.get(band.handle).unwrap();
@@ -124,7 +121,7 @@ fn installed_loop_wraps_a_peg_and_takes_up_slack() {
         true,
         Some(ColliderBuilder::capsule_x(0.05, PEG_RADIUS_M)),
     );
-    for _ in 0..20 {
+    for _ in 0..10 {
         let points: Vec<_> = sim
             .soft_bodies
             .get(band.handle)
@@ -156,6 +153,7 @@ fn installed_loop_wraps_a_peg_and_takes_up_slack() {
 #[test]
 fn moving_peg_takes_up_then_releases_slack() {
     let (mut sim, band, _) = install(0.09, false);
+    let dt = sim.integration_parameters.dt;
     let peg =
         sim.insert_body(RigidBodyBuilder::kinematic_position_based().translation(Vector::Z * 0.03));
     sim.insert_collider(ColliderBuilder::capsule_x(0.05, 0.012), Some(peg));
@@ -171,10 +169,10 @@ fn moving_peg_takes_up_then_releases_slack() {
             span_length(soft.particle_positions().skip(SPAN_POINTS)),
         ]
     };
-    for i in 1..=160 {
-        advance(&mut sim, 0.03 - 0.0005 * f64::from(i));
+    for i in 1..=80 {
+        advance(&mut sim, 0.03 - dt * f64::from(i));
     }
-    for _ in 0..40 {
+    for _ in 0..20 {
         advance(&mut sim, -0.05);
     }
     let wrapped = lengths(&sim);
@@ -184,10 +182,10 @@ fn moving_peg_takes_up_then_releases_slack() {
             .all(|length| *length > band.rest_span_m + 0.025),
         "{wrapped:?}"
     );
-    for i in 1..=160 {
-        advance(&mut sim, -0.05 + 0.0005 * f64::from(i));
+    for i in 1..=80 {
+        advance(&mut sim, -0.05 + dt * f64::from(i));
     }
-    for _ in 0..100 {
+    for _ in 0..50 {
         advance(&mut sim, 0.03);
     }
     let released = lengths(&sim);

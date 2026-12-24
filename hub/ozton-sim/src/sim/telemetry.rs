@@ -5,7 +5,7 @@ use super::{SimWorld, stats};
 impl SimWorld {
     pub(super) fn publish_telemetry(&mut self, now_ms: f64, finished: bool) {
         // Emit 60 Hz truth pose, pieces, and joints over IPC
-        if finished || now_ms - self.last_truth_ms >= 16.0 {
+        if finished || now_ms - self.last_truth_ms >= super::SCENE_INTERVAL.as_millis() as f64 {
             self.last_truth_ms = now_ms;
             let time_us = self.elapsed_us();
             let snap = self.physics.truth_snapshot(time_us, self.comp_status);

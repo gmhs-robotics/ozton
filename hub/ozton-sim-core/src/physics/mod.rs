@@ -10,12 +10,14 @@ mod robot_joints;
 mod rubber_bands;
 mod sensors;
 mod state;
+mod step;
 #[cfg(test)]
 mod tests;
 pub(crate) mod world;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+pub use step::PHYSICS_TICK;
 pub(crate) use world::pose;
 pub(crate) const CONTACT_TOLERANCE_M: f64 = 0.0001;
 pub(crate) const GRAVITY: f64 = world::G;
@@ -273,46 +275,6 @@ impl PhysicsWorld {
     /// (e.g. for testing lateral pushing on omniwheel rollers or robot-robot contact forces).
     pub fn apply_chassis_impulse_world(&mut self, impulse_ns: [f64; 3]) {
         self.engine.sim.bodies[self.robot_physics.chassis].apply_impulse(impulse_ns.into(), true);
-    }
-
-    /// Advance the 3D Rapier physics world, explicit gear network, anisotropic wheel contacts,
-    /// real V5 battery discharge, and sensors by fixed step `dt_s`.
-    pub fn step(&mut self, dt_s: f64, disabled: bool) {
-        if !dt_s.is_finite() || dt_s <= 0.0 {
-            return;
-        }
-        self.brain.sync_power(&self.battery);
-        if disabled || !self.brain.is_powered {
-            for m in &mut self.motors {
-                m.mode = crate::motor::MotorControlMode::Off;
-                m.target_voltage_mv = 0;
-                m.target_velocity_rpm = 0;
-            }
-        }
-        let steps = (dt_s / 0.0005).ceil() as usize;
-        let dt = dt_s / steps as f64;
-        for _ in 0..steps {
-            self.step_mechanics(dt);
-            self.robot_physics
-                .step_rubber_bands(&mut self.engine.sim.soft_bodies);
-            for cable in self.robot_physics.cables.values_mut() {
-                cable.step(
-                    &mut self.engine.sim.bodies,
-                    &self.robot_physics.joint_positions,
-                    dt,
-                );
-            }
-            self.engine.step(dt, &self.robot_physics);
-            self.robot_physics.flex.solve(&mut self.engine.sim, dt);
-            self.step_contact_surfaces(dt);
-            self.read_chassis();
-            self.read_field();
-            self.read_joints();
-            self.step_power(dt);
-            self.sim_time_s += dt;
-            self.sample_sensors(dt);
-            self.observe_game();
-        }
     }
 
     pub fn set_physics_params(&mut self, params: PhysicsParams) {

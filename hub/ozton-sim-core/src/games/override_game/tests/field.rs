@@ -113,8 +113,8 @@ fn observe_strike(world: &mut PhysicsWorld) -> (bool, f64, f64) {
     let mut height = 0_f64;
     let mut contact = false;
     let mut angle = 0_f64;
-    for _ in 0..500 {
-        world.step(0.0005, false);
+    for _ in 0..250 {
+        world.step(0.001, false);
         let t = &world.toggles[0];
         if t.touched_by_robot && !contact {
             world.visit_robot_contacts(|_, item, _| {

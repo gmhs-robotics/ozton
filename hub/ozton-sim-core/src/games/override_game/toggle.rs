@@ -108,10 +108,14 @@ impl ToggleSpec {
             frame,
         );
         (
-            RigidBodyBuilder::dynamic().pose(Pose::from_parts(
-                center,
-                Rotation::from_axis_angle(axis, angle),
-            )),
+            // The axle slides and rotates against the seats during impacts.
+            // Keep 62.5 µs solver substeps on this contact island at 1 kHz.
+            RigidBodyBuilder::dynamic()
+                .additional_solver_iterations(8)
+                .pose(Pose::from_parts(
+                    center,
+                    Rotation::from_axis_angle(axis, angle),
+                )),
             ColliderBuilder::round_convex_hull(&vertices, ROUND * scale)
                 .expect("nondegenerate toggle bar")
                 .mass_properties(inertia),

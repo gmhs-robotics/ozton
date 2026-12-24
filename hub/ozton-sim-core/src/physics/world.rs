@@ -13,13 +13,21 @@ use crate::{ColliderShape, ContactMaterial, GamePieceSpec};
 pub(super) const G: f64 = crate::engineering::imu::STANDARD_GRAVITY_M_S2;
 
 pub(crate) fn integration_parameters() -> IntegrationParameters {
+    // Rapier pads each broad-phase bound by 4% of the characteristic length.
+    // Use a wheel-sized part (4 mm padding) instead of a human (40 mm).
+    // Positions, predictive contacts and velocity limits stay in SI units.
+    const PART_LENGTH_M: f64 = 0.1;
     let mut parameters = IntegrationParameters {
+        length_unit: PART_LENGTH_M,
+        dt: super::PHYSICS_TICK.as_secs_f64(),
         num_solver_iterations: 8,
-        // The default 5 mm penetration allowance exceeds the radius of common VEX standoffs.
-        normalized_allowed_linear_error: super::CONTACT_TOLERANCE_M,
-        normalized_prediction_distance: 0.002,
+        normalized_allowed_linear_error: super::CONTACT_TOLERANCE_M / PART_LENGTH_M,
+        normalized_prediction_distance: 0.002 / PART_LENGTH_M,
         ..Default::default()
     };
+    parameters.normalized_max_corrective_velocity /= PART_LENGTH_M;
+    parameters.normalized_max_linear_velocity /= PART_LENGTH_M;
+    parameters.soft_bodies.recovery.recovery_pace /= PART_LENGTH_M;
     parameters.contact_softness.natural_frequency = 200.0;
     parameters.static_contact_softness.natural_frequency = 200.0;
     parameters

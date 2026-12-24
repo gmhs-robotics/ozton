@@ -66,6 +66,14 @@ pub fn build_host_sim_binary_streaming(
         .args(["--config", r#"build.rustflags=["-Ctarget-cpu=native"]"#])
         .arg("--message-format=json-render-diagnostics");
 
+    // Compile the collision and solver kernels like release builds while
+    // keeping firmware assertions and incremental project builds intact.
+    for package in ["parry3d-f64", "rapier3d-f64"] {
+        let profile = format!("profile.dev.package.{package}");
+        cmd.args(["--config", &format!("{profile}.opt-level=3")])
+            .args(["--config", &format!("{profile}.debug-assertions=false")]);
+    }
+
     if let Some(name) = manifest
         .get("package")
         .and_then(|package| package.get("default-run"))
@@ -132,10 +140,7 @@ pub fn build_host_sim_binary_streaming(
                     executables.push(PathBuf::from(executable));
                 }
             }
-            if let Some(rendered) = message
-                .pointer("/message/rendered")
-                .and_then(Value::as_str)
-            {
+            if let Some(rendered) = message.pointer("/message/rendered").and_then(Value::as_str) {
                 for part in rendered.lines() {
                     if !part.is_empty() {
                         on_line(part);
