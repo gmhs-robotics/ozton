@@ -59,6 +59,7 @@ impl Hub {
         p: Palette,
         compact: bool,
         icon_only: bool,
+        w: &Window,
         cx: &Context<Self>,
     ) -> Div {
         let name = self
@@ -66,24 +67,42 @@ impl Hub {
             .project
             .as_ref()
             .map_or("Project", |project| project.name.as_str());
+        let controls = self.window_controls_layout(w, cx);
+        let left_controls =
+            self.render_window_controls("window-controls-left", &controls.left, true, p, w, cx);
+        let right_controls =
+            self.render_window_controls("window-controls-right", &controls.right, false, p, w, cx);
+        let left_inset = super::titlebar::native_controls_inset(w);
+        let has_left = left_controls.is_some();
+        let has_right = right_controls.is_some();
+        let radii = gpui_component::window_corner_radii(w, cx);
         div()
             .flex()
             .h(ui_px(48.))
             .flex_none()
-            .px_3()
+            .when(left_inset > px(0.), |el| el.pl(left_inset))
+            .when(left_inset == px(0.) && !has_left, |el| el.pl_3())
+            .when(!has_right, |el| el.pr_3())
             .gap_1()
             .items_center()
+            .rounded_tl(radii.top_left)
+            .rounded_tr(radii.top_right)
             .border_b_1()
             .border_color(p.border)
+            .when_some(left_controls, |el, group| {
+                el.child(group).child(div().w_1())
+            })
             .when(compact, |el| {
                 el.child(button("menu", "menu", "", p, cx, |hub| {
                     hub.menu = Some(Menu::Navigation)
                 }))
             })
             .child(
-                div()
+                self.titlebar_drag_region("titlebar-brand-drag", w, cx)
                     .flex()
+                    .flex_none()
                     .items_center()
+                    .h_full()
                     .gap_2()
                     .px_1()
                     .child(brand(p.is_light, 20.)),
@@ -93,11 +112,18 @@ impl Hub {
                 button("project", "folder", name, p, cx, |hub| {
                     hub.menu = Some(Menu::Project)
                 })
+                .flex_shrink_1()
+                .min_w(ui_px(76.))
                 .max_w(ui_px(236.))
                 .overflow_hidden()
                 .child(icon("down", p.dim)),
             )
-            .child(div().flex_1())
+            .child(
+                self.titlebar_drag_region("titlebar-drag", w, cx)
+                    .flex_1()
+                    .h_full()
+                    .min_w(ui_px(16.)),
+            )
             .child(
                 button(
                     "quick",
@@ -129,6 +155,10 @@ impl Hub {
             })
             .child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
             .child(self.deploy_bar(p, icon_only, cx))
+            .when_some(right_controls, |el, group| {
+                el.child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
+                    .child(group)
+            })
     }
     pub(super) fn toggle_inspector(&mut self) {
         let field = &mut self.model.field;

@@ -133,5 +133,40 @@ impl Hub {
                         cx.notify();
                     })),
             )
+            .children(self.launch_titlebar(p, w, cx))
+    }
+
+    /// Minimal transparent top drag strip with integrated window buttons for the launch screen.
+    fn launch_titlebar(&self, p: Palette, w: &Window, cx: &Context<Self>) -> Option<Div> {
+        let controls = self.window_controls_layout(w, cx);
+        let inset = super::titlebar::native_controls_inset(w);
+        let left =
+            self.render_window_controls("launch-controls-left", &controls.left, true, p, w, cx);
+        let right =
+            self.render_window_controls("launch-controls-right", &controls.right, false, p, w, cx);
+        if left.is_none() && right.is_none() && inset == px(0.) {
+            return None;
+        }
+        let mut strip = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .h(ui_px(40.))
+            .pl(inset)
+            .flex()
+            .items_center();
+        if let Some(left) = left {
+            strip = strip.child(left);
+        }
+        strip = strip.child(
+            self.titlebar_drag_region("launch-titlebar-drag", w, cx)
+                .flex_1()
+                .h_full(),
+        );
+        if let Some(right) = right {
+            strip = strip.child(right);
+        }
+        Some(strip)
     }
 }

@@ -33,7 +33,7 @@ impl Hub {
         if launch {
             root = root.child(self.launch(p, w, cx));
         } else {
-            root = root.child(self.bar(p, !layout.workspace_tabs, layout.inspector_overlay, cx));
+            root = root.child(self.bar(p, !layout.workspace_tabs, layout.inspector_overlay, w, cx));
             let mut center = div().relative().flex().flex_1().min_h_0().min_w_0();
             if layout.workspace_tabs {
                 center = center.child(self.navigator(p, cx)).child(self.v_splitter(
