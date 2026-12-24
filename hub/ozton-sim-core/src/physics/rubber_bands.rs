@@ -1,11 +1,11 @@
-use rapier3d_f64::prelude::{PhysicsWorld, RigidBodySet, Vector};
+use rapier3d_f64::prelude::*;
 
 use super::{
     contact_materials::robot_collider_material,
     robot::RobotPhysics,
     world::{ROBOT, collider, pose},
 };
-use crate::{SimRobotSpec, components::mechanical::rubber_band::InstalledBand};
+use crate::{ContactMaterial, SimRobotSpec, components::mechanical::rubber_band::InstalledBand};
 
 impl RobotPhysics {
     pub(super) fn install_band_nets(&self, robot: &SimRobotSpec, sim: &mut PhysicsWorld) {
@@ -31,12 +31,12 @@ impl RobotPhysics {
         }
     }
 
-    pub(super) fn install_rubber_bands(&mut self, robot: &SimRobotSpec) {
+    pub(super) fn install_rubber_bands(&mut self, robot: &SimRobotSpec, sim: &mut PhysicsWorld) {
         self.rubber_bands = robot
             .components
             .rubber_bands
-            .values()
-            .map(|band| {
+            .iter()
+            .map(|(id, band)| {
                 let anchors = band
                     .attachment_points(robot)
                     .expect("validated rubber band anchors")
@@ -46,17 +46,30 @@ impl RobotPhysics {
                             Vector::from(anchor.position_body_m),
                         )
                     });
-                InstalledBand {
-                    band: band.clone(),
-                    anchors,
-                }
+                let collider = robot_collider_material(
+                    ColliderBuilder::ball(band.loop_geometry().radius_m)
+                        .density(0.0)
+                        .collision_groups(InteractionGroups::new(
+                            Group::GROUP_2,
+                            Group::ALL,
+                            InteractionTestMode::And,
+                        )),
+                    ROBOT,
+                    ContactMaterial::TRACTION_RUBBER,
+                    false,
+                    false,
+                )
+                .active_hooks(
+                    ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS,
+                );
+                (id.clone(), InstalledBand::new(band, anchors, collider, sim))
             })
             .collect();
     }
 
-    pub(super) fn step_rubber_bands(&self, bodies: &mut RigidBodySet, dt: f64) {
-        for band in &self.rubber_bands {
-            band.step(bodies, dt);
+    pub(super) fn step_rubber_bands(&self, soft_bodies: &mut SoftBodySet) {
+        for band in self.rubber_bands.values() {
+            band.update_elasticity(soft_bodies);
         }
     }
 }

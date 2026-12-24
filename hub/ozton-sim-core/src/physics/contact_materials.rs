@@ -1,5 +1,7 @@
 //! Bind surface identities to Rapier colliders and resolve rigid contact friction.
 
+use std::collections::BTreeMap;
+
 use rapier3d_f64::prelude::*;
 
 use crate::materials::{ContactMaterial, DEFAULT_PEAK_SLIP_MPS, friction_between};
@@ -56,9 +58,29 @@ pub(super) fn is_optically_clear(collider: &Collider) -> bool {
     collider.user_data & OPTICAL_CLEAR_FLAG != 0
 }
 
-pub(super) struct MaterialHooks<'a>(pub &'a super::flex::Treads);
+pub(super) struct MaterialHooks<'a>(
+    pub &'a super::flex::Treads,
+    pub &'a BTreeMap<String, crate::components::mechanical::rubber_band::InstalledBand>,
+);
 
 impl PhysicsHooks for MaterialHooks<'_> {
+    fn filter_contact_pair(&self, context: &PairFilterContext<'_>) -> Option<SolverFlags> {
+        for (body, other) in [
+            (context.rigid_body1, context.collider2),
+            (context.rigid_body2, context.collider1),
+        ] {
+            if let Some(handle) = body.and_then(|body| context.bodies[body].soft_body())
+                && self
+                    .1
+                    .values()
+                    .any(|band| band.handle == handle && band.mount_colliders.contains(&other))
+            {
+                return None;
+            }
+        }
+        Some(SolverFlags::default())
+    }
+
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext<'_>) {
         let a = &context.colliders[context.collider1];
         let b = &context.colliders[context.collider2];
@@ -129,7 +151,10 @@ mod tests {
                 ),
             );
             for _ in 0..12 {
-                world.step_with_events(&MaterialHooks(&Default::default()), &());
+                world.step_with_events(
+                    &MaterialHooks(&Default::default(), &Default::default()),
+                    &(),
+                );
             }
             world.bodies[handle].linvel().x
         };

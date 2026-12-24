@@ -35,7 +35,7 @@ fn flex_pair_shares_load_and_stops_at_the_hubs() {
 
 fn step(sim: &mut PhysicsWorld, treads: &mut Treads) {
     sim.integration_parameters.dt = DT;
-    sim.step_with_events(&MaterialHooks(treads), &());
+    sim.step_with_events(&MaterialHooks(treads, &Default::default()), &());
     treads.solve(sim, DT);
 }
 

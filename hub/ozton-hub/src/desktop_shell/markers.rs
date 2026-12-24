@@ -58,10 +58,6 @@ impl Hub {
                 }
             }
         }
-        let band_lines: Vec<(emath::Pos2, emath::Pos2, bool, bool, u16)> = bands
-            .iter()
-            .map(|b| (b.a, b.b, b.selected, b.rest_tension_n > 0.01, b.count))
-            .collect();
         let preview_line: Option<(emath::Pos2, emath::Pos2, Rgba)> = connecting_body
             .as_ref()
             .and_then(|(from_body, from_pt, _)| {
@@ -127,35 +123,6 @@ impl Hub {
                         arrow.line_to(pos(*top_tip));
                         if let Ok(path) = arrow.build() {
                             w.paint_path(path, p.accent);
-                        }
-                    }
-
-                    // Draw rubber bands between mate connectors (thickness reflects band count & tension)
-                    for (a, b, selected, taut, count) in &band_lines {
-                        let base_w = if *taut {
-                            2.0 + (*count as f32 - 1.0).min(4.0) * 0.55
-                        } else {
-                            1.5
-                        };
-                        let stroke_w = if *selected { base_w + 1.2 } else { base_w };
-                        let mut halo = PathBuilder::stroke(px(stroke_w + 2.4));
-                        halo.move_to(pos(*a));
-                        halo.line_to(pos(*b));
-                        if let Ok(path) = halo.build() {
-                            w.paint_path(path, rgba(0x0C0D10B0));
-                        }
-                        let col = if *selected {
-                            p.accent
-                        } else if *taut {
-                            p.yellow
-                        } else {
-                            p.dim
-                        };
-                        let mut line = PathBuilder::stroke(px(stroke_w));
-                        line.move_to(pos(*a));
-                        line.line_to(pos(*b));
-                        if let Ok(path) = line.build() {
-                            w.paint_path(path, col);
                         }
                     }
 
