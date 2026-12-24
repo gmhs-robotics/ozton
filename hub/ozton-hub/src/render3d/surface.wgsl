@@ -34,8 +34,11 @@ fn vs_static(
     var out: VsOut;
     out.pos = frame.view_proj * world_p;
     out.world_pos = world_p.xyz;
+    // Translucent instance tints mark overlays. Use the unlit shading path so
+    // their contribution is set by the tint's opacity at every viewing angle.
+    let is_overlay = tint.a > 0.0 && tint.a < 0.99;
     let n_len = length(normal);
-    if (n_len > 0.05) {
+    if (n_len > 0.05 && !is_overlay) {
         out.world_normal = normalize(normal_mat * normal);
     } else {
         out.world_normal = vec3<f32>(0.0, 0.0, 0.0);
