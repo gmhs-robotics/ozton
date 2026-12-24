@@ -200,8 +200,8 @@ impl RobotPhysics {
                 last_slip_mps: 0.0,
             });
         }
-        physics.install_rubber_bands(robot, sim);
         physics.install_supported_band_loops(robot, sim);
+        physics.install_rubber_bands(robot, sim);
         for slide in robot.components.slides.values() {
             slide.install(robot, &physics.links, sim);
         }

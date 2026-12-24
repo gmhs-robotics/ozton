@@ -12,6 +12,19 @@ use crate::{ColliderShape, ContactMaterial, GamePieceSpec};
 
 pub(super) const G: f64 = crate::engineering::imu::STANDARD_GRAVITY_M_S2;
 
+pub(crate) fn integration_parameters() -> IntegrationParameters {
+    let mut parameters = IntegrationParameters {
+        num_solver_iterations: 8,
+        // The default 5 mm penetration allowance exceeds the radius of common VEX standoffs.
+        normalized_allowed_linear_error: super::CONTACT_TOLERANCE_M,
+        normalized_prediction_distance: 0.002,
+        ..Default::default()
+    };
+    parameters.contact_softness.natural_frequency = 200.0;
+    parameters.static_contact_softness.natural_frequency = 200.0;
+    parameters
+}
+
 pub(super) const ROBOT: u128 = 1;
 pub(super) const FLOOR: u128 = 2;
 pub(super) const WALL: u128 = 3;
@@ -80,19 +93,7 @@ impl PhysicsScene {
     pub fn new(field: &FieldSpec, parts: Option<&crate::field::setup::FieldComponents>) -> Self {
         let mut e = Self::default();
         e.sim.gravity = -Vector::Z * G;
-        e.sim.integration_parameters.num_solver_iterations = 8;
-        // Resolve sub-millimetre clearances at mechanical stops. The default 5 mm
-        // penetration allowance exceeds the radius of common VEX standoffs.
-        e.sim.integration_parameters.normalized_allowed_linear_error = super::CONTACT_TOLERANCE_M;
-        e.sim.integration_parameters.normalized_prediction_distance = 0.002;
-        e.sim
-            .integration_parameters
-            .contact_softness
-            .natural_frequency = 200.0;
-        e.sim
-            .integration_parameters
-            .static_contact_softness
-            .natural_frequency = 200.0;
+        e.sim.integration_parameters = integration_parameters();
         e.build_field(
             field,
             parts.map(|c| &c.pieces).unwrap_or(&Default::default()),

@@ -80,12 +80,15 @@ For a polycarbonate plate, open **Sheet properties** to set its thickness, finis
 4. Measure the unstretched spacing (mm) and pulling force (N) at a few points across the pod’s travel.
 5. Click **Apply band** after making edits, then **Save** and run a new simulation.
 
-The band forms a closed loop with two flexible spans between the mate connectors. Below the
-last zero-force spacing on the curve, the extra length hangs slack. Both spans can deflect
-against objects, and their tension pulls on both attachment bodies. The simulator uses a
-round cross section with the same area as the catalog strands and wraps. Custom force curves
-use the standard #64 cross section. Each mate defines the center of a fixed turn, so colliders
-that overlap that turn are excluded from contact with that band.
+The band forms a closed loop with two flexible spans between the mate connectors. A span
+can hang slack below its relaxed length. At startup, the simulator looks for a nearby clear
+path if geometry blocks the loop. During the run, the spans bend against collision surfaces
+such as posts and guides. Wrapping takes up slack, and stretching along the longer path
+increases the pull on both mounts according to the force curve.
+
+The simulator uses a round cross section with the same area as the catalog strands and
+wraps. Custom force curves use the standard #64 cross section. Each mate defines the center
+of a fixed turn. Colliders that overlap that turn are excluded from contact with that band.
 
 ## Generate evenly spaced rubber-band loops
 
