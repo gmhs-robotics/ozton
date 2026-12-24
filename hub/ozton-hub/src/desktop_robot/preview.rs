@@ -52,7 +52,6 @@ pub(crate) struct BandSegment {
     pub(crate) b: emath::Pos2,
     pub(crate) distance_m: f64,
     pub(crate) rest_tension_n: f64,
-    pub(crate) count: u16,
     pub(crate) selected: bool,
 }
 
@@ -307,9 +306,9 @@ impl App {
                     ((pa[0] - pb[0]).powi(2) + (pa[1] - pb[1]).powi(2) + (pa[2] - pb[2]).powi(2))
                         .sqrt();
                 let rest_tension_n = band.tension_at(distance_m);
-                let (summary, count) = match band.spec {
-                    Some(spec) => (spec.summary(), spec.effective_count()),
-                    None => ("Custom".to_owned(), 1),
+                let summary = match band.spec {
+                    Some(spec) => spec.summary(),
+                    None => "Custom".to_owned(),
                 };
                 bands.push(BandSegment {
                     id: id.clone(),
@@ -318,7 +317,6 @@ impl App {
                     b,
                     distance_m,
                     rest_tension_n,
-                    count,
                     selected: selected_band == Some(id.as_str()),
                 });
             }

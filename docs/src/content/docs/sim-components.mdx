@@ -85,6 +85,13 @@ Assigned polycarbonate parts render with dielectric Fresnel translucency (`IOR 1
 4. Measure the unstretched spacing (mm) and pulling force (N) at a few points across the pod’s travel.
 5. Click **Keep band → Save Robot Model** and run a new simulation.
 
+The band forms a closed loop with two flexible spans between the mate connectors. Below the
+last zero-force spacing on the curve, the extra length hangs slack. Both spans can deflect
+against objects, and their tension pulls on both attachment bodies. The simulator uses a
+round cross section with the same area as the catalog strands and wraps. Custom force curves
+use the standard #64 cross section. Each mate defines the center of a fixed turn, so colliders
+that overlap that turn are excluded from contact with that band.
+
 ## Build a sprocket rubber-band net
 
 1. Fasten two equal-sized sprockets with aligned grooves to the same rotor in Onshape. Use an even tooth count so each loop can use diametrically opposite grooves.

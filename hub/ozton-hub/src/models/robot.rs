@@ -2,6 +2,7 @@
 use ozton_scene::articulation::Articulation;
 mod band_nets;
 mod glb;
+mod rubber_bands;
 mod simplify;
 
 use std::{
@@ -38,6 +39,7 @@ pub struct RobotModel {
     bindings: Vec<Option<Binding>>,
     articulation: Articulation,
     band_nets: Vec<band_nets::Net>,
+    rubber_bands: Vec<rubber_bands::Band>,
 }
 
 struct Binding {
@@ -148,6 +150,7 @@ impl RobotModel {
             started,
         );
         model.band_nets = band_nets::Net::load(spec);
+        model.rubber_bands = rubber_bands::Band::load(spec);
         Ok(model)
     }
 
@@ -173,6 +176,7 @@ impl RobotModel {
             bindings,
             articulation,
             band_nets: Vec::new(),
+            rubber_bands: Vec::new(),
         };
         crate::desktop_journal::event(
             "INFO",
@@ -217,6 +221,9 @@ impl RobotModel {
                 .is_some_and(|occ| !occ.is_empty() && instance.path.as_slice() == occ)
                 .then_some(highlight);
             mesh.draw_tinted_single(rest_to_view * instance.transform, tint);
+        }
+        for band in &self.rubber_bands {
+            band.draw(world, Mat4::IDENTITY, None, None, None);
         }
     }
 
@@ -377,6 +384,15 @@ impl RobotModel {
         }
         for net in &self.band_nets {
             net.draw(chassis_in_view, body_to_view, body_poses, tint);
+        }
+        let loops = body_poses.and_then(|poses| {
+            poses
+                .values()
+                .find(|body| !body.rubber_band_loops.is_empty())
+                .map(|body| &body.rubber_band_loops)
+        });
+        for band in &self.rubber_bands {
+            band.draw(chassis_in_view, body_to_view, body_poses, loops, tint);
         }
     }
 }

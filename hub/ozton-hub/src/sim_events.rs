@@ -60,6 +60,20 @@ mod tests {
                     (
                         format!("body_{i:03}"),
                         BodyPose {
+                            rubber_band_loops: if i == 79 && angle > 0. {
+                                [(
+                                    "pod".into(),
+                                    vec![
+                                        [0.0, 0.0, 0.1],
+                                        [0.02, 0.0, 0.08],
+                                        [0.02, 0.01, 0.08],
+                                        [0.0, 0.01, 0.1],
+                                    ],
+                                )]
+                                .into()
+                            } else {
+                                Default::default()
+                            },
                             tread_patches: if i == 79 && angle > 0. {
                                 vec![ozton_sim_core::protocol::TreadPatch {
                                     occurrence: vec!["roller".into()],
@@ -93,6 +107,13 @@ mod tests {
         assert_eq!(
             sim_bodies_at(session, 0.15).unwrap()["body_079"].tread_patches[0].compression_m,
             0.002
+        );
+        assert!(sim_bodies_at(session, 0.04).unwrap()["body_079"]
+            .rubber_band_loops
+            .is_empty());
+        assert_eq!(
+            sim_bodies_at(session, 0.15).unwrap()["body_079"].rubber_band_loops["pod"][1],
+            [0.02, 0.0, 0.08]
         );
         assert_eq!(
             sim_bodies_at(session, 0.04).unwrap()["body_079"].rotation_xyzw,

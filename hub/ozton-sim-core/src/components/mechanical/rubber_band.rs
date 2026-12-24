@@ -1,13 +1,15 @@
-//! Tension-only elastic band between attachment points on two rigid bodies.
+//! Closed elastic loop between attachment points on two rigid bodies.
 
 use serde::{Deserialize, Serialize};
 
 use crate::{CadConnector, SimRobotSpec};
 
 mod installed;
+mod loop_geometry;
 pub mod models;
 pub mod net;
 pub(crate) use installed::InstalledBand;
+pub use loop_geometry::LoopGeometry;
 pub use models::{RubberBandBrand, RubberBandCatalogEntry, RubberBandModel, RubberBandSpec};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -78,7 +80,7 @@ impl RubberBand {
         }
     }
 
-    pub(crate) fn attachment_points<'a>(
+    pub fn attachment_points<'a>(
         &self,
         robot: &'a SimRobotSpec,
     ) -> Result<[&'a CadConnector; 2], String> {

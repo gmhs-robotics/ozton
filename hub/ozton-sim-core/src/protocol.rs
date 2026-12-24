@@ -28,6 +28,9 @@ pub const MSG_STDOUT: u8 = 0x0a;
 pub struct BodyPose {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tread_patches: Vec<TreadPatch>,
+    /// Simulated centerlines in world coordinates, carried by the chassis entry.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub rubber_band_loops: std::collections::BTreeMap<String, Vec<[f32; 3]>>,
     pub position_m: [f32; 3],
     pub rotation_xyzw: [f32; 4],
 }

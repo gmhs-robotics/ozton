@@ -294,7 +294,7 @@ impl PhysicsWorld {
         for _ in 0..steps {
             self.step_mechanics(dt);
             self.robot_physics
-                .step_rubber_bands(&mut self.engine.sim.bodies, dt);
+                .step_rubber_bands(&mut self.engine.sim.soft_bodies);
             for cable in self.robot_physics.cables.values_mut() {
                 cable.step(
                     &mut self.engine.sim.bodies,
@@ -302,7 +302,7 @@ impl PhysicsWorld {
                     dt,
                 );
             }
-            self.engine.step(dt, &self.robot_physics.flex);
+            self.engine.step(dt, &self.robot_physics);
             self.robot_physics.flex.solve(&mut self.engine.sim, dt);
             self.step_contact_surfaces(dt);
             self.read_chassis();
@@ -422,6 +422,28 @@ impl PhysicsWorld {
                     id.as_str(),
                     BodyPose {
                         tread_patches: self.robot_physics.flex.patches(&self.engine.sim, *handle),
+                        rubber_band_loops: if *handle == self.robot_physics.chassis {
+                            self.robot_physics
+                                .rubber_bands
+                                .iter()
+                                .map(|(id, band)| {
+                                    let soft = self
+                                        .engine
+                                        .sim
+                                        .soft_bodies
+                                        .get(band.handle)
+                                        .expect("installed band");
+                                    (
+                                        id.clone(),
+                                        soft.particle_positions()
+                                            .map(|p| p.to_array().map(|x| x as f32))
+                                            .collect(),
+                                    )
+                                })
+                                .collect()
+                        } else {
+                            BTreeMap::new()
+                        },
                         position_m: pose.translation.to_array().map(|x| x as f32),
                         rotation_xyzw: pose.rotation.to_array().map(|x| x as f32),
                     },
