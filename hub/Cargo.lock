@@ -3869,6 +3869,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lucide-icons"
+version = "1.95.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "168ac28229ac9040490f262297f1d390d3811ac6b736ed0387cf785483e059de"
+
+[[package]]
 name = "lyon_geom"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4990,6 +4996,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "image",
+ "lucide-icons",
  "meshopt",
  "naga",
  "nix 0.31.4",

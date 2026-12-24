@@ -95,14 +95,19 @@ impl Editor {
             Err(e) => self.notice = e,
         }
     }
-    pub fn save(&mut self) {
-        if let Some(root) = &self.root {
-            match self.draft.save(root, &self.saved) {
-                Ok(()) => {
-                    self.saved = self.draft.clone();
-                    self.notice.clear()
-                }
-                Err(e) => self.notice = e,
+    pub fn save(&mut self) -> Result<(), String> {
+        let Some(root) = &self.root else {
+            return Err("No project open".into());
+        };
+        match self.draft.save(root, &self.saved) {
+            Ok(()) => {
+                self.saved = self.draft.clone();
+                self.notice.clear();
+                Ok(())
+            }
+            Err(e) => {
+                self.notice.clone_from(&e);
+                Err(e)
             }
         }
     }
@@ -114,20 +119,24 @@ impl Editor {
             names.push(name.into())
         }
     }
-    fn assignment(&mut self, ui: &mut Form, route: &str) {
+    fn assignment(&mut self, ui: &mut Form, route: &str, editable: bool) {
         let mut toggle = None;
-        for name in self.draft.profiles.keys() {
-            let assigned = self.draft.assigned(route).contains(name);
-            if ui.action(
-                true,
-                assigned,
-                format!("{} {name}", if assigned { "✓" } else { "+" }),
-            ) {
-                toggle = Some(name.clone())
+        ui.enabled(editable, |ui| {
+            for name in self.draft.profiles.keys() {
+                let assigned = self.draft.assigned(route).contains(name);
+                if ui.action(
+                    true,
+                    assigned,
+                    format!("{} {name}", if assigned { "✓" } else { "+" }),
+                ) {
+                    toggle = Some(name.clone())
+                }
             }
-        }
-        if let Some(name) = toggle {
-            self.assign(&name, route)
+        });
+        if editable {
+            if let Some(name) = toggle {
+                self.assign(&name, route)
+            }
         }
         if self.dirty() {
             ui.weak("Save edits to use them on the next run.")

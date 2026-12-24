@@ -90,13 +90,159 @@ struct App {
     ipc: Option<ozton_workspace::instance::HubServer>,
 }
 
+pub(crate) struct ActiveBuild {
+    pub label: &'static str,
+    pub stage: String,
+    pub fraction: Option<f32>,
+    pub sim_tab: Option<u64>,
+}
+
+pub(crate) struct ActiveTask {
+    pub label: String,
+    pub fraction: Option<f32>,
+    pub sim_tab: Option<u64>,
+    pub cancellable: bool,
+    pub terminal_job: bool,
+}
+
 impl App {
     fn fail(&mut self, error: impl ToString) {
-        self.feedback.error(error.to_string());
+        let msg = error.to_string();
+        if msg == "Operation cancelled" {
+            self.feedback.info(msg);
+        } else {
+            self.feedback.error(msg);
+        }
+    }
+
+    fn notify(&mut self, message: impl Into<String>) {
+        self.feedback.info(message.into());
     }
 
     fn succeed(&mut self, message: impl Into<String>) {
         self.feedback.success(message.into());
+    }
+
+    pub(crate) fn sim_building(&self) -> bool {
+        self.field.tabs.iter().any(|tab| {
+            matches!(&tab.source, desktop_field::Source::Simulation(sim) if sim.building_host())
+        })
+    }
+
+    pub(crate) fn active_build(&self) -> Option<ActiveBuild> {
+        if let Some(label) = self.deployment.progress() {
+            return Some(ActiveBuild {
+                label,
+                stage: self.deployment.stage_label(),
+                fraction: self.deployment.fraction(),
+                sim_tab: None,
+            });
+        }
+        self.field.tabs.iter().find_map(|tab| match &tab.source {
+            desktop_field::Source::Simulation(sim) => sim.build_progress().map(|label| ActiveBuild {
+                label,
+                stage: sim.build_stage_label(),
+                fraction: sim.build_fraction(),
+                sim_tab: Some(tab.id),
+            }),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn cancel_active_build(&mut self, sim_tab: Option<u64>) {
+        if let Some(id) = sim_tab {
+            if let Some(tab) = self.field.tab_mut(id) {
+                if let desktop_field::Source::Simulation(sim) = &tab.source {
+                    sim.cancel_build();
+                }
+            }
+        } else {
+            self.deployment.cancel();
+        }
+    }
+
+    pub(crate) fn active_task(&self) -> Option<ActiveTask> {
+        if let Some(build) = self.active_build() {
+            return Some(ActiveTask {
+                label: build.stage,
+                fraction: build.fraction,
+                sim_tab: build.sim_tab,
+                cancellable: true,
+                terminal_job: true,
+            });
+        }
+        if self.terminal.busy() {
+            return Some(ActiveTask {
+                label: "Running terminal command…".into(),
+                fraction: None,
+                sim_tab: None,
+                cancellable: false,
+                terminal_job: true,
+            });
+        }
+        if self.sim_config.importing() {
+            return Some(ActiveTask {
+                label: "Importing Onshape CAD…".into(),
+                fraction: None,
+                sim_tab: None,
+                cancellable: false,
+                terminal_job: false,
+            });
+        }
+        if let Some((label, progress)) = self.recordings.progress() {
+            let text = progress.map_or_else(
+                || format!("{label}…"),
+                |f| format!("{label} · {:.0}%", f * 100.),
+            );
+            return Some(ActiveTask {
+                label: text,
+                fraction: progress,
+                sim_tab: None,
+                cancellable: false,
+                terminal_job: false,
+            });
+        }
+        if self.field.tabs.iter().any(|tab| {
+            matches!(&tab.source, desktop_field::Source::Simulation(sim) if sim.behaviors.batch_running())
+        }) {
+            return Some(ActiveTask {
+                label: "Running behavior tests…".into(),
+                fraction: None,
+                sim_tab: None,
+                cancellable: false,
+                terminal_job: false,
+            });
+        }
+        if (self.page == Page::Robot && self.preview_geometry.robot_loading())
+            || self.field.tabs.iter().any(|tab| {
+                Some(tab.id) == self.field.active
+                    && self.page == Page::Field
+                    && tab.geometry.robot_loading()
+            })
+        {
+            return Some(ActiveTask {
+                label: "Loading CAD…".into(),
+                fraction: None,
+                sim_tab: None,
+                cancellable: false,
+                terminal_job: false,
+            });
+        }
+        if self.field.tabs.iter().any(|tab| match &tab.source {
+            desktop_field::Source::Simulation(sim) => sim.finishing(),
+            desktop_field::Source::Usb(live) => live.stopping(),
+            desktop_field::Source::Camera(cam) => cam.saving(),
+            desktop_field::Source::Replay { .. } => false,
+        }) {
+            return Some(ActiveTask {
+                label: "Saving recording…".into(),
+                fraction: None,
+                sim_tab: None,
+                cancellable: false,
+                terminal_job: false,
+            });
+        }
+        None
     }
 
     fn has_changes(&self) -> bool {
@@ -107,8 +253,13 @@ impl App {
     }
 
     fn busy(&self) -> bool {
-        self.deployment.busy() || self.recordings.busy() || self.terminal.busy()
-            || self.field.tabs.iter().any(|tab| matches!(&tab.source, desktop_field::Source::Simulation(sim) if sim.building()))
+        self.deployment.busy()
+            || self.recordings.busy()
+            || self.terminal.busy()
+            || self.sim_building()
+            || self.field.tabs.iter().any(|tab| {
+                matches!(&tab.source, desktop_field::Source::Simulation(sim) if sim.building())
+            })
     }
 
     pub(crate) fn request_close(&mut self) {

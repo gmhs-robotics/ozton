@@ -335,24 +335,14 @@ impl Hub {
     }
     fn status(&self, p: Palette, cx: &Context<Self>) -> Div {
         let m = &self.model;
-        let state = if let Some((label, progress)) = m.recordings.progress() {
-            progress.map_or_else(
-                || label.to_owned(),
-                |f| format!("{label} · {:.0}%", f * 100.),
-            )
-        } else if let Some(task) = m.deployment.progress() {
-            task.into()
-        } else if m.page == Page::Robot && m.preview_geometry.robot_loading() {
-            "Loading CAD…".into()
-        } else if let Some(tab) = m
+        let active_task = m.active_task();
+        let fallback_state = if let Some(tab) = m
             .field
             .tabs
             .iter()
             .find(|tab| Some(tab.id) == m.field.active && m.page == Page::Field)
         {
-            if tab.geometry.robot_loading() {
-                "Loading CAD…".into()
-            } else if tab.replay.is_playing() {
+            if tab.replay.is_playing() {
                 "Playing".into()
             } else if matches!(tab.source, Source::Replay { .. }) {
                 "Replay paused".into()
@@ -362,7 +352,11 @@ impl Hub {
         } else {
             m.page.help().into()
         };
-        let (label, error) = m.feedback.latest().unwrap_or((&state, false));
+        let (label, error) = if let Some(task) = &active_task {
+            (task.label.as_str(), false)
+        } else {
+            m.feedback.latest().unwrap_or((&fallback_state, false))
+        };
         let unread_errors = if m.terminal.open {
             0
         } else {
@@ -372,7 +366,7 @@ impl Hub {
         let term_bar = button("term", "terminal", "Terminal", p, cx, |h| {
             h.model.terminal.toggle()
         })
-        .h(ui_px(24.))
+        .h(ui_px(32.))
         .when(term_open, |el| el.bg(p.raised).text_color(p.text))
         .when(unread_errors > 0, |el| {
             el.child(
@@ -386,6 +380,63 @@ impl Hub {
             )
         })
         .child(icon(if term_open { "down" } else { "chevron_up" }, p.dim));
+        let task_bar = active_task.as_ref().map(|task| {
+            let sim_tab = task.sim_tab;
+            let cancellable = task.cancellable;
+            let terminal_job = task.terminal_job;
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(
+                    div()
+                        .id("status-task-label")
+                        .max_w(ui_px(280.))
+                        .truncate()
+                        .text_color(p.accent)
+                        .when(terminal_job, |el| {
+                            el.cursor_pointer().on_click(cx.listener(|hub, _, _, cx| {
+                                hub.model.terminal.reveal();
+                                cx.notify();
+                            }))
+                        })
+                        .child(task.label.clone()),
+                )
+                .child(
+                    div()
+                        .w(ui_px(136.))
+                        .flex_none()
+                        .child(feedback_ui::progress_bar(
+                            task.fraction,
+                            p,
+                            p.raised,
+                            5.,
+                        )),
+                )
+                .when(cancellable, |el| {
+                    el.child(
+                        div()
+                            .id("status-task-cancel")
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .h(ui_px(26.))
+                            .px_2()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .text_size(ui_px(11.5))
+                            .text_color(p.red)
+                            .hover(move |s| s.bg(p.raised))
+                            .child(icons::icon_sized("stop", p.red, 12.))
+                            .child("Cancel")
+                            .on_click(cx.listener(move |hub, _, _, cx| {
+                                hub.model.cancel_active_build(sim_tab);
+                                cx.notify();
+                            })),
+                    )
+                })
+        });
         div()
             .flex()
             .flex_col()
@@ -395,31 +446,48 @@ impl Hub {
             })
             .child(
                 div()
-                    .h(ui_px(26.))
+                    .h(ui_px(48.))
                     .flex_none()
                     .border_t_1()
                     .border_color(p.border)
                     .flex()
                     .items_center()
                     .gap_2()
-                    .px_2()
+                    .px_3()
                     .text_size(ui_px(12.))
                     .text_color(p.muted)
                     .child(term_bar)
-                    .child(div().w_px().h(ui_px(14.)).bg(p.border))
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .text_color(if error { p.red } else { p.muted })
-                            .child(label.to_owned()),
+                    .child(div().mx_1().w_px().h(ui_px(20.)).bg(p.border))
+                    .when_else(
+                        task_bar.is_some(),
+                        |el| el.children(task_bar).child(div().flex_1()),
+                        |el| {
+                            el.child(
+                                div()
+                                    .flex_1()
+                                    .truncate()
+                                    .text_color(if error { p.red } else { p.muted })
+                                    .child(label.to_owned()),
+                            )
+                        },
                     )
-                    .when(m.has_changes(), |el| el.child("Unsaved changes"))
+                    .when(m.has_changes(), |el| {
+                        el.child(
+                            div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_md()
+                                .bg(p.raised)
+                                .text_size(ui_px(11.))
+                                .text_color(p.yellow)
+                                .child("Unsaved changes"),
+                        )
+                    })
                     .child(
                         button("journal", "pulse", "Diagnostics", p, cx, |h| {
                             h.menu = Some(Menu::Diagnostics)
                         })
-                        .h(ui_px(24.)),
+                        .h(ui_px(32.)),
                     ),
             )
     }

@@ -65,7 +65,13 @@ impl Hub {
             .border_1()
             .border_color(p.border);
 
-        if let Some(progress) = m.deployment.progress() {
+        if let Some(build) = m.active_build() {
+            let sim_tab = build.sim_tab;
+            let cancel_tip = if sim_tab.is_some() {
+                "Cancel simulation build"
+            } else {
+                "Cancel firmware operation"
+            };
             return group
                 .child(
                     div()
@@ -89,7 +95,7 @@ impl Hub {
                             cx.notify();
                         }))
                         .child(icon("terminal", p.accent))
-                        .when(!icon_only, |el| el.child(progress)),
+                        .when(!icon_only, |el| el.child(build.label)),
                 )
                 .child(
                     div()
@@ -105,12 +111,11 @@ impl Hub {
                         .text_size(ui_px(12.))
                         .text_color(p.red)
                         .hover(move |s| s.bg(p.raised))
-                        .tooltip(|w, cx| {
-                            gpui_component::tooltip::Tooltip::new("Cancel firmware operation")
-                                .build(w, cx)
+                        .tooltip(move |w, cx| {
+                            gpui_component::tooltip::Tooltip::new(cancel_tip).build(w, cx)
                         })
-                        .on_click(cx.listener(|hub, _, _, cx| {
-                            hub.model.deployment.cancel();
+                        .on_click(cx.listener(move |hub, _, _, cx| {
+                            hub.model.cancel_active_build(sim_tab);
                             cx.notify();
                         }))
                         .child(icon("stop", p.red))
@@ -160,7 +165,8 @@ impl Hub {
                 "Run",
                 pipe_blocked.is_none(),
                 run_tip,
-                icons::play_icon(
+                icons::icon_sized(
+                    "play",
                     if pipe_blocked.is_none() {
                         p.green
                     } else {

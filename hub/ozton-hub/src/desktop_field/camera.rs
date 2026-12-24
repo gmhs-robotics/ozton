@@ -33,6 +33,10 @@ impl CameraView {
         }
     }
 
+    pub fn saving(&self) -> bool {
+        matches!(self.capture, Capture::Saving(_))
+    }
+
     pub fn controls(&mut self, ui: &mut Form) {
         ui.toggle(&mut self.compare, "Show video");
     }

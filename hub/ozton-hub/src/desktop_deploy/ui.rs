@@ -93,7 +93,9 @@ impl Hub {
             self.model.deployment.build_search = search_text;
         }
 
-        let live_blocked = self.model.field.usb_active() || self.model.terminal.busy();
+        let live_blocked = self.model.field.usb_active()
+            || self.model.terminal.busy()
+            || self.model.sim_building();
         let busy = self.model.deployment.busy();
         let firmware = self.model.deployment.firmware.clone();
         let logging = self.model.deployment.logging;
@@ -253,21 +255,9 @@ impl Hub {
                                 })),
                         ),
                 )
-                .child(
-                    div()
-                        .w_full()
-                        .h(ui_px(6.))
-                        .rounded_full()
-                        .bg(p.bg)
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .h_full()
-                                .rounded_full()
-                                .bg(p.accent)
-                                .w(relative(fraction.unwrap_or(0.25).clamp(0.03, 1.0))),
-                        ),
-                )
+                .child(crate::desktop_shell::feedback_ui::progress_bar(
+                    fraction, p, p.bg, 6.,
+                ))
         });
 
         // Staged builds card
@@ -890,7 +880,7 @@ fn render_slots_card(
                                 .when(!can_upload, |el| el.opacity(0.5))
                                 .when(can_upload, |el| {
                                     el.cursor_pointer().on_click(cx.listener(|hub, _, _, cx| {
-                                        hub.model.deployment.launch_upload_selected();
+                                        hub.model.start_upload_selected();
                                         cx.notify();
                                     }))
                                 })
@@ -1155,11 +1145,7 @@ fn action_btn(
                     cx.notify();
                 }))
         })
-        .child(if glyph == "play" {
-            crate::desktop_shell::icons::play_icon(fg, 12.).into_any_element()
-        } else {
-            icon(glyph, fg).into_any_element()
-        })
+        .child(icon(glyph, fg))
         .child(label)
 }
 

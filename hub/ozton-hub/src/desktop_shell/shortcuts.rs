@@ -1,4 +1,6 @@
 use super::*;
+mod replay;
+
 #[derive(Default)]
 pub(crate) struct Keys {
     pub active: bool,
@@ -99,6 +101,15 @@ impl Hub {
         }
         self.keys.pressed.insert(k.key.clone());
         self.keys.modifiers = k.modifiers;
+        if m.page == Page::Field {
+            if let Some(id) = m.field.active {
+                if self.handle_replay_key(id, e, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
+        let m = &mut self.model;
         if !e.is_held {
             match (k.modifiers.control || k.modifiers.platform, k.key.as_str()) {
                 (true, ",") => {
@@ -116,7 +127,10 @@ impl Hub {
                 }
                 (true, "r") if k.modifiers.shift && m.pipeline_blocked().is_none() => m.start_run(),
                 (true, "s") if m.page == Page::Behaviors && !m.busy() && m.behaviors.dirty() => {
-                    m.behaviors.save()
+                    match m.behaviors.save() {
+                        Ok(()) => m.succeed("Behavior profiles saved"),
+                        Err(err) => m.fail(err),
+                    }
                 }
                 (false, "delete" | "backspace") if m.page == Page::Behaviors => {
                     m.behaviors.remove()
@@ -144,17 +158,6 @@ impl Hub {
                     }
                     if let Some(v) = self.views.get_mut(&id) {
                         v.dirty = true;
-                    }
-                }
-                (false, "space") if m.page == Page::Field => {
-                    if let Some(tab) = m.field.active.and_then(|id| m.field.tab_mut(id)) {
-                        if let (Source::Replay { .. }, Some(Data::Telemetry(data))) =
-                            (&tab.source, &tab.data)
-                        {
-                            if let Some(s) = &data.session {
-                                tab.replay.transport(s.duration);
-                            }
-                        }
                     }
                 }
                 (true, "s") if m.dirty => {

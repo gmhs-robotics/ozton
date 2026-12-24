@@ -1,8 +1,6 @@
 //! Official 2026-2027 VEX V5 Override initial pin and cup layout in field coordinates
 //! (+X East, +Y North, +Z Up; yaw 0 = North, +CCW).
 
-use core::f64::consts::FRAC_PI_2;
-
 use ozton_field::{
     catalog::initial,
     override_game::pieces::{CUPS, PINS},
@@ -45,7 +43,11 @@ pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
                 .top_m
                 + initial::GOAL_PIN_CLEARANCE_M
         };
-        let tilt = if p.lying { -FRAC_PI_2 } else { 0. };
+        let tilt = if p.lying {
+            initial::LYING_PIN_TILT_DEG.to_radians()
+        } else {
+            0.
+        };
         add_pin(
             field,
             [p.center_m[0], p.center_m[1], z],

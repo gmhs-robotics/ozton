@@ -1,7 +1,25 @@
 use std::{cell::Cell, rc::Rc};
 
 use super::*;
-use crate::desktop_replay::{CubeHit, SceneView};
+use crate::{
+    desktop_replay::{CubeHit, SceneView},
+    scene::{self, PlacementPart},
+};
+
+#[derive(Clone, Copy)]
+pub(super) enum PlacementDrag {
+    Translate { grab_offset_xy: [f32; 2] },
+    Rotate,
+}
+
+impl PlacementDrag {
+    pub(super) fn part(self) -> PlacementPart {
+        match self {
+            Self::Translate { .. } => PlacementPart::Body,
+            Self::Rotate => PlacementPart::Handle,
+        }
+    }
+}
 
 pub(super) enum CameraDrag {
     Orbit {
@@ -199,8 +217,167 @@ impl Hub {
         }
     }
 
+    fn unlocked_sim_pose(&self, id: u64) -> Option<(scene::Pose, scene::Config)> {
+        let tab = self.model.field.tabs.iter().find(|t| t.id == id)?;
+        let Source::Simulation(sim) = &tab.source else {
+            return None;
+        };
+        if sim.locked() {
+            return None;
+        }
+        if let Some(crate::desktop_field::Data::Telemetry(data)) = &tab.data {
+            if data.scene_session(tab.replay.follow_live).is_some() {
+                return None;
+            }
+        }
+        let [x, y, h] = sim.start_pose();
+        Some((
+            scene::Pose {
+                x: x as f32,
+                y: y as f32,
+                h: h as f32,
+            },
+            tab.geometry.cfg.clone(),
+        ))
+    }
+
+    fn begin_start_pose_drag(
+        &mut self,
+        id: u64,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((pose, cfg)) = self.unlocked_sim_pose(id) else {
+            return false;
+        };
+        let Some((origin, step)) = self.views.get(&id).and_then(|pane| pane.pick_ray(position))
+        else {
+            return false;
+        };
+        let Some(hit) = scene::placement::hit_test(origin, step, pose, &cfg) else {
+            return false;
+        };
+        let drag = match hit {
+            PlacementPart::Handle => PlacementDrag::Rotate,
+            PlacementPart::Body => {
+                let grab_offset_xy = scene::placement::ray_ground_point(origin, step, 0.0)
+                    .map_or([0.0, 0.0], |[gx, gy]| [pose.x - gx, pose.y - gy]);
+                PlacementDrag::Translate { grab_offset_xy }
+            }
+        };
+        if let Some(pane) = self.views.get_mut(&id) {
+            pane.placement_drag = Some(drag);
+            pane.placement_hover = Some(hit);
+            pane.dirty = true;
+        }
+        cx.notify();
+        true
+    }
+
+    fn update_start_pose_pointer(
+        &mut self,
+        id: u64,
+        event: &MouseMoveEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if id == 0 {
+            return;
+        }
+        let active_drag = self.views.get(&id).and_then(|pane| pane.placement_drag);
+        if let Some(drag) = active_drag {
+            if event.pressed_button != Some(MouseButton::Left) {
+                self.finish_start_pose_drag(id, cx);
+                return;
+            }
+            let Some((pose, cfg)) = self.unlocked_sim_pose(id) else {
+                self.finish_start_pose_drag(id, cx);
+                return;
+            };
+            let Some((origin, step)) = self
+                .views
+                .get(&id)
+                .and_then(|pane| pane.pick_ray(event.position))
+            else {
+                return;
+            };
+            let updated = match drag {
+                PlacementDrag::Translate { grab_offset_xy } => {
+                    scene::placement::ray_ground_point(origin, step, 0.0).map(|[gx, gy]| {
+                        (
+                            f64::from(gx + grab_offset_xy[0]),
+                            f64::from(gy + grab_offset_xy[1]),
+                            f64::from(pose.h),
+                        )
+                    })
+                }
+                PlacementDrag::Rotate => scene::placement::ray_ground_point(origin, step, 0.024)
+                    .and_then(|target| {
+                        let mut h = scene::placement::heading_toward(
+                            [pose.x, pose.y],
+                            target,
+                            cfg.clockwise_heading,
+                        )?;
+                        if event.modifiers.shift {
+                            let step_rad = 15.0_f32.to_radians();
+                            h = (h / step_rad).round() * step_rad;
+                        }
+                        Some((f64::from(pose.x), f64::from(pose.y), f64::from(h)))
+                    }),
+            };
+            if let Some((x, y, h)) = updated {
+                if let Some(tab) = self.model.field.tab_mut(id) {
+                    if let Source::Simulation(sim) = &mut tab.source {
+                        if sim.set_start_pose(x, y, h) {
+                            let next = sim.start_pose().map(|v| v as f32);
+                            if let Some(crate::desktop_field::Data::Telemetry(data)) = &mut tab.data
+                            {
+                                data.fallback_pose = Some(next);
+                            }
+                            if let Some(pane) = self.views.get_mut(&id) {
+                                pane.dirty = true;
+                            }
+                            cx.notify();
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        if event.pressed_button.is_some() {
+            return;
+        }
+        let next_hover = self.unlocked_sim_pose(id).and_then(|(pose, cfg)| {
+            let (origin, step) = self.views.get(&id)?.pick_ray(event.position)?;
+            scene::placement::hit_test(origin, step, pose, &cfg)
+        });
+        if let Some(pane) = self.views.get_mut(&id) {
+            if pane.placement_hover != next_hover {
+                pane.placement_hover = next_hover;
+                pane.dirty = true;
+                cx.notify();
+            }
+        }
+    }
+
+    fn finish_start_pose_drag(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(pane) = self.views.get_mut(&id) {
+            if pane.placement_drag.take().is_some() {
+                pane.dirty = true;
+                cx.notify();
+            }
+        }
+    }
+
     pub(super) fn gestures(&self, id: u64, focus: &FocusHandle, cx: &mut Context<Self>) -> Div {
         let mut area = div().absolute().inset_0().size_full().track_focus(focus);
+        if let Some(pane) = self.views.get(&id) {
+            if pane.placement_drag.is_some() {
+                area = area.cursor_grabbing();
+            } else if pane.placement_hover.is_some() {
+                area = area.cursor_grab();
+            }
+        }
         let view = cx.weak_entity();
         area = area.child(
             canvas(
@@ -212,6 +389,7 @@ impl Hub {
                         if phase == DispatchPhase::Capture {
                             let _ = view_move.update(cx, |hub, cx| {
                                 hub.move_camera(id, event, cx);
+                                hub.update_start_pose_pointer(id, event, cx);
                                 if id == 0 && hub.model.robot_ui.connecting_from.is_some() {
                                     hub.model.robot_ui.pointer_in_viewport = hub
                                         .views
@@ -224,8 +402,10 @@ impl Hub {
                     });
                     window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                         if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                            let _ =
-                                view_up.update(cx, |hub, cx| hub.finish_cube_drag(id, event, cx));
+                            let _ = view_up.update(cx, |hub, cx| {
+                                hub.finish_cube_drag(id, event, cx);
+                                hub.finish_start_pose_drag(id, cx);
+                            });
                         }
                     });
                 },
@@ -241,6 +421,13 @@ impl Hub {
                     focus.focus(window, cx);
                     if id != 0 {
                         hub.model.field.focus(id);
+                        if button == MouseButton::Left
+                            && hub.begin_start_pose_drag(id, event.position, cx)
+                        {
+                            cx.stop_propagation();
+                            cx.notify();
+                            return;
+                        }
                     } else if button == MouseButton::Left {
                         hub.handle_robot_viewport_click(event.position, event.modifiers.shift);
                     }

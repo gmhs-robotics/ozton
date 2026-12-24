@@ -11,7 +11,12 @@ use crate::{
 };
 
 impl SimConfigPanel {
-    pub(super) fn import_ui(&mut self, ui: &mut Form, root: &Path) {
+    pub(super) fn import_ui(
+        &mut self,
+        ui: &mut Form,
+        root: &Path,
+        feedback: &mut crate::desktop_feedback::Feedback,
+    ) {
         let busy = self.import_rx.is_some();
         ui.enabled(!busy, |ui| {
             ui.row(|ui| {
@@ -29,11 +34,17 @@ impl SimConfigPanel {
                         .and_then(|reference| Ok((reference, OnshapeConfig::load()?)))
                     {
                         Ok((reference, config)) => {
-                            self.start_import("Fetching Onshape assembly…", move || {
+                            let status = "Fetching Onshape assembly…";
+                            feedback.info(status.into());
+                            self.start_import(status, move || {
                                 PreparedImport::from_onshape(&config, &reference, &project_root)
                             });
                         }
-                        Err(error) => self.status_msg = Some((false, error.to_string())),
+                        Err(error) => {
+                            let msg = error.to_string();
+                            feedback.error(msg.clone());
+                            self.status_msg = Some((false, msg));
+                        }
                     }
                 }
                 if ui.button(if self.dirty {
@@ -44,14 +55,13 @@ impl SimConfigPanel {
                 {
                     self.status_msg = None;
                     self.reload(root);
+                    feedback.info("Reloaded robot model".into());
                 }
             });
         });
         if busy {
-            ui.row(|ui| {
-                ui.weak("Working…");
-                ui.label("Fetching Onshape assembly, mass properties, and GLB…");
-            });
+            ui.label("Fetching Onshape assembly, mass properties, and GLB…");
+            crate::desktop_feedback::progress(ui, 0., None);
         }
     }
 

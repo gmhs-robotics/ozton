@@ -234,8 +234,9 @@ impl Hub {
                         if active { p.accent } else { p.muted },
                     ))
                     .child(div().flex_1().truncate().child(tab.title()))
-                    .on_click(cx.listener(move |hub, _, _, cx| {
+                    .on_click(cx.listener(move |hub, _, w, cx| {
                         hub.menu = None;
+                        hub.focus.focus(w, cx);
                         hub.model.page = Page::Field;
                         hub.model.field.focus(id);
                         cx.notify();

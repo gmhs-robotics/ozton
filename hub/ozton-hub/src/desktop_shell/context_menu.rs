@@ -511,11 +511,16 @@ impl Hub {
                     }
                 },
             ),
-            act("Jump to start", Some("rewind"), None, move |hub, _, _| {
-                if let Some(r) = hub.model.replay(id) {
-                    r.seek(0.);
-                }
-            }),
+            act(
+                "Jump to start",
+                Some("rewind"),
+                Some("0"),
+                move |hub, _, _| {
+                    if let Some(r) = hub.model.replay(id) {
+                        r.seek(0.);
+                    }
+                },
+            ),
         ];
         items.push(MenuItem::Separator);
         items.push(MenuItem::Header("SPEED"));
@@ -526,7 +531,7 @@ impl Hub {
             .iter()
             .find(|t| t.id == id)
             .map_or(1.0, |t| t.replay.speed);
-        for rate in [0.25_f64, 0.5, 1.0, 2.0, 4.0] {
+        for rate in crate::desktop_replay::PLAYBACK_SPEEDS {
             items.push(toggle(
                 format!("{rate}×"),
                 (cur - rate).abs() < 0.01,

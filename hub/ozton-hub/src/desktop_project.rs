@@ -29,14 +29,15 @@ impl App {
         let ortho = self.prefs.default_orthographic();
         let detail = self.prefs.render_detail();
         let reflections = self.prefs.render_reflections();
+        let shadows = self.prefs.render_shadows();
         let full_cad = self.prefs.render_full_cad();
         let stats = self.prefs.show_render_stats();
         self.preview_field = self.prefs.show_preview_field();
         self.preview
-            .apply_render_prefs(ortho, detail, reflections, full_cad, stats);
+            .apply_render_prefs(ortho, detail, reflections, shadows, full_cad, stats);
         for tab in &mut self.field.tabs {
             tab.replay
-                .apply_render_prefs(ortho, detail, reflections, full_cad, stats);
+                .apply_render_prefs(ortho, detail, reflections, shadows, full_cad, stats);
         }
     }
 

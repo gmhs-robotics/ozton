@@ -102,11 +102,15 @@ impl Hub {
                             if let Some(root) = hub.model.deployment.root.clone() {
                                 match ozton_analysis::deploy::clean_artifacts(&root) {
                                     Ok(n) => {
-                                        hub.model.deployment.status =
-                                            format!("Cleaned {n} staged build(s)");
+                                        let msg = format!("Cleaned {n} staged build(s)");
+                                        hub.model.deployment.status = msg.clone();
                                         hub.model.deployment.refresh();
+                                        hub.model.succeed(msg);
                                     }
-                                    Err(e) => hub.model.deployment.status = e,
+                                    Err(e) => {
+                                        hub.model.deployment.status = e.clone();
+                                        hub.model.fail(e);
+                                    }
                                 }
                             }
                             cx.notify();
@@ -295,7 +299,7 @@ impl Hub {
                                                 cx.stop_propagation();
                                                 hub.model.deployment.selected =
                                                     Some(id_upload.clone());
-                                                hub.model.deployment.launch_upload_selected();
+                                                hub.model.start_upload_selected();
                                                 cx.notify();
                                             })),
                                     )
@@ -328,11 +332,16 @@ impl Hub {
                                                     &root, &id_delete,
                                                 ) {
                                                     Ok(()) => {
-                                                        hub.model.deployment.status =
+                                                        let msg =
                                                             format!("Deleted build {id_delete}");
+                                                        hub.model.deployment.status = msg.clone();
                                                         hub.model.deployment.refresh();
+                                                        hub.model.succeed(msg);
                                                     }
-                                                    Err(e) => hub.model.deployment.status = e,
+                                                    Err(e) => {
+                                                        hub.model.deployment.status = e.clone();
+                                                        hub.model.fail(e);
+                                                    }
                                                 }
                                             }
                                         }
@@ -404,6 +413,7 @@ impl Hub {
                                 |hub| {
                                     hub.model.deployment.confirm_clean = false;
                                     hub.model.deployment.refresh();
+                                    hub.model.notify("Staged builds refreshed");
                                 },
                             ))
                             .child(clean_btn),

@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 mod discovery;
 pub use discovery::{Firmware, discover};
 mod process;
-pub use process::cargo_progress;
+pub use process::{cargo_progress, run as run_streaming};
 use process::run;
 mod build;
 pub use build::{build, build_cancellable};

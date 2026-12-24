@@ -19,8 +19,8 @@ pub struct Model {
 struct Part {
     mesh: Mesh,
     normals: Vec<Vec3>,
-
     material: String,
+    axis: usize,
 }
 impl Model {
     pub fn load(path: &Path) -> Result<Self, String> {
@@ -66,7 +66,7 @@ impl Model {
                 } else {
                     let mut v =
                         Vertex::lit(vertex.position, normal, color, finish.metal, finish.rough);
-                    v.material = surface_params(finish, 0);
+                    v.material = surface_params(finish, part.axis);
                     v
                 };
             }
@@ -120,6 +120,38 @@ fn walk(
                     triangle.swap(1, 2);
                 }
             }
+            let (min, max) = positions.iter().fold(
+                (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+                |(lo, hi), &p| (lo.min(p), hi.max(p)),
+            );
+            let extent = max - min;
+            let axis = if extent.x >= extent.y.max(extent.z) {
+                0
+            } else if extent.y >= extent.z {
+                1
+            } else {
+                2
+            };
+            if let Some(supplied) = supplied_normals.as_ref() {
+                if positions.len() <= usize::from(u16::MAX) && supplied.len() == positions.len() {
+                    let vertices = positions
+                        .into_iter()
+                        .map(|p| Vertex::new2(p, Vec2::ZERO, WHITE))
+                        .collect();
+                    let indices = indices.into_iter().map(|i| i as u16).collect();
+                    output.push(Part {
+                        mesh: Mesh {
+                            vertices,
+                            indices,
+                            texture: None,
+                        },
+                        normals: supplied.clone(),
+                        material: name,
+                        axis,
+                    });
+                    continue;
+                }
+            }
             let faces = surface::prepare(&positions, &indices)?;
             for chunk in faces.chunks(usize::from(u16::MAX) / 3) {
                 let mut vertices = Vec::with_capacity(chunk.len() * 3);
@@ -140,6 +172,7 @@ fn walk(
                     },
                     normals,
                     material: name.clone(),
+                    axis,
                 });
             }
         }

@@ -2,6 +2,7 @@
 use std::collections::HashMap;
 
 pub(crate) use scene_view::SceneView;
+pub(crate) use timeline::PLAYBACK_SPEEDS;
 pub(crate) use view_cube::CubeHit;
 
 use crate::{render3d::*, scene, Form};
@@ -112,12 +113,14 @@ impl Replay {
         orthographic: bool,
         detail: bool,
         reflections: bool,
+        shadows: bool,
         full_cad: bool,
         show_stats: bool,
     ) {
         self.orthographic = orthographic;
         self.effects.detail = detail;
         self.effects.reflections = reflections;
+        self.effects.shadows = shadows;
         self.effects.full_cad = full_cad;
         self.show_statistics = show_stats;
     }

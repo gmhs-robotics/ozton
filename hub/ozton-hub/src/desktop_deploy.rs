@@ -480,6 +480,8 @@ impl App {
     pub(crate) fn build_blocked(&self) -> Option<&'static str> {
         if self.terminal.busy() {
             Some("Wait for the terminal command to finish")
+        } else if self.sim_building() {
+            Some("Wait for the simulation build to finish")
         } else if self.description.has_changes() {
             Some("Save the robot model in Robot setup before building")
         } else if self.dirty {
@@ -536,6 +538,19 @@ impl App {
         }
         self.terminal.reveal();
         self.deployment.launch(Operation::BuildUploadAndRun);
+    }
+
+    pub(crate) fn start_upload_selected(&mut self) {
+        if let Some(reason) = self.build_blocked().or_else(|| {
+            self.field
+                .usb_active()
+                .then_some("Disconnect the Live USB capture before uploading")
+        }) {
+            self.fail(reason);
+            return;
+        }
+        self.terminal.reveal();
+        self.deployment.launch_upload_selected();
     }
 
     pub(crate) fn start_build(&mut self) {

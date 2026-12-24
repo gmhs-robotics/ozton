@@ -8,6 +8,7 @@ mod deploy_bar;
 mod detached;
 mod device_bar;
 mod dialogs;
+pub(crate) mod feedback_ui;
 pub(crate) mod form;
 mod gestures;
 mod header;
@@ -99,6 +100,7 @@ pub(crate) fn run() {
     gpui_platform::application().run(|cx| {
         gpui_component::init(cx);
         crate::theme::init_fonts(cx);
+        icons::init_fonts(cx);
         crate::theme::apply_fonts(cx);
         let bounds = Bounds::centered(None, size(px(1340.), px(840.)), cx);
         cx.open_window(
@@ -135,6 +137,8 @@ pub(crate) fn run() {
                                     || hub.has_view_transitions()
                                 {
                                     16
+                                } else if hub.model.active_task().is_some() {
+                                    32
                                 } else {
                                     100
                                 }
@@ -247,6 +251,7 @@ impl Render for Hub {
             cx.notify();
         }
         self.fields.finish();
+        let toasts = self.render_toasts(p, cx);
         let ctx_menu = self.render_context_menu(p, window, cx);
         let panel_drag_target = self.panel_drag.as_ref().map(|d| d.target);
         div()
@@ -308,6 +313,7 @@ impl Render for Hub {
                 }),
             )
             .child(content)
+            .children(toasts)
             .children(ctx_menu)
     }
 }

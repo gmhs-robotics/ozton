@@ -6,6 +6,7 @@ impl Frame {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         renderer: &mut SceneRenderer,
+        shadow_draws: Option<&[MeshDraw]>,
     ) -> Result<crate::render3d::presentation::Image, String> {
         use wgpu::util::DeviceExt;
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -108,6 +109,36 @@ impl Frame {
             }
         }
 
+        let prepared_shadow = shadow_draws.map(|draws| {
+            let map_size = renderer
+                .targets
+                .get(&self.target_key)
+                .map_or(shadow::SHADOW_MAP_SIZE, |t| t.shadow.size);
+            PreparedShadow::prepare(
+                draws,
+                &self.pass.triangles,
+                self.pass.effects.full_cad,
+                map_size,
+            )
+        });
+        if let (Some(draws), Some(prepared)) = (shadow_draws, prepared_shadow.as_ref()) {
+            if prepared.enabled() {
+                PreparedShadow::upload_missing_meshes(
+                    device,
+                    draws,
+                    self.pass.effects.full_cad,
+                    prepared.fit.params[1],
+                    &mut renderer.meshes,
+                );
+            }
+        }
+        let (light_view_proj, shadow_params) = prepared_shadow
+            .as_ref()
+            .filter(|p| p.enabled())
+            .map_or((Mat4::IDENTITY, [0.0; 4]), |p| {
+                (p.fit.light_view_proj, p.fit.params)
+            });
+
         let vp_wgpu = GL_TO_WGPU * self.pass.view_proj;
         let eye = self.pass.camera_pos;
         let luma = 0.2126 * self.bg[0] + 0.7152 * self.bg[1] + 0.0722 * self.bg[2];
@@ -126,6 +157,8 @@ impl Frame {
                 self.scale_factor,
                 if luma < 0.5 { 1.0 } else { 0.0 },
             ],
+            light_view_proj: light_view_proj.to_cols_array_2d(),
+            shadow_params,
         };
 
         // Partition static meshes into:
@@ -245,6 +278,19 @@ impl Frame {
         target
             .dyn_line_buf
             .write(device, queue, bytemuck::cast_slice(&self.pass.lines));
+
+        if let Some(prepared) = prepared_shadow.as_ref() {
+            prepared.render(
+                device,
+                queue,
+                &mut encoder,
+                &mut target.shadow,
+                &target.dyn_tri_buf,
+                self.pass.triangles.len() as u32,
+                &renderer.shadow,
+                &renderer.meshes,
+            );
+        }
 
         let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ozton-3d-offscreen-pass"),

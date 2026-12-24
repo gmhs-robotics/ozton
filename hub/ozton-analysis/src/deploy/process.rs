@@ -39,7 +39,7 @@ pub fn cargo_progress(line: &str) -> Option<(u32, u32)> {
     (total > 0 && done <= total).then_some((done, total))
 }
 
-pub(super) fn run(
+pub fn run(
     mut cmd: Command,
     cancel: Option<&Arc<AtomicBool>>,
     mut on_line: impl FnMut(bool, &str),
@@ -63,13 +63,20 @@ pub(super) fn run(
     };
     let r1 = reader(Box::new(stdout), false, a);
     let r2 = reader(Box::new(stderr), true, b);
-    for (e, line) in rx {
+    loop {
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             let _ = child.kill();
             let _ = child.wait();
+            drop(rx);
+            let _ = r1.join();
+            let _ = r2.join();
             return Err("Operation cancelled".into());
         }
-        on_line(e, &line);
+        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+            Ok((e, line)) => on_line(e, &line),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
     }
     let _ = r1.join();
     let _ = r2.join();

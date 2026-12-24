@@ -13,6 +13,7 @@ mod diagram;
 mod inputs;
 mod layout;
 mod media;
+mod slider;
 pub(crate) mod units;
 
 #[derive(Default)]
@@ -25,6 +26,7 @@ pub(super) struct Fields {
     expanded: HashMap<u64, bool>,
     unit_choices: HashMap<u64, usize>,
     inputs: HashMap<u64, inputs::Field>,
+    sliders: HashMap<u64, slider::StepSlider>,
     used: HashSet<u64>,
 }
 impl Fields {
@@ -32,6 +34,7 @@ impl Fields {
         self.action = None;
         self.diagram_press = None;
         self.inputs.retain(|key, _| self.used.contains(key));
+        self.sliders.retain(|key, _| self.used.contains(key));
         self.used.clear();
     }
 }

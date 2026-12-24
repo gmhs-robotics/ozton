@@ -186,8 +186,18 @@ impl Gpu {
             .size
             .map(|v| ((v as f32 * factor).round() as u32).max(1));
         let [w, h] = frame.size;
+        let shadow_draws = frame
+            .pass
+            .effects
+            .shadows
+            .then(|| frame.pass.static_draws.clone());
         let stats = lod::select(&mut frame.pass, emath::vec2(w as f32, h as f32));
-        let image = frame.draw(&self.device, &self.queue, &mut self.renderer)?;
+        let image = frame.draw(
+            &self.device,
+            &self.queue,
+            &mut self.renderer,
+            shadow_draws.as_deref(),
+        )?;
         Ok((image, stats, Picking::from_pass(frame.pass)))
     }
 }

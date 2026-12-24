@@ -1,6 +1,6 @@
 # Display swatches are sRGB. Roughness and metalness are linear glTF factors.
 # Representative finishes, not measured BRDFs. Geometry and markings come from CAD.
-aluminum = { rgb = 0xd2d4d7, metal = 1.0, rough = 0.34, surface = "brushed" }
+aluminum = { rgb = 0xd2d4d7, metal = 0.35, rough = 0.52, surface = "brushed" }
 steel = { rgb = 0xb5bac0, metal = 1.0, rough = 0.29, surface = "machined" }
 zinc = { rgb = 0xb9babe, metal = 1.0, rough = 0.39, surface = "machined" }
 brass = { rgb = 0xe0b457, metal = 1.0, rough = 0.32, surface = "machined" }

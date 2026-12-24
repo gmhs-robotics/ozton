@@ -220,6 +220,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         keywords: "specular reflections lighting render quality",
     },
     SearchItem {
+        id: "viewport-shadows",
+        section: SettingsSection::Viewport,
+        title: "Shadows",
+        keywords: "directional shadow map lighting grounding render quality",
+    },
+    SearchItem {
         id: "viewport-full-cad",
         section: SettingsSection::Viewport,
         title: "Full CAD geometry",

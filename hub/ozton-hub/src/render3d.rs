@@ -206,7 +206,7 @@ pub(crate) struct TexturedDraw {
     pub indices: Vec<u16>,
 }
 
-type MeshDraw = (Arc<GpuMeshData>, Mat4, Option<Color>);
+pub(super) type MeshDraw = (Arc<GpuMeshData>, Mat4, Option<Color>);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -268,6 +268,7 @@ thread_local! {
 pub struct Effects {
     pub detail: bool,
     pub reflections: bool,
+    pub shadows: bool,
     pub full_cad: bool,
 }
 
@@ -427,6 +428,10 @@ pub fn draw_cube(position: Vec3, size: Vec3, _texture: Option<&Texture2D>, color
 }
 
 pub fn draw_box(transform: Mat4, size: Vec3, color: Color) {
+    draw_lit_box(transform, size, color, 0.12, 0.45);
+}
+
+pub fn draw_lit_box(transform: Mat4, size: Vec3, color: Color, metallic: f32, roughness: f32) {
     let h = size * 0.5;
     let c = color.to_f32_array();
     let corners = [
@@ -460,11 +465,22 @@ pub fn draw_box(transform: Mat4, size: Vec3, color: Color) {
                         corners[idx].to_array(),
                         normal.to_array(),
                         c,
-                        0.12,
-                        0.45,
+                        metallic,
+                        roughness,
                     ));
                 }
             }
+        }
+    });
+}
+
+pub fn draw_lit_triangles(vertices: &[GpuVertex]) {
+    if vertices.is_empty() {
+        return;
+    }
+    ACTIVE_PASS.with(|cell| {
+        if let Some(pass) = cell.borrow_mut().as_mut() {
+            pass.triangles.extend_from_slice(vertices);
         }
     });
 }

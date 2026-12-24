@@ -11,6 +11,8 @@ pub(super) struct Pane {
     pub dirty: bool,
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
     pub drag: Option<super::gestures::CameraDrag>,
+    pub placement_hover: Option<crate::scene::PlacementPart>,
+    pub placement_drag: Option<super::gestures::PlacementDrag>,
     pub right_down: Option<Point<Pixels>>,
     pub cube_hover: Option<CubeHit>,
     pub focus: Option<FocusHandle>,
@@ -19,6 +21,7 @@ pub(super) struct Pane {
     matrix: Option<glam::Mat4>,
     pending_matrix: Option<glam::Mat4>,
     last_size: [u32; 2],
+    last_scene: Option<(Option<crate::scene::FieldLayout>, Option<[f32; 3]>, bool)>,
     revision: (String, bool),
     time: f64,
     video: Option<Arc<RenderImage>>,
@@ -180,6 +183,7 @@ impl Hub {
         let m = &mut self.model;
         let mut video = None;
         let mut telemetry = None;
+        let mut scene_key = None;
         let (geometry, time, continuous) = if id == 0 {
             (&m.preview_geometry, 0., false)
         } else {
@@ -195,6 +199,9 @@ impl Hub {
                     }
                 }
                 (_, Some(Data::Telemetry(data))) => {
+                    let show_handle = matches!(&tab.source, Source::Simulation(sim) if !sim.locked())
+                        && data.scene_session(tab.replay.follow_live).is_none();
+                    scene_key = Some((data.layout, data.fallback_pose, show_handle));
                     if let Some(session) = &data.session {
                         telemetry = Some((session.duration, data.streaming));
                     }
@@ -210,8 +217,13 @@ impl Hub {
         }
         let (revision, loaded) = geometry.revision();
         let pixels = size.map(|v| (v * w.scale_factor()).round() as u32);
+        let placement_state = crate::scene::PlacementState {
+            hover: pane.placement_hover,
+            active: pane.placement_drag.map(|d| d.part()),
+        };
         pane.dirty |= pixels != pane.last_size
             || pane.time != time
+            || pane.last_scene != scene_key
             || pane.revision.0 != revision
             || pane.revision.1 != loaded
             || continuous
@@ -222,6 +234,7 @@ impl Hub {
         if pane.dirty && !pane.gpu.pending() && pixels.iter().all(|&v| v > 1) {
             pane.last_size = pixels;
             pane.time = time;
+            pane.last_scene = scene_key;
             pane.revision = (revision.to_owned(), loaded);
             pane.dirty = false;
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
@@ -266,6 +279,18 @@ impl Hub {
                                         );
                                         return;
                                     }
+                                }
+                                if matches!(&tab.source, Source::Simulation(sim) if !sim.locked())
+                                    && data.scene_session(tab.replay.follow_live).is_none()
+                                {
+                                    tab.replay.render_start_placement(
+                                        rect,
+                                        &tab.geometry,
+                                        data.fallback_pose.unwrap_or_default(),
+                                        data.layout.unwrap_or(crate::scene::FieldLayout::Match),
+                                        placement_state,
+                                    );
+                                    return;
                                 }
                                 tab.replay.render_data(rect, data, &tab.geometry);
                             }

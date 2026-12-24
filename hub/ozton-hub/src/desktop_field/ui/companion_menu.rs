@@ -4,7 +4,11 @@ use super::super::Workspace;
 use crate::{clipboard, companion, Form};
 
 impl Workspace {
-    pub(crate) fn companion_menu(&mut self, ui: &mut Form) {
+    pub(crate) fn companion_menu(
+        &mut self,
+        ui: &mut Form,
+        feedback: &mut crate::desktop_feedback::Feedback,
+    ) {
         if let Some(listener) = &self.listener {
             let url = listener.url();
             ui.monospace(&url);
@@ -16,7 +20,10 @@ impl Workspace {
                         self.pairing_code = Some(code);
                         self.listener_error.clear();
                     }
-                    Err(error) => self.listener_error = error.into(),
+                    Err(error) => {
+                        feedback.error(error.into());
+                        self.listener_error = error.into();
+                    }
                 }
             }
             if self.publishers.is_empty() {
@@ -28,14 +35,26 @@ impl Workspace {
             }
             ui.menu("Manual pairing", |ui| {
                 if ui.button("Copy Hub URL") {
-                    clipboard::set_text(&url);
+                    if clipboard::set_text(&url) {
+                        feedback.success("Hub URL copied".into());
+                    } else {
+                        feedback.error("Clipboard unavailable".into());
+                    }
                 }
                 if ui.button("Copy pairing token") {
-                    clipboard::set_text(&listener.token);
+                    if clipboard::set_text(&listener.token) {
+                        feedback.success("Pairing token copied".into());
+                    } else {
+                        feedback.error("Clipboard unavailable".into());
+                    }
                 }
                 if let Some(fingerprint) = &listener.certificate_fingerprint {
                     if ui.button("Copy certificate fingerprint") {
-                        clipboard::set_text(fingerprint);
+                        if clipboard::set_text(fingerprint) {
+                            feedback.success("Certificate fingerprint copied".into());
+                        } else {
+                            feedback.error("Clipboard unavailable".into());
+                        }
                     }
                 }
             });
@@ -43,6 +62,7 @@ impl Workspace {
                 self.stop_listener();
                 self.pairing_code = None;
                 self.listener_error.clear();
+                feedback.info("Companion listener stopped".into());
             }
         } else if let Some(project) = &self.companion_project {
             address_picker(ui, &mut self.listen_address);
@@ -61,8 +81,12 @@ impl Workspace {
                     Ok(listener) => {
                         self.listener = Some(listener);
                         self.listener_error.clear();
+                        feedback.success("Companion listener started".into());
                     }
-                    Err(error) => self.listener_error = error,
+                    Err(error) => {
+                        feedback.error(error.clone());
+                        self.listener_error = error;
+                    }
                 }
             }
         } else {
