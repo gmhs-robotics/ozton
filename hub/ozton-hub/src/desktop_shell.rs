@@ -26,9 +26,11 @@ mod sessions;
 mod settings;
 mod shortcuts;
 mod terminal_panel;
+mod titlebar;
 mod toolbar;
 mod transport;
 mod viewport;
+mod window_controls;
 use icons::{brand, icon};
 pub(crate) use pages::Page;
 pub(crate) use shortcuts::Keys;
@@ -82,6 +84,7 @@ pub(crate) struct Hub {
     runs_search: Option<Entity<gpui_component::input::InputState>>,
     runs_sort: runs_ui::RunSort,
     runs_confirm_delete: Option<PathBuf>,
+    titlebar: titlebar::TitlebarState,
     last: Instant,
     last_palette: Option<Palette>,
     system_light: bool,
@@ -102,7 +105,7 @@ pub(crate) fn run() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(640.), px(420.))),
-                ..Default::default()
+                ..titlebar::main_window_options()
             },
             |window, cx| {
                 window.set_window_title("Ozton Hub");
@@ -164,6 +167,7 @@ pub(crate) fn run() {
                         runs_search: None,
                         runs_sort: runs_ui::RunSort::Newest,
                         runs_confirm_delete: None,
+                        titlebar: titlebar::TitlebarState::new(window, cx),
                         last: Instant::now(),
                         last_palette: None,
                         system_light: is_system_light(window),
@@ -171,15 +175,7 @@ pub(crate) fn run() {
                 });
                 let weak = hub.downgrade();
                 window.on_window_should_close(cx, move |_, cx| {
-                    weak.update(cx, |hub, cx| {
-                        hub.model.request_close();
-                        cx.notify();
-                        if hub.model.exit {
-                            cx.quit();
-                        }
-                        hub.model.exit
-                    })
-                    .unwrap_or(true)
+                    weak.update(cx, Hub::request_window_close).unwrap_or(true)
                 });
                 cx.new(|cx| Root::new(hub, window, cx))
             },
@@ -188,6 +184,17 @@ pub(crate) fn run() {
         cx.activate(true);
     });
 }
+impl Hub {
+    fn request_window_close(&mut self, cx: &mut Context<Self>) -> bool {
+        self.model.request_close();
+        cx.notify();
+        if self.model.exit {
+            cx.quit();
+        }
+        self.model.exit
+    }
+}
+
 impl Render for Hub {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let dt = self.last.elapsed().as_secs_f64();
