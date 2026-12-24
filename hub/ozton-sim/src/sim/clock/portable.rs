@@ -68,7 +68,7 @@ pub fn is_sprint() -> bool {
     matches!(speed_mode(), SimSpeed::Sprint)
 }
 
-pub fn now_ns() -> u64 {
+pub fn raw_now_ns() -> u64 {
     clock().time_at(elapsed()).as_nanos() as u64
 }
 
