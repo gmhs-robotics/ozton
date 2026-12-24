@@ -26,6 +26,7 @@ pub(crate) struct Preferences {
     pub(crate) show_preview_field: Option<bool>,
     pub(crate) render_detail: Option<bool>,
     pub(crate) render_reflections: Option<bool>,
+    pub(crate) render_shadows: Option<bool>,
     pub(crate) render_full_cad: Option<bool>,
     pub(crate) show_render_stats: Option<bool>,
     pub(crate) default_slot: Option<u8>,
@@ -86,6 +87,9 @@ impl Preferences {
     pub(crate) fn render_reflections(&self) -> bool {
         self.render_reflections.unwrap_or(true)
     }
+    pub(crate) fn render_shadows(&self) -> bool {
+        self.render_shadows.unwrap_or(true)
+    }
     pub(crate) fn render_full_cad(&self) -> bool {
         self.render_full_cad.unwrap_or(false)
     }
@@ -130,6 +134,7 @@ impl Preferences {
             || self.show_preview_field()
             || !self.render_detail()
             || !self.render_reflections()
+            || !self.render_shadows()
             || self.render_full_cad()
             || self.show_render_stats()
             || self.default_slot.is_some()

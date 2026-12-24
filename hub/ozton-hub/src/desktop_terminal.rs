@@ -303,8 +303,23 @@ impl Terminal {
 
 impl App {
     pub(crate) fn sync_terminal(&mut self) {
+        let was_cmd_busy = self.terminal.busy();
         self.terminal.poll();
-        let busy = self.deployment.busy();
+        if was_cmd_busy && !self.terminal.busy() {
+            let (sequence, all_lines) = journal::snapshot();
+            let last_term = all_lines
+                .iter()
+                .rev()
+                .find(|line| line.starts_with("[terminal] "))
+                .map(|s| s.as_str());
+            let _ = sequence;
+            match last_term.map(classify_line) {
+                Some(LineKind::Error) => self.fail("Terminal command failed"),
+                Some(_) => self.succeed("Terminal command finished"),
+                None => {}
+            }
+        }
+        let busy = self.deployment.busy() || self.sim_building();
         if busy && !self.terminal.was_deploying {
             self.terminal.reveal();
         }

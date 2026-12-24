@@ -8,11 +8,34 @@ impl Form<'_, '_> {
                 .w_full()
                 .bg(self.p.raised)
                 .rounded_full()
+                .overflow_hidden()
                 .child(
                     div()
                         .h_full()
                         .rounded_full()
-                        .w(relative(value.clamp(0., 1.)))
+                        .w(relative(value.clamp(0.03, 1.)))
+                        .bg(self.p.accent),
+                ),
+        )
+    }
+    pub fn progress_indeterminate(&mut self) {
+        let offset = crate::desktop_feedback::indeterminate_offset();
+        self.push(
+            div()
+                .h(px(5.))
+                .w_full()
+                .bg(self.p.raised)
+                .rounded_full()
+                .overflow_hidden()
+                .relative()
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(relative(offset))
+                        .w(relative(0.32))
+                        .rounded_full()
                         .bg(self.p.accent),
                 ),
         )

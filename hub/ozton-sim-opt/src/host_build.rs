@@ -1,9 +1,11 @@
 //! Build the project's V5 application against the host simulation SDK.
 
 use std::{
+    collections::VecDeque,
     fs, io,
     path::{Path, PathBuf},
     process::Command,
+    sync::{Arc, atomic::AtomicBool},
 };
 
 use serde_json::Value;
@@ -12,6 +14,15 @@ use crate::OptError;
 
 /// Check the current sources with Cargo every run and reuse its incremental artifacts.
 pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
+    build_host_sim_binary_streaming(project_root, None, |_| {})
+}
+
+/// Stream Cargo diagnostics and progress while building the host simulation binary.
+pub fn build_host_sim_binary_streaming(
+    project_root: &Path,
+    cancel: Option<Arc<AtomicBool>>,
+    mut on_line: impl FnMut(&str),
+) -> Result<PathBuf, OptError> {
     let root = project_root.canonicalize()?;
     let manifest_path = root.join("Cargo.toml").canonicalize()?;
     let manifest: toml::Table = fs::read_to_string(&manifest_path)?
@@ -41,6 +52,9 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
     );
     let mut cmd = cargo_command(&root)?;
     cmd.env("CARGO_RESOLVER_LOCKFILE_PATH", host_lock)
+        .env("CARGO_TERM_PROGRESS_WHEN", "always")
+        .env("CARGO_TERM_PROGRESS_WIDTH", "100")
+        .env("CARGO_TERM_COLOR", "never")
         .args(["build", "--target", target])
         .arg("--target-dir")
         .arg(target_dir)
@@ -86,34 +100,67 @@ pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
         cmd.args(["--features", "logging"]);
     }
 
-    let output = cmd
-        .output()
-        .map_err(|error| OptError::Sim(format!("Could not run Cargo: {error}")))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let tail: Vec<_> = stderr.lines().rev().take(24).collect();
-        let details = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+    let mut executables = Vec::new();
+    let mut stderr_tail = VecDeque::new();
+    let ok = ozton_analysis::deploy::run_streaming(cmd, cancel.as_ref(), |is_err, line| {
+        if !is_err && let Ok(message) = serde_json::from_str::<Value>(line) {
+            if message.get("reason").and_then(Value::as_str) == Some("compiler-artifact") {
+                on_line(&format!(
+                    "Cargo artifact: {} ({})",
+                    message
+                        .get("package_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or("?"),
+                    if message.get("fresh").and_then(Value::as_bool) == Some(true) {
+                        "cached"
+                    } else {
+                        "built"
+                    }
+                ));
+                let matches_bin = message
+                    .get("manifest_path")
+                    .and_then(Value::as_str)
+                    .and_then(|path| Path::new(path).canonicalize().ok())
+                    .is_some_and(|path| path == manifest_path)
+                    && message
+                        .pointer("/target/kind")
+                        .and_then(Value::as_array)
+                        .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"));
+                if matches_bin
+                    && let Some(executable) = message.get("executable").and_then(Value::as_str)
+                {
+                    executables.push(PathBuf::from(executable));
+                }
+            }
+            if let Some(rendered) = message
+                .pointer("/message/rendered")
+                .and_then(Value::as_str)
+            {
+                for part in rendered.lines() {
+                    if !part.is_empty() {
+                        on_line(part);
+                    }
+                }
+            }
+            return;
+        }
+        if is_err {
+            if stderr_tail.len() == 24 {
+                stderr_tail.pop_front();
+            }
+            stderr_tail.push_back(line.to_owned());
+        }
+        on_line(line);
+    })
+    .map_err(OptError::Sim)?;
+
+    if !ok {
+        let details = stderr_tail.into_iter().collect::<Vec<_>>().join("\n");
         return Err(OptError::Sim(format!("Sim build failed:\n{details}")));
     }
+    on_line("Cargo build finished");
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut executables = stdout.lines().filter_map(|line| {
-        let message: Value = serde_json::from_str(line).ok()?;
-        if message.get("reason")?.as_str()? != "compiler-artifact"
-            || Path::new(message.get("manifest_path")?.as_str()?)
-                .canonicalize()
-                .ok()?
-                != manifest_path
-            || !message
-                .pointer("/target/kind")?
-                .as_array()?
-                .iter()
-                .any(|kind| kind == "bin")
-        {
-            return None;
-        }
-        message.get("executable")?.as_str().map(PathBuf::from)
-    });
+    let mut executables = executables.into_iter();
     let binary = executables.next().ok_or_else(|| {
         OptError::Sim(format!(
             "No robot executable built from {}",

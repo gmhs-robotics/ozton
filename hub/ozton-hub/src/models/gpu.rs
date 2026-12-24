@@ -115,13 +115,15 @@ impl GpuMesh {
         self
     }
 
-    /// Converts CPU meshes into persistent GPU-backed mesh buffers.
+    /// Converts CPU meshes into persistent GPU-backed indexed mesh buffers.
     pub fn from_meshes(meshes: &[Mesh]) -> Result<Self, String> {
+        let total_verts: usize = meshes.iter().map(|m| m.vertices.len()).sum();
         let total_indices: usize = meshes.iter().map(|m| m.indices.len()).sum();
-        let mut verts = Vec::with_capacity(total_indices);
+        let mut verts = Vec::with_capacity(total_verts);
+        let mut indices = Vec::with_capacity(total_indices);
         for mesh in meshes {
-            for &idx in &mesh.indices {
-                let v = &mesh.vertices[usize::from(idx)];
+            let base = verts.len() as u32;
+            for v in &mesh.vertices {
                 verts.push(GpuVertex {
                     pos: [v.position.x, v.position.y, v.position.z],
                     normal: v.normal,
@@ -134,8 +136,11 @@ impl GpuMesh {
                     material: v.material,
                 });
             }
+            for &idx in &mesh.indices {
+                indices.push(base + u32::from(idx));
+            }
         }
-        Self::from_triangles(&verts, false)
+        Ok(Self::from_indexed(verts, indices))
     }
 
     pub fn draw_calls(&self) -> usize {

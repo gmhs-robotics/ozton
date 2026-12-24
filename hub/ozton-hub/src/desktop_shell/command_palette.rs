@@ -492,16 +492,10 @@ impl Hub {
                                         .rounded_full()
                                         .bg(if is_sel && enabled { p.accent } else { rgba(0) }),
                                 )
-                                .child(if item.glyph == "play" {
-                                    super::icons::play_icon(
-                                        if is_sel && enabled { p.accent } else { fg },
-                                        14.,
-                                    )
-                                    .into_any_element()
-                                } else {
-                                    icon(item.glyph, if is_sel && enabled { p.accent } else { fg })
-                                        .into_any_element()
-                                })
+                                .child(icon(
+                                    item.glyph,
+                                    if is_sel && enabled { p.accent } else { fg },
+                                ))
                                 .child(
                                     div()
                                         .text_size(ui_px(13.))

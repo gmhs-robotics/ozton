@@ -65,6 +65,7 @@ impl Sim {
         ui.card_section("Behavior tests", false, |ui| {
             if sweep.running() {
                 ui.weak("Running headless simulations…");
+                crate::desktop_feedback::progress(ui, 0., None);
                 return;
             }
             if !saved || !assigned {

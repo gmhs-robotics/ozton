@@ -10,7 +10,7 @@ pub use batch::{
     AutonCandidateEval, AutonOptConfig, AutonOptReport, ParamAxis, SingleRolloutRequest,
     optimize_auton, pose_jitter_for_seed, run_parallel_batch, run_single_rollout,
 };
-pub use host_build::build_host_sim_binary;
+pub use host_build::{build_host_sim_binary, build_host_sim_binary_streaming};
 use ozton_sim_core::{PhysicsParams, ScoreBreakdown};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

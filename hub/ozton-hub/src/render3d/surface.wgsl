@@ -1,6 +1,9 @@
 struct FrameUniforms {
     view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
+    viewport: vec4<f32>,
+    light_view_proj: mat4x4<f32>,
+    shadow_params: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> frame: FrameUniforms;
 
@@ -73,6 +76,37 @@ fn vs_dynamic(
 
 @group(0) @binding(1) var tiles: texture_2d_array<f32>;
 @group(0) @binding(2) var tile_sampler: sampler;
+@group(0) @binding(3) var shadow_map: texture_depth_2d;
+@group(0) @binding(4) var shadow_sampler: sampler_comparison;
+
+// 3x3 hardware-PCF directional shadow lookup using textureSampleCompareLevel so it is
+// valid inside non-uniform branches. Returns 1.0 (unoccluded) when disabled or outside.
+fn sample_shadow(world_pos: vec3<f32>, n: vec3<f32>, key_dir: vec3<f32>) -> f32 {
+    if frame.shadow_params.x < 0.5 {
+        return 1.0;
+    }
+    let ndotl = max(dot(n, key_dir), 0.0);
+    if ndotl <= 0.0 {
+        return 1.0;
+    }
+    let normal_offset = frame.shadow_params.y * (0.6 + 1.4 * (1.0 - ndotl));
+    let clip = frame.light_view_proj * vec4<f32>(world_pos + n * normal_offset, 1.0);
+    let ndc = clip.xyz / max(clip.w, 1e-6);
+    let uv = ndc.xy * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5, 0.5);
+    if uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 || ndc.z <= 0.0 || ndc.z >= 1.0 {
+        return 1.0;
+    }
+    let step = frame.shadow_params.z;
+    let ref_depth = ndc.z - frame.shadow_params.w;
+    var sum = 0.0;
+    for (var y = -1; y <= 1; y = y + 1) {
+        for (var x = -1; x <= 1; x = x + 1) {
+            let offset = vec2<f32>(f32(x), f32(y)) * step;
+            sum += textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, ref_depth);
+        }
+    }
+    return sum / 9.0;
+}
 
 // Project in the original mesh's metre coordinates. Keep the longest axis
 // along U on the sides of extrusions and use the cross section on end caps.
@@ -124,9 +158,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
             albedo *= 1.0 + tile.a;
         }
     }
-    let key = max(dot(n, normalize(vec3(-0.52, 0.78, 0.36))), 0.0);
+    let key_dir = normalize(vec3(-0.52, 0.78, 0.36));
+    let key = max(dot(n, key_dir), 0.0);
     let fill = max(dot(n, normalize(vec3(0.77, 0.34, -0.54))), 0.0);
-    let light = 0.52 + 0.13 * n.y + 0.52 * key + 0.28 * fill;
+    let shadow = sample_shadow(in.world_pos, n, key_dir);
+    let light = 0.52 + 0.13 * n.y + 0.52 * key * shadow + 0.28 * fill;
     if (flags & 2u) == 0u {
         return vec4(albedo * sqrt(light), in.color.a);
     }
@@ -134,7 +170,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let metal = in.material.x;
     let f0 = mix(vec3(0.04), linear, metal);
     let fresnel = f0 + (max(vec3(1.0 - rough), f0) - f0) * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
-    let specular = studio(reflect(-v, n), rough) * fresnel;
+    let specular = studio(reflect(-v, n), rough) * fresnel * mix(0.65, 1.0, shadow);
     let diffuse = linear * (1.0 - metal) * (vec3(1.0) - fresnel) * light;
     let lit = diffuse + specular;
     let display = lit / (vec3(1.0) + max(lit - vec3(0.8), vec3(0.0)));
@@ -180,7 +216,8 @@ fn fs_translucent(in: VsOut) -> @location(0) vec4<f32> {
     let fill_dir = normalize(vec3(0.77, 0.34, -0.54));
     let key = max(dot(n, key_dir), 0.0);
     let fill = max(dot(n, fill_dir), 0.0);
-    let light = 0.52 + 0.13 * n.y + 0.52 * key + 0.28 * fill;
+    let shadow = sample_shadow(in.world_pos, n, key_dir);
+    let light = 0.52 + 0.13 * n.y + 0.52 * key * shadow + 0.28 * fill;
 
     // Polycarbonate IOR 1.585 -> F0 = ((1.585 - 1) / (1.585 + 1))^2 ~= 0.0512.
     let linear = pow(max(albedo, vec3(0.0)), vec3(2.2));
@@ -196,7 +233,7 @@ fn fs_translucent(in: VsOut) -> @location(0) vec4<f32> {
     var spec_srgb: vec3<f32>;
     var body_srgb: vec3<f32>;
     if (flags & 2u) != 0u {
-        let specular = studio(reflect(-v, n), rough) * fresnel;
+        let specular = studio(reflect(-v, n), rough) * fresnel * mix(0.65, 1.0, shadow);
         let diffuse = linear * (1.0 - metal) * (vec3(1.0) - fresnel) * light;
         let tone_body = diffuse / (vec3(1.0) + max(diffuse - vec3(0.8), vec3(0.0)));
         let tone_spec = specular / (vec3(1.0) + max(specular - vec3(0.8), vec3(0.0)));
@@ -206,7 +243,7 @@ fn fs_translucent(in: VsOut) -> @location(0) vec4<f32> {
         let h_key = normalize(key_dir + v);
         let h_fill = normalize(fill_dir + v);
         let shininess = mix(96.0, 10.0, rough * rough);
-        let spec_lobe = 0.75 * pow(max(dot(n, h_key), 0.0), shininess)
+        let spec_lobe = 0.75 * pow(max(dot(n, h_key), 0.0), shininess) * shadow
             + 0.30 * pow(max(dot(n, h_fill), 0.0), shininess * 0.6);
         let rim_sky = mix(
             vec3(0.45, 0.56, 0.66),

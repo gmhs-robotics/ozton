@@ -12,18 +12,22 @@ pub(crate) struct Session {
     length: u64,
 }
 impl Session {
+    pub(crate) fn batch_running(&self) -> bool {
+        self.batch.running()
+    }
+
     pub(in crate::desktop_sim) fn panel(
         &mut self,
         ui: &mut Form,
         editor: &mut Editor,
         route: &str,
         capture: Option<&Path>,
-        running: bool,
+        locked: bool,
     ) {
         ui.card_section("Behavior profiles", false, |ui| {
             self.monitor(ui, capture);
             ui.strong(format!("Route · {route}"));
-            ui.enabled(!running, |ui| {
+            ui.enabled(!locked, |ui| {
                 ui.toggle(
                     &mut self.stress,
                     "Stress test · unlimited profile inventory",
@@ -32,13 +36,15 @@ impl Session {
             if self.stress {
                 ui.colored_label(ui.p.danger, "Characterization only · scores are unofficial");
             }
-            editor.assignment(ui, route);
+            editor.assignment(ui, route, !locked);
             if ui.button("Open behavior editor") {
                 editor.route = route.to_owned();
                 editor.open_requested = true;
             }
             if editor.dirty() && ui.enabled_action(!self.batch.running(), "Save profiles") {
-                editor.save();
+                if let Err(err) = editor.save() {
+                    editor.notice = err;
+                }
             }
             if !editor.notice.is_empty() {
                 ui.label(&editor.notice)

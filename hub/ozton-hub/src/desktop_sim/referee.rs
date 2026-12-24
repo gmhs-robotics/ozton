@@ -1,15 +1,5 @@
 //! Rule names, available controls and inventory come from the active game.
-use std::sync::{Arc, LazyLock};
-
 use gpui::{prelude::*, *};
-
-fn whistle() -> impl IntoElement {
-    static ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
-        Arc::new(Image::from_bytes(ImageFormat::Svg,
-        br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9h2v3h4V9h8v4l-8 3a6 6 0 1 1-6-7Z"/><circle cx="8" cy="15" r="2"/><path d="m8 4 1 2m3-4v3m4-1-1 2"/></svg>"##.to_vec()))
-    });
-    img(ICON.clone()).size(px(17.)).flex_none()
-}
 use ozton_sim_core::field::judging::Decision;
 
 use super::{ipc::SimCommand, Form, Sim};
@@ -71,7 +61,8 @@ impl Sim {
                     };
                     let mut line = div().flex().items_center().gap(px(6.)).text_color(color);
                     if row.decision != Decision::Pass {
-                        line = line.child(whistle());
+                        line =
+                            line.child(crate::desktop_shell::icons::icon_sized("flag", color, 16.));
                     }
                     ui.push(line.child(format!(
                         "{} · {:?} · {:.2}s",

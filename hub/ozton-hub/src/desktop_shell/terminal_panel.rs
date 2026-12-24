@@ -66,7 +66,9 @@ impl Hub {
     }
 
     fn submit_terminal_command(&mut self, cx: &mut Context<Self>) {
-        let blocked = self.model.deployment.busy() || self.model.field.usb_active();
+        let blocked = self.model.deployment.busy()
+            || self.model.sim_building()
+            || self.model.field.usb_active();
         if blocked || self.model.terminal.busy() {
             return;
         }
@@ -251,8 +253,13 @@ impl Hub {
                         gpui_component::tooltip::Tooltip::new("Copy visible output").build(w, cx)
                     })
                     .child(icon("copy", p.muted))
-                    .on_click(cx.listener(move |_, _, _, _| {
-                        crate::clipboard::set_text(&copy_text);
+                    .on_click(cx.listener(move |hub, _, _, cx| {
+                        if crate::clipboard::set_text(&copy_text) {
+                            hub.model.succeed("Terminal output copied");
+                        } else {
+                            hub.model.fail("Clipboard unavailable");
+                        }
+                        cx.notify();
                     })),
             )
             .child(icon_btn(
@@ -294,34 +301,29 @@ impl Hub {
                 |hub| hub.model.terminal.open = false,
             ));
 
-        let progress = self.model.deployment.busy().then(|| {
-            let label = self.model.deployment.stage_label();
-            let frac = self.model.deployment.fraction();
+        let progress = self.model.active_build().map(|build| {
+            let sim_tab = build.sim_tab;
             div()
                 .flex()
                 .flex_none()
                 .items_center()
                 .gap_3()
                 .px_3()
-                .py_1()
+                .py_1p5()
                 .bg(p.raised)
                 .border_b_1()
                 .border_color(p.border)
                 .text_size(ui_px(12.))
-                .child(div().text_color(p.accent).child(label))
+                .child(div().text_color(p.accent).child(build.stage))
                 .child(
                     div()
                         .flex_1()
-                        .h(ui_px(4.))
-                        .rounded_sm()
-                        .bg(p.border)
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .h_full()
-                                .bg(p.accent)
-                                .w(relative(frac.unwrap_or(0.35).clamp(0.02, 1.0))),
-                        ),
+                        .child(super::feedback_ui::progress_bar(
+                            build.fraction,
+                            p,
+                            p.border,
+                            5.,
+                        )),
                 )
                 .child(
                     div()
@@ -333,8 +335,8 @@ impl Hub {
                         .text_color(p.red)
                         .hover(move |s| s.bg(p.panel))
                         .child("Cancel")
-                        .on_click(cx.listener(|hub, _, _, cx| {
-                            hub.model.deployment.cancel();
+                        .on_click(cx.listener(move |hub, _, _, cx| {
+                            hub.model.cancel_active_build(sim_tab);
                             cx.notify();
                         })),
                 )
@@ -385,6 +387,7 @@ impl Hub {
 
         let can_run = self.model.root().is_some()
             && !self.model.deployment.busy()
+            && !self.model.sim_building()
             && !self.model.field.usb_active()
             && !self.model.terminal.busy()
             && !self.model.terminal.command.trim().is_empty();
@@ -471,7 +474,7 @@ impl Hub {
                     el.absolute()
                         .left_6()
                         .right_6()
-                        .bottom_8()
+                        .bottom(ui_px(58.))
                         .h(relative(0.58))
                         .occlude()
                         .rounded_lg()

@@ -1,6 +1,6 @@
 use ozton_sim_core::{competition::MatchTiming, FieldRegistry, MatchMode, SimFidelity};
 
-use super::{ipc::SimCommand, route_display_name, Sim, SimMode};
+use super::{field_display_name, ipc::SimCommand, route_display_name, Sim, SimMode};
 use crate::Form;
 
 const M_TO_IN: f64 = 39.3701;
@@ -35,9 +35,9 @@ impl Sim {
         if self.locked() || !x_m.is_finite() || !y_m.is_finite() || !heading_rad.is_finite() {
             return false;
         }
-        let [width, height] = ozton_sim_core::games::ProjectGame::default().half_extents_m();
-        let x = x_m.clamp(-width, width);
-        let y = y_m.clamp(-height, height);
+        let limit = f64::from(crate::scene::placement::FIELD_HALF_M);
+        let x = x_m.clamp(-limit, limit);
+        let y = y_m.clamp(-limit, limit);
         let mut h = heading_rad.rem_euclid(std::f64::consts::TAU);
         if h > std::f64::consts::PI {
             h -= std::f64::consts::TAU;
@@ -51,6 +51,58 @@ impl Sim {
         let timing = self.practice.active?;
         let (_, remaining) = timing.phase((time_s * 1000.0).round() as u64);
         Some(remaining.map_or(0.0, |ms| ms as f64 / 1000.0))
+    }
+
+    pub(super) fn locked_summary(&self, ui: &mut Form) {
+        let field_label = field_display_name(self.effective_field_id());
+        let mode_label = match self.mode {
+            SimMode::Autonomous => "Auton",
+            SimMode::Driver => "Driver",
+            SimMode::Disabled => "Off",
+            SimMode::Match => "Match",
+        };
+        let alliance_label = self
+            .practice
+            .alliance
+            .map(|a| format!(" · {a}"))
+            .unwrap_or_default();
+        let start_label = if self.practice.custom {
+            "Custom".to_owned()
+        } else {
+            route_display_name(&self.route)
+        };
+        let [x, y, h] = self.start_pose();
+        ui.panel(|ui| {
+            ui.row(|ui| {
+                ui.strong("Run settings");
+                ui.weak("· Locked");
+            });
+            ui.row(|ui| {
+                ui.weak("Field");
+                ui.label(field_label);
+            });
+            ui.row(|ui| {
+                ui.weak("Mode");
+                ui.label(format!("{mode_label}{alliance_label}"));
+            });
+            ui.row(|ui| {
+                ui.weak("Start");
+                ui.label(format!(
+                    "{start_label} · {:.1}\", {:.1}\", {:.0}°",
+                    x * M_TO_IN,
+                    y * M_TO_IN,
+                    h.to_degrees()
+                ));
+            });
+            #[cfg(unix)]
+            if let Some(path) = &self.sd_directory {
+                ui.row(|ui| {
+                    ui.weak("SD card");
+                    ui.label(path.display().to_string());
+                });
+            }
+            ui.weak("Start a new Simulation to change field or run settings.");
+        });
     }
 
     pub(super) fn mode_and_start(&mut self, ui: &mut Form) {
@@ -103,7 +155,7 @@ impl Sim {
             }
         });
 
-        // Starting position card (always visible so drivers can immediately find and set it!)
+        // Route selection; starting pose is set directly on the field by dragging the robot.
         ui.panel(|ui| {
             let active_label = if self.practice.custom {
                 "Custom".to_owned()
@@ -125,41 +177,14 @@ impl Sim {
                     }
                 }
             });
-            ui.row(|ui| {
-                for (name, pose) in [
-                    ("Left", [-1.2, 0.0, -90.0]),
-                    ("Center", [0.0, 0.0, 0.0]),
-                    ("Right", [1.2, 0.0, 90.0]),
-                ] {
-                    let active = self.practice.custom
-                        && (self.practice.pose[0] - pose[0]).abs() < 0.01
-                        && (self.practice.pose[1] - pose[1]).abs() < 0.01
-                        && (self.practice.pose[2] - pose[2]).abs() < 0.5;
-                    if ui.action(true, active, name) {
-                        self.practice.custom = true;
-                        self.practice.pose = pose;
-                    }
+            ui.weak(
+                "Drag the robot on the field to move it, or drag its front handle to rotate (Shift snaps 15°).",
+            );
+            if self.practice.custom && ui.button("Reset to route") {
+                self.practice.custom = false;
+                if let Some([x, y, h]) = self.practice.starts.get(&self.route).copied() {
+                    self.practice.pose = [x, y, h.to_degrees()];
                 }
-            });
-            // Sync displayed values to the selected preset unless custom override is active.
-            let display = if self.practice.custom {
-                self.practice.pose
-            } else {
-                let [x, y, h] = self.start_pose();
-                [x, y, h.to_degrees()]
-            };
-            let mut x_m = display[0];
-            let mut y_m = display[1];
-            let mut h_rad = display[2].to_radians();
-            if ui.pose2d_field(
-                "Pose (X, Y, Heading)",
-                &mut x_m,
-                &mut y_m,
-                &mut h_rad,
-                crate::desktop_shell::form::units::LengthUnit::In,
-            ) {
-                self.practice.custom = true;
-                self.practice.pose = [x_m, y_m, h_rad.to_degrees()];
             }
         });
     }
@@ -181,10 +206,35 @@ impl Sim {
         ui.toggle(&mut f.sensor_noise, "Sensor noise");
         ui.toggle(&mut f.motor_current_limit, "Current limits");
         ui.toggle(&mut f.drag_and_stiction, "Friction & drag");
-        if old != *f {
+        let next = *f;
+        if old != next && !self.locked() {
             if let Some(bridge) = &self.bridge {
-                bridge.send(SimCommand::Fidelity(*f));
+                bridge.send(SimCommand::Fidelity(next));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_pose_clamps_normalizes_and_respects_lock() {
+        let mut sim = Sim::default();
+        assert!(!sim.locked());
+        assert!(sim.set_start_pose(2.5, -3.0, 1.5 * std::f64::consts::PI));
+        let [x, y, h] = sim.start_pose();
+        assert!((x - 1.83).abs() < 1e-6);
+        assert!((y + 1.83).abs() < 1e-6);
+        assert!((h + std::f64::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!(!sim.set_start_pose(f64::NAN, 0.0, 0.0));
+
+        sim.run_locked = true;
+        assert!(sim.locked());
+        assert!(!sim.set_start_pose(0.0, 0.0, 0.0));
+        let [lx, ly, _] = sim.start_pose();
+        assert!((lx - 1.83).abs() < 1e-6);
+        assert!((ly + 1.83).abs() < 1e-6);
     }
 }

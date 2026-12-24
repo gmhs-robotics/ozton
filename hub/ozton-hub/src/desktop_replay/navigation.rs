@@ -193,7 +193,12 @@ impl Replay {
 #[test]
 fn cube_picks_faces_edges_and_corners_and_snaps_without_singularities() {
     let mut view = Replay::default();
-    assert!(!view.effects.detail && !view.effects.reflections && !view.effects.full_cad);
+    assert!(
+        !view.effects.detail
+            && !view.effects.reflections
+            && !view.effects.shadows
+            && !view.effects.full_cad
+    );
     for (face, ..) in FACES {
         view.snap(face);
         let (right, up) = view.axes();
@@ -347,10 +352,11 @@ impl Replay {
         self.lens_shift = anchor + (self.lens_shift - anchor) * (self.magnification / old);
     }
 
-    pub(crate) fn effect_controls(&mut self) -> [(&'static str, &'static str, &mut bool); 4] {
+    pub(crate) fn effect_controls(&mut self) -> [(&'static str, &'static str, &mut bool); 5] {
         [
             ("detail", "Surface detail", &mut self.effects.detail),
             ("reflection", "Reflections", &mut self.effects.reflections),
+            ("shadow", "Shadows", &mut self.effects.shadows),
             ("cad", "Full CAD geometry", &mut self.effects.full_cad),
             ("stats", "Render statistics", &mut self.show_statistics),
         ]

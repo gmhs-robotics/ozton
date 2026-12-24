@@ -12,17 +12,30 @@ pub struct Assets {
     bars: Option<Bars>,
     carriages: Group,
     initial: [Vec<Piece>; 2],
-    pins: Vec<GpuMesh>,
-    cups: Vec<GpuMesh>,
+    pins: Vec<Vec<GpuMesh>>,
+    cups: Vec<Vec<GpuMesh>>,
 }
 
 struct Bars {
-    faces: Vec<GpuMesh>,
+    mesh: GpuMesh,
     mounts: Vec<(String, Mat4)>,
 }
 #[derive(Default)]
 struct Group {
     meshes: Vec<(GpuMesh, Vec<Mat4>)>,
+}
+fn split_opacity(meshes: Vec<Mesh>) -> Result<Vec<GpuMesh>, String> {
+    let (translucent, opaque): (Vec<_>, Vec<_>) = meshes
+        .into_iter()
+        .partition(|m| m.vertices.iter().any(|v| v.color[3] < 252));
+    let mut out = Vec::new();
+    if !opaque.is_empty() {
+        out.push(GpuMesh::from_meshes(&opaque)?);
+    }
+    if !translucent.is_empty() {
+        out.push(GpuMesh::from_meshes(&translucent)?);
+    }
+    Ok(out)
 }
 impl Group {
     fn prepare(
@@ -52,7 +65,9 @@ impl Group {
         }
         for ((root, tint), transforms) in groups {
             let vertices = model.instance(layout, root, tint)?;
-            meshes.push((GpuMesh::from_meshes(&vertices)?, transforms));
+            for gpu in split_opacity(vertices)? {
+                meshes.push((gpu, transforms.clone()));
+            }
         }
         Ok(Self { meshes })
     }
@@ -103,16 +118,8 @@ impl Assets {
             carriages = Group::prepare(&game, &layout, moving, vec![])?;
             fixed.retain(|part| part.root != "toggle_bar");
             fixtures = Group::prepare(&game, &layout, fixed, vec![])?;
-            let mut faces = vec![];
-            for tint in ["yellow", "red", "blue"] {
-                faces.push(GpuMesh::from_meshes(&game.instance(
-                    &layout,
-                    "toggle_bar",
-                    Some(tint),
-                )?)?);
-            }
             bars = Some(Bars {
-                faces,
+                mesh: GpuMesh::from_meshes(&toggle_bar_meshes(&game, &layout)?)?,
                 mounts: field::toggle_mounts(),
             });
             initial = [field::pieces(false), field::pieces(true)];
@@ -124,7 +131,7 @@ impl Assets {
                     let mut pair =
                         model.instance(&layout, &format!("{kind}_lower"), Some(lower))?;
                     pair.extend(model.instance(&layout, &format!("{kind}_upper"), Some(upper))?);
-                    GpuMesh::from_meshes(&pair)
+                    split_opacity(pair)
                 })
                 .collect::<Result<Vec<_>, String>>()
         };
@@ -148,7 +155,6 @@ impl Assets {
         }
     }
     pub fn draw_bars(&self, score: Option<&ozton_sim_core::ScoreBreakdown>) {
-        use ozton_sim_core::ToggleState;
         let Some(bars) = &self.bars else { return };
         let loaders = score.and_then(|s| s.loaders.as_ref());
         for (mesh, mounts) in &self.carriages.meshes {
@@ -167,43 +173,37 @@ impl Assets {
                 .and_then(|s| s.toggle_angles_rad.get(key))
                 .copied()
                 .unwrap_or_else(|| state.angle());
-            let index = match state {
-                ToggleState::Neutral => 0,
-                ToggleState::Red => 1,
-                ToggleState::Blue => 2,
-            };
             let [x, y, z] = score
                 .and_then(|s| s.toggle_offsets_m.get(key))
                 .copied()
                 .unwrap_or_default()
                 .map(|v| v as f32);
             let shift = Mat4::from_translation(crate::scene::ground(x, y, z));
-            bars.faces[index].draw(shift * *mount * Mat4::from_rotation_x(angle as f32));
+            bars.mesh
+                .draw(shift * *mount * Mat4::from_rotation_x(angle as f32));
         }
     }
 
     pub fn draw_field_dynamic(&self, pieces: &[Piece]) {
         self.base.draw();
         self.fixtures.draw();
-        GpuMesh::draw_instances(pieces.iter().filter_map(|p| {
+        GpuMesh::draw_instances(pieces.iter().flat_map(|p| {
             let variants = if p.is_cup { &self.cups } else { &self.pins };
-            Some((variants.get(usize::from(p.variant))?, p.transform()))
+            let xform = p.transform();
+            variants
+                .get(usize::from(p.variant))
+                .into_iter()
+                .flatten()
+                .map(move |mesh| (mesh, xform))
         }));
     }
 }
 #[test]
 fn bundled_field_shares_tile_and_game_piece_geometry() {
     let field = Assets::bundled(3.5668, 3.5668, true).unwrap();
-    assert_eq!(field.base.meshes.len(), 4);
-    assert_eq!(
-        field
-            .carriages
-            .meshes
-            .iter()
-            .map(|(_, m)| m.len())
-            .sum::<usize>(),
-        4
-    );
+    // GPS ink + opaque perimeter + translucent polycarbonate perimeter + 2 tile tints.
+    assert_eq!(field.base.meshes.len(), 5);
+    assert!(field.carriages.meshes.len() >= 2);
     assert_eq!(field.initial[0].len(), field.initial[1].len() + 5);
     for p in field.initial.iter().flatten() {
         assert!(p.transform().is_finite());
@@ -218,8 +218,147 @@ fn bundled_field_shares_tile_and_game_piece_geometry() {
     }
 }
 
+/// Outward normal of the face visible from the field in the neutral (+60 deg)
+/// resting pose of `override.glb`'s `toggle_bar` local frame (+X hinge, +Y up, +Z inward).
+const TOGGLE_NEUTRAL_FACE: Vec3 = Vec3::new(0., 0.866_025_4, 0.5);
+
+/// Color each 120-degree sector of `toggle_bar` so rotating the physical bar
+/// brings the matching alliance face into view instead of recoloring the whole mesh.
+fn toggle_bar_meshes(model: &Model, layout: &Layout) -> Result<Vec<Mesh>, String> {
+    use ozton_sim_core::ToggleState;
+    let parts = model
+        .parts
+        .get("toggle_bar")
+        .ok_or_else(|| "Missing toggle_bar in field geometry".to_owned())?;
+    let mut sectors = Vec::with_capacity(3);
+    for (state, tint) in [
+        (ToggleState::Neutral, "yellow"),
+        (ToggleState::Red, "red"),
+        (ToggleState::Blue, "blue"),
+    ] {
+        let dir =
+            Mat4::from_rotation_x(-(state.angle() as f32)).transform_vector3(TOGGLE_NEUTRAL_FACE);
+        let finish = layout.finish("toggle", Some(tint))?;
+        sectors.push((dir, finish));
+    }
+    let mut meshes = Vec::with_capacity(parts.len());
+    for part in parts {
+        if part.material != "toggle" {
+            let finish = layout.finish(&part.material, None)?;
+            let [r, g, b, a] = finish.srgb();
+            let color = Color::new(r, g, b, a);
+            let mut vertices = part.mesh.vertices.clone();
+            for (vertex, &normal) in vertices.iter_mut().zip(&part.normals) {
+                *vertex = if finish.unlit {
+                    Vertex::new2(vertex.position, Vec2::ZERO, color)
+                } else {
+                    let mut v =
+                        Vertex::lit(vertex.position, normal, color, finish.metal, finish.rough);
+                    v.material = surface_params(finish, part.axis);
+                    v
+                };
+            }
+            meshes.push(Mesh {
+                vertices,
+                indices: part.mesh.indices.clone(),
+                texture: None,
+            });
+            continue;
+        }
+        let mut vertices = Vec::with_capacity(part.mesh.indices.len());
+        for tri in part.mesh.indices.as_chunks::<3>().0 {
+            let idx = tri.map(usize::from);
+            let centroid = (part.mesh.vertices[idx[0]].position
+                + part.mesh.vertices[idx[1]].position
+                + part.mesh.vertices[idx[2]].position)
+                / 3.;
+            let sector = Vec3::new(0., centroid.y, centroid.z);
+            let (_, finish) = sectors
+                .iter()
+                .max_by(|a, b| sector.dot(a.0).total_cmp(&sector.dot(b.0)))
+                .expect("three toggle sectors");
+            let [r, g, b, a] = finish.srgb();
+            let color = Color::new(r, g, b, a);
+            for i in idx {
+                let pos = part.mesh.vertices[i].position;
+                let normal = part.normals[i];
+                let v = if finish.unlit {
+                    Vertex::new2(pos, Vec2::ZERO, color)
+                } else {
+                    let mut v = Vertex::lit(pos, normal, color, finish.metal, finish.rough);
+                    v.material = surface_params(*finish, part.axis);
+                    v
+                };
+                vertices.push(v);
+            }
+        }
+        let indices = (0..vertices.len() as u16).collect();
+        meshes.push(Mesh {
+            vertices,
+            indices,
+            texture: None,
+        });
+    }
+    Ok(meshes)
+}
+
 fn field_strips(layout: &Layout, width: f32, length: f32) -> [Mesh; 4] {
     markers::gps_strips(layout.perimeter_transform(width, length))
+}
+
+#[test]
+fn toggle_bar_colors_each_face_to_match_state_rotation() {
+    use ozton_sim_core::ToggleState;
+    let layout = Layout::load().unwrap();
+    let game = Model::bundled(field::FIXTURES).unwrap();
+    let meshes = toggle_bar_meshes(&game, &layout).unwrap();
+    let color_of = |tint: &str| {
+        let [r, g, b, a] = layout.finish("toggle", Some(tint)).unwrap().srgb();
+        [r, g, b, a]
+    };
+    for (state, expected_tint) in [
+        (ToggleState::Neutral, "yellow"),
+        (ToggleState::Red, "red"),
+        (ToggleState::Blue, "blue"),
+    ] {
+        let rot = Mat4::from_rotation_x(state.angle() as f32);
+        let expected = color_of(expected_tint);
+        let mut matched = 0usize;
+        for mesh in &meshes {
+            for tri in mesh.indices.as_chunks::<3>().0 {
+                let v0 = &mesh.vertices[usize::from(tri[0])];
+                let v1 = &mesh.vertices[usize::from(tri[1])];
+                let v2 = &mesh.vertices[usize::from(tri[2])];
+                let a = rot.transform_point3(v0.position);
+                let b = rot.transform_point3(v1.position);
+                let c = rot.transform_point3(v2.position);
+                let centroid = (a + b + c) / 3.;
+                let normal = (b - a).cross(c - a).normalize_or_zero();
+                if normal.dot(TOGGLE_NEUTRAL_FACE) > 0.99
+                    && centroid.dot(TOGGLE_NEUTRAL_FACE) > 0.02
+                    && centroid.x.abs() < 0.28
+                {
+                    let actual = [
+                        f32::from(v0.color[0]) / 255.,
+                        f32::from(v0.color[1]) / 255.,
+                        f32::from(v0.color[2]) / 255.,
+                        f32::from(v0.color[3]) / 255.,
+                    ];
+                    for (got, want) in actual.into_iter().zip(expected) {
+                        assert!(
+                            (got - want).abs() <= 1. / 255. + 1e-5,
+                            "{state:?} top face mismatch: got {actual:?}, expected {expected:?}"
+                        );
+                    }
+                    matched += 1;
+                }
+            }
+        }
+        assert!(
+            matched > 0,
+            "expected outer top face triangles for {state:?}"
+        );
+    }
 }
 
 #[test]

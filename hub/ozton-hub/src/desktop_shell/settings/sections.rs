@@ -390,6 +390,7 @@ impl Hub {
         let preview_field = prefs.show_preview_field();
         let detail = prefs.render_detail();
         let reflections = prefs.render_reflections();
+        let shadows = prefs.render_shadows();
         let full_cad = prefs.render_full_cad();
         let stats = prefs.show_render_stats();
 
@@ -460,6 +461,20 @@ impl Hub {
                     toggle_switch("vp-reflections", reflections, true, p, cx, |hub, _, _| {
                         let next = !hub.model.prefs.render_reflections();
                         hub.model.prefs.render_reflections = Some(next);
+                        hub.model.apply_viewport_prefs();
+                        hub.mark_all_viewports_dirty();
+                        hub.model.persist_preferences();
+                    }),
+                    p,
+                )
+                .into_any_element(),
+                setting_row(
+                    "Shadows",
+                    "Cast soft directional shadows from opaque robot and field geometry.",
+                    hi == Some("viewport-shadows"),
+                    toggle_switch("vp-shadows", shadows, true, p, cx, |hub, _, _| {
+                        let next = !hub.model.prefs.render_shadows();
+                        hub.model.prefs.render_shadows = Some(next);
                         hub.model.apply_viewport_prefs();
                         hub.mark_all_viewports_dirty();
                         hub.model.persist_preferences();
@@ -596,8 +611,33 @@ impl Hub {
             vec![
                 shortcut_row(
                     "Play / Pause replay",
-                    "Toggle timeline playback in the Field workspace.",
-                    &["Space"],
+                    "Toggle playback for recordings, stopped sims, and logs.",
+                    &["Space", "K"],
+                ),
+                shortcut_row(
+                    "Seek backward / forward",
+                    "Jump 5 seconds (hold Shift for 1 second).",
+                    &["J", "L"],
+                ),
+                shortcut_row(
+                    "Step one sample",
+                    "Pause and move to the previous or next logged timestamp.",
+                    &[",", "."],
+                ),
+                shortcut_row(
+                    "Playback speed",
+                    "Step playback rate between 0.25× and 4×.",
+                    &["[", "]"],
+                ),
+                shortcut_row(
+                    "Jump to start",
+                    "Move the replay cursor to 00:00.00.",
+                    &["0"],
+                ),
+                shortcut_row(
+                    "Jump to end / live",
+                    "Skip to the end, or resume live tail when streaming.",
+                    &["End"],
                 ),
                 shortcut_row(
                     "Fit field in view",

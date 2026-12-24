@@ -17,8 +17,48 @@ impl Hub {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
+        let pane_focus = self.views.get(&id).and_then(|v| v.focus.clone());
         let tab = self.model.field.tab_mut(id).unwrap();
-        use navigator::button;
+        let detached = tab.detached;
+        let focus_pane = move |hub: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            if let Some(focus) = &pane_focus {
+                focus.focus(w, cx);
+            } else {
+                hub.focus.focus(w, cx);
+            }
+            if !detached {
+                hub.model.field.focus(id);
+            }
+        };
+        let btn = |elem_id: (&'static str, u64),
+                   glyph: &str,
+                   label: &'static str,
+                   btn_p: Palette,
+                   action: Box<dyn Fn(&mut Hub) + 'static>| {
+            let focus = focus_pane.clone();
+            div()
+                .id(elem_id)
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .gap_2()
+                .h(ui_px(32.))
+                .min_w(ui_px(32.))
+                .px_2()
+                .rounded_md()
+                .cursor_pointer()
+                .hover(move |el| el.bg(btn_p.raised))
+                .text_color(btn_p.muted)
+                .child(icon(glyph, btn_p.muted))
+                .when(!label.is_empty(), |el| el.child(label))
+                .on_click(cx.listener(move |hub, _, window, cx| {
+                    focus(hub, window, cx);
+                    hub.menu = None;
+                    action(hub);
+                    cx.notify();
+                }))
+        };
         if !matches!(tab.source, Source::Replay { .. }) {
             return div()
                 .flex()
@@ -31,13 +71,12 @@ impl Hub {
                 .border_color(p.border)
                 .child(timestamp(duration))
                 .when(live, |el| {
-                    el.child(button(
+                    el.child(btn(
                         ("stop-review", id),
                         "stop",
                         "Stop & review",
                         p,
-                        cx,
-                        move |hub| hub.model.field.close(id),
+                        Box::new(move |hub| hub.model.field.close(id)),
                     ))
                 });
         }
@@ -63,13 +102,19 @@ impl Hub {
             .flex()
             .gap_2()
             .items_center()
-            .child(button(("rewind", id), "rewind", "", p, cx, move |hub| {
-                if let Some(r) = hub.model.replay(id) {
-                    r.seek(0.);
-                }
-            }))
+            .child(btn(
+                ("rewind", id),
+                "rewind",
+                "",
+                p,
+                Box::new(move |hub| {
+                    if let Some(r) = hub.model.replay(id) {
+                        r.seek(0.);
+                    }
+                }),
+            ))
             .child(
-                button(
+                btn(
                     ("play", id),
                     if r.is_playing() { "pause" } else { "play" },
                     "",
@@ -78,16 +123,16 @@ impl Hub {
                         raised: p.yellow,
                         ..p
                     },
-                    cx,
-                    move |hub| {
+                    Box::new(move |hub| {
                         if let Some(r) = hub.model.replay(id) {
                             r.transport(duration);
                         }
-                    },
+                    }),
                 )
                 .bg(p.accent),
             )
             .child(clock(r.t));
+        let speed_focus = focus_pane.clone();
         let right = div()
             .flex()
             .gap_2()
@@ -102,16 +147,10 @@ impl Hub {
                     .py_1()
                     .bg(p.raised)
                     .child(format!("{}×", r.rate()))
-                    .on_click(cx.listener(move |hub, _, _, cx| {
+                    .on_click(cx.listener(move |hub, _, window, cx| {
+                        speed_focus(hub, window, cx);
                         if let Some(r) = hub.model.replay(id) {
-                            let rate = r.rate();
-                            *rate = match *rate {
-                                0.25 => 0.5,
-                                0.5 => 1.,
-                                1. => 2.,
-                                2. => 4.,
-                                _ => 0.25,
-                            };
+                            r.cycle_speed();
                             cx.notify();
                         }
                     })),
@@ -126,6 +165,7 @@ impl Hub {
             }
         };
         let click = seek.clone();
+        let track_focus = focus_pane;
         let track = div()
             .id(("track", id))
             .relative()
@@ -156,7 +196,8 @@ impl Hub {
             )
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |hub, e: &MouseDownEvent, _, cx| {
+                cx.listener(move |hub, e: &MouseDownEvent, window, cx| {
+                    track_focus(hub, window, cx);
                     click(hub, e.position);
                     cx.notify();
                 }),

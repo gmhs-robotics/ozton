@@ -5,11 +5,14 @@ use crate::theme::ui_px;
 struct Detached {
     owner: WeakEntity<Hub>,
     id: u64,
+    focus: FocusHandle,
 }
 impl Render for Detached {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let id = self.id;
-        self.owner
+        let focus = self.focus.clone();
+        let body = self
+            .owner
             .update(cx, |hub, cx| {
                 w.set_rem_size(crate::theme::ui_rem_size(hub.model.prefs.ui_scale()));
                 if !hub
@@ -21,26 +24,51 @@ impl Render for Detached {
                 {
                     hub.detached.remove(&id);
                     w.remove_window();
-                    return div();
+                    return None;
                 }
                 let p = hub
                     .model
                     .prefs
                     .resolve_palette(&mut hub.model.themes, is_system_light(w));
 
-                div()
-                    .size_full()
-                    .flex()
-                    .bg(p.bg)
-                    .text_color(p.text)
-                    .font_family(crate::theme::ui_font())
-                    .text_size(ui_px(13.))
-                    .child(hub.pane(id, p, w, cx))
+                Some(
+                    div()
+                        .size_full()
+                        .flex()
+                        .bg(p.bg)
+                        .text_color(p.text)
+                        .font_family(crate::theme::ui_font())
+                        .text_size(ui_px(13.))
+                        .child(hub.pane(id, p, w, cx)),
+                )
             })
             .unwrap_or_else(|_| {
                 w.remove_window();
-                div()
-            })
+                None
+            });
+        let Some(body) = body else {
+            return div();
+        };
+        body.track_focus(&focus).on_key_down(cx.listener(
+            move |detached, e: &KeyDownEvent, _, cx| {
+                if let Ok(handled) = detached.owner.update(cx, |hub, cx| {
+                    if hub.handle_replay_key(id, e, cx) {
+                        true
+                    } else if e.keystroke.key == "escape" {
+                        hub.context_menu = None;
+                        cx.notify();
+                        true
+                    } else {
+                        false
+                    }
+                }) {
+                    if handled {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }
+            },
+        ))
     }
 }
 
@@ -78,7 +106,9 @@ impl Hub {
                     if let Some(parent) = owner.upgrade() {
                         cx.observe(&parent, |_, _, cx| cx.notify()).detach();
                     }
-                    Detached { owner, id }
+                    let focus = cx.focus_handle();
+                    focus.focus(window, cx);
+                    Detached { owner, id, focus }
                 })
             });
             cx.spawn(async move |weak, cx| {

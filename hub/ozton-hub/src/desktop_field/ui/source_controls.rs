@@ -5,9 +5,12 @@ impl App {
     pub(super) fn source_controls(&mut self, ui: &mut Form, id: u64) {
         let root = self.root().map(std::path::Path::to_path_buf);
         let blocked = self.deployment.busy() || self.terminal.busy();
+        let sim_blocked = blocked || self.sim_building();
         let occupied = self.field.occupied_ports(id);
         let mut review = None;
         let mut copy = None;
+        let mut notice = None;
+        let mut sim_error = None;
         if matches!(
             self.field.tab_mut(id).map(|tab| &tab.source),
             Some(Source::Camera(_))
@@ -21,7 +24,8 @@ impl App {
         ui.scope(id, |ui| {
             let mut select = None;
             if let Source::Simulation(sim) = &mut tab.source {
-                review = sim.toolbar(ui, root.as_deref(), &mut self.behaviors);
+                review = sim.toolbar(ui, root.as_deref(), sim_blocked, &mut self.behaviors);
+                sim_error = sim.take_pending_error();
                 if self.behaviors.open_requested {
                     self.behaviors.open_requested = false;
                     self.page = crate::Page::Behaviors;
@@ -49,7 +53,11 @@ impl App {
                         }
                         ui.menu("Recording", |ui| {
                             if ui.button("Copy path") {
-                                clipboard::set_text(&run.path.display().to_string());
+                                if clipboard::set_text(&run.path.display().to_string()) {
+                                    notice = Some(Ok("Recording path copied"));
+                                } else {
+                                    notice = Some(Err("Clipboard unavailable"));
+                                }
                             }
                             if ui.button("Open folder") {
                                 clipboard::open_folder(&run.path);
@@ -67,6 +75,15 @@ impl App {
                 tab.data = tab.telemetry().map(super::super::Data::Telemetry);
             }
         });
+        if let Some(result) = notice {
+            match result {
+                Ok(msg) => self.succeed(msg),
+                Err(err) => self.fail(err),
+            }
+        }
+        if let Some(err) = sim_error {
+            self.fail(err);
+        }
         if let Some(path) = review {
             self.load_run(path);
         }
@@ -131,7 +148,7 @@ impl App {
         });
         if matches!(view.capture, Capture::Setup) {
             ui.menu("Phone connection", |ui| {
-                field.companion_menu(ui);
+                field.companion_menu(ui, &mut self.feedback);
                 if field.pairing_code.is_some() {
                     field.pairing_window(ui);
                 }

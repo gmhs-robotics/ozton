@@ -210,7 +210,11 @@ impl SimConfigPanel {
         report
     }
 
-    pub fn poll(&mut self, root: &Path) -> Option<Option<SimRobotSpec>> {
+    pub fn poll(
+        &mut self,
+        root: &Path,
+        feedback: &mut crate::desktop_feedback::Feedback,
+    ) -> Option<Option<SimRobotSpec>> {
         if self.loaded_root.as_deref() != Some(root) {
             self.import_rx = None;
             return None;
@@ -245,12 +249,14 @@ impl SimConfigPanel {
                 self.saved_bundle = Some(result.bundle.clone());
                 self.bundle = Some(result.bundle);
                 self.last_report = Some(result.report);
+                feedback.success(message.clone());
                 self.status_msg = Some((true, message));
                 Some(self.spec.clone())
             }
             Err(error) => {
                 let message = format!("Onshape import failed. {error}");
                 desktop_journal::event("ERROR", "cad_import", &message);
+                feedback.error(message.clone());
                 self.status_msg = Some((false, message));
                 None
             }
@@ -358,6 +364,7 @@ impl SimConfigPanel {
         ui: &mut Form,
         root: &Path,
         sim_running: bool,
+        feedback: &mut crate::desktop_feedback::Feedback,
     ) -> Option<(Option<SimRobotSpec>, bool)> {
         self.ensure_loaded(root);
         let p = ui.p;
@@ -368,7 +375,7 @@ impl SimConfigPanel {
             if let Some((ok, msg)) = &self.status_msg {
                 ui.colored_label(if *ok { p.green } else { p.red }, msg);
             }
-            self.import_ui(ui, root);
+            self.import_ui(ui, root, feedback);
             self.report_ui(ui, p);
         });
 
@@ -388,8 +395,9 @@ impl SimConfigPanel {
                 if ui.button("Push physics to running sims") {
                     if let Some(spec) = &self.spec {
                         pushed = Some((Some(spec.clone()), true));
-                        self.status_msg =
-                            Some((true, "Sent parameters to running simulations".into()));
+                        let msg = "Sent parameters to running simulations";
+                        feedback.success(msg.into());
+                        self.status_msg = Some((true, msg.into()));
                     }
                 }
             }

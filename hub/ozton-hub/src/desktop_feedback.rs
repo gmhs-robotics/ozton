@@ -1,18 +1,26 @@
 //! Desktop feedback for completed actions and background operations.
-use std::{collections::VecDeque, time::Instant};
+use std::{collections::VecDeque, sync::OnceLock, time::Instant};
 
 use crate::Form;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoticeKind {
+    Info,
+    Success,
+    Error,
+}
+
 struct Notice {
+    id: u64,
     text: String,
-    error: bool,
+    kind: NoticeKind,
     since: Instant,
 }
 
 #[derive(Default)]
 pub struct Feedback {
     toasts: VecDeque<Notice>,
-
+    next_id: u64,
     last_error: Option<String>,
     details: bool,
 }
@@ -30,21 +38,39 @@ impl Feedback {
     pub fn clear_error(&mut self) {
         self.last_error = None;
     }
+    pub fn info(&mut self, text: String) {
+        self.push(text, NoticeKind::Info);
+    }
     pub fn success(&mut self, text: String) {
-        self.push(text, false);
+        self.push(text, NoticeKind::Success);
     }
 
     pub fn error(&mut self, text: String) {
         self.last_error = Some(text.clone());
-        self.push(text, true);
+        self.push(text, NoticeKind::Error);
     }
 
-    fn push(&mut self, text: String, error: bool) {
-        crate::desktop_journal::event(if error { "ERROR" } else { "INFO" }, "ui", &text);
+    pub fn dismiss(&mut self, id: u64) {
+        self.toasts.retain(|n| n.id != id);
+    }
 
+    fn push(&mut self, text: String, kind: NoticeKind) {
+        crate::desktop_journal::event(
+            if kind == NoticeKind::Error {
+                "ERROR"
+            } else {
+                "INFO"
+            },
+            "ui",
+            &text,
+        );
+
+        let id = self.next_id;
+        self.next_id += 1;
         self.toasts.push_front(Notice {
+            id,
             text,
-            error,
+            kind,
             since: Instant::now(),
         });
         self.toasts.truncate(3);
@@ -54,7 +80,11 @@ impl Feedback {
         if let Some(path) = crate::desktop_journal::path() {
             let path = path.display().to_string();
             if ui.button("Copy diagnostics path") {
-                crate::clipboard::set_text(&path);
+                if crate::clipboard::set_text(&path) {
+                    self.success("Diagnostics path copied".into());
+                } else {
+                    self.error("Clipboard unavailable".into());
+                }
             }
         }
         if self.last_error.is_some() && ui.button("Last error") {
@@ -62,18 +92,35 @@ impl Feedback {
         }
     }
 
+    pub fn active_toasts(&self) -> Vec<(u64, &str, NoticeKind)> {
+        self.toasts
+            .iter()
+            .filter(|n| {
+                n.since.elapsed().as_secs() < if n.kind == NoticeKind::Error { 10 } else { 4 }
+            })
+            .map(|n| (n.id, n.text.as_str(), n.kind))
+            .collect()
+    }
+
     pub fn latest(&self) -> Option<(&str, bool)> {
         self.toasts
             .front()
-            .filter(|n| n.since.elapsed().as_secs() < if n.error { 10 } else { 4 })
-            .map(|n| (n.text.as_str(), n.error))
+            .filter(|n| {
+                n.since.elapsed().as_secs() < if n.kind == NoticeKind::Error { 10 } else { 4 }
+            })
+            .map(|n| (n.text.as_str(), n.kind == NoticeKind::Error))
     }
+
     pub fn details(&mut self, ui: &mut Form) {
-        if let Some(text) = &self.last_error {
+        if let Some(text) = self.last_error.clone() {
             ui.heading("Last error");
-            ui.monospace(text);
+            ui.monospace(&text);
             if ui.button("Copy") {
-                crate::clipboard::set_text(text);
+                if crate::clipboard::set_text(&text) {
+                    self.success("Error copied".into());
+                } else {
+                    self.error("Clipboard unavailable".into());
+                }
             }
         }
         if ui.button("Close") {
@@ -81,10 +128,21 @@ impl Feedback {
         }
     }
 }
+
+/// Normalized left offset (0.0..=0.68) for a 32%-wide sweeping indeterminate bar.
+pub(crate) fn indeterminate_offset() -> f32 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let t = START.get_or_init(Instant::now).elapsed().as_secs_f32();
+    let phase = (t * 0.85) % 2.0;
+    let u = if phase <= 1.0 { phase } else { 2.0 - phase };
+    let eased = u * u * (3.0 - 2.0 * u);
+    eased * 0.68
+}
+
 pub fn progress(ui: &mut Form, _width: f32, fraction: Option<f32>) {
     if let Some(v) = fraction {
-        ui.progress(v)
+        ui.progress(v);
     } else {
-        ui.weak("Working…")
+        ui.progress_indeterminate();
     }
 }

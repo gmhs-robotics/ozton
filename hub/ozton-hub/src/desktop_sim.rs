@@ -12,7 +12,10 @@ mod timing;
 use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{mpsc, Arc},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -98,6 +101,19 @@ impl SimSpeed {
     }
 }
 
+enum SimBuildMessage {
+    Line(String),
+    Done(Result<PathBuf, String>),
+}
+
+struct SimBuild {
+    cancel: Arc<AtomicBool>,
+    rx: mpsc::Receiver<SimBuildMessage>,
+    stage: u8,
+    compiled: usize,
+    cargo_units: Option<(u32, u32)>,
+}
+
 pub struct Sim {
     skills_layout: bool,
     route_layouts: std::collections::BTreeMap<String, bool>,
@@ -107,11 +123,13 @@ pub struct Sim {
     pub mode: SimMode,
     pub speed: SimSpeed,
     pub seed: u64,
-    build_rx: Option<mpsc::Receiver<Result<PathBuf, String>>>,
+    build: Option<SimBuild>,
     child: Option<Child>,
     bridge: Option<ipc::IpcBridge>,
     socket_dir: Option<tempfile::TempDir>,
     last_error: Option<String>,
+    pending_error: Option<String>,
+    run_locked: bool,
     pub(crate) behaviors: behaviors::Session,
     practice: practice::Practice,
     #[cfg(unix)]
@@ -134,11 +152,13 @@ impl Default for Sim {
             mode: SimMode::Autonomous,
             speed: SimSpeed::Realtime,
             seed: 0x2800_2A00_CAFE_BABE,
-            build_rx: None,
+            build: None,
             child: None,
             bridge: None,
             socket_dir: None,
             last_error: None,
+            pending_error: None,
+            run_locked: false,
             behaviors: Default::default(),
             practice: Default::default(),
             #[cfg(unix)]
@@ -159,22 +179,67 @@ impl Drop for Sim {
 }
 
 impl Sim {
+    pub fn building_host(&self) -> bool {
+        self.build.is_some()
+    }
+
     pub fn building(&self) -> bool {
-        self.build_rx.is_some() || self.behaviors.batch.running()
+        self.build.is_some() || self.behaviors.batch.running()
+    }
+
+    pub fn cancel_build(&self) {
+        if let Some(build) = &self.build {
+            build.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn build_progress(&self) -> Option<&'static str> {
+        self.build.as_ref().map(|build| match build.stage {
+            0 => "Building simulator",
+            1 => "Compiling simulator",
+            _ => "Starting simulator",
+        })
+    }
+
+    pub fn build_fraction(&self) -> Option<f32> {
+        let build = self.build.as_ref()?;
+        (build.stage == 1)
+            .then_some(build.cargo_units)
+            .flatten()
+            .map(|(done, total)| done as f32 / total as f32)
+    }
+
+    pub fn build_stage_label(&self) -> String {
+        let Some(build) = &self.build else {
+            return String::new();
+        };
+        match build.stage {
+            0 => "Preparing simulator build".into(),
+            1 => build.cargo_units.map_or_else(
+                || format!("Compiling simulator · {} artifacts reported", build.compiled),
+                |(done, total)| format!("Compiling simulator · {done}/{total} units"),
+            ),
+            _ => "Cargo finished · launching simulator".into(),
+        }
+    }
+
+    pub fn take_pending_error(&mut self) -> Option<String> {
+        self.pending_error.take()
     }
 
     pub fn running(&self) -> bool {
         self.child.is_some()
     }
 
+    /// True once a simulation run has started building, is running, or has started driving.
+    pub fn locked(&self) -> bool {
+        self.run_locked || self.building() || self.running()
+    }
+
     pub fn touch(&self, x: i16, y: i16) {
         if let Some(bridge) = &self.bridge {
             bridge.send(ipc::SimCommand::Touch(x, y));
         }
-    }
-
-    pub fn locked(&self) -> bool {
-        self.building() || self.running()
     }
 
     pub fn effective_field_id(&self) -> &str {
@@ -220,8 +285,14 @@ impl Sim {
         if changed_project {
             self.behaviors = Default::default();
             self.practice = Default::default();
+            self.run_locked = false;
             // Discard the build result when switching to another project.
-            self.build_rx = None;
+            if let Some(build) = self.build.take() {
+                build.cancel.store(true, Ordering::Relaxed);
+            }
+        }
+        if self.locked() {
+            return;
         }
         self.routes_root = root.map(Path::to_path_buf);
         self.route_layouts.clear();
@@ -338,17 +409,51 @@ impl Sim {
     fn start(&mut self, root: &Path) {
         self.refresh_routes(Some(root));
         if let Err(error) = SimRobotSpec::discover(root) {
-            self.last_error = Some(error.to_string());
+            let msg = error.to_string();
+            self.last_error = Some(msg.clone());
+            self.pending_error = Some(msg);
             return;
         }
         self.last_error = None;
+        self.pending_error = None;
         let project_root = root.to_path_buf();
         let (tx, rx) = mpsc::channel();
-        self.build_rx = Some(rx);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_worker = Arc::clone(&cancel);
+        self.build = Some(SimBuild {
+            cancel,
+            rx,
+            stage: 0,
+            compiled: 0,
+            cargo_units: None,
+        });
         thread::spawn(move || {
-            let res =
-                ozton_sim_opt::build_host_sim_binary(&project_root).map_err(|e| e.to_string());
-            let _ = tx.send(res);
+            crate::desktop_journal::event(
+                "INFO",
+                "build",
+                format!(
+                    "start simulation build project={}",
+                    project_root.display()
+                ),
+            );
+            let res = ozton_sim_opt::build_host_sim_binary_streaming(
+                &project_root,
+                Some(cancel_worker),
+                |line| {
+                    crate::desktop_journal::event("INFO", "build", line);
+                    let _ = tx.send(SimBuildMessage::Line(line.to_owned()));
+                },
+            )
+            .map_err(|e| e.to_string());
+            match &res {
+                Ok(bin) => crate::desktop_journal::event(
+                    "INFO",
+                    "build",
+                    format!("completed simulation binary {}", bin.display()),
+                ),
+                Err(e) => crate::desktop_journal::event("ERROR", "build", e),
+            }
+            let _ = tx.send(SimBuildMessage::Done(res));
         });
     }
 
@@ -374,33 +479,57 @@ impl Sim {
             self.stop();
         }
 
-        // Check if build completed
-        if let Some(rx) = &self.build_rx {
-            match rx.try_recv() {
-                Ok(Ok(bin)) => {
-                    self.build_rx = None;
-                    if let Some(root) = root {
-                        match self.spawn_binary(root, &bin) {
-                            Ok(()) => return Some(Ok("Simulation started")),
-                            Err(err) => {
-                                self.last_error = Some(err.clone());
-                                return Some(Err(err));
-                            }
+        // Drain streamed build output and check completion
+        let mut outcome = None;
+        if let Some(build) = self.build.as_mut() {
+            for _ in 0..1000 {
+                match build.rx.try_recv() {
+                    Ok(SimBuildMessage::Line(line)) => {
+                        if let Some(counts) = ozton_analysis::deploy::cargo_progress(&line) {
+                            build.cargo_units = Some(counts);
+                            build.stage = build.stage.max(1);
+                        }
+                        if line.starts_with("Cargo artifact: ") {
+                            build.compiled += 1;
+                            build.stage = build.stage.max(1);
+                        }
+                        if line.starts_with("Cargo build finished") {
+                            build.stage = build.stage.max(2);
                         }
                     }
-                    return Some(Ok("Simulator binary built"));
+                    Ok(SimBuildMessage::Done(result)) => {
+                        outcome = Some(result);
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        outcome = Some(Err("Simulator build thread stopped unexpectedly".into()));
+                        break;
+                    }
                 }
-                Ok(Err(err)) => {
-                    self.build_rx = None;
-                    self.last_error = Some(err.clone());
-                    return Some(Err(err));
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.build_rx = None;
-                    return Some(Err("Simulator build thread stopped unexpectedly".into()));
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
             }
+        }
+        if let Some(result) = outcome {
+            self.build = None;
+            return Some(match result {
+                Ok(bin) => {
+                    if let Some(root) = root {
+                        match self.spawn_binary(root, &bin) {
+                            Ok(()) => Ok("Simulation started"),
+                            Err(err) => {
+                                self.last_error = Some(err.clone());
+                                Err(err)
+                            }
+                        }
+                    } else {
+                        Ok("Simulator binary built")
+                    }
+                }
+                Err(err) => {
+                    self.last_error = Some(err.clone());
+                    Err(err)
+                }
+            });
         }
         None
     }
@@ -516,6 +645,7 @@ impl Sim {
             .spawn()
             .map_err(|e| format!("Could not start simulated robot binary: {e}"))?;
 
+        self.run_locked = true;
         self.socket_dir = Some(socket_dir);
         self.bridge = Some(bridge);
         self.child = Some(child);
@@ -526,6 +656,7 @@ impl Sim {
         &mut self,
         ui: &mut Form,
         root: Option<&Path>,
+        build_blocked: bool,
         editor: &mut behaviors::Editor,
     ) -> Option<PathBuf> {
         self.refresh_routes(root);
@@ -534,8 +665,15 @@ impl Sim {
 
         // 1. Live status + primary action card
         ui.panel(|ui| {
-            if self.building() {
-                ui.colored_label(p.yellow, "Building simulator…");
+            if self.building_host() {
+                ui.colored_label(p.accent, self.build_stage_label());
+                crate::desktop_feedback::progress(ui, 0., self.build_fraction());
+                if ui.button("Cancel build") {
+                    self.cancel_build();
+                }
+            } else if self.behaviors.batch.running() {
+                ui.colored_label(p.accent, "Running behavior tests…");
+                crate::desktop_feedback::progress(ui, 0., None);
             } else if self.running() {
                 if let Some(s) = self.status() {
                     if s.colliding {
@@ -563,7 +701,8 @@ impl Sim {
                 ui.weak("Ready to run");
             }
 
-            let can_run = root.is_some() && !self.building() && self.bridge.is_none();
+            let can_run =
+                root.is_some() && !self.building() && !build_blocked && self.bridge.is_none();
             let run_label = if self.running() {
                 "Running"
             } else if self.finishing() {
@@ -634,13 +773,13 @@ impl Sim {
             let field = self.effective_field_id().to_string();
             editor.load_once(root);
             self.behaviors
-                .panel(ui, editor, &self.route, capture.as_deref(), self.running());
+                .panel(ui, editor, &self.route, capture.as_deref(), self.locked());
             review_capture = self.test_panel(ui, root, &field, editor);
         }
         self.referee_panel(ui);
 
-        // 2. When stopped, show clear Field, Mode, and Start Position cards!
-        if !self.running() && !self.building() {
+        // 2. When not yet started, show Field, Mode, and Start Position controls; lock them once started.
+        if !self.locked() {
             ui.panel(|ui| {
                 ui.weak("Override layout");
                 ui.row(|ui| {
@@ -670,25 +809,35 @@ impl Sim {
                     ui.weak(path.display().to_string());
                 }
             });
+        } else {
+            self.locked_summary(ui);
         }
 
         // 3. Sim settings (speed + physics) tucked cleanly into a collapsible card
         ui.card_section("Sim settings", false, |ui| {
-            ui.weak("Speed");
             let prev_speed = self.speed;
-            ui.segmented(|ui| {
-                for s in SimSpeed::ALL {
-                    ui.seg(&mut self.speed, s, s.label(), p.accent, p.on_action);
+            let speed_editable = !self.locked() || self.running();
+            let mut speed_idx = SimSpeed::ALL
+                .iter()
+                .position(|&s| s == self.speed)
+                .unwrap_or(1);
+            let speed_labels = SimSpeed::ALL.map(SimSpeed::label);
+            ui.enabled(speed_editable, |ui| {
+                if ui.step_slider("Speed", &mut speed_idx, &speed_labels) {
+                    self.speed = SimSpeed::ALL[speed_idx];
                 }
             });
-            if self.speed != prev_speed {
+            if speed_editable && self.speed != prev_speed {
                 if let Some(bridge) = &self.bridge {
                     bridge.send(ipc::SimCommand::SetSpeed(self.speed.to_protocol()));
                 }
             }
             ui.separator();
             ui.weak("Physics");
-            self.physics_settings(ui);
+            let locked = self.locked();
+            ui.enabled(!locked, |ui| {
+                self.physics_settings(ui);
+            });
         });
 
         review_capture
@@ -713,8 +862,10 @@ impl Sim {
                 self.pads.controls(ui);
                 self.controller_widget(ui, p);
             });
-        } else if !has_session {
-            ui.weak("Pick a field, mode, and start position above, then click Start.");
+        } else if !has_session && !self.locked() {
+            ui.weak(
+                "Pick a field and mode, drag the robot on the field to place it, then click Start.",
+            );
         }
     }
 
@@ -802,6 +953,9 @@ fn hold_button(ui: &mut Form, label: &str, active: bool, _: Palette) -> bool {
 }
 fn stick_pad(ui: &mut Form, title: &str, _: i8, _: i8, _: Palette) -> (i8, i8) {
     ui.stick(title)
+}
+fn field_display_name(id: &str) -> &str {
+    FieldRegistry::builtin(id).map_or(id, |layout| layout.label)
 }
 
 fn route_display_name(route: &str) -> String {

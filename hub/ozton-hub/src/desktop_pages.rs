@@ -66,6 +66,7 @@ impl App {
             }
             let mut selected = None;
             let mut to_delete = None;
+            let mut copied = None;
             for (name, entry) in &rows {
                 let is_live_capture = self.field.capture_active(&entry.path);
                 ui.scope(&entry.path, |ui| {
@@ -78,7 +79,9 @@ impl App {
                             selected = Some(entry.path.clone());
                         }
                         if ui.button("Copy path") {
-                            crate::clipboard::set_text(&entry.path.display().to_string());
+                            copied = Some(crate::clipboard::set_text(
+                                &entry.path.display().to_string(),
+                            ));
                         }
                         if ui.enabled_action(!self.recordings.busy() && !is_live_capture, "Delete")
                         {
@@ -92,6 +95,13 @@ impl App {
                         ui.label(size);
                     })
                 });
+            }
+            if let Some(ok) = copied {
+                if ok {
+                    self.succeed("Recording path copied");
+                } else {
+                    self.fail("Clipboard unavailable");
+                }
             }
             if let Some(path) = to_delete {
                 match std::fs::remove_file(&path) {

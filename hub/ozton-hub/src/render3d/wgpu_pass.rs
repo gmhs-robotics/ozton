@@ -3,7 +3,7 @@ use std::{collections::HashMap, sync::atomic::Ordering};
 
 use glam::Mat4;
 
-use super::{ScenePass, TexturedVertex};
+use super::{MeshDraw, ScenePass, TexturedVertex};
 use crate::models::gpu::GpuVertex;
 
 const GL_TO_WGPU: Mat4 = Mat4::from_cols_array(&[
@@ -18,11 +18,18 @@ const MSAA_SAMPLES: u32 = 4;
 const COLOR_SHADER: &str = include_str!("surface.wgsl");
 const LINE_SHADER: &str = include_str!("line.wgsl");
 const GRID_SHADER: &str = include_str!("grid.wgsl");
+const SHADOW_SHADER: &str = include_str!("shadow.wgsl");
 
 #[cfg(test)]
 #[test]
 fn scene_shaders_validate() {
-    for source in [COLOR_SHADER, TEXTURED_SHADER, LINE_SHADER, GRID_SHADER] {
+    for source in [
+        COLOR_SHADER,
+        TEXTURED_SHADER,
+        LINE_SHADER,
+        GRID_SHADER,
+        SHADOW_SHADER,
+    ] {
         let module = naga::front::wgsl::parse_str(source)
             .unwrap_or_else(|error| panic!("{}", error.emit_to_string(source)));
         naga::valid::Validator::new(
@@ -42,6 +49,8 @@ struct FrameUniforms {
     view_proj: [[f32; 4]; 4],
     camera_pos: [f32; 4],
     viewport: [f32; 4],
+    light_view_proj: [[f32; 4]; 4],
+    shadow_params: [f32; 4],
 }
 
 #[repr(C)]
@@ -72,6 +81,8 @@ mod buffer;
 use buffer::ResizableBuffer;
 mod frame;
 mod pipeline;
+mod shadow;
+use shadow::{PreparedShadow, ShadowPipelines, ShadowTarget};
 struct CachedMesh {
     source: std::sync::Weak<crate::models::gpu::GpuMeshData>,
     vbuf: wgpu::Buffer,
@@ -90,6 +101,7 @@ struct OffscreenTarget {
     msaa_color_view: wgpu::TextureView,
     resolve_view: wgpu::TextureView,
     depth_view: wgpu::TextureView,
+    shadow: ShadowTarget,
     presentation: super::presentation::Target,
     frame_uniform_buf: wgpu::Buffer,
     frame_bg: wgpu::BindGroup,
@@ -108,6 +120,7 @@ pub(crate) struct SceneRenderer {
     uniform_bgl: wgpu::BindGroupLayout,
     tex_bgl: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    shadow: ShadowPipelines,
     tri_inst_double: wgpu::RenderPipeline,
     tri_inst_cull: wgpu::RenderPipeline,
     tri_inst_trans_double: wgpu::RenderPipeline,
@@ -185,6 +198,7 @@ impl SceneRenderer {
             texture_binding_view_dimension: None,
         });
         let depth_view = depth_tex.create_view(&Default::default());
+        let shadow = ShadowTarget::new(device, &self.shadow);
         let frame_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ozton-3d-frame-uniform"),
             size: std::mem::size_of::<FrameUniforms>() as u64,
@@ -207,6 +221,14 @@ impl SceneRenderer {
                     binding: 2,
                     resource: wgpu::BindingResource::Sampler(&self.grain_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&shadow.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(&self.shadow.sampler),
+                },
             ],
         });
         self.targets.insert(
@@ -217,6 +239,7 @@ impl SceneRenderer {
                 msaa_color_view,
                 resolve_view,
                 depth_view,
+                shadow,
                 presentation: super::presentation::Target::new(device, resolve_tex),
                 frame_uniform_buf,
                 frame_bg,

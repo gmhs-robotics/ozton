@@ -29,7 +29,7 @@ impl App {
     }
     pub(crate) fn poll_robot_sim_config(&mut self) {
         if let Some(root) = self.root().map(Path::to_path_buf) {
-            if let Some(spec) = self.sim_config.poll(&root) {
+            if let Some(spec) = self.sim_config.poll(&root, &mut self.feedback) {
                 let sim_running = self.field.sims().any(|sim| sim.running());
                 self.refresh_robot_sim(&root, spec, sim_running);
             }
@@ -165,7 +165,8 @@ impl App {
             RobotSection::Model => {
                 let sim_running = self.field.sims().any(|sim| sim.running());
                 if let Some((spec, hot_push)) =
-                    self.sim_config.cad_and_physics_ui(ui, &root, sim_running)
+                    self.sim_config
+                        .cad_and_physics_ui(ui, &root, sim_running, &mut self.feedback)
                 {
                     self.refresh_robot_sim(&root, spec, hot_push);
                 }

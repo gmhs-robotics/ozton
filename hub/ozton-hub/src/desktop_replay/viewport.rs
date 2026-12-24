@@ -61,6 +61,28 @@ impl Replay {
         }
     }
 
+    pub(crate) fn render_start_placement(
+        &self,
+        rect: emath::Rect,
+        geometry: &crate::desktop_geometry::Geometry,
+        [x, y, h]: [f32; 3],
+        layout: scene::FieldLayout,
+        state: scene::PlacementState,
+    ) {
+        if !self.activate_camera(rect, self.pan, 1.0, true) {
+            return;
+        }
+        if let Some(assets) = geometry.assets.as_deref() {
+            scene::draw_field(&geometry.cfg, assets, layout);
+        }
+        scene::draw_start_placement(
+            scene::Pose { x, y, h },
+            &geometry.cfg,
+            geometry.robot(),
+            state,
+        );
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn render_sim(
         &self,

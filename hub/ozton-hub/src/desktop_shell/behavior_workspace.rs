@@ -165,7 +165,10 @@ impl Hub {
             .child(
                 button("save-graphs", "check", "Save profiles", p, cx, |h| {
                     if !h.model.busy() && h.model.behaviors.dirty() {
-                        h.model.behaviors.save()
+                        match h.model.behaviors.save() {
+                            Ok(()) => h.model.succeed("Behavior profiles saved"),
+                            Err(err) => h.model.fail(err),
+                        }
                     }
                 })
                 .when(dirty && !busy, |el| {

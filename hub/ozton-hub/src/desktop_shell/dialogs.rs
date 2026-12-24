@@ -46,7 +46,7 @@ impl Hub {
             }
             Some(Menu::Phone) => {
                 ui.heading("Phone camera");
-                m.field.companion_menu(&mut ui);
+                m.field.companion_menu(&mut ui, &mut m.feedback);
                 if m.field.pairing_code.is_some() {
                     m.field.pairing_window(&mut ui);
                 }
