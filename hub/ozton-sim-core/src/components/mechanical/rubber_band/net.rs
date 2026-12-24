@@ -3,7 +3,7 @@
 use rapier3d_f64::prelude::{Rotation, Vector};
 use serde::{Deserialize, Serialize};
 
-use super::RubberBandModel;
+use super::{RubberBand, RubberBandModel, RubberBandSpec};
 use crate::{
     CadConnector, ColliderShape, ColliderSpec, ColliderSurface, ContactMaterial, SimRobotSpec,
     engineering::bands,
@@ -29,6 +29,58 @@ pub struct RubberBandNet {
     pub shaft_clearance_m: f64,
 }
 
+/// One closed loop supported by a rigid rotor, at a specific groove index.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoutedLoop {
+    guides: [SprocketGrooves; 2],
+    groove_index: u16,
+    shaft_clearance_m: f64,
+}
+
+impl RoutedLoop {
+    pub fn overlaps(&self, other: &Self) -> bool {
+        if self.guides == other.guides {
+            return self.groove_index == other.groove_index;
+        }
+        // Different reference pairs can describe the same seat with a different phase.
+        self.guides.iter().any(|guide| {
+            other
+                .guides
+                .iter()
+                .any(|other| guide.grooves.iter().any(|id| other.grooves.contains(id)))
+        })
+    }
+
+    fn pattern(&self, model: RubberBandModel) -> RubberBandNet {
+        RubberBandNet {
+            sprockets: self.guides.clone(),
+            model,
+            count: 1,
+            shaft_clearance_m: self.shaft_clearance_m,
+        }
+    }
+
+    pub fn geometry<'a>(
+        &self,
+        robot: &'a SimRobotSpec,
+        model: RubberBandModel,
+    ) -> Result<NetGeometry<'a>, String> {
+        self.pattern(model)
+            .geometry_for_robot(robot, Some(self.groove_index))
+    }
+
+    pub fn validate_connectors(
+        &self,
+        connectors: &[CadConnector],
+        model: RubberBandModel,
+    ) -> Result<(), String> {
+        self.pattern(model)
+            .geometry_at(connectors, Some(self.groove_index))?
+            .validate_stretch(model)
+    }
+}
+
 pub struct NetGeometry<'a> {
     pub body_id: &'a str,
     pub strips: Vec<ColliderSpec>,
@@ -38,8 +90,16 @@ pub struct NetGeometry<'a> {
 
 impl RubberBandNet {
     pub fn geometry<'a>(&self, robot: &'a SimRobotSpec) -> Result<NetGeometry<'a>, String> {
+        self.geometry_for_robot(robot, None)
+    }
+
+    fn geometry_for_robot<'a>(
+        &self,
+        robot: &'a SimRobotSpec,
+        groove: Option<u16>,
+    ) -> Result<NetGeometry<'a>, String> {
         let connectors = robot.cad.as_ref().map_or(&[][..], |cad| &cad.connectors);
-        let geometry = self.geometry_from_connectors(connectors)?;
+        let geometry = self.geometry_at(connectors, groove)?;
         if !robot.bodies.iter().any(|body| body.id == geometry.body_id) {
             return Err(format!("Missing sprocket rotor {}.", geometry.body_id));
         }
@@ -50,6 +110,42 @@ impl RubberBandNet {
         &self,
         connectors: &'a [CadConnector],
     ) -> Result<NetGeometry<'a>, String> {
+        self.geometry_at(connectors, None)
+    }
+
+    pub fn generate_bands(&self, connectors: &[CadConnector]) -> Result<Vec<RubberBand>, String> {
+        let geometry = self.geometry_from_connectors(connectors)?;
+        self.validate_installation(&geometry)?;
+        Ok(self
+            .groove_indices()
+            .map(|groove_index| {
+                let mut band = RubberBand::from_spec(
+                    self.sprockets
+                        .each_ref()
+                        .map(|guide| guide.grooves[0].clone()),
+                    RubberBandSpec::new(self.model, 1, 1),
+                );
+                band.route = Some(RoutedLoop {
+                    guides: self.sprockets.clone(),
+                    groove_index,
+                    shaft_clearance_m: self.shaft_clearance_m,
+                });
+                band
+            })
+            .collect())
+    }
+
+    fn groove_indices(&self) -> impl Iterator<Item = u16> {
+        let pairs = u32::from(self.sprockets[0].teeth / 2);
+        let count = u32::from(self.count);
+        (0..count).map(move |i| ((i * pairs + count / 2) / count) as u16)
+    }
+
+    fn geometry_at<'a>(
+        &self,
+        connectors: &'a [CadConnector],
+        groove: Option<u16>,
+    ) -> Result<NetGeometry<'a>, String> {
         let [a, b] = &self.sprockets;
         let pairs = a.teeth / 2;
         if a.teeth < 4 || !a.teeth.is_multiple_of(2) || a.teeth != b.teeth {
@@ -57,6 +153,9 @@ impl RubberBandNet {
         }
         if !(1..=pairs).contains(&self.count) {
             return Err(format!("Choose between 1 and {pairs} loops."));
+        }
+        if groove.is_some_and(|index| index >= pairs) {
+            return Err("The band groove is outside the guide range.".into());
         }
         let lookup = |id: &str| {
             connectors
@@ -120,9 +219,8 @@ impl RubberBandNet {
             min_stretch: f64::INFINITY,
             max_stretch: 0.0,
         };
-        for i in 0..u32::from(self.count) {
-            // Round positions in a half-turn to the nearest groove, then mirror them.
-            let index = (i * u32::from(pairs) + u32::from(self.count) / 2) / u32::from(self.count);
+        let indices = self.groove_indices().map(|index| groove.unwrap_or(index));
+        for index in indices {
             let r = Rotation::from_axis_angle(axis, f64::from(index) * pitch) * ra;
             let t = axis.cross(r);
             let [left, right] = centers;
@@ -183,10 +281,16 @@ impl RubberBandNet {
     }
 
     pub fn validate_installation(&self, geometry: &NetGeometry<'_>) -> Result<(), String> {
-        if geometry.min_stretch <= 1.0 {
+        geometry.validate_stretch(self.model)
+    }
+}
+
+impl NetGeometry<'_> {
+    pub(crate) fn validate_stretch(&self, model: RubberBandModel) -> Result<(), String> {
+        if self.min_stretch <= 1.0 {
             return Err("This band is slack around the sprockets. Choose a shorter band.".into());
         }
-        if geometry.max_stretch > self.model.entry().max_working_stretch {
+        if self.max_stretch > model.entry().max_working_stretch {
             return Err(
                 "This band exceeds its catalog working stretch. Choose a longer band.".into(),
             );

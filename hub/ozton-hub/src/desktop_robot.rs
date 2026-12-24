@@ -15,6 +15,7 @@ impl App {
     pub(crate) fn selected_cad_occurrence(&self) -> Option<Vec<String>> {
         match &self.robot_ui.selection {
             Some(RobotSelection::CadPart(part)) => Some(part.occurrence.clone()),
+            Some(RobotSelection::ContactMaterial(occurrence)) => Some(occurrence.clone()),
             Some(RobotSelection::Polycarbonate(id)) => self
                 .sim_config
                 .bundle()?
@@ -136,8 +137,9 @@ impl App {
                 }
                 self.sim_config.origins_ui(ui, &root);
             }
-            RobotSection::Hardware => {
-                self.sim_config.hardware_ui(ui, &root, &mut self.robot_ui);
+            RobotSection::Modifications => {
+                self.sim_config
+                    .modifications_ui(ui, &root, &mut self.robot_ui);
                 if self.description.active() {
                     let title = if self.description.is_cad() {
                         "Extra / Surveyed Devices"
@@ -151,9 +153,6 @@ impl App {
                 } else {
                     self.no_description_banner(ui, &root);
                 }
-            }
-            RobotSection::Mechanics => {
-                self.sim_config.mechanics_ui(ui, &root, &mut self.robot_ui);
             }
             RobotSection::AprilTags => {
                 let companion_status = self.field.companion_sync_status();

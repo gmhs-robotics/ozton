@@ -1,6 +1,4 @@
-//! Interactive 3D-projected viewport overlays for motors, sensors, polycarbonate sheets, mate connectors, rubber bands, and AprilTags.
-mod part_popover;
-mod port_popover;
+//! Interactive markers for robot devices, mate connectors, rubber bands, and AprilTags.
 
 use gpui_component::tooltip::Tooltip;
 
@@ -16,16 +14,13 @@ impl Hub {
         p: Palette,
         cx: &Context<Self>,
     ) -> Div {
-        let section = self.model.robot_ui.section;
         let markers = self.model.markers(matrix, rect);
         let cad_pins = self.model.cad_component_pins(matrix, rect);
         let (connectors, bands) = self.model.connector_overlays(matrix, rect);
-        let poly_pins = self.model.polycarbonate_pins(matrix, rect);
-        let picked_part_anchor = self.model.projected_picked_part(matrix, rect);
         let tags = self.model.projected_tags(matrix, rect);
 
-        let show_connectors =
-            section == RobotSection::Mechanics || self.model.robot_ui.connecting_from.is_some();
+        let show_connectors = self.model.robot_ui.show_band_connectors
+            || self.model.robot_ui.connecting_from.is_some();
         let connecting_from = self.model.robot_ui.connecting_from.clone();
         let connecting_body = connecting_from.as_deref().and_then(|from| {
             connectors
@@ -217,8 +212,11 @@ impl Hub {
             );
         }
 
-        // Clickable rubber band midpoint pills (shown on Mechanics tab or when selected)
-        if show_connectors {
+        // Band labels stay available in Modifications with connector picking turned off.
+        if self.model.robot_ui.section == RobotSection::Modifications
+            && !self.model.deployment.busy()
+            && !self.model.description.editing_device()
+        {
             for (i, band) in bands.iter().enumerate() {
                 let mid = band.a.lerp(band.b, 0.5);
                 let band_id = band.id.clone();
@@ -260,12 +258,10 @@ impl Hub {
                         .child(pill_text)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |hub, _, _, cx| {
-                            hub.model.robot_ui.set_section(RobotSection::Mechanics);
-                            hub.model.robot_ui.selection =
-                                Some(RobotSelection::RubberBand(band_id.clone()));
+                            hub.inspect_robot_modification(RobotSelection::RubberBand(
+                                band_id.clone(),
+                            ));
                             hub.model.sim_config.select_rubber_band(&band_id);
-                            hub.model.field.hide_sidebar = false;
-                            hub.model.field.show_inspector_drawer = true;
                             cx.notify();
                         })),
                 );
@@ -388,7 +384,7 @@ impl Hub {
                                     }
                                 }
                             } else {
-                                hub.model.robot_ui.set_section(RobotSection::Mechanics);
+                                hub.model.robot_ui.set_section(RobotSection::Modifications);
                                 hub.model.robot_ui.connecting_from = Some(cid.clone());
                                 hub.model.field.hide_sidebar = false;
                                 hub.model.field.show_inspector_drawer = true;
@@ -403,13 +399,9 @@ impl Hub {
         let editable = !self.model.deployment.busy() && !self.model.description.editing_device();
         let show_cad_pins = !self.model.robot_ui.placing_tag
             && self.model.robot_ui.connecting_from.is_none()
-            && !matches!(section, RobotSection::Mechanics);
-        let mut selected_cad_anchor = None;
+            && !self.model.robot_ui.show_band_connectors;
         if show_cad_pins {
             for (i, pin) in cad_pins.iter().enumerate() {
-                if pin.selected {
-                    selected_cad_anchor = Some(pin.position);
-                }
                 let text = pin
                     .port
                     .map_or_else(|| pin.kind_tag.to_owned(), |port| format!("P{port:02}"));
@@ -463,12 +455,9 @@ impl Hub {
                                 .hover(move |s| s.border_color(p.accent))
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .on_click(cx.listener(move |hub, _, _, cx| {
-                                    hub.model.robot_ui.section = RobotSection::Hardware;
-                                    hub.model.robot_ui.selection =
-                                        Some(RobotSelection::CadComponent(cid.clone()));
-                                    hub.model.robot_ui.port_popover_open = true;
-                                    hub.model.field.hide_sidebar = false;
-                                    hub.model.field.show_inspector_drawer = true;
+                                    hub.inspect_robot_modification(RobotSelection::CadComponent(
+                                        cid.clone(),
+                                    ));
                                     cx.notify();
                                 }))
                         })
@@ -504,7 +493,7 @@ impl Hub {
                                 .hover(move |el| el.border_color(p.accent))
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .on_click(cx.listener(move |hub, _, _, cx| {
-                                    hub.model.robot_ui.set_section(RobotSection::Hardware);
+                                    hub.model.robot_ui.set_section(RobotSection::Modifications);
                                     hub.model.description.select_device(&m.key);
                                     hub.model.field.hide_sidebar = false;
                                     hub.model.field.show_inspector_drawer = true;
@@ -540,77 +529,6 @@ impl Hub {
                     .text_color(p.accent)
                     .child(msg),
             );
-        }
-
-        // Clickable polycarbonate sheet badges (shown on Mechanics tab)
-        if show_connectors && !poly_pins.is_empty() {
-            for (i, poly) in poly_pins.iter().enumerate() {
-                let pid = poly.id.clone();
-                let tip = format!(
-                    "{} · {:.3}\" {} Polycarbonate{}",
-                    poly.label,
-                    poly.thickness_in,
-                    poly.finish_label,
-                    if poly.legal {
-                        " (VEX legal)"
-                    } else {
-                        " (> 0.070\" limit)"
-                    }
-                );
-                let accent = if poly.selected {
-                    p.accent
-                } else if poly.legal {
-                    p.blue
-                } else {
-                    p.yellow
-                };
-                scene = scene.child(
-                    div()
-                        .id(("poly-pin", i))
-                        .absolute()
-                        .left(px(poly.position.x - 32.))
-                        .top(px(poly.position.y - 10.))
-                        .px_1p5()
-                        .py_0p5()
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(accent)
-                        .bg(p.panel)
-                        .font_family(crate::theme::mono_font())
-                        .text_size(px(9.))
-                        .text_color(accent)
-                        .cursor_pointer()
-                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                        .child(format!("PC {:.3}\"", poly.thickness_in))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |hub, _, _, cx| {
-                            hub.model.robot_ui.set_section(RobotSection::Mechanics);
-                            hub.model.robot_ui.selection =
-                                Some(RobotSelection::Polycarbonate(pid.clone()));
-                            hub.model.sim_config.select_polycarbonate(&pid);
-                            hub.model.field.hide_sidebar = false;
-                            hub.model.field.show_inspector_drawer = true;
-                            if let Some(view) = hub.views.get_mut(&0) {
-                                view.dirty = true;
-                            }
-                            cx.notify();
-                        })),
-                );
-            }
-        }
-
-        // Floating Quick Port Assign Popover when a CAD motor/sensor was clicked in 3D!
-        if let Some(anchor) = selected_cad_anchor {
-            if let Some(popover) = self.cad_port_popover(anchor, rect, p, cx) {
-                scene = scene.child(popover);
-            }
-        }
-
-        // Floating Polycarbonate / CAD Part Popover when a custom plastic part was clicked in 3D!
-        if let Some(anchor) = picked_part_anchor {
-            if let Some(popover) = self.cad_part_popover(anchor, rect, p, cx) {
-                scene = scene.child(popover);
-            }
         }
 
         scene

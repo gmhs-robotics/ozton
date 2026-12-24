@@ -23,7 +23,8 @@ pub use bundle::{
 pub use collider_fit::fit_custom_mesh_colliders;
 pub use connector_tags::{AutoConnectReport, OztonConnectorKind, OztonConnectorTag};
 pub use overrides::{
-    CadOverrides, GearRelationOverride, MotorOverride, SensorOverride, WheelFrictionOverride,
+    CadContactOverride, CadOverrides, GearRelationOverride, MotorOverride, SensorOverride,
+    WheelFrictionOverride,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

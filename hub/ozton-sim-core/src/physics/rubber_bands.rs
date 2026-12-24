@@ -8,26 +8,44 @@ use super::{
 use crate::{ContactMaterial, SimRobotSpec, components::mechanical::rubber_band::InstalledBand};
 
 impl RobotPhysics {
-    pub(super) fn install_band_nets(&self, robot: &SimRobotSpec, sim: &mut PhysicsWorld) {
+    pub(super) fn install_supported_band_loops(
+        &self,
+        robot: &SimRobotSpec,
+        sim: &mut PhysicsWorld,
+    ) {
         for net in robot.components.rubber_band_nets.values() {
             let geometry = net
                 .geometry(robot)
                 .expect("validated sprocket net geometry");
-            let body = self.links[geometry.body_id];
-            let groups = crate::components::contact::groups(
-                &robot.components.self_contacts,
-                geometry.body_id,
-            );
-            for strip in geometry.strips {
-                let shape = collider(&strip.shape, pose(strip.local_pos_m, strip.local_quat_xyzw))
-                    .density(0.0)
-                    .restitution(strip.restitution)
-                    .collision_groups(groups);
-                sim.insert_collider(
-                    robot_collider_material(shape, ROBOT, strip.contact_material(), false, false),
-                    Some(body),
-                );
+            self.install_band_strips(robot, sim, geometry);
+        }
+        for band in robot.components.rubber_bands.values() {
+            if let Some(route) = &band.route {
+                let model = band.spec.expect("validated catalog model").model;
+                let geometry = route.geometry(robot, model).expect("validated routed band");
+                self.install_band_strips(robot, sim, geometry);
             }
+        }
+    }
+
+    fn install_band_strips(
+        &self,
+        robot: &SimRobotSpec,
+        sim: &mut PhysicsWorld,
+        geometry: crate::components::mechanical::rubber_band::net::NetGeometry<'_>,
+    ) {
+        let body = self.links[geometry.body_id];
+        let groups =
+            crate::components::contact::groups(&robot.components.self_contacts, geometry.body_id);
+        for strip in geometry.strips {
+            let shape = collider(&strip.shape, pose(strip.local_pos_m, strip.local_quat_xyzw))
+                .density(0.0)
+                .restitution(strip.restitution)
+                .collision_groups(groups);
+            sim.insert_collider(
+                robot_collider_material(shape, ROBOT, strip.contact_material(), false, false),
+                Some(body),
+            );
         }
     }
 
@@ -36,6 +54,7 @@ impl RobotPhysics {
             .components
             .rubber_bands
             .iter()
+            .filter(|(_, band)| band.route.is_none())
             .map(|(id, band)| {
                 let anchors = band
                     .attachment_points(robot)

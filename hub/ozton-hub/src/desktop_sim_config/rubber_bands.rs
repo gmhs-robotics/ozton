@@ -16,6 +16,13 @@ use crate::{
 #[cfg(test)]
 mod tests;
 
+pub(super) fn next_id(bands: &std::collections::BTreeMap<String, RubberBand>) -> String {
+    (1..)
+        .map(|n| format!("Band {n}"))
+        .find(|id| !bands.contains_key(id))
+        .expect("an unused band ID")
+}
+
 const N_TO_LBF: f64 = 0.224_808_943;
 
 #[derive(Default)]
@@ -105,39 +112,46 @@ impl Editor {
                     interaction.notice = None;
                 }
             } else {
-                ui.weak("Click any two mate connectors on different bodies in the 3D viewport to connect a rubber band.");
+                ui.toggle(&mut interaction.show_band_connectors, "Pick mate connectors in the viewport");
+                if interaction.show_band_connectors {
+                    ui.weak("Choose two mate connectors on different bodies.");
+                }
             }
 
             if let Some((ok, msg)) = &interaction.notice {
                 ui.colored_label(if *ok { palette.green } else { palette.yellow }, msg);
             }
 
-            for (id, band) in bands.iter() {
-                let model_tag = band
-                    .spec
-                    .map_or_else(|| "Custom".to_owned(), RubberBandSpec::summary);
-                let rest = anchor_spacing(&anchor_positions, &band.anchors)
-                    .map(|d| band.tension_at(d));
-                let tension_str = match rest {
-                    Some(n) if n > 0.01 => format!("{n:.1} N"),
-                    Some(_) => "slack".into(),
-                    None => "—".into(),
-                };
-                let is_selected = self
-                    .draft
-                    .as_ref()
-                    .is_some_and(|(draft_id, _)| draft_id == id);
-                if ui.action(true, is_selected, format!("{id} · {model_tag} · {tension_str}")) {
-                    self.draft = Some((id.clone(), band.clone()));
-                    interaction.selection = Some(RobotSelection::RubberBand(id.clone()));
-                }
+            if !bands.is_empty() {
+                ui.menu("Saved rubber bands", |ui| {
+                    for (id, band) in bands.iter() {
+                        let model_tag = band
+                            .spec
+                            .map_or_else(|| "Custom".to_owned(), RubberBandSpec::summary);
+                        let rest = anchor_spacing(&anchor_positions, &band.anchors)
+                            .map(|d| band.tension_at(d));
+                        let tension_str = match rest {
+                            _ if band.route.is_some() => "Routed loop".into(),
+                            Some(n) if n > 0.01 => format!("{n:.1} N"),
+                            Some(_) => "slack".into(),
+                            None => "—".into(),
+                        };
+                        let is_selected = self
+                            .draft
+                            .as_ref()
+                            .is_some_and(|(draft_id, _)| draft_id == id);
+                        if ui.action(true, is_selected, format!("{id} · {model_tag} · {tension_str}")) {
+                            self.draft = Some((id.clone(), band.clone()));
+                            interaction.selection = Some(RobotSelection::RubberBand(id.clone()));
+                        }
+                    }
+
+                });
             }
 
-            if ui.button("+ Add rubber band manually") {
-                let id = (1..)
-                    .map(|n| format!("Band {n}"))
-                    .find(|id| !bands.contains_key(id))
-                    .expect("an unused band ID");
+
+            if ui.button("Add rubber band") {
+                let id = next_id(bands);
                 let spec = RubberBandSpec::new(RubberBandModel::OfficeDepot64Crepe, 1, 1);
                 self.draft = Some((
                     id.clone(),
@@ -146,13 +160,31 @@ impl Editor {
                 interaction.selection = Some(RobotSelection::RubberBand(id));
             }
 
-            if let Some((id, band)) = &mut self.draft {
+            let draft = self.draft.as_mut().filter(|(id, _)| {
+                matches!(&interaction.selection, Some(RobotSelection::RubberBand(selected)) if selected == id)
+            });
+            if let Some((id, band)) = draft {
                 ui.separator();
                 ui.strong(id.as_str());
-                let rest_spacing = anchor_spacing(&anchor_positions, &band.anchors);
-                edit_band(ui, &visible_anchors, anchors, band, rest_spacing, palette);
-                let error = validate(anchors, band).err();
-                if let Some(error) = error {
+                let error = if let Some(route) = &band.route {
+                    let mut model = band.spec.map_or(RubberBandModel::OfficeDepot64Crepe, |spec| spec.model);
+                    let mut edited = false;
+                    ui.menu(model.label(), |ui| {
+                        for option in RubberBandModel::ALL {
+                            edited |= ui.choice(&mut model, option, option.label());
+                        }
+                    });
+                    let error = route.validate_connectors(anchors, model).err();
+                    if edited {
+                        band.apply_spec(RubberBandSpec::new(model, 1, 1));
+                    }
+                    error
+                } else {
+                    let rest_spacing = anchor_spacing(&anchor_positions, &band.anchors);
+                    edit_band(ui, &visible_anchors, anchors, band, rest_spacing, palette);
+                    validate(anchors, band).err().map(str::to_owned)
+                };
+                if let Some(error) = &error {
                     ui.colored_label(palette.yellow, error);
                 }
                 let mut close = false;

@@ -5,17 +5,15 @@ use crate::{desktop_shell::rail::RailItem, theme::Palette};
 pub(crate) enum RobotSection {
     #[default]
     Chassis,
-    Hardware,
-    Mechanics,
+    Modifications,
     AprilTags,
     Model,
 }
 
 impl RobotSection {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 4] = [
         Self::Chassis,
-        Self::Hardware,
-        Self::Mechanics,
+        Self::Modifications,
         Self::AprilTags,
         Self::Model,
     ];
@@ -27,28 +25,25 @@ impl RobotSection {
     pub(crate) fn index(self) -> usize {
         match self {
             Self::Chassis => 0,
-            Self::Hardware => 1,
-            Self::Mechanics => 2,
-            Self::AprilTags => 3,
-            Self::Model => 4,
+            Self::Modifications => 1,
+            Self::AprilTags => 2,
+            Self::Model => 3,
         }
     }
 
     pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Chassis => "Chassis & Origins",
-            Self::Hardware => "Hardware & Ports",
-            Self::Mechanics => "Mechanics & Bands",
+            Self::Modifications => "Modifications",
             Self::AprilTags => "AprilTags",
             Self::Model => "CAD & Physics",
         }
     }
 
-    pub(crate) fn rail_items(has_unwired: bool, has_tags: bool, p: Palette) -> [RailItem; 5] {
+    pub(crate) fn rail_items(has_unwired: bool, has_tags: bool, p: Palette) -> [RailItem; 4] {
         [
             RailItem::new("ruler", "Chassis & Origins"),
-            RailItem::new("chip", "Hardware & Ports").with_dot(has_unwired.then_some(p.yellow)),
-            RailItem::new("link", "Mechanics & Rubber Bands"),
+            RailItem::new("link", "Modifications").with_dot(has_unwired.then_some(p.yellow)),
             RailItem::new("tag", "AprilTags (iPhone Tracking)")
                 .with_dot(has_tags.then_some(p.accent)),
             RailItem::new("tune", "CAD, Replay & Physics"),
@@ -61,7 +56,6 @@ pub(crate) struct PickedCadPart {
     pub occurrence: Vec<String>,
     pub label: String,
     pub body_id: String,
-    pub anchor_3d: glam::Vec3,
     pub center_drivetrain_m: [f64; 3],
     pub volume_m3: f64,
     pub min_thickness_m: f64,
@@ -74,12 +68,11 @@ pub(crate) enum RobotSelection {
     CadComponent(String),
     /// Any clicked custom/structural CAD occurrence (e.g. polycarbonate sheet).
     CadPart(PickedCadPart),
-    /// Surveyed / `robot.yaml` device by map key.
-    SurveyedDevice(String),
     /// Selected rubber band ID.
     RubberBand(String),
     /// Selected polycarbonate component ID.
     Polycarbonate(String),
+    ContactMaterial(Vec<String>),
     /// Selected AprilTag index into `project.all_robot_tags()`.
     AprilTag(usize),
 }
@@ -100,10 +93,7 @@ pub(crate) struct RobotInteraction {
     pub active_tag_index: usize,
     /// Last pointer position in robot viewport local coordinates (for rubber-band preview line).
     pub pointer_in_viewport: Option<emath::Pos2>,
-    /// Anchor position for the floating quick-port-assign popover on a clicked CAD motor/sensor.
-    pub port_popover_open: bool,
-    /// Anchor popover for assigning a clicked CAD part as Polycarbonate (or editing its gauge/finish).
-    pub part_popover_open: bool,
+    pub show_band_connectors: bool,
     /// Transient inline notice shown in the viewport/sidebar (e.g. "Choose a connector on another body").
     pub notice: Option<(bool, String)>,
 }
@@ -113,20 +103,14 @@ impl RobotInteraction {
         self.connecting_from = None;
         self.hovered_connector = None;
         self.placing_tag = false;
-        self.port_popover_open = false;
-        self.part_popover_open = false;
+        self.show_band_connectors = false;
         self.notice = None;
     }
 
     pub(crate) fn set_section(&mut self, section: RobotSection) {
         if self.section != section {
             self.section = section;
-            self.placing_tag = false;
-            self.connecting_from = None;
-            self.hovered_connector = None;
-            self.port_popover_open = false;
-            self.part_popover_open = false;
-            self.notice = None;
+            self.clear_modes();
         }
     }
 }

@@ -52,8 +52,19 @@ impl ComponentProfiles {
         for (id, band) in &self.rubber_bands {
             band.validate_curve()
                 .map_err(|error| format!("rubber band {id}: {error}"))?;
-            band.attachment_points(robot)
-                .map_err(|error| format!("rubber band {id}: {error}"))?;
+            if let Some(route) = &band.route {
+                let model = band
+                    .spec
+                    .ok_or_else(|| format!("rubber band {id}: routed loops need a catalog model"))?
+                    .model;
+                route
+                    .geometry(robot, model)
+                    .and_then(|geometry| geometry.validate_stretch(model))
+                    .map_err(|error| format!("rubber band {id}: {error}"))?;
+            } else {
+                band.attachment_points(robot)
+                    .map_err(|error| format!("rubber band {id}: {error}"))?;
+            }
         }
         for (id, net) in &self.rubber_band_nets {
             net.geometry(robot)

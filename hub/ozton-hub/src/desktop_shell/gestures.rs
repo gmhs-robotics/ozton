@@ -300,9 +300,6 @@ impl Hub {
     }
 
     fn handle_robot_viewport_click(&mut self, position: Point<Pixels>, keep_placing: bool) {
-        if self.model.robot_ui.port_popover_open {
-            self.model.robot_ui.port_popover_open = false;
-        }
         if self.model.robot_ui.placing_tag {
             let Some(hit) = self
                 .views
@@ -357,56 +354,15 @@ impl Hub {
             });
 
         let Some(picked) = picked else {
-            let changed = self.model.robot_ui.part_popover_open
-                || matches!(
-                    self.model.robot_ui.selection,
-                    Some(crate::desktop_robot::RobotSelection::CadPart(..))
-                );
-            self.model.robot_ui.part_popover_open = false;
-            if matches!(
-                self.model.robot_ui.selection,
-                Some(crate::desktop_robot::RobotSelection::CadPart(..))
-            ) {
-                self.model.robot_ui.selection = None;
-            }
-            if changed {
+            if self.model.robot_ui.section == crate::desktop_robot::RobotSection::Modifications
+                && self.model.robot_ui.selection.take().is_some()
+            {
                 if let Some(view) = self.views.get_mut(&0) {
                     view.dirty = true;
                 }
             }
             return;
         };
-
-        // Clicking a recognized CAD motor or sensor directly opens its quick Smart Port popover.
-        if let Some(bundle) = self.model.sim_config.bundle() {
-            let device_id = bundle
-                .constraints
-                .motors
-                .iter()
-                .find(|m| m.occurrence == picked.occurrence)
-                .map(|m| m.id.clone())
-                .or_else(|| {
-                    bundle
-                        .constraints
-                        .sensors
-                        .iter()
-                        .find(|s| s.occurrence == picked.occurrence)
-                        .map(|s| s.id.clone())
-                });
-            if let Some(cid) = device_id {
-                self.model.robot_ui.section = crate::desktop_robot::RobotSection::Hardware;
-                self.model.robot_ui.selection =
-                    Some(crate::desktop_robot::RobotSelection::CadComponent(cid));
-                self.model.robot_ui.port_popover_open = true;
-                self.model.robot_ui.part_popover_open = false;
-                self.model.field.hide_sidebar = false;
-                self.model.field.show_inspector_drawer = true;
-                if let Some(view) = self.views.get_mut(&0) {
-                    view.dirty = true;
-                }
-                return;
-            }
-        }
 
         let body_id = picked.body_id.unwrap_or_else(|| {
             self.model
@@ -419,19 +375,24 @@ impl Hub {
             occurrence: picked.occurrence.clone(),
             label: picked.label,
             body_id,
-            anchor_3d: picked.hit_world,
             center_drivetrain_m: picked.center_drivetrain_m,
             volume_m3: picked.volume_m3,
             min_thickness_m: picked.min_thickness_m,
             planar_area_m2: picked.planar_area_m2,
         };
+        self.inspect_robot_modification(crate::desktop_robot::RobotSelection::CadPart(cad_part));
+    }
+
+    pub(super) fn inspect_robot_modification(
+        &mut self,
+        selection: crate::desktop_robot::RobotSelection,
+    ) {
         self.model
-            .sim_config
-            .select_polycarbonate_by_occurrence(&picked.occurrence);
-        self.model.robot_ui.selection =
-            Some(crate::desktop_robot::RobotSelection::CadPart(cad_part));
-        self.model.robot_ui.part_popover_open = true;
-        self.model.robot_ui.port_popover_open = false;
+            .robot_ui
+            .set_section(crate::desktop_robot::RobotSection::Modifications);
+        self.model.robot_ui.selection = Some(selection);
+        self.model.field.hide_sidebar = false;
+        self.model.field.show_inspector_drawer = true;
         if let Some(view) = self.views.get_mut(&0) {
             view.dirty = true;
         }
