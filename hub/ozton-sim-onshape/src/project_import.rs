@@ -284,7 +284,32 @@ fn preserve_configuration(
         }
         true
     });
+    ov.contact_materials.retain(|entry| {
+        let keep = same_assembly
+            && constraints.bodies.iter().any(|body| {
+                body.colliders
+                    .iter()
+                    .any(|collider| collider.occurrence == entry.occurrence)
+            });
+        if !keep {
+            warnings.push(format!(
+                "Dropped contact material override for {}",
+                entry.occurrence.join("/")
+            ));
+        }
+        keep
+    });
     for (id, band) in &ov.components.rubber_bands {
+        if let Some(route) = &band.route {
+            if let Err(error) = band
+                .spec
+                .ok_or_else(|| "missing catalog model".to_owned())
+                .and_then(|spec| route.validate_connectors(&constraints.connectors, spec.model))
+            {
+                warnings.push(format!("Review rubber band '{id}': {error}"));
+            }
+            continue;
+        }
         let [a, b] = band.anchors.each_ref().map(|id| {
             constraints
                 .connectors

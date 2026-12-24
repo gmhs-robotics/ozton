@@ -56,6 +56,20 @@ fn each_loop_uses_opposite_grooves_and_has_gripping_return_strips() {
         }
     }
     assert!(net.validate_installation(&geometry).is_ok());
+    let generated = net.generate_bands(&anchors).unwrap();
+    assert_eq!(generated.len(), 3);
+    for (i, band) in generated.iter().enumerate() {
+        let route = band.route.as_ref().unwrap();
+        assert!(route.validate_connectors(&anchors, net.model).is_ok());
+        assert_eq!(
+            generated
+                .iter()
+                .filter(|other| route.overlaps(other.route.as_ref().unwrap()))
+                .count(),
+            1,
+            "band {i}"
+        );
+    }
 }
 
 #[test]
@@ -122,11 +136,22 @@ fn an_installed_band_grips_a_sliding_object() {
         world.step(0.08, true);
         world.engine.sim.bodies[block].linvel().x
     };
-    let without_net = slide(spec.clone());
-    spec.components
+    let without_band = slide(spec.clone());
+    let mut legacy = spec.clone();
+    legacy
+        .components
         .rubber_band_nets
-        .insert("Intake".into(), net);
-    let with_net = slide(spec);
-    assert!((without_net - 0.4).abs() < 0.01, "{without_net}");
-    assert!(with_net < 0.2, "{with_net}");
+        .insert("Intake".into(), net.clone());
+    let with_legacy = slide(legacy);
+    let bands = net
+        .generate_bands(spec.cad.as_ref().unwrap().connectors.as_slice())
+        .unwrap();
+    assert_eq!(bands.len(), 1);
+    spec.components
+        .rubber_bands
+        .insert("Band 1".into(), bands.into_iter().next().unwrap());
+    let with_generated = slide(spec);
+    assert!((without_band - 0.4).abs() < 0.01, "{without_band}");
+    assert!(with_legacy < 0.2, "{with_legacy}");
+    assert!((with_generated - with_legacy).abs() < 1e-9);
 }

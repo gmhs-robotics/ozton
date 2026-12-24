@@ -53,6 +53,10 @@ material_id!(
 include!(concat!(env!("OUT_DIR"), "/materials.rs"));
 
 impl ContactMaterial {
+    pub fn catalog() -> impl Iterator<Item = Self> {
+        (0..Self::IDS.len()).map(|index| Self(index as u8))
+    }
+
     pub(crate) const fn index(self) -> u8 {
         self.0
     }

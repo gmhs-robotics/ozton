@@ -66,24 +66,19 @@ To customize backlash, rolling resistance, motor resistance, or sensor limits wi
 
 </details>
 
-## Mark a custom CAD part as polycarbonate
+## Modify a CAD part in Robot
 
-Polycarbonate sheets are custom Onshape parts rather than auto-detected catalog SKUs. Under VEX V5RC rules (R19), legal polycarbonate sheets are up to `0.070"` (`1.778 mm`) thick.
+Click a part in the **Robot** view to open **Modifications**. Choose a **Contact surface** under **Material**. Choose **From CAD** to reset the override. For a motor or sensor, assign its **Smart Port** in the same inspector or find the device in **Smart Port devices**.
 
-1. Open the **Robot** workspace in Ozton Hub and click any custom plastic plate directly on the 3D robot.
-2. Click **Set as Polycarbonate (0.070" Clear)** (or pick `Tinted`, `Frosted`, or `Black`).
-3. Adjust gauge (`1/32"`, `1/16"`, `0.070"`, or custom thickness), contact material, restitution, or density in the popover or **Mechanics → Polycarbonate** sidebar.
-4. Click **Save** to persist `configuration.components.polycarbonates` into `cad/robot.ozcad/bundle.json`.
-
-Assigned polycarbonate parts render with dielectric Fresnel translucency (`IOR 1.585`), apply `ContactMaterial::Polycarbonate` and per-collider restitution (`0.15`) in Rapier, adjust rigid-body mass/inertia from sheet area and thickness, and allow clear/tinted plates to transmit 940 nm V5 Distance Sensor rays at near-normal incidence.
+For a polycarbonate plate, open **Sheet properties** to set its thickness, finish, density, and restitution. Clear or tinted sheets can transmit the simulated V5 Distance Sensor’s infrared rays at near-normal incidence. Sheet thickness and density also affect simulated mass. Click **Save** to keep your changes in the CAD bundle.
 
 ## Add a rubber band to an odometry pod
 
 1. Add two named **Mate connectors** in Onshape (one on the chassis, one on the moving pod).
 2. Reimport the assembly in Hub.
-3. Open **Simulation & Onshape CAD → Rubber bands → Add rubber band** and pick both connectors.
+3. Open **Robot → Modifications → Rubber bands**. Enable **Pick mate connectors in the viewport** or add a band from the inspector and choose both connectors.
 4. Measure the unstretched spacing (mm) and pulling force (N) at a few points across the pod’s travel.
-5. Click **Keep band → Save Robot Model** and run a new simulation.
+5. Click **Apply band** after making edits, then **Save** and run a new simulation.
 
 The band forms a closed loop with two flexible spans between the mate connectors. Below the
 last zero-force spacing on the curve, the extra length hangs slack. Both spans can deflect
@@ -92,14 +87,14 @@ round cross section with the same area as the catalog strands and wraps. Custom 
 use the standard #64 cross section. Each mate defines the center of a fixed turn, so colliders
 that overlap that turn are excluded from contact with that band.
 
-## Build a sprocket rubber-band net
+## Generate evenly spaced rubber-band loops
 
 1. Fasten two equal-sized sprockets with aligned grooves to the same rotor in Onshape. Use an even tooth count so each loop can use diametrically opposite grooves.
 2. At the assembly level, place two part-owned mate connectors on each sprocket’s outside face at the bottoms of opposite grooves. For a 30-tooth pair, name them `OZTON_SPROCKET_LEFT_30_A`, `OZTON_SPROCKET_LEFT_30_B`, `OZTON_SPROCKET_RIGHT_30_A`, and `OZTON_SPROCKET_RIGHT_30_B`. Reimport the assembly.
-3. In **Mechanics & Rubber Bands → Sprocket band nets**, choose the two sprockets, a catalog band, and the number of loops. Set the shaft clearance radius to the maximum distance from the axle center to the protruding shaft or hub.
-4. Click **Apply net**, save the robot model, and start a new simulation.
+3. In **Robot → Modifications → Generate rubber-band loops**, choose the two groove pairs, a catalog band, and the number of loops. Set the shaft clearance radius to the maximum distance from the axle center to the protruding shaft or hub.
+4. Click **Add rubber bands**. Each loop appears in **Rubber bands** and can be removed individually. Save and start a new simulation.
 
-Each closed loop runs along two opposite grooves and returns across both outside faces. Ozton spaces loops as evenly as the available grooves permit. For example, five loops occupy ten grooves per sprocket. The visible bands use the catalog width and thickness and share their geometry with rubber contact surfaces. Grip uses the simulator’s traction-rubber profile. The model treats the taut net as part of the rotor and approximates the path around the shaft with straight sections. Band deflection, slippage out of grooves, and hardware-specific grip require physical validation.
+Each closed loop runs along two opposite grooves and returns across both outside faces. Ozton spaces loops as evenly as the available grooves permit. For example, five loops occupy ten grooves per sprocket. The visible bands use the catalog width and thickness and share their geometry with rubber contact surfaces. Grip uses the simulator’s traction-rubber profile. The model treats each supported loop as part of the rotor and approximates the path around the shaft with straight sections. Band deflection, slippage out of grooves, and hardware-specific grip require physical validation.
 
 ## Route a cable through a cascading lift
 

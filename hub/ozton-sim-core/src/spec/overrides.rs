@@ -74,6 +74,12 @@ const fn default_true() -> bool {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CadContactOverride {
+    pub occurrence: Vec<String>,
+    pub material: crate::ContactMaterial,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct CadOverrides {
     #[serde(
@@ -81,6 +87,8 @@ pub struct CadOverrides {
         skip_serializing_if = "crate::components::ComponentProfiles::is_empty"
     )]
     pub components: crate::components::ComponentProfiles,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub contact_materials: Vec<CadContactOverride>,
     /// Separate drivetrain origin override relative to Onshape origin `(0, 0, 0)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drivetrain_origin: Option<DrivetrainOrigin>,
@@ -126,6 +134,7 @@ impl Default for CadOverrides {
     fn default() -> Self {
         Self {
             components: Default::default(),
+            contact_materials: Vec::new(),
             drivetrain_origin: None,
             motor_assignments: BTreeMap::new(),
             gear_relations: BTreeMap::new(),

@@ -5,27 +5,25 @@ use std::{
     sync::mpsc,
 };
 
-use ozton_robot::{MotorKind, Robot};
+use ozton_robot::Robot;
 use ozton_sim_core::{
-    components::{
-        mechanical::rubber_band::{RubberBand, RubberBandModel, RubberBandSpec},
-        polycarbonate::{DENSITY_KG_M3, VEX_MAX_LEGAL_THICKNESS_M},
-    },
-    CadConnector, Polycarbonate, PolycarbonateFinish, RobotCadBundle, SimRobotSpec,
+    components::mechanical::rubber_band::{RubberBand, RubberBandModel, RubberBandSpec},
+    CadConnector, RobotCadBundle, SimRobotSpec,
 };
 use ozton_sim_onshape::{ImportReport, PreparedImport};
 
 use crate::{
     desktop_journal,
-    desktop_robot::{PickedCadPart, RobotInteraction},
+    desktop_robot::{RobotInteraction, RobotSelection},
     Form,
 };
 
 mod assignments;
-mod band_nets;
+mod band_pattern;
 mod cables;
 mod device_bindings;
 mod imports;
+mod materials;
 mod origins;
 mod physics_ui;
 mod polycarbonate;
@@ -45,9 +43,8 @@ pub struct SimConfigPanel {
     status_msg: Option<(bool, String)>,
     dirty: bool,
     band_editor: rubber_bands::Editor,
-    band_net_editor: band_nets::Editor,
+    band_pattern_editor: band_pattern::Editor,
     cable_editor: cables::Editor,
-    poly_editor: polycarbonate::Editor,
 }
 
 impl SimConfigPanel {
@@ -110,9 +107,8 @@ impl SimConfigPanel {
         self.revision += 1;
         self.dirty = false;
         self.band_editor = rubber_bands::Editor::default();
-        self.band_net_editor = band_nets::Editor::default();
+        self.band_pattern_editor = band_pattern::Editor::default();
         self.cable_editor = cables::Editor::default();
-        self.poly_editor = polycarbonate::Editor::default();
         self.loaded_root = Some(root.to_path_buf());
         match RobotCadBundle::load_from_project(root) {
             Ok(bundle) => {
@@ -144,40 +140,6 @@ impl SimConfigPanel {
                 self.compile_error = Some(error.to_string());
             }
         }
-    }
-
-    /// Directly wire a recognized CAD motor or sensor from the 3D viewport or sidebar.
-    pub fn wire_cad_component(&mut self, id: &str, port: Option<u8>) -> bool {
-        let Some(bundle) = &mut self.bundle else {
-            return false;
-        };
-        bundle.wire_cad_component(id, port);
-        self.dirty = true;
-        let snapshot = bundle.clone();
-        self.recompile(&snapshot);
-        true
-    }
-
-    /// Directly set a CAD motor's gear cartridge from the viewport popover.
-    pub fn set_cad_motor_gearset(&mut self, id: &str, gearset: MotorKind) -> bool {
-        let Some(bundle) = &mut self.bundle else {
-            return false;
-        };
-        let part = bundle
-            .hardware
-            .components
-            .entry(id.to_owned())
-            .or_insert_with(|| {
-                ozton_sim_core::HardwareComponent::unwired_cad(
-                    ozton_robot::DeviceKind::Motor,
-                    Some(gearset),
-                )
-            });
-        part.gearset = Some(gearset);
-        self.dirty = true;
-        let snapshot = bundle.clone();
-        self.recompile(&snapshot);
-        true
     }
 
     /// Create and connect a rubber band between two CAD mate connectors clicked in the 3D viewport.
@@ -218,10 +180,7 @@ impl SimConfigPanel {
         .sqrt()
         .max(0.005);
         let bands = &mut bundle.overrides.components.rubber_bands;
-        let id = (1..)
-            .map(|n| format!("Band {n}"))
-            .find(|id| !bands.contains_key(id))
-            .expect("an unused band ID");
+        let id = rubber_bands::next_id(bands);
         let spec = RubberBandSpec::default_for_spacing(RubberBandModel::OfficeDepot64Crepe, dist_m);
         let band = RubberBand::from_spec([a.id, b.id], spec);
         bands.insert(id.clone(), band);
@@ -251,141 +210,6 @@ impl SimConfigPanel {
         report
     }
 
-    pub fn select_polycarbonate(&mut self, id: &str) {
-        self.poly_editor.select(id);
-    }
-
-    pub fn select_polycarbonate_by_occurrence(&mut self, occurrence: &[String]) {
-        if let Some(bundle) = &self.bundle {
-            self.poly_editor.select_by_occurrence(occurrence, bundle);
-        }
-    }
-
-    /// Assign (or update) a clicked custom CAD part as a structured Polycarbonate component.
-    pub fn set_cad_part_polycarbonate(
-        &mut self,
-        part: &PickedCadPart,
-        finish: PolycarbonateFinish,
-    ) -> Option<String> {
-        let bundle = self.bundle.as_mut()?;
-        let origin = bundle.effective_drivetrain_origin();
-        let hint_onshape = origin.point_to_onshape(part.center_drivetrain_m);
-        let polys = &mut bundle.overrides.components.polycarbonates;
-        if let Some((existing_id, existing)) = polys
-            .iter_mut()
-            .find(|(_, poly)| poly.occurrence == part.occurrence)
-        {
-            existing.finish = finish;
-            let id = existing_id.clone();
-            self.poly_editor.select(&id);
-            self.dirty = true;
-            self.revision += 1;
-            let snapshot = bundle.clone();
-            self.recompile(&snapshot);
-            return Some(id);
-        }
-        let base_label = if part.label.trim().is_empty() {
-            "Polycarbonate".to_owned()
-        } else {
-            part.label.trim().to_owned()
-        };
-        let id = (1..)
-            .map(|n| format!("Poly {n}"))
-            .find(|candidate| !polys.contains_key(candidate))
-            .expect("unused polycarbonate ID");
-        // Default to VEX legal 0.070" unless the modeled sheet is thinner (e.g. 1/16" or 1/32").
-        let thickness_m = if part.min_thickness_m > 0.0003
-            && part.min_thickness_m <= VEX_MAX_LEGAL_THICKNESS_M + 2e-4
-        {
-            if (part.min_thickness_m - VEX_MAX_LEGAL_THICKNESS_M).abs() < 1.5e-4 {
-                VEX_MAX_LEGAL_THICKNESS_M
-            } else {
-                part.min_thickness_m
-            }
-        } else {
-            VEX_MAX_LEGAL_THICKNESS_M
-        };
-        let baseline_mass_kg = (part.volume_m3 > 1e-9).then_some(part.volume_m3 * DENSITY_KG_M3);
-        let poly = Polycarbonate {
-            label: base_label,
-            body_id: part.body_id.clone(),
-            occurrence: part.occurrence.clone(),
-            thickness_m,
-            finish,
-            area_m2: (part.planar_area_m2 > 1e-6).then_some(part.planar_area_m2),
-            baseline_mass_kg,
-            collider_hint_onshape_m: Some(hint_onshape),
-            ..Default::default()
-        };
-        polys.insert(id.clone(), poly);
-        self.poly_editor.select(&id);
-        self.dirty = true;
-        self.revision += 1;
-        let snapshot = bundle.clone();
-        self.recompile(&snapshot);
-        Some(id)
-    }
-
-    pub fn update_polycarbonate_thickness(&mut self, occurrence: &[String], thickness_m: f64) {
-        let Some(bundle) = self.bundle.as_mut() else {
-            return;
-        };
-        if let Some(poly) = bundle
-            .overrides
-            .components
-            .polycarbonates
-            .values_mut()
-            .find(|poly| poly.occurrence.as_slice() == occurrence)
-        {
-            poly.thickness_m = thickness_m;
-            self.dirty = true;
-            self.revision += 1;
-            let snapshot = bundle.clone();
-            self.recompile(&snapshot);
-        }
-    }
-
-    pub fn update_polycarbonate_finish(
-        &mut self,
-        occurrence: &[String],
-        finish: PolycarbonateFinish,
-    ) {
-        let Some(bundle) = self.bundle.as_mut() else {
-            return;
-        };
-        if let Some(poly) = bundle
-            .overrides
-            .components
-            .polycarbonates
-            .values_mut()
-            .find(|poly| poly.occurrence.as_slice() == occurrence)
-        {
-            poly.finish = finish;
-            self.dirty = true;
-            self.revision += 1;
-            let snapshot = bundle.clone();
-            self.recompile(&snapshot);
-        }
-    }
-
-    pub fn remove_polycarbonate_by_occurrence(&mut self, occurrence: &[String]) {
-        let Some(bundle) = self.bundle.as_mut() else {
-            return;
-        };
-        let before = bundle.overrides.components.polycarbonates.len();
-        bundle
-            .overrides
-            .components
-            .polycarbonates
-            .retain(|_, poly| poly.occurrence.as_slice() != occurrence);
-        if bundle.overrides.components.polycarbonates.len() != before {
-            self.dirty = true;
-            self.revision += 1;
-            let snapshot = bundle.clone();
-            self.recompile(&snapshot);
-        }
-    }
-
     pub fn poll(&mut self, root: &Path) -> Option<Option<SimRobotSpec>> {
         if self.loaded_root.as_deref() != Some(root) {
             self.import_rx = None;
@@ -405,7 +229,7 @@ impl SimConfigPanel {
                 self.revision += 1;
                 self.dirty = false;
                 self.band_editor = rubber_bands::Editor::default();
-                self.band_net_editor = band_nets::Editor::default();
+                self.band_pattern_editor = band_pattern::Editor::default();
                 self.cable_editor = cables::Editor::default();
                 for warning in &result.report.warnings {
                     desktop_journal::event("WARN", "cad_import", warning);
@@ -446,44 +270,85 @@ impl SimConfigPanel {
         }
     }
 
-    /// Hardware & Smart Ports section (CAD projects).
-    pub fn hardware_ui(&mut self, ui: &mut Form, root: &Path, interaction: &mut RobotInteraction) {
+    pub fn modifications_ui(
+        &mut self,
+        ui: &mut Form,
+        root: &Path,
+        interaction: &mut RobotInteraction,
+    ) {
         self.ensure_loaded(root);
         let p = ui.p;
-        if let Some(bundle) = &mut self.bundle {
-            if device_bindings::show(ui, bundle, p, interaction) {
-                self.dirty = true;
-                let snapshot = bundle.clone();
-                self.recompile(&snapshot);
-            }
-        }
-    }
+        let Some(bundle) = &mut self.bundle else {
+            return;
+        };
 
-    /// Mechanics, Mate Connectors & Rubber Bands section (CAD projects).
-    pub fn mechanics_ui(&mut self, ui: &mut Form, root: &Path, interaction: &mut RobotInteraction) {
-        self.ensure_loaded(root);
-        let p = ui.p;
-        if let Some(bundle) = &mut self.bundle {
-            let mut edited = false;
-            let poly_edited = self.poly_editor.show(ui, bundle, p, interaction);
-            edited |= poly_edited;
-            let nets_edited = self.band_net_editor.show(ui, bundle);
-            edited |= nets_edited;
-            edited |= self.band_editor.show(ui, bundle, p, interaction);
-            edited |= self.cable_editor.show(ui, bundle, self.spec.as_ref());
-            edited |= assignments::show(ui, bundle, p);
-            if edited {
-                self.dirty = true;
-                if poly_edited || nets_edited {
-                    self.revision += 1;
+        let mut edited = false;
+        let selection = interaction.selection.clone();
+        match selection {
+            Some(RobotSelection::CadPart(part)) => {
+                ui.heading(if part.label.trim().is_empty() {
+                    "CAD part"
+                } else {
+                    &part.label
+                });
+                if let Some(id) = cad_device_for_occurrence(bundle, &part.occurrence) {
+                    edited |= device_bindings::show_port(ui, bundle, &id);
                 }
-                let snapshot = bundle.clone();
-                self.recompile(&snapshot);
+                edited |= materials::show_part(ui, bundle, &part);
             }
-        } else {
-            ui.panel(|ui| {
-                ui.weak("Import an Onshape assembly under CAD & Physics to connect mate connectors as rubber bands and configure joints.");
-            });
+            Some(RobotSelection::CadComponent(id)) => {
+                let name = bundle
+                    .constraints
+                    .motors
+                    .iter()
+                    .find(|motor| motor.id == id)
+                    .map(|motor| motor.name.as_str())
+                    .or_else(|| {
+                        bundle
+                            .constraints
+                            .sensors
+                            .iter()
+                            .find(|sensor| sensor.id == id)
+                            .map(|sensor| sensor.name.as_str())
+                    });
+                if let Some(name) = name {
+                    ui.heading(compact_cad_label(name));
+                    edited |= device_bindings::show_port(ui, bundle, &id);
+                }
+            }
+            Some(RobotSelection::ContactMaterial(occurrence)) => {
+                edited |= materials::show_contact(ui, bundle, &occurrence);
+            }
+            Some(RobotSelection::Polycarbonate(id)) => {
+                edited |= materials::show_saved(ui, bundle, &id);
+            }
+            _ => {}
+        }
+        if matches!(interaction.selection, Some(RobotSelection::Polycarbonate(ref id))
+            if !bundle.overrides.components.polycarbonates.contains_key(id))
+        {
+            interaction.selection = None;
+        }
+
+        ui.row(|ui| {
+            device_bindings::select_device(ui, bundle, interaction);
+            materials::select_saved(ui, bundle, interaction);
+        });
+        edited |= self.band_editor.show(ui, bundle, p, interaction);
+        edited |= ui
+            .card_section("Generate rubber-band loops", false, |ui| {
+                self.band_pattern_editor.show(ui, bundle)
+            })
+            .unwrap_or(false);
+        edited |= self.cable_editor.show(ui, bundle, self.spec.as_ref());
+        edited |= assignments::show(ui, bundle, p);
+        edited |= device_bindings::brain_and_battery_ui(ui, bundle, p);
+        edited |= device_bindings::sensor_overrides_ui(ui, bundle);
+        if edited {
+            self.dirty = true;
+            self.revision += 1;
+            let snapshot = bundle.clone();
+            self.recompile(&snapshot);
         }
     }
 
@@ -641,4 +506,21 @@ pub(crate) fn compact_cad_label(raw: &str) -> String {
     } else {
         full
     }
+}
+
+fn cad_device_for_occurrence(bundle: &RobotCadBundle, occurrence: &[String]) -> Option<String> {
+    bundle
+        .constraints
+        .motors
+        .iter()
+        .find(|motor| motor.occurrence == occurrence)
+        .map(|motor| motor.id.clone())
+        .or_else(|| {
+            bundle
+                .constraints
+                .sensors
+                .iter()
+                .find(|sensor| sensor.occurrence == occurrence)
+                .map(|sensor| sensor.id.clone())
+        })
 }

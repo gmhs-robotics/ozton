@@ -35,7 +35,6 @@ pub(crate) struct CadPin {
 
 pub(crate) struct ConnectorPin {
     pub(crate) id: String,
-    pub(crate) name: String,
     pub(crate) display_name: String,
     pub(crate) ozton_type: Option<String>,
     pub(crate) owner: String,
@@ -52,16 +51,6 @@ pub(crate) struct BandSegment {
     pub(crate) b: emath::Pos2,
     pub(crate) distance_m: f64,
     pub(crate) rest_tension_n: f64,
-    pub(crate) selected: bool,
-}
-
-pub(crate) struct PolyPin {
-    pub(crate) id: String,
-    pub(crate) label: String,
-    pub(crate) thickness_in: f64,
-    pub(crate) legal: bool,
-    pub(crate) finish_label: &'static str,
-    pub(crate) position: emath::Pos2,
     pub(crate) selected: bool,
 }
 
@@ -173,6 +162,20 @@ impl App {
         let origin = bundle.effective_drivetrain_origin();
         let selected_id = match &self.robot_ui.selection {
             Some(RobotSelection::CadComponent(id)) => Some(id.as_str()),
+            Some(RobotSelection::CadPart(part)) => bundle
+                .constraints
+                .motors
+                .iter()
+                .find(|m| m.occurrence == part.occurrence)
+                .map(|m| m.id.as_str())
+                .or_else(|| {
+                    bundle
+                        .constraints
+                        .sensors
+                        .iter()
+                        .find(|sensor| sensor.occurrence == part.occurrence)
+                        .map(|sensor| sensor.id.as_str())
+                }),
             _ => None,
         };
         let mut pins = Vec::new();
@@ -278,7 +281,6 @@ impl App {
                 if visible && rect.contains(position) {
                     pins.push(ConnectorPin {
                         id: conn.id.clone(),
-                        name: conn.name.clone(),
                         display_name: conn.display_name(),
                         ozton_type: tag.map(|t| t.kind.short_label().to_owned()),
                         owner: conn.owner.clone(),
@@ -298,6 +300,9 @@ impl App {
         };
         let mut bands = Vec::new();
         for (id, band) in &bundle.overrides.components.rubber_bands {
+            if band.route.is_some() {
+                continue;
+            }
             if let (Some(&(a, pa)), Some(&(b, pb))) = (
                 by_id.get(band.anchors[0].as_str()),
                 by_id.get(band.anchors[1].as_str()),
@@ -322,56 +327,6 @@ impl App {
             }
         }
         (pins, bands)
-    }
-
-    /// Project the anchor point of a clicked 3D CAD part into viewport coordinates.
-    pub(crate) fn projected_picked_part(
-        &self,
-        matrix: Mat4,
-        rect: emath::Rect,
-    ) -> Option<emath::Pos2> {
-        let Some(RobotSelection::CadPart(part)) = &self.robot_ui.selection else {
-            return None;
-        };
-        project_point(matrix, rect, part.anchor_3d).map(|(p, _)| p)
-    }
-
-    /// Projected labels for configured polycarbonate sheets in the 3D robot viewport.
-    pub(crate) fn polycarbonate_pins(&self, matrix: Mat4, rect: emath::Rect) -> Vec<PolyPin> {
-        let Some(bundle) = self.sim_config.bundle() else {
-            return vec![];
-        };
-        let Some(model) = self.preview_geometry.robot() else {
-            return vec![];
-        };
-        let selected_occ = self.selected_cad_occurrence();
-        let mut pins = Vec::new();
-        for (id, poly) in &bundle.overrides.components.polycarbonates {
-            let Some(center) = model.occurrence_center_world(&poly.occurrence) else {
-                continue;
-            };
-            let Some((position, _)) = project_point(matrix, rect, center) else {
-                continue;
-            };
-            if !rect.contains(position) {
-                continue;
-            }
-            let label = if poly.label.trim().is_empty() {
-                id.clone()
-            } else {
-                poly.label.clone()
-            };
-            pins.push(PolyPin {
-                id: id.clone(),
-                label,
-                thickness_in: poly.thickness_in(),
-                legal: poly.is_vex_legal(),
-                finish_label: poly.finish.label(),
-                position,
-                selected: selected_occ.as_deref() == Some(poly.occurrence.as_slice()),
-            });
-        }
-        pins
     }
 
     /// Projected robot-mounted AprilTag fiducial tiles with TOP orientation arrows.

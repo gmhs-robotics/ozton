@@ -23,6 +23,8 @@ pub struct TensionSample {
 #[serde(deny_unknown_fields)]
 pub struct RubberBand {
     pub anchors: [String; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<net::RoutedLoop>,
     /// Optional catalog model (`VEX #32/#64` or `Office Depot #64`) that generated `tension_curve`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spec: Option<RubberBandSpec>,
@@ -34,6 +36,7 @@ impl RubberBand {
     pub fn from_spec(anchors: [String; 2], spec: RubberBandSpec) -> Self {
         Self {
             anchors,
+            route: None,
             spec: Some(spec),
             tension_curve: spec.tension_curve(),
         }
@@ -113,6 +116,7 @@ mod tests {
     fn uses_measured_tension_and_goes_slack() {
         let band = RubberBand {
             anchors: ["frame".into(), "pod".into()],
+            route: None,
             spec: None,
             tension_curve: vec![
                 TensionSample {

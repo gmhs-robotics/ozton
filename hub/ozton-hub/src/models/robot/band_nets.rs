@@ -16,8 +16,14 @@ impl Net {
         spec.components
             .rubber_band_nets
             .values()
-            .filter_map(|net| {
-                let geometry = net.geometry(spec).ok()?;
+            .filter_map(|net| net.geometry(spec).ok())
+            .chain(
+                spec.components
+                    .rubber_bands
+                    .values()
+                    .filter_map(|band| band.route.as_ref()?.geometry(spec, band.spec?.model).ok()),
+            )
+            .filter_map(|geometry| {
                 let body = spec
                     .bodies
                     .iter()

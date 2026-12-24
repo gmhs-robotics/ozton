@@ -151,6 +151,17 @@ impl RobotCadBundle {
                     }
                 }
             }
+            for col in &mut colliders {
+                if !col.occurrence.is_empty()
+                    && let Some(assignment) = self
+                        .overrides
+                        .contact_materials
+                        .iter()
+                        .find(|assignment| assignment.occurrence == col.occurrence)
+                {
+                    col.material = Some(assignment.material);
+                }
+            }
             let (init_pos, init_quat) = if cb.is_chassis {
                 // Chassis rigid body frame IS the drivetrain origin; shift chassis colliders & CoM
                 // from Onshape origin `(0, 0, 0)` into drivetrain origin coordinates.
