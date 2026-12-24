@@ -178,3 +178,40 @@ pub(super) fn card(
     }
     card
 }
+
+pub(super) fn stack_editor(
+    n: &Node,
+    view: &graph::View,
+    p: Palette,
+    form: Div,
+) -> impl IntoElement {
+    let at = view.screen(graph::position(n));
+    let size = view.size();
+    let card_height = graph::height(n) * view.zoom;
+    let width = 300_f32.min(size.x.max(1.));
+    let below = size.y - at.y - card_height;
+    let above = below < 260. && at.y > below;
+    let available = if above { at.y } else { below };
+    div()
+        .id(SharedString::from(format!("stack-editor-{}", n.id)))
+        .absolute()
+        .when(above, |el| {
+            el.bottom(px(card_height) - px(1.)).rounded_t_lg()
+        })
+        .when(!above, |el| el.top(px(card_height) - px(1.)).rounded_b_lg())
+        .left(px(at.x.clamp(0., (size.x - width).max(0.)) - at.x) - px(1.))
+        .w(px(width))
+        .max_h(px(available.clamp(1., 540.)))
+        .overflow_y_scroll()
+        .occlude()
+        .cursor_default()
+        .p_3()
+        .border_1()
+        .border_color(p.accent)
+        .bg(p.panel)
+        .text_size(ui_px(13.))
+        .child(form)
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+}

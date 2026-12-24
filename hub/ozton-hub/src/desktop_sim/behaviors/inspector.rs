@@ -17,14 +17,7 @@ pub(super) fn edit(
                 ui.choice(phase, Phase::Driver, "Driver");
             });
         }
-        Stack { item } => {
-            ui.weak(
-                "Pin cycles colors. Flip turns the ends over. Swap changes which piece is on top.",
-            );
-            ui.weak("Connect Stack chain to the next Stack or to Release → Pieces.");
-            preview.show_stack(ui, item);
-            super::super::override_game::sequence_item(ui, item)
-        }
+        Stack { .. } => {}
         Group { profile, output } => {
             ui.weak("Reuse a condition and its inputs from another profile.");
             ui.menu(format!("Condition · {profile}/{output}"), |ui| {

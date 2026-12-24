@@ -1,6 +1,12 @@
 use super::*;
 impl Hub {
-    pub(super) fn graph_board(&self, p: Palette, active: &[String], cx: &Context<Self>) -> Div {
+    pub(super) fn graph_board(
+        &self,
+        p: Palette,
+        active: &[String],
+        mut stack_form: Option<Div>,
+        cx: &Context<Self>,
+    ) -> Div {
         let editor = &self.model.behaviors;
         let view = &editor.view;
         let mut board = div()
@@ -11,14 +17,14 @@ impl Hub {
             .bg(p.deep)
             .child(wires::background(editor, p, active, cx));
         for n in editor.ordered() {
-            board = board.child(cards::card(
-                n,
-                view,
-                p,
-                editor.selected == n.id,
-                active.contains(&n.id),
-                cx,
-            ));
+            let selected = editor.selected == n.id;
+            let mut card = cards::card(n, view, p, selected, active.contains(&n.id), cx);
+            if selected {
+                if let Some(form) = stack_form.take() {
+                    card = card.child(cards::stack_editor(n, view, p, form));
+                }
+            }
+            board = board.child(card);
         }
         if editor.nodes().is_empty() {
             let msg = if editor.name.is_empty() {

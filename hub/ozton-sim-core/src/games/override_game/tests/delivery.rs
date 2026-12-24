@@ -175,3 +175,28 @@ fn both_alliances_and_each_skills_period_can_use_the_entire_supply() {
         assert!(inventory.actions(&f).is_empty());
     }
 }
+
+#[test]
+fn angled_side_gap_drop_enters_with_inward_velocity() {
+    let mut w = fixture(0.9);
+    w.game_action(
+        r#"{"entry":"back","pin":"blue","cup":true,"tilt_deg":25,"inward_m":-0.03,
+            "pin_offset_m":[0,0.002,0.004],
+            "curve":{"time_s":0.1,"inward_m":0.02,"north_m":0,"down_m":0.07}}"#,
+    )
+    .unwrap();
+    assert!(w.pieces.is_empty());
+    for _ in 0..100 {
+        w.step(0.01, false);
+        if !w.pieces.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(
+        w.pieces.len(),
+        2,
+        "{:?}",
+        w.evaluate_score(false).unwrap().referee.last_action
+    );
+    assert!(w.pieces.iter().all(|piece| piece.vel_mps[0] < 0.));
+}

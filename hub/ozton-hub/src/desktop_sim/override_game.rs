@@ -55,7 +55,7 @@ pub(super) fn controls(ui: &mut Form, p: &mut DropPlan, s: &Status, send: impl F
         ui.toggle(&mut p.cup, format!("Cup ({})", c.cups));
         ui.row(|ui| {
             ui.choice(&mut p.entry, Entry::Top, "Top");
-            ui.choice(&mut p.entry, Entry::Back, "Raised back");
+            ui.choice(&mut p.entry, Entry::Back, "Raised side gap");
         });
         if let Some(pin) = p.pin.filter(|pin| *pin != Pin::Yellow) {
             ui.toggle(&mut p.color_up, format!("{pin:?} end up"));
@@ -116,15 +116,21 @@ fn pose(ui: &mut Form, p: &mut DropPlan) {
             ui.number(v, Some(-360.0..=360.0), "°");
         });
     }
-    for (name, v) in [
-        ("Inward offset", &mut p.inward_m),
-        ("North offset", &mut p.north_m),
+    use ozton_sim_core::engineering::loader;
+    let depth = loader::X - loader::FRONT;
+    for (name, v, limit) in [
+        ("Inward offset", &mut p.inward_m, depth),
+        ("North offset", &mut p.north_m, loader::HALF_WIDTH),
     ] {
         ui.row(|ui| {
             ui.label(name);
-            ui.number(v, Some(-0.01..=0.01), "m");
+            ui.number(v, Some(-limit..=limit), "m");
         });
     }
+    ui.row(|ui| {
+        ui.label("Height above lip");
+        ui.number(&mut p.up_m, Some(0. ..=loader::STROKE), "m");
+    });
     let mut curve = p.curve.is_some();
     if ui.toggle(&mut curve, "Aim a free-fall curve") {
         p.curve = curve.then_some(Flight {
@@ -184,11 +190,32 @@ pub(super) fn sequence_item(ui: &mut Form, value: &mut serde_json::Value) {
     ui.toggle(&mut plan.pin_below, "Pin below cup");
     ui.row(|ui| {
         ui.choice(&mut plan.entry, Entry::Top, "Top");
-        ui.choice(&mut plan.entry, Entry::Back, "Raised back");
+        ui.choice(&mut plan.entry, Entry::Back, "Raised side gap");
     });
     pose(ui, &mut plan);
+    for (name, offset) in [
+        ("Cup offset", plan.cup.then_some(&mut plan.cup_offset_m)),
+        ("Pin offset", plan.pin.map(|_| &mut plan.pin_offset_m)),
+    ] {
+        if let Some(offset) = offset {
+            ui.scope(name, |ui| piece_offset(ui, name, offset));
+        }
+    }
+    if let Err(error) = plan.validate_pose() {
+        ui.colored_label(ui.p.danger, error);
+    }
     if original != plan {
         *value = serde_json::json!(plan)
+    }
+}
+
+fn piece_offset(ui: &mut Form, name: &str, offset: &mut [f64; 3]) {
+    ui.strong(name);
+    for (axis, value) in ["Inward", "North", "Up"].into_iter().zip(offset) {
+        ui.row(|ui| {
+            ui.label(axis);
+            ui.number(value, None, "m");
+        });
     }
 }
 

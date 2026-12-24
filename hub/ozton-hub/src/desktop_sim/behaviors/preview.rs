@@ -21,6 +21,7 @@ struct Revision {
     layout: FieldLayout,
     west: bool,
     plan: Option<DropPlan>,
+    isolated_stack: bool,
 }
 
 #[derive(Default)]
@@ -33,6 +34,7 @@ pub struct Preview {
     pub origin: [f32; 2],
     pub span: f32,
     pub start: bool,
+    pub stack_loader: bool,
     pub piece: usize,
     pub drawing: bool,
     pub stroke: bool,
@@ -117,6 +119,7 @@ impl Editor {
             layout,
             west,
             plan: self.preview_plan(),
+            isolated_stack: self.selected_stack() && !self.preview.stack_loader,
         };
         let preview = &mut self.preview;
         let Some((_, field)) = &self.field else {
@@ -160,7 +163,9 @@ impl Editor {
                     .enumerate()
                     .map(|(i, p)| scene::DynamicPiece::from_spec(i, p))
                     .collect::<Vec<_>>();
-                if let Some(piece) = pieces.first() {
+                if revision.isolated_stack && !pieces.is_empty() {
+                    preview.stack_scene(scenes, assets, &pieces, ui.p.deep);
+                } else if let Some(piece) = pieces.first() {
                     let inward = if west { 1. } else { -1. };
                     let span = (piece.z_m + 0.2).max(0.72);
                     let target =
@@ -208,3 +213,4 @@ impl Editor {
 }
 
 mod controls;
+mod stack;
