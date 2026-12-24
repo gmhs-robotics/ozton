@@ -9,7 +9,6 @@ use crate::{ContactMaterial, components::wheel::FlexWheel};
 
 const R: f64 = 0.0254;
 const WIDTH: f64 = 0.0127;
-const DT: f64 = 0.0005;
 
 fn web(shore_a: u8) -> Tread {
     FlexWheel {
@@ -34,14 +33,14 @@ fn flex_pair_shares_load_and_stops_at_the_hubs() {
 }
 
 fn step(sim: &mut PhysicsWorld, treads: &mut Treads) {
-    sim.integration_parameters.dt = DT;
     sim.step_with_events(&MaterialHooks(treads, &Default::default()), &());
-    treads.solve(sim, DT);
+    treads.solve(sim, sim.integration_parameters.dt);
 }
 
 fn settle(shore_a: u8, mass: f64) -> f64 {
     let mut sim = PhysicsWorld {
         gravity: -Vector::Z * G,
+        integration_parameters: crate::physics::world::integration_parameters(),
         ..Default::default()
     };
     sim.insert_collider(
@@ -71,7 +70,7 @@ fn settle(shore_a: u8, mass: f64) -> f64 {
     let mut treads = Treads::default();
     let tread = web(shore_a);
     treads.insert(c, vec!["test".into()], tread, Default::default());
-    for _ in 0..1000 {
+    for _ in 0..500 {
         step(&mut sim, &mut treads);
     }
     let depth = R - sim.bodies[h].translation().z;
@@ -100,6 +99,7 @@ fn spinning_flex_tread_transfers_tangential_momentum_in_both_directions() {
     for direction in [-1., 1.] {
         let mut sim = PhysicsWorld {
             gravity: Vector::ZERO,
+            integration_parameters: crate::physics::world::integration_parameters(),
             ..Default::default()
         };
         let (_, c) = sim.insert(

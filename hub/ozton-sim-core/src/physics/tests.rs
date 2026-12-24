@@ -387,6 +387,7 @@ fn drivetrain_origin_roundtrips_relative_to_onshape_origin() {
     }
 }
 
+mod stepping;
 mod tracking;
 
 #[test]

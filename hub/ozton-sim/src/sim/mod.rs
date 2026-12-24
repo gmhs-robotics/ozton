@@ -22,6 +22,7 @@ use ipc::IpcClient;
 use ozton_sim_core::{
     PhysicsWorld,
     competition::{self, RunMode},
+    physics::PHYSICS_TICK,
     protocol::{COMP_DISABLED, ControllerInput},
 };
 pub use ports::{
@@ -29,8 +30,9 @@ pub use ports::{
 };
 use vex_sdk::{V5_TouchStatus, V5MotorEncoderUnits};
 
-const STEP_NS: u64 = 1_000_000; // 1000 Hz physics substep
-const FIXED_DT_S: f64 = STEP_NS as f64 * 1e-9;
+const SCENE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
+const STEP_NS: u64 = PHYSICS_TICK.as_nanos() as u64;
+const FIXED_DT_S: f64 = PHYSICS_TICK.as_secs_f64();
 
 #[derive(Clone, Copy)]
 struct PendingTouch {
