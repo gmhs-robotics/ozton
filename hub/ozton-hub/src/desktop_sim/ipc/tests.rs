@@ -82,7 +82,7 @@ fn bridge_forwards_commands_while_the_inspector_is_blocked() {
     let response = client.read_exact(&mut received);
     drop(client);
     drop(held_view);
-    bridge.join().unwrap();
+    bridge.join().unwrap().unwrap();
 
     assert!(checkpoint_flushed);
     sent.unwrap();
@@ -115,7 +115,8 @@ fn capture_drains_final_frame_before_eof() {
         rx,
         None,
         robot_output(),
-    );
+    )
+    .unwrap();
     assert_eq!(view.lock().unwrap().rows, 5);
 }
 

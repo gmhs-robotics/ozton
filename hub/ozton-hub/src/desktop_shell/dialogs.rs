@@ -35,7 +35,8 @@ impl Hub {
                     dismiss = true;
                 }
                 if ui.button("Phone camera") {
-                    self.menu = Some(Menu::Phone);
+                    m.field.add_phone();
+                    dismiss = true;
                 }
                 if dismiss {
                     m.page = Page::Field;
@@ -45,12 +46,7 @@ impl Hub {
             }
             Some(Menu::Phone) => {
                 ui.heading("Phone camera");
-                let active = m.field.active;
                 m.field.companion_menu(&mut ui);
-                if active != m.field.active {
-                    dismiss = true;
-                    m.page = Page::Field;
-                }
                 if m.field.pairing_code.is_some() {
                     m.field.pairing_window(&mut ui);
                 }

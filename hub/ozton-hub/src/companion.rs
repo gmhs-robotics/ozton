@@ -111,6 +111,7 @@ pub(crate) struct Camera {
     last_pose_batch: Option<Arc<Vec<Pose>>>,
     last_reference: Option<RobotReference>,
     recording: Option<Arc<recording::Recording>>,
+    recording_enabled: bool,
 }
 
 impl Camera {
@@ -130,7 +131,7 @@ impl Camera {
         Some(&self.recording.as_ref()?.path)
     }
 
-    fn active(&self) -> bool {
+    pub(crate) fn active(&self) -> bool {
         self.frame
             .as_ref()
             .is_some_and(|sample| sample.received.elapsed() < CAMERA_TTL)
@@ -256,6 +257,43 @@ impl Listener {
             .lock()
             .expect("companion data lock poisoned")
             .camera_snapshots()
+    }
+
+    pub fn start_camera(&self, publisher: &str) -> Result<(), String> {
+        cameras::store(&self.data, publisher.to_owned(), |camera, _, _| {
+            if !camera.active() || camera.recording_enabled {
+                return Err(axum::http::StatusCode::CONFLICT);
+            }
+            camera.recording_enabled = true;
+            Ok(axum::http::StatusCode::NO_CONTENT)
+        })
+        .map(|_| ())
+        .map_err(|_| "Camera is unavailable or already recording".into())
+    }
+
+    pub fn stop_camera(
+        &self,
+        publisher: String,
+    ) -> std::sync::mpsc::Receiver<Result<Option<PathBuf>, String>> {
+        let data = Arc::clone(&self.data);
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut recording = None;
+            let result = cameras::store(&data, publisher, |camera, _, _| {
+                camera.recording_enabled = false;
+                recording = camera.recording.take();
+                Ok(axum::http::StatusCode::NO_CONTENT)
+            })
+            .map_err(|status| format!("Could not close camera recording ({status})"))
+            .and_then(|_| {
+                recording
+                    .map(|recording| recording.finish().map(|()| recording.path.clone()))
+                    .transpose()
+                    .map_err(|error| format!("Could not save camera recording: {error}"))
+            });
+            let _ = send.send(result);
+        });
+        receive
     }
 
     pub fn has_recent_status_poll(&self) -> bool {

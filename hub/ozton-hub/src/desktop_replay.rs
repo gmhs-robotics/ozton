@@ -104,11 +104,6 @@ impl Replay {
         self.play = false;
         self.follow_live = false;
     }
-    pub fn jump_live(&mut self, duration: f64) {
-        self.t = duration;
-        self.play = false;
-        self.follow_live = true;
-    }
     pub fn reset(&mut self) {
         *self = Self::default();
     }

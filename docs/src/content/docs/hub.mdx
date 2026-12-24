@@ -25,6 +25,10 @@ nix develop .#hub -c cargo build --release --manifest-path hub/Cargo.toml -p ozt
 > [!TIP]
 > On NixOS, you can add `inputs.ozton.packages.${pkgs.stdenv.hostPlatform.system}.hub` to `environment.systemPackages` so Ozton Hub shows up right in your app menu with `ozton-cli` on your `PATH`.
 
+## Field sessions
+
+Open a USB, simulation, or phone tab from **+ Source**. Configure the source in the Inspector, then connect the robot, start the simulator, or start recording from the selected phone. Close the tab or use **Stop & review** to end the capture. Hub saves the recording and opens it in a new Replay tab with playback and scrubbing controls.
+
 ## Workspaces overview
 
 Open any robot project folder to unlock all tabs. Toggle the built-in terminal anytime with `Ctrl+\``.
@@ -63,10 +67,11 @@ Both Wi-Fi and USB tethering work—no cloud needed.
 
 1. Connect the iPhone and computer to the same private Wi-Fi (or plug in via USB with **Personal Hotspot** turned on).
 2. In Hub, open **Field → + Source → Phone camera**.
-3. Pick the reachable interface under **Choose network interface** (default port `8710`).
+3. In **Phone connection**, pick the reachable interface under **Choose network interface** (default port `8710`).
 4. Click **Start private listener**, then **Show pairing QR**.
 5. On iPhone, open **Ozton Hub → Hub → Scan pairing QR** and point at the screen.
 6. Open **Tools → Field scan** on iPhone and tap **Share live pose**.
+7. In the Hub tab, select the phone and click **Start recording**. The saved replay contains the recorded camera and robot poses.
 
 > [!NOTE]
 > Keep your pairing QR private—it grants access while the listener is running. If you restart the listener or force-quit the iPhone app, scan the new QR code.

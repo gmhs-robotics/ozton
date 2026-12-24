@@ -1,30 +1,20 @@
-use std::path::PathBuf;
-
-use super::super::Source;
+use super::super::{camera::Capture, Source};
 use crate::{clipboard, App, Form};
 
 impl App {
     pub(super) fn source_controls(&mut self, ui: &mut Form, id: u64) {
         let root = self.root().map(std::path::Path::to_path_buf);
         let blocked = self.deployment.busy() || self.terminal.busy();
-        let busy = self.recordings.busy();
         let occupied = self.field.occupied_ports(id);
         let mut review = None;
         let mut copy = None;
-        let camera_capture = self
-            .field
-            .tabs
-            .iter()
-            .find(|tab| tab.id == id)
-            .and_then(|tab| match &tab.source {
-                Source::Camera(view) => self
-                    .field
-                    .publishers
-                    .get(&view.publisher)?
-                    .recording_path()
-                    .map(std::path::Path::to_path_buf),
-                _ => None,
-            });
+        if matches!(
+            self.field.tab_mut(id).map(|tab| &tab.source),
+            Some(Source::Camera(_))
+        ) {
+            self.phone_controls(ui, id);
+            return;
+        }
         let Some(tab) = self.field.tab_mut(id) else {
             return;
         };
@@ -41,30 +31,10 @@ impl App {
                     Source::Usb(live) => {
                         live.ensure_scanned();
                         live.toolbar(ui, blocked, root.as_deref(), &occupied);
-                        if live.active() && !live.stopping() && ui.button("Stop & review") {
-                            live.stop_and_review();
-                        }
-                        if let Some(path) = live.capture_path() {
-                            let status = if live.stopping() {
-                                "Finalizing log"
-                            } else if live.connected() {
-                                "Recording"
-                            } else if live.active() {
-                                "Opening capture"
-                            } else if path.is_file() {
-                                "Capture saved"
-                            } else {
-                                "Capture unavailable"
-                            };
-                            ui.label(status);
-                            capture_actions(
-                                ui,
-                                path.to_path_buf(),
-                                !live.active(),
-                                busy,
-                                &mut review,
-                                &mut copy,
-                            );
+                        if live.stopping() {
+                            ui.label("Saving recording…");
+                        } else if live.connected() {
+                            ui.label("Recording");
                         }
                     }
                     Source::Replay { run, index } => {
@@ -89,14 +59,7 @@ impl App {
                             }
                         });
                     }
-                    Source::Camera(_) => {
-                        if let Some(path) = camera_capture {
-                            capture_actions(ui, path, false, busy, &mut review, &mut copy);
-                        } else {
-                            ui.label("Waiting for the first field pose");
-                        }
-                    }
-                    Source::Simulation(_) => {}
+                    Source::Camera(_) | Source::Simulation(_) => {}
                 });
             }
             if let Some(index) = select {
@@ -111,26 +74,74 @@ impl App {
             self.save_recording_copy(path);
         }
     }
-}
 
-fn capture_actions(
-    ui: &mut Form,
-    path: PathBuf,
-    finalized: bool,
-    busy: bool,
-    review: &mut Option<PathBuf>,
-    copy: &mut Option<PathBuf>,
-) {
-    if ui.enabled_action(path.is_file() && !busy, "Review capture") {
-        *review = Some(path.clone());
-    }
-    if ui.button("Copy path") {
-        clipboard::set_text(&path.display().to_string());
-    }
-    if ui.button("Open folder") {
-        clipboard::open_folder(&path);
-    }
-    if ui.enabled_action(finalized && path.is_file(), "Save copy…") {
-        *copy = Some(path);
+    fn phone_controls(&mut self, ui: &mut Form, id: u64) {
+        let field = &mut self.field;
+        let Some(Source::Camera(view)) = field
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.id == id)
+            .map(|tab| &mut tab.source)
+        else {
+            return;
+        };
+        let mut stop = false;
+        let mut error = None;
+        ui.scope(id, |ui| match view.capture {
+            Capture::Setup => {
+                if let Some(listener) = &field.listener {
+                    ui.menu(
+                        if view.publisher.is_empty() {
+                            "Select phone".to_owned()
+                        } else {
+                            view.publisher.clone()
+                        },
+                        |ui| {
+                            for publisher in field.publishers.keys() {
+                                if ui.action(true, &view.publisher == publisher, publisher) {
+                                    view.publisher.clone_from(publisher);
+                                }
+                            }
+                        },
+                    );
+                    if ui.enabled_action(
+                        field.publishers.contains_key(&view.publisher),
+                        "Start recording",
+                    ) {
+                        match listener.start_camera(&view.publisher) {
+                            Ok(()) => view.capture = Capture::Recording,
+                            Err(message) => error = Some(message),
+                        }
+                    }
+                }
+            }
+            Capture::Recording => {
+                if field
+                    .publishers
+                    .get(&view.publisher)
+                    .is_some_and(|camera| camera.recording_path().is_some())
+                {
+                    ui.label("Recording");
+                } else {
+                    ui.label("Waiting for the first field pose");
+                }
+                stop = ui.button("Stop & review");
+            }
+            Capture::Saving(_) => ui.label("Saving recording…"),
+        });
+        if matches!(view.capture, Capture::Setup) {
+            ui.menu("Phone connection", |ui| {
+                field.companion_menu(ui);
+                if field.pairing_code.is_some() {
+                    field.pairing_window(ui);
+                }
+            });
+        }
+        if stop {
+            field.close(id);
+        }
+        if let Some(message) = error {
+            self.fail(message);
+        }
     }
 }

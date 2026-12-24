@@ -19,6 +19,28 @@ impl Hub {
     ) -> Div {
         let tab = self.model.field.tab_mut(id).unwrap();
         use navigator::button;
+        if !matches!(tab.source, Source::Replay { .. }) {
+            return div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px_4()
+                .h(ui_px(56.))
+                .bg(p.panel)
+                .border_t_1()
+                .border_color(p.border)
+                .child(timestamp(duration))
+                .when(live, |el| {
+                    el.child(button(
+                        ("stop-review", id),
+                        "stop",
+                        "Stop & review",
+                        p,
+                        cx,
+                        move |hub| hub.model.field.close(id),
+                    ))
+                });
+        }
         let r = &mut tab.replay;
         let total = duration.max(f64::EPSILON);
         let fraction = (r.t / total).clamp(0., 1.) as f32;
@@ -93,17 +115,7 @@ impl Hub {
                             cx.notify();
                         }
                     })),
-            )
-            .when(live, |el| {
-                el.child(
-                    button(("live", id), "pulse", "Live", p, cx, move |hub| {
-                        if let Some(r) = hub.model.replay(id) {
-                            r.jump_live(duration);
-                        }
-                    })
-                    .when(r.follow_live, |el| el.text_color(p.green)),
-                )
-            });
+            );
         let area = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let measure = area.clone();
         let seek = move |hub: &mut Self, position: Point<Pixels>| {
@@ -168,7 +180,7 @@ impl Hub {
                 MouseButton::Right,
                 cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    let items = hub.transport_menu_items(id, duration, live);
+                    let items = hub.transport_menu_items(id, duration);
                     hub.open_context_menu(e.position, items, w, cx);
                 }),
             )

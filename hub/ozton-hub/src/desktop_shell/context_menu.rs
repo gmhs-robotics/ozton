@@ -444,10 +444,12 @@ impl Hub {
     }
 
     pub(super) fn tab_menu_items(&self, id: u64) -> Vec<MenuItem> {
-        let can_dup =
-            self.model.field.tabs.iter().any(|t| {
-                t.id == id && matches!(t.source, Source::Replay { .. } | Source::Camera(_))
-            });
+        let can_dup = self
+            .model
+            .field
+            .tabs
+            .iter()
+            .any(|t| t.id == id && matches!(t.source, Source::Replay { .. }));
         let mut items = vec![
             act("Focus", Some("eye"), None, move |hub, _, _| {
                 hub.model.page = Page::Field;
@@ -490,13 +492,13 @@ impl Hub {
             }),
             MenuItem::Separator,
             danger("Close tab", Some("close"), move |hub, _, _| {
-                hub.model.field.request_close(id);
+                hub.model.field.close(id);
             }),
         ]);
         items
     }
 
-    pub(super) fn transport_menu_items(&self, id: u64, duration: f64, live: bool) -> Vec<MenuItem> {
+    pub(super) fn transport_menu_items(&self, id: u64, duration: f64) -> Vec<MenuItem> {
         let mut items = vec![
             MenuItem::Header("PLAYBACK"),
             act(
@@ -515,18 +517,6 @@ impl Hub {
                 }
             }),
         ];
-        if live {
-            items.push(act(
-                "Jump to live",
-                Some("pulse"),
-                None,
-                move |hub, _, _| {
-                    if let Some(r) = hub.model.replay(id) {
-                        r.jump_live(duration);
-                    }
-                },
-            ));
-        }
         items.push(MenuItem::Separator);
         items.push(MenuItem::Header("SPEED"));
         let cur = self

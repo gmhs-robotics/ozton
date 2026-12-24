@@ -51,6 +51,11 @@ async fn serves_the_paired_leaf_and_router_over_tls() -> Result<(), Box<dyn std:
         runs_dir: Some(project.path().join("runs")),
         ..Data::default()
     }));
+    super::super::cameras::store(&data, "tls".into(), |camera, _, _| {
+        camera.recording_enabled = true;
+        Ok(axum::http::StatusCode::NO_CONTENT)
+    })
+    .unwrap();
     let router = http::router("test-only".into(), data.clone());
     let server = async {
         let (stream, _) = listener.accept().await?;

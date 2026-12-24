@@ -43,7 +43,6 @@ pub(crate) struct Workspace {
     pub hide_timeline: bool,
     pub show_inspector_drawer: bool,
     pub inspector_tab: usize,
-    pub pending_close: Option<u64>,
     listener: Option<companion::Listener>,
     pub(crate) pairing_code: Option<companion::PairingCode>,
     companion_project: Option<std::path::PathBuf>,
@@ -63,6 +62,10 @@ impl Workspace {
         self.publishers.len()
     }
 
+    pub(crate) fn add_phone(&mut self) -> u64 {
+        self.add(Source::Camera(camera::CameraView::new(String::new())))
+    }
+
     pub fn add(&mut self, source: Source) -> u64 {
         self.next_id += 1;
         let id = self.next_id;
@@ -76,7 +79,6 @@ impl Workspace {
             geometry: Geometry::default(),
             data: None,
             pinned: true,
-            closing: false,
             detached: false,
         });
         self.focus(id);
@@ -96,7 +98,7 @@ impl Workspace {
         }
     }
 
-    /// Opens an independent view sharing the same underlying replay/camera source
+    /// Opens an independent view sharing the same underlying replay source
     /// with its own camera viewport, selection, and overlays.
     pub fn new_view_of(&mut self, id: u64) -> Option<u64> {
         let source =
@@ -108,9 +110,6 @@ impl Workspace {
                         run: Arc::clone(run),
                         index: *index,
                     }),
-                    Source::Camera(view) => Some(Source::Camera(camera::CameraView::new(
-                        view.publisher.clone(),
-                    ))),
                     _ => None,
                 })?;
         let new_id = self.add(source);
@@ -149,32 +148,39 @@ impl Workspace {
         self.show_inspector_drawer = false;
     }
 
-    /// Safe close: if closing an active live USB or running Simulation session,
-    /// ask the user whether to keep the session running, stop and close, or cancel.
-    pub fn request_close(&mut self, id: u64) {
-        let needs_confirm = self.tabs.iter().find(|t| t.id == id).is_some_and(|tab| {
-            matches!(&tab.source, Source::Usb(live) if live.active())
-                || matches!(&tab.source, Source::Simulation(sim) if sim.running())
-        });
-        if needs_confirm {
-            self.pending_close = Some(id);
-        } else {
-            self.close(id);
-        }
-    }
-
     pub fn close(&mut self, id: u64) {
-        if let Some(tab) = self.tab_mut(id) {
+        let listener = self.listener.as_ref();
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) {
             match &mut tab.source {
                 Source::Usb(live) if live.active() => {
                     live.stop();
-                    tab.closing = true;
                     return;
                 }
-                Source::Simulation(sim) if sim.building() => return,
+                Source::Simulation(sim) if sim.running() || sim.finishing() => {
+                    if sim.running() {
+                        sim.stop();
+                    }
+                    return;
+                }
+                Source::Camera(view) if view.capture.started() => {
+                    if matches!(view.capture, camera::Capture::Recording) {
+                        if let Some(listener) = listener {
+                            view.capture = camera::Capture::Saving(
+                                listener.stop_camera(view.publisher.clone()),
+                            );
+                        } else {
+                            self.remove_tab(id);
+                        }
+                    }
+                    return;
+                }
                 _ => {}
             }
         }
+        self.remove_tab(id);
+    }
+
+    fn remove_tab(&mut self, id: u64) {
         let Some(index) = self.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };

@@ -123,7 +123,6 @@ impl App {
             || self.pending_project.is_some()
             || self.pending_quit
             || self.command.is_some()
-            || self.field.pending_close.is_some()
             || self.feedback.showing_details()
     }
 
@@ -188,8 +187,6 @@ impl App {
             if !ui.button("Dismiss") {
                 self.command = Some(quick);
             }
-        } else if self.field.pending_close.is_some() {
-            self.confirm_session_close(ui);
         } else {
             self.feedback.details(ui);
         }

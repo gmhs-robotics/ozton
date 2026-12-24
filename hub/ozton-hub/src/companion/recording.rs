@@ -42,6 +42,13 @@ impl Recording {
         Some(Arc::clone(&self.view.lock().ok()?.session))
     }
 
+    pub(super) fn finish(&self) -> io::Result<()> {
+        self.file
+            .lock()
+            .map_err(|_| io::Error::other("camera recording writer failed"))?
+            .finish()
+    }
+
     pub(super) fn append(&self, frames: &[u8]) -> io::Result<()> {
         let mut file = self
             .file

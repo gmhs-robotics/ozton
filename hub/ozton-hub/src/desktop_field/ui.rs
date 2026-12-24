@@ -11,7 +11,9 @@ impl App {
             if let Some((id, time)) = self.field.comparison.ui(ui, &self.field.tabs) {
                 self.field.focus(id);
                 if let Some(tab) = self.field.tab_mut(id) {
-                    tab.replay.seek(time);
+                    if matches!(tab.source, Source::Replay { .. }) {
+                        tab.replay.seek(time);
+                    }
                 }
             }
             return;
@@ -58,19 +60,6 @@ impl App {
                 self.run_comparison_ui(ui);
             }
         });
-    }
-
-    pub(crate) fn confirm_session_close(&mut self, ui: &mut Form) {
-        if let Some(id) = self.field.pending_close {
-            ui.heading("Stop this active session?");
-            if ui.button("Keep running") {
-                self.field.pending_close = None;
-            }
-            if ui.button("Stop and close") {
-                self.field.pending_close = None;
-                self.field.close(id);
-            }
-        }
     }
 
     pub(crate) fn update_sim_input(&mut self, ctx: &crate::desktop_shell::Keys) {

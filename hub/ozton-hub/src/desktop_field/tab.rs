@@ -44,7 +44,10 @@ impl Tab {
                 .to_string_lossy()
                 .into_owned(),
             Source::Simulation(sim) => format!("Simulation {} · {}", self.id, sim.route),
-            Source::Camera(view) => format!("Camera · {}", view.publisher),
+            Source::Camera(view) if !view.publisher.is_empty() => {
+                format!("Camera · {}", view.publisher)
+            }
+            Source::Camera(_) => "Phone camera".into(),
         }
     }
 }
@@ -56,7 +59,6 @@ pub(crate) struct Tab {
     pub geometry: Geometry,
     pub data: Option<Data>,
     pub(super) pinned: bool,
-    pub(super) closing: bool,
     pub(crate) detached: bool,
 }
 
@@ -155,19 +157,18 @@ impl Tab {
     pub fn capture_active(&self, path: &Path) -> bool {
         match &self.source {
             Source::Usb(live) => live.active() && live.capture_path() == Some(path),
-            Source::Simulation(sim) => sim.running() && sim.capture_path() == Some(path),
+            Source::Simulation(sim) => sim.capture_path() == Some(path),
             _ => false,
         }
     }
 }
 
 impl Source {
-    /// A disconnected USB session and a stopped simulation can reuse their last frame.
     pub fn streaming(&self) -> bool {
         match self {
             Self::Usb(live) => live.active(),
             Self::Simulation(sim) => sim.running(),
-            Self::Camera(_) => true,
+            Self::Camera(view) => view.capture.started(),
             Self::Replay { .. } => false,
         }
     }

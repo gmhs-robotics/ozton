@@ -20,9 +20,6 @@ pub struct Live {
     connected: bool,
     retrying: bool,
     scanned: bool,
-    last_capture: Option<PathBuf>,
-    last_view: Option<Arc<usb::View>>,
-    review_on_close: bool,
     review_ready: Option<PathBuf>,
     pending_autoconnect: bool,
 }
@@ -32,14 +29,10 @@ impl Live {
         self.stream
             .as_ref()
             .and_then(|stream| stream.view.lock().ok().map(|v| Arc::clone(&v)))
-            .or_else(|| self.last_view.clone())
     }
 
     pub fn capture_path(&self) -> Option<&Path> {
-        self.stream
-            .as_ref()
-            .map(|stream| stream.capture.as_path())
-            .or(self.last_capture.as_deref())
+        self.stream.as_ref().map(|stream| stream.capture.as_path())
     }
 
     pub fn port(&self) -> Option<&str> {
@@ -56,14 +49,6 @@ impl Live {
     pub fn stop(&mut self) {
         self.pending_autoconnect = false;
         if let Some(stream) = &mut self.stream {
-            self.connected = false;
-            stream.disconnect();
-        }
-    }
-
-    pub fn stop_and_review(&mut self) {
-        if let Some(stream) = &mut self.stream {
-            self.review_on_close = true;
             self.connected = false;
             stream.disconnect();
         }
@@ -190,21 +175,13 @@ impl Live {
         };
         self.connected = false;
         self.retrying = false;
-        self.last_capture = Some(stream.capture.clone());
-        self.last_view = stream.view.lock().ok().map(|view| Arc::clone(&view));
-        if self.review_on_close {
-            self.review_ready = self.last_capture.clone();
-        }
-        self.review_on_close = false;
+        self.review_ready = Some(stream.capture.clone());
         self.stream = None;
         Some(result)
     }
 
     fn connect(&mut self, port: String, path: PathBuf) {
         self.selected = Some(port.clone());
-        self.last_capture = None;
-        self.last_view = None;
-        self.review_on_close = false;
         self.stream = Some(usb::Stream::open(port, path));
     }
 
@@ -242,7 +219,7 @@ impl Live {
             if !self.connected || self.retrying {
                 ui.weak("Working…");
             }
-            if ui.enabled_action(!stream.stopping(), "Disconnect") {
+            if ui.enabled_action(!stream.stopping(), "Stop & review") {
                 stream.disconnect();
                 self.connected = false;
             }
