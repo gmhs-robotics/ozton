@@ -5,7 +5,7 @@ use crate::{
     games::{GameRules, MatchFormat, PhaseDurations},
     simulation::{
         field::judging::{Finding, Inspection},
-        games::{GameUi, ItemNode, ScorePanel, Season},
+        games::{FieldControl, GameUi, ItemNode, ScorePanel, Season},
     },
 };
 impl Season for OverrideCompetitionField {
@@ -15,6 +15,20 @@ impl Season for OverrideCompetitionField {
     }
     fn item_node(&self) -> Option<&'static ItemNode> {
         Some(&items::NODE)
+    }
+    fn field_settings(&self, ui: &mut dyn GameUi, settings: &mut Value) {
+        field_controls::settings(ui, settings);
+    }
+    fn field_controls(&self, state: &Value, settings: &Value) -> Vec<FieldControl> {
+        field_controls::buttons(state, settings)
+    }
+    fn select_control(&self, plan: &mut Value, control: &FieldControl) {
+        if let Ok(request) = serde_json::from_str::<controls::DropPlan>(&control.payload) {
+            let mut draft: controls::DropPlan =
+                serde::Deserialize::deserialize(&*plan).unwrap_or_default();
+            draft.loader = request.loader;
+            *plan = serde_json::json!(draft);
+        }
     }
     fn controls(
         &self,

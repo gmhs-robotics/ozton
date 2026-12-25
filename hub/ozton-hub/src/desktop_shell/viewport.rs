@@ -1,6 +1,6 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
-use ozton_sim_core::field::judging::Finding;
+use ozton_sim_core::{field::judging::Finding, games::FieldControl};
 
 use super::*;
 use crate::{
@@ -24,6 +24,8 @@ pub(super) struct Pane {
     pending_matrix: Option<glam::Mat4>,
     findings: Vec<Finding>,
     pending_findings: Vec<Finding>,
+    pub(super) controls: Vec<FieldControl>,
+    pending_controls: Vec<FieldControl>,
     last_size: [u32; 2],
     last_scene: Option<FieldSceneState>,
     revision: (String, bool),
@@ -268,6 +270,7 @@ impl Hub {
         if pane.gpu.poll(cx) {
             pane.matrix = pane.pending_matrix.take();
             pane.findings = std::mem::take(&mut pane.pending_findings);
+            pane.controls = std::mem::take(&mut pane.pending_controls);
         }
         let bounds = pane.bounds.get();
         let mut size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
@@ -364,6 +367,7 @@ impl Hub {
                 p.deep,
                 || {
                     pane.pending_findings.clear();
+                    pane.pending_controls.clear();
                     pane.pending_matrix = None;
                     if id == 0 {
                         let g = &m.preview_geometry;
@@ -416,11 +420,24 @@ impl Hub {
                                     );
                                     return;
                                 }
-                                if let Some((matrix, findings)) =
+                                if let Some((matrix, score)) =
                                     tab.replay.render_data(rect, data, &tab.geometry)
                                 {
                                     pane.pending_matrix = Some(matrix);
-                                    pane.pending_findings = findings;
+                                    if let Some(score) = score {
+                                        if let Source::Simulation(sim) = &tab.source {
+                                            if data.streaming
+                                                && tab.replay.follow_live
+                                                && data.layout
+                                                    == Some(tab.replay.field_layout(data.layout))
+                                            {
+                                                pane.pending_controls = sim.field_controls(&score);
+                                            }
+                                        }
+                                        if tab.replay.scoring {
+                                            pane.pending_findings = score.referee.findings;
+                                        }
+                                    }
                                 }
                             }
                             Some(Data::Camera(camera)) => {
@@ -496,6 +513,9 @@ impl Hub {
         let cube = replay.cube(p, cube_hover);
         let matrix = pane.matrix;
         scene = scene.child(self.gestures(id, &focus, cx));
+        if let Some(matrix) = matrix.filter(|_| id != 0) {
+            scene = self.overlay_field_controls(scene, id, matrix, size, p, cx);
+        }
         if let Some(matrix) = matrix.filter(|_| id == 0) {
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
             scene = self.overlay_markers(scene, matrix, rect, p, cx);

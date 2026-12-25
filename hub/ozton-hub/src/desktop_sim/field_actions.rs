@@ -1,7 +1,23 @@
 //! Live actions supplied by the recorded game.
+use ozton_sim_core::{games::FieldControl, ScoreRecord};
+
 use super::{ipc::SimCommand, Form, Sim};
 
 impl Sim {
+    pub(crate) fn field_controls(&self, score: &ScoreRecord) -> Vec<FieldControl> {
+        if !self.running() || self.bridge.is_none() || score.game_id != self.game.id() {
+            return Vec::new();
+        }
+        self.game.field_controls(&score.state, &self.field_settings)
+    }
+
+    pub(crate) fn activate_control(&mut self, control: &FieldControl) {
+        if let Some(bridge) = &self.bridge {
+            self.game.select_control(&mut self.load_plan, control);
+            bridge.send(SimCommand::GameAction(control.payload.clone()));
+        }
+    }
+
     pub(super) fn field_actions(&mut self, ui: &mut Form) {
         let Some(view) = self.view() else { return };
         let session = view.live_scene.as_ref().unwrap_or(&view.session);
@@ -11,9 +27,11 @@ impl Sim {
         let report = &score.referee;
         if let Some(bridge) = &self.bridge {
             let handled = super::ProjectGame::find(&score.game_id).is_some_and(|game| {
-                game.controls(ui, &mut self.load_plan, &score.state, &|payload| {
+                let handled = game.controls(ui, &mut self.load_plan, &score.state, &|payload| {
                     bridge.send(SimCommand::GameAction(payload))
-                })
+                });
+                game.field_settings(ui, &mut self.field_settings);
+                handled
             });
             if !handled && !report.actions.is_empty() {
                 ui.panel(|ui| {
