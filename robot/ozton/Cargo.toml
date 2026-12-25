@@ -13,10 +13,8 @@ edition = "2024"
 [lints]
 workspace = true
 
-[dev-dependencies]
-vexide = { workspace = true, features = ["full", "default-sdk"] }
-
 [dependencies]
+vexide = { workspace = true, features = ["full", "default-sdk"] }
 ozton-macros = { version = "0.4.0", path = "../ozton-macros" }
 ozton-game = { workspace = true }
 ozton-ui = { workspace = true }

@@ -1,0 +1,21 @@
+[package]
+name = "__PACKAGE__"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[package.metadata.v5]
+slot = 1
+
+[features]
+logging = ["ozton/logging"]
+
+[profile.release]
+strip = true
+lto = "fat"
+codegen-units = 1
+
+[dependencies]
+ozton = __DEPENDENCY__

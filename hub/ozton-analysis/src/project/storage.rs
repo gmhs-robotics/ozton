@@ -106,20 +106,25 @@ pub fn read_scene(path: &Path) -> Result<Config, String> {
 }
 
 pub fn init(root: &Path, name: String) -> Result<Value, String> {
-    crate::deploy::discover(root)?;
     let p = Project::new(name);
-    p.validate()?;
-    fs::create_dir_all(root.join("runs")).map_err(|e| e.to_string())?;
-    fs::create_dir_all(root.join("cad")).map_err(|e| e.to_string())?;
-    let path = manifest_for(root);
+    let warnings = p.validate()?;
+    let path = root.join("ozton.json");
     if path.exists() {
         return Err("Project metadata already exists".into());
     }
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .map_err(|e| e.to_string())?;
-    serde_json::to_writer_pretty(file, &p).map_err(|e| e.to_string())?;
-    Ok(json!({"project": path, "warnings": p.validate()?}))
+    let metadata = serde_json::to_vec_pretty(&p).map_err(|e| e.to_string())?;
+    match fs::symlink_metadata(root.join("Cargo.toml")) {
+        Ok(_) => {
+            crate::deploy::discover(root)?;
+            for folder in ["runs", "cad"] {
+                fs::create_dir_all(root.join(folder)).map_err(|e| e.to_string())?;
+            }
+            super::starter::write_new(&path, &metadata).map_err(|e| e.to_string())?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            super::starter::create(root, &p.name, &metadata)?;
+        }
+        Err(e) => return Err(e.to_string()),
+    }
+    Ok(json!({"project": path, "warnings": warnings}))
 }

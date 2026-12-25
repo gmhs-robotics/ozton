@@ -14,9 +14,10 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'flake.nix'
-      - '.cargo/**'
+      - 'examples/drivetrain-28002a/.cargo/**'
       - 'robot/**'
       - 'common/**'
+      - 'simulation/**'
   pull_request:
     paths:
       - 'hub/**'
@@ -26,9 +27,10 @@ on:
       - 'examples/drivetrain-28002a/cad/**'
       - 'robot/**'
       - 'common/**'
+      - 'simulation/**'
       - '.github/workflows/robot-hub.yml'
       - '.github/actions/**'
-      - '.cargo/**'
+      - 'examples/drivetrain-28002a/.cargo/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -47,25 +49,29 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    defaults:
-      run:
-        working-directory: hub
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           persist-credentials: false
       - uses: ./.github/actions/linux-desktop
       - uses: ./.github/actions/setup-rust
-      - run: bash check-boundaries.sh
+      - run: bash hub/check-boundaries.sh
       - run: cargo run --locked -p ozton-scene --example field_swift -- --check
       - run: cargo check --workspace --all-targets --locked
       - run: cargo test --workspace --locked
-      - run: cargo test --manifest-path ozton-sim/Cargo.toml --locked --lib
+      - run: cargo test --manifest-path simulation/ozton-sim/Cargo.toml --locked --lib
       - run: cargo run --locked --quiet -p ozton-cli -- capabilities
       - run: |
           printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo run --locked --quiet -p ozton-cli -- serve
       - run: |
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo run --locked --quiet -p ozton-cli -- mcp
+      - name: Build a new robot with the shared Hub firmware pipeline
+        shell: bash
+        run: |
+          project=$(mktemp -d)/robot
+          OZTON_FIRMWARE_PATH="$PWD/robot/ozton" cargo run --locked -p ozton-cli -- init "$project" "CI Robot"
+          cargo run --locked -p ozton-cli -- build "$project" competition
+          cargo run --locked -p ozton-cli -- build "$project" logging
 
   windows:
     runs-on: windows-2025
@@ -79,10 +85,11 @@ jobs:
         with:
           workspaces: |
             . -> target
-            hub -> target
+            robot -> target
           cache-bin: 'false'
-      - run: cargo check --workspace --all-targets --locked --features ozton/logging
+      - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
       - run: cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
-      - run: cargo check --manifest-path hub/Cargo.toml --workspace --all-targets --locked
-      - run: cargo test --manifest-path hub/Cargo.toml --locked -p ozton-hub --bin ozton-hub
-      - run: cargo test --manifest-path hub/Cargo.toml --locked -p ozton-cli --test standalone -- --ignored
+        working-directory: robot
+      - run: cargo check --workspace --all-targets --locked
+      - run: cargo test --locked -p ozton-hub --bin ozton-hub
+      - run: cargo test --locked -p ozton-cli --test standalone -- --ignored

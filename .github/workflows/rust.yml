@@ -27,33 +27,38 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
-      - run: cargo fmt --all --check
+      - run: cargo fmt --manifest-path robot/Cargo.toml --check
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
+          workspaces: robot -> target
           cache-bin: 'false'
           cache-on-failure: 'true'
       - name: Verify platform-independent dependency boundaries
         run: |
           # ozton-motion uses vexide::time::sleep_until and competition::mode()
-          # directly (backed by hub/ozton-sim on host), so keep the SDK-free
+          # directly (backed by simulation/ozton-sim on host), so keep the SDK-free
           # check on the pure core and telemetry crates.
           for package in ozton-game ozton-physics ozton-math ozton-localization ozton-diagnostics; do
-            tree="$(cargo tree --locked -p "$package" --all-features --target x86_64-unknown-linux-gnu -e normal)"
+            manifest=Cargo.toml
+            case "$package" in
+              ozton-localization|ozton-diagnostics) manifest=robot/Cargo.toml ;;
+            esac
+            tree="$(cargo tree --manifest-path "$manifest" --locked -p "$package" --all-features --target x86_64-unknown-linux-gnu -e normal)"
             if grep -E 'vexide v|vex-sdk v' <<< "$tree"; then
               echo "$package must not depend on the VEX SDK on the host"
               exit 1
             fi
           done
-          cargo test --locked -p ozton-motion --lib
-          cargo check --locked -p ozton-motion --all-features
-          cargo check --locked -p ozton-localization --all-features
-      - run: cargo test -p ozton-diagnostics --locked
+          cargo test --manifest-path robot/Cargo.toml --locked -p ozton-motion --lib
+          cargo check --manifest-path robot/Cargo.toml --locked -p ozton-motion --all-features
+          cargo check --manifest-path robot/Cargo.toml --locked -p ozton-localization --all-features
+      - run: cargo test --manifest-path robot/Cargo.toml -p ozton-diagnostics --locked
       - run: cargo test -p ozton-game --all-features --locked
-      - run: cargo check --workspace --all-targets --locked --features ozton/logging
-      - run: cargo clippy --workspace --all-targets --locked --features ozton/logging -- -D warnings
-      - run: cargo check --workspace --all-targets --locked
-      - run: cargo check -p ozton --locked --all-features
-      - run: cargo check -p ozton --locked --no-default-features
+      - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
+      - run: cargo clippy --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging -- -D warnings
+      - run: cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked
+      - run: cargo check --manifest-path robot/Cargo.toml -p ozton --locked --all-features
+      - run: cargo check --manifest-path robot/Cargo.toml -p ozton --locked --no-default-features
 
   v5:
     runs-on: ubuntu-latest
@@ -72,8 +77,9 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             ~/.cargo/git/checkouts
-            target
-          key: v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+            robot/target
+          key: v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'robot/.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-${{ hashFiles('robot/Cargo.lock', '**/Cargo.toml') }}
           restore-keys: |
-            v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-
+            v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'robot/.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-
       - run: cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
+        working-directory: robot

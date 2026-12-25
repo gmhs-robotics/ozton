@@ -19,6 +19,7 @@ pub use ozton_runtime as runtime;
 pub use ozton_runtime::{run, run_with_metadata};
 pub use ozton_tracking::{self as tracking, Mounted, shared_motors};
 pub use ozton_ui as ui;
+pub use vexide;
 
 pub mod autonomous;
 pub mod prelude;

@@ -241,18 +241,24 @@ fn find_sim_sdk_dir(root: &Path, manifest: &toml::Table) -> Result<PathBuf, OptE
         .and_then(|dependencies| dependencies.get("ozton"))
         .and_then(|ozton| ozton.get("path"))
         .and_then(toml::Value::as_str)
-        .map(|path| root.join(path).join("../../hub/ozton-sim"));
-    let candidates = project_sdk.into_iter().chain(configured).chain([
-        root.join("hub/ozton-sim"),
-        root.join("ozton/hub/ozton-sim"),
-        root.join("../ozton/hub/ozton-sim"),
+        .map(|path| root.join(path).join("../.."));
+    let project_locations = project_sdk.into_iter().flat_map(|source| {
+        [
+            source.join("simulation/ozton-sim"),
+            source.join("hub/ozton-sim"),
+        ]
+    });
+    let candidates = project_locations.chain(configured).chain([
+        root.join("simulation/ozton-sim"),
+        root.join("ozton/simulation/ozton-sim"),
+        root.join("../ozton/simulation/ozton-sim"),
         build_source.join("../ozton-sim"),
     ]);
     // Preserve symlinked checkout paths so Cargo sees the same path dependencies.
     candidates
         .into_iter()
         .find(|path| path.join("Cargo.toml").is_file())
-        .ok_or_else(|| OptError::Sim("Could not locate hub/ozton-sim crate".into()))
+        .ok_or_else(|| OptError::Sim("Could not locate simulation/ozton-sim crate".into()))
 }
 
 fn host_target_triple() -> Result<&'static str, OptError> {

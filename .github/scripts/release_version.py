@@ -10,7 +10,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag")
     args = parser.parse_args()
-    manifest = Path(__file__).resolve().parents[2] / "hub/Cargo.toml"
+    manifest = Path(__file__).resolve().parents[2] / "Cargo.toml"
     with manifest.open("rb") as file:
         version = tomllib.load(file)["workspace"]["package"]["version"]
 

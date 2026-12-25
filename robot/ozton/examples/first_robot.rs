@@ -1,8 +1,10 @@
 //! A first V5 robot: two motors, driver control, and an inline autonomous route.
 use std::time::Duration;
 
-use ozton::prelude::*;
-use vexide::{prelude::*, smart::PortError};
+use ozton::{
+    prelude::*,
+    vexide::{prelude::*, smart::PortError},
+};
 
 struct Robot {
     drive: Differential,

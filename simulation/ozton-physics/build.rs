@@ -1,7 +1,7 @@
 use std::{env, fs, path::PathBuf};
 #[path = "build/materials.rs"]
 mod materials;
-#[path = "../parameters.rs"]
+#[path = "../../common/parameters.rs"]
 mod parameters;
 
 fn main() -> Result<(), parameters::Error> {

@@ -381,7 +381,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     Command {
         usage: "init DIRECTORY NAME",
         tool: Some(Tool {
-            description: "Create a new robot project; never overwrite a manifest.",
+            description: "Scaffold a robot project in an empty folder or add metadata to an existing Cargo package.",
             args: &[("directory", "string"), ("name", "string")],
             session: false,
             read_only: false,

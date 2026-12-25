@@ -84,10 +84,10 @@ jobs:
       - uses: ./.github/actions/setup-rust
       - name: Build Hub and CLI
         shell: bash
-        run: cargo build --release --locked --target "$TARGET" --manifest-path hub/Cargo.toml -p ozton-hub -p ozton-cli
+        run: cargo build --release --locked --target "$TARGET" -p ozton-hub -p ozton-cli
       - name: Smoke-test and archive the distribution
         shell: bash
-        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "hub/target/$TARGET/release" dist
+        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: release-${{ matrix.target }}
@@ -109,9 +109,9 @@ jobs:
       - uses: ./.github/actions/setup-rust
       - name: Build and archive the V5 example
         run: |
-          cargo build --release --locked -p ozton --target thumbv7a-vex-v5 --example first_robot
+          (cd robot && cargo build --release --locked -p ozton --target thumbv7a-vex-v5 --example first_robot)
           mkdir -p dist/stage
-          cp target/thumbv7a-vex-v5/release/examples/first_robot dist/stage/first_robot.elf
+          cp robot/target/thumbv7a-vex-v5/release/examples/first_robot dist/stage/first_robot.elf
           cp LICENSE-APACHE.md LICENSE-MIT.md dist/stage/
           tar -czf "dist/ozton-${VERSION}-v5-example.tar.gz" -C dist/stage .
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0

@@ -46,8 +46,7 @@ Hub’s V5 Brain screen shows the firmware’s 480 × 240 drawing area with anti
 Run the included scripted arcade run from a source checkout. On NixOS, load the development environment at the repository root with `nix-shell` or direnv first.
 
 ```sh
-cd hub
-robot="$(cd ../examples/drivetrain-28002a && pwd)"
+robot="$(cd examples/drivetrain-28002a && pwd)"
 
 OZTON_SIM_MODE=driver OZTON_SIM_CONTROLLER_SCRIPT="$robot/arcade.json" \
   cargo run --locked -p ozton-cli -- sim-run "$robot" default override_match 6 42
@@ -136,7 +135,7 @@ From the Ozton root with the CLI built, use a test route to keep other assignmen
 
 ```sh
 robot="$PWD/examples/drivetrain-28002a"
-cli=hub/target/release/ozton-cli
+cli=target/release/ozton-cli
 "$cli" behaviors-assign "$robot" stress-test '["100 pins"]'
 "$cli" sim-run "$robot" stress-test override_skills 63 42 driver_skills stress
 "$cli" sim-batch "$robot" stress-test override_skills 4 63 10 2 1 coding_skills stress

@@ -15,10 +15,9 @@ nix profile add github:gmhs-robotics/ozton
 ozton-hub
 ```
 
-For development, load the toolchain and native libraries and run Cargo from the `hub/` workspace. On NixOS, enter `nix-shell` from the repository root or use direnv.
+For development, load the toolchain and native libraries and run Cargo from the repository root. On NixOS, enter `nix-shell` or use direnv.
 
 ```sh
-cd hub
 cargo run --locked -p ozton-hub
 ```
 

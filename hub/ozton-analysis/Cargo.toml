@@ -1,6 +1,6 @@
 [package]
 name = "ozton-analysis"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -10,8 +10,8 @@ name = "ozton_analysis"
 path = "src/lib.rs"
 
 [dependencies]
-ozton-sim-core = { path = "../ozton-sim-core" }
-ozton-log = { path = "../../robot/ozton-log" }
+ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
+ozton-log = { path = "../../common/ozton-log" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
@@ -20,7 +20,7 @@ sha2 = "0.10"
 fs2 = "0.4"
 tokio = { version = "1", features = ["rt", "time"] }
 
-ozton-robot = { path = "../ozton-robot" }
+ozton-robot = { path = "../../common/ozton-robot" }
 ozton-v5 = { path = "../ozton-v5" }
 
 [lints]

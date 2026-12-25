@@ -6,16 +6,16 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
-ozton-log = { path = "../../robot/ozton-log" }
+ozton-log = { path = "../../common/ozton-log" }
 ozton-game = { path = "../../common/ozton-game", features=["scene"] }
 glam = "0.29"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 gltf = { version = "1.4", default-features = false, features = ["utils", "names", "extensions"] }
-ozton-sim-onshape = { path = "../ozton-sim-onshape" }
-ozton-sim-core = { path = "../ozton-sim-core" }
+ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape" }
+ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
 ozton-analysis = { path = "../ozton-analysis" }
-ozton-sim-opt = { path = "../ozton-sim-opt" }
+ozton-sim-opt = { path = "../../simulation/ozton-sim-opt" }
 
 [lints.rust]
 warnings = "deny"

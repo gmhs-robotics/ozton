@@ -9,7 +9,8 @@ Contributions are welcome! Because Ozton keeps firmware, Hub, simulator, iOS, an
 ## Framework checks (`robot/`)
 
 ```sh
-cargo fmt --all --check
+cd robot
+cargo fmt --check
 cargo check --workspace --all-targets --locked
 cargo clippy --workspace --all-targets --locked --features ozton/logging -- -D warnings
 cargo check -p ozton --locked --all-features
@@ -17,12 +18,11 @@ cargo check -p ozton --locked --no-default-features
 cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
 ```
 
-## Desktop Hub & simulator checks (`hub/`)
+## Desktop Hub & simulator checks (repository root)
 
 On NixOS, run `nix-shell` from the repository root or load the same environment with direnv first.
 
 ```sh
-cd hub
 cargo check --workspace --all-targets --locked
 cargo test -p ozton-analysis --lib --locked
 cargo fmt -- --check

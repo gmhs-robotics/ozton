@@ -9,11 +9,11 @@ This directory contains the host-only engineering environment. The desktop and h
 From the Ozton root:
 
 ```sh
-cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-cli -- capabilities
-cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-cli -- inspect /absolute/path/to/run.log
+cargo run --release --locked -p ozton-cli -- capabilities
+cargo run --release --locked -p ozton-cli -- inspect /absolute/path/to/run.log
 ```
 
-Agents should build once (`cargo build --release --locked --manifest-path hub/Cargo.toml -p ozton-cli`) then invoke `hub/target/release/ozton-cli` directly. The default target must be a desktop host, not thumbv7a-vex-v5. If the root Cargo config sets a VEX target, run in this crate directory or add an explicit host target. No X11, GPU, simulator, or Brain connection is needed for the CLI.
+Agents should build once (`cargo build --release --locked -p ozton-cli`) then invoke `target/release/ozton-cli` directly. The default target must be a desktop host, not thumbv7a-vex-v5. If the root Cargo config sets a VEX target, run in this crate directory or add an explicit host target. No X11, GPU, simulator, or Brain connection is needed for the CLI.
 
 All analysis commands use JSON stdout, schema_version=1, with errors on stderr and a nonzero process exit. The CLI-only export command emits JSONL or human-readable text. `capabilities` lists command signatures. `serve` accepts one JSON request per stdin line, e.g. `{"id":1,"args":["inspect","/path/run.log"]}`. `mcp` exposes recording analysis and simulation over local JSON-RPC stdio. Configure the agent with the absolute binary path and args `["mcp"]`. Call `workspace_state` for the active Hub project and recording. Use `sim_run`, `compare_poses`, and `fuse_poses` for headless simulation and localization analysis.
 
@@ -43,7 +43,7 @@ ozton-cli runs ./robots/mybot
 
 The project directory contains the Rust application, optional `ozton.json` Hub settings, and the robot description. CAD projects use `cad/robot.ozcad/` with `bundle.json` and its referenced GLB. Projects without CAD can use `robot.yaml`. Edit hardware through **Robot → Modifications**. Import the Onshape assembly URL under **Simulation** for articulated physics, explicit gear relations, and manual overrides. Use **Model & field → Replay joints** to bind recorded joints to stable Onshape occurrence IDs in the imported model. Assign Smart Ports directly to recognized CAD components, then restart the simulation after wiring changes. The application owns its routines and mechanism logic.
 
-Launch the desktop with `cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub`. Open project geometry from the launcher. Open binary recordings from Field, or pass recording paths after `--`. The GUI and CLI use the shared log reader and analysis types. Keep camera pose as a comparison observation, independent of robot localization and simulation controls. The opt-in companion listener supports pinned HTTPS on private Wi-Fi and USB tethering, plus private Tailscale connections. The versioned contract and fixtures are in `companion/v1`.
+Launch the desktop with `cargo run --release --locked -p ozton-hub`. Open project geometry from the launcher. Open binary recordings from Field, or pass recording paths after `--`. The GUI and CLI use the shared log reader and analysis types. Keep camera pose as a comparison observation, independent of robot localization and simulation controls. The opt-in companion listener supports pinned HTTPS on private Wi-Fi and USB tethering, plus private Tailscale connections. The versioned contract and fixtures are in `companion/v1`.
 
 ## Firmware deployment
 A Rust application folder is the project. Use project-info to inspect Cargo metadata and optional ozton.json; builds are ignored local artifacts in .ozton/builds. Build and upload are independent. Use build DIRECTORY event|logging, builds DIRECTORY and verify-build DIRECTORY ID. Never assume the latest build is the user's intended build. Physical upload is a direct user action: the Hub UI has a one-click Upload button for the selected staged artifact and slot, while the CLI requires explicit authorization, exact artifact ID and slot, with --confirm. Never trigger physical upload through MCP, analysis, or tuning actions; do not start, stop or otherwise manipulate the robot through those actions. Build scripts execute arbitrary project code, so only build trusted projects.
