@@ -78,9 +78,6 @@ pub fn run_with_options(
     seed: u64,
     options: Options,
 ) -> Result<Value, String> {
-    if !cfg!(unix) {
-        return Err("Physics simulator requires Unix sockets".into());
-    }
     if !duration_s.is_finite() {
         return Err("duration must be finite".into());
     }
@@ -193,9 +190,6 @@ pub fn batch(
     workers: usize,
     options: Options,
 ) -> Result<Value, String> {
-    if !cfg!(unix) {
-        return Err("Physics simulator requires Unix sockets".into());
-    }
     let spec = SimRobotSpec::discover(project_root).map_err(|e| e.to_string())?;
     let field_id = resolve_field_id(project_root, &spec, route, field_opt)?;
     FieldRegistry::resolve(&field_id)?;
