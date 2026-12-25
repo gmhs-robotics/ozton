@@ -326,16 +326,14 @@ impl App {
                         }
                     }
                     self.page = Page::Field;
-                    self.field.hide_sidebar = false;
-                    self.field.show_inspector_drawer = true;
+                    self.field.inspector_open = Some(true);
                     self.succeed("Recording loaded");
                 }
                 Ok(Completed::Compared(report)) => {
                     self.recordings.comparison = Some(report);
                     self.recordings.show_comparison = true;
                     self.page = Page::Field;
-                    self.field.hide_sidebar = false;
-                    self.field.show_inspector_drawer = true;
+                    self.field.inspector_open = Some(true);
                     self.succeed("Comparison ready");
                 }
                 Ok(Completed::Imported { count, errors }) => {

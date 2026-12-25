@@ -1,5 +1,7 @@
 //! Draggable panel splitters for resizing workspace panels and split viewports.
 use super::*;
+mod panels;
+pub(super) use panels::Panels;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PanelTarget {
@@ -29,8 +31,8 @@ impl PanelTarget {
 impl Hub {
     pub(super) fn begin_panel_drag(&mut self, target: PanelTarget, pos: Point<Pixels>) {
         let (start_value, extent) = match target {
-            PanelTarget::Navigator => (self.model.prefs.nav_width(), 0.0),
-            PanelTarget::Inspector { robot } => (self.model.prefs.inspector_width(robot), 0.0),
+            PanelTarget::Navigator => (self.panels.nav, 0.0),
+            PanelTarget::Inspector { .. } => (self.panels.inspector, 0.0),
             PanelTarget::Terminal => {
                 let start = if self.model.terminal.open {
                     self.model.prefs.terminal_height()
@@ -85,21 +87,18 @@ impl Hub {
         };
         let dx = f32::from(pos.x - drag.start_pos.x);
         let dy = f32::from(pos.y - drag.start_pos.y);
-        let vw = f32::from(viewport.width);
+        let scale = self.model.prefs.ui_scale();
         let vh = f32::from(viewport.height);
         match drag.target {
             PanelTarget::Navigator => {
-                let max = (vw * 0.45).clamp(240.0, 440.0);
-                self.model.prefs.nav_width = Some((drag.start_value + dx).clamp(160.0, max));
+                let max = self.panels.nav_limit;
+                self.model.prefs.nav_width =
+                    Some((drag.start_value + dx / scale).clamp(160.0, max));
             }
             PanelTarget::Inspector { robot } => {
-                let (min, cap) = if robot {
-                    (240.0, 720.0)
-                } else {
-                    (220.0, 640.0)
-                };
-                let max = (vw * 0.55).clamp(min + 40.0, cap);
-                let next = (drag.start_value - dx).clamp(min, max);
+                let min = if robot { 240. } else { 220. };
+                let next = (drag.start_value - dx / scale)
+                    .clamp(min, self.panels.inspector_limit.max(min));
                 if robot {
                     self.model.prefs.robot_inspector_width = Some(next);
                 } else {

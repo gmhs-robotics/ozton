@@ -2,10 +2,7 @@
 use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::{resize::PanelTarget, *};
-use crate::{
-    desktop_terminal::{LineKind, LogFilter},
-    theme::ui_px,
-};
+use crate::{desktop_journal::line::LineKind, desktop_terminal::LogFilter, theme::ui_px};
 
 #[derive(Default)]
 pub(super) struct TerminalView {
@@ -112,13 +109,6 @@ impl Hub {
         if should_scroll {
             self.terminal_view.scroll.scroll_to_bottom();
         }
-
-        let copy_text = snap
-            .lines
-            .iter()
-            .map(|(_, line)| line.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
 
         let pill =
             |id: &'static str, label: String, target: LogFilter, badge: Option<(usize, Rgba)>| {
@@ -254,6 +244,16 @@ impl Hub {
                     })
                     .child(icon("copy", p.muted))
                     .on_click(cx.listener(move |hub, _, _, cx| {
+                        let copy_text = hub
+                            .model
+                            .terminal
+                            .snapshot()
+                            .lines
+                            .iter()
+                            .map(|(_, line)| line.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+
                         if crate::clipboard::set_text(&copy_text) {
                             hub.model.succeed("Terminal output copied");
                         } else {
@@ -315,16 +315,12 @@ impl Hub {
                 .border_color(p.border)
                 .text_size(ui_px(12.))
                 .child(div().text_color(p.accent).child(build.stage))
-                .child(
-                    div()
-                        .flex_1()
-                        .child(super::feedback_ui::progress_bar(
-                            build.fraction,
-                            p,
-                            p.border,
-                            5.,
-                        )),
-                )
+                .child(div().flex_1().child(super::feedback_ui::progress_bar(
+                    build.fraction,
+                    p,
+                    p.border,
+                    5.,
+                )))
                 .child(
                     div()
                         .id("term-cancel-deploy")

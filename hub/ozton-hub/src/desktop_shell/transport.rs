@@ -17,6 +17,9 @@ impl Hub {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Div {
+        let compact = self.views.get(&id).is_some_and(|pane| {
+            f32::from(pane.bounds.get().size.width) < 370. * self.model.prefs.ui_scale()
+        });
         let pane_focus = self.views.get(&id).and_then(|v| v.focus.clone());
         let tab = self.model.field.tab_mut(id).unwrap();
         let detached = tab.detached;
@@ -137,7 +140,7 @@ impl Hub {
             .flex()
             .gap_2()
             .items_center()
-            .child(clock(duration))
+            .when(!compact, |el| el.child(clock(duration)))
             .child(
                 div()
                     .id(("speed", id))
@@ -211,9 +214,9 @@ impl Hub {
         div()
             .flex()
             .items_center()
-            .gap_3()
-            .px_4()
+            .when_else(compact, |el| el.gap_1().px_1(), |el| el.gap_3().px_4())
             .h(ui_px(56.))
+            .flex_none()
             .bg(p.panel)
             .border_t_1()
             .border_color(p.border)

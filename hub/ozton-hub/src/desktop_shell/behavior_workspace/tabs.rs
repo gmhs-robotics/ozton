@@ -1,7 +1,7 @@
 use super::*;
 
 impl Hub {
-    pub(super) fn behavior_tabs(&self, p: Palette, cx: &Context<Self>) -> Div {
+    pub(super) fn behavior_tabs(&self, compact: bool, p: Palette, cx: &Context<Self>) -> Div {
         let e = &self.model.behaviors;
         let mut tabs = div()
             .id("behavior-tabs")
@@ -30,7 +30,7 @@ impl Hub {
                     )
                     .hover(move |s| s.bg(p.raised))
                     .child(icon("nodes", if active { p.accent } else { p.dim }))
-                    .child(name.clone())
+                    .child(div().max_w(ui_px(184.)).truncate().child(name.clone()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |h, event: &MouseDownEvent, w, cx| {
@@ -71,11 +71,23 @@ impl Hub {
             .flex_none()
             .bg(p.deep)
             .child(tabs)
-            .child(button("new-behavior", "plus", "New profile", p, cx, |h| {
-                h.model.behaviors.new_tab(false)
-            }))
-            .child(button("reload-behavior", "refresh", "Reload", p, cx, |h| {
-                h.model.behaviors.load()
-            }))
+            .child(action_button(
+                compact,
+                "new-behavior",
+                "plus",
+                "New profile",
+                p,
+                cx,
+                |h| h.model.behaviors.new_tab(false),
+            ))
+            .child(action_button(
+                compact,
+                "reload-behavior",
+                "refresh",
+                "Reload",
+                p,
+                cx,
+                |h| h.model.behaviors.load(),
+            ))
     }
 }

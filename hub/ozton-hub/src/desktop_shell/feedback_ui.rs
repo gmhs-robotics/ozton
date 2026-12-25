@@ -12,20 +12,16 @@ pub(crate) fn progress_bar(fraction: Option<f32>, p: Palette, track: Rgba, heigh
             .rounded_full()
             .bg(p.accent)
             .w(relative(f.clamp(0.03, 1.0))),
-        None => div()
-            .h_full()
-            .w_full()
-            .relative()
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(relative(indeterminate_offset()))
-                    .w(relative(0.32))
-                    .rounded_full()
-                    .bg(p.accent),
-            ),
+        None => div().h_full().w_full().relative().child(
+            div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left(relative(indeterminate_offset()))
+                .w(relative(0.32))
+                .rounded_full()
+                .bg(p.accent),
+        ),
     };
     div()
         .w_full()
@@ -38,7 +34,14 @@ pub(crate) fn progress_bar(fraction: Option<f32>, p: Palette, track: Rgba, heigh
 
 impl Hub {
     pub(super) fn render_toasts(&self, p: Palette, cx: &Context<Self>) -> Option<Div> {
-        let toasts = self.model.feedback.active_toasts();
+        let mut toasts = self.model.feedback.active_toasts();
+        // The status bar already carries the latest notice unless a task owns it.
+        if self.model.active_task().is_none() {
+            if let Some((latest, _)) = self.model.feedback.latest() {
+                toasts
+                    .retain(|(_, text, kind)| matches!(kind, NoticeKind::Error) || *text != latest);
+            }
+        }
         if toasts.is_empty() {
             return None;
         }

@@ -37,6 +37,7 @@ impl Editor {
         if anchor.is_none()
             && self.view.screen(at).y + height(&n) * self.view.zoom > self.view.size().y
         {
+            self.view.auto_fit = false;
             self.view.offset = center - (at + Vec2::new(WIDTH, height(&n)) * 0.5) * self.view.zoom;
         }
         self.selected = id;

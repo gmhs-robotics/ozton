@@ -143,26 +143,64 @@ impl<'a, 'b> Form<'a, 'b> {
     }
     #[track_caller]
     pub fn action(&mut self, enabled: bool, active: bool, label: impl ToString) -> bool {
-        let label = label.to_string();
+        self.control(enabled, active, label.to_string(), false)
+    }
+
+    #[track_caller]
+    fn control(&mut self, enabled: bool, active: bool, label: String, toggle: bool) -> bool {
         let key = self.key(&label);
         let enabled = enabled && self.enabled;
         let p = self.p;
         let node = div()
             .id(("action", key))
             .flex_none()
-            .px_2()
-            .py_1()
-            .rounded_md()
-            .border_1()
-            .bg(if active { p.accent } else { p.raised })
-            .border_color(if active { p.accent } else { p.border })
-            .text_color(if active { p.on_action } else { p.text })
-            .font_weight(FontWeight::MEDIUM)
-            .child(label)
+            .when_else(
+                toggle,
+                |el| {
+                    el.flex()
+                        .items_center()
+                        .gap_2()
+                        .py_1()
+                        .rounded_md()
+                        .child(
+                            div()
+                                .size(ui_px(16.))
+                                .flex_none()
+                                .rounded_sm()
+                                .border_1()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .border_color(if active { p.accent } else { p.outline })
+                                .bg(if active { p.accent } else { p.bg })
+                                .when(active, |el| {
+                                    el.child(super::icons::icon_sized("check", p.on_action, 13.))
+                                }),
+                        )
+                        .child(div().min_w_0().child(label.clone()))
+                },
+                |el| {
+                    el.px_2()
+                        .py_1()
+                        .rounded_md()
+                        .border_1()
+                        .bg(if active { p.accent } else { p.raised })
+                        .border_color(if active { p.accent } else { p.border })
+                        .text_color(if active { p.on_action } else { p.text })
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label.clone())
+                },
+            )
             .when(!enabled, |el| el.opacity(0.46))
             .when(enabled, |el| {
                 el.cursor_pointer()
-                    .hover(move |s| s.border_color(p.outline))
+                    .hover(move |s| {
+                        if toggle {
+                            s.bg(p.raised)
+                        } else {
+                            s.border_color(p.outline)
+                        }
+                    })
                     .on_click(self.cx.listener(move |hub, _, window, cx| {
                         hub.focus.focus(window, cx);
                         hub.fields.action = Some(key);
@@ -189,7 +227,7 @@ impl<'a, 'b> Form<'a, 'b> {
     }
     #[track_caller]
     pub fn toggle(&mut self, value: &mut bool, label: impl ToString) -> bool {
-        if self.action(true, *value, label) {
+        if self.control(true, *value, label.to_string(), true) {
             *value = !*value;
             true
         } else {

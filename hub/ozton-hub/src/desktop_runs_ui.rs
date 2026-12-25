@@ -4,10 +4,10 @@ use std::path::Path;
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 
-use super::{Hub, icons::icon};
+use super::{icons::icon, Hub};
 use crate::{
     desktop_deploy::format::{format_bytes, format_relative_ms, format_timestamp_ms},
-    theme::{Palette, mono_font, ui_px},
+    theme::{mono_font, ui_px, Palette},
 };
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +17,20 @@ pub(super) enum RunSort {
     Oldest,
     Name,
     Largest,
+}
+
+// Both writers append a PID and sequence. Hub uses nanoseconds, the CLI milliseconds.
+fn capture_timestamp_ms(rest: &str) -> Option<u64> {
+    let (stamp, suffix) = rest.split_once('-')?;
+    let (pid, sequence) = suffix.split_once('-')?;
+    pid.parse::<u32>().ok()?;
+    sequence.parse::<u64>().ok()?;
+    let time = stamp.parse::<u64>().ok()?;
+    match stamp.len() {
+        13 => Some(time),
+        19 => Some(time / 1_000_000),
+        _ => None,
+    }
 }
 
 /// Derives a readable display title and source badge from a recording filename.
@@ -44,10 +58,14 @@ pub(super) fn recording_display_name(
         ("usb_", "USB Capture", "USB"),
         ("live-", "Live Capture", "USB"),
         ("live_", "Live Capture", "USB"),
+        ("camera-", "Camera", "CAM"),
         ("sim-", "Simulation", "SIM"),
         ("sim_", "Simulation", "SIM"),
     ] {
         if let Some(rest) = stem.strip_prefix(prefix) {
+            if let Some(ms) = capture_timestamp_ms(rest) {
+                return (format!("{title} · {}", format_timestamp_ms(ms)), badge);
+            }
             if let Ok(num) = rest.parse::<u64>() {
                 let ms = if num < 10_000_000_000 {
                     num * 1000
@@ -198,8 +216,9 @@ impl Hub {
                             .text_color(p.dim)
                             .child(if has_project {
                                 format!(
-                                    "{} recording(s) · {} total in project library",
+                                    "{} {} · {}",
                                     self.model.runs.len(),
+                                    if self.model.runs.len() == 1 { "recording" } else { "recordings" },
                                     format_bytes(total_bytes)
                                 )
                             } else {
@@ -815,5 +834,14 @@ mod tests {
         let (title, badge) = recording_display_name(Path::new("/runs/usb-1709208000000.log"), None);
         assert!(title.starts_with("USB Capture · "));
         assert_eq!(badge, "USB");
+        assert_eq!(
+            recording_display_name(Path::new("usb-1709208000000123456-123-4.log"), None),
+            (title, badge)
+        );
+
+        assert_eq!(
+            recording_display_name(Path::new("sim-1709208000000-442854-0.log"), None),
+            recording_display_name(Path::new("sim-1709208000000.log"), None)
+        );
     }
 }

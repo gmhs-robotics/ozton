@@ -578,8 +578,7 @@ impl Hub {
             .robot_ui
             .set_section(crate::desktop_robot::RobotSection::Modifications);
         self.model.robot_ui.selection = Some(selection);
-        self.model.field.hide_sidebar = false;
-        self.model.field.show_inspector_drawer = true;
+        self.model.field.inspector_open = Some(true);
         if let Some(view) = self.views.get_mut(&0) {
             view.dirty = true;
         }

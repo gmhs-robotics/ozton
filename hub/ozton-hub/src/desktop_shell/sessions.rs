@@ -4,10 +4,33 @@ use popup_menus::popup_button;
 
 use super::*;
 use crate::theme::ui_px;
+#[derive(Default)]
+pub(super) struct SessionStrip {
+    scroll: ScrollHandle,
+    active: Option<u64>,
+    width: f32,
+}
+
 impl Hub {
-    pub(super) fn sessions(&self, p: Palette, cx: &Context<Self>) -> Div {
+    pub(super) fn sessions(&mut self, width: f32, p: Palette, cx: &Context<Self>) -> Div {
+        let strip = &mut self.session_strip;
+        let active = self.model.field.active;
+        if strip.active != active || strip.width != width {
+            strip.width = width;
+            strip.active = active;
+            if let Some(index) = self
+                .model
+                .field
+                .tabs
+                .iter()
+                .position(|t| Some(t.id) == active)
+            {
+                strip.scroll.scroll_to_item(index);
+            }
+        }
         let mut tabs = div()
             .id("sessions")
+            .track_scroll(&strip.scroll)
             .flex()
             .flex_1()
             .min_w_0()
@@ -33,10 +56,18 @@ impl Hub {
                         source_glyph(&tab.source),
                         if active { p.accent } else { p.dim },
                     ))
-                    .child(div().max_w(ui_px(176.)).truncate().child(tab.title()))
-                    .child(button(("close", id), "close", "", p, cx, move |hub| {
-                        hub.model.field.close(id)
-                    }))
+                    .child(navigator::source_label(
+                        tab,
+                        (width - 210.).clamp(64., 220.),
+                    ))
+                    .child(
+                        button(("close", id), "close", "", p, cx, move |hub| {
+                            hub.model.field.close(id)
+                        })
+                        .tooltip(|w, cx| {
+                            gpui_component::tooltip::Tooltip::new("Close source").build(w, cx)
+                        }),
+                    )
                     .on_click(cx.listener(move |hub, _, w, cx| {
                         hub.focus.focus(w, cx);
                         hub.model.field.focus(id);
@@ -61,7 +92,7 @@ impl Hub {
             .border_color(p.border)
             .pr_2()
             .child(tabs)
-            .child(self.source_button("add", true, p, cx))
+            .child(self.source_button("add", width >= 540., p, cx))
             .child(popup_button(
                 Button::new("layout")
                     .tooltip("Session layout")

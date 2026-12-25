@@ -137,7 +137,38 @@ impl Hub {
                 .items_center()
                 .justify_center()
                 .bg(p.bg)
-                .child("Open a recording or start a session");
+                .flex_col()
+                .gap_3()
+                .child(icons::icon_sized("field", p.dim, 36.))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(crate::theme::ui_px(18.))
+                        .child("Choose a field source"),
+                )
+                .child(
+                    div()
+                        .text_color(p.muted)
+                        .child("Review a recording or start a live session."),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            navigator::button(
+                                "empty-recording",
+                                "record",
+                                "Open recording…",
+                                p,
+                                cx,
+                                |hub| hub.model.open_recording(),
+                            )
+                            .bg(p.raised),
+                        )
+                        .child(self.source_button("empty-source", true, p, cx)),
+                );
         }
         if ids.len() == 2 {
             let ratio = self.model.prefs.split_ratio();
@@ -184,7 +215,12 @@ impl Hub {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let tools = self.scene_tools(id, p, cx);
+        let pane_width = self
+            .views
+            .get(&id)
+            .map_or(0., |pane| f32::from(pane.bounds.get().size.width));
+        let compact = pane_width / self.model.prefs.ui_scale() < 660.;
+        let tools = self.scene_tools(id, compact, p, cx);
         let pane = self.views.entry(id).or_default();
         let focus = pane.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if pane.gpu.poll(cx) {
@@ -467,10 +503,12 @@ impl Hub {
                             div()
                                 .absolute()
                                 .top_2()
-                                .left_0()
-                                .right_0()
+                                .when_else(
+                                    pane_width < 840. * self.model.prefs.ui_scale(),
+                                    |el| el.left_2(),
+                                    |el| el.left_0().right_0().justify_center(),
+                                )
                                 .flex()
-                                .justify_center()
                                 .child(bar),
                         )
                     })

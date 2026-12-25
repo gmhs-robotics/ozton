@@ -29,13 +29,17 @@ impl Hub {
                     .hover(move |el| el.bg(p.raised))
                     .child(icon("folder", p.dim))
                     .child(
-                        div().min_w_0().flex_1().child(name).child(
-                            div()
-                                .text_size(ui_px(12.))
-                                .text_color(p.dim)
-                                .truncate()
-                                .child(folder.display().to_string()),
-                        ),
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .child(div().truncate().child(name))
+                            .child(
+                                div()
+                                    .text_size(ui_px(12.))
+                                    .text_color(p.dim)
+                                    .truncate()
+                                    .child(folder.display().to_string()),
+                            ),
                     )
                     .on_click(cx.listener(move |hub, _, _, cx| {
                         hub.model.open_project(path.clone());
@@ -95,16 +99,20 @@ impl Hub {
             .justify_center()
             .child(
                 div()
+                    .id("launcher-content")
                     .w(ui_px(720.))
                     .max_w_full()
+                    .max_h_full()
+                    .overflow_y_scroll()
+                    .py_12()
                     .px_6()
                     .child(brand(p.is_light, 32.).mb_8())
                     .child(
                         div()
                             .flex()
-                            .gap_12()
+                            .gap_6()
                             .when(
-                                w.viewport_size().width < ui_px(710.).to_pixels(w.rem_size()),
+                                w.viewport_size().width < ui_px(570.).to_pixels(w.rem_size()),
                                 |el| el.flex_col(),
                             )
                             .child(actions)

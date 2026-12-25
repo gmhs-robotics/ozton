@@ -62,7 +62,7 @@ pub struct View {
     pub offset: Vec2,
     pub zoom: f32,
     pub menu: Option<Menu>,
-    pub fitted: bool,
+    auto_fit: bool,
     drag: Option<Drag>,
     pub hint: String,
 }
@@ -73,7 +73,7 @@ impl Default for View {
             offset: Vec2::ZERO,
             zoom: 1.,
             menu: None,
-            fitted: false,
+            auto_fit: true,
             drag: None,
             hint: String::new(),
         }
@@ -97,6 +97,7 @@ impl View {
         (v - self.offset) / self.zoom
     }
     pub fn zoom_at(&mut self, pt: Vec2, factor: f32) {
+        self.auto_fit = false;
         let pivot = self.world(pt);
         self.zoom = (self.zoom * factor).clamp(0.08, 2.5);
         self.offset = pt - pivot * self.zoom;

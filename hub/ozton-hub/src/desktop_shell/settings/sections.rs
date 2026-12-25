@@ -22,7 +22,7 @@ impl Hub {
         let recent_count = prefs.recent.len();
         let ui_scale = prefs.ui_scale();
         let scheme = prefs.scheme();
-        let inspector_visible = !self.model.field.hide_sidebar;
+        let inspector_visible = self.panels.inspector_visible;
         let terminal_visible = self.model.terminal.open;
 
         let startup_section = section_block(

@@ -114,7 +114,7 @@ impl Form<'_, '_> {
             .items_center()
             .justify_center()
             .h(ui_px(26.))
-            .px_1p5()
+            .px_0p5()
             .rounded(ui_px(4.))
             .text_size(ui_px(12.))
             .font_weight(if active {
