@@ -103,10 +103,6 @@ pub struct Palette {
 pub fn eyebrow(ui: &mut Form, text: &str) {
     ui.colored_label(ui.p.accent, text.to_uppercase())
 }
-pub fn section(ui: &mut Form, title: &str, detail: &str) {
-    ui.heading(title);
-    ui.weak(detail)
-}
 pub fn metric(ui: &mut Form, label: &str, value: &str, color: Rgba) {
     ui.row(|ui| {
         ui.weak(label);

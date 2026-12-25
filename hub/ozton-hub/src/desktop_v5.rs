@@ -37,10 +37,6 @@ pub(crate) struct V5Monitor {
 }
 
 impl V5Monitor {
-    pub fn busy(&self) -> bool {
-        self.in_flight.is_some()
-    }
-
     pub fn trigger_refresh(&mut self) {
         self.force_refresh = true;
         self.last_scan = None;

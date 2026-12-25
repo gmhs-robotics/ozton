@@ -62,10 +62,6 @@ impl SimConfigPanel {
         self.import_rx.is_some()
     }
 
-    pub fn compile_error(&self) -> Option<&str> {
-        self.compile_error.as_deref()
-    }
-
     pub fn unwired_component_count(&self) -> usize {
         let Some(bundle) = &self.bundle else {
             return 0;
@@ -214,19 +210,6 @@ impl SimConfigPanel {
         if let Some(bundle) = &self.bundle {
             self.band_editor.select_band(id, bundle);
         }
-    }
-
-    pub fn auto_connect_ozton_bands(&mut self) -> ozton_sim_core::AutoConnectReport {
-        let Some(bundle) = &mut self.bundle else {
-            return ozton_sim_core::AutoConnectReport::default();
-        };
-        let report = bundle.auto_connect_ozton_bands();
-        if !report.connected.is_empty() {
-            self.dirty = true;
-            let snapshot = bundle.clone();
-            self.recompile(&snapshot);
-        }
-        report
     }
 
     pub fn poll(

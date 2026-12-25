@@ -1,9 +1,6 @@
 //! SDK time on hosts without Linux's process clock interposition.
 
-use std::{
-    sync::{Mutex, MutexGuard, OnceLock},
-    time::{Duration, Instant},
-};
+use std::time::Duration;
 
 use super::SimSpeed;
 
@@ -31,61 +28,74 @@ impl Clock {
     }
 }
 
-static ORIGIN: OnceLock<Instant> = OnceLock::new();
-static CLOCK: OnceLock<Mutex<Clock>> = OnceLock::new();
+#[cfg(not(target_os = "linux"))]
+mod runtime {
+    use std::{
+        sync::{Mutex, MutexGuard, OnceLock},
+        time::Instant,
+    };
 
-fn elapsed() -> Duration {
-    ORIGIN.get_or_init(Instant::now).elapsed()
-}
+    use super::{Clock, Duration, SimSpeed};
 
-fn clock() -> MutexGuard<'static, Clock> {
-    CLOCK
-        .get_or_init(|| {
-            Mutex::new(Clock {
-                speed: SimSpeed::Realtime,
-                real_base: Duration::ZERO,
-                virtual_base: Duration::ZERO,
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    static CLOCK: OnceLock<Mutex<Clock>> = OnceLock::new();
+
+    fn elapsed() -> Duration {
+        ORIGIN.get_or_init(Instant::now).elapsed()
+    }
+
+    fn clock() -> MutexGuard<'static, Clock> {
+        CLOCK
+            .get_or_init(|| {
+                Mutex::new(Clock {
+                    speed: SimSpeed::Realtime,
+                    real_base: Duration::ZERO,
+                    virtual_base: Duration::ZERO,
+                })
             })
-        })
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 
-pub fn init() {
-    let _ = elapsed();
-    drop(clock());
-}
+    pub fn init() {
+        let _ = elapsed();
+        drop(clock());
+    }
 
-pub fn speed_mode() -> SimSpeed {
-    clock().speed
-}
+    pub fn speed_mode() -> SimSpeed {
+        clock().speed
+    }
 
-pub fn set_speed_mode(speed: SimSpeed) {
-    clock().set_speed(speed, elapsed());
-}
+    pub fn set_speed_mode(speed: SimSpeed) {
+        clock().set_speed(speed, elapsed());
+    }
 
-pub fn is_sprint() -> bool {
-    matches!(speed_mode(), SimSpeed::Sprint)
-}
+    pub fn is_sprint() -> bool {
+        matches!(speed_mode(), SimSpeed::Sprint)
+    }
 
-pub fn raw_now_ns() -> u64 {
-    clock().time_at(elapsed()).as_nanos() as u64
-}
+    pub fn raw_now_ns() -> u64 {
+        clock().time_at(elapsed()).as_nanos() as u64
+    }
 
-pub fn real_monotonic_ns() -> u64 {
-    elapsed().as_nanos() as u64
-}
+    pub fn real_monotonic_ns() -> u64 {
+        elapsed().as_nanos() as u64
+    }
 
-pub fn advance_virtual_ns(delta_ns: u64) {
-    let mut clock = clock();
-    if matches!(clock.speed, SimSpeed::Sprint) {
-        clock.virtual_base += Duration::from_nanos(delta_ns);
+    pub fn advance_virtual_ns(delta_ns: u64) {
+        let mut clock = clock();
+        if matches!(clock.speed, SimSpeed::Sprint) {
+            clock.virtual_base += Duration::from_nanos(delta_ns);
+        }
+    }
+
+    pub fn real_sleep_us(us: u64) {
+        std::thread::sleep(Duration::from_micros(us));
     }
 }
 
-pub fn real_sleep_us(us: u64) {
-    std::thread::sleep(Duration::from_micros(us));
-}
+#[cfg(not(target_os = "linux"))]
+pub use runtime::*;
 
 #[cfg(test)]
 mod tests {

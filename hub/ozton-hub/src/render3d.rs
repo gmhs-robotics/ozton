@@ -473,14 +473,3 @@ pub fn draw_lit_box(transform: Mat4, size: Vec3, color: Color, metallic: f32, ro
         }
     });
 }
-
-pub fn draw_lit_triangles(vertices: &[GpuVertex]) {
-    if vertices.is_empty() {
-        return;
-    }
-    ACTIVE_PASS.with(|cell| {
-        if let Some(pass) = cell.borrow_mut().as_mut() {
-            pass.triangles.extend_from_slice(vertices);
-        }
-    });
-}

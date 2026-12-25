@@ -6,37 +6,37 @@ use vex_sdk::V5_DeviceT;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceGenericRadioConnection(
-    device: V5_DeviceT,
-    link_id: *mut c_char,
-    r#type: c_int,
-    ov: bool,
+    _device: V5_DeviceT,
+    _link_id: *mut c_char,
+    _type: c_int,
+    _ov: bool,
 ) {
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceGenericRadioWriteFree(device: V5_DeviceT) -> i32 {
+pub extern "C" fn vexDeviceGenericRadioWriteFree(_device: V5_DeviceT) -> i32 {
     Default::default()
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceGenericRadioTransmit(
-    device: V5_DeviceT,
-    data: *const u8,
-    size: u16,
+    _device: V5_DeviceT,
+    _data: *const u8,
+    _size: u16,
 ) -> i32 {
     Default::default()
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceGenericRadioReceiveAvail(device: V5_DeviceT) -> u32 {
+pub extern "C" fn vexDeviceGenericRadioReceiveAvail(_device: V5_DeviceT) -> u32 {
     Default::default()
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceGenericRadioReceive(
-    device: V5_DeviceT,
-    data: *mut u8,
-    size: u16,
+    _device: V5_DeviceT,
+    _data: *mut u8,
+    _size: u16,
 ) -> i32 {
     Default::default()
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceGenericRadioLinkStatus(device: V5_DeviceT) -> bool {
+pub extern "C" fn vexDeviceGenericRadioLinkStatus(_device: V5_DeviceT) -> bool {
     Default::default()
 }

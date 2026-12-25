@@ -45,7 +45,6 @@ pub struct Replay {
     user_adjusted: bool,
     view_transition: Option<navigation::ViewTransition>,
 
-    tab: usize,
     filter: String,
     pinned: Vec<String>,
     init: bool,
@@ -85,7 +84,6 @@ impl Default for Replay {
             user_adjusted: false,
             view_transition: None,
 
-            tab: 0,
             filter: String::new(),
             pinned: vec![],
             init: false,

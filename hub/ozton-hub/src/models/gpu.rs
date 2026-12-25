@@ -72,6 +72,7 @@ pub struct GpuMesh {
 
 impl GpuMesh {
     /// Stores triangle vertex slices (`len % 3 == 0`) for one-time GPU upload.
+    #[cfg(test)]
     pub fn from_triangles(vertices: &[GpuVertex], cull_back: bool) -> Result<Self, String> {
         let indices: Vec<u32> = (0..vertices.len() as u32).collect();
         let has_transparency = vertices.iter().any(|v| v.color[3] < 0.99);

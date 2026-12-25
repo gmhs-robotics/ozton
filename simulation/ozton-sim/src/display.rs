@@ -14,8 +14,6 @@ use core::ffi::{CStr, c_char};
 use std::sync::{Mutex, OnceLock};
 
 use ozton_sim_core::protocol::{DISPLAY_HEIGHT, DISPLAY_WIDTH, rgb888_to_rgb565};
-#[cfg(test)]
-pub(crate) use text::vexDisplayPrintf;
 pub use vex_sdk::v5_image;
 
 const W: usize = DISPLAY_WIDTH as usize;
