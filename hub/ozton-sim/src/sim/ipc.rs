@@ -147,6 +147,16 @@ impl IpcClient {
         self.send_frame(MSG_STATS, &payload);
     }
 
+    pub fn send_live_scene(
+        &mut self,
+        physics: &ozton_sim_core::PhysicsWorld,
+        truth: TruthSnapshot,
+    ) {
+        use ozton_sim_core::protocol::{LiveScene, MSG_LIVE_SCENE};
+        let payload = LiveScene::encode(truth, &physics.wire_pieces(), &physics.body_poses());
+        self.send_frame(MSG_LIVE_SCENE, &payload.unwrap_or_default());
+    }
+
     pub fn send_bodies(&mut self, physics: &ozton_sim_core::PhysicsWorld) {
         if self.streams_display()
             && let Ok(payload) = serde_json::to_vec(&physics.body_poses())

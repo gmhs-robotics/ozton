@@ -14,8 +14,8 @@ use ozton_sim_core::{
     local_socket::{UnixListener, UnixStream},
     protocol::{
         encode_frame, ControllerInput, FrameDecoder, SimSpeed, TruthSnapshot, CMD_CONTROLLER,
-        CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_SPEED,
-        CMD_TOUCH,
+        CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SAMPLE_SCENE, CMD_SET_COMP,
+        CMD_SET_SPEED, CMD_TOUCH, MSG_LIVE_SCENE,
     },
     PhysicsParams, SimFidelity, SimHardwareStats,
 };
@@ -24,10 +24,12 @@ use ozton_sim_opt::recording::SimulationClock;
 pub use crate::desktop_capture::View as SimView;
 mod capture;
 mod hardware;
+mod viewport;
 use capture::{record, Capture, Telemetry};
 pub(super) use hardware::HardwareReadings;
+pub(crate) use viewport::LiveViewport;
 
-const VIEW_INTERVAL: Duration = Duration::from_millis(25);
+const RECORDING_CHECKPOINT_INTERVAL: Duration = Duration::from_millis(25);
 
 /// Lightweight live status snapshot for the Simulation toolbar & driver-input gate.
 /// All telemetry (pose, velocity, joints, pieces, score) lives in the unified `Session`.
@@ -72,6 +74,7 @@ pub struct IpcBridge {
     pub capture_path: PathBuf,
     pub status: Arc<Mutex<SimStatus>>,
     pub view: Arc<Mutex<Arc<SimView>>>,
+    pub viewport: Arc<LiveViewport>,
     cmd_tx: mpsc::Sender<SimCommand>,
     pub worker: thread::JoinHandle<Result<(), String>>,
 }
@@ -94,6 +97,8 @@ impl IpcBridge {
 
         let status = Arc::new(Mutex::new(SimStatus::default()));
         let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
+        let viewport = Arc::new(LiveViewport::default());
+        let worker_viewport = Arc::clone(&viewport);
         let (cmd_tx, cmd_rx) = mpsc::channel::<SimCommand>();
 
         let t_status = Arc::clone(&status);
@@ -107,6 +112,7 @@ impl IpcBridge {
                 cap_path,
                 t_status,
                 t_view,
+                worker_viewport,
                 cmd_rx,
                 SimulationClock::new(robot.as_deref())
                     .map(|clock| clock.with_game(game).with_field(field)),
@@ -120,6 +126,7 @@ impl IpcBridge {
             capture_path,
             status,
             view,
+            viewport,
             cmd_tx,
             worker,
         })
@@ -130,11 +137,13 @@ impl IpcBridge {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_bridge(
     listener: UnixListener,
     capture_path: PathBuf,
     status: Arc<Mutex<SimStatus>>,
     view: Arc<Mutex<Arc<SimView>>>,
+    viewport: Arc<LiveViewport>,
     cmd_rx: mpsc::Receiver<SimCommand>,
     clock: std::io::Result<SimulationClock>,
     mut output: ozton_sim_core::launch::Output,
@@ -174,7 +183,8 @@ fn run_bridge(
     };
     let mut frames = FrameDecoder::with_capacity(16_384);
     let mut tmp = [0u8; 4096];
-    let mut last_view = Instant::now();
+    let mut last_checkpoint = Instant::now();
+    let mut sample_pending = false;
     let mut telemetry = Telemetry::new();
 
     loop {
@@ -246,6 +256,10 @@ fn run_bridge(
             }
         }
 
+        if !quit && !sample_pending && viewport.take_request() {
+            sample_pending = send_cmd(&mut stream, CMD_SAMPLE_SCENE, &[]).is_ok();
+        }
+
         // 2. Read incoming framed messages
         let mut got_data = false;
         let mut eof = false;
@@ -275,7 +289,10 @@ fn run_bridge(
         // 3. Parse complete IPC frames and write every event into the unified binary `.log` stream
         while let Some((kind, body)) = frames.next_frame() {
             use ozton_sim_core::protocol::{MSG_OZLOG, MSG_STDOUT};
-            if kind == MSG_STDOUT {
+            if kind == MSG_LIVE_SCENE {
+                viewport.receive(body);
+                sample_pending = false;
+            } else if kind == MSG_STDOUT {
                 if let Err(error) = output.read_until(body, |bytes| {
                     telemetry.receive(MSG_OZLOG, bytes, &status, &mut capture);
                 }) {
@@ -296,9 +313,9 @@ fn run_bridge(
         }
 
         // 4. Make new recording bytes available to the inspector.
-        if last_view.elapsed() >= VIEW_INTERVAL {
+        if last_checkpoint.elapsed() >= RECORDING_CHECKPOINT_INTERVAL {
             record(&mut capture, |cap| cap.file.publish());
-            last_view = Instant::now();
+            last_checkpoint = Instant::now();
         }
 
         if !got_data {

@@ -57,11 +57,20 @@ impl Replay {
     pub(crate) fn render_robot(
         &self,
         rect: emath::Rect,
-        session: &Session,
+        session: Option<&Session>,
         cfg: &scene::Config,
         robot: &models::RobotModel,
+        live: Option<&ozton_sim_core::protocol::LiveScene>,
     ) {
         self.draw_robot_stage(rect, cfg, Some(robot));
+        if let Some(live) = live {
+            let chassis = scene::TruthPose3D::from(live.truth).world_transform();
+            robot.draw_sim_in_frame(Mat4::IDENTITY, Some(&live.bodies), chassis.inverse(), None);
+            return;
+        }
+        let Some(session) = session else {
+            return;
+        };
         let frame = ozton_scene::replay::Frame::at(session, self.t);
         if let Some((pose, bodies)) = frame.robot_relative() {
             let chassis = pose.world_transform();

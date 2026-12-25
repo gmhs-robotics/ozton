@@ -35,6 +35,7 @@ fn bridge_forwards_commands_while_the_inspector_is_blocked() {
             bridge_path,
             Default::default(),
             bridge_view,
+            Arc::default(),
             rx,
             SimulationClock::new(None).map(|clock| {
                 clock.with_field(
@@ -118,6 +119,7 @@ fn capture_drains_final_frame_before_eof() {
         dir.path().join("run.log"),
         Default::default(),
         view.clone(),
+        Arc::default(),
         rx,
         SimulationClock::new(None).map(|clock| {
             clock.with_field(
@@ -130,6 +132,76 @@ fn capture_drains_final_frame_before_eof() {
     )
     .unwrap();
     assert_eq!(view.lock().unwrap().rows, 5);
+}
+
+#[test]
+fn viewport_samples_arrive_without_a_recorded_piece_frame() {
+    use ozton_sim_core::protocol::{LiveScene, WirePiece};
+
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("sim.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let (_tx, rx) = mpsc::channel();
+    let viewport = Arc::new(LiveViewport::default());
+    let worker_viewport = Arc::clone(&viewport);
+    let capture_path = dir.path().join("live.log");
+    let worker_path = capture_path.clone();
+    let worker = thread::spawn(move || {
+        run_bridge(
+            listener,
+            worker_path,
+            Default::default(),
+            Arc::default(),
+            worker_viewport,
+            rx,
+            SimulationClock::new(None),
+            robot_output(),
+        )
+    });
+
+    assert!(viewport.sample().is_none());
+    let request = encode_frame(CMD_SAMPLE_SCENE, &[]);
+    let mut received = vec![0; request.len()];
+    client.read_exact(&mut received).unwrap();
+    assert_eq!(received, request);
+
+    let truth = TruthSnapshot {
+        time_us: 10_000,
+        ..Default::default()
+    };
+    let pieces = [WirePiece {
+        active: true,
+        x_m: 0.5,
+        ..Default::default()
+    }];
+    let payload = LiveScene::encode(truth, &pieces, &Default::default()).unwrap();
+    client
+        .write_all(&encode_frame(MSG_LIVE_SCENE, &payload))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let sample = loop {
+        if let Some(sample) = viewport.sample() {
+            break sample;
+        }
+        assert!(Instant::now() < deadline, "viewport did not receive sample");
+        thread::sleep(Duration::from_millis(1));
+    };
+    assert_eq!(sample.truth.time_us, truth.time_us);
+    assert_eq!(sample.pieces[0].x_m, pieces[0].x_m);
+
+    client
+        .write_all(&encode_frame(MSG_TRUTH, &truth.encode()))
+        .unwrap();
+    drop(client);
+    worker.join().unwrap().unwrap();
+    let recorded = crate::log::read(&capture_path).unwrap();
+    assert!(!recorded[0]
+        .streams
+        .contains_key(crate::sim_events::KIND_SIM_PIECES));
 }
 
 #[test]
