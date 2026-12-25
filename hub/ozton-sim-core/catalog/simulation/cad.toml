@@ -1,0 +1,8 @@
+sensor_box_m = [0.025, 0.025, 0.03]
+bounding_box_fill = 0.35
+damping = 0.0008
+transmission_efficiency = 0.92
+wheel_restitution = 0.05
+structure_restitution = 0.1
+floor_clearance_m = 0.004
+unknown_box_m = [0.0254, 0.0254, 0.0254]

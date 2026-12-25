@@ -8,12 +8,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::TensionSample;
-use crate::engineering::bands;
 
 const INCH_M: f64 = 0.0254;
 const MPA_TO_PA: f64 = 1.0e6;
-const STANDARD_GAUGE_IN: f64 = bands::STANDARD_GAUGE_IN;
-const HEAVY_GAUGE_IN: f64 = bands::HEAVY_GAUGE_IN;
 
 /// High-level brand / source family for grouping models in Hub menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -22,60 +19,7 @@ pub enum RubberBandBrand {
     OfficeDepot,
 }
 
-/// Catalog rubber band models covering VEX Robotics official specs and the complete Office Depot
-/// natural crepe size lineup (`#10` through `#117B`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RubberBandModel {
-    /// VEX #32 Synthetic / Latex-Free (SKU 275-1089): 3.125" × 1/8" × 1/32".
-    Vex32Synthetic,
-    /// VEX #32 EPDM Elastic (SKU 276-8076): 3.125" × 1/8" × 1/32".
-    Vex32Epdm,
-    /// VEX #32 Silicone (SKU 228-6633): 3.125" × 1/8" × 1/32".
-    Vex32Silicone,
-    /// VEX #64 Synthetic / Latex-Free (SKU 276-3990): 3.5" × 1/4" × 1/32".
-    Vex64Synthetic,
-    /// VEX #64 EPDM Elastic (SKU 276-8077): 3.5" × 1/4" × 1/32".
-    Vex64Epdm,
-    /// VEX #64 Silicone (SKU 228-6634): 3.5" × 1/4" × 1/32".
-    Vex64Silicone,
-    /// Office Depot #10 Natural Crepe: 1.25" × 1/16" × 1/32".
-    OfficeDepot10Crepe,
-    /// Office Depot #12 Natural Crepe: 1.75" × 1/16" × 1/32".
-    OfficeDepot12Crepe,
-    /// Office Depot #14 Natural Crepe: 2.0" × 1/16" × 1/32".
-    OfficeDepot14Crepe,
-    /// Office Depot #16 Natural Crepe: 2.5" × 1/16" × 1/32".
-    OfficeDepot16Crepe,
-    /// Office Depot #18 Natural Crepe: 3.0" × 1/16" × 1/32".
-    OfficeDepot18Crepe,
-    /// Office Depot #19 Natural Crepe: 3.5" × 1/16" × 1/32".
-    OfficeDepot19Crepe,
-    /// Office Depot #31 Natural Crepe: 2.5" × 1/8" × 1/32".
-    OfficeDepot31Crepe,
-    /// Office Depot #32 Natural Crepe: 3.0" × 1/8" × 1/32".
-    OfficeDepot32Crepe,
-    /// Office Depot #33 Natural Crepe: 3.5" × 1/8" × 1/32".
-    OfficeDepot33Crepe,
-    /// Office Depot #62 Natural Crepe: 2.5" × 1/4" × 1/32".
-    OfficeDepot62Crepe,
-    /// Office Depot #64 Natural Crepe: 3.5" × 1/4" × 1/32".
-    OfficeDepot64Crepe,
-    /// Office Depot #82 Natural Crepe: 2.5" × 1/2" × 1/32".
-    OfficeDepot82Crepe,
-    /// Office Depot #84 Natural Crepe: 3.5" × 1/2" × 1/32".
-    OfficeDepot84Crepe,
-    /// Office Depot #94 Natural Crepe: 3.5" × 3/4" × 1/32".
-    OfficeDepot94Crepe,
-    /// Office Depot #105 Natural Crepe (heavy-duty): 5.0" × 5/8" × 1/16".
-    OfficeDepot105Crepe,
-    /// Office Depot #107 Natural Crepe (heavy-duty): 7.0" × 5/8" × 1/16".
-    OfficeDepot107Crepe,
-    /// Office Depot #117A Natural Crepe: 7.0" × 1/16" × 1/32".
-    OfficeDepot117ACrepe,
-    /// Office Depot #117B Natural Crepe: 7.0" × 1/8" × 1/32".
-    OfficeDepot117BCrepe,
-}
+include!(concat!(env!("OUT_DIR"), "/bands.rs"));
 
 /// Physical dimensions and nominal elastomer parameters for one closed-loop rubber band.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,328 +46,7 @@ pub struct RubberBandCatalogEntry {
     pub max_working_stretch: f64,
 }
 
-const fn office_depot_crepe(
-    model: RubberBandModel,
-    label: &'static str,
-    short_label: &'static str,
-    flat_length_in: f64,
-    width_in: f64,
-    thickness_in: f64,
-) -> RubberBandCatalogEntry {
-    RubberBandCatalogEntry {
-        model,
-        brand: RubberBandBrand::OfficeDepot,
-        label,
-        short_label,
-        sku: None,
-        material: "Natural crepe rubber",
-        flat_length_m: flat_length_in * INCH_M,
-        width_m: width_in * INCH_M,
-        thickness_m: thickness_in * INCH_M,
-        c1_mpa: bands::CREPE_C1_MPA,
-        c2_mpa: bands::CREPE_C2_MPA,
-        gent_jm: bands::CREPE_GENT_JM,
-        max_working_stretch: bands::CREPE_MAX_WORKING_STRETCH,
-    }
-}
-
 impl RubberBandModel {
-    pub const VEX_MODELS: [Self; 6] = [
-        Self::Vex32Synthetic,
-        Self::Vex32Epdm,
-        Self::Vex32Silicone,
-        Self::Vex64Synthetic,
-        Self::Vex64Epdm,
-        Self::Vex64Silicone,
-    ];
-
-    pub const OFFICE_DEPOT_MODELS: [Self; 18] = [
-        Self::OfficeDepot10Crepe,
-        Self::OfficeDepot12Crepe,
-        Self::OfficeDepot14Crepe,
-        Self::OfficeDepot16Crepe,
-        Self::OfficeDepot18Crepe,
-        Self::OfficeDepot19Crepe,
-        Self::OfficeDepot31Crepe,
-        Self::OfficeDepot32Crepe,
-        Self::OfficeDepot33Crepe,
-        Self::OfficeDepot62Crepe,
-        Self::OfficeDepot64Crepe,
-        Self::OfficeDepot82Crepe,
-        Self::OfficeDepot84Crepe,
-        Self::OfficeDepot94Crepe,
-        Self::OfficeDepot105Crepe,
-        Self::OfficeDepot107Crepe,
-        Self::OfficeDepot117ACrepe,
-        Self::OfficeDepot117BCrepe,
-    ];
-
-    pub const ALL: [Self; 24] = [
-        Self::Vex32Synthetic,
-        Self::Vex32Epdm,
-        Self::Vex32Silicone,
-        Self::Vex64Synthetic,
-        Self::Vex64Epdm,
-        Self::Vex64Silicone,
-        Self::OfficeDepot10Crepe,
-        Self::OfficeDepot12Crepe,
-        Self::OfficeDepot14Crepe,
-        Self::OfficeDepot16Crepe,
-        Self::OfficeDepot18Crepe,
-        Self::OfficeDepot19Crepe,
-        Self::OfficeDepot31Crepe,
-        Self::OfficeDepot32Crepe,
-        Self::OfficeDepot33Crepe,
-        Self::OfficeDepot62Crepe,
-        Self::OfficeDepot64Crepe,
-        Self::OfficeDepot82Crepe,
-        Self::OfficeDepot84Crepe,
-        Self::OfficeDepot94Crepe,
-        Self::OfficeDepot105Crepe,
-        Self::OfficeDepot107Crepe,
-        Self::OfficeDepot117ACrepe,
-        Self::OfficeDepot117BCrepe,
-    ];
-
-    pub const fn entry(self) -> RubberBandCatalogEntry {
-        match self {
-            Self::Vex32Synthetic => RubberBandCatalogEntry {
-                model: self,
-                brand: RubberBandBrand::Vex,
-                label: "VEX #32 Synthetic (275-1089)",
-                short_label: "VEX #32 Syn",
-                sku: Some("275-1089"),
-                material: "Synthetic latex-free",
-                flat_length_m: bands::VEX32_SYNTHETIC_FLAT_LENGTH_IN * INCH_M,
-                width_m: bands::VEX32_SYNTHETIC_WIDTH_IN * INCH_M,
-                thickness_m: STANDARD_GAUGE_IN * INCH_M,
-                c1_mpa: bands::VEX32_SYNTHETIC_C1_MPA,
-                c2_mpa: bands::VEX32_SYNTHETIC_C2_MPA,
-                gent_jm: bands::VEX32_SYNTHETIC_GENT_JM,
-                max_working_stretch: bands::VEX32_SYNTHETIC_MAX_WORKING_STRETCH,
-            },
-            Self::Vex32Epdm => RubberBandCatalogEntry {
-                model: self,
-                brand: RubberBandBrand::Vex,
-                label: "VEX #32 EPDM (276-8076)",
-                short_label: "VEX #32 EPDM",
-                sku: Some("276-8076"),
-                material: "EPDM",
-                flat_length_m: bands::VEX32_EPDM_FLAT_LENGTH_IN * INCH_M,
-                width_m: bands::VEX32_EPDM_WIDTH_IN * INCH_M,
-                thickness_m: STANDARD_GAUGE_IN * INCH_M,
-                c1_mpa: bands::VEX32_EPDM_C1_MPA,
-                c2_mpa: bands::VEX32_EPDM_C2_MPA,
-                gent_jm: bands::VEX32_EPDM_GENT_JM,
-                max_working_stretch: bands::VEX32_EPDM_MAX_WORKING_STRETCH,
-            },
-            Self::Vex32Silicone => RubberBandCatalogEntry {
-                model: self,
-                brand: RubberBandBrand::Vex,
-                label: "VEX #32 Silicone (228-6633)",
-                short_label: "VEX #32 Sil",
-                sku: Some("228-6633"),
-                material: "Silicone",
-                flat_length_m: bands::VEX32_SILICONE_FLAT_LENGTH_IN * INCH_M,
-                width_m: bands::VEX32_SILICONE_WIDTH_IN * INCH_M,
-                thickness_m: STANDARD_GAUGE_IN * INCH_M,
-                c1_mpa: bands::VEX32_SILICONE_C1_MPA,
-                c2_mpa: bands::VEX32_SILICONE_C2_MPA,
-                gent_jm: bands::VEX32_SILICONE_GENT_JM,
-                max_working_stretch: bands::VEX32_SILICONE_MAX_WORKING_STRETCH,
-            },
-            Self::Vex64Synthetic => RubberBandCatalogEntry {
-                model: self,
-                brand: RubberBandBrand::Vex,
-                label: "VEX #64 Synthetic (276-3990)",
-                short_label: "VEX #64 Syn",
-                sku: Some("276-3990"),
-                material: "Synthetic latex-free",
-                flat_length_m: bands::VEX64_SYNTHETIC_FLAT_LENGTH_IN * INCH_M,
-                width_m: bands::VEX64_SYNTHETIC_WIDTH_IN * INCH_M,
-                thickness_m: STANDARD_GAUGE_IN * INCH_M,
-                c1_mpa: bands::VEX64_SYNTHETIC_C1_MPA,
-                c2_mpa: bands::VEX64_SYNTHETIC_C2_MPA,
-                gent_jm: bands::VEX64_SYNTHETIC_GENT_JM,
-                max_working_stretch: bands::VEX64_SYNTHETIC_MAX_WORKING_STRETCH,
-            },
-            Self::Vex64Epdm => RubberBandCatalogEntry {
-                model: self,
-                brand: RubberBandBrand::Vex,
-                label: "VEX #64 EPDM (276-8077)",
-                short_label: "VEX #64 EPDM",
-                sku: Some("276-8077"),
-                material: "EPDM",
-                flat_length_m: bands::VEX64_EPDM_FLAT_LENGTH_IN * INCH_M,
-                width_m: bands::VEX64_EPDM_WIDTH_IN * INCH_M,
-                thickness_m: STANDARD_GAUGE_IN * INCH_M,
-                c1_mpa: bands::VEX64_EPDM_C1_MPA,
-                c2_mpa: bands::VEX64_EPDM_C2_MPA,
-                gent_jm: bands::VEX64_EPDM_GENT_JM,
-                max_working_stretch: bands::VEX64_EPDM_MAX_WORKING_STRETCH,
-            },
-            Self::Vex64Silicone => RubberBandCatalogEntry {
-                model: self,
-                brand: RubberBandBrand::Vex,
-                label: "VEX #64 Silicone (228-6634)",
-                short_label: "VEX #64 Sil",
-                sku: Some("228-6634"),
-                material: "Silicone",
-                flat_length_m: bands::VEX64_SILICONE_FLAT_LENGTH_IN * INCH_M,
-                width_m: bands::VEX64_SILICONE_WIDTH_IN * INCH_M,
-                thickness_m: STANDARD_GAUGE_IN * INCH_M,
-                c1_mpa: bands::VEX64_SILICONE_C1_MPA,
-                c2_mpa: bands::VEX64_SILICONE_C2_MPA,
-                gent_jm: bands::VEX64_SILICONE_GENT_JM,
-                max_working_stretch: bands::VEX64_SILICONE_MAX_WORKING_STRETCH,
-            },
-            Self::OfficeDepot10Crepe => office_depot_crepe(
-                self,
-                "Office Depot #10 (1¼\" × 1/16\")",
-                "OD #10",
-                bands::OFFICE_DEPOT_10_LENGTH_IN,
-                bands::OFFICE_DEPOT_10_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot12Crepe => office_depot_crepe(
-                self,
-                "Office Depot #12 (1¾\" × 1/16\")",
-                "OD #12",
-                bands::OFFICE_DEPOT_12_LENGTH_IN,
-                bands::OFFICE_DEPOT_12_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot14Crepe => office_depot_crepe(
-                self,
-                "Office Depot #14 (2\" × 1/16\")",
-                "OD #14",
-                bands::OFFICE_DEPOT_14_LENGTH_IN,
-                bands::OFFICE_DEPOT_14_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot16Crepe => office_depot_crepe(
-                self,
-                "Office Depot #16 (2½\" × 1/16\")",
-                "OD #16",
-                bands::OFFICE_DEPOT_16_LENGTH_IN,
-                bands::OFFICE_DEPOT_16_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot18Crepe => office_depot_crepe(
-                self,
-                "Office Depot #18 (3\" × 1/16\")",
-                "OD #18",
-                bands::OFFICE_DEPOT_18_LENGTH_IN,
-                bands::OFFICE_DEPOT_18_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot19Crepe => office_depot_crepe(
-                self,
-                "Office Depot #19 (3½\" × 1/16\")",
-                "OD #19",
-                bands::OFFICE_DEPOT_19_LENGTH_IN,
-                bands::OFFICE_DEPOT_19_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot31Crepe => office_depot_crepe(
-                self,
-                "Office Depot #31 (2½\" × 1/8\")",
-                "OD #31",
-                bands::OFFICE_DEPOT_31_LENGTH_IN,
-                bands::OFFICE_DEPOT_31_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot32Crepe => office_depot_crepe(
-                self,
-                "Office Depot #32 (3\" × 1/8\")",
-                "OD #32",
-                bands::OFFICE_DEPOT_32_LENGTH_IN,
-                bands::OFFICE_DEPOT_32_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot33Crepe => office_depot_crepe(
-                self,
-                "Office Depot #33 (3½\" × 1/8\")",
-                "OD #33",
-                bands::OFFICE_DEPOT_33_LENGTH_IN,
-                bands::OFFICE_DEPOT_33_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot62Crepe => office_depot_crepe(
-                self,
-                "Office Depot #62 (2½\" × 1/4\")",
-                "OD #62",
-                bands::OFFICE_DEPOT_62_LENGTH_IN,
-                bands::OFFICE_DEPOT_62_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot64Crepe => office_depot_crepe(
-                self,
-                "Office Depot #64 (3½\" × 1/4\")",
-                "OD #64",
-                bands::OFFICE_DEPOT_64_LENGTH_IN,
-                bands::OFFICE_DEPOT_64_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot82Crepe => office_depot_crepe(
-                self,
-                "Office Depot #82 (2½\" × 1/2\")",
-                "OD #82",
-                bands::OFFICE_DEPOT_82_LENGTH_IN,
-                bands::OFFICE_DEPOT_82_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot84Crepe => office_depot_crepe(
-                self,
-                "Office Depot #84 (3½\" × 1/2\")",
-                "OD #84",
-                bands::OFFICE_DEPOT_84_LENGTH_IN,
-                bands::OFFICE_DEPOT_84_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot94Crepe => office_depot_crepe(
-                self,
-                "Office Depot #94 (3½\" × 3/4\")",
-                "OD #94",
-                bands::OFFICE_DEPOT_94_LENGTH_IN,
-                bands::OFFICE_DEPOT_94_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot105Crepe => office_depot_crepe(
-                self,
-                "Office Depot #105 (5\" × 5/8\" HD)",
-                "OD #105",
-                bands::OFFICE_DEPOT_105_LENGTH_IN,
-                bands::OFFICE_DEPOT_105_WIDTH_IN,
-                HEAVY_GAUGE_IN,
-            ),
-            Self::OfficeDepot107Crepe => office_depot_crepe(
-                self,
-                "Office Depot #107 (7\" × 5/8\" HD)",
-                "OD #107",
-                bands::OFFICE_DEPOT_107_LENGTH_IN,
-                bands::OFFICE_DEPOT_107_WIDTH_IN,
-                HEAVY_GAUGE_IN,
-            ),
-            Self::OfficeDepot117ACrepe => office_depot_crepe(
-                self,
-                "Office Depot #117A (7\" × 1/16\")",
-                "OD #117A",
-                bands::OFFICE_DEPOT_117A_LENGTH_IN,
-                bands::OFFICE_DEPOT_117A_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-            Self::OfficeDepot117BCrepe => office_depot_crepe(
-                self,
-                "Office Depot #117B (7\" × 1/8\")",
-                "OD #117B",
-                bands::OFFICE_DEPOT_117B_LENGTH_IN,
-                bands::OFFICE_DEPOT_117B_WIDTH_IN,
-                STANDARD_GAUGE_IN,
-            ),
-        }
-    }
-
     pub const fn label(self) -> &'static str {
         self.entry().label
     }
@@ -639,5 +262,18 @@ mod tests {
         let f_single = single.nominal_tension_n(single.slack_spacing_m() * 2.0);
         let f_double = doubled.nominal_tension_n(doubled.slack_spacing_m() * 2.0);
         assert!((f_double / f_single - 2.0).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn saved_band_identifiers_are_stable() {
+    for (model, id) in [
+        (RubberBandModel::Vex32Synthetic, "vex32_synthetic"),
+        (
+            RubberBandModel::OfficeDepot117ACrepe,
+            "office_depot117_a_crepe",
+        ),
+    ] {
+        assert_eq!(serde_json::to_value(model).unwrap(), id);
     }
 }

@@ -1,0 +1,4 @@
+skus = ["276-9044", "276-9044-000"]
+kind = "omni"
+diameter_in = 2.0
+mass_kg = 0.09

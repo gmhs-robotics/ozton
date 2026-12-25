@@ -7,7 +7,6 @@ use serde::Deserialize;
 struct Catalog {
     contact: Contact,
     bulk: Bulk,
-    polycarbonate: BTreeMap<String, f64>,
 }
 
 #[derive(Deserialize)]
@@ -17,6 +16,7 @@ struct Contact {
     peak_slip_mps: f64,
     slip_falloff: f64,
     estimated_sliding_fraction: f64,
+    #[serde(skip)]
     references: BTreeMap<String, [f64; 2]>,
     pairs: Vec<Pair>,
 }
@@ -25,8 +25,8 @@ struct Contact {
 #[serde(deny_unknown_fields)]
 struct Pair {
     materials: [String; 2],
-    peak: f64,
-    sliding: Option<f64>,
+    mu_s: f64,
+    mu_k: Option<f64>,
     source: String,
 }
 
@@ -34,19 +34,15 @@ struct Pair {
 #[serde(deny_unknown_fields)]
 struct Bulk {
     default: String,
+    fallback_surface: String,
+    #[serde(skip)]
     density_kg_m3: BTreeMap<String, f64>,
+    #[serde(skip)]
     contact: BTreeMap<String, String>,
 }
 
-fn valid_id(id: &str) -> bool {
-    id.starts_with(|c: char| c.is_ascii_lowercase())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-}
-
 fn identities(out: &mut String, ty: &str, ids: &[&String], default: &str) {
-    assert!(ids.len() <= 256 && ids.iter().all(|id| valid_id(id)));
+    assert!(ids.len() <= 256 && ids.iter().all(|id| crate::components::identifier(id)));
     assert!(ids.iter().any(|id| id.as_str() == default));
     writeln!(out, "impl {ty} {{").unwrap();
     for (index, id) in ids.iter().enumerate() {
@@ -67,12 +63,36 @@ fn identities(out: &mut String, ty: &str, ids: &[&String], default: &str) {
     writeln!(out, "}}").unwrap();
 }
 
-pub fn compile(source: &str) -> String {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Material {
+    density_kg_m3: Option<f64>,
+    surface: Option<String>,
+    mu_s: Option<f64>,
+    mu_k: Option<f64>,
+}
+
+pub fn compile(source: &str) -> Result<String, crate::components::Error> {
     let Catalog {
-        contact,
-        bulk,
-        polycarbonate,
-    } = toml::from_str(source).expect("invalid materials catalog");
+        mut contact,
+        mut bulk,
+    } = toml::from_str(source)?;
+    for (id, data) in crate::components::files("catalog/materials")? {
+        let mat: Material = data.try_into().map_err(|e| format!("material {id}: {e}"))?;
+        match (mat.mu_s, mat.mu_k) {
+            (Some(mu_s), Some(mu_k)) => {
+                contact.references.insert(id.clone(), [mu_s, mu_k]);
+            }
+            (None, None) if mat.density_kg_m3.is_some() => {}
+            _ => return Err(format!("{id}: specify both mu_s and mu_k for a surface").into()),
+        }
+        if let Some(density) = mat.density_kg_m3 {
+            bulk.density_kg_m3.insert(id.clone(), density);
+        }
+        if let Some(surface) = mat.surface {
+            bulk.contact.insert(id, surface);
+        }
+    }
     let mut out = String::new();
     let mut contact_ids: Vec<_> = contact.references.keys().collect();
     contact_ids.sort_by_key(|id| (id.as_str() != contact.default, id.as_str()));
@@ -99,11 +119,11 @@ pub fn compile(source: &str) -> String {
         let mut indices = pair.materials.each_ref().map(|id| contact_index(id));
         indices.sort_unstable();
         let sliding = pair
-            .sliding
-            .unwrap_or(pair.peak * contact.estimated_sliding_fraction);
+            .mu_k
+            .unwrap_or(pair.mu_s * contact.estimated_sliding_fraction);
         assert!(
             pairs
-                .insert(indices, friction([pair.peak, sliding]))
+                .insert(indices, friction([pair.mu_s, sliding]))
                 .is_none(),
             "duplicate contact pair {:?}",
             pair.materials
@@ -144,7 +164,7 @@ pub fn compile(source: &str) -> String {
             .keys()
             .all(|id| bulk.density_kg_m3.contains_key(id))
     );
-    let fallback = contact_index("field_plastic");
+    let fallback = contact_index(&bulk.fallback_surface);
     let surfaces: Vec<_> = bulk_ids
         .iter()
         .map(|id| {
@@ -154,16 +174,5 @@ pub fn compile(source: &str) -> String {
         })
         .collect();
     writeln!(out, "const SURFACES: &[u8] = &{surfaces:?};").unwrap();
-    writeln!(out, "pub(crate) mod sheet {{").unwrap();
-    for (id, value) in polycarbonate {
-        assert!(valid_id(&id) && value.is_finite() && value > 0.);
-        writeln!(
-            out,
-            "pub const {}: f64 = {value:?};",
-            id.to_ascii_uppercase()
-        )
-        .unwrap();
-    }
-    writeln!(out, "}}").unwrap();
-    out
+    Ok(out)
 }

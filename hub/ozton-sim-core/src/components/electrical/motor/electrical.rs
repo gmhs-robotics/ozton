@@ -1,30 +1,18 @@
-use super::*;
-use crate::engineering::motor;
-
-// Red cartridge points digitized from VEX's torque and current curves:
-// https://www.vexforum.com/t/v5-smart-motor-estimating-performance-parameters/135200
-const V5_STALL_A: f64 = motor::V5_STALL_A;
-const V5_RED_CURRENT_SLOPE_A_PER_RPM: f64 = motor::V5_RED_CURRENT_SLOPE_A_PER_RPM;
-const V5_FREE_A: f64 = motor::V5_FREE_A;
-
-// 5.5 W full-drive torque anchors from the independent flywheel plot:
-// https://www.vexforum.com/t/11w-5-5w-v5-motor-torque-speed-curves-based-on-real-world-data/145625
-const EXP_STALL_NM: f64 = motor::EXP_STALL_NM;
-const EXP_KNEE_RPM: f64 = motor::EXP_KNEE_RPM;
-const EXP_KNEE_NM: f64 = motor::EXP_KNEE_NM;
-const EXP_FREE_RPM: f64 = motor::EXP_FREE_RPM;
+use super::{MotorGearset, MotorState, cartridge::Curve};
+use crate::engineering::{exp_motor as exp, v5_motor as v5};
 
 impl MotorState {
     fn no_load_current_a(&self) -> f64 {
-        if self.gearset.is_exp() { 0. } else { V5_FREE_A }
+        self.gearset.model().free_current_a
     }
 
     fn electrical_free_speed_rpm(&self) -> f64 {
-        let rpm = if self.gearset.is_exp() {
-            EXP_FREE_RPM
-        } else {
-            let red_zero_current_rpm = V5_STALL_A / V5_RED_CURRENT_SLOPE_A_PER_RPM;
-            red_zero_current_rpm * (self.gearset.max_rpm() / MotorGearset::Red.max_rpm())
+        let rpm = match self.gearset.model().curve {
+            Curve::Exp => exp::FREE_RPM,
+            Curve::V5 => {
+                let red_zero_current_rpm = v5::STALL_A / v5::RED_CURRENT_SLOPE_A_PER_RPM;
+                red_zero_current_rpm * (self.gearset.max_rpm() / MotorGearset::Red.max_rpm())
+            }
         };
         (rpm * self.speed_scale).max(1.)
     }
@@ -34,15 +22,7 @@ impl MotorState {
     }
 
     pub(super) fn armature_resistance_ohm(&self) -> f64 {
-        let stall_a = if self.gearset.is_exp() {
-            // The measured knee and free speed determine the effective voltage-model slope.
-            let knee_a =
-                EXP_KNEE_NM / self.gearset.stall_torque_nm() * self.gearset.rated_current_a();
-            knee_a / (1. - EXP_KNEE_RPM / EXP_FREE_RPM)
-        } else {
-            V5_STALL_A
-        };
-        self.gearset.nominal_voltage_v() / stall_a
+        self.gearset.model().resistance_ohm
     }
 
     pub(super) fn circuit_resistance_ohm(&self) -> f64 {
@@ -58,9 +38,15 @@ impl MotorState {
         (current - current.clamp(-loss, loss)) * self.torque_per_amp()
     }
 
-    pub(super) fn exp_motoring_limit_a(&self, rpm: f64) -> f64 {
-        let fraction = (rpm.abs() / (EXP_KNEE_RPM * self.speed_scale)).min(1.);
-        let torque = EXP_STALL_NM + fraction * (EXP_KNEE_NM - EXP_STALL_NM);
-        torque / self.gearset.stall_torque_nm() * self.gearset.rated_current_a()
+    // Only EXP has a measured, speed-dependent motoring cap. Braking is independent.
+    pub(super) fn motoring_limit_a(&self, rpm: f64) -> Option<f64> {
+        match self.gearset.model().curve {
+            Curve::V5 => None,
+            Curve::Exp => {
+                let fraction = (rpm.abs() / (exp::KNEE_RPM * self.speed_scale)).min(1.);
+                let torque = exp::STALL_NM + fraction * (exp::KNEE_NM - exp::STALL_NM);
+                Some(torque / exp::STALL_TORQUE_NM * exp::RATED_CURRENT_A)
+            }
+        }
     }
 }

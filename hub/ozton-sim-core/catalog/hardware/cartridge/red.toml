@@ -1,0 +1,4 @@
+aliases = ["red", "100", "36:1"]
+max_rpm = 100.0
+stall_torque_nm = 2.1
+ticks_per_rev = 1800.0

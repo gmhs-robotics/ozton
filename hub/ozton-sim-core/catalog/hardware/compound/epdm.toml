@@ -1,0 +1,6 @@
+# Nominal elastomer coefficients. Verify force against measured data before tuning.
+name = "EPDM"
+c1_mpa = 0.21
+c2_mpa = 0.11
+gent_jm = 38.0
+max_working_stretch = 3.0

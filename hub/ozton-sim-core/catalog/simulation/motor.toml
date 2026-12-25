@@ -1,0 +1,8 @@
+pid_period_s = 0.01
+electrical_lag_s = 0.012
+motor_ambient_temp_c = 25.0
+motor_max_temp_c = 80.0
+rotor_inertia_kg_m2 = 0.00035
+thermal_thresholds_c = [55.0, 60.0, 65.0, 70.0]
+thermal_current_scales = [1.0, 0.5, 0.25, 0.125, 0.0]
+current_flag_threshold = 0.98

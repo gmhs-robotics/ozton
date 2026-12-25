@@ -44,11 +44,7 @@ impl MotorState {
         let r_arm = self.armature_resistance_ohm();
         // Approximate stator/H-bridge thermal RC network for VEX V5 11W & 5.5W EXP enclosures:
         // ~70-85s continuous 2.5A stall from 25°C to Level 1 (55°C), ~3 min passive cooling tau.
-        let [c_th_j_per_c, r_th_c_per_w, heat_fraction] = if self.gearset.is_exp() {
-            motor::EXP_THERMAL_MODEL
-        } else {
-            motor::V5_THERMAL_MODEL
-        };
+        let [c_th_j_per_c, r_th_c_per_w, heat_fraction] = self.gearset.model().thermal;
         let c_th_j_per_c = self.profile.heat_capacity_j_per_c.unwrap_or(c_th_j_per_c);
         let r_th_c_per_w = self
             .profile

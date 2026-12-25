@@ -97,7 +97,7 @@ pub struct PhysicsParams {
 impl Default for PhysicsParams {
     fn default() -> Self {
         Self {
-            mass_kg: chassis::MASS_LB * LBS_TO_KG,
+            mass_kg: chassis::MASS_KG,
             com_offset_m: chassis::COM_OFFSET_M,
             inertia_diag_kg_m2: chassis::INERTIA_DIAG_KG_M2,
             roller_resistance: omni::DEFAULT_RESISTANCE,

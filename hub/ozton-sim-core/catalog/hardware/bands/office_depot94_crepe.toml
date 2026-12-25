@@ -1,0 +1,8 @@
+order = 19
+brand = "office_depot"
+label = "Office Depot #94 (3½\" × 3/4\")"
+short_label = "OD #94"
+compound = "crepe"
+flat_length_in = 3.5
+width_in = 0.75
+thickness_in = 0.03125

@@ -1,0 +1,5 @@
+skus = ["276-6050"]
+aliases = ["rotation", "encoder"]
+mass_kg = 0.024
+current_a = 0.025
+counts_per_rev = 4096

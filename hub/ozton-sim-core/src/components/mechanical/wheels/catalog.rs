@@ -15,13 +15,13 @@ impl WheelSize {
         sku: &'static str,
         kind: WheelSurfaceKind,
         inches: f64,
-        grams: f64,
+        mass_kg: f64,
     ) -> Self {
         Self {
             sku,
             kind,
             radius_m: inches * INCH_M / 2.,
-            mass_kg: grams / 1000.,
+            mass_kg,
         }
     }
 
@@ -32,15 +32,18 @@ impl WheelSize {
         let mut sizes = [Self::new("", kind, 0., 0.); N];
         let mut index = 0;
         while index < N {
-            let (sku, inches, grams) = rows[index];
-            sizes[index] = Self::new(sku, kind, inches, grams);
+            let (sku, inches, mass_kg) = rows[index];
+            sizes[index] = Self::new(sku, kind, inches, mass_kg);
             index += 1;
         }
         sizes
     }
 
     pub fn by_sku(sku: &str) -> Option<Self> {
-        let sku = omni::product_sku(sku);
+        let sku = crate::engineering::WHEEL_ALIASES
+            .iter()
+            .find(|[alias, _]| *alias == sku)
+            .map_or(sku, |[_, product]| *product);
         omni::SIZES
             .iter()
             .chain(traction::SIZES)

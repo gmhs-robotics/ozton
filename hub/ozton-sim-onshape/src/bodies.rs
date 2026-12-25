@@ -243,7 +243,7 @@ fn wheel_collider(p: &Part, local: Matrix, kind: WheelSurfaceKind, radius_m: f64
             half_height_m: width_m * 0.5,
             radius_m,
         },
-        material: None,
+        material: p.stock.and_then(|part| part.surface),
         restitution: cad::WHEEL_RESTITUTION,
         is_sensor: false,
         surface: ColliderSurface::AnisotropicWheel {
@@ -277,7 +277,9 @@ fn structural_colliders(p: &Part, local: Matrix, meshes: &[TriangleMesh]) -> Vec
         .iter()
         .any(|name| material_name.contains(name) || lower.contains(name));
     let bulk = crate::mass::classify_material(p).0;
-    let material = if bulk == MaterialKind::POLYCARBONATE && is_acrylic {
+    let material = if let Some(surface) = p.stock.and_then(|part| part.surface) {
+        surface
+    } else if bulk == MaterialKind::POLYCARBONATE && is_acrylic {
         ContactMaterial::ACRYLIC
     } else {
         bulk.contact_material()

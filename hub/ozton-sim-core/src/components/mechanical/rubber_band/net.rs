@@ -5,8 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{RubberBand, RubberBandModel, RubberBandSpec};
 use crate::{
-    CadConnector, ColliderShape, ColliderSpec, ColliderSurface, ContactMaterial, SimRobotSpec,
-    engineering::bands,
+    CadConnector, ColliderShape, ColliderSpec, ColliderSurface, SimRobotSpec, engineering::bands,
 };
 
 const CAD_TOLERANCE_M: f64 = 0.0001;
@@ -265,7 +264,7 @@ impl RubberBandNet {
                             thickness * 0.5,
                         ],
                     },
-                    material: Some(ContactMaterial::TRACTION_RUBBER),
+                    material: Some(crate::engineering::surfaces::BANDS),
                     restitution: bands::NET_RESTITUTION,
                     is_sensor: false,
                     surface: ColliderSurface::Standard,

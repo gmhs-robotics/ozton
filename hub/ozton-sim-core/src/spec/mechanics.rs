@@ -33,8 +33,8 @@ pub enum WheelSurfaceKind {
 impl WheelSurfaceKind {
     pub const fn contact_material(self) -> crate::ContactMaterial {
         match self {
-            Self::Omni => crate::ContactMaterial::OMNIWHEEL_RUBBER,
-            Self::Traction => crate::ContactMaterial::TRACTION_RUBBER,
+            Self::Omni => crate::engineering::surfaces::OMNI,
+            Self::Traction => crate::engineering::surfaces::TRACTION,
         }
     }
 }
@@ -83,7 +83,7 @@ pub struct ColliderSpec {
 impl ColliderSpec {
     pub fn contact_material(&self) -> crate::ContactMaterial {
         self.material.unwrap_or_else(|| match self.surface {
-            ColliderSurface::Standard => crate::ContactMaterial::ALUMINUM,
+            ColliderSurface::Standard => crate::engineering::surfaces::CHASSIS,
             ColliderSurface::AnisotropicWheel { kind, .. } => kind.contact_material(),
         })
     }

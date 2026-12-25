@@ -1,0 +1,14 @@
+material = "rubber_tpu"
+surface = "silicone"
+large_width_in = 1.0
+small_width_in = 0.5
+aliases = ["flex", "compression"]
+modulus_scale_pa = 98100.0
+modulus_offset = 56.0
+modulus_slope = 7.62336
+modulus_divisor = 0.137505
+modulus_denominator_offset = 254.0
+modulus_denominator_slope = 2.54
+large_hub_threshold_in = 1.5
+large_hub_diameter_in = 1.125
+small_hub_width_in = 0.5

@@ -1,0 +1,17 @@
+surface = "aluminum"
+com_offset_m = [0.0, 0.0, 0.06]
+inertia_diag_kg_m2 = [0.08, 0.1, 0.14]
+viscous_lin_drag = 0.25
+viscous_yaw_drag = 0.12
+contact_scrub_radius_m = 0.0025
+transmission_efficiency = 0.9
+bearing_stiction_nm = 0.008
+shaft_inertia_kg_m2 = 0.001
+motor_torque_scale = 1.0
+motor_speed_scale = 1.0
+restitution = 0.1
+imu_gyro_noise_dps = 0.0
+distance_noise_m = 0.0
+footprint_half_width_in = 7.5
+footprint_height_m = 0.25
+mass_kg = 5.44310844 # 12 lb

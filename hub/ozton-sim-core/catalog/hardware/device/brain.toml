@@ -1,0 +1,5 @@
+skus = ["276-4810", "276-2194"]
+aliases = ["brain", "cortex"]
+box_m = [0.14, 0.097, 0.035]
+mass_kg = 0.38
+idle_draw_a = 0.45

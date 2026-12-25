@@ -1,0 +1,6 @@
+# Nominal elastomer coefficients. Verify force against measured data before tuning.
+name = "Silicone"
+c1_mpa = 0.14
+c2_mpa = 0.05
+gent_jm = 45.0
+max_working_stretch = 3.0

@@ -73,11 +73,11 @@ pub struct FieldSpec {
 }
 
 fn default_floor_material() -> crate::ContactMaterial {
-    crate::ContactMaterial::EVA_FOAM
+    crate::engineering::surfaces::FLOOR
 }
 
 fn default_wall_material() -> crate::ContactMaterial {
-    crate::ContactMaterial::FIELD_PLASTIC
+    crate::engineering::surfaces::WALL
 }
 
 /// Layout factory and optional per-simulation rules.

@@ -1,0 +1,4 @@
+skus = ["276-4852"]
+aliases = ["distance", "range sensor"]
+mass_kg = 0.025
+current_a = 0.03

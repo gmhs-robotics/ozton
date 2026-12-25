@@ -25,6 +25,8 @@ use crate::{
     vex_catalog::Component,
 };
 
+mod assignments;
+use assignments::{JointParts, direct_joint, find_shared_shaft_revolute};
 mod mesh;
 mod screen;
 pub(crate) fn extract_constraints(
@@ -53,7 +55,7 @@ pub(crate) fn extract_constraints(
     // 2. Convert explicit Onshape REVOLUTE mates between distinct rigid bodies into CadRevoluteJoint.
     let mut joints = Vec::new();
     let mut mate_to_joint: BTreeMap<String, String> = BTreeMap::new();
-    let mut joint_part_pairs: Vec<(String, usize, usize, usize)> = Vec::new(); // (jid, p0, p1, child_body)
+    let mut joint_part_pairs: Vec<JointParts> = Vec::new(); // (jid, p0, p1, child_body)
     let mut joined_body_pairs: BTreeSet<(usize, usize)> = BTreeSet::new();
 
     for f in &scene.features {
@@ -116,7 +118,7 @@ pub(crate) fn extract_constraints(
             } = &mut col.surface
             {
                 if !coaxial(col.local_pos_m) {
-                    col.material = Some(kind.contact_material());
+                    col.material.get_or_insert_with(|| kind.contact_material());
                     col.surface = ColliderSurface::Standard;
                     continue;
                 }
@@ -243,18 +245,21 @@ pub(crate) fn extract_constraints(
     for (pi, p) in scene.parts.iter().enumerate() {
         match p.component {
             Component::Motor(gearset) => {
-                // Rule 4: If a part is directly mated to a motor using a Revolute mate,
-                // that revolute mate is assigned to that motor.
-                let auto_joint = joint_part_pairs
-                    .iter()
-                    .find(|(_, p0, p1, _)| *p0 == pi || *p1 == pi)
-                    .map(|(jid, ..)| jid.clone());
-                if auto_joint.is_none() {
-                    scene.warnings.push(format!(
-                        "Motor '{}' has no direct Revolute mate to a driven shaft; assign its revolute joint in Ozton Hub",
-                        p.path_label
-                    ));
-                }
+                let auto_joint = match direct_joint(pi, &joint_part_pairs) {
+                    Ok(Some(id)) => Some(id),
+                    result => {
+                        let reason = if result.is_err() {
+                            "multiple direct Revolute mates"
+                        } else {
+                            "no direct Revolute mate"
+                        };
+                        scene.warnings.push(format!(
+                            "Motor '{}' has {reason}. Assign its revolute joint in Ozton Hub",
+                            p.path_label
+                        ));
+                        None
+                    }
+                };
                 motors.push(CadMotorSpec {
                     id: format!("motor_{}", stable_slug(&p.path.join("_"))),
                     name: p.path_label.clone(),
@@ -278,14 +283,18 @@ pub(crate) fn extract_constraints(
             }
             Component::Sensor(kind) => {
                 let auto_joint = if kind == CadSensorKind::Rotation {
-                    // Direct Revolute mate to this rotation sensor, OR if this rotation sensor
-                    // is mated via Revolute to a shaft body already driven by a motor revolute mate,
-                    // both motor and rotation sensor bind to that shaft's revolute joint!
-                    joint_part_pairs
-                        .iter()
-                        .find(|(_, p0, p1, _)| *p0 == pi || *p1 == pi)
-                        .map(|(jid, ..)| jid.clone())
-                        .or_else(|| find_shared_shaft_revolute(scene, pi, &joint_part_pairs))
+                    let direct = direct_joint(pi, &joint_part_pairs);
+                    let joint = match direct {
+                        Ok(None) => find_shared_shaft_revolute(scene, pi, &joint_part_pairs),
+                        other => other,
+                    };
+                    joint.unwrap_or_else(|_| {
+                        scene.warnings.push(format!(
+                            "Rotation sensor '{}' has multiple candidate shafts. Assign its revolute joint in Ozton Hub",
+                            p.path_label
+                        ));
+                        None
+                    })
                 } else {
                     None
                 };
@@ -403,44 +412,6 @@ pub(crate) fn extract_constraints(
     };
 
     (constraints, report)
-}
-
-/// If a Rotation sensor is directly revolute-mated to a rotating shaft body that already has an
-/// explicit revolute joint (e.g. a shaft mated to BOTH a motor AND a rotation sensor), attach the
-/// rotation sensor to that shaft's revolute joint.
-fn find_shared_shaft_revolute(
-    scene: &Scene<'_>,
-    sensor_part: usize,
-    joint_part_pairs: &[(String, usize, usize, usize)],
-) -> Option<String> {
-    for f in &scene.features {
-        if f.kind() != "REVOLUTE" {
-            continue;
-        }
-        let ents = &f.data.feature_data.mated_entities;
-        if ents.len() < 2 {
-            continue;
-        }
-        let Some((p0, p1)) = resolve_pair(scene, f, &ents[0], &ents[1]) else {
-            continue;
-        };
-        let other = if p0 == sensor_part {
-            p1
-        } else if p1 == sensor_part {
-            p0
-        } else {
-            continue;
-        };
-        let other_body = scene.parts[other].body;
-        if other_body != 0
-            && let Some((jid, ..)) = joint_part_pairs
-                .iter()
-                .find(|(_, _, _, child_b)| *child_b == other_body)
-        {
-            return Some(jid.clone());
-        }
-    }
-    None
 }
 
 fn mirrored_world_anchor_axis(

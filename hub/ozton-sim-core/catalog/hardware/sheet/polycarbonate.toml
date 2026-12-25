@@ -1,0 +1,8 @@
+material = "polycarbonate"
+vex_max_legal_thickness_in = 0.07
+thickness_1_32_in = 0.03125
+thickness_1_16_in = 0.0625
+youngs_modulus_pa = 2350000000.0
+poisson_ratio = 0.37
+restitution = 0.15
+ior = 1.585

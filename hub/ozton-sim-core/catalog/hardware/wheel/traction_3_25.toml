@@ -1,0 +1,4 @@
+skus = ["276-7771"]
+kind = "traction"
+diameter_in = 3.25
+mass_kg = 0.058

@@ -1,0 +1,8 @@
+order = 22
+brand = "office_depot"
+label = "Office Depot #117A (7\" × 1/16\")"
+short_label = "OD #117A"
+compound = "crepe"
+flat_length_in = 7.0
+width_in = 0.0625
+thickness_in = 0.03125

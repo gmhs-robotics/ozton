@@ -1,14 +1,28 @@
 //! A gear is located on a shaft. Compound shafts can carry different gears.
-pub const fn sizes<const N: usize>(rows: [(&'static str, i64); N]) -> [(&'static str, u16); N] {
+use crate::{MaterialKind, engineering::bulk};
+
+type Product = (&'static str, u16, MaterialKind);
+
+const fn sizes<const N: usize>(rows: &[Product]) -> [(&'static str, u16); N] {
     let mut sizes = [("", 0); N];
     let mut index = 0;
     while index < N {
-        let (sku, teeth) = rows[index];
-        assert!(teeth > 0 && teeth <= u16::MAX as i64);
-        sizes[index] = (sku, teeth as u16);
+        let (sku, teeth, _) = rows[index];
+        sizes[index] = (sku, teeth);
         index += 1;
     }
     sizes
+}
+
+const fn material(rows: &[Product], teeth: u16) -> MaterialKind {
+    let mut index = 0;
+    while index < rows.len() {
+        if rows[index].1 == teeth {
+            return rows[index].2;
+        }
+        index += 1;
+    }
+    bulk::GEAR
 }
 
 mod hs;

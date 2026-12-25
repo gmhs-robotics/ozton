@@ -1,0 +1,8 @@
+order = 12
+brand = "office_depot"
+label = "Office Depot #31 (2½\" × 1/8\")"
+short_label = "OD #31"
+compound = "crepe"
+flat_length_in = 2.5
+width_in = 0.125
+thickness_in = 0.03125

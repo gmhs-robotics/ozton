@@ -1,0 +1,9 @@
+order = 1
+brand = "vex"
+label = "VEX #32 EPDM (276-8076)"
+short_label = "VEX #32 EPDM"
+compound = "epdm"
+flat_length_in = 3.125
+width_in = 0.125
+thickness_in = 0.03125
+skus = ["276-8076"]

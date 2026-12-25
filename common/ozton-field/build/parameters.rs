@@ -2,8 +2,40 @@ use std::fmt::Write;
 
 use toml::{Table, Value};
 
-pub fn compile(source: &str) -> Result<String, Box<dyn std::error::Error>> {
-    let catalog: Table = source.parse()?;
+pub type Error = Box<dyn std::error::Error>;
+pub type Files = std::collections::BTreeMap<String, Table>;
+
+/// File names are stable product IDs. Sorting makes generated tables reproducible.
+pub fn files(dir: &str) -> Result<Files, Error> {
+    let mut files = Files::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|ext| ext != "toml") {
+            continue;
+        }
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or("invalid file name")?;
+        if !valid_name(name) {
+            return Err(format!("invalid product ID {name}").into());
+        }
+        let mut table = std::fs::read_to_string(&path)?
+            .parse::<Table>()
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        // Provenance and other descriptive data have no runtime representation.
+        if table
+            .remove("metadata")
+            .is_some_and(|value| !value.is_table())
+        {
+            return Err(format!("{}: expected [metadata] table", path.display()).into());
+        }
+        files.insert(name.to_owned(), table);
+    }
+    Ok(files)
+}
+
+pub fn compile_table(catalog: Table) -> Result<String, Error> {
     let mut output = String::new();
     for (section, parameters) in catalog {
         if !valid_name(&section) {
@@ -29,7 +61,7 @@ pub fn compile(source: &str) -> Result<String, Box<dyn std::error::Error>> {
     Ok(output)
 }
 
-fn valid_name(name: &str) -> bool {
+pub fn valid_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())
         && name
             .bytes()

@@ -19,7 +19,7 @@ pub struct PieceMaterial {
 impl Default for PieceMaterial {
     fn default() -> Self {
         Self {
-            material: crate::ContactMaterial::FIELD_PLASTIC,
+            material: crate::engineering::surfaces::GAME_PIECE,
             restitution: field::PIECE_RESTITUTION,
         }
     }

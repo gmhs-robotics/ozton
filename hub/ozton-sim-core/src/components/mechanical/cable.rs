@@ -2,7 +2,7 @@
 //! Positions are authored on the supports, so a pulley may ride on another stage.
 use serde::{Deserialize, Serialize};
 
-use crate::engineering::cable;
+use crate::engineering::monofilament_80lb as cable;
 
 mod installed;
 mod route;
@@ -29,9 +29,9 @@ impl Rope {
     pub fn properties(self) -> (f64, f64, f64) {
         match self {
             Self::Monofilament80lb => (
-                cable::MONOFILAMENT_DIAMETER_IN * crate::spec::INCH_M,
-                cable::MONOFILAMENT_MODULUS_PA,
-                cable::MONOFILAMENT_BREAKING_LOAD_LBF * 4.448_221_615_260_5,
+                cable::DIAMETER_IN * crate::spec::INCH_M,
+                cable::MODULUS_PA,
+                cable::BREAKING_LOAD_LBF * 4.448_221_615_260_5,
             ),
             Self::Custom {
                 diameter_m,

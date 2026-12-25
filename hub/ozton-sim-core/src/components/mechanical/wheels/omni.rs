@@ -5,14 +5,6 @@ use serde::{Deserialize, Serialize};
 use super::{Contact, WheelSize};
 use crate::{PhysicsParams, WheelSurfaceKind::Omni, engineering::wheel};
 
-/// The 2-inch wheel is also identified by its individual kit part number.
-pub(super) fn product_sku(sku: &str) -> &str {
-    match sku {
-        "276-9044-000" => "276-9044",
-        _ => sku,
-    }
-}
-
 pub const SIZES: &[WheelSize] = &WheelSize::table(Omni, wheel::OMNI_SIZES);
 
 /// Provisional rolling resistance and bearing drag in N/(m/s).

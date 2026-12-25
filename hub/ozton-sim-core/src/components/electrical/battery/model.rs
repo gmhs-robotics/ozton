@@ -26,7 +26,7 @@ impl Default for BatteryModelSpec {
             capacity_wh: battery::CAPACITY_WH,
             initial_soc: battery::INITIAL_SOC,
             internal_resistance_ohm: battery::INTERNAL_RESISTANCE_OHM,
-            idle_draw_a: battery::IDLE_DRAW_A,
+            idle_draw_a: crate::vex_specs::VEX_BRAIN_IDLE_DRAW_A,
             cutoff_v: battery::CUTOFF_V,
             ambient_temp_c: battery::AMBIENT_TEMP_C,
         }

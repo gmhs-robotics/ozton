@@ -1,0 +1,16 @@
+# https://www.vexforum.com/t/v5-smart-motor-estimating-performance-parameters/135200
+# Thermal model = heat capacity (J/C), resistance (C/W), heating fraction.
+skus = ["276-4840"]
+aliases = ["motor"]
+box_m = [0.05, 0.071, 0.051]
+mass_kg = 0.155
+
+stall_a = 4.686
+red_current_slope_a_per_rpm = 0.0376
+free_a = 0.14
+nominal_voltage_v = 12.0
+rated_current_a = 2.5
+max_power_w = 11.0
+thermal_model = [16.0, 12.0, 0.42]
+brake_current_a = 1.8
+hold_current_a = 2.0

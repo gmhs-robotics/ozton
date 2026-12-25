@@ -1,0 +1,5 @@
+skus = ["276-1497"]
+kind = "traction"
+diameter_in = 4.0
+mass_kg = 0.09
+legacy = true

@@ -37,7 +37,7 @@ pub fn add_wheel_assembly(
         i_ax * ax[2].abs() + i_tr * (1.0 - ax[2].abs()),
     ];
     let material = matches!(surface, ColliderSurface::Standard)
-        .then_some(crate::ContactMaterial::TRACTION_RUBBER);
+        .then_some(crate::engineering::surfaces::TRACTION);
     bodies.push(BodySpec {
         id: body_id.clone(),
         name: name.into(),
