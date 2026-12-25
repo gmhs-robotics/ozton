@@ -10,6 +10,7 @@ mod device_bar;
 mod dialogs;
 mod evidence;
 pub(crate) mod feedback_ui;
+mod field_controls;
 pub(crate) mod form;
 mod gestures;
 mod header;

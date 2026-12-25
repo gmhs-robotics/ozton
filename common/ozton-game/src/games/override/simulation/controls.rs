@@ -16,10 +16,10 @@ pub(super) fn controls(ui: &mut dyn GameUi, p: &mut DropPlan, s: &Status, send: 
         });
         ui.row(&mut |ui| {
             for loader in [Loader::North, Loader::South] {
-                let height = s.height(!c.west, loader == Loader::North) * 1000.;
                 ui.choice(&mut p.loader, loader, format!("{loader:?}"));
-                ui.weak(&format!("{:.0} mm", height.max(0.)));
             }
+            let height = s.height(!c.west, p.loader == Loader::North) * 1000.;
+            ui.weak(&format!("{:.0} mm", height.max(0.)));
         });
         let i = p.loader as usize;
         let station = DropPlan {

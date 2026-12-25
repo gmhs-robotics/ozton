@@ -56,6 +56,7 @@ impl BrainCorner {
 
 pub(super) struct BrainState {
     pub dock: BrainDock,
+    explicit_dock: bool,
     pub corner: BrainCorner,
     /// Free-dragged top-left position inside the viewport (logical px). `None` anchors to `corner`.
     pub position: Option<(f32, f32)>,
@@ -75,6 +76,7 @@ impl Default for BrainState {
     fn default() -> Self {
         Self {
             dock: BrainDock::Corner,
+            explicit_dock: false,
             corner: BrainCorner::BottomLeft,
             position: None,
             pixel_scale: None,
@@ -123,8 +125,13 @@ impl BrainState {
         self.pixel_scale = Some(scale.clamp(1, MAX_PIXEL_SCALE));
     }
 
-    pub(super) fn dock_corner(&mut self, corner: BrainCorner) {
+    pub(super) fn dock_overlay(&mut self) {
         self.dock = BrainDock::Corner;
+        self.explicit_dock = true;
+    }
+
+    pub(super) fn dock_corner(&mut self, corner: BrainCorner) {
+        self.dock_overlay();
         self.corner = corner;
         self.position = None;
     }
@@ -238,7 +245,7 @@ impl Render for BrainWindow {
                             .child(icon("dock", p.muted))
                             .child("Dock")
                             .on_click(cx.listener(|hub, _, _, cx| {
-                                hub.brain.dock = BrainDock::Corner;
+                                hub.brain.dock_overlay();
                                 cx.notify();
                             })),
                     );
@@ -490,8 +497,19 @@ impl Hub {
             display_scale,
             height,
         );
-        if max_k == 0 {
-            // A V5 pixel must occupy at least one physical display pixel.
+        // Leave the center of the field visible unless the user explicitly docks the Brain.
+        let k = self.brain.effective_scale(display_scale).min(max_k);
+        let covers_center =
+            f32::from(DISPLAY_WIDTH) * k as f32 / display_scale + EDGE_MARGIN + BORDER_PX * 2.
+                > viewport_size.0 / 2.
+                && f32::from(height) * k as f32 / display_scale
+                    + EDGE_MARGIN
+                    + HEADER_HEIGHT
+                    + BORDER_PX * 2.
+                    > viewport_size.1 / 2.;
+        if max_k == 0
+            || (covers_center && !self.brain.explicit_dock && self.brain.position.is_none())
+        {
             return Some(
                 div()
                     .id(("brain-pop-compact", id))
@@ -519,7 +537,6 @@ impl Hub {
                     })),
             );
         }
-        let k = self.brain.effective_scale(display_scale).min(max_k);
         let (image, height, pw, ph) = tab.replay.brain_screen.frame_scaled(k)?;
         let interactive =
             matches!(&tab.data, Some(Data::Telemetry(d)) if d.streaming) && tab.replay.follow_live;

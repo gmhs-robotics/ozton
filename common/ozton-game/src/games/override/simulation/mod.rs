@@ -2,6 +2,7 @@
 mod controls;
 #[cfg(test)]
 mod evidence;
+mod field_controls;
 mod geometry;
 pub(crate) mod inspection;
 mod items;

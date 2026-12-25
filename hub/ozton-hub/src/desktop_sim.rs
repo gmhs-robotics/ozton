@@ -138,6 +138,7 @@ pub struct Sim {
     sd_directory: Option<PathBuf>,
     pub(crate) game: ProjectGame,
     load_plan: serde_json::Value,
+    field_settings: serde_json::Value,
     pub(crate) pads: gamepad::Bindings,
     ui_controller: ControllerInput,
     last_sent_controllers: [ControllerInput; 2],
@@ -168,6 +169,7 @@ impl Default for Sim {
             #[cfg(unix)]
             sd_directory: None,
             load_plan: Default::default(),
+            field_settings: Default::default(),
             pads: Default::default(),
             ui_controller: ControllerInput::default(),
             last_sent_controllers: [ControllerInput::idle(0), ControllerInput::idle(1)],
@@ -301,6 +303,7 @@ impl Sim {
         if changed_project {
             self.game = game;
             self.load_plan = Default::default();
+            self.field_settings = Default::default();
             self.behaviors = Default::default();
             self.practice = Default::default();
             self.run_locked = false;

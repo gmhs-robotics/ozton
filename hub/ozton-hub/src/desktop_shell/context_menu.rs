@@ -347,11 +347,11 @@ impl Hub {
                         None,
                         move |hub, _, _| {
                             hub.brain.set_hidden(id, false);
-                            hub.brain.dock = if hub.brain.dock == BrainDock::PopOut {
-                                BrainDock::Corner
+                            if hub.brain.dock == BrainDock::PopOut {
+                                hub.brain.dock_overlay();
                             } else {
-                                BrainDock::PopOut
-                            };
+                                hub.brain.dock = BrainDock::PopOut;
+                            }
                         },
                     ));
                     items.push(toggle(
@@ -360,7 +360,7 @@ impl Hub {
                         move |hub, _, _| {
                             if hub.brain.is_hidden(id) {
                                 hub.brain.set_hidden(id, false);
-                                hub.brain.dock = BrainDock::Corner;
+                                hub.brain.dock_overlay();
                             } else {
                                 hub.brain.set_hidden(id, true);
                             }

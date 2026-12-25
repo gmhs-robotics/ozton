@@ -10,6 +10,16 @@ pub struct ScorePanel {
     pub rows: Vec<(&'static str, String)>,
     pub badges: Vec<(String, Option<Alliance>)>,
 }
+/// A live command at a field-space point in metres (right, forward, up).
+pub struct FieldControl {
+    pub id: &'static str,
+    pub point_m: [f64; 3],
+    pub label: String,
+    pub readout: Option<String>,
+    pub hint: String,
+    pub payload: String,
+}
+
 pub struct Preview {
     pub pieces: Vec<GamePieceSpec>,
     pub score: ScoreRecord,

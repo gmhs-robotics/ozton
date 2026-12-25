@@ -1,7 +1,7 @@
 //! Common field viewport for streamed and recorded telemetry, plus native detached OS windows.
 use std::path::Path;
 
-use ozton_sim_core::field::judging::Finding;
+use ozton_sim_core::ScoreRecord;
 
 use super::{tab::Telemetry, Data, Source};
 use crate::{desktop_replay::Replay, scene, sim_events, App};
@@ -12,7 +12,7 @@ impl Replay {
         rect: emath::Rect,
         data: &Telemetry,
         geometry: &crate::desktop_geometry::Geometry,
-    ) -> Option<(glam::Mat4, Vec<Finding>)> {
+    ) -> Option<(glam::Mat4, Option<ScoreRecord>)> {
         let cfg = &geometry.cfg;
         let assets = geometry.assets.as_deref();
         let robot = geometry.robot();
@@ -65,10 +65,7 @@ impl Replay {
                 screen_plane,
                 colliding,
             )?;
-            let findings = score
-                .filter(|_| self.scoring)
-                .map_or_else(Vec::new, |score| score.referee.findings);
-            return Some((matrix, findings));
+            return Some((matrix, score));
         }
         if let Some(session) = session
             .filter(|_| frame.and_then(|frame| frame.estimate()).is_some() || !data.streaming)

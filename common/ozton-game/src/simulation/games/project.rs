@@ -19,6 +19,18 @@ pub trait Season: Sync + Send {
     fn panel(&self, _state: &serde_json::Value) -> ScorePanel {
         ScorePanel::default()
     }
+    /// Per-simulator display options. These never change the rules or recorded state.
+    fn field_settings(&self, _ui: &mut dyn GameUi, _settings: &mut serde_json::Value) {}
+    /// Available commands for the exact score snapshot used to draw the field.
+    fn field_controls(
+        &self,
+        _state: &serde_json::Value,
+        _settings: &serde_json::Value,
+    ) -> Vec<FieldControl> {
+        Vec::new()
+    }
+    /// Synchronize the inspector selection after the user operates a field control.
+    fn select_control(&self, _plan: &mut serde_json::Value, _control: &FieldControl) {}
     fn controls(
         &self,
         _ui: &mut dyn GameUi,
