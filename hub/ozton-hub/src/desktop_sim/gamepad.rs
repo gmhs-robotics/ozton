@@ -8,7 +8,7 @@ use crate::Form;
 const V5_LINUX: &str = "03000000882800000305000011010000,V5 Game Pad,a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b8,leftshoulder:b4,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,righttrigger:b7,rightx:a2,righty:a3,x:b2,y:b3,platform:Linux,";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Binding<Id> {
+pub(crate) enum Binding<Id> {
     #[default]
     Automatic,
     Unbound,
@@ -16,14 +16,26 @@ enum Binding<Id> {
 }
 
 #[derive(Default)]
-pub(super) struct Gamepads {
+pub(crate) struct Gamepads {
     backend: Option<Result<Box<Gilrs>, String>>,
+}
+
+#[derive(Default)]
+pub(crate) struct Bindings {
     bindings: [Binding<GamepadId>; 2],
     assigned: [Option<GamepadId>; 2],
 }
 
 impl Gamepads {
-    pub fn poll(&mut self) -> [ControllerInput; 2] {
+    pub fn refresh(&mut self) {
+        // Preserve Gilrs IDs and slot assignments across hotplug events.
+        if matches!(self.backend, Some(Err(_))) {
+            self.backend = None;
+        }
+        self.poll();
+    }
+
+    pub fn poll(&mut self) {
         let backend = self.backend.get_or_insert_with(|| {
             GilrsBuilder::new()
                 .add_mappings(V5_LINUX)
@@ -31,23 +43,55 @@ impl Gamepads {
                 .map(Box::new)
                 .map_err(|e| e.to_string())
         });
-        let Ok(pads) = backend else {
-            return [ControllerInput::idle(0), ControllerInput::idle(1)];
-        };
-        while pads.next_event().is_some() {}
-        self.assigned = assign(
+        if let Ok(pads) = backend {
+            while pads.next_event().is_some() {}
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        match &self.backend {
+            Some(Ok(pads)) => pads.gamepads().filter(|(_, pad)| supported(pad)).count(),
+            _ => 0,
+        }
+    }
+
+    pub fn status(&self) -> String {
+        match &self.backend {
+            Some(Ok(_)) => match self.count() {
+                0 => "No HID gamepads detected".into(),
+                1 => "1 HID gamepad connected".into(),
+                n => format!("{n} HID gamepads connected"),
+            },
+            Some(Err(error)) => format!("HID unavailable ({error})"),
+            None => "Checking gamepads…".into(),
+        }
+    }
+}
+
+// Fallback HID mappings can expose phantom axes on keyboards.
+fn supported(pad: &Gamepad<'_>) -> bool {
+    (matches!(pad.mapping_source(), gilrs::MappingSource::SdlMappings)
+        || matches!(pad.vendor_id(), Some(0x28de | 0x2888)))
+        && pad.axis_code(Axis::LeftStickY).is_some()
+        && pad.axis_code(Axis::RightStickX).is_some()
+}
+
+impl Bindings {
+    fn resolve(&self, pads: &Gilrs) -> [Option<GamepadId>; 2] {
+        assign(
             self.bindings,
             self.assigned,
             pads.gamepads()
-                .filter(|(_, pad)| {
-                    // Fallback HID mappings can expose phantom axes on keyboards.
-                    (matches!(pad.mapping_source(), gilrs::MappingSource::SdlMappings)
-                        || matches!(pad.vendor_id(), Some(0x28de | 0x2888)))
-                        && pad.axis_code(Axis::LeftStickY).is_some()
-                        && pad.axis_code(Axis::RightStickX).is_some()
-                })
+                .filter(|(_, pad)| supported(pad))
                 .map(|(id, _)| id),
-        );
+        )
+    }
+
+    pub fn inputs(&mut self, devices: &Gamepads) -> [ControllerInput; 2] {
+        let Some(Ok(pads)) = &devices.backend else {
+            return [ControllerInput::idle(0), ControllerInput::idle(1)];
+        };
+        self.assigned = self.resolve(pads);
         std::array::from_fn(|slot| {
             let mut state = self.assigned[slot]
                 .and_then(|id| pads.connected_gamepad(id))
@@ -58,64 +102,90 @@ impl Gamepads {
         })
     }
 
-    pub fn controls(&mut self, ui: &mut Form) {
-        match &self.backend {
-            Some(Ok(pads)) => {
-                for (slot, label) in ["Primary controller", "Partner controller"]
-                    .into_iter()
-                    .enumerate()
-                {
-                    ui.row(|ui| {
-                        ui.label(label);
-                        let binding = self.bindings[slot];
-                        let pad = self.assigned[slot].and_then(|id| pads.connected_gamepad(id));
-                        let name = pad.as_ref().map_or(
-                            match binding {
-                                Binding::Automatic => "Automatic",
-                                Binding::Gamepad(_) => "Disconnected",
-                                Binding::Unbound if slot == 0 => "Keyboard / virtual",
-                                Binding::Unbound => "Unbound",
-                            },
-                            |pad| pad.name(),
-                        );
-                        ui.menu(name, |ui| {
-                            let binding = &mut self.bindings[slot];
-                            ui.choice(binding, Binding::Automatic, "Automatic");
-                            ui.choice(
-                                binding,
-                                Binding::Unbound,
-                                if slot == 0 {
-                                    "Keyboard / virtual"
-                                } else {
-                                    "Unbound"
-                                },
-                            );
-                            for (id, pad) in pads.gamepads() {
-                                ui.choice(
-                                    binding,
-                                    Binding::Gamepad(id),
-                                    format!("{} ({})", pad.name(), usize::from(id) + 1),
-                                );
-                            }
-                        });
-                        if self.bindings[slot] != binding {
-                            self.assigned[slot] = None;
-                            if matches!(self.bindings[slot], Binding::Gamepad(_))
-                                && self.bindings[slot] == self.bindings[1 - slot]
-                            {
-                                self.bindings[1 - slot] = Binding::Unbound;
-                                self.assigned[1 - slot] = None;
+    pub fn select(&mut self, slot: usize, binding: Binding<GamepadId>) {
+        if self.bindings[slot] == binding {
+            return;
+        }
+        self.bindings[slot] = binding;
+        self.assigned[slot] = None;
+        if matches!(binding, Binding::Gamepad(_)) && self.bindings[1 - slot] == binding {
+            self.bindings[1 - slot] = Binding::Unbound;
+            self.assigned[1 - slot] = None;
+        }
+    }
+
+    pub fn label(&self, devices: &Gamepads, slot: usize) -> String {
+        let binding = self.bindings[slot];
+        let id = match binding {
+            Binding::Automatic => devices
+                .backend
+                .as_ref()
+                .and_then(|backend| backend.as_ref().ok())
+                .and_then(|pads| self.resolve(pads)[slot]),
+            Binding::Gamepad(id) => Some(id),
+            Binding::Unbound => return unbound_label(slot).into(),
+        };
+        if let (Some(id), Some(Ok(pads))) = (id, &devices.backend) {
+            if let Some(pad) = pads.connected_gamepad(id) {
+                return format!("{} ({})", pad.name(), usize::from(id) + 1);
+            }
+            return "Disconnected".into();
+        }
+        "Automatic".into()
+    }
+
+    pub fn choices(
+        &self,
+        devices: &Gamepads,
+        slot: usize,
+    ) -> Vec<(Binding<GamepadId>, String, bool)> {
+        let mut choices = vec![
+            (Binding::Automatic, "Automatic".into()),
+            (Binding::Unbound, unbound_label(slot).into()),
+        ];
+        if let Some(Ok(pads)) = &devices.backend {
+            choices.extend(
+                pads.gamepads()
+                    .filter(|(_, pad)| supported(pad))
+                    .map(|(id, pad)| {
+                        (
+                            Binding::Gamepad(id),
+                            format!("{} ({})", pad.name(), usize::from(id) + 1),
+                        )
+                    }),
+            );
+        }
+        choices
+            .into_iter()
+            .map(|(binding, name)| (binding, name, self.bindings[slot] == binding))
+            .collect()
+    }
+
+    pub fn controls(&mut self, devices: &Gamepads, ui: &mut Form) {
+        ui.weak(devices.status());
+        for (slot, label) in ["Primary", "Partner"].into_iter().enumerate() {
+            ui.scope(slot, |ui| {
+                ui.row(|ui| {
+                    ui.label(label);
+                    ui.menu(self.label(devices, slot), |ui| {
+                        for (binding, name, selected) in self.choices(devices, slot) {
+                            if ui.action(true, selected, name) {
+                                self.select(slot, binding);
                             }
                         }
                     });
-                }
-            }
-            Some(Err(error)) => {
-                ui.label(format!("Gamepad unavailable · {error}"));
-            }
-            None => {}
+                })
+            });
         }
         ui.weak("Keyboard and virtual controls use the primary slot.");
+    }
+}
+
+fn unbound_label(slot: usize) -> &'static str {
+    if slot == 0 {
+        "Keyboard / virtual"
+    } else {
+        "Unbound"
     }
 }
 

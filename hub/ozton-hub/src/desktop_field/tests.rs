@@ -194,3 +194,44 @@ fn closing_a_capture_waits_for_save_before_queuing_replay() {
     field.poll(None, 0.);
     assert!(field.pending_recordings.is_empty());
 }
+
+#[test]
+fn split_and_tiled_views_have_one_controller_destination() {
+    let mut app = crate::App {
+        page: crate::Page::Field,
+        ..Default::default()
+    };
+    let first = app.field.add(Source::Simulation(Default::default()));
+    let second = app.field.add(Source::Simulation(Default::default()));
+    app.field.set_split(super::SplitMode::SplitRight);
+    assert_eq!(app.controller_target(), Some(second));
+    app.field.focus(first);
+    assert_eq!(app.field.visible(), [first, second]);
+    assert_eq!(app.controller_target(), Some(first));
+    app.field.toggle_tiling();
+    let replay = app.field.add(recording("review.log", &[4.0]));
+    assert_eq!(app.field.visible(), [first, second, replay]);
+    assert_eq!(app.controller_target(), None);
+    app.field.focus(second);
+    assert_eq!(app.controller_target(), Some(second));
+    app.page = crate::Page::Robot;
+    assert_eq!(app.controller_target(), None);
+    app.page = crate::Page::Field;
+    app.field.tab_mut(second).unwrap().detached = true;
+    assert_eq!(app.controller_target(), Some(second));
+    assert!(!app.field.visible().contains(&second));
+}
+
+#[test]
+fn comparison_shows_the_inspector_and_yields_to_an_explicit_section() {
+    let mut field = Workspace {
+        inspector_open: Some(false),
+        ..Default::default()
+    };
+    field.open_comparison();
+    assert_eq!(field.inspector_open, Some(true));
+    assert!(field.comparing_poses());
+    field.select_inspector(3);
+    assert_eq!(field.inspector_tab, 3);
+    assert!(!field.comparing_poses());
+}

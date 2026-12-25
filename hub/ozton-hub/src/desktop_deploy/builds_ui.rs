@@ -4,12 +4,12 @@ use gpui_component::input::{Input, InputState};
 
 use super::{
     super::format::{artifact_title, format_bytes, format_relative_ms, short_rev},
-    slot_badge, small_ghost_btn,
+    small_ghost_btn,
 };
 use crate::{
     desktop_deploy::BuildFilter,
-    desktop_shell::{Hub, icons::icon},
-    theme::{Palette, mono_font, ui_px},
+    desktop_shell::{icons::icon, Hub},
+    theme::{mono_font, ui_px, Palette},
 };
 
 impl Hub {
@@ -252,15 +252,15 @@ impl Hub {
                                                 .child(title),
                                         )
                                         .child(if a.logging {
-                                            slot_badge("LOGGING", p.on_action, p.blue)
+                                            div().text_color(p.blue).child("Logging")
                                         } else {
-                                            slot_badge("COMPETITION", p.on_action, p.green)
+                                            div().text_color(p.green).child("Standard")
                                         })
                                         .when(is_latest, |el| {
-                                            el.child(slot_badge("LATEST", p.text, p.panel))
+                                            el.child(div().text_color(p.text).child("Latest"))
                                         })
                                         .when(dirty, |el| {
-                                            el.child(slot_badge("DIRTY", p.yellow, p.panel))
+                                            el.child(div().text_color(p.yellow).child("Modified"))
                                         }),
                                 )
                                 .child(

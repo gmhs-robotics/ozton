@@ -54,16 +54,7 @@ impl Hub {
                 .when(!icon_only, |el| el.child(label))
         };
 
-        let mut group = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_0p5()
-            .p_0p5()
-            .rounded_md()
-            .bg(p.bg)
-            .border_1()
-            .border_color(p.border);
+        let mut group = div().flex().flex_none().items_center().gap_0p5();
 
         if let Some(build) = m.active_build() {
             let sim_tab = build.sim_tab;

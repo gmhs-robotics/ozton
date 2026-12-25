@@ -1,4 +1,5 @@
-//! VEXcode-inspired top-bar Brain and Controller status pills with an expandable popover.
+//! V5 status and connection details.
+mod inputs;
 use ozton_v5::{ControllerLink, DeviceKind};
 
 use super::*;
@@ -38,21 +39,15 @@ impl Hub {
         let ctrl_connected = ctrl_dev.is_some()
             || snap.is_some_and(|s| s.radio_connected || s.controller_battery_pct.is_some());
 
-        let brain_dot = if v5.paused_for_io {
+        let brain_icon_color = if v5.paused_for_io {
             p.yellow
         } else if brain_connected {
             p.green
         } else {
             p.dimmer
         };
-        let brain_icon_color = if brain_connected || v5.paused_for_io {
-            p.text
-        } else {
-            p.dim
-        };
-
         let brain_label = if v5.paused_for_io {
-            "Live USB".to_owned()
+            "Serial busy".to_owned()
         } else if brain_connected {
             let base = snap
                 .and_then(|s| s.brain_name.as_deref())
@@ -69,157 +64,113 @@ impl Hub {
                 snap.and_then(|s| s.brain_battery_pct),
                 snap.and_then(|s| s.running_slot),
             ) {
-                (Some(pct), Some(slot)) => format!("{base} · {pct}% · S{slot}"),
-                (Some(pct), None) => format!("{base} · {pct}%"),
-                (None, Some(slot)) => format!("{base} · S{slot}"),
+                (Some(pct), Some(slot)) => format!("{base}  {pct}%  S{slot}"),
+                (Some(pct), None) => format!("{base}  {pct}%"),
+                (None, Some(slot)) => format!("{base}  S{slot}"),
                 (None, None) => base,
             }
         } else {
             "No Brain".to_owned()
         };
 
-        let brain_tip = if v5.paused_for_io {
-            "Hardware polling paused while Live USB capture or upload is active".to_owned()
-        } else if let Some(s) = snap {
-            format!(
-                "{}{} · click for connected devices",
-                s.product,
-                s.brain_battery_pct
-                    .map_or_else(String::new, |pct| format!(" · {pct}%"))
-            )
-        } else {
-            "No V5 Brain connected · click to inspect ports".to_owned()
-        };
-
-        let ctrl_dot = if v5.paused_for_io && ctrl_dev.is_some() {
+        let hid = self.model.gamepads.count();
+        let ctrl_icon_color = if v5.paused_for_io && ctrl_dev.is_some() {
             p.yellow
-        } else if let Some(s) = snap {
-            match s.link {
-                ControllerLink::ControllerOnly => p.yellow,
-                ControllerLink::Tethered | ControllerLink::Wireless => p.green,
-                ControllerLink::DirectBrain if s.radio_connected => p.green,
-                ControllerLink::DirectBrain => p.dimmer,
-            }
+        } else if hid > 0
+            || snap.is_some_and(|s| {
+                s.radio_connected
+                    || matches!(s.link, ControllerLink::Tethered | ControllerLink::Wireless)
+            })
+        {
+            p.green
         } else if ctrl_connected {
             p.yellow
         } else {
             p.dimmer
         };
-        let ctrl_icon_color = if ctrl_connected { p.text } else { p.dim };
-
-        let ctrl_label = if let Some(s) = snap {
-            let link_tag = match s.link {
-                ControllerLink::Tethered => "USB",
-                ControllerLink::Wireless => "Radio",
-                ControllerLink::ControllerOnly => "No link",
-                ControllerLink::DirectBrain if s.radio_connected => "Radio",
-                ControllerLink::DirectBrain => "None",
-            };
-            let prefix = if ctrl_count > 1 {
-                format!("{ctrl_count} Ctrls")
-            } else if ctrl_connected {
-                let mut text = match s.controller_battery_pct {
-                    Some(pct) => format!("{link_tag} · {pct}%"),
-                    None => link_tag.to_owned(),
-                };
-                if s.has_partner_controller {
-                    text.push_str(" +P");
-                }
-                text
+        let ctrl_label = if hid > 0 {
+            if hid == 1 {
+                "HID gamepad".into()
             } else {
-                "No Ctrl".to_owned()
+                format!("{hid} HID gamepads")
+            }
+        } else if ctrl_count > 1 {
+            format!("{ctrl_count} controllers")
+        } else if ctrl_connected {
+            let link = match snap.map(|s| s.link) {
+                Some(ControllerLink::Wireless) => "Radio",
+                Some(ControllerLink::DirectBrain) if snap.is_some_and(|s| s.radio_connected) => {
+                    "Radio"
+                }
+                Some(ControllerLink::Tethered) => "Tethered",
+                Some(ControllerLink::ControllerOnly) => "Serial (unlinked)",
+                _ => "Serial",
             };
-            prefix
-        } else if ctrl_dev.is_some() {
-            "Ctrl USB".to_owned()
+            let mut text = snap
+                .and_then(|s| s.controller_battery_pct)
+                .map_or_else(|| link.to_owned(), |pct| format!("{link}  {pct}%"));
+            if snap.is_some_and(|s| s.has_partner_controller) {
+                text.push_str(" +P");
+            }
+            text
         } else {
-            "No Ctrl".to_owned()
-        };
-
-        let ctrl_tip = if let Some(s) = snap {
-            format!(
-                "Controller: {}{} · click for details",
-                match s.link {
-                    ControllerLink::Tethered => "tethered to Brain",
-                    ControllerLink::Wireless => "wireless link to Brain",
-                    ControllerLink::ControllerOnly => "connected via USB (no Brain linked)",
-                    ControllerLink::DirectBrain if s.radio_connected => "linked over VEXnet",
-                    ControllerLink::DirectBrain => "not detected",
-                },
-                s.radio_quality
-                    .map_or_else(String::new, |q| format!(" · signal {q}%"))
-            )
-        } else {
-            "No V5 Controller connected · click to inspect ports".to_owned()
+            "No controller".to_owned()
         };
 
         let active = v5.popover_open;
-        let pill = |id: &'static str,
-                    glyph: &'static str,
-                    dot: Rgba,
-                    fg: Rgba,
-                    label: String,
-                    tip: String| {
-            div()
-                .id(id)
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_1p5()
-                .h(ui_px(28.))
-                .px(if compact { px(8.) } else { px(9.) })
-                .rounded_md()
-                .cursor_pointer()
-                .hover(move |s| s.bg(p.raised))
-                .tooltip(move |w, cx| {
-                    gpui_component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
-                })
-                .child(div().size(ui_px(7.)).rounded_full().bg(dot).flex_none())
-                .child(icon(glyph, fg))
-                .when(!compact, |el| {
-                    el.child(
-                        div()
-                            .text_size(ui_px(12.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(fg)
-                            .max_w(ui_px(148.))
-                            .truncate()
-                            .child(label),
-                    )
-                })
-                .on_click(cx.listener(|hub, _, _, cx| {
-                    hub.model.v5.popover_open = !hub.model.v5.popover_open;
-                    hub.menu = None;
-                    cx.notify();
-                }))
-        };
+        let device =
+            |id: &'static str, glyph: &'static str, fg: Rgba, label: String, tip: &'static str| {
+                div()
+                    .id(id)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_1p5()
+                    .h(ui_px(28.))
+                    .px(if compact { px(8.) } else { px(9.) })
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(p.raised))
+                    .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
+                    .child(icon(glyph, fg))
+                    .when(!compact, |el| {
+                        el.child(
+                            div()
+                                .text_size(ui_px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(p.muted)
+                                .max_w(ui_px(148.))
+                                .truncate()
+                                .child(label),
+                        )
+                    })
+                    .on_click(cx.listener(|hub, _, _, cx| {
+                        hub.model.v5.popover_open = !hub.model.v5.popover_open;
+                        hub.menu = None;
+                        cx.notify();
+                    }))
+            };
 
         div()
             .flex()
             .flex_none()
             .items_center()
             .gap_0p5()
-            .p_0p5()
             .rounded_md()
-            .bg(if active { p.raised } else { p.bg })
-            .border_1()
-            .border_color(if active { p.accent } else { p.border })
-            .child(pill(
-                "top-brain-pill",
+            .when(active, |el| el.bg(p.raised))
+            .child(device(
+                "top-brain",
                 "brain",
-                brain_dot,
                 brain_icon_color,
                 brain_label,
-                brain_tip,
+                "V5 serial connections and refresh",
             ))
-            .child(div().w_px().h(ui_px(16.)).bg(p.border))
-            .child(pill(
-                "top-ctrl-pill",
+            .child(device(
+                "top-controller",
                 "controller",
-                ctrl_dot,
                 ctrl_icon_color,
                 ctrl_label,
-                ctrl_tip,
+                "Controller connections and simulator input",
             ))
     }
 
@@ -246,13 +197,11 @@ impl Hub {
         };
 
         let mut card = div()
-            .id("device-popover")
-            .w(ui_px(340.))
-            .max_w(relative(0.92))
+            .flex_none()
             .bg(p.panel)
             .border_1()
             .border_color(p.border)
-            .rounded_xl()
+            .rounded_lg()
             .p_4()
             .flex()
             .flex_col()
@@ -270,18 +219,13 @@ impl Hub {
                 .border_b_1()
                 .border_color(p.border)
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(icon("brain", p.accent))
-                        .child(
-                            div()
-                                .text_size(ui_px(14.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child("V5 Devices"),
-                        ),
+                    div().flex().items_center().gap_2().child(
+                        div()
+                            .text_size(ui_px(14.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child("Devices"),
+                    ),
                 )
                 .child(
                     div()
@@ -302,8 +246,18 @@ impl Hub {
                                 .text_color(p.muted)
                                 .hover(move |s| s.bg(p.raised).text_color(p.text))
                                 .child(icon("refresh", p.muted))
-                                .child("Refresh")
+                                .child(if v5.refreshing() {
+                                    "Refreshing…"
+                                } else {
+                                    "Refresh devices"
+                                })
                                 .on_click(cx.listener(|hub, _, _, cx| {
+                                    for tab in &mut hub.model.field.tabs {
+                                        if let Source::Usb(live) = &mut tab.source {
+                                            live.invalidate_devices();
+                                        }
+                                    }
+                                    hub.model.gamepads.refresh();
                                     hub.model.v5.trigger_refresh();
                                     cx.notify();
                                 })),
@@ -327,6 +281,15 @@ impl Hub {
                 ),
         );
 
+        card = card.child(self.simulator_inputs(p, cx)).child(
+            div()
+                .border_t_1()
+                .border_color(p.border)
+                .pt_3()
+                .text_size(ui_px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("V5 serial"),
+        );
         if v5.paused_for_io {
             card = card.child(
                 div()
@@ -389,7 +352,7 @@ impl Hub {
             if let Some(ch) = s.radio_channel {
                 let sig = s
                     .radio_quality
-                    .map_or_else(String::new, |q| format!(" · {q}%"));
+                    .map_or_else(String::new, |q| format!("  {q}%"));
                 details = details.child(status_row(
                     "Radio",
                     format!("{}{sig}", channel_label(ch)),
@@ -434,8 +397,8 @@ impl Hub {
                 };
                 let slot_num = slot.slot;
                 let tip = slot.name.as_deref().map_or_else(
-                    || format!("Slot {slot_num} · Empty"),
-                    |n| format!("Slot {slot_num} · {n}"),
+                    || format!("Slot {slot_num}  Empty"),
+                    |n| format!("Slot {slot_num}  {n}"),
                 );
                 strip = strip.child(
                     div()
@@ -476,22 +439,15 @@ impl Hub {
                             .text_size(ui_px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.dim)
-                            .child("BRAIN SLOTS (CLICK TO TARGET)"),
+                            .child("Choose upload slot"),
                     )
                     .child(strip),
             );
         } else if v5.devices.is_empty() {
-            card = card.child(
-                div()
-                    .p_3()
-                    .rounded_lg()
-                    .bg(p.bg)
-                    .border_1()
-                    .border_color(p.border)
-                    .text_size(ui_px(12.))
-                    .text_color(p.dim)
-                    .child("Plug in a V5 Brain or Controller over USB to inspect slots, battery, and smart ports automatically."),
-            );
+            card =
+                card.child(div().text_size(ui_px(13.)).text_color(p.muted).child(
+                    "Connect a Brain or V5 Controller over USB for uploads and diagnostics.",
+                ));
         }
 
         // Raw USB port list
@@ -568,7 +524,7 @@ impl Hub {
                 .text_color(p.text)
                 .hover(move |s| s.border_color(p.outline))
                 .child(icon("chip", p.accent))
-                .child("Open Firmware & slots")
+                .child("Firmware and slots")
                 .on_click(cx.listener(|hub, _, _, cx| {
                     hub.model.v5.popover_open = false;
                     hub.model.page = Page::Deploy;
@@ -591,9 +547,20 @@ impl Hub {
                 div()
                     .flex()
                     .justify_end()
-                    .pt(px(52.))
+                    .h_full()
+                    .pt(ui_px(52.))
+                    .pb_3()
                     .pr(ui_px(16.))
-                    .child(card),
+                    .items_start()
+                    .child(
+                        div()
+                            .id("device-popover")
+                            .w(ui_px(390.))
+                            .max_w(relative(0.96))
+                            .max_h_full()
+                            .overflow_y_scroll()
+                            .child(card),
+                    ),
             )
     }
 }

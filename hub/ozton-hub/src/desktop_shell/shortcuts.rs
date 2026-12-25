@@ -82,6 +82,15 @@ impl Hub {
             return;
         }
         let k = &e.keystroke;
+        if self.model.v5.popover_open {
+            if k.key == "escape" {
+                self.model.v5.popover_open = false;
+                self.focus.focus(window, cx);
+                cx.stop_propagation();
+                cx.notify();
+            }
+            return;
+        }
         let viewport_focused = self.viewport_focused(window);
         let m = &mut self.model;
         if k.key == "escape" {
@@ -99,7 +108,6 @@ impl Hub {
             self.menu = None;
             self.context_menu = None;
             self.appearance.dialog = None;
-            m.v5.popover_open = false;
             m.command = None;
             self.palette.was_open = false;
             m.show_new = false;

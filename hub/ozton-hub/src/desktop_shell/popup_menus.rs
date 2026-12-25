@@ -42,9 +42,15 @@ pub(super) fn popup_button(
                         run,
                         ..
                     } => {
-                        let item = match glyph.filter(|_| !active) {
+                        let item = match glyph {
                             Some(glyph) => {
-                                let color = if enabled { p.muted } else { p.dim };
+                                let color = if active {
+                                    p.accent
+                                } else if enabled {
+                                    p.muted
+                                } else {
+                                    p.dim
+                                };
                                 let accessible_label = label.clone();
                                 PopupMenuItem::element(move |_, _| {
                                     div()
@@ -59,8 +65,7 @@ pub(super) fn popup_button(
                             None => PopupMenuItem::new(label),
                         };
                         let hub = hub.clone();
-                        item.checked(active)
-                            .disabled(!enabled)
+                        item.disabled(!enabled)
                             .when(danger, PopupMenuItem::danger)
                             .on_click(move |_, w, cx| {
                                 _ = hub.update(cx, |hub, cx| {
@@ -117,12 +122,10 @@ impl Hub {
             .enabled(enabled)
         };
         vec![
-            source(
-                "Open recording…",
-                "record",
-                !self.model.recordings.busy(),
-                Model::open_recording,
-            ),
+            act("Open recording…", Some("record"), None, |hub, _, _| {
+                hub.model.open_recording()
+            })
+            .enabled(!self.model.recordings.busy()),
             source("USB robot", "usb", true, |m| {
                 m.field.add(Source::Usb(Default::default()));
             }),
@@ -175,6 +178,46 @@ impl Hub {
         items.push(act("Connected devices", Some("usb"), None, |hub, _, _| {
             hub.model.v5.popover_open = true;
         }));
+        items.push(MenuItem::Header("Firmware"));
+        if let Some(build) = self.model.active_build() {
+            let tab = build.sim_tab;
+            items.push(act(
+                "Cancel build or transfer",
+                Some("stop"),
+                None,
+                move |hub, _, _| {
+                    hub.model.cancel_active_build(tab);
+                },
+            ));
+        } else {
+            let slot = self.model.deployment.target_slot();
+            let pipeline = self.model.pipeline_blocked().is_none();
+            items.push(
+                act("Build", Some("build"), None, |hub, _, _| {
+                    hub.model.start_build()
+                })
+                .enabled(self.model.build_blocked().is_none()),
+            );
+            items.push(
+                act(
+                    format!("Upload to slot {slot}"),
+                    Some("upload"),
+                    None,
+                    |hub, _, _| hub.model.start_upload(),
+                )
+                .enabled(pipeline),
+            );
+            items.push(
+                act(
+                    format!("Run in slot {slot}"),
+                    Some("play"),
+                    None,
+                    |hub, _, _| hub.model.start_run(),
+                )
+                .enabled(pipeline),
+            );
+        }
+        items.push(MenuItem::Separator);
         items.push(toggle("Terminal", self.model.terminal.open, |hub, _, _| {
             hub.model.terminal.toggle();
         }));

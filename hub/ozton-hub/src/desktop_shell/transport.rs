@@ -134,7 +134,15 @@ impl Hub {
                 )
                 .bg(p.accent),
             )
-            .child(clock(r.t));
+            .child(clock(r.t).id(("replay-position", id)).when(compact, |el| {
+                el.tooltip(move |w, cx| {
+                    gpui_component::tooltip::Tooltip::new(format!(
+                        "Duration {}",
+                        timestamp(duration)
+                    ))
+                    .build(w, cx)
+                })
+            }));
         let speed_focus = focus_pane.clone();
         let right = div()
             .flex()

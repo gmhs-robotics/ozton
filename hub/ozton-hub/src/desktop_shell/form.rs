@@ -154,43 +154,37 @@ impl<'a, 'b> Form<'a, 'b> {
         let node = div()
             .id(("action", key))
             .flex_none()
+            .py_1()
+            .rounded_md()
             .when_else(
                 toggle,
                 |el| {
-                    el.flex()
-                        .items_center()
-                        .gap_2()
-                        .py_1()
-                        .rounded_md()
-                        .child(
-                            div()
-                                .size(ui_px(16.))
-                                .flex_none()
-                                .rounded_sm()
-                                .border_1()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .border_color(if active { p.accent } else { p.outline })
-                                .bg(if active { p.accent } else { p.bg })
-                                .when(active, |el| {
-                                    el.child(super::icons::icon_sized("check", p.on_action, 13.))
-                                }),
-                        )
-                        .child(div().min_w_0().child(label.clone()))
+                    el.flex().items_center().gap_2().child(
+                        div()
+                            .size(ui_px(16.))
+                            .flex_none()
+                            .rounded_sm()
+                            .border_1()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .border_color(if active { p.accent } else { p.outline })
+                            .bg(if active { p.accent } else { p.bg })
+                            .when(active, |el| {
+                                el.child(super::icons::icon_sized("check", p.on_action, 13.))
+                            }),
+                    )
                 },
                 |el| {
                     el.px_2()
-                        .py_1()
-                        .rounded_md()
                         .border_1()
                         .bg(if active { p.accent } else { p.raised })
                         .border_color(if active { p.accent } else { p.border })
                         .text_color(if active { p.on_action } else { p.text })
                         .font_weight(FontWeight::MEDIUM)
-                        .child(label.clone())
                 },
             )
+            .child(div().min_w_0().child(label))
             .when(!enabled, |el| el.opacity(0.46))
             .when(enabled, |el| {
                 el.cursor_pointer()

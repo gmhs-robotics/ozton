@@ -10,6 +10,14 @@ static UI_FONT: OnceLock<String> = OnceLock::new();
 static MONO_FONT: OnceLock<String> = OnceLock::new();
 
 pub fn init_fonts(cx: &App) {
+    if let Err(err) = cx
+        .text_system()
+        .add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!(
+            "../../assets/Inter.ttf"
+        ))])
+    {
+        crate::desktop_journal::event("ERROR", "fonts", format!("Could not load Inter: {err}"));
+    }
     let available = cx.text_system().all_font_names();
     let pick = |candidates: &[&str], fallback: &str| {
         candidates
@@ -20,9 +28,8 @@ pub fn init_fonts(cx: &App) {
     };
     let _ = UI_FONT.set(pick(
         &[
-            "Geist",
-            "Inter",
             "SF Pro Text",
+            "Inter",
             "Segoe UI",
             "Noto Sans",
             "Liberation Sans",
@@ -31,13 +38,12 @@ pub fn init_fonts(cx: &App) {
     ));
     let _ = MONO_FONT.set(pick(
         &[
-            "Geist Mono",
-            "JetBrains Mono",
-            "JetBrainsMono Nerd Font Mono",
-            "CaskaydiaCove Nerd Font Mono",
             "SF Mono",
-            "Cascadia Mono",
+            "Menlo",
+            "Consolas",
             "Liberation Mono",
+            "Cascadia Mono",
+            "JetBrains Mono",
         ],
         "monospace",
     ));
@@ -52,11 +58,11 @@ pub fn apply_fonts(cx: &mut App) {
 }
 
 pub fn ui_font() -> &'static str {
-    UI_FONT.get().map_or("Geist", String::as_str)
+    UI_FONT.get().map_or("Inter", String::as_str)
 }
 
 pub fn mono_font() -> &'static str {
-    MONO_FONT.get().map_or("Geist Mono", String::as_str)
+    MONO_FONT.get().map_or("monospace", String::as_str)
 }
 
 /// Syncs `gpui_component::Theme` colors with the resolved Ozton `Palette` so

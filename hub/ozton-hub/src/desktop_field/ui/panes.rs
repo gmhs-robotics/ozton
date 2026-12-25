@@ -60,11 +60,15 @@ impl Tab {
         }
     }
 
-    pub(super) fn control_section(&mut self, ui: &mut Form) {
+    pub(super) fn control_section(
+        &mut self,
+        ui: &mut Form,
+        pads: &crate::desktop_sim::gamepad::Gamepads,
+    ) {
         match &self.data {
             Some(Data::Telemetry(data)) => {
                 if let Source::Simulation(sim) = &mut self.source {
-                    sim.controls_panel(ui, data.session.is_some());
+                    sim.controls_panel(ui, data.session.is_some(), pads);
                 } else if let Source::Usb(live) = &self.source {
                     ui.panel(|ui| live.inspector(ui));
                 }

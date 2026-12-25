@@ -172,8 +172,8 @@ impl Hub {
         }
         if ids.len() == 2 {
             let ratio = self.model.prefs.split_ratio();
-            let first = self.pane(ids[0], p, w, cx);
-            let second = self.pane(ids[1], p, w, cx);
+            let first = self.labeled_pane(ids[0], p, w, cx);
+            let second = self.labeled_pane(ids[1], p, w, cx);
             let first_wrap = div()
                 .flex()
                 .flex_none()
@@ -203,11 +203,53 @@ impl Hub {
             let second_wrap = div().flex().flex_1().min_w_0().min_h_0().child(second);
             return host.child(first_wrap).child(splitter).child(second_wrap);
         }
+        let tiled = ids.len() > 1;
         for id in ids {
-            host = host.child(self.pane(id, p, w, cx));
+            host = host.child(if tiled {
+                self.labeled_pane(id, p, w, cx)
+            } else {
+                self.pane(id, p, w, cx)
+            });
         }
         host
     }
+
+    fn labeled_pane(&mut self, id: u64, p: Palette, w: &mut Window, cx: &mut Context<Self>) -> Div {
+        let Some(tab) = self.model.field.tabs.iter().find(|t| t.id == id) else {
+            return div();
+        };
+        let active = self.model.field.active == Some(id);
+        let drives = self.model.controller_target() == Some(id);
+        let label = div()
+            .id(("pane-title", id))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_2()
+            .h(crate::theme::ui_px(27.))
+            .px_2()
+            .bg(if active { p.raised } else { p.panel })
+            .text_size(crate::theme::ui_px(12.))
+            .text_color(if active { p.text } else { p.muted })
+            .cursor_pointer()
+            .hover(move |el| el.bg(p.raised))
+            .when(drives, |el| el.child(icon("controller", p.accent)))
+            .child(div().min_w_0().truncate().child(tab.title()))
+            .on_click(cx.listener(move |hub, _, w, cx| {
+                hub.model.field.focus(id);
+                hub.focus.focus(w, cx);
+                cx.notify();
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(label)
+            .child(self.pane(id, p, w, cx))
+    }
+
     pub(super) fn pane(
         &mut self,
         id: u64,

@@ -52,7 +52,7 @@ Resolve each role through the active mode. Resolve action, focus, and selection 
 
 Keep alliance colors independent of UI state. Give each status a label and shape, with an error description alongside its red indicator. Target 4.5:1 contrast for ordinary text and 3:1 for controls and focus indicators against adjacent surfaces.
 
-Use platform sans for reading surfaces and Override Pixel for short desktop display labels where available. Preserve existing font preferences. Desktop size and line-height targets are 22/28 for titles, 15/22 for body, 13/18 for metadata, and 18/24 for key values. On iOS use semantic Dynamic Type styles, including Title 2, Body, and Footnote. Use monospaced digits for live values, reserve digit width, right-align numbers, and show units. Display missing readings as an em dash with the accessible label “Unavailable.”
+Use the platform sans serif for reading surfaces. Hub prefers SF Pro Text on macOS and bundles Inter for other desktops. Reserve Override Pixel for short display labels. Preserve existing font preferences. Desktop size and line-height targets are 22/28 for titles, 15/22 for body, 13/18 for metadata, and 18/24 for key values. On iOS use semantic Dynamic Type styles, including Title 2, Body, and Footnote. Use monospaced digits for live values, reserve digit width, right-align numbers, and show units. Display missing readings as an em dash with the accessible label “Unavailable.”
 
 ## Components
 

@@ -7,7 +7,7 @@ impl Hub {
                 .text_size(ui_px(11.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.dim)
-                .child("RECENT PROJECTS"),
+                .child("Recent projects"),
         );
         for (i, path) in self.model.prefs.recent.iter().cloned().enumerate() {
             let folder = path.parent().unwrap_or(&path);

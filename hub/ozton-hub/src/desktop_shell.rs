@@ -224,7 +224,7 @@ impl Render for Hub {
                 .as_ref()
                 .map_or_else(Vec::new, |proj| proj.all_robot_tags()),
         );
-        if self.menu.is_some() || self.settings.open {
+        if self.menu.is_some() || self.settings.open || m.v5.popover_open {
             self.keys.active = false;
             self.keys.pressed.clear();
             self.fields.held = None;
@@ -264,7 +264,7 @@ impl Render for Hub {
             .bg(p.bg)
             .text_color(p.text)
             .font_family(crate::theme::ui_font())
-            .text_size(crate::theme::ui_px(13.))
+            .text_size(crate::theme::ui_px(14.))
             .when_some(panel_drag_target, |el, target| {
                 el.cursor(if target.is_horizontal_resize() {
                     CursorStyle::ResizeLeftRight
