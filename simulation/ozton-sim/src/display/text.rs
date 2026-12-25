@@ -3,6 +3,7 @@ use core::ffi::{VaList, c_char, c_int};
 use super::{W, display, glyphs::TextStyle};
 
 unsafe extern "C" {
+    #[cfg_attr(target_env = "msvc", link_name = "ozton_sim_vsnprintf")]
     fn vsnprintf(
         output: *mut c_char,
         size: usize,
