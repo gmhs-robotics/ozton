@@ -29,6 +29,9 @@ impl Feedback {
     pub fn showing_details(&self) -> bool {
         self.details
     }
+    pub fn dismiss_details(&mut self) {
+        self.details = false;
+    }
     pub fn has_error(&self) -> bool {
         self.last_error.is_some()
     }
@@ -123,9 +126,11 @@ impl Feedback {
                 }
             }
         }
-        if ui.button("Close") {
-            self.details = false;
-        }
+        ui.dialog_actions(|ui| {
+            if ui.button("Close") {
+                self.dismiss_details();
+            }
+        });
     }
 }
 

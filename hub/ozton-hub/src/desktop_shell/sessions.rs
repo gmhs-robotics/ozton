@@ -1,4 +1,6 @@
+use gpui_component::button::Button;
 use navigator::{button, source_glyph};
+use popup_menus::popup_button;
 
 use super::*;
 use crate::theme::ui_px;
@@ -59,11 +61,15 @@ impl Hub {
             .border_color(p.border)
             .pr_2()
             .child(tabs)
-            .child(button("add", "plus", "Source", p, cx, |hub| {
-                hub.menu = Some(Menu::Source)
-            }))
-            .child(button("layout", "split", "", p, cx, |hub| {
-                hub.menu = Some(Menu::Layout)
-            }))
+            .child(self.source_button("add", true, p, cx))
+            .child(popup_button(
+                Button::new("layout")
+                    .tooltip("Session layout")
+                    .child(icon("split", p.muted)),
+                Anchor::TopRight,
+                Self::layout_menu_items,
+                p,
+                cx,
+            ))
     }
 }

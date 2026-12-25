@@ -1,0 +1,188 @@
+//! Anchored command menus for the workspace controls.
+use super::{
+    context_menu::{act, toggle, MenuItem},
+    *,
+};
+use crate::{desktop_commands::Action, theme::ui_px};
+mod layout;
+
+use gpui_component::{
+    button::{Button, ButtonVariants},
+    menu::{DropdownMenu, PopupMenuItem},
+    IconName,
+};
+
+pub(super) fn popup_button(
+    trigger: Button,
+    anchor: Anchor,
+    build_items: fn(&Hub) -> Vec<MenuItem>,
+    p: Palette,
+    cx: &Context<Hub>,
+) -> impl IntoElement {
+    let hub = cx.entity().downgrade();
+    let focus_owner = hub.clone();
+    trigger
+        .ghost()
+        .h(ui_px(32.))
+        .dropdown_menu_with_anchor(anchor, move |mut menu, _, cx| {
+            let Some(owner) = hub.upgrade() else {
+                return menu;
+            };
+            let items = build_items(owner.read(cx));
+            let scrollable = items.len() > 10;
+            for item in items {
+                let item = match item {
+                    MenuItem::Header(label) => PopupMenuItem::label(label),
+                    MenuItem::Separator => PopupMenuItem::separator(),
+                    MenuItem::Action {
+                        label,
+                        glyph,
+                        active,
+                        enabled,
+                        danger,
+                        run,
+                        ..
+                    } => {
+                        let item = match glyph.filter(|_| !active) {
+                            Some(glyph) => {
+                                let color = if enabled { p.muted } else { p.dim };
+                                let accessible_label = label.clone();
+                                PopupMenuItem::element(move |_, _| {
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(icon(glyph, color))
+                                        .child(label.clone())
+                                })
+                                .accessibility_label(accessible_label)
+                            }
+                            None => PopupMenuItem::new(label),
+                        };
+                        let hub = hub.clone();
+                        item.checked(active)
+                            .disabled(!enabled)
+                            .when(danger, PopupMenuItem::danger)
+                            .on_click(move |_, w, cx| {
+                                _ = hub.update(cx, |hub, cx| {
+                                    run(hub, w, cx);
+                                    cx.notify();
+                                });
+                            })
+                    }
+                };
+                menu = menu.item(item);
+            }
+            menu.scrollable(scrollable)
+        })
+        .on_open_change(move |open, _, cx| {
+            if *open {
+                _ = focus_owner.update(cx, |hub, _| {
+                    hub.keys.pressed.clear();
+                    hub.fields.held = None;
+                });
+            }
+        })
+}
+
+impl Hub {
+    pub(super) fn source_button(
+        &self,
+        id: &'static str,
+        labeled: bool,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        popup_button(
+            Button::new(id)
+                .icon(IconName::Plus)
+                .tooltip("Add source")
+                .when(labeled, |button| {
+                    button.label("Source").child(icon("down", p.dim))
+                }),
+            Anchor::TopRight,
+            Self::source_menu_items,
+            p,
+            cx,
+        )
+    }
+
+    pub(super) fn source_menu_items(&self) -> Vec<MenuItem> {
+        let source = |label, glyph, enabled, add: fn(&mut Model)| {
+            act(label, Some(glyph), None, move |hub, _, _| {
+                let m = &mut hub.model;
+                add(m);
+                m.page = Page::Field;
+                m.field.hide_sidebar = false;
+                m.field.show_inspector_drawer = true;
+            })
+            .enabled(enabled)
+        };
+        vec![
+            source(
+                "Open recording…",
+                "record",
+                !self.model.recordings.busy(),
+                Model::open_recording,
+            ),
+            source("USB robot", "usb", true, |m| {
+                m.field.add(Source::Usb(Default::default()));
+            }),
+            source("Simulation", "sim", self.model.project.is_some(), |m| {
+                m.field.add(Source::Simulation(Default::default()));
+            }),
+            source("Phone camera", "camera", true, |m| {
+                m.field.add_phone();
+            }),
+        ]
+    }
+
+    pub(super) fn project_menu_items(&self) -> Vec<MenuItem> {
+        Action::FILE
+            .into_iter()
+            .map(|action| {
+                act(action.label(), None, None, move |hub, _, _| {
+                    action.run(&mut hub.model)
+                })
+                .enabled(action.enabled(&self.model))
+            })
+            .collect()
+    }
+
+    pub(super) fn navigation_menu_items(&self) -> Vec<MenuItem> {
+        let mut items = vec![MenuItem::Header("Workspace")];
+        items.extend(Page::ALL.into_iter().map(|page| {
+            toggle(page.label(), page == self.model.page, move |hub, _, _| {
+                hub.model.page = page
+            })
+        }));
+        if !self.model.field.tabs.is_empty() {
+            items.push(MenuItem::Separator);
+            items.push(MenuItem::Header("Sources"));
+            items.extend(self.model.field.tabs.iter().map(|tab| {
+                let id = tab.id;
+                toggle(
+                    tab.title(),
+                    self.model.page == Page::Field && self.model.field.active == Some(id),
+                    move |hub, _, _| {
+                        hub.model.page = Page::Field;
+                        hub.model.field.focus(id);
+                    },
+                )
+            }));
+        }
+        items.push(MenuItem::Separator);
+        items.extend(self.source_menu_items());
+        items.push(MenuItem::Separator);
+        for (label, section) in [
+            ("Settings", settings::SettingsSection::General),
+            ("Diagnostics", settings::SettingsSection::Diagnostics),
+            ("Keybindings", settings::SettingsSection::Keybindings),
+        ] {
+            items.push(act(label, None, None, move |hub, w, cx| {
+                hub.open_settings(section, w, cx)
+            }));
+        }
+        items
+    }
+}

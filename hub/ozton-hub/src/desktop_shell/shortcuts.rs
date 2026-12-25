@@ -85,6 +85,16 @@ impl Hub {
         let viewport_focused = self.viewport_focused(window);
         let m = &mut self.model;
         if k.key == "escape" {
+            if self.menu.take().is_some() || m.modal_open() && m.command.is_none() {
+                m.show_new = false;
+                m.pending_quit = false;
+                m.pending_project = None;
+                m.feedback.dismiss_details();
+                self.focus.focus(window, cx);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             m.behaviors.view.cancel();
             self.menu = None;
             self.context_menu = None;
