@@ -8,7 +8,7 @@ use super::{
     FieldSpec,
     contact_materials::{MaterialHooks, collider_material},
 };
-use crate::{ColliderShape, ContactMaterial, GamePieceSpec};
+use crate::{ColliderShape, GamePieceSpec};
 
 pub(super) const G: f64 = crate::engineering::imu::STANDARD_GRAVITY_M_S2;
 
@@ -188,7 +188,7 @@ impl PhysicsScene {
                     collider_material(
                         builder,
                         GOAL + i as u128,
-                        ContactMaterial::FIELD_PLASTIC,
+                        crate::engineering::surfaces::GOAL,
                         false,
                     ),
                     None,
@@ -200,14 +200,19 @@ impl PhysicsScene {
             // of the perimeter body. Keep the seats separate from that body.
             for seat in t.seats() {
                 self.sim.insert_collider(
-                    collider_material(seat, WALL, ContactMaterial::STEEL, false),
+                    collider_material(seat, WALL, crate::engineering::surfaces::TOGGLE_SEAT, false),
                     None,
                 );
             }
             let (body, shape, hinge) = t.builders();
             let (bar, _) = self.sim.insert(
                 body,
-                collider_material(shape, TOGGLE_BASE + i as u128, ContactMaterial::ABS, false),
+                collider_material(
+                    shape,
+                    TOGGLE_BASE + i as u128,
+                    crate::engineering::surfaces::TOGGLE,
+                    false,
+                ),
             );
             self.sim.insert_impulse_joint(ground, bar, hinge);
             self.toggles.push(bar);

@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::engineering::motor;
 
-const V5_PID_PERIOD_S: f64 = 0.010; // V5 Smart Motor internal 100 Hz control loop
-const TAU_ELEC_S: f64 = 0.012; // Armature + H-bridge current/voltage lag (s)
+const V5_PID_PERIOD_S: f64 = motor::PID_PERIOD_S;
+const TAU_ELEC_S: f64 = motor::ELECTRICAL_LAG_S;
 pub const MOTOR_AMBIENT_TEMP_C: f64 = motor::MOTOR_AMBIENT_TEMP_C;
 const MOTOR_MAX_TEMP_C: f64 = motor::MOTOR_MAX_TEMP_C;
 

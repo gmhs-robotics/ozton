@@ -81,7 +81,7 @@ impl SpurGear {
         match self.series {
             GearSeries::HighStrength => hs::material(self.teeth),
             GearSeries::HighStrengthV2 => hs_v2::material(self.teeth),
-            GearSeries::LowStrength => MaterialKind::ACETAL_DELRIN,
+            GearSeries::LowStrength => standard::material(self.teeth),
         }
     }
 

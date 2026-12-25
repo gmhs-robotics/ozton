@@ -1,0 +1,6 @@
+# Nominal elastomer coefficients. Verify force against measured data before tuning.
+name = "Natural crepe rubber"
+c1_mpa = 0.145
+c2_mpa = 0.075
+gent_jm = 75.0
+max_working_stretch = 4.0

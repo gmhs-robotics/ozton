@@ -6,7 +6,7 @@ use super::{
     LoopGeometry, RubberBand,
     loop_geometry::{SPAN_POINTS, SPAN_SEGMENTS},
 };
-use crate::{materials::MaterialKind, physics::CONTACT_TOLERANCE_M};
+use crate::{engineering::bulk, physics::CONTACT_TOLERANCE_M};
 
 mod routing;
 #[cfg(test)]
@@ -79,7 +79,7 @@ impl InstalledBand {
         let particle_mass_kg = (2.0 * rest_span_m + 4.0 * geometry.radius_m)
             * PI
             * geometry.radius_m.powi(2)
-            * MaterialKind::RUBBER_TPU.density_kg_m3()
+            * bulk::BANDS.density_kg_m3()
             / num_points as f64;
         let links: Vec<_> = (0..num_points as u32)
             .map(|i| [i, (i + 1) % num_points as u32])

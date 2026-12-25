@@ -1,0 +1,8 @@
+order = 20
+brand = "office_depot"
+label = "Office Depot #105 (5\" × 5/8\" HD)"
+short_label = "OD #105"
+compound = "crepe"
+flat_length_in = 5.0
+width_in = 0.625
+thickness_in = 0.0625

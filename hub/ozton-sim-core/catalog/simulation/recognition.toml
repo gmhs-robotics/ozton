@@ -1,0 +1,7 @@
+ignore = [
+    "screw", "hex nut", "nylock", "keps", "washer", "spacer", "standoff",
+    "connector pin", "shaft collar", "shaft insert", "gear insert", "shaft adapter",
+    "bearing", "retainer", "battery clip",
+]
+accessories = ["mount", "bracket", "cover", "holder", "plate", "cartridge"]
+unsupported = ["mecanum", "bevel gear", "worm gear", "worm wheel", "rack gear", "sprocket"]

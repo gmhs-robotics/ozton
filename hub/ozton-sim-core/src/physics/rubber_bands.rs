@@ -5,7 +5,7 @@ use super::{
     robot::RobotPhysics,
     world::{ROBOT, collider, pose},
 };
-use crate::{ContactMaterial, SimRobotSpec, components::mechanical::rubber_band::InstalledBand};
+use crate::{SimRobotSpec, components::mechanical::rubber_band::InstalledBand};
 
 impl RobotPhysics {
     pub(super) fn install_supported_band_loops(
@@ -74,7 +74,7 @@ impl RobotPhysics {
                             InteractionTestMode::And,
                         )),
                     ROBOT,
-                    ContactMaterial::TRACTION_RUBBER,
+                    crate::engineering::surfaces::BANDS,
                     false,
                     false,
                 )

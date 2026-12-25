@@ -6,7 +6,7 @@
 
 use ozton_sim_core::{
     components::mechanical::{gears::SpurGear, wheels::WheelSize},
-    engineering::cad,
+    engineering::{bulk, cad},
     vex_specs::{
         MaterialKind, VEX_BATTERY_MASS_KG, VEX_BRAIN_MASS_KG, vex_cad_sensor_mass_kg,
         vex_motor_mass_kg,
@@ -79,33 +79,29 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
     if has(&["steel"]) {
         return (MaterialKind::STEEL, MassCategory::Steel);
     }
-    if has(&[
-        "aluminum",
-        "aluminium",
-        "6061",
-        "7075",
-        "c-channel",
-        "c channel",
-    ]) || matches!(p.component, Component::Channel)
-    {
+    if has(&["aluminum", "aluminium", "6061", "7075"]) {
         return (MaterialKind::ALUMINUM6061, MassCategory::Aluminum);
     }
     if has(&["standoff"]) && !has(&["nylon", "plastic", "delrin"]) {
         return (MaterialKind::ALUMINUM6061, MassCategory::Aluminum);
     }
-    if matches!(p.component, Component::Shaft)
-        || has(&[
-            "screw",
-            "bolt",
-            "nylock",
-            "hex nut",
-            "keps",
-            "washer",
-            "shaft collar",
-            "connector pin",
-            "retainer",
-        ])
-    {
+    if matches!(p.component, Component::Channel) {
+        return (bulk::CHANNEL, MassCategory::Aluminum);
+    }
+    if matches!(p.component, Component::Shaft) {
+        return (bulk::SHAFT, MassCategory::Steel);
+    }
+    if has(&[
+        "screw",
+        "bolt",
+        "nylock",
+        "hex nut",
+        "keps",
+        "washer",
+        "shaft collar",
+        "connector pin",
+        "retainer",
+    ]) {
         return (MaterialKind::STEEL, MassCategory::Steel);
     }
     if has(&["nylon"]) {
@@ -113,10 +109,17 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
     }
     if let Component::Gear(series, teeth) = p.component {
         let gear = SpurGear { series, teeth };
-        if !has(&["acetal", "delrin", "pom", "plastic"]) && gear.material() == MaterialKind::STEEL {
-            return (MaterialKind::STEEL, MassCategory::Steel);
-        }
-        return (MaterialKind::ACETAL_DELRIN, MassCategory::PlasticsAndGears);
+        let material = if has(&["acetal", "delrin", "pom", "plastic"]) {
+            MaterialKind::ACETAL_DELRIN
+        } else {
+            gear.material()
+        };
+        let category = if material == MaterialKind::STEEL {
+            MassCategory::Steel
+        } else {
+            MassCategory::PlasticsAndGears
+        };
+        return (material, category);
     }
     if has(&[
         "acetal",
@@ -145,7 +148,13 @@ pub(crate) fn classify_material(p: &Part) -> (MaterialKind, MassCategory) {
     if has(&["abs"]) {
         return (MaterialKind::ABS, MassCategory::CustomOnshape);
     }
-    if p.is_flex || has(&["rubber", "tpu", "silicone", "flex"]) {
+    if p.is_flex {
+        return (
+            p.stock.and_then(|s| s.material).unwrap_or(bulk::FLEX),
+            MassCategory::PlasticsAndGears,
+        );
+    }
+    if has(&["rubber", "tpu", "silicone", "flex"]) {
         return (MaterialKind::RUBBER_TPU, MassCategory::PlasticsAndGears);
     }
 
@@ -175,7 +184,8 @@ impl Mass {
         // 1. Official VEX component weights (internal motors/cells/rollers aren't solid single-density CAD).
         let vex_mass = match p.component {
             Component::Motor(gs) => Some(vex_motor_mass_kg(gs)),
-            Component::Wheel(..) if p.is_flex => None,
+            Component::Wheel(..) if p.is_flex => p.stock.and_then(|s| s.mass_kg),
+            Component::Gear(..) => p.stock.and_then(|s| s.mass_kg),
             Component::Wheel(kind, r) => p
                 .wheel_size
                 .or_else(|| WheelSize::nominal(kind, r))

@@ -4,11 +4,37 @@ use std::{env, fs, path::PathBuf};
 mod parameters;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = "catalog/game.toml";
-    println!("cargo:rerun-if-changed={path}");
-    let source = fs::read_to_string(path).map_err(|err| format!("{path}: {err}"))?;
+    println!("cargo:rerun-if-changed=catalog");
+    let mut game: toml::Table = fs::read_to_string("catalog/game.toml")?.parse()?;
+    // Only the original parts need legacy prefixes. New files get their own module.
+    for (part, table) in parameters::files("catalog/override")? {
+        if !matches!(part.as_str(), "goal" | "piece" | "cup" | "pin") {
+            if game
+                .insert(part.clone(), toml::Value::Table(table))
+                .is_some()
+            {
+                return Err(format!("duplicate game section {part}").into());
+            }
+            continue;
+        }
+        for (key, value) in table {
+            let section = match (part.as_str(), key.as_str()) {
+                ("goal", "opening_radius_m" | "base_thickness_m") => "field",
+                ("goal", _) => "override_field",
+                _ => "field",
+            };
+            let name = format!("{part}_{key}");
+            let values = game
+                .get_mut(section)
+                .and_then(toml::Value::as_table_mut)
+                .ok_or_else(|| format!("missing game section {section}"))?;
+            if values.insert(name.clone(), value).is_some() {
+                return Err(format!("duplicate {section}.{name} in {part}.toml").into());
+            }
+        }
+    }
     let out = PathBuf::from(env::var("OUT_DIR")?);
-    let code = parameters::compile(&source).map_err(|err| format!("{path}: {err}"))?;
+    let code = parameters::compile_table(game)?;
     fs::write(out.join("engineering.rs"), code)?;
     Ok(())
 }

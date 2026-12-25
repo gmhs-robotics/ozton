@@ -78,7 +78,7 @@ impl RobotPhysics {
                         .collision_groups(groups),
                     ROBOT,
                     if flex.is_some() {
-                        crate::ContactMaterial::SILICONE
+                        c.material.unwrap_or(crate::engineering::surfaces::FLEX)
                     } else {
                         c.contact_material()
                     },

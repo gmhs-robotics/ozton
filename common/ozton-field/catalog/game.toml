@@ -8,66 +8,17 @@ metal_height_in = 11.50
 
 # Override field drawings and centered layout.
 [override_field]
-goal_near_offset_m = 0.5981
-goal_far_offset_m = 1.1961
-goal_housing_width_mm = 142.5
-goal_upper_width_mm = 115.65
-goal_alliance_top_mm = 82.5
-goal_neutral_top_mm = 146.5
-goal_midfield_top_mm = 222.7
-goal_neutral_riser_mm = 64.0
-goal_midfield_riser_mm = 140.2
 locator_half_width_mm = 23.8
 locator_height_mm = 82.5
 loader_corner_offset_mm = 290.6
 
 [field]
-piece_restitution = 0.14
 wall_thickness_m = 0.04
 floor_restitution = 0.18
 empty_floor_restitution = 0.15
-goal_opening_radius_m = 0.040
-goal_base_thickness_m = 0.002
 midfield_tape_edge_m = 0.584677
 load_zone_inner_x_m = 1.495273
 load_zone_inner_y_m = 1.167067
-pin_mass_kg = 0.085
-pin_radius_m = 0.020
-cup_mass_kg = 0.115
-cup_radius_m = 0.0398
-piece_half_length_m = 0.0825
-piece_divider_half_thickness_m = 0.002
-cup_wall_radius_ratio = 0.9
-cup_wall_half_thickness_ratio = 0.11
-cup_wall_half_width_ratio = 0.48
-pin_divider_radius_ratio = 1.95
-
-[toggle]
-# Measured mass of the removable moving bar: 1.2 lb.
-mass_kg = 0.544310844
-shell_thickness_m = 0.003
-face_width_m = 0.0522
-tip = 0.0302
-rise = 0.0121
-run = 0.0021
-section_height_m = 0.0516
-seat_thickness_m = 0.0025
-seat_end_offset_m = 0.0332
-seat_outboard_offset_m = 0.0069
-seat_half_length_m = 0.0155
-seat_half_width_m = 0.0291
-axle_height_m = 0.3353
-length_m = 0.6562
-outboard_offset_m = 0.0318
-
-[loader]
-x = 1.7342
-y = 1.4926
-front = 1.692
-half_width = 0.048
-top = 0.372865
-stroke = 0.21
-carriage_mass_kg = 0.5
 
 [referee]
 starting_span_m = 0.4572

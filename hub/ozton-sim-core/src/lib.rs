@@ -7,6 +7,7 @@ pub mod competition;
 pub mod components;
 pub mod field;
 pub mod games;
+pub mod hardware;
 pub use games as fields;
 pub mod materials;
 pub use materials::{ContactMaterial, FrictionPair, friction_between};

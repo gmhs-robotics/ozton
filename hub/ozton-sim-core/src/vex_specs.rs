@@ -8,31 +8,31 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    engineering::vex,
+    engineering,
     motor::MotorGearset,
     spec::{CadSensorKind, SensorKind},
 };
 
 /// Official VEX V5 Robot Brain (276-4810) mass in kg (~0.84 lbs).
-pub const VEX_BRAIN_MASS_KG: f64 = vex::VEX_BRAIN_MASS_KG;
+pub const VEX_BRAIN_MASS_KG: f64 = engineering::brain::MASS_KG;
 /// Idle VEX V5 Brain + LCD + Radio current draw in Amps.
-pub const VEX_BRAIN_IDLE_DRAW_A: f64 = vex::VEX_BRAIN_IDLE_DRAW_A;
+pub const VEX_BRAIN_IDLE_DRAW_A: f64 = engineering::brain::IDLE_DRAW_A;
 
 /// Official VEX V5 Robot Battery LiFePO4 (276-4811) mass in kg (~0.91 lbs).
-pub const VEX_BATTERY_MASS_KG: f64 = vex::VEX_BATTERY_MASS_KG;
+pub const VEX_BATTERY_MASS_KG: f64 = engineering::battery::MASS_KG;
 
 /// Official VEX V5 Smart Motor 11W (276-4840) mass in kg (~0.34 lbs).
-pub const VEX_MOTOR_11W_MASS_KG: f64 = vex::VEX_MOTOR_11W_MASS_KG;
+pub const VEX_MOTOR_11W_MASS_KG: f64 = engineering::v5_motor::MASS_KG;
 /// Official VEX V5 Smart Motor 5.5W (276-4842 / 276-7040) mass in kg (~0.21 lbs).
-pub const VEX_MOTOR_5_5W_MASS_KG: f64 = vex::VEX_MOTOR_5_5W_MASS_KG;
+pub const VEX_MOTOR_5_5W_MASS_KG: f64 = engineering::exp_motor::MASS_KG;
 
 /// Official VEX V5 Smart Sensor masses (kg) and nominal Smart Port bus currents (A).
-pub const VEX_IMU_MASS_KG: f64 = vex::VEX_IMU_MASS_KG;
-pub const VEX_IMU_CURRENT_A: f64 = vex::VEX_IMU_CURRENT_A;
-pub const VEX_DISTANCE_MASS_KG: f64 = vex::VEX_DISTANCE_MASS_KG;
-pub const VEX_DISTANCE_CURRENT_A: f64 = vex::VEX_DISTANCE_CURRENT_A;
-pub const VEX_ROTATION_MASS_KG: f64 = vex::VEX_ROTATION_MASS_KG;
-pub const VEX_ROTATION_CURRENT_A: f64 = vex::VEX_ROTATION_CURRENT_A;
+pub const VEX_IMU_MASS_KG: f64 = engineering::imu_device::MASS_KG;
+pub const VEX_IMU_CURRENT_A: f64 = engineering::imu_device::CURRENT_A;
+pub const VEX_DISTANCE_MASS_KG: f64 = engineering::distance_device::MASS_KG;
+pub const VEX_DISTANCE_CURRENT_A: f64 = engineering::distance_device::CURRENT_A;
+pub const VEX_ROTATION_MASS_KG: f64 = engineering::rotation_device::MASS_KG;
+pub const VEX_ROTATION_CURRENT_A: f64 = engineering::rotation_device::CURRENT_A;
 pub use crate::{
     components::electrical::radio::{VEX_RADIO_CURRENT_A, VEX_RADIO_MASS_KG},
     materials::MaterialKind,

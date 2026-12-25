@@ -1,0 +1,3 @@
+material = "aluminum6061"
+aliases = ["channel"]
+box_m = [0.03175, 0.3175, 0.0127]

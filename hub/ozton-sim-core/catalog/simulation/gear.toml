@@ -1,0 +1,7 @@
+material = "acetal_delrin"
+high_strength_aliases = ["high strength", "high-strength", "hs ", "hs-"]
+diametral_pitch_per_in = 24.0
+web_fill = 0.62
+hs_face_width_in = 0.5
+hs_v2_face_width_in = 0.5
+standard_face_width_in = 0.25

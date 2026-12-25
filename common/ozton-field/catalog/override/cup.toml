@@ -1,0 +1,5 @@
+mass_kg = 0.115
+radius_m = 0.0398
+wall_radius_ratio = 0.9
+wall_half_thickness_ratio = 0.11
+wall_half_width_ratio = 0.48

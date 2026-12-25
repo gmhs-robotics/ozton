@@ -51,7 +51,7 @@ pub(super) fn install(field: &mut FieldSpec) {
                 pos_m,
                 quat_xyzw: Rotation::IDENTITY.to_array(),
                 shape: ColliderShape::Box { half_extents_m },
-                material: crate::ContactMaterial::FIELD_PLASTIC,
+                material: crate::engineering::surfaces::LOADER,
                 restitution: crate::engineering::field::PIECE_RESTITUTION,
             });
         };

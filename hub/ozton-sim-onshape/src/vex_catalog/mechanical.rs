@@ -1,4 +1,7 @@
-use ozton_sim_core::spec::INCH_M;
+use ozton_sim_core::{
+    engineering::{gear, recognition, wheel},
+    spec::INCH_M,
+};
 
 use super::{Component, GearSeries, SpurGear, V, WheelSize, WheelSurfaceKind};
 
@@ -9,7 +12,8 @@ pub(super) fn part_numbers<'a>(
     [part_number, name]
         .into_iter()
         .flat_map(|s| s.split(|c: char| !c.is_ascii_digit() && c != '-'))
-        .filter(|s| s.starts_with("276-"))
+        .map(|s| s.trim_matches('-'))
+        .filter(|s| !s.is_empty())
 }
 
 pub(crate) fn wheel_by_sku(name: &str, part_number: &str) -> Option<WheelSize> {
@@ -69,14 +73,7 @@ pub(super) fn recognize(s: &str, dimensions: Option<V>) -> Option<Component> {
     let round = d > 0.0 && (mid - d).abs() < 0.0025;
 
     // Unsupported mechanisms must not silently acquire spur or omni dynamics.
-    if has(&[
-        "mecanum",
-        "bevel gear",
-        "worm gear",
-        "worm wheel",
-        "rack gear",
-        "sprocket",
-    ]) {
+    if has(&recognition::UNSUPPORTED) {
         return None;
     }
     use ozton_sim_core::components::wheel::FlexWheel;
@@ -86,13 +83,17 @@ pub(super) fn recognize(s: &str, dimensions: Option<V>) -> Option<Component> {
             .or_else(|| diameter_inches(s).map(|d| d * INCH_M / 2.))?;
         return Some(Component::Wheel(WheelSurfaceKind::Traction, radius));
     }
-    if has(&["wheel", "omni", "traction"]) {
+    if has(&wheel::ALIASES) {
         let radius = diameter_inches(s)
             .map(|d| d * INCH_M / 2.)
-            .unwrap_or_else(|| if round { d * 0.5 } else { 1.375 * INCH_M });
-        let kind = if has(&["traction", "flex", "grip", "anti-static", "anti static"])
-            && !has(&["omni"])
-        {
+            .unwrap_or_else(|| {
+                if round {
+                    d * 0.5
+                } else {
+                    wheel::FALLBACK_DIAMETER_IN * INCH_M / 2.
+                }
+            });
+        let kind = if has(&wheel::TRACTION_ALIASES) && !has(&wheel::OMNI_ALIASES) {
             WheelSurfaceKind::Traction
         } else {
             WheelSurfaceKind::Omni
@@ -108,9 +109,9 @@ pub(super) fn recognize(s: &str, dimensions: Option<V>) -> Option<Component> {
             .any(|w| w.ends_with('t') && w[..w.len() - 1].parse::<u16>().is_ok()))
         && let Some(t) = teeth.into_iter().find(|t| SpurGear::known_teeth(*t))
     {
-        let series = if has(&["v2"]) && has(&["high strength", "high-strength", "hs ", "hs-"]) {
+        let series = if has(&["v2"]) && has(&gear::HIGH_STRENGTH_ALIASES) {
             GearSeries::HighStrengthV2
-        } else if has(&["high strength", "high-strength", "hs ", "hs-"]) {
+        } else if has(&gear::HIGH_STRENGTH_ALIASES) {
             GearSeries::HighStrength
         } else {
             GearSeries::LowStrength

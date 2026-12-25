@@ -1,0 +1,4 @@
+density_kg_m3 = 1140.0
+surface = "nylon"
+mu_s = 0.35
+mu_k = 0.25

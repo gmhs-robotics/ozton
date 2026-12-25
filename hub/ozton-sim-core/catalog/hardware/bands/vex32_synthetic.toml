@@ -1,0 +1,9 @@
+order = 0
+brand = "vex"
+label = "VEX #32 Synthetic (275-1089)"
+short_label = "VEX #32 Syn"
+compound = "synthetic"
+flat_length_in = 3.125
+width_in = 0.125
+thickness_in = 0.03125
+skus = ["275-1089"]

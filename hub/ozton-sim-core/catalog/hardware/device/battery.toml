@@ -1,0 +1,26 @@
+skus = ["276-4811"]
+aliases = ["battery"]
+box_m = [0.132, 0.055, 0.035]
+mass_kg = 0.415
+
+capacity_wh = 14.08
+initial_soc = 1.0
+internal_resistance_ohm = 0.065
+cutoff_v = 10.0
+ambient_temp_c = 24.0
+open_circuit_curve = [
+    [0.0, 9.8],
+    [0.03, 11.2],
+    [0.1, 12.15],
+    [0.2, 12.6],
+    [0.5, 12.82],
+    [0.85, 12.95],
+    [0.95, 13.15],
+    [1.0, 13.4],
+]
+nominal_voltage_v = 12.8
+current_ceiling_a = 25.0
+cooling_per_s = 0.015
+heating_c_per_j = 0.04
+resistance_knee_soc = 0.15
+resistance_knee_gain = 1.5

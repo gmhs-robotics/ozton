@@ -2,7 +2,7 @@
 use rapier3d_f64::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{SimRng, components::smart_port::Report, engineering::sensor};
+use crate::{SimRng, components::smart_port::Report, engineering::imu_device};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -40,7 +40,7 @@ impl InertialUnit {
         let ms = self
             .spec
             .calibration_ms
-            .unwrap_or(sensor::IMU_CALIBRATION_MS as u32);
+            .unwrap_or(imu_device::CALIBRATION_MS as u32);
         let state = &mut self.integration;
         state.calibration_angle = 0.;
         state.calibration_s = 0.;

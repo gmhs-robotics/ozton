@@ -1,0 +1,5 @@
+skus = ["276-4855"]
+aliases = ["inertial", "imu"]
+mass_kg = 0.026
+current_a = 0.035
+calibration_ms = 60

@@ -10,7 +10,7 @@ use crate::{
     assembly::*,
     geometry::TriangleMesh,
     math::*,
-    vex_catalog::{Component, clean_display_name, recognize},
+    vex_catalog::{Component, clean_display_name, resolve},
 };
 
 pub(crate) struct Part {
@@ -20,6 +20,7 @@ pub(crate) struct Part {
     pub fixed: bool,
     pub pose: Matrix,
     pub component: Component,
+    pub stock: Option<&'static ozton_sim_core::hardware::HardwarePart>,
     pub is_flex: bool,
     pub flex_shore_a: Option<u8>,
     pub wheel_size: Option<ozton_sim_core::components::wheel::WheelSize>,
@@ -325,20 +326,27 @@ impl<'a> Walker<'a> {
             .as_ref()
             .or(info.part_number.as_ref())
             .map_or("", String::as_str);
-        let component = recognize(&name, sku, dimensions);
+        let (component, stock) = resolve(&name, sku, dimensions);
         use ozton_sim_core::components::wheel::FlexWheel;
         let label = format!("{name} {sku}");
-        let is_flex = matches!(component, Component::Wheel(..)) && FlexWheel::is_family(&label);
-        let flex_shore_a = FlexWheel::detect(&label).map(|w| w.shore_a);
+        let is_flex = matches!(component, Component::Wheel(..))
+            && stock.map_or_else(|| FlexWheel::is_family(&label), |p| p.family == "flex");
+        let flex_shore_a = if is_flex {
+            let sku = stock.and_then(|p| p.skus.first()).copied().unwrap_or("");
+            FlexWheel::detect(&format!("{sku} {label}")).map(|w| w.shore_a)
+        } else {
+            None
+        };
         let size = dimensions
             .unwrap_or_else(|| {
-                let mut size = component.defaults().0;
+                let mut size = component.fallback_size_m();
                 if is_flex {
                     let inch = ozton_sim_core::spec::INCH_M;
-                    size[0] = if size[1] >= 3. * inch {
-                        inch
+                    use ozton_sim_core::engineering::flex;
+                    size[0] = if size[1] >= 2. * flex::LARGE_HUB_THRESHOLD_IN * inch {
+                        flex::LARGE_WIDTH_IN * inch
                     } else {
-                        inch / 2.
+                        flex::SMALL_WIDTH_IN * inch
                     };
                 }
                 size
@@ -373,9 +381,12 @@ impl<'a> Walker<'a> {
             fixed,
             pose,
             component,
+            stock,
             is_flex,
             flex_shore_a,
-            wheel_size: crate::vex_catalog::wheel_by_sku(&name, sku),
+            wheel_size: stock
+                .and_then(|p| p.skus.first())
+                .and_then(|sku| ozton_sim_core::components::wheel::WheelSize::by_sku(sku)),
             raw_name: name,
             size,
             center,

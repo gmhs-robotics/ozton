@@ -1,0 +1,3 @@
+material = "rubber_tpu"
+surface = "traction_rubber"
+net_restitution = 0.0

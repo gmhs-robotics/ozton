@@ -1,0 +1,9 @@
+order = 5
+brand = "vex"
+label = "VEX #64 Silicone (228-6634)"
+short_label = "VEX #64 Sil"
+compound = "silicone"
+flat_length_in = 3.5
+width_in = 0.25
+thickness_in = 0.03125
+skus = ["228-6634"]

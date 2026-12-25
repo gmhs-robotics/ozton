@@ -1,0 +1,4 @@
+skus = ["276-8103"]
+kind = "traction"
+diameter_in = 4.0
+mass_kg = 0.074

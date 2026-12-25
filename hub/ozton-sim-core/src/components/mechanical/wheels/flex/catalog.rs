@@ -21,7 +21,7 @@ impl FlexWheel {
 
     pub fn is_family(label: &str) -> bool {
         let name = label.to_ascii_lowercase();
-        (name.contains("wheel") && (name.contains("flex") || name.contains("compression")))
+        (name.contains("wheel") && (flex::ALIASES.iter().any(|alias| name.contains(alias))))
             || product(label).is_some()
     }
 

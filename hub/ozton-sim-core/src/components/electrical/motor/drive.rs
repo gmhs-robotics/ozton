@@ -146,10 +146,10 @@ impl MotorState {
         let resistance = self.circuit_resistance_ohm();
         let mut target_current = (v_cmd - back_emf) / resistance;
         let drive_limit = if current_limit_enabled
-            && self.gearset.is_exp()
             && target_current * actual_rpm >= 0.
+            && let Some(limit) = self.motoring_limit_a(actual_rpm)
         {
-            i_max.min(self.exp_motoring_limit_a(actual_rpm) * thermal_scale)
+            i_max.min(limit * thermal_scale)
         } else {
             i_max
         };
@@ -189,7 +189,7 @@ impl MotorState {
             MotorBrakeMode::Brake => {
                 let frac = (actual_rpm / (max_rpm * 0.25)).clamp(-1.0, 1.0);
                 let t = -frac * tau_stall * 0.85;
-                self.current_a = frac.abs() * if self.gearset.is_exp() { 1.0 } else { 1.8 };
+                self.current_a = frac.abs() * self.gearset.model().brake_current_a;
                 self.torque_nm = t;
                 t
             }
@@ -198,7 +198,7 @@ impl MotorState {
                 let demand = (err_rev * 45.0 - (actual_rpm / max_rpm) * 3.0).clamp(-1.0, 1.0);
                 let t = demand * tau_stall;
                 self.applied_voltage_v = demand * v_max * 0.5;
-                self.current_a = demand.abs() * if self.gearset.is_exp() { 1.1 } else { 2.0 };
+                self.current_a = demand.abs() * self.gearset.model().hold_current_a;
                 self.torque_nm = t;
                 t
             }
