@@ -12,7 +12,7 @@ pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
     for (i, c) in CUPS.iter().enumerate() {
         field.pieces.push(cup(
             i,
-            [c.center_m[0], c.center_m[1], field::CUP_HALF_LENGTH_M],
+            [c.center_m[0], c.center_m[1], stack::CUP_HALF_LENGTH_M],
             Rotation::from_rotation_z(c.yaw_rad),
             c.gray_up,
         ));
@@ -21,11 +21,7 @@ pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
         if let Some(v) = c.nested_pin_variant {
             add_pin(
                 field,
-                [
-                    c.center_m[0],
-                    c.center_m[1],
-                    field::CUP_HALF_LENGTH_M + NESTED_PIN_OFFSET_M,
-                ],
+                stack::nested_pin_center_m(field.pieces[i].pos_m, [0., 0., 1.], false),
                 Rotation::from_rotation_z(c.yaw_rad),
                 v,
                 Some(i),
@@ -37,7 +33,7 @@ pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
             continue;
         }
         let z = if p.lying {
-            initial::LYING_PIN_Z_M
+            stack::LYING_PIN_Z_M
         } else {
             let goal = field
                 .goals
@@ -45,11 +41,11 @@ pub(super) fn populate(field: &mut FieldSpec, skills: bool) {
                 .find(|goal| goal.center_m == [p.center_m[0], p.center_m[1]])
                 .expect("initial goal position");
             goal.top_m
-                .max(goal.base_height() + field::PIN_HALF_LENGTH_M)
+                .max(goal.base_height() + stack::PIN_HALF_LENGTH_M)
                 + initial::GOAL_PIN_CLEARANCE_M
         };
         let tilt = if p.lying {
-            initial::LYING_PIN_TILT_DEG.to_radians()
+            stack::LYING_PIN_TILT_DEG.to_radians()
         } else {
             0.
         };

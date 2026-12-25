@@ -1,6 +1,6 @@
 //! Initial Override pieces in field right, forward, up coordinates.
 
-use crate::catalog::initial;
+use crate::catalog::{initial, stack};
 
 #[derive(Clone, Copy, Debug)]
 pub struct PinPlacement {
@@ -30,7 +30,7 @@ const fn pins() -> [PinPlacement; initial::PINS.len()] {
     let mut index = 0;
     while index < placements.len() {
         let (x, y, yaw, lying, variant, goal) = initial::PINS[index];
-        assert!(variant >= 0 && variant <= 4);
+        assert!(variant >= 0 && variant < stack::PIN_VARIANTS as i64);
         placements[index] = PinPlacement {
             center_m: [x, y],
             yaw_rad: yaw.to_radians(),
@@ -53,7 +53,7 @@ const fn cups() -> [CupPlacement; initial::CUPS.len()] {
     let mut index = 0;
     while index < placements.len() {
         let (x, y, yaw, gray_up, variant) = initial::CUPS[index];
-        assert!(variant >= -1 && variant <= 4);
+        assert!(variant >= -1 && variant < stack::PIN_VARIANTS as i64);
         placements[index] = CupPlacement {
             center_m: [x, y],
             yaw_rad: yaw.to_radians(),

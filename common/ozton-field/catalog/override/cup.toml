@@ -1,4 +1,1 @@
-cad = ["cup_lower", "cup_upper"]
 mass_kg = 0.115
-# Number of wedges around each end of the hollow collider.
-wall_segments = 8

@@ -1,15 +1,9 @@
 mod initial;
 
-pub(super) use ozton_field::catalog::initial::NESTED_PIN_OFFSET_M;
-
-/// Pin color variants matching `ozton-hub`'s GPU mesh table.
-pub(super) const PIN_VAR_YELLOW: u8 = 0; // (YELLOW, YELLOW)
-pub(super) const PIN_VAR_BLUE_YELLOW: u8 = 1; // (BLUE, YELLOW)
-pub(super) const PIN_VAR_RED_YELLOW: u8 = 2; // (RED, YELLOW)
-pub(super) const PIN_VAR_BLUE_RED: u8 = 3; // (BLUE, RED)
-pub(super) const PIN_VAR_RED_BLUE: u8 = 4; // (RED, BLUE)
-
-use ozton_field::override_game::{Goal, LoaderId, MIDFIELD_TAPE_POLYGON, OverrideField, ToggleId};
+use ozton_field::{
+    catalog::stack,
+    override_game::{Goal, LoaderId, MIDFIELD_TAPE_POLYGON, OverrideField, ToggleId},
+};
 use rapier3d_f64::math::Rotation;
 
 use crate::{
@@ -80,13 +74,7 @@ pub(super) fn pin(
     nested_in: Option<usize>,
 ) -> GamePieceSpec {
     use PinHalfColor::*;
-    let colors = match variant {
-        PIN_VAR_BLUE_YELLOW => [Blue, Yellow],
-        PIN_VAR_RED_YELLOW => [Red, Yellow],
-        PIN_VAR_BLUE_RED => [Blue, Red],
-        PIN_VAR_RED_BLUE => [Red, Blue],
-        _ => [Yellow, Yellow],
-    };
+    const HALVES: [[PinHalfColor; 2]; stack::PIN_VARIANTS] = stack::pin_halves(Yellow, Blue, Red);
     GamePieceSpec {
         id: format!("pin_{id}"),
         kind: GamePieceKind::Pin,
@@ -96,9 +84,9 @@ pub(super) fn pin(
         pos_m,
         quat_xyzw: q.to_array(),
         mass_kg: field::PIN_MASS_KG,
-        radius_m: field::PIN_RADIUS_M,
-        half_len_m: field::PIN_HALF_LENGTH_M,
-        pin_halves: Some(colors),
+        radius_m: stack::PIN_RADIUS_M,
+        half_len_m: stack::PIN_HALF_LENGTH_M,
+        pin_halves: Some(HALVES[usize::from(variant)]),
         cup_top_opaque: false,
         nested_in,
     }
@@ -114,8 +102,8 @@ pub(super) fn cup(id: usize, pos_m: [f64; 3], q: Rotation, gray_up: bool) -> Gam
         pos_m,
         quat_xyzw: q.to_array(),
         mass_kg: field::CUP_MASS_KG,
-        radius_m: field::CUP_RADIUS_M,
-        half_len_m: field::CUP_HALF_LENGTH_M,
+        radius_m: stack::CUP_RADIUS_M,
+        half_len_m: stack::CUP_HALF_LENGTH_M,
         pin_halves: None,
         cup_top_opaque: gray_up,
         nested_in: None,

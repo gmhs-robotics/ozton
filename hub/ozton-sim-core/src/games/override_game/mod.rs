@@ -84,7 +84,7 @@ impl CompetitionField for OverrideCompetitionField {
             mode,
             half_extents_m: HALF_EXTENTS_M,
             wall_height_m: height.value,
-            wall_thickness_m: field::WALL_THICKNESS_M,
+            wall_thickness_m: portable::WALL_THICKNESS.value,
             floor_material: crate::engineering::surfaces::FLOOR,
             wall_material: crate::engineering::surfaces::WALL,
             floor_restitution: field::FLOOR_RESTITUTION,

@@ -124,13 +124,12 @@ impl Assets {
             });
             initial = [field::pieces(false), field::pieces(true)];
         }
-        let variants = |kind: &str, pairs: &[[&str; 2]]| {
+        let variants = |[bottom, top]: [&str; 2], pairs: &[[&str; 2]]| {
             pairs
                 .iter()
                 .map(|[lower, upper]| {
-                    let mut pair =
-                        model.instance(&layout, &format!("{kind}_lower"), Some(lower))?;
-                    pair.extend(model.instance(&layout, &format!("{kind}_upper"), Some(upper))?);
+                    let mut pair = model.instance(&layout, bottom, Some(lower))?;
+                    pair.extend(model.instance(&layout, top, Some(upper))?);
                     split_opacity(pair)
                 })
                 .collect::<Result<Vec<_>, String>>()
@@ -141,8 +140,8 @@ impl Assets {
             bars,
             carriages,
             initial,
-            pins: variants("pin", &layout.pins)?,
-            cups: variants("cup", &layout.cups)?,
+            pins: variants(field::PIN_NODES, &layout.pins)?,
+            cups: variants(field::CUP_NODES, &layout.cups)?,
         })
     }
     pub fn draw_field(&self, layout: FieldLayout) {

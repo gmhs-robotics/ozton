@@ -1,11 +1,22 @@
+//! Build the collision and resting geometry from untransformed CAD halves.
 use super::*;
 
 #[path = "pin.rs"]
 mod pin;
 
-pub(super) fn measure(field: &Export, initial: &mut Table, parts: &mut Files) -> Result<(), Error> {
-    let cup = part(parts, "cup")?;
-    let [lower, upper] = nodes(field, cup)?;
+// Each hollow end uses this many convex wedges. Nesting must use the same apothem.
+const CUP_WALL_SEGMENTS: usize = 8;
+const CUP: [&str; 2] = ["cup_lower", "cup_upper"];
+const PIN: [&str; 2] = ["pin_lower", "pin_upper"];
+
+pub(super) fn measure(field: &Export) -> Result<String, Error> {
+    let halves = |[lower, upper]: [&str; 2]| -> Result<_, Error> {
+        Ok([field.get(lower)?, field.get(upper)?])
+    };
+    assemble(halves(CUP)?, halves(PIN)?)
+}
+
+fn assemble([lower, upper]: [&Mesh; 2], pin: [&Mesh; 2]) -> Result<String, Error> {
     let cup_half = half_length(lower, upper)?;
     // Both halves have a central hole. Its innermost edge is the
     // bearing face of the divider, which we model as a solid disk.
@@ -34,28 +45,10 @@ pub(super) fn measure(field: &Export, initial: &mut Table, parts: &mut Files) ->
     if bore >= wall || wall >= outer || inner >= outer || bore >= inner {
         return Err("expected a hollow cup flaring out toward the rim".into());
     }
-    put(
-        cup,
-        &[
-            ("divider_half_thickness_m", divider),
-            ("wall_inner_radius_m", bore),
-            ("wall_outer_radius_m", wall),
-            ("half_length_m", cup_half),
-            ("radius_m", outer),
-            ("rim_inner_radius_m", inner),
-        ],
-    )?;
-
-    let segments = cup
-        .get("wall_segments")
-        .and_then(Value::as_integer)
-        .filter(|n| *n >= 3)
-        .ok_or("cup needs at least three wall segments")?;
     if divider >= cup_half {
         return Err("cup divider covers the opening".into());
     }
-    let pin = part(parts, "pin")?;
-    let [lower, upper] = nodes(field, pin)?;
+    let [lower, upper] = pin;
     let pin_half = half_length(lower, upper)?;
     // The optical and scoring models use the tapered stem's midsection.
     // Collision and release checks also need the wider flange.
@@ -66,44 +59,42 @@ pub(super) fn measure(field: &Export, initial: &mut Table, parts: &mut Files) ->
     )?[1];
     let points = || lower.points.iter().chain(&upper.points).copied();
     let flange = radial_range(points())?[1];
-    put(
-        pin,
-        &[
-            ("half_length_m", pin_half),
-            ("radius_m", stem),
-            ("divider_radius_m", flange),
-        ],
-    )?;
     let points: Vec<_> = points().collect();
     let (tilt, support) = pin::resting_pose(&points, pin_half)?;
-    put(
-        initial,
-        &[
-            ("lying_pin_z_m", support),
-            ("lying_pin_tilt_deg", tilt.to_degrees()),
-        ],
-    )?;
     let vertices = pin::pin_support(&points, pin_half, tilt, support)?;
     // A wedge's flat face is closer to the axis than its corners.
-    let apothem = (std::f64::consts::PI / segments as f64).cos();
+    let apothem = (std::f64::consts::PI / CUP_WALL_SEGMENTS as f64).cos();
     let offset = nesting(
         &vertices,
         [bore * apothem, inner * apothem],
         [divider, cup_half],
     );
-    let clearance = number(initial, "nested_pin_clearance_m")?;
-    if clearance < 0. {
-        return Err("negative nested pin clearance".into());
-    }
-    put(initial, &[("nested_pin_offset_m", offset + clearance)])?;
-    if pin
-        .insert("hull".into(), Value::try_from(vertices)?)
-        .is_some()
-    {
-        return Err("pin.hull is computed from CAD".into());
-    }
-
-    Ok(())
+    let mut code = constants(&[
+        ("CUP_DIVIDER_HALF_THICKNESS_M", divider),
+        ("CUP_WALL_INNER_RADIUS_M", bore),
+        ("CUP_WALL_OUTER_RADIUS_M", wall),
+        ("CUP_HALF_LENGTH_M", cup_half),
+        ("CUP_RADIUS_M", outer),
+        ("CUP_RIM_INNER_RADIUS_M", inner),
+        ("PIN_HALF_LENGTH_M", pin_half),
+        ("PIN_RADIUS_M", stem),
+        ("PIN_DIVIDER_RADIUS_M", flange),
+        ("LYING_PIN_Z_M", support),
+        ("LYING_PIN_TILT_DEG", tilt.to_degrees()),
+        ("NESTED_PIN_CONTACT_M", offset),
+    ])?;
+    writeln!(
+        code,
+        "pub const CUP_WALL_SEGMENTS: usize = {CUP_WALL_SEGMENTS};"
+    )?;
+    writeln!(code, "pub const CUP_NODES: [&str; 2] = {CUP:?};")?;
+    writeln!(code, "pub const PIN_NODES: [&str; 2] = {PIN:?};")?;
+    writeln!(
+        code,
+        "pub const PIN_HULL: [[f64; 3]; {}] = {vertices:?};",
+        vertices.len()
+    )?;
+    Ok(code)
 }
 
 fn half_length(lower: &Mesh, upper: &Mesh) -> Result<f64, Error> {

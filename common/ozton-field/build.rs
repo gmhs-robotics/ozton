@@ -13,7 +13,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut parts = parameters::files("catalog/override")?;
     game.entry("override_field")
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-    cad::measure(&mut game, &mut parts)?;
+    let out = PathBuf::from(env::var("OUT_DIR")?);
+    cad::measure(&mut game, &mut parts, &out)?;
     // Only the original parts need legacy prefixes. New files get their own module.
     for (part, table) in parts {
         if !matches!(part.as_str(), "goal" | "piece" | "cup" | "pin") {
@@ -41,7 +42,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
-    let out = PathBuf::from(env::var("OUT_DIR")?);
     let code = parameters::compile_table(game)?;
     fs::write(out.join("engineering.rs"), code)?;
     Ok(())

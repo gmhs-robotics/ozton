@@ -1,4 +1,6 @@
 //! Measure the baked meshes at build time. Nothing here runs on the Brain.
+use std::{fmt::Write, fs, path::Path};
+
 use toml::{Table, Value};
 
 use crate::{
@@ -10,22 +12,22 @@ use crate::{
 mod fixtures;
 #[path = "mount.rs"]
 mod mount;
-#[path = "pieces.rs"]
-mod pieces;
+#[path = "stack.rs"]
+mod stack;
 
-pub fn measure(game: &mut Table, parts: &mut Files) -> Result<(), Error> {
+pub fn measure(game: &mut Table, parts: &mut Files, out: &Path) -> Result<(), Error> {
     let field = Export::open("field.glb")?;
     let fixtures = Export::open("override.glb")?;
     let rail = field.get("perimeter_perimeter")?;
     let [span, outer] = rail.range(|[x, _, z]| x.abs().max(z.abs()));
     let height = rail.range(|p| p[1])[1].max(field.get("perimeter_graphite")?.range(|p| p[1])[1]);
-    put(
-        section(game, "perimeter")?,
-        &[
-            ("portable_half_span_m", span),
-            ("portable_height_m", height),
-        ],
-    )?;
+    let dimensions = constants(&[
+        ("HALF_SPAN_M", span),
+        ("WALL_HEIGHT_M", height),
+        ("WALL_THICKNESS_M", outer - span),
+    ])?;
+    fs::write(out.join("portable.rs"), dimensions)?;
+    fs::write(out.join("stack.rs"), stack::measure(&field)?)?;
     // The interlocking tile's diagonal support reaches the grid corner,
     // whereas the axis-aligned bounds include the protruding tabs.
     let pitch = field.get("tile")?.range(|[x, _, z]| x.abs() + z.abs())[1];
@@ -43,7 +45,6 @@ pub fn measure(game: &mut Table, parts: &mut Files) -> Result<(), Error> {
     put(
         section(game, "field")?,
         &[
-            ("wall_thickness_m", outer - span),
             (
                 "midfield_tape_edge_m",
                 tape.range(|[x, _, z]| x.abs() + z.abs())[0],
@@ -53,8 +54,6 @@ pub fn measure(game: &mut Table, parts: &mut Files) -> Result<(), Error> {
         ],
     )?;
 
-    let initial = section(game, "initial")?;
-    pieces::measure(&field, initial, parts)?;
     fixtures::goals(&fixtures, part(parts, "goal")?)?;
     fixtures::toggle(&fixtures, part(parts, "toggle")?)?;
     fixtures::loader(&fixtures, part(parts, "loader")?, span)
@@ -82,12 +81,6 @@ fn section<'a>(game: &'a mut Table, key: &str) -> Result<&'a mut Table, Error> {
         .ok_or_else(|| format!("missing game section {key}").into())
 }
 
-fn number(data: &Table, key: &str) -> Result<f64, Error> {
-    data.get(key)
-        .and_then(Value::as_float)
-        .ok_or_else(|| format!("missing numeric {key}").into())
-}
-
 fn nodes<'a, const N: usize>(export: &'a Export, data: &mut Table) -> Result<[&'a Mesh; N], Error> {
     let names: Vec<String> = data
         .remove("cad")
@@ -103,18 +96,31 @@ fn nodes<'a, const N: usize>(export: &'a Export, data: &mut Table) -> Result<[&'
 }
 
 /// Round at emission to suppress float32 noise. Inputs use metres or degrees.
+fn dimension(key: &str, input: f64) -> Result<f64, Error> {
+    let scaled = (input * 1_000_000.).round();
+    if !scaled.is_finite() || scaled <= 0. {
+        return Err(format!("invalid CAD dimension {key} = {input}").into());
+    }
+    Ok(scaled
+        / if key.ends_with("_mm") {
+            1000.
+        } else {
+            1_000_000.
+        })
+}
+
+fn constants(values: &[(&str, f64)]) -> Result<String, Error> {
+    let mut code = String::new();
+    for &(name, input) in values {
+        let value = dimension(name, input)?;
+        writeln!(code, "pub const {name}: f64 = {value:?};")?;
+    }
+    Ok(code)
+}
+
 fn put(data: &mut Table, values: &[(&str, f64)]) -> Result<(), Error> {
     for &(key, input) in values {
-        let scaled = (input * 1_000_000.).round();
-        if !scaled.is_finite() || scaled <= 0. {
-            return Err(format!("invalid CAD dimension {key} = {input}").into());
-        }
-        let value = scaled
-            / if key.ends_with("_mm") {
-                1000.
-            } else {
-                1_000_000.
-            };
+        let value = dimension(key, input)?;
         if data.insert(key.into(), Value::Float(value)).is_some() {
             return Err(format!("{key} is computed from CAD and cannot be set in TOML").into());
         }

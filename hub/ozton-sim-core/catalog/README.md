@@ -71,10 +71,18 @@ only makes its data available to code.
 
 ## Field parts with CAD
 
-The [Override parts](../../../common/ozton-field/catalog/override) identify mesh
-nodes by name. For example, [cup.toml](../../../common/ozton-field/catalog/override/cup.toml)
-specifies the two halves, mass and collision resolution. Its radius, divider,
-rim and height come from the vertices.
+[cup.toml](../../../common/ozton-field/catalog/override/cup.toml) and
+[pin.toml](../../../common/ozton-field/catalog/override/pin.toml) supply mass.
+The [stack builder](../../../common/ozton-field/build/stack.rs) reads each pair
+of meshes in lower, upper order. Both halves share the divider origin. It computes
+the collision shapes, floor support and nesting distance from the vertices.
+[Stack assembly](../../../common/ozton-field/src/catalog/stack.rs) pairs the
+finishes for each recorded variant and seats the pin on the cup axis. The field
+setup and loader use the same calculation, including for inverted releases.
+
+The [portable perimeter](../../../common/ozton-field/src/portable.rs) is a square.
+The build measures its inside span, wall thickness and wall height. The metal
+perimeter continues to use nominal measurements in the field catalog.
 
 Replace the corresponding baked, metre-scale GLB in
 [assets/fields/override](../../../assets/fields/override) and rebuild. Cargo watches

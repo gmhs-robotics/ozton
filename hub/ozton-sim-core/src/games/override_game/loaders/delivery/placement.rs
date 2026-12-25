@@ -1,12 +1,14 @@
+use ozton_field::catalog::stack;
+
 use super::*;
 
 impl DropPlan {
     /// Check authored placement. The physics world checks actual collider clearance.
     pub fn validate_pose(&self) -> Result<(), String> {
         let depth = X - FRONT;
-        let mut radius = if self.cup { field::CUP_RADIUS_M } else { 0. };
+        let mut radius = if self.cup { stack::CUP_RADIUS_M } else { 0. };
         if self.pin.is_some() {
-            radius = radius.max(field::PIN_DIVIDER_RADIUS_M);
+            radius = radius.max(stack::PIN_DIVIDER_RADIUS_M);
         }
         // Top releases stay centered over the lip. The raised side opening
         // allows the full center range, subject to actual collider clearance.
@@ -64,16 +66,14 @@ impl DropPlan {
         }
         if let Some(color) = self.pin {
             let variant = match color {
-                Pin::Red => layout::PIN_VAR_RED_YELLOW,
-                Pin::Blue => layout::PIN_VAR_BLUE_YELLOW,
-                Pin::Yellow => layout::PIN_VAR_YELLOW,
+                Pin::Red => stack::PIN_RED_YELLOW,
+                Pin::Blue => stack::PIN_BLUE_YELLOW,
+                Pin::Yellow => stack::PIN_YELLOW,
             };
-            let offset = if !self.cup {
-                0.
-            } else if self.pin_below {
-                -layout::NESTED_PIN_OFFSET_M
+            let center = if self.cup {
+                stack::nested_pin_center_m([0.; 3], axis.to_array(), self.pin_below)
             } else {
-                layout::NESTED_PIN_OFFSET_M
+                [0.; 3]
             };
             let orientation = if self.color_up {
                 q * Rotation::from_rotation_x(std::f64::consts::PI)
@@ -82,7 +82,7 @@ impl DropPlan {
             };
             pieces.push(layout::pin(
                 n + pieces.len(),
-                (axis * offset + world_offset(west, self.pin_offset_m)).to_array(),
+                (Vector::from(center) + world_offset(west, self.pin_offset_m)).to_array(),
                 orientation,
                 variant,
                 self.cup.then_some(n),
@@ -127,6 +127,30 @@ fn world_offset(west: bool, [inward, north, up]: [f64; 3]) -> Vector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tilted_stack_seats_the_pin_along_either_end_of_the_cup() {
+        for below in [false, true] {
+            let plan = DropPlan {
+                pin: Some(Pin::Blue),
+                cup: true,
+                pin_below: below,
+                color_up: true,
+                tilt_deg: 35.,
+                yaw_deg: 70.,
+                ..DropPlan::default()
+            };
+            let pieces = plan.raised_preview(false, 0.16).pieces;
+            let [cup, pin] = &pieces[..] else {
+                panic!("expected one stack")
+            };
+            let axis = Rotation::from_array(cup.quat_xyzw) * Vector::Z;
+            let delta = Vector::from(pin.pos_m) - Vector::from(cup.pos_m);
+            let sign = if below { -1. } else { 1. };
+            assert!((delta - sign * stack::NESTED_PIN_OFFSET_M * axis).length() < 1e-9);
+            assert_eq!(pin.nested_in, Some(0));
+        }
+    }
 
     #[test]
     fn raised_side_gap_preserves_tilt_and_independent_piece_offsets() {
