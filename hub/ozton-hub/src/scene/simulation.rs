@@ -46,7 +46,7 @@ pub(crate) fn draw_sim(
             }
         }
         if let Some(score) = score.filter(|_| show_judgments) {
-            field::draw_judgments(&score.referee);
+            field::draw_judgments(&score.referee.findings);
         }
     }
 

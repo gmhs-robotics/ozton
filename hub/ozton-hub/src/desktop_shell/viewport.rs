@@ -1,4 +1,5 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
+use ozton_sim_core::field::judging::Finding;
 
 use super::*;
 use crate::{
@@ -20,6 +21,8 @@ pub(super) struct Pane {
     gpu: Viewport,
     matrix: Option<glam::Mat4>,
     pending_matrix: Option<glam::Mat4>,
+    findings: Vec<Finding>,
+    pending_findings: Vec<Finding>,
     last_size: [u32; 2],
     last_scene: Option<FieldSceneState>,
     revision: (String, bool),
@@ -185,10 +188,22 @@ impl Hub {
         let focus = pane.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         if pane.gpu.poll(cx) {
             pane.matrix = pane.pending_matrix.take();
+            pane.findings = std::mem::take(&mut pane.pending_findings);
         }
         let bounds = pane.bounds.get();
         let mut size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
         let m = &mut self.model;
+        let inspection = id == 0 && m.robot_ui.section == crate::desktop_robot::RobotSection::Inspection;
+        let inspection_findings = if inspection {
+            let root = m.root().map(std::path::Path::to_path_buf);
+            let game = m.project.as_ref().map(|project| project.game);
+            root.zip(game)
+                .and_then(|(root, game)| m.sim_config.robot_inspection(&root, game))
+                .unwrap_or_default()
+                .to_vec()
+        } else {
+            Vec::new()
+        };
         let mut video = None;
         let mut telemetry = None;
         let mut scene_key = None;
@@ -246,6 +261,7 @@ impl Hub {
             || pane.revision.0 != revision
             || pane.revision.1 != loaded
             || continuous
+            || (id == 0 && pane.findings != inspection_findings)
             || pane.gpu.image.as_ref().is_none_or(|image| !image.current());
         if pane.gpu.error.is_some() {
             pane.dirty = false;
@@ -264,6 +280,8 @@ impl Hub {
                 w.scale_factor(),
                 p.deep,
                 || {
+                    pane.pending_findings.clear();
+                    pane.pending_matrix = None;
                     if id == 0 {
                         let g = &m.preview_geometry;
                         let mut cfg = g.cfg.clone();
@@ -282,6 +300,10 @@ impl Hub {
                                 highlight_occ.as_deref(),
                             )
                             .map(|cam| crate::render3d::Camera::matrix(&cam));
+                        if pane.pending_matrix.is_some() {
+                            crate::scene::draw_judgments(&inspection_findings);
+                            pane.pending_findings = inspection_findings;
+                        }
                     } else if let Some(tab) = m.field.tab_mut(id) {
                         match &tab.data {
                             Some(Data::Telemetry(data)) => {
@@ -311,7 +333,10 @@ impl Hub {
                                     );
                                     return;
                                 }
-                                tab.replay.render_data(rect, data, &tab.geometry);
+                                if let Some((matrix, findings)) = tab.replay.render_data(rect, data, &tab.geometry) {
+                                    pane.pending_matrix = Some(matrix);
+                                    pane.pending_findings = findings;
+                                }
                             }
                             Some(Data::Camera(camera)) => {
                                 if let Source::Camera(view) = &tab.source {
@@ -339,6 +364,9 @@ impl Hub {
         }
         if let Some(frame) = video {
             image = image.child(img(frame).absolute().inset_0().size_full().opacity(0.5));
+        }
+        if let Some(matrix) = pane.matrix.filter(|_| !pane.findings.is_empty()) {
+            image = super::evidence::overlay(image, matrix, size, &pane.findings, p);
         }
         let mut scene = div()
             .relative()

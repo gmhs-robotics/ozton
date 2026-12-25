@@ -8,9 +8,16 @@ pub(super) fn ui(ui: &mut Form, findings: Option<&[Finding]>) {
             ui.weak("Add a robot physics model to check starting size and motor power.");
             return;
         };
+        if findings
+            .iter()
+            .any(|f| f.mark.as_ref().is_some_and(|m| m.sizing.is_some()))
+        {
+            ui.weak("Cyan shows the size limit. The finding color shows the measured robot.");
+        }
         let p = ui.p;
         for finding in findings {
             let color = match finding.decision {
+                Decision::Info => p.accent,
                 Decision::Pass => p.green,
                 Decision::Review => p.yellow,
                 Decision::Fail | Decision::Violation => p.red,

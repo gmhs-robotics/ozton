@@ -20,9 +20,20 @@ pub(super) fn horizontal(span: f64, limit: f64, excess: Decision) -> Decision {
 pub(crate) fn inspect(robot: &SimRobotSpec) -> Vec<Finding> {
     use Decision::*;
     let mut findings = Vec::new();
+    let bounds = starting_bounds(robot);
     let mut record = |rule: &str, decision, message: String| {
         findings.push(Finding {
-            mark: None,
+            mark: bounds.and_then(|bounds| {
+                if rule == "R3" {
+                    return Some(Mark::sizing(bounds, [START; 3]).labeled("Starting size"));
+                }
+                let label = match (rule, decision) {
+                    ("R10", Fail | Review) => "Declared motor power",
+                    ("R11", Fail | Review) => "Drivetrain motor power",
+                    _ => return None,
+                };
+                Some(Mark::contact(bounds.top()).labeled(label))
+            }),
             rule: rule.into(),
             decision,
             message,
@@ -30,7 +41,10 @@ pub(crate) fn inspect(robot: &SimRobotSpec) -> Vec<Finding> {
             phase: Phase::Disabled,
         });
     };
-    if let Some([x, y, z]) = starting_size(robot) {
+    if let Some(Envelope {
+        span_m: [x, y, z], ..
+    }) = bounds
+    {
         record(
             "R3",
             if z > START + 1e-9 {
@@ -100,7 +114,7 @@ pub(crate) fn inspect(robot: &SimRobotSpec) -> Vec<Finding> {
     findings
 }
 
-fn starting_size(robot: &SimRobotSpec) -> Option<[f64; 3]> {
+fn starting_bounds(robot: &SimRobotSpec) -> Option<Envelope> {
     use crate::physics::{pose, world::collider};
 
     let bounds = robot.bodies.iter().flat_map(|body| {
@@ -115,7 +129,12 @@ fn starting_size(robot: &SimRobotSpec) -> Option<[f64; 3]> {
     });
     let bounds = bounds
         .reduce(|a, b| rapier3d_f64::prelude::Aabb::new(a.mins.min(b.mins), a.maxs.max(b.maxs)))?;
-    Some((bounds.maxs - bounds.mins).to_array())
+    let center = bounds.center();
+    Some(Envelope {
+        base_m: [center.x, center.y, bounds.mins.z],
+        span_m: (bounds.maxs - bounds.mins).to_array(),
+        yaw_rad: 0.,
+    })
 }
 
 // A powered wheel can be a raised roller. Use the solver's assembled shape

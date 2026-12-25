@@ -89,7 +89,9 @@ With **Scoring** enabled in **Field → Display**, **Field → Control → Game 
 
 The referee implements deterministic checks from the [Override v2.2 manual](https://manuals.vex.com/v5/override/v2.2/game/) and relevant [official Q&A](https://events.vex.com/V5RC/2026-2027/QA).
 
-The field marks the recorded contact point. For a zone entry, a fading curtain connects the intersecting robot part to its clipped footprint. A raised arm can enter Midfield or a Load Zone without touching the floor. The autonomous line rule uses physical contact. The first finding of each kind stays visible for that period in the recording.
+Rule callouts point to the affected robot part, scoring object, or field fixture in the 3D view. A zone entry shows the zone boundary and a vertical projection from the intersecting part to its clipped footprint. An autonomous-line contact highlights the painted line's relevant edge. A toggle scored neutral at a scoring cutoff shows the reason at the toggle. Use **Robot → Inspection** for the starting-size check. The cyan box shows the allowed size and the finding-colored box shows the measured robot envelope.
+
+Each season module in `ozton-sim-core/src/games` supplies its field layouts, referee, and robot inspection. Add the season to `ProjectGame` to make those layouts available to projects. The referee records positions, outlines, and sizing envelopes with its findings, so the Hub can draw evidence from any registered game using the same 3D overlay.
 
 ### Run a match or Skills challenge
 

@@ -99,15 +99,17 @@ impl Replay {
         score: Option<&ozton_sim_core::ScoreBreakdown>,
         screen_plane: Option<ozton_sim_core::protocol::ScreenPlane>,
         colliding: bool,
-    ) {
+    ) -> Option<glam::Mat4> {
         let target = if self.follow {
             truth_3d.map_or(Vec3::ZERO, |p| scene::ground(p.x, p.y, p.z))
         } else {
             Vec3::ZERO
         } + self.pan;
-        if !self.activate_camera(rect, target, 1.0, true) {
-            return;
+        if rect.width() < 2.0 || rect.height() < 2.0 {
+            return None;
         }
+        let camera = self.build_camera(rect, target, 1.0, true);
+        self.set_scene_camera(&camera);
         scene::draw_sim(
             session,
             cfg,
@@ -130,6 +132,7 @@ impl Replay {
         if let Some(plane) = screen_plane {
             self.brain_screen.draw(plane);
         }
+        Some(camera.matrix())
     }
 
     pub fn render_setup(

@@ -10,6 +10,8 @@ pub enum ProjectGame {
     Override,
 }
 impl ProjectGame {
+    pub(super) const SUPPORTED: &[Self] = &[Self::Override];
+
     pub fn read(root: &std::path::Path) -> Result<Self, String> {
         #[derive(Deserialize)]
         struct Metadata {
@@ -32,17 +34,17 @@ impl ProjectGame {
 
     pub fn half_extents_m(self) -> [f64; 2] {
         match self {
-            Self::Override => [ozton_field::portable::HALF_SPAN.value; 2],
+            Self::Override => override_game::HALF_EXTENTS_M,
         }
     }
     pub fn layouts(self) -> &'static [Layout] {
         match self {
-            Self::Override => LAYOUTS,
+            Self::Override => override_game::LAYOUTS,
         }
     }
     pub fn for_route(self, route: &str) -> &'static Layout {
         match self {
-            Self::Override => default_layout(route.to_ascii_lowercase().contains("skills")),
+            Self::Override => override_game::for_route(route),
         }
     }
     pub fn layout(self, id: &str) -> Result<&'static Layout, String> {

@@ -19,29 +19,29 @@ pub struct Layout {
     pub create: fn() -> Box<dyn CompetitionField>,
 }
 
-pub const LAYOUTS: &[Layout] = &[
-    override_game::MATCH,
-    override_game::SKILLS,
-    Layout {
-        id: "empty",
-        label: "Perimeter only",
-        aliases: &["calibration_arena", "practice"],
-        mode: MatchMode::Practice,
-        create: || Box::new(EmptyField),
-    },
-];
+pub(super) const PERIMETER: Layout = Layout {
+    id: "empty",
+    label: "Perimeter only",
+    aliases: &["calibration_arena", "practice"],
+    mode: MatchMode::Practice,
+    create: || Box::new(EmptyField),
+};
 
-pub fn default_layout(skills: bool) -> &'static Layout {
-    if skills {
-        &override_game::SKILLS
-    } else {
-        &override_game::MATCH
-    }
+pub(super) fn layouts() -> impl Iterator<Item = &'static Layout> {
+    ProjectGame::SUPPORTED
+        .iter()
+        .copied()
+        .flat_map(ProjectGame::layouts)
 }
 
 pub fn ids() -> &'static [&'static str] {
-    static IDS: std::sync::LazyLock<Vec<&str>> =
-        std::sync::LazyLock::new(|| LAYOUTS.iter().map(|l| l.id).collect());
+    static IDS: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| {
+        let mut seen = std::collections::HashSet::new();
+        layouts()
+            .map(|l| l.id)
+            .filter(|id| seen.insert(*id))
+            .collect()
+    });
     &IDS
 }
 

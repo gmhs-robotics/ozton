@@ -1,6 +1,8 @@
 //! Common field viewport for streamed and recorded telemetry, plus native detached OS windows.
 use std::path::Path;
 
+use ozton_sim_core::field::judging::Finding;
+
 use super::{Data, Source, tab::Telemetry};
 use crate::{App, desktop_replay::Replay, scene, sim_events};
 
@@ -10,7 +12,7 @@ impl Replay {
         rect: emath::Rect,
         data: &Telemetry,
         geometry: &crate::desktop_geometry::Geometry,
-    ) {
+    ) -> Option<(glam::Mat4, Vec<Finding>)> {
         let cfg = &geometry.cfg;
         let assets = geometry.assets.as_deref();
         let robot = geometry.robot();
@@ -21,7 +23,8 @@ impl Replay {
                 let pieces = (data.layout == Some(layout))
                     .then(|| frame.pieces())
                     .flatten();
-                self.render_sim(
+                let score = data.field_state(self);
+                let matrix = self.render_sim(
                     rect,
                     data.session.as_deref(),
                     cfg,
@@ -32,15 +35,18 @@ impl Replay {
                     Some(truth.pose),
                     scene::registered_estimate(session, self.t),
                     frame.bodies().as_ref(),
-                    data.field_state(self).as_ref(),
+                    score.as_ref(),
                     sim_events::screen_plane_at(session, self.t),
                     truth.colliding,
-                );
-                return;
+                )?;
+                let findings = score
+                    .filter(|_| self.scoring)
+                    .map_or_else(Vec::new, |score| score.referee.findings);
+                return Some((matrix, findings));
             }
             if frame.estimate().is_some() || !data.streaming {
                 self.render(rect, session, cfg, assets, robot);
-                return;
+                return None;
             }
         }
         self.render_live(
@@ -52,6 +58,7 @@ impl Replay {
             self.field_layout(data.layout),
             None,
         );
+        None
     }
 }
 

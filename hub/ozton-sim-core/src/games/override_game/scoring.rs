@@ -2,6 +2,35 @@
 use ozton_field::override_game::scoring as rules;
 
 use super::*;
+
+pub(super) struct NeutralReason {
+    pub label: &'static str,
+    pub description: &'static str,
+}
+
+pub(super) fn neutral_reason(toggle: &DynamicToggleState) -> Option<NeutralReason> {
+    let (label, description) = if toggle.touched_by_robot {
+        ("robot contact", "the robot was touching it")
+    } else if toggle
+        .axle_offset_m
+        .iter()
+        .any(|x| x.abs() > crate::physics::CONTACT_TOLERANCE_M)
+    {
+        ("toggle unseated", "the toggle was out of its seat")
+    } else if toggle.axle_speed_mps >= 0.001 || toggle.angular_speed_radps.abs().to_degrees() >= 1.
+    {
+        ("toggle moving", "the toggle was still moving")
+    } else if (toggle.angle_rad.to_degrees() - toggle.state.angle().to_degrees()).abs() > 1. {
+        (
+            "between faces",
+            "the toggle face was between scoring positions",
+        )
+    } else {
+        return None;
+    };
+    Some(NeutralReason { label, description })
+}
+
 pub(super) fn score(
     spec: &FieldSpec,
     pieces: &[DynamicPieceState],
@@ -24,19 +53,12 @@ pub(super) fn score(
         score
             .toggle_offsets_m
             .insert(toggle.quadrant.clone(), toggle.axle_offset_m);
-        let angle = toggle.state.angle().to_degrees();
-        let seated = !toggle.touched_by_robot
-            // Allow a single solver clearance at the bottom of the slots.
-            && toggle.axle_offset_m.iter().all(|x| x.abs() <= crate::physics::CONTACT_TOLERANCE_M)
-            && toggle.axle_speed_mps < 0.001
-            && toggle.angular_speed_radps.abs().to_degrees() < 1.
-            && (toggle.angle_rad.to_degrees() - angle).abs() <= 1.;
         score.toggle_states.insert(
             toggle.quadrant.clone(),
-            if seated {
-                toggle.state
-            } else {
+            if neutral_reason(toggle).is_some() {
                 ToggleState::Neutral
+            } else {
+                toggle.state
             },
         );
     }

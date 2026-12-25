@@ -1,5 +1,6 @@
 mod behavior;
 mod delivery;
+mod evidence;
 mod field;
 mod power;
 use rapier3d_f64::math::Rotation;
@@ -57,15 +58,16 @@ fn projection_uses_individual_solids_at_any_height() {
         crate::games::ProjectGame::default()
             .inspect_robot(&bot)
             .iter()
-            .any(|r| r.rule == "R3" && r.decision == Decision::Fail)
+            .any(|r| r.rule == "R3"
+                && r.decision == Decision::Fail
+                && r.mark.as_ref().is_some_and(|m| m.sizing.is_some()))
     );
     assert!(!sc.referee.findings.iter().any(|r| r.rule == "R3"));
     for (rule, decision) in [("SG2", Decision::Violation), ("SG3", Decision::Violation)] {
         assert!(
-            sc.referee
-                .findings
-                .iter()
-                .any(|r| r.rule == rule && r.decision == decision),
+            sc.referee.findings.iter().any(|r| r.rule == rule
+                && r.decision == decision
+                && r.mark.as_ref().is_some_and(|m| m.sizing.is_some())),
             "{rule}"
         );
     }
@@ -107,6 +109,7 @@ fn autonomous_contact_transfers_and_latches_bonus_once() {
             .as_ref()
             .unwrap();
         assert!(mark.point_m[2].abs() < 0.01 && mark.outline.is_empty());
+        assert_eq!(mark.boundary.len(), 2);
     }
 }
 
@@ -169,6 +172,8 @@ fn raised_arm_records_only_the_clipped_load_zone_intersection() {
         .as_ref()
         .unwrap();
     assert!(mark.outline.len() >= 4 && mark.point_m[2] > 0.8);
+    assert!(mark.boundary.len() >= 4);
+    assert_eq!(mark.boundary.first(), mark.boundary.last());
     assert!(mark.outline.iter().all(|p| p[0] <= -1.495273 + 1e-8));
     assert!(mark.outline.iter().any(|p| (p[0] + 1.495273).abs() < 1e-8));
     let mut old = serde_json::to_value(&score).unwrap();

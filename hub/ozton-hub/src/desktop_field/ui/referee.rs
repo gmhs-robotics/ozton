@@ -41,6 +41,7 @@ impl Tab {
                 !ozton_sim_core::field::judging::is_inspection_rule(&finding.rule)
             }) {
                 let color = match finding.decision {
+                    Decision::Info => p.accent,
                     Decision::Pass => p.green,
                     Decision::Review => p.yellow,
                     Decision::Fail | Decision::Violation => p.red,

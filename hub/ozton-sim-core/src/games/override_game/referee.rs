@@ -18,8 +18,19 @@ pub(super) struct Judge {
 }
 
 impl Judge {
-    pub(super) fn record(&mut self, f: &Frame, rule: &str, decision: Decision, message: &str) {
-        self.located(f, rule, decision, message, || None)
+    pub(super) fn on_robot(
+        &mut self,
+        f: &Frame,
+        rule: &str,
+        decision: Decision,
+        label: &str,
+        message: &str,
+    ) {
+        self.located(f, rule, decision, message, || {
+            f.robot
+                .bounds
+                .map(|bounds| Mark::contact(bounds.top()).labeled(label))
+        })
     }
     pub(super) fn located(
         &mut self,
@@ -55,6 +66,33 @@ impl Judge {
         )
     }
 
+    fn neutral_toggle_notes(&mut self, f: &Frame, phase: Phase) {
+        for (index, toggle) in f.toggles.iter().enumerate() {
+            let Some(reason) = scoring::neutral_reason(toggle) else {
+                continue;
+            };
+            let point = if toggle.touched_by_robot {
+                f.robot.contacts.iter().find_map(|(contact, point)| {
+                    matches!(contact, Contact::Toggle(i) if *i == index).then_some(*point)
+                })
+            } else {
+                None
+            }
+            .unwrap_or_else(|| toggle_center(f.field, index, toggle));
+            self.findings.push(Finding {
+                rule: "SC4".into(),
+                decision: Decision::Info,
+                message: format!(
+                    "{} scored neutral because {}.",
+                    toggle.quadrant, reason.description
+                ),
+                time_s: f.time_s,
+                phase,
+                mark: Some(Mark::contact(point).labeled(format!("Neutral · {}", reason.label))),
+            });
+        }
+    }
+
     fn apply_faults(&self, score: &mut ScoreBreakdown, team: Alliance) {
         let mut fault = false;
         let mut award = false;
@@ -85,6 +123,7 @@ impl Referee for Judge {
                 };
             }
             if self.phase == Phase::Autonomous && !skills {
+                self.neutral_toggle_notes(f, self.phase);
                 let mut score = Self::score(f, true);
                 self.apply_faults(&mut score, f.robot.alliance);
                 self.auton = Some(score);
@@ -107,23 +146,41 @@ impl Referee for Judge {
             if let Some(end) = self.stopped
                 && self.settled.is_none()
             {
-                let at_rest = !f.robot.moving
-                    && f.toggles
-                        .iter()
-                        .all(|t| t.angular_speed_radps.abs() < 0.01 && t.axle_speed_mps < 0.001)
-                    && f.pieces.iter().filter(|p| p.active).all(|p| {
-                        p.vel_mps.iter().all(|v| v.abs() < 0.001)
-                            && p.angvel_radps.iter().all(|v| v.abs() < 0.01)
-                    });
+                let moving_toggle = f.toggles.iter().enumerate().find(|(_, t)| {
+                    t.angular_speed_radps.abs() >= 0.01 || t.axle_speed_mps >= 0.001
+                });
+                let moving_piece = f.pieces.iter().find(|p| {
+                    p.active
+                        && (p.vel_mps.iter().any(|v| v.abs() >= 0.001)
+                            || p.angvel_radps.iter().any(|v| v.abs() >= 0.01))
+                });
+                let at_rest = !f.robot.moving && moving_toggle.is_none() && moving_piece.is_none();
                 if at_rest || f.time_s - end >= 5. {
                     if !at_rest {
-                        self.record(
+                        self.located(
                             f,
                             "SC1",
                             Decision::Review,
                             "Motion at five seconds. Resolve uncertain states conservatively.",
+                            || {
+                                if f.robot.moving
+                                    && let Some(bounds) = f.robot.bounds
+                                {
+                                    Some(Mark::contact(bounds.top()).labeled("Robot still moving"))
+                                } else if let Some((i, toggle)) = moving_toggle {
+                                    Some(
+                                        Mark::contact(toggle_center(f.field, i, toggle))
+                                            .labeled("Toggle still moving"),
+                                    )
+                                } else {
+                                    moving_piece.map(|p| {
+                                        Mark::contact(p.pos_m).labeled("Object still moving")
+                                    })
+                                }
+                            },
                         );
                     }
+                    self.neutral_toggle_notes(f, Phase::Disabled);
                     self.settled = Some(Self::score(f, false));
                 }
             }
@@ -196,4 +253,8 @@ impl Referee for Judge {
     fn released(&mut self, r: &Release, time: f64, result: Result<(), &str>) {
         self.stock.released(r.source, time, result);
     }
+}
+
+fn toggle_center(field: &FieldSpec, index: usize, toggle: &DynamicToggleState) -> [f64; 3] {
+    std::array::from_fn(|axis| field.toggles[index].center_m[axis] + toggle.axle_offset_m[axis])
 }
