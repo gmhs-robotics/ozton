@@ -45,8 +45,6 @@ struct Ruleset {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Layout {
-    pins: [[String; 2]; 5],
-    cups: [[String; 2]; 2],
     tags: BTreeMap<String, usize>,
     bindings: BTreeMap<String, String>,
 }
@@ -104,18 +102,13 @@ pub fn compile(out: &Path) {
     writeln!(generated, "], }} }};").unwrap();
     fs::write(out.join("finishes.rs"), generated).expect("write finishes");
 
-    for id in layout
-        .bindings
-        .values()
-        .chain(layout.pins.iter().chain(&layout.cups).flatten())
-    {
+    let palette = ["yellow", "blue", "red", "grey", "clear"];
+    for id in layout.bindings.values().map(String::as_str).chain(palette) {
         assert!(finishes.contains_key(id), "unknown field finish {id}");
     }
     let tags: Vec<_> = layout.tags.iter().collect();
     let bindings: Vec<_> = layout.bindings.iter().collect();
-    let generated = format!(
-        "const LAYOUT: Layout = Layout {{ pins: {:?}, cups: {:?}, tags: &{tags:?}, bindings: &{bindings:?} }};",
-        layout.pins, layout.cups,
-    );
+    let generated =
+        format!("const LAYOUT: Layout = Layout::new({palette:?}, &{tags:?}, &{bindings:?});");
     fs::write(out.join("layout.rs"), generated).expect("write field layout");
 }

@@ -49,3 +49,19 @@ impl Piece {
         }
     }
 }
+
+#[test]
+fn half_finishes_match_recorded_variant_order() {
+    let layout = Layout::load().unwrap();
+    assert_eq!(
+        layout.pins,
+        [
+            ["yellow", "yellow"],
+            ["blue", "yellow"],
+            ["red", "yellow"],
+            ["blue", "red"],
+            ["red", "blue"],
+        ]
+    );
+    assert_eq!(layout.cups, [["grey", "clear"], ["clear", "grey"]]);
+}

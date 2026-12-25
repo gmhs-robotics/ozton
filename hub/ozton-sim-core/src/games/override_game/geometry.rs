@@ -1,6 +1,7 @@
 //! Collision geometry used by the physical field.
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
+use ozton_field::catalog::stack;
 use rapier3d_f64::prelude::*;
 
 use crate::{GamePieceKind, GamePieceSpec, GoalSpec, engineering::field};
@@ -64,14 +65,14 @@ impl GamePieceSpec {
         let (cache, radius, half, build): (_, _, _, fn(f64, f64) -> SharedShape) = match self.kind {
             GamePieceKind::Cup => (
                 &CUP,
-                field::CUP_RADIUS_M,
-                field::CUP_HALF_LENGTH_M,
+                stack::CUP_RADIUS_M,
+                stack::CUP_HALF_LENGTH_M,
                 cup_shape,
             ),
             GamePieceKind::Pin => (
                 &PIN,
-                field::PIN_RADIUS_M,
-                field::PIN_HALF_LENGTH_M,
+                stack::PIN_RADIUS_M,
+                stack::PIN_HALF_LENGTH_M,
                 pin_shape,
             ),
             _ => {
@@ -90,19 +91,19 @@ impl GamePieceSpec {
 }
 
 fn pin_shape(radial: f64, axial: f64) -> SharedShape {
-    let vertices = field::PIN_HULL.map(|[x, y, z]| Vector::new(x * radial, y * radial, z * axial));
+    let vertices = stack::PIN_HULL.map(|[x, y, z]| Vector::new(x * radial, y * radial, z * axial));
     SharedShape::convex_hull(&vertices).expect("nondegenerate CAD pin")
 }
 
 // The pin nests from either end. A single convex hull would seal the openings.
 // Approximate the taper with wedges between the wall section and the thin lip.
 fn cup_shape(radial: f64, axial: f64) -> SharedShape {
-    let divider = field::CUP_DIVIDER_HALF_THICKNESS_M;
+    let divider = stack::CUP_DIVIDER_HALF_THICKNESS_M;
     let mut shapes = vec![(
         Pose::from_parts(Vector::ZERO, Rotation::from_rotation_x(FRAC_PI_2)),
-        SharedShape::cylinder(divider * axial, field::CUP_WALL_OUTER_RADIUS_M * radial),
+        SharedShape::cylinder(divider * axial, stack::CUP_WALL_OUTER_RADIUS_M * radial),
     )];
-    const SIDES: usize = field::CUP_WALL_SEGMENTS as usize;
+    const SIDES: usize = stack::CUP_WALL_SEGMENTS;
     let step = TAU / SIDES as f64;
     let mut vertices = Vec::new();
     for angle in [-step / 2., step / 2.] {
@@ -110,13 +111,13 @@ fn cup_shape(radial: f64, axial: f64) -> SharedShape {
         for (z, inner, outer) in [
             (
                 divider,
-                field::CUP_WALL_INNER_RADIUS_M,
-                field::CUP_WALL_OUTER_RADIUS_M,
+                stack::CUP_WALL_INNER_RADIUS_M,
+                stack::CUP_WALL_OUTER_RADIUS_M,
             ),
             (
-                field::CUP_HALF_LENGTH_M,
-                field::CUP_RIM_INNER_RADIUS_M,
-                field::CUP_RADIUS_M,
+                stack::CUP_HALF_LENGTH_M,
+                stack::CUP_RIM_INNER_RADIUS_M,
+                stack::CUP_RADIUS_M,
             ),
         ] {
             for r in [inner, outer] {

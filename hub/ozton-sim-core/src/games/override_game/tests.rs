@@ -3,6 +3,7 @@ mod delivery;
 mod evidence;
 mod field;
 mod power;
+use ozton_field::catalog::stack;
 use rapier3d_f64::math::Rotation;
 
 use super::*;
@@ -122,12 +123,12 @@ fn stack_visibility_inversion_and_overcrowding() {
         0,
         [x, y, top],
         Rotation::IDENTITY,
-        layout::PIN_VAR_RED_BLUE,
+        stack::PIN_RED_BLUE,
         None,
     )
     .state(0);
     let mut cup = spec.pieces[0].state(1);
-    cup.pos_m = [x, y, top + layout::NESTED_PIN_OFFSET_M];
+    cup.pos_m = [x, y, top + stack::NESTED_PIN_OFFSET_M];
     let mut pieces = vec![pin, cup];
     let score = |p: &[DynamicPieceState]| {
         OverrideCompetitionField
@@ -144,7 +145,7 @@ fn stack_visibility_inversion_and_overcrowding() {
     assert_eq!(score(&pieces).placed_pins, 0);
     pieces[2].active = false;
     assert_eq!(score(&pieces).placed_pins, 1);
-    pieces[0].pos_m[2] = top + super::field::PIN_HALF_LENGTH_M;
+    pieces[0].pos_m[2] = top + stack::PIN_HALF_LENGTH_M;
     assert_eq!(score(&pieces[..1]).placed_pins, 0);
     pieces[0].pos_m[2] -= 0.0001;
     assert_eq!(score(&pieces[..1]).placed_pins, 1);

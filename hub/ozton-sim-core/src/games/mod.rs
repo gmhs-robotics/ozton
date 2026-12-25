@@ -64,7 +64,7 @@ impl CompetitionField for EmptyField {
             mode,
             half_extents_m: [ozton_field::portable::HALF_SPAN.value; 2],
             wall_height_m: ozton_field::portable::WALL_HEIGHT.value,
-            wall_thickness_m: field::WALL_THICKNESS_M,
+            wall_thickness_m: ozton_field::portable::WALL_THICKNESS.value,
             floor_material: crate::engineering::surfaces::FLOOR,
             wall_material: crate::engineering::surfaces::WALL,
             floor_restitution: field::EMPTY_FLOOR_RESTITUTION,

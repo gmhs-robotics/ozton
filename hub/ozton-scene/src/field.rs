@@ -2,7 +2,8 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use glam::{Mat4, Quat, vec3};
-use ozton_field::catalog::{loader, render_geometry as geometry};
+pub use ozton_field::catalog::stack::{CUP_NODES, PIN_NODES};
+use ozton_field::catalog::{loader, render_geometry as geometry, stack};
 use ozton_sim_core::{
     field::{Alliance, CompetitionField, GamePieceKind, MatchMode},
     games::override_game::OverrideCompetitionField,
@@ -14,7 +15,7 @@ pub const FIELD: &[u8] = include_bytes!("../../../assets/fields/override/field.g
 pub const FIXTURES: &[u8] = include_bytes!("../../../assets/fields/override/override.glb");
 
 pub struct Layout {
-    pub pins: [[&'static str; 2]; 5],
+    pub pins: [[&'static str; 2]; stack::PIN_VARIANTS],
     pub cups: [[&'static str; 2]; 2],
     tags: &'static [(&'static str, usize)],
     bindings: &'static [(&'static str, &'static str)],
@@ -32,6 +33,19 @@ pub struct Placement {
 mod piece;
 pub use piece::{Piece, pieces};
 impl Layout {
+    const fn new(
+        [yellow, blue, red, gray, clear]: [&'static str; 5],
+        tags: &'static [(&'static str, usize)],
+        bindings: &'static [(&'static str, &'static str)],
+    ) -> Self {
+        Self {
+            pins: stack::pin_halves(yellow, blue, red),
+            cups: stack::cup_halves(gray, clear),
+            tags,
+            bindings,
+        }
+    }
+
     pub fn load() -> Result<Self, String> {
         Ok(LAYOUT)
     }
@@ -44,17 +58,9 @@ impl Layout {
         let tint = tint.filter(|_| {
             matches!(
                 original,
-                "alliance"
-                    | "toggle"
-                    | "perimeter"
-                    | "tile"
-                    | "pin"
-                    | "cup"
-                    | "pin_lower"
-                    | "pin_upper"
-                    | "cup_lower"
-                    | "cup_upper"
-            )
+                "alliance" | "toggle" | "perimeter" | "tile" | "pin" | "cup"
+            ) || PIN_NODES.contains(&original)
+                || CUP_NODES.contains(&original)
         });
         crate::materials::library()?.get(tint.unwrap_or(id))
     }
