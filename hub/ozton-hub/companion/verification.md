@@ -25,11 +25,11 @@ All runs recorded all 2,400 observations in both streams with exact exposure tim
 From the repository root:
 
 ```sh
-nix-shell --run 'cd robot && cargo check --workspace --all-targets --locked'
-nix-shell --run 'cd robot && cargo check --workspace --all-targets --locked --features ozton/logging'
-nix-shell --run 'cargo test --locked -p ozton-hub -p ozton-analysis -p ozton-robot -p ozton-v5'
-nix-shell --run 'cargo build --release --locked -p ozton-hub'
-nix-shell --run 'cargo clippy --locked -p ozton-hub --all-targets --no-deps'
+nix develop -c cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked
+nix develop -c cargo check --manifest-path robot/Cargo.toml --workspace --all-targets --locked --features ozton/logging
+nix develop -c cargo test --locked -p ozton-hub -p ozton-analysis -p ozton-robot -p ozton-v5
+nix develop -c cargo build --release --locked -p ozton-hub
+nix develop -c cargo clippy --locked -p ozton-hub --all-targets --no-deps
 ```
 
 Both workspace checks and the Hub release build passed. The SDK run passed 32 tests, including synthetic USB frames compared byte-for-byte with an SD recording, independent replay cursors, simulator capture through the last frame, two independent camera publishers, exact JPEG-to-pose pairing, and projection of off-center intrinsics and camera roll. Hub-only Clippy passed with existing warnings. Dependency-wide Clippy stops on the existing `collapsible_if` denial in `hub/ozton-v5/src/radio.rs`. Workspace-wide rustfmt reports existing formatting differences. The local CLI also passed `capabilities`, JSON-line `serve`, MCP initialization and tool listing over stdio, and `description-read` against the checked-in robot fixture. Hosted CI has yet to run for this local branch.

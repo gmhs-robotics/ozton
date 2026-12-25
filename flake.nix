@@ -22,6 +22,18 @@
         env = import ./nix/build-env.nix { inherit pkgs; };
       in
       {
+        devShells.default = pkgs.mkShell {
+          nativeBuildInputs = with pkgs; [
+            pkg-config
+            ripgrep
+            cargo-release
+            git
+            env.rustToolchain
+          ];
+          buildInputs = env.replayLibraries ++ env.replayDevLibraries;
+          shellHook = env.replayShellHook;
+        };
+
         packages.default = import ./nix/ozton-hub.nix {
           inherit pkgs;
           inherit (env) rustToolchain replayLibraries replayDevLibraries replayPkgConfigPath;

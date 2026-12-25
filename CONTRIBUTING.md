@@ -6,8 +6,10 @@ This repository contains the VEX V5 framework (`robot/`), desktop tools (`hub/`)
 
 Install Rust with Rustup. Cargo picks the pinned nightly and components from
 [rust-toolchain.toml](rust-toolchain.toml). On NixOS, run `direnv allow` from the
-repository root with the direnv hook enabled, or enter `nix-shell`. Both load
-the pinned toolchain and native libraries from `shell.nix`.
+repository root with the direnv hook enabled, or enter `nix develop`. Both load
+the pinned toolchain and native libraries from the flake.
+
+To launch the Hub directly on NixOS, run `nix develop -c cargo run -p ozton-hub`.
 
 For native Ubuntu 24.04 desktop development, install the packages listed in
 the [Linux CI setup](.github/actions/linux-desktop/action.yml). On macOS, install
