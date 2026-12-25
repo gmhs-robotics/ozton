@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 ozton-log = { path = "../../robot/ozton-log" }
-ozton-field = { path = "../../common/ozton-field" }
+ozton-game = { path = "../../common/ozton-game", features=["scene"] }
 glam = "0.29"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

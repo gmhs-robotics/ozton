@@ -54,7 +54,7 @@ impl Hub {
                 .map_or_else(|| editor.layout().id, |s| s.effective_field_id()),
         );
         let mut create_sim = false;
-        let stack_selected = editor.selected_stack() && !editor.preview.start;
+        let stack_selected = editor.selected_item() && !editor.preview.start;
         if !editor.hide_properties || stack_selected {
             editor.render_preview(
                 &self.model.preview_geometry,
@@ -97,10 +97,10 @@ impl Hub {
             self.model.field.add(Source::Simulation(simulation));
         }
         let properties = form.finish();
-        let stack_form = stack_selected.then(|| {
-            let scope = ("stack-node", &editor.name, &editor.selected);
+        let item_form = stack_selected.then(|| {
+            let scope = ("game-item", &editor.name, &editor.selected);
             let mut form = Form::new(scope, p, &mut self.fields, w, cx);
-            editor.stack_form(&mut form);
+            editor.item_form(&mut form);
             form.finish()
         });
         let dirty = editor.dirty();
@@ -237,7 +237,7 @@ impl Hub {
                     .child(properties),
             );
         let tabs = self.behavior_tabs(p, cx);
-        let board = self.graph_board(p, &active, stack_form, cx);
+        let board = self.graph_board(p, &active, item_form, cx);
         div()
             .flex()
             .flex_1()

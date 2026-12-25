@@ -2,7 +2,7 @@ mod behavior;
 mod delivery;
 mod field;
 mod power;
-use ozton_field::{games::GameRules, override_game::rules::Rules};
+use ozton_game::{games::GameRules, override_game::rules::Rules};
 use rapier3d_f64::math::Rotation;
 
 use crate::{
@@ -11,6 +11,9 @@ use crate::{
     games::override_game::{OverrideCompetitionField, loaders},
 };
 
+fn details(score: &ScoreRecord) -> Details {
+    serde_json::from_value(score.state.clone()).unwrap()
+}
 fn robot() -> SimRobotSpec {
     let mut spec = SimRobotSpec::discover(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a"),
@@ -55,7 +58,7 @@ fn projection_uses_individual_solids_at_any_height() {
     let mut world = PhysicsWorld::new(bot.clone(), "match", (1., 0., 0.), 1).unwrap();
     world.set_competition(competition::DRIVER, None);
     let sc = world.evaluate_score(false).unwrap();
-    assert_eq!(sc.blue_midfield_robots, 1);
+    assert_eq!(details(&sc).blue_midfield_robots, 1);
     assert_eq!(sc.blue_score, 18);
     assert!(
         crate::games::ProjectGame::default()
@@ -76,11 +79,17 @@ fn projection_uses_individual_solids_at_any_height() {
     }
     bot.bodies[0].colliders[1].local_pos_m[0] = -2.;
     let w = PhysicsWorld::new(bot.clone(), "match", (1., 0., 0.), 1).unwrap();
-    assert_eq!(w.evaluate_score(false).unwrap().blue_midfield_robots, 0);
+    assert_eq!(
+        details(&w.evaluate_score(false).unwrap()).blue_midfield_robots,
+        0
+    );
     bot.bodies[0].colliders[1].local_pos_m[0] = -0.9;
     bot.bodies[0].colliders[1].is_sensor = true;
     let w = PhysicsWorld::new(bot, "match", (1., 0., 0.), 1).unwrap();
-    assert_eq!(w.evaluate_score(false).unwrap().blue_midfield_robots, 0);
+    assert_eq!(
+        details(&w.evaluate_score(false).unwrap()).blue_midfield_robots,
+        0
+    );
 }
 
 #[test]
@@ -140,16 +149,26 @@ fn raised_arm_records_only_the_clipped_load_zone_intersection() {
     assert!(mark.outline.len() >= 4 && mark.point_m[2] > 0.8);
     assert!(mark.boundary.len() >= 4);
     assert_eq!(mark.boundary.first(), mark.boundary.last());
-    let edge = crate::engineering::field::LOAD_ZONE_INNER_X_M;
+    let edge = ozton_game::catalog::field::LOAD_ZONE_INNER_X_M;
     assert!(mark.outline.iter().all(|p| p[0] <= -edge + 1e-8));
     assert!(mark.outline.iter().any(|p| (p[0] + edge).abs() < 1e-8));
     let mut old = serde_json::to_value(&score).unwrap();
-    for k in ["referee", "toggle_angles_rad", "toggle_offsets_m"] {
+    let object = old.as_object_mut().unwrap();
+    let state = object.remove("state").unwrap();
+    object.extend(state.as_object().unwrap().clone());
+    for k in [
+        "version",
+        "game_id",
+        "referee",
+        "toggle_angles_rad",
+        "toggle_offsets_m",
+    ] {
         old.as_object_mut().unwrap().remove(k);
     }
-    let old: ScoreBreakdown = serde_json::from_value(old).unwrap();
-    assert!(old.toggle_offsets_m.is_empty());
-    assert!(old.referee.findings.is_empty() && old.toggle_angles_rad.is_empty());
+    let old = ScoreRecord::decode(&serde_json::to_vec(&old).unwrap()).unwrap();
+    let extra = details(&old);
+    assert!(extra.toggle_offsets_m.is_empty());
+    assert!(old.referee.findings.is_empty() && extra.toggle_angles_rad.is_empty());
 }
 
 #[test]

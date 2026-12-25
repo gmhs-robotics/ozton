@@ -6,6 +6,7 @@ use ozton_log::{self as wire, Value};
 pub struct SimulationClock {
     clock_id: String,
     robot: Option<String>,
+    game_id: Option<&'static str>,
     field_id: Option<String>,
 }
 
@@ -16,10 +17,15 @@ impl SimulationClock {
         Ok(Self {
             clock_id: format!("{:032x}", u128::from_be_bytes(bytes)),
             robot: robot.map(str::to_owned),
+            game_id: None,
             field_id: None,
         })
     }
 
+    pub fn with_game(mut self, game: ozton_sim_core::games::ProjectGame) -> Self {
+        self.game_id = Some(game.id());
+        self
+    }
     pub fn with_field(mut self, field_id: &str) -> Self {
         self.field_id = Some(field_id.to_owned());
         self
@@ -54,6 +60,7 @@ impl SimulationClock {
                     .as_deref()
                     .map(|name| ("robot", Value::Text(name))),
             )
+            .chain(self.game_id.map(|id| ("game", Value::Text(id))))
             .chain(
                 self.field_id
                     .as_deref()

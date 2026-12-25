@@ -3,14 +3,14 @@ use gpui::{div, prelude::*, px};
 use super::*;
 
 impl Editor {
-    pub fn selected_stack(&self) -> bool {
+    pub fn selected_item(&self) -> bool {
         self.nodes()
             .iter()
-            .any(|node| node.id == self.selected && matches!(node.op, Op::Stack { .. }))
+            .any(|node| node.id == self.selected && matches!(node.op, Op::GameItem { .. }))
     }
 
-    pub fn stack_form(&mut self, ui: &mut Form) {
-        let Some(Op::Stack { item }) = self
+    pub fn item_form(&mut self, ui: &mut Form) {
+        let Some(Op::GameItem { item }) = self
             .draft
             .profiles
             .get_mut(&self.name)
@@ -24,19 +24,20 @@ impl Editor {
         else {
             return;
         };
+        let Some(node) = self.game.item_node() else {
+            return;
+        };
         ui.row(|ui| {
-            ui.choice(&mut self.preview.stack_loader, false, "Stack");
-            ui.choice(&mut self.preview.stack_loader, true, "Loader");
+            ui.choice(&mut self.preview.release_preview, false, node.label);
+            ui.choice(&mut self.preview.release_preview, true, "Release");
         });
-        if self.preview.stack_loader {
-            ui.weak("Raised loader · inward →");
+        if self.preview.release_preview {
+            ui.weak("Release · inward →");
         }
         if let Some(error) = &self.preview.side.error {
             ui.colored_label(ui.p.danger, error);
         }
-        if serde_json::from_value::<DropPlan>(item.clone())
-            .is_ok_and(|plan| plan.cup || plan.pin.is_some())
-        {
+        if (node.validate)(item).is_ok() {
             let image = self.preview.side.image.as_ref();
             ui.push(
                 div().flex().justify_center().child(
@@ -51,12 +52,12 @@ impl Editor {
                 ),
             );
         }
-        override_game::sequence_item(ui, item);
+        (node.edit)(ui, item);
     }
 }
 
 impl Preview {
-    pub(super) fn stack_scene(
+    pub(super) fn item_scene(
         &mut self,
         scenes: &mut Scenes,
         assets: &crate::models::Assets,

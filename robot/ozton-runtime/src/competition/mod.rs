@@ -1,6 +1,6 @@
 //! Competition routes and lifecycle for application-owned robots.
 
-pub use ozton_field::{Alliance, FieldTransform, Perimeter, Setup, Side};
+pub use ozton_game::{Alliance, FieldTransform, Perimeter, Setup, Side};
 pub use ozton_ui::Ui;
 use vexide::competition::CompetitionMode;
 

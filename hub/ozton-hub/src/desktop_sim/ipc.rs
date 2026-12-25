@@ -5,26 +5,26 @@
 use std::{
     io::{ErrorKind, Read, Write},
     path::PathBuf,
-    sync::{Arc, Mutex, mpsc},
+    sync::{mpsc, Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
 
 use ozton_sim_core::{
-    PhysicsParams, SimFidelity, SimHardwareStats,
     local_socket::{UnixListener, UnixStream},
     protocol::{
-        CMD_CONTROLLER, CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP,
-        CMD_SET_SPEED, CMD_TOUCH, ControllerInput, FrameDecoder, SimSpeed, TruthSnapshot,
-        encode_frame,
+        encode_frame, ControllerInput, FrameDecoder, SimSpeed, TruthSnapshot, CMD_CONTROLLER,
+        CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SET_COMP, CMD_SET_SPEED,
+        CMD_TOUCH,
     },
+    PhysicsParams, SimFidelity, SimHardwareStats,
 };
 use ozton_sim_opt::recording::SimulationClock;
 
 pub use crate::desktop_capture::View as SimView;
 mod capture;
 mod hardware;
-use capture::{Capture, Telemetry, record};
+use capture::{record, Capture, Telemetry};
 pub(super) use hardware::HardwareReadings;
 
 const VIEW_INTERVAL: Duration = Duration::from_millis(25);
@@ -81,6 +81,7 @@ impl IpcBridge {
         socket_path: PathBuf,
         capture_path: PathBuf,
         robot: Option<String>,
+        game: ozton_sim_core::games::ProjectGame,
         field: &'static str,
         output: ozton_sim_core::launch::Output,
     ) -> Result<Self, String> {
@@ -107,7 +108,8 @@ impl IpcBridge {
                 t_status,
                 t_view,
                 cmd_rx,
-                SimulationClock::new(robot.as_deref()).map(|clock| clock.with_field(field)),
+                SimulationClock::new(robot.as_deref())
+                    .map(|clock| clock.with_game(game).with_field(field)),
                 output,
             );
             let _ = std::fs::remove_file(&sock_cleanup);

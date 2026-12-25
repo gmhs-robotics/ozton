@@ -2,9 +2,13 @@
 
 use crate::catalog::field;
 pub use crate::override_game::simulation as override_game;
+mod controls;
 mod project;
+#[cfg(feature = "scene")]
+pub mod scene;
+pub use controls::*;
 pub use override_game::wire;
-pub use project::ProjectGame;
+pub use project::*;
 
 use crate::simulation::field::{CompetitionField, FieldSpec, MatchMode};
 
@@ -25,11 +29,8 @@ pub(crate) const PERIMETER: Layout = Layout {
     create: || Box::new(EmptyField),
 };
 
-pub(super) fn layouts() -> impl Iterator<Item = &'static Layout> {
-    ProjectGame::SUPPORTED
-        .iter()
-        .copied()
-        .flat_map(ProjectGame::layouts)
+pub fn layouts() -> impl Iterator<Item = &'static Layout> {
+    GAMES.iter().flat_map(|game| game.layouts())
 }
 
 pub fn ids() -> &'static [&'static str] {

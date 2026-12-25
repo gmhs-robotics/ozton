@@ -17,7 +17,7 @@ impl Profile {
             }
         }
         let mut indices = BTreeMap::new();
-        let mut stacks = BTreeSet::new();
+        let mut item_nodes = BTreeSet::new();
         let mut program: Vec<Instruction> = Vec::new();
         while program.len() < self.nodes.len() {
             let before = program.len();
@@ -33,20 +33,20 @@ impl Profile {
                 else {
                     continue;
                 };
-                // Lower linked stacks once. The normal release path owns retries, timing and inventory.
+                // Lower linked items once. The normal release path owns retries, timing and inventory.
                 let mut compiled = n.clone();
-                if let Op::Stack { item } = &n.op {
+                if let Op::GameItem { item } = &n.op {
                     let mut items = match args.as_slice() {
                         [] => vec![],
-                        [prev] if stacks.contains(prev) => {
+                        [prev] if item_nodes.contains(prev) => {
                             let Op::Sequence { items, .. } = &program[*prev].node.op else {
                                 unreachable!()
                             };
                             items.clone()
                         }
-                        _ => return Err(format!("{}: connect a Stack to Previous", n.id)),
+                        _ => return Err(format!("{}: connect a game item to Previous", n.id)),
                     };
-                    stacks.insert(program.len());
+                    item_nodes.insert(program.len());
                     items.push(item.clone());
                     compiled.op = Op::Sequence {
                         items,
@@ -55,7 +55,7 @@ impl Profile {
                     };
                     compiled.inputs.clear();
                 }
-                let args = if matches!(n.op, Op::Stack { .. }) {
+                let args = if matches!(n.op, Op::GameItem { .. }) {
                     vec![]
                 } else {
                     args
@@ -88,7 +88,7 @@ fn valid(n: &Node, program: &[Instruction], args: &[usize]) -> bool {
     });
     let time = |t: f64| (0.0..=3600.).contains(&t);
     match &n.op {
-        Group { .. } | Stack { .. } => false,
+        Group { .. } | GameItem { .. } => false,
         During { phase } => len == 0 && *phase != Phase::Disabled,
         Action {
             count,

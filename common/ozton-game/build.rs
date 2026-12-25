@@ -6,6 +6,8 @@ mod cad;
 mod mesh;
 #[path = "../parameters.rs"]
 mod parameters;
+#[path = "build/scene.rs"]
+mod scene;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=catalog");
@@ -14,6 +16,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     game.entry("override_field")
         .or_insert_with(|| toml::Value::Table(toml::Table::new()));
     let out = PathBuf::from(env::var("OUT_DIR")?);
+    if env::var_os("CARGO_FEATURE_SCENE").is_some() {
+        scene::compile(&out)?;
+    }
     cad::measure(&mut game, &mut parts, &out)?;
     // Only the original parts need legacy prefixes. New files get their own module.
     for (part, table) in parts {

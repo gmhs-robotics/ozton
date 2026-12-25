@@ -30,24 +30,27 @@ pub struct Drive {
     pub wheel_per_motor_rev_by_port: BTreeMap<u8, f64>,
 }
 
-// Import older display settings without allowing them to substitute a different field.
-fn project_scene<'de, D: serde::Deserializer<'de>>(data: D) -> Result<Config, D::Error> {
-    let mut scene = Config::deserialize(data)?;
-    let [w, h] = ozton_sim_core::games::ProjectGame::default().half_extents_m();
-    scene.width_m = (2. * w) as f32;
-    scene.length_m = (2. * h) as f32;
-    scene.override_goals = true;
-    scene.initial_objects = true;
-    Ok(scene)
+// Resolve the field after both the game and older display settings have been read.
+impl<'de> Deserialize<'de> for Project {
+    fn deserialize<D: serde::Deserializer<'de>>(data: D) -> Result<Self, D::Error> {
+        let mut p = Self::deserialize(data)?;
+        p.scene.set_game(p.game);
+        Ok(p)
+    }
+}
+impl Serialize for Project {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Project {
     #[serde(default)]
     pub game: ozton_sim_core::games::ProjectGame,
     pub schema_version: u32,
     pub name: String,
-    #[serde(deserialize_with = "project_scene")]
     pub scene: Config,
     #[serde(default)]
     pub geometry_measured: bool,
@@ -180,7 +183,7 @@ impl Project {
 fn project_game_owns_the_field_even_for_older_projects() {
     let project = Project::new("Test".into());
     let mut data = serde_json::to_value(&project).unwrap();
-    assert_eq!(data["game"], "override");
+    assert_eq!(data["game"], project.game.id());
     data.as_object_mut().unwrap().remove("game");
     data["scene"]["width_m"] = 9.0.into();
     data["scene"]["initial_objects"] = false.into();

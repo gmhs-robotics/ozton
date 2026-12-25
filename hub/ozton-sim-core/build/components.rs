@@ -108,7 +108,7 @@ pub fn compile(out: &Path) -> Result<(), Error> {
     writeln!(code, "{aliases}")?;
     writeln!(
         code,
-        "pub mod surfaces {{ pub use ozton_field::simulation::surfaces::*; {} }}",
+        "pub mod surfaces {{ pub use ozton_game::simulation::surfaces::*; {} }}",
         catalog.surfaces
     )?;
     writeln!(code, "pub mod bulk {{ {} }}", catalog.bulk)?;

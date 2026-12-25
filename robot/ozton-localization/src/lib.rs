@@ -1,6 +1,6 @@
 //! Pose estimation using tracking observations and field boundaries.
 
-pub use ozton_field as field;
+pub use ozton_game as field;
 pub mod localizer;
 
 pub use localizer::*;

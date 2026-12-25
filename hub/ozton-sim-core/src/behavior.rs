@@ -50,8 +50,9 @@ pub enum Op {
     During {
         phase: Phase,
     },
-    /// One game-defined assembly, optionally following another Stack.
-    Stack {
+    /// One game-defined assembly, optionally following another item.
+    #[serde(alias = "stack")]
+    GameItem {
         item: serde_json::Value,
     },
     Group {

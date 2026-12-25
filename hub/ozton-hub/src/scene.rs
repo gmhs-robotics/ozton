@@ -67,7 +67,7 @@ pub fn ground(x: f32, y: f32, h: f32) -> Vec3 {
 pub fn path_color(i: usize) -> Color {
     // Harmonized palette aligned with the Ozton design specification.
     [
-        Color::new(0.96, 0.77, 0.09, 1.0), // Override gold (estimate)
+        Color::new(0.96, 0.77, 0.09, 1.0), // Estimated position
         Color::new(0.95, 0.60, 0.23, 1.0), // Amber (odometry)
         Color::new(0.31, 0.75, 0.38, 1.0), // Green (prediction)
         Color::new(0.84, 0.42, 0.92, 1.0), // Orchid (candidate)
@@ -140,13 +140,13 @@ pub fn range_color(index: &str) -> Color {
 mod camera;
 pub use camera::{set_camera_scale, wheel_zoom};
 pub(crate) mod placement;
-pub(crate) use placement::{PlacementPart, PlacementState, draw_start_placement};
+pub(crate) use placement::{draw_start_placement, PlacementPart, PlacementState};
 mod field;
 pub(crate) use field::draw_judgments;
 #[cfg(test)]
 mod tests;
 pub use field::draw_field;
-use field::{draw_field_maybe_dynamic, draw_toggle_indicators};
+use field::{draw_field_maybe_dynamic, draw_moving_fixtures};
 mod chassis;
 use chassis::{chassis, outline};
 mod world;

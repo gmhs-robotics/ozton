@@ -76,7 +76,7 @@ impl Editor {
         );
     }
     pub fn layout(&self) -> &'static ozton_sim_core::games::Layout {
-        let game = ozton_sim_core::games::ProjectGame::default();
+        let game = self.game;
         let start = self
             .starts
             .get(&self.route)

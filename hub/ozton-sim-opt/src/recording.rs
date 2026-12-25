@@ -5,7 +5,7 @@ use ozton_log::{
     self as wire, JointPosition, JointSource, JointUnit, PoseMethod, RobotPose, Value,
 };
 use ozton_sim_core::{
-    ScoreBreakdown, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
+    ScoreRecord, SimHardwareStats, TruthSnapshot, WireJoint, WirePiece,
     protocol::{DISPLAY_LCD_HEIGHT, DISPLAY_WIDTH},
 };
 
@@ -163,7 +163,7 @@ pub fn encode_pieces_frame(
 pub fn encode_score_frame(
     out: &mut Vec<u8>,
     time_us: u64,
-    score: &ScoreBreakdown,
+    score: &ScoreRecord,
 ) -> std::io::Result<()> {
     encode_chunked_frame(out, KIND_SIM_SCORE, time_us, &serde_json::to_vec(score)?)
 }

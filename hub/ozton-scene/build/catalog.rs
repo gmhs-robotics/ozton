@@ -42,13 +42,6 @@ struct Ruleset {
     swatches: BTreeMap<String, Vec<u32>>,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Layout {
-    tags: BTreeMap<String, usize>,
-    bindings: BTreeMap<String, String>,
-}
-
 fn read<T: DeserializeOwned>(path: &str) -> T {
     println!("cargo:rerun-if-changed={path}");
     let source = fs::read_to_string(path).unwrap_or_else(|err| panic!("{path}: {err}"));
@@ -58,7 +51,6 @@ fn read<T: DeserializeOwned>(path: &str) -> T {
 pub fn compile(out: &Path) {
     let finishes: BTreeMap<String, Finish> = read("../../assets/materials/catalog.toml");
     let rules: Ruleset = read("../../assets/parts/vex.toml");
-    let layout: Layout = read("../../assets/fields/override/layout.toml");
     let mut generated = String::from("static LIBRARY: Library = Library { finishes: &[\n");
     for (name, f) in &finishes {
         assert!(
@@ -101,14 +93,4 @@ pub fn compile(out: &Path) {
     }
     writeln!(generated, "], }} }};").unwrap();
     fs::write(out.join("finishes.rs"), generated).expect("write finishes");
-
-    let palette = ["yellow", "blue", "red", "grey", "clear"];
-    for id in layout.bindings.values().map(String::as_str).chain(palette) {
-        assert!(finishes.contains_key(id), "unknown field finish {id}");
-    }
-    let tags: Vec<_> = layout.tags.iter().collect();
-    let bindings: Vec<_> = layout.bindings.iter().collect();
-    let generated =
-        format!("const LAYOUT: Layout = Layout::new({palette:?}, &{tags:?}, &{bindings:?});");
-    fs::write(out.join("layout.rs"), generated).expect("write field layout");
 }

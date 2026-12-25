@@ -4,8 +4,9 @@
 
 pub use ozton_diagnostics as diagnostics;
 pub use ozton_drivetrain as drivetrain;
-pub use ozton_field as field;
-pub use ozton_field::{Alliance, FieldTransform, Perimeter, Setup, Side};
+pub use ozton_game as field;
+pub use ozton_game as game;
+pub use ozton_game::{Alliance, FieldTransform, Perimeter, Setup, Side};
 pub use ozton_localization as localization;
 pub use ozton_macros::main;
 pub use ozton_math as math;

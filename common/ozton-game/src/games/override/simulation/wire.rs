@@ -85,8 +85,6 @@ pub struct DynamicToggleState {
 /// Deterministic match or skills score breakdown.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct ScoreBreakdown {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loaders: Option<super::loaders::Status>,
     #[serde(default)]
     pub referee: Report,
     pub field_id: String,
@@ -98,6 +96,24 @@ pub struct ScoreBreakdown {
     pub blue_auton_bonus: i32,
     pub red_awp: bool,
     pub blue_awp: bool,
+    #[serde(flatten)]
+    pub details: Details,
+}
+impl std::ops::Deref for ScoreBreakdown {
+    type Target = Details;
+    fn deref(&self) -> &Details {
+        &self.details
+    }
+}
+impl std::ops::DerefMut for ScoreBreakdown {
+    fn deref_mut(&mut self) -> &mut Details {
+        &mut self.details
+    }
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Details {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loaders: Option<super::loaders::Status>,
     pub red_scored_halves: u32,
     pub blue_scored_halves: u32,
     pub red_yellow_halves: u32,
@@ -113,6 +129,29 @@ pub struct ScoreBreakdown {
     pub toggle_states: BTreeMap<String, ToggleState>,
 }
 
+use crate::simulation::{field::ScoreRecord, games::Season};
+impl From<ScoreBreakdown> for ScoreRecord {
+    fn from(mut s: ScoreBreakdown) -> Self {
+        if s.referee.score_detail.is_none() {
+            s.referee.score_detail = s.referee_score_detail().map(|v| v.into_owned());
+        }
+        Self {
+            version: Default::default(),
+            game_id: super::OverrideCompetitionField.id().into(),
+            state: serde_json::json!(s.details),
+            referee: s.referee,
+            field_id: s.field_id,
+            mode: s.mode,
+            red_score: s.red_score,
+            blue_score: s.blue_score,
+            skills_score: s.skills_score,
+            red_auton_bonus: s.red_auton_bonus,
+            blue_auton_bonus: s.blue_auton_bonus,
+            red_awp: s.red_awp,
+            blue_awp: s.blue_awp,
+        }
+    }
+}
 impl ScoreBreakdown {
     pub(crate) fn override_score_detail(&self) -> String {
         format!(

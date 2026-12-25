@@ -1,4 +1,4 @@
-// Generated from common/ozton-field/catalog/game.toml by ozton-scene's field_swift example.
+// Generated from common/ozton-game/catalog/game.toml by ozton-scene's field_swift example.
 // See apriltag-LICENSE.txt for the tag36h11 bit layout.
 
 extension GPSField {

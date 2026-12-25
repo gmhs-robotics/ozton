@@ -2,12 +2,18 @@ use super::*;
 
 impl Preview {
     pub fn section(&self, ui: &mut Form) {
-        ui.weak("Raised loader · side section · inward →");
+        ui.weak("Release · side section · inward →");
         ui.diagram(&self.side, 272., vec![], vec![]);
     }
-    pub fn show_stack(&self, ui: &mut Form, item: &serde_json::Value) {
-        if item.get("pin").is_none_or(|p| p.is_null()) && item["cup"] != true {
-            ui.colored_label(ui.p.danger, "Choose a pin or a cup.")
+    pub fn show_item(
+        &self,
+        game: ozton_sim_core::games::ProjectGame,
+        ui: &mut Form,
+        item: &serde_json::Value,
+    ) {
+        let Some(node) = game.item_node() else { return };
+        if let Err(error) = (node.validate)(item) {
+            ui.colored_label(ui.p.danger, error)
         } else {
             self.section(ui)
         }

@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 ozton-log.workspace = true
 ozton-diagnostics = { workspace = true }
-ozton-field = { workspace = true }
+ozton-game = { workspace = true }
 glam = { workspace = true }
 ozton-math = { workspace = true }
 

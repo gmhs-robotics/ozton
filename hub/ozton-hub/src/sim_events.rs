@@ -1,38 +1,50 @@
 pub use ozton_scene::simulation::*;
+use ozton_sim_core::MatchMode;
 
-use crate::log::Session;
-pub fn field_layout(id: &str) -> Option<crate::scene::FieldLayout> {
-    use ozton_sim_core::MatchMode;
+use crate::{log::Session, scene::FieldLayout};
 
-    use crate::scene::FieldLayout;
-    let layout = ozton_sim_core::FieldRegistry::builtin(id)?;
-    Some(match layout.mode {
+pub fn field_layout(id: &str) -> Option<FieldLayout> {
+    Some(mode_layout(
+        ozton_sim_core::FieldRegistry::builtin(id)?.mode,
+    ))
+}
+fn mode_layout(mode: MatchMode) -> FieldLayout {
+    match mode {
         MatchMode::Practice => FieldLayout::Empty,
         MatchMode::DriverSkills | MatchMode::CodingSkills => FieldLayout::Skills,
         MatchMode::HeadToHead => FieldLayout::Match,
-    })
+    }
 }
 
-/// Older recordings identify their layout only in score frames.
-pub fn recorded_layout(session: &Session) -> Option<crate::scene::FieldLayout> {
+fn context(session: &Session) -> Option<&crate::log::Row> {
     session
         .rows
         .iter()
         .take_while(|row| row.time.is_none())
-        .find_map(|row| {
-            if row.kind == "STREAM_CONTEXT"
+        .find(|row| {
+            row.kind == "STREAM_CONTEXT"
                 && row.stream_id == PHYSICS_STREAM
                 && session.stream_sources.get(&row.stream_id)
                     == Some(&Some(ozton_log::Source::Simulation))
-            {
-                field_layout(row.text("field"))
-            } else {
-                None
-            }
         })
+}
+pub fn recorded_game_id(session: &Session) -> Option<String> {
+    if let Some(id) = context(session)
+        .map(|row| row.text("game"))
+        .filter(|id| !id.is_empty())
+    {
+        return Some(id.to_owned());
+    }
+    Some(sim_score_at(session, session.duration)?.game_id).filter(|id| !id.is_empty())
+}
+
+/// Older recordings identify their layout only in score frames.
+pub fn recorded_layout(session: &Session) -> Option<FieldLayout> {
+    context(session)
+        .and_then(|row| field_layout(row.text("field")))
         .or_else(|| {
             let score = sim_score_at(session, session.duration)?;
-            field_layout(&score.field_id)
+            Some(field_layout(&score.field_id).unwrap_or_else(|| mode_layout(score.mode)))
         })
 }
 
@@ -41,18 +53,20 @@ pub fn competition_score_at(
     session: &Session,
     t: f64,
     layout: Option<crate::scene::FieldLayout>,
-) -> Option<ozton_sim_core::ScoreBreakdown> {
+) -> Option<ozton_sim_core::ScoreRecord> {
     let score = sim_score_at(session, t)?;
-    let recorded = field_layout(&score.field_id)?;
+    let recorded = field_layout(&score.field_id).unwrap_or_else(|| mode_layout(score.mode));
     (recorded != crate::scene::FieldLayout::Empty && layout.is_none_or(|l| l == recorded))
         .then_some(score)
 }
 
 #[cfg(test)]
 mod tests {
-    use ozton_diagnostics::transport::{Receiver, wrap};
+    use ozton_diagnostics::transport::{wrap, Receiver};
     use ozton_log as wire;
-    use ozton_sim_core::{ScoreBreakdown, TruthSnapshot, WirePiece, protocol::BodyPose};
+    use ozton_sim_core::{
+        games::ProjectGame, protocol::BodyPose, ScoreRecord, TruthSnapshot, WirePiece,
+    };
 
     use super::*;
     use crate::log::Row;
@@ -62,6 +76,7 @@ mod tests {
         let mut bytes = Vec::new();
         SimulationClock::new(None)
             .unwrap()
+            .with_game(ProjectGame::default())
             .with_field("empty")
             .write_header(&mut bytes)
             .unwrap();
@@ -74,6 +89,10 @@ mod tests {
             Some(crate::scene::FieldLayout::Empty)
         );
         assert!(competition_score_at(&sessions[0], 0., None).is_none());
+        assert_eq!(
+            recorded_game_id(&sessions[0]).as_deref(),
+            Some(ProjectGame::default().id())
+        );
     }
 
     #[test]
@@ -128,20 +147,16 @@ mod tests {
         }
         let sessions = crate::log::parse(std::io::Cursor::new(bytes)).unwrap();
         let session = &sessions[0];
-        assert!(
-            sim_bodies_at(session, 0.04).unwrap()["body_079"]
-                .tread_patches
-                .is_empty()
-        );
+        assert!(sim_bodies_at(session, 0.04).unwrap()["body_079"]
+            .tread_patches
+            .is_empty());
         assert_eq!(
             sim_bodies_at(session, 0.15).unwrap()["body_079"].tread_patches[0].compression_m,
             0.002
         );
-        assert!(
-            sim_bodies_at(session, 0.04).unwrap()["body_079"]
-                .rubber_band_loops
-                .is_empty()
-        );
+        assert!(sim_bodies_at(session, 0.04).unwrap()["body_079"]
+            .rubber_band_loops
+            .is_empty());
         assert_eq!(
             sim_bodies_at(session, 0.15).unwrap()["body_079"].rubber_band_loops["pod"][1],
             [0.02, 0.0, 0.08]
@@ -230,7 +245,7 @@ mod tests {
                 quat_mq: [0.0, 0.0, 0.0, 1.0],
             },
         ];
-        let score = ScoreBreakdown {
+        let score = ScoreRecord {
             field_id: "empty".into(),
             blue_score: 18,
             ..Default::default()
@@ -276,16 +291,14 @@ mod tests {
 
         let ps = sim_pieces_at(session, 0.0).expect("pieces decoded from .log");
         assert_eq!(ps.len(), 1);
-        assert!(ps[0].is_cup);
+        assert_eq!(ps[0].kind_code, 1);
         assert_eq!(ps[0].index, 1);
         let cursor = ozton_scene::replay::Frame::at(session, 0.0);
         assert_eq!(cursor.joints().count(), 1);
         assert!(cursor.robot_relative().is_none());
-        assert!(
-            ozton_scene::replay::Frame::at(session, -0.1)
-                .truth()
-                .is_none()
-        );
+        assert!(ozton_scene::replay::Frame::at(session, -0.1)
+            .truth()
+            .is_none());
 
         let sc = sim_score_at(session, 0.0).expect("score decoded from .log");
         assert_eq!(sc.blue_score, 18);
@@ -306,7 +319,33 @@ mod tests {
         assert!(sim_score_at(&live_session, 0.0).is_some());
         assert!(competition_score_at(&live_session, 0.0, None).is_none());
         assert!(
-            competition_score_at(&live_session, 0.0, Some(crate::scene::FieldLayout::Empty)).is_none()
+            competition_score_at(&live_session, 0.0, Some(crate::scene::FieldLayout::Empty))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn unregistered_game_retains_totals_and_opaque_state() {
+        let mut bytes = wire::FILE_HEADER.to_vec();
+        let mut frame = Vec::new();
+        let score = ScoreRecord {
+            game_id: "unregistered".into(),
+            field_id: "other_field".into(),
+            mode: MatchMode::HeadToHead,
+            red_score: 42,
+            state: serde_json::json!({"zones":[1,{"active":true}]}),
+            ..Default::default()
+        };
+        encode_score_frame(&mut frame, 10_000, &score).unwrap();
+        bytes.extend(frame);
+        let sessions = crate::log::parse(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(
+            recorded_game_id(&sessions[0]).as_deref(),
+            Some("unregistered")
+        );
+        assert_eq!(
+            competition_score_at(&sessions[0], 0.05, Some(FieldLayout::Match)),
+            Some(score)
         );
     }
 
@@ -314,8 +353,8 @@ mod tests {
     fn competition_score_at_gates_on_competition_layout() {
         let mut bytes = wire::FILE_HEADER.to_vec();
         let mut frame = Vec::new();
-        let ov = ScoreBreakdown {
-            field_id: "override_match".into(),
+        let ov = ScoreRecord {
+            field_id: ProjectGame::default().for_route("default").id.into(),
             red_score: 12,
             ..Default::default()
         };

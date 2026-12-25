@@ -8,7 +8,7 @@ use std::{
 };
 
 use ozton_analysis::project::{Config, Project};
-use ozton_sim_core::SimRobotSpec;
+use ozton_sim_core::{games::ProjectGame, SimRobotSpec};
 use robot::{RobotAsset, RobotCache, RobotLoad};
 
 use crate::{desktop_feedback::Feedback, log, models};
@@ -17,6 +17,7 @@ use crate::{desktop_feedback::Feedback, log, models};
 pub(crate) struct Geometry {
     key: String,
     pub cfg: Config,
+    pub game: ProjectGame,
     pub assets: Option<Rc<models::Assets>>,
     robot: Option<Rc<RobotAsset>>,
 }
@@ -49,8 +50,14 @@ impl Cache {
         self.robots.poll(feedback);
     }
 
-    pub fn prepare_camera_field(&mut self, geometry: &mut Geometry, feedback: &mut Feedback) {
-        if geometry.key.is_empty() {
+    pub fn prepare_camera_field(
+        &mut self,
+        geometry: &mut Geometry,
+        game: ProjectGame,
+        feedback: &mut Feedback,
+    ) {
+        if geometry.key.is_empty() || geometry.game != game {
+            geometry.game = game;
             let map = crate::field_map::field_map();
             geometry.key = format!("{}/{}", map.identity.id, map.identity.revision);
             let span = 2.0 * map.gps.inner_wall_m;
@@ -59,22 +66,27 @@ impl Cache {
                 length_m: span,
                 ..Config::default()
             };
-            geometry.assets = self.field(&geometry.cfg, None, feedback);
+            geometry.assets = self.field(game, &geometry.cfg, None, feedback);
         }
     }
 
     fn field(
         &mut self,
+        game: ProjectGame,
         cfg: &Config,
         directory: Option<&Path>,
         feedback: &mut Feedback,
     ) -> Option<Rc<models::Assets>> {
         let key = format!(
-            "{directory:?}|{}|{}|{}|{}",
-            cfg.width_m, cfg.length_m, cfg.override_goals, cfg.initial_objects
+            "{}|{directory:?}|{}|{}|{}|{}",
+            game.id(),
+            cfg.width_m,
+            cfg.length_m,
+            cfg.game_fixtures,
+            cfg.initial_objects
         );
         cached(&mut self.fields, key, || {
-            load_field(cfg, directory, feedback)
+            load_field(game, cfg, directory, feedback)
         })
     }
 
@@ -95,21 +107,34 @@ impl Cache {
             .filter(|_| replay_joints && spec.is_some())
             .map(|p| &p.simulation_replay_joints);
         let key = format!(
-            "{root:?}|{scene:?}|{simulation_joints:?}|{spec_revision}|{}|{:?}",
+            "{root:?}|{:?}|{scene:?}|{simulation_joints:?}|{spec_revision}|{}|{:?}",
+            project.map(|p| p.game.id()),
             spec.is_some(),
-            recording.map(|(index, _)| index),
+            recording.map(|(index, session)| (index, std::ptr::from_ref(session))),
         );
         if geometry.key == key {
             return;
         }
         geometry.key = key;
-        let cfg = scene.cloned().unwrap_or_default();
+        let mut cfg = scene.cloned().unwrap_or_default();
+        let recorded = recording.and_then(|(_, s)| crate::sim_events::recorded_game_id(s));
+        let registered = recorded.as_deref().and_then(ProjectGame::find);
+        let game = registered
+            .or_else(|| project.map(|p| p.game))
+            .unwrap_or_default();
+        geometry.game = game;
+        if recorded.is_some() && registered.is_none() {
+            // Unknown piece codes must never pick up another game's meshes.
+            cfg.game_fixtures = false;
+            cfg.initial_objects = false;
+        }
+        [cfg.width_m, cfg.length_m] = game.half_extents_m().map(|v| (2. * v) as f32);
         let dir = cfg
             .asset_dir
             .as_ref()
             .map(|p| root.join(p))
             .or_else(|| std::env::var_os("OZTON_HUB_ASSETS").map(PathBuf::from));
-        geometry.assets = self.field(&cfg, dir.as_deref(), feedback);
+        geometry.assets = self.field(game, &cfg, dir.as_deref(), feedback);
 
         let sim_path = spec
             .and_then(|s| s.cad.as_ref())
@@ -145,6 +170,7 @@ fn cached<T>(
 }
 
 fn load_field(
+    game: ProjectGame,
     cfg: &Config,
     directory: Option<&Path>,
     feedback: &mut Feedback,
@@ -157,12 +183,18 @@ fn load_field(
         return None;
     }
     if let Some(directory) = directory {
-        match models::Assets::load(directory, cfg.width_m, cfg.length_m, cfg.override_goals) {
+        match models::Assets::load(
+            game,
+            directory,
+            cfg.width_m,
+            cfg.length_m,
+            cfg.game_fixtures,
+        ) {
             Ok(assets) => return Some(assets),
             Err(error) => feedback.error(format!("Using the bundled CAD field. {error}")),
         }
     }
-    models::Assets::bundled(cfg.width_m, cfg.length_m, cfg.override_goals)
+    models::Assets::bundled(game, cfg.width_m, cfg.length_m, cfg.game_fixtures)
         .map_err(|error| feedback.error(format!("Could not load the bundled CAD field. {error}")))
         .ok()
 }

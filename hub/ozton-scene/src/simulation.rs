@@ -9,7 +9,7 @@
 use glam::{Mat4, Vec3, vec3};
 use ozton_analysis::log::{Row, Session};
 use ozton_sim_core::{
-    ScoreBreakdown,
+    ScoreRecord,
     protocol::{BodyPose, ScreenPlane},
 };
 pub use ozton_sim_opt::recording::*;
@@ -158,7 +158,7 @@ pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
             .filter(|(_, p)| p.active)
             .map(|(index, p)| DynamicPiece {
                 index,
-                is_cup: p.kind_code == 1,
+                kind_code: p.kind_code,
                 variant: p.variant,
                 x_m: p.x_m,
                 y_m: p.y_m,
@@ -169,7 +169,7 @@ pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
     )
 }
 
-pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreBreakdown> {
+pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreRecord> {
     let chunks = chunks_at(s, KIND_SIM_SCORE, t, usize::MAX)?;
-    serde_json::from_slice(&decode_chunks(chunks)?).ok()
+    ScoreRecord::decode(&decode_chunks(chunks)?)
 }

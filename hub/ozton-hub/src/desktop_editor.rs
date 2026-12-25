@@ -15,10 +15,19 @@ pub struct Editor {
 
 impl Editor {
     /// Field layout metadata (independent of `robot.yaml` hardware).
-    pub fn metadata_ui(&mut self, ui: &mut Form, p: &mut Project) -> bool {
+    pub fn metadata_ui(&mut self, ui: &mut Form, p: &mut Project, can_change_game: bool) -> bool {
         let mut changed = false;
-        ui.strong(format!("Game · {:?}", p.game));
-        ui.weak("Match and Skills share this project’s field.");
+        ui.strong("Game");
+        ui.enabled(can_change_game, |ui| {
+            ui.row(|ui| {
+                for &game in ozton_sim_core::games::GAMES {
+                    changed |= ui.choice(&mut p.game, game, game.title());
+                }
+            })
+        });
+        if changed {
+            p.scene.set_game(p.game);
+        }
         ui.row(|ui| {
             ui.weak("Range max age");
             changed |= ui.number(&mut p.scene.range_max_age_s, Some(0.01..=10.0), "s");

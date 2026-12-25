@@ -71,35 +71,35 @@ only makes its data available to code.
 
 ## Field parts with CAD
 
-[cup.toml](../../../common/ozton-field/catalog/override/cup.toml) and
-[pin.toml](../../../common/ozton-field/catalog/override/pin.toml) supply mass.
-The [CAD measurement code](../../../common/ozton-field/build/piece_geometry.rs) reads each pair
+[cup.toml](../../../common/ozton-game/catalog/override/cup.toml) and
+[pin.toml](../../../common/ozton-game/catalog/override/pin.toml) supply mass.
+The [CAD measurement code](../../../common/ozton-game/build/piece_geometry.rs) reads each pair
 of meshes in lower, upper order. Both halves share the divider origin. It computes
 the collision shapes, floor support and nesting distance from the vertices.
-[Stack assembly](../../../common/ozton-field/src/catalog/stack.rs) pairs the
+[Stack assembly](../../../common/ozton-game/src/catalog/stack.rs) pairs the
 finishes for each recorded variant and seats the pin on the cup axis. The field
 setup and loader use the same calculation, including for inverted releases.
 
-The [portable perimeter](../../../common/ozton-field/src/portable.rs) is a square.
+The [portable perimeter](../../../common/ozton-game/src/portable.rs) is a square.
 The build measures its inside span, wall thickness and wall height. The metal
 perimeter continues to use nominal measurements in the field catalog.
 
 Replace the corresponding baked, metre-scale GLB in
 [assets/fields/override](../../../assets/fields/override) and rebuild. Cargo watches
-both files. The [field build script](../../../common/ozton-field/build.rs) reads
+both files. The [field build script](../../../common/ozton-game/build.rs) reads
 `field.glb` for the perimeter, tile, pin and cup, and `override.glb` for the tape,
 goals, loader and Toggle. It emits Rust constants in Cargo's output directory.
 Firmware and Hub consume those constants offline. A missing node, unbaked
 transform or duplicate dimension in a part file fails the build.
 
 The exports contain local parts. Keep assembly locations absent from the
-meshes, rules and intentional clearances in the [setup](../../../common/ozton-field/catalog/game.toml)
-or the relevant part file. The [measurement code](../../../common/ozton-field/build/cad.rs)
+meshes, rules and intentional clearances in the [setup](../../../common/ozton-game/catalog/game.toml)
+or the relevant part file. The [measurement code](../../../common/ozton-game/build/cad.rs)
 assumes the current local axes and part topology. Recheck those assumptions
 when changing the export process. The simulator uses a convex pin and hollow
 tapered cup to approximate the meshes. It computes inertia using the catalog mass
 and the collision shape. Recheck floor contact and nesting with
-`cargo test --locked -p ozton-field --features simulation initial_pieces_rest`.
+`cargo test --locked -p ozton-game --features simulation initial_pieces_rest`.
 
-Measured [contact surfaces](../../../common/ozton-field/catalog/surfaces) remain separate. IMU and distance
+Measured [contact surfaces](../../../common/ozton-game/catalog/surfaces) remain separate. IMU and distance
 sensor measurement models live with `ozton-tracking`.

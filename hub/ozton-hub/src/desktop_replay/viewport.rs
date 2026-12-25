@@ -97,7 +97,7 @@ impl Replay {
         truth_3d: Option<scene::TruthPose3D>,
         estimate: Option<scene::Pose>,
         bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
-        score: Option<&ozton_sim_core::ScoreBreakdown>,
+        score: Option<&ozton_sim_core::ScoreRecord>,
         screen_plane: Option<ozton_sim_core::protocol::ScreenPlane>,
         colliding: bool,
     ) -> Option<glam::Mat4> {

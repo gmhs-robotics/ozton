@@ -1,15 +1,20 @@
 //! V5RC Override, game manual v2.2 (December 3, 2026).
+mod controls;
 #[cfg(test)]
 mod evidence;
 mod geometry;
 pub(crate) mod inspection;
+mod items;
 mod layout;
 pub mod loaders;
 mod observations;
 mod placements;
 mod referee;
 mod rules;
+#[cfg(feature = "scene")]
+mod scene;
 mod scoring;
+mod season;
 #[cfg(test)]
 mod tests;
 mod toggle;
@@ -91,14 +96,17 @@ impl CompetitionField for OverrideCompetitionField {
         toggles: &[DynamicToggleState],
         robots: &[RobotScorePose],
         auton_phase: bool,
-    ) -> Option<ScoreBreakdown> {
-        Some(self.score(Snapshot {
-            field: spec,
-            pieces,
-            toggles,
-            robots,
-            auton_phase,
-        }))
+    ) -> Option<crate::simulation::field::ScoreRecord> {
+        Some(
+            self.score(Snapshot {
+                field: spec,
+                pieces,
+                toggles,
+                robots,
+                auton_phase,
+            })
+            .into(),
+        )
     }
 }
 

@@ -2,15 +2,12 @@ use ozton_sim_core::{competition::MatchTiming, MatchMode};
 
 use crate::Form;
 
-pub(super) fn preset(mode: MatchMode) -> MatchTiming {
-    match mode {
-        MatchMode::DriverSkills => MatchTiming::skills(true),
-        MatchMode::CodingSkills => MatchTiming::skills(false),
-        _ => MatchTiming::default(),
-    }
-}
-
-pub(super) fn controls(ui: &mut Form, mode: Option<MatchMode>, t: &mut MatchTiming) {
+pub(super) fn controls(
+    game: super::ProjectGame,
+    ui: &mut Form,
+    mode: Option<MatchMode>,
+    t: &mut MatchTiming,
+) {
     ui.row(|ui| {
         if matches!(
             mode,
@@ -21,11 +18,11 @@ pub(super) fn controls(ui: &mut Form, mode: Option<MatchMode>, t: &mut MatchTimi
                 ("Coding skills", MatchMode::CodingSkills),
             ] {
                 if ui.button(name) {
-                    *t = preset(mode);
+                    *t = MatchTiming::preset(game, mode);
                 }
             }
         } else if ui.button("Standard match") {
-            *t = MatchTiming::default();
+            *t = MatchTiming::preset(game, MatchMode::HeadToHead);
         }
     });
     for (label, value) in [

@@ -50,7 +50,8 @@ impl ColorScheme {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Accent {
     #[default]
-    Override,
+    #[serde(alias = "Override")]
+    Gold,
     Cyan,
     PushBack,
     HighStakes,
@@ -58,7 +59,7 @@ pub enum Accent {
 
 impl Accent {
     pub const ALL: [(Self, &'static str); 4] = [
-        (Self::Override, "Override gold"),
+        (Self::Gold, "Gold"),
         (Self::Cyan, "Classic cyan"),
         (Self::PushBack, "Push Back orange"),
         (Self::HighStakes, "High Stakes lime"),
@@ -66,7 +67,7 @@ impl Accent {
 
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Override => "override",
+            Self::Gold => "override",
             Self::Cyan => "cyan",
             Self::PushBack => "pushback",
             Self::HighStakes => "highstakes",

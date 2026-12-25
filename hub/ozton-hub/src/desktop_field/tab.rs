@@ -81,14 +81,14 @@ pub(crate) struct Telemetry {
 }
 
 impl Telemetry {
-    pub fn score(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreBreakdown> {
+    pub fn score(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreRecord> {
         if !replay.scoring {
             return None;
         }
         self.field_state(replay)
     }
 
-    pub fn field_state(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreBreakdown> {
+    pub fn field_state(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreRecord> {
         if !self.simulator {
             return None;
         }

@@ -20,7 +20,7 @@ impl Tick<'_> {
         Ok(match &step.node.op {
             Group { .. } => unreachable!("groups are expanded before evaluation"),
             During { phase } => self.world.behavior_phase() == *phase,
-            Stack { .. } => unreachable!("stacks compile to sequences"),
+            GameItem { .. } => unreachable!("game items compile to sequences"),
             Elapsed { seconds } => now + 1e-9 >= *seconds,
             op @ (Region { .. } | Rect { .. }) => self.world.check_region(op)?,
             Near {

@@ -8,7 +8,7 @@ pub use frame::{FrameDecoder, encode_frame, encode_frame_in};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    field::ScoreBreakdown,
+    field::ScoreRecord,
     spec::{PhysicsParams, SimFidelity},
 };
 
@@ -418,12 +418,12 @@ pub fn decode_joints(b: &[u8]) -> Vec<WireJoint> {
     serde_json::from_slice(b).unwrap_or_default()
 }
 
-pub fn encode_score(score: &ScoreBreakdown) -> Vec<u8> {
+pub fn encode_score(score: &ScoreRecord) -> Vec<u8> {
     serde_json::to_vec(score).unwrap_or_default()
 }
 
-pub fn decode_score(b: &[u8]) -> Option<ScoreBreakdown> {
-    serde_json::from_slice(b).ok()
+pub fn decode_score(b: &[u8]) -> Option<ScoreRecord> {
+    ScoreRecord::decode(b)
 }
 
 pub fn encode_stats(stats: &SimHardwareStats) -> Vec<u8> {

@@ -31,11 +31,11 @@ pub(super) fn draw_field_maybe_dynamic(
         draw_field(cfg, assets, layout);
     }
 }
-pub(super) fn draw_toggle_indicators(
+pub(super) fn draw_moving_fixtures(
     assets: &crate::models::Assets,
-    score: Option<&ozton_sim_core::ScoreBreakdown>,
+    score: Option<&ozton_sim_core::ScoreRecord>,
 ) {
-    assets.draw_bars(score);
+    assets.draw_moving(score);
 }
 
 /// Render the historical solver witness, even when the robot has moved on.

@@ -5,7 +5,7 @@ pub(super) fn edit(
     spread: &mut f64,
     preview: &mut preview::Preview,
 ) {
-    ui.weak("Raised loader · inward → · free flight until contact");
+    ui.weak("Release · inward → · free flight until contact");
     ui.row(|ui| {
         ui.choice(&mut preview.drawing, false, "Move points");
         ui.choice(&mut preview.drawing, true, "Draw path");

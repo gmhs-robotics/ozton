@@ -115,7 +115,9 @@ pub fn is_inspection_rule(rule: &str) -> bool {
 
 /// A new instance is created on every field reset. Decisions persist between
 /// telemetry packets. An action is committed only after a clear spawn check.
-pub trait Referee: for<'a> crate::Referee<Frame<'a>, ScoreBreakdown> + Send + Sync {
+pub trait Referee: Send + Sync {
+    fn observe_frame(&mut self, frame: &Frame<'_>);
+    fn score_frame(&self, frame: &Frame<'_>, auton: bool) -> ScoreRecord;
     fn slides(&self, _field: &FieldSpec) -> Vec<SlideSpec> {
         Vec::new()
     }

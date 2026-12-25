@@ -1,6 +1,6 @@
 # Ozton VEX GPS field map
 
-[`game.toml`](../../common/ozton-field/catalog/game.toml) under `[vision]` supplies the Hub comparison view and the iPhone Metal GPS localization map. `schema_version` defines the map schema. The pair `id` and `revision` identifies the exact field geometry (`ozton-vex-gps` revision 1). Increment `revision` when changing strip geometry or adding/removing fixed field landmarks. Hub and phone must agree before using a projected view.
+[`game.toml`](../../common/ozton-game/catalog/game.toml) under `[vision]` supplies the Hub comparison view and the iPhone Metal GPS localization map. `schema_version` defines the map schema. The pair `id` and `revision` identifies the exact field geometry (`ozton-vex-gps` revision 1). Increment `revision` when changing strip geometry or adding/removing fixed field landmarks. Hub and phone must agree before using a projected view.
 
 After editing `[vision]`, regenerate the typed GPS and tag layout constants for the phone from the repository root. Commit the generated Swift file with the map. CI runs the same command with `--check` to detect drift. The iOS app uses these constants offline.
 

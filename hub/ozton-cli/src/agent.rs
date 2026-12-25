@@ -220,9 +220,13 @@ mod tests {
         let res = dispatch(&["sim-fields".into()]).expect("sim-fields dispatch");
         assert_eq!(res["command"], "sim-fields");
         let fields = res["result"]["fields"].as_array().expect("fields array");
-        assert!(fields.iter().any(|f| f["id"] == "override_match"));
-        assert!(fields.iter().any(|f| f["id"] == "override_skills"));
-        assert_eq!(fields.len(), 2);
+        let ids = ozton_sim_core::games::ids();
+        assert_eq!(fields.len(), ids.len());
+        for id in ids {
+            assert!(fields
+                .iter()
+                .any(|f| f["id"] == *id && f.get("error").is_none()));
+        }
     }
 
     #[test]

@@ -17,7 +17,7 @@ fn fixture(x: f64) -> PhysicsWorld {
     w
 }
 fn status(w: &PhysicsWorld) -> Status {
-    w.evaluate_score(false).unwrap().loaders.unwrap()
+    details(&w.evaluate_score(false).unwrap()).loaders.unwrap()
 }
 fn advance(w: &mut PhysicsWorld, n: usize) {
     for _ in 0..n {

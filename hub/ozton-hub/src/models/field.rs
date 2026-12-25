@@ -1,24 +1,20 @@
 //! Upload each distinct field part and material combination once.
 use std::{collections::BTreeMap, path::Path};
 
-use ozton_scene::field::{self, Layout, Piece, Placement};
+use ozton_scene::field::{Layout, Moving, Piece, Placement, Sectors};
+use ozton_sim_core::{games::ProjectGame, MatchMode};
 
-use super::{Model, gpu::GpuMesh, markers};
+use super::{gpu::GpuMesh, markers, Model};
 use crate::{render3d::*, scene::FieldLayout};
 
 pub struct Assets {
     base: Group,
     fixtures: Group,
-    bars: Option<Bars>,
-    carriages: Group,
+    layout: Layout,
+    parts: Vec<Moving>,
+    moving: Vec<Vec<GpuMesh>>,
     initial: [Vec<Piece>; 2],
-    pins: Vec<Vec<GpuMesh>>,
-    cups: Vec<Vec<GpuMesh>>,
-}
-
-struct Bars {
-    mesh: GpuMesh,
-    mounts: Vec<(String, Mat4)>,
+    variants: BTreeMap<(u8, u8), Vec<GpuMesh>>,
 }
 #[derive(Default)]
 struct Group {
@@ -80,25 +76,40 @@ impl Group {
     }
 }
 impl Assets {
-    pub fn load(dir: &Path, width: f32, length: f32, goals: bool) -> Result<Self, String> {
-        let base = Model::load(&dir.join("field.glb"))?;
-        let game = goals
-            .then(|| Model::load(&dir.join("override.glb")))
+    pub fn load(
+        game: ProjectGame,
+        dir: &Path,
+        width: f32,
+        length: f32,
+        fixtures: bool,
+    ) -> Result<Self, String> {
+        let layout = Layout(game);
+        let base = Model::load(&dir.join(layout.base_model().0))?;
+        let model = fixtures
+            .then(|| Model::load(&dir.join(layout.fixture_model().0)))
             .transpose()?;
-        Self::assemble(base, game, width, length)
+        Self::assemble(layout, base, model, width, length)
     }
-    pub fn bundled(width: f32, length: f32, goals: bool) -> Result<Self, String> {
-        let base = Model::bundled(field::FIELD)?;
-        let game = goals.then(|| Model::bundled(field::FIXTURES)).transpose()?;
-        Self::assemble(base, game, width, length)
+    pub fn bundled(
+        game: ProjectGame,
+        width: f32,
+        length: f32,
+        fixtures: bool,
+    ) -> Result<Self, String> {
+        let layout = Layout(game);
+        let base = Model::bundled(layout.base_model().1)?;
+        let model = fixtures
+            .then(|| Model::bundled(layout.fixture_model().1))
+            .transpose()?;
+        Self::assemble(layout, base, model, width, length)
     }
     fn assemble(
+        layout: Layout,
         model: Model,
         game: Option<Model>,
         width: f32,
         length: f32,
     ) -> Result<Self, String> {
-        let layout = Layout::load()?;
         let strips = field_strips(&layout, width, length);
         let base = Group::prepare(
             &model,
@@ -107,41 +118,49 @@ impl Assets {
             strips.into_iter().collect(),
         )?;
         let mut fixtures = Group::default();
-        let mut bars = None;
-        let mut carriages = Group::default();
+        let mut moving = vec![];
+        let mut parts = vec![];
         let mut initial = Default::default();
+        let mut game_variants = Vec::new();
         if let Some(game) = game {
-            let mut fixed = layout.fixtures()?;
-            let moving = fixed
-                .extract_if(.., |part| part.root == "loader_body")
-                .collect();
-            carriages = Group::prepare(&game, &layout, moving, vec![])?;
-            fixed.retain(|part| part.root != "toggle_bar");
+            game_variants = layout.variants();
+            let (fixed, dynamic) = layout.fixtures()?;
             fixtures = Group::prepare(&game, &layout, fixed, vec![])?;
-            bars = Some(Bars {
-                mesh: GpuMesh::from_meshes(&toggle_bar_meshes(&game, &layout)?)?,
-                mounts: field::toggle_mounts(),
+            parts = dynamic;
+            for motion in &parts {
+                let root = motion.part.root;
+                let meshes = if let Some(sectors) = layout.sectors(root) {
+                    sector_meshes(&game, &layout, root, sectors)?
+                } else {
+                    game.instance(&layout, root, motion.part.finish)?
+                };
+                moving.push(split_opacity(meshes)?);
+            }
+            initial = [MatchMode::HeadToHead, MatchMode::DriverSkills].map(|mode| {
+                layout
+                    .initial(mode)
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| Piece::from_spec(i, p))
+                    .collect()
             });
-            initial = [field::pieces(false), field::pieces(true)];
         }
-        let variants = |[bottom, top]: [&str; 2], pairs: &[[&str; 2]]| {
-            pairs
-                .iter()
-                .map(|[lower, upper]| {
-                    let mut pair = model.instance(&layout, bottom, Some(lower))?;
-                    pair.extend(model.instance(&layout, top, Some(upper))?);
-                    split_opacity(pair)
-                })
-                .collect::<Result<Vec<_>, String>>()
-        };
+        let mut variants = BTreeMap::new();
+        for variant in game_variants {
+            let mut meshes = vec![];
+            for (root, tint) in variant.parts {
+                meshes.extend(model.instance(&layout, root, Some(tint))?);
+            }
+            variants.insert((variant.kind_code, variant.variant), split_opacity(meshes)?);
+        }
         Ok(Self {
+            layout,
             base,
             fixtures,
-            bars,
-            carriages,
+            moving,
+            parts,
             initial,
-            pins: variants(field::PIN_NODES, &layout.pins)?,
-            cups: variants(field::CUP_NODES, &layout.cups)?,
+            variants,
         })
     }
     pub fn draw_field(&self, layout: FieldLayout) {
@@ -149,37 +168,20 @@ impl Assets {
             FieldLayout::Empty => self.base.draw(),
             FieldLayout::Match | FieldLayout::Skills => {
                 self.draw_field_dynamic(&self.initial[usize::from(layout == FieldLayout::Skills)]);
-                self.draw_bars(None);
+                self.draw_moving(None);
             }
         }
     }
-    pub fn draw_bars(&self, score: Option<&ozton_sim_core::ScoreBreakdown>) {
-        let Some(bars) = &self.bars else { return };
-        let loaders = score.and_then(|s| s.loaders.as_ref());
-        for (mesh, mounts) in &self.carriages.meshes {
-            for mount in mounts {
-                let pos = mount.transform_point3(Vec3::ZERO);
-                let height = loaders.map_or(0., |s| s.height(pos.x > 0., pos.z < 0.));
-                mesh.draw(Mat4::from_translation(Vec3::Y * height as f32) * *mount);
-            }
+    pub fn draw_moving(&self, score: Option<&ozton_sim_core::ScoreRecord>) {
+        if self.parts.is_empty() {
+            return;
         }
-        for (key, mount) in &bars.mounts {
-            let state = score
-                .and_then(|s| s.toggle_states.get(key))
-                .copied()
-                .unwrap_or_default();
-            let angle = score
-                .and_then(|s| s.toggle_angles_rad.get(key))
-                .copied()
-                .unwrap_or_else(|| state.angle());
-            let [x, y, z] = score
-                .and_then(|s| s.toggle_offsets_m.get(key))
-                .copied()
-                .unwrap_or_default()
-                .map(|v| v as f32);
-            let shift = Mat4::from_translation(crate::scene::ground(x, y, z));
-            bars.mesh
-                .draw(shift * *mount * Mat4::from_rotation_x(angle as f32));
+        let score = score.filter(|s| s.game_id == self.layout.0.id());
+        let transforms = self.layout.transforms(&self.parts, score);
+        for (group, transform) in self.moving.iter().zip(transforms) {
+            for mesh in group {
+                mesh.draw(transform)
+            }
         }
     }
 
@@ -187,10 +189,9 @@ impl Assets {
         self.base.draw();
         self.fixtures.draw();
         GpuMesh::draw_instances(pieces.iter().flat_map(|p| {
-            let variants = if p.is_cup { &self.cups } else { &self.pins };
             let xform = p.transform();
-            variants
-                .get(usize::from(p.variant))
+            self.variants
+                .get(&(p.kind_code, p.variant))
                 .into_iter()
                 .flatten()
                 .map(move |mesh| (mesh, xform))
@@ -199,50 +200,34 @@ impl Assets {
 }
 #[test]
 fn bundled_field_shares_tile_and_game_piece_geometry() {
-    let field = Assets::bundled(3.5668, 3.5668, true).unwrap();
+    let field = Assets::bundled(Default::default(), 3.5668, 3.5668, true).unwrap();
     // GPS ink + opaque perimeter + translucent polycarbonate perimeter + 2 tile tints.
     assert_eq!(field.base.meshes.len(), 5);
-    assert!(field.carriages.meshes.len() >= 2);
+    assert!(field.moving.len() >= 2);
     assert_eq!(field.initial[0].len(), field.initial[1].len() + 5);
     for p in field.initial.iter().flatten() {
         assert!(p.transform().is_finite());
-        assert!(
-            usize::from(p.variant)
-                < if p.is_cup {
-                    field.cups.len()
-                } else {
-                    field.pins.len()
-                }
-        );
+        assert!(field.variants.contains_key(&(p.kind_code, p.variant)));
     }
 }
 
-/// Outward normal of the face visible from the field in the neutral (+60 deg)
-/// resting pose of `override.glb`'s `toggle_bar` local frame (+X hinge, +Y up, +Z inward).
-const TOGGLE_NEUTRAL_FACE: Vec3 = Vec3::new(0., 0.866_025_4, 0.5);
-
-/// Color each 120-degree sector of `toggle_bar` so rotating the physical bar
-/// brings the matching alliance face into view instead of recoloring the whole mesh.
-fn toggle_bar_meshes(model: &Model, layout: &Layout) -> Result<Vec<Mesh>, String> {
-    use ozton_sim_core::ToggleState;
+fn sector_meshes(
+    model: &Model,
+    layout: &Layout,
+    root: &str,
+    spec: Sectors,
+) -> Result<Vec<Mesh>, String> {
     let parts = model
         .parts
-        .get("toggle_bar")
-        .ok_or_else(|| "Missing toggle_bar in field geometry".to_owned())?;
-    let mut sectors = Vec::with_capacity(3);
-    for (state, tint) in [
-        (ToggleState::Neutral, "yellow"),
-        (ToggleState::Red, "red"),
-        (ToggleState::Blue, "blue"),
-    ] {
-        let dir =
-            Mat4::from_rotation_x(-(state.angle() as f32)).transform_vector3(TOGGLE_NEUTRAL_FACE);
-        let finish = layout.finish("toggle", Some(tint))?;
-        sectors.push((dir, finish));
+        .get(root)
+        .ok_or_else(|| format!("Missing {root} in field geometry"))?;
+    let mut sectors = Vec::new();
+    for (dir, tint) in spec.faces {
+        sectors.push((dir, layout.finish(spec.material, Some(tint))?));
     }
     let mut meshes = Vec::with_capacity(parts.len());
     for part in parts {
-        if part.material != "toggle" {
+        if part.material != spec.material {
             let finish = layout.finish(&part.material, None)?;
             let [r, g, b, a] = finish.srgb();
             let color = Color::new(r, g, b, a);
@@ -271,11 +256,11 @@ fn toggle_bar_meshes(model: &Model, layout: &Layout) -> Result<Vec<Mesh>, String
                 + part.mesh.vertices[idx[1]].position
                 + part.mesh.vertices[idx[2]].position)
                 / 3.;
-            let sector = Vec3::new(0., centroid.y, centroid.z);
+            let sector = centroid;
             let (_, finish) = sectors
                 .iter()
                 .max_by(|a, b| sector.dot(a.0).total_cmp(&sector.dot(b.0)))
-                .expect("three toggle sectors");
+                .ok_or("missing sector finishes")?;
             let [r, g, b, a] = finish.srgb();
             let color = Color::new(r, g, b, a);
             for i in idx {
@@ -306,64 +291,46 @@ fn field_strips(layout: &Layout, width: f32, length: f32) -> [Mesh; 4] {
 }
 
 #[test]
-fn toggle_bar_colors_each_face_to_match_state_rotation() {
-    use ozton_sim_core::ToggleState;
-    let layout = Layout::load().unwrap();
-    let game = Model::bundled(field::FIXTURES).unwrap();
-    let meshes = toggle_bar_meshes(&game, &layout).unwrap();
-    let color_of = |tint: &str| {
-        let [r, g, b, a] = layout.finish("toggle", Some(tint)).unwrap().srgb();
-        [r, g, b, a]
-    };
-    for (state, expected_tint) in [
-        (ToggleState::Neutral, "yellow"),
-        (ToggleState::Red, "red"),
-        (ToggleState::Blue, "blue"),
-    ] {
-        let rot = Mat4::from_rotation_x(state.angle() as f32);
-        let expected = color_of(expected_tint);
-        let mut matched = 0usize;
-        for mesh in &meshes {
-            for tri in mesh.indices.as_chunks::<3>().0 {
-                let v0 = &mesh.vertices[usize::from(tri[0])];
-                let v1 = &mesh.vertices[usize::from(tri[1])];
-                let v2 = &mesh.vertices[usize::from(tri[2])];
-                let a = rot.transform_point3(v0.position);
-                let b = rot.transform_point3(v1.position);
-                let c = rot.transform_point3(v2.position);
-                let centroid = (a + b + c) / 3.;
-                let normal = (b - a).cross(c - a).normalize_or_zero();
-                if normal.dot(TOGGLE_NEUTRAL_FACE) > 0.99
-                    && centroid.dot(TOGGLE_NEUTRAL_FACE) > 0.02
-                    && centroid.x.abs() < 0.28
-                {
-                    let actual = [
-                        f32::from(v0.color[0]) / 255.,
-                        f32::from(v0.color[1]) / 255.,
-                        f32::from(v0.color[2]) / 255.,
-                        f32::from(v0.color[3]) / 255.,
-                    ];
-                    for (got, want) in actual.into_iter().zip(expected) {
-                        assert!(
-                            (got - want).abs() <= 1. / 255. + 1e-5,
-                            "{state:?} top face mismatch: got {actual:?}, expected {expected:?}"
-                        );
+fn sector_colors_follow_the_game_face_normals() {
+    let layout = Layout::default();
+    let game = Model::bundled(layout.fixture_model().1).unwrap();
+    let (_, parts) = layout.fixtures().unwrap();
+    let mut tested = 0;
+    for root in parts.iter().map(|m| m.part.root) {
+        let Some(spec) = layout.sectors(root) else {
+            continue;
+        };
+        let meshes = sector_meshes(&game, &layout, root, layout.sectors(root).unwrap()).unwrap();
+        for (dir, tint) in spec.faces {
+            let expected = layout.finish(spec.material, Some(tint)).unwrap().srgb();
+            let mut matched = 0;
+            for mesh in &meshes {
+                for tri in mesh.indices.as_chunks::<3>().0 {
+                    let [a, b, c] = tri.map(|i| &mesh.vertices[i as usize]);
+                    let normal = (b.position - a.position)
+                        .cross(c.position - a.position)
+                        .normalize_or_zero();
+                    let centroid = (a.position + b.position + c.position) / 3.;
+                    if normal.dot(dir) > 0.99 && centroid.dot(dir) > 0.02 && centroid.x.abs() < 0.28
+                    {
+                        for (got, want) in a.color.into_iter().zip(expected) {
+                            assert!((f32::from(got) / 255. - want).abs() <= 1. / 255. + 1e-5);
+                        }
+                        matched += 1;
                     }
-                    matched += 1;
                 }
             }
+            assert!(matched > 0, "{root}: missing {tint} face");
+            tested += 1;
         }
-        assert!(
-            matched > 0,
-            "expected outer top face triangles for {state:?}"
-        );
     }
+    assert!(tested > 0);
 }
 
 #[test]
 fn gps_ink_sits_inside_all_four_cad_walls() {
-    let layout = Layout::load().unwrap();
-    let model = Model::bundled(field::FIELD).unwrap();
+    let layout = Layout::default();
+    let model = Model::bundled(layout.base_model().1).unwrap();
     for (width, length) in [(3.5668, 3.5668), (3.4, 3.8)] {
         let transform = layout.base(width, length)[0].transform;
         for (ink, normal) in field_strips(&layout, width, length).iter().zip([

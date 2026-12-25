@@ -1,7 +1,7 @@
-use gpui::{FontWeight, div, prelude::*};
+use gpui::{div, prelude::*, FontWeight};
 
 use super::super::{Data, Source, Tab};
-use crate::{Form, theme, theme::ui_px};
+use crate::{theme, theme::ui_px, Form};
 
 impl Tab {
     /// Compact 3-column live pose summary (monospace numbers).
@@ -95,7 +95,7 @@ impl Tab {
                             theme::inspector_row(ui, "Field", layout.label(), false);
                         }
                     } else {
-                        self.replay.field_picker(ui, layout);
+                        self.replay.field_picker(ui, self.geometry.game, layout);
                     }
                     if data.simulator
                         && self.replay.field_layout(layout) != crate::scene::FieldLayout::Empty
@@ -110,7 +110,7 @@ impl Tab {
             }
             Some(Data::Camera(camera)) => {
                 if let Source::Camera(view) = &mut self.source {
-                    ui.panel(|ui| self.replay.field_picker(ui, None));
+                    ui.panel(|ui| self.replay.field_picker(ui, self.geometry.game, None));
                     view.controls(ui);
                     view.inspector(ui, camera);
                 }

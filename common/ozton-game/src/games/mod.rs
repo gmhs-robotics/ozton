@@ -12,7 +12,7 @@ use crate::{Alliance, Field};
 /// A target drill can count hits and disqualify a false start.
 ///
 /// ~~~
-/// use ozton_field::{Game, Referee};
+/// use ozton_game::{Game, Referee};
 ///
 /// struct Drill;
 /// struct Judge { false_start: bool }

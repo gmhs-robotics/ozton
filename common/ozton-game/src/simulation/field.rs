@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 pub mod fixtures;
 pub mod judging;
 mod marks;
+mod record;
+pub use record::{ScoreRecord, ScoreVersion};
 mod projection;
 pub mod setup;
 pub use judging::RobotScorePose;
@@ -104,7 +106,7 @@ pub trait CompetitionField: Send + Sync {
         _toggles: &[DynamicToggleState],
         _robots: &[RobotScorePose],
         _auton_phase: bool,
-    ) -> Option<ScoreBreakdown> {
+    ) -> Option<ScoreRecord> {
         None
     }
 }

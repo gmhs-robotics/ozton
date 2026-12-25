@@ -4970,9 +4970,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "ozton-field"
+name = "ozton-game"
 version = "0.4.0"
 dependencies = [
+ "glam 0.29.3",
  "gltf",
  "ozton-math",
  "ozton-physics",
@@ -5078,7 +5079,7 @@ dependencies = [
  "glam 0.29.3",
  "gltf",
  "ozton-analysis",
- "ozton-field",
+ "ozton-game",
  "ozton-log",
  "ozton-sim-core",
  "ozton-sim-onshape",
@@ -5092,7 +5093,7 @@ dependencies = [
 name = "ozton-sim-core"
 version = "0.1.0"
 dependencies = [
- "ozton-field",
+ "ozton-game",
  "ozton-physics",
  "ozton-robot",
  "rapier3d-f64",

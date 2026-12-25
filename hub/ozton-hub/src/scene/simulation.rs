@@ -15,7 +15,7 @@ pub(crate) fn draw_sim(
     truth_3d: Option<TruthPose3D>,
     estimate: Option<Pose>,
     bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
-    score: Option<&ozton_sim_core::ScoreBreakdown>,
+    score: Option<&ozton_sim_core::ScoreRecord>,
     show_judgments: bool,
     show_screen: bool,
     colliding: bool,
@@ -42,7 +42,7 @@ pub(crate) fn draw_sim(
     if layout != FieldLayout::Empty {
         if dynamic_pieces.is_some() {
             if let Some(assets) = assets {
-                draw_toggle_indicators(assets, score);
+                draw_moving_fixtures(assets, score);
             }
         }
         if let Some(score) = score.filter(|_| show_judgments) {

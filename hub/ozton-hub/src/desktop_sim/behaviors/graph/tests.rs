@@ -64,7 +64,7 @@ fn zoom_and_drag_use_canvas_coordinates_and_persist() {
     e.release(end);
     assert!(position(&e.nodes()[0]).abs_diff_eq(start + Vec2::new(50., -30.), 0.001));
     e.assign("Demo", "Skills");
-    e.save();
+    e.save().unwrap();
     assert!(!e.dirty(), "{}", e.notice);
     let saved = Library::load(dir.path()).unwrap();
     assert_eq!(saved.profiles["Demo"].nodes[0].xy, e.nodes()[0].xy);
@@ -78,7 +78,7 @@ fn zoom_and_drag_use_canvas_coordinates_and_persist() {
 #[test]
 fn optional_and_required_inputs_keep_their_roles() {
     let mut e = editor();
-    for (label, op) in palette(false) {
+    for (label, op) in palette(Default::default(), false) {
         if matches!(
             label,
             "Elapsed" | "Assert" | "Release" | "Curve" | "Sequence"
@@ -124,34 +124,49 @@ fn starter_is_a_valid_connected_graph() {
     let mut e = editor();
     e.starter();
     e.draft.validate().unwrap();
-    assert!(matches!(&e.nodes()[1].op, Op::Stack {item} if item["pin"] == "blue"));
-    assert_eq!(e.nodes()[0].xy[0], e.nodes()[2].xy[0]);
-    assert_eq!(e.nodes()[2].inputs, ["Stack 1"]);
-    assert_eq!(e.nodes()[3].inputs, ["Phase 1", "Stack 2"]);
+    let descriptor = e.game.item_node().unwrap();
+    let items = (descriptor.starter)(e.preview.west);
+    let nodes = e.nodes();
+    assert_eq!(nodes.len(), items.len() + 2);
+    for (i, expected) in items.iter().enumerate() {
+        assert!(matches!(&nodes[i+1].op,Op::GameItem{item} if item==expected));
+        if i > 0 {
+            assert_eq!(nodes[i + 1].inputs, [nodes[i].id.as_str()]);
+        }
+    }
+    assert_eq!(nodes[0].xy[0], nodes[2].xy[0]);
+    assert_eq!(
+        nodes.last().unwrap().inputs,
+        [nodes[0].id.as_str(), nodes[items.len()].id.as_str()]
+    );
 }
 
 #[test]
-fn add_at_cursor_and_link_stacks_after_zoom() {
+fn add_at_cursor_and_link_items_after_zoom() {
     let mut e = editor();
     let at = Vec2::new(120., 85.);
     e.view.zoom_at(Vec2::splat(50.), 1.5);
     e.view.open_menu(at);
-    let stack = Op::Stack {
-        item: serde_json::json!({"pin":"red"}),
+    let node = e.game.item_node().unwrap();
+    let mut expected = (node.default_item)(true);
+    let item = Op::GameItem {
+        item: expected.clone(),
     };
-    e.add("Stack", stack.clone());
+    e.add(node.label, item.clone());
     assert!(e
         .view
         .screen(position(&e.nodes()[0]) + Vec2::new(20., 14.))
         .abs_diff_eq(at, 0.001));
-    e.quick("Stack 1", Adjustment::Cup);
-    e.quick("Stack 1", Adjustment::Swap);
-    assert!(
-        matches!(&e.nodes()[0].op, Op::Stack{item} if item["cup"]==true && item["pin_below"]==true)
-    );
-    e.add("Stack", stack);
+    let first = e.nodes()[0].id.clone();
+    for &action in node.adjustments.iter().take(2) {
+        e.quick(&first, Adjustment::Game(action));
+        (node.adjust)(&mut expected, action);
+    }
+    assert!(matches!(&e.nodes()[0].op,Op::GameItem{item} if *item==expected));
+    e.add(node.label, item);
+    let second = e.nodes()[1].id.clone();
     let nodes = &mut e.draft.profiles.get_mut("Demo").unwrap().nodes;
-    ports::connect(nodes, "Stack 1", "Stack 2", 0).unwrap();
-    assert!(ports::connect(nodes, "Stack 2", "Stack 1", 0).is_err());
+    ports::connect(nodes, &first, &second, 0).unwrap();
+    assert!(ports::connect(nodes, &second, &first, 0).is_err());
     e.draft.validate().unwrap();
 }

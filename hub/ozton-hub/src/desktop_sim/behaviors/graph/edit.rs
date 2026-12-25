@@ -84,7 +84,7 @@ impl Editor {
         if matches!(n.op, Op::Action { .. }) {
             for (i, hint) in [
                 "Connect a condition to When.",
-                "Connect the last Stack or a Sequence to Pieces.",
+                "Connect the last item or a Sequence to Pieces.",
             ]
             .into_iter()
             .enumerate()
@@ -96,6 +96,7 @@ impl Editor {
         }
         ui.scope(&n.id, |ui| {
             inspector::edit(
+                self.game,
                 ui,
                 &mut n.op,
                 self.field.as_ref().map(|(_, f)| f),

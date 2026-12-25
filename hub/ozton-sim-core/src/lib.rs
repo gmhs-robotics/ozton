@@ -5,7 +5,7 @@ pub use components::electrical::{battery, motor};
 pub mod behavior;
 pub mod competition;
 pub mod components;
-pub use ozton_field::simulation::{field, games};
+pub use ozton_game::simulation::{field, games};
 pub mod hardware;
 pub use games as fields;
 pub use ozton_physics::{materials, rng};
@@ -28,7 +28,7 @@ pub use components::{
 };
 pub use field::{
     Alliance, CompetitionField, DynamicPieceState, DynamicToggleState, FieldRegistry, FieldSpec,
-    GamePieceKind, GamePieceSpec, GoalSpec, MatchMode, PinHalfColor, ScoreBreakdown, ToggleSpec,
+    GamePieceKind, GamePieceSpec, GoalSpec, MatchMode, PinHalfColor, ScoreRecord, ToggleSpec,
     ToggleState,
 };
 pub use motor::{MotorBrakeMode, MotorControlMode, MotorGearset, MotorState};
@@ -61,6 +61,5 @@ pub mod local_socket;
 pub mod engineering {
     pub use ozton_physics::imu;
     include!(concat!(env!("OUT_DIR"), "/parameters.rs"));
-    pub use ozton_field::catalog::{field, loader, override_field, perimeter, toggle};
     include!(concat!(env!("OUT_DIR"), "/sensor_parameters.rs"));
 }

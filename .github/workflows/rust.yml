@@ -37,7 +37,7 @@ jobs:
           # ozton-motion uses vexide::time::sleep_until and competition::mode()
           # directly (backed by hub/ozton-sim on host), so keep the SDK-free
           # check on the pure core and telemetry crates.
-          for package in ozton-field ozton-physics ozton-math ozton-localization ozton-diagnostics; do
+          for package in ozton-game ozton-physics ozton-math ozton-localization ozton-diagnostics; do
             tree="$(cargo tree --locked -p "$package" --all-features --target x86_64-unknown-linux-gnu -e normal)"
             if grep -E 'vexide v|vex-sdk v' <<< "$tree"; then
               echo "$package must not depend on the VEX SDK on the host"
@@ -48,7 +48,7 @@ jobs:
           cargo check --locked -p ozton-motion --all-features
           cargo check --locked -p ozton-localization --all-features
       - run: cargo test -p ozton-diagnostics --locked
-      - run: cargo test -p ozton-field --features simulation --locked
+      - run: cargo test -p ozton-game --all-features --locked
       - run: cargo check --workspace --all-targets --locked --features ozton/logging
       - run: cargo clippy --workspace --all-targets --locked --features ozton/logging -- -D warnings
       - run: cargo check --workspace --all-targets --locked

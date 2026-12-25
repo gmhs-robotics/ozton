@@ -2,7 +2,7 @@ use ozton_sim_core::{
     protocol::{
         decode_joints, decode_score, encode_joints, encode_score, WireJoint, MSG_OZLOG, MSG_TRUTH,
     },
-    MatchMode, ScoreBreakdown,
+    MatchMode, ScoreRecord,
 };
 
 use super::*;
@@ -36,7 +36,13 @@ fn bridge_forwards_commands_while_the_inspector_is_blocked() {
             Default::default(),
             bridge_view,
             rx,
-            SimulationClock::new(None).map(|clock| clock.with_field("override_match")),
+            SimulationClock::new(None).map(|clock| {
+                clock.with_field(
+                    ozton_sim_core::games::ProjectGame::default()
+                        .for_route("default")
+                        .id,
+                )
+            }),
             robot_output(),
         )
     });
@@ -113,7 +119,13 @@ fn capture_drains_final_frame_before_eof() {
         Default::default(),
         view.clone(),
         rx,
-        SimulationClock::new(None).map(|clock| clock.with_field("override_match")),
+        SimulationClock::new(None).map(|clock| {
+            clock.with_field(
+                ozton_sim_core::games::ProjectGame::default()
+                    .for_route("default")
+                    .id,
+            )
+        }),
         robot_output(),
     )
     .unwrap();
@@ -149,8 +161,11 @@ fn capture_records_sim_events_into_unified_session_and_log() {
         velocity: 0.1,
         is_prismatic: true,
     }]));
-    let score = ScoreBreakdown {
-        field_id: "override_match".into(),
+    let score = ScoreRecord {
+        field_id: ozton_sim_core::games::ProjectGame::default()
+            .for_route("default")
+            .id
+            .into(),
         mode: MatchMode::HeadToHead,
         red_score: 35,
         ..Default::default()
@@ -158,7 +173,11 @@ fn capture_records_sim_events_into_unified_session_and_log() {
     let decoded_score = decode_score(&encode_score(&score)).unwrap();
 
     let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
-    let clock = SimulationClock::new(None).unwrap().with_field("override_match");
+    let clock = SimulationClock::new(None).unwrap().with_field(
+        ozton_sim_core::games::ProjectGame::default()
+            .for_route("default")
+            .id,
+    );
     let mut cap = Some(Capture::open(&path, Arc::clone(&view), &clock).unwrap());
     let mut telemetry = super::capture::Telemetry::new();
     let mut buf = Vec::new();
