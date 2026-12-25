@@ -326,14 +326,13 @@ impl App {
                         }
                     }
                     self.page = Page::Field;
-                    self.field.inspector_open = Some(true);
                     self.succeed("Recording loaded");
                 }
                 Ok(Completed::Compared(report)) => {
                     self.recordings.comparison = Some(report);
                     self.recordings.show_comparison = true;
                     self.page = Page::Field;
-                    self.field.inspector_open = Some(true);
+                    self.field.select_inspector(3);
                     self.succeed("Comparison ready");
                 }
                 Ok(Completed::Imported { count, errors }) => {

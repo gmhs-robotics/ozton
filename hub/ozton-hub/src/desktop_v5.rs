@@ -33,10 +33,15 @@ pub(crate) struct V5Monitor {
     last_probe: Option<Instant>,
     last_details: Option<Instant>,
     force_refresh: bool,
+    manual_scan: bool,
     in_flight: Option<mpsc::Receiver<ProbeOutcome>>,
 }
 
 impl V5Monitor {
+    pub fn refreshing(&self) -> bool {
+        !self.paused_for_io && (self.force_refresh || self.manual_scan)
+    }
+
     pub fn trigger_refresh(&mut self) {
         self.force_refresh = true;
         self.last_scan = None;
@@ -79,6 +84,7 @@ impl V5Monitor {
             match rx.try_recv() {
                 Ok(outcome) => {
                     self.in_flight = None;
+                    self.manual_scan = false;
                     let now = Instant::now();
                     self.last_scan = Some(now);
                     let prev_empty = self.devices.is_empty();
@@ -109,6 +115,7 @@ impl V5Monitor {
                 Err(mpsc::TryRecvError::Empty) => return,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.in_flight = None;
+                    self.manual_scan = false;
                     self.last_scan = Some(Instant::now());
                 }
             }
@@ -140,6 +147,7 @@ impl V5Monitor {
                     .is_none_or(|t| t.elapsed() >= SLOT_DETAIL_INTERVAL))
             || self.last_details.is_none();
         let ini_cache = self.ini_cache.clone();
+        self.manual_scan = self.force_refresh;
         self.force_refresh = false;
 
         let (tx, rx) = mpsc::channel();

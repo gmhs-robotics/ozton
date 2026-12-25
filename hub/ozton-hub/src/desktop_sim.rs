@@ -4,7 +4,7 @@ pub(crate) mod behaviors;
 mod dashboard;
 mod field_actions;
 mod game_ui;
-mod gamepad;
+pub(crate) mod gamepad;
 mod ipc;
 use ozton_sim_core::games::ProjectGame;
 mod practice;
@@ -138,7 +138,7 @@ pub struct Sim {
     sd_directory: Option<PathBuf>,
     pub(crate) game: ProjectGame,
     load_plan: serde_json::Value,
-    pads: gamepad::Gamepads,
+    pub(crate) pads: gamepad::Bindings,
     ui_controller: ControllerInput,
     last_sent_controllers: [ControllerInput; 2],
     last_controller_send: Instant,
@@ -552,11 +552,16 @@ impl Sim {
 
     /// Poll keyboard & interactive virtual controller inputs and stream `CMD_CONTROLLER`
     /// over IPC whenever state changes or at 30 Hz.
-    pub fn poll_driver_input(&mut self, ctx: &crate::desktop_shell::Keys, active_sim_source: bool) {
+    pub fn poll_driver_input(
+        &mut self,
+        ctx: &crate::desktop_shell::Keys,
+        active_sim_source: bool,
+        pads: &gamepad::Gamepads,
+    ) {
         if !self.running() {
             return;
         }
-        let mut inputs = self.pads.poll();
+        let mut inputs = self.pads.inputs(pads);
         if self.is_driver_active() && active_sim_source && ctx.active {
             let keyboard = if ctx.typing {
                 ControllerInput::idle(0)
@@ -700,13 +705,13 @@ impl Sim {
             } else if self.running() {
                 if let Some(s) = self.status() {
                     if s.colliding {
-                        ui.colored_label(p.yellow, "● Contact");
+                        ui.colored_label(p.yellow, "Contact");
                     } else if (s.comp_status & 0x01) != 0 {
-                        ui.colored_label(p.yellow, "● Disabled");
+                        ui.colored_label(p.yellow, "Disabled");
                     } else if (s.comp_status & 0x02) != 0 {
-                        ui.colored_label(p.green, "● Autonomous");
+                        ui.colored_label(p.green, "Autonomous");
                     } else {
-                        ui.colored_label(p.blue, "● Driver control");
+                        ui.colored_label(p.blue, "Driver control");
                     }
                     if let Some(left) = self.match_time_left_s(s.time_s) {
                         ui.strong(if left <= 0.0 {
@@ -869,7 +874,7 @@ impl Sim {
     }
 
     /// Simulator-only interactive controls (error banner + battery + controller).
-    pub fn controls_panel(&mut self, ui: &mut Form, has_session: bool) {
+    pub fn controls_panel(&mut self, ui: &mut Form, has_session: bool, pads: &gamepad::Gamepads) {
         let p = ui.p;
         if let Some(err) = &self.last_error {
             ui.colored_label(p.red, err);
@@ -884,7 +889,7 @@ impl Sim {
                 ui.weak("Use a plugged-in controller, or WASD + Arrows to drive.");
             }
             ui.card_section("Controllers", false, |ui| {
-                self.pads.controls(ui);
+                self.pads.controls(pads, ui);
                 self.controller_widget(ui, p);
             });
         } else if !has_session && !self.locked() {

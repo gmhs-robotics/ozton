@@ -38,7 +38,7 @@ impl App {
                 if let Some(tab) = self.field.tab_mut(id) {
                     tab.summary_inspector(ui);
                     tab.game_section(ui);
-                    tab.control_section(ui);
+                    tab.control_section(ui, &self.gamepads);
                 }
             }
             // 1: Display & Overlays
@@ -55,22 +55,44 @@ impl App {
             }
             // 3: Events, Logs & Diagnostics
             _ => {
+                self.run_comparison_ui(ui);
                 if let Some(tab) = self.field.tab_mut(id) {
                     tab.logs_section(ui);
                 }
                 self.replay_diagnostics(ui, id);
-                self.run_comparison_ui(ui);
             }
         });
     }
 
+    /// The selected Field session owns input, including when its view is detached.
+    pub(crate) fn controller_target(&self) -> Option<u64> {
+        let id = self.field.active?;
+        (self.page == Page::Field
+            && self
+                .field
+                .tabs
+                .iter()
+                .any(|tab| tab.id == id && matches!(tab.source, Source::Simulation(_))))
+        .then_some(id)
+    }
+
     pub(crate) fn update_sim_input(&mut self, ctx: &crate::desktop_shell::Keys) {
-        let active = (self.page == Page::Field && !self.modal_open())
-            .then_some(self.field.active)
-            .flatten();
+        let active = self
+            .controller_target()
+            .filter(|_| !self.modal_open() && !self.v5.popover_open);
+        if self.project.is_some()
+            || self.v5.popover_open
+            || self
+                .field
+                .tabs
+                .iter()
+                .any(|tab| matches!(tab.source, Source::Simulation(_)))
+        {
+            self.gamepads.poll();
+        }
         for tab in &mut self.field.tabs {
             if let Source::Simulation(sim) = &mut tab.source {
-                sim.poll_driver_input(ctx, Some(tab.id) == active);
+                sim.poll_driver_input(ctx, Some(tab.id) == active, &self.gamepads);
             }
         }
     }

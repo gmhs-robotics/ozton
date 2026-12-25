@@ -127,7 +127,7 @@ impl Hub {
                             cx,
                             |hub, idx, w, cx| {
                                 hub.focus.focus(w, cx);
-                                hub.model.field.inspector_tab = idx;
+                                hub.model.field.select_inspector(idx);
                             },
                         )
                     };
@@ -138,6 +138,8 @@ impl Hub {
                 if scene {
                     let section_title = if robot {
                         self.model.robot_ui.section.title()
+                    } else if self.model.field.comparing_poses() {
+                        "Compare poses"
                     } else {
                         FIELD_RAIL_TITLES
                             .get(self.model.field.inspector_tab)

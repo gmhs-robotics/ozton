@@ -55,6 +55,7 @@ fn open_dialog(ext: &[&str]) -> Option<PathBuf> {
 struct App {
     deployment: desktop_deploy::Deployment,
     v5: desktop_v5::V5Monitor,
+    gamepads: desktop_sim::gamepad::Gamepads,
     terminal: desktop_terminal::Terminal,
     prefs: Preferences,
     themes: theme::ThemeCatalog,
@@ -138,12 +139,14 @@ impl App {
             });
         }
         self.field.tabs.iter().find_map(|tab| match &tab.source {
-            desktop_field::Source::Simulation(sim) => sim.build_progress().map(|label| ActiveBuild {
-                label,
-                stage: sim.build_stage_label(),
-                fraction: sim.build_fraction(),
-                sim_tab: Some(tab.id),
-            }),
+            desktop_field::Source::Simulation(sim) => {
+                sim.build_progress().map(|label| ActiveBuild {
+                    label,
+                    stage: sim.build_stage_label(),
+                    fraction: sim.build_fraction(),
+                    sim_tab: Some(tab.id),
+                })
+            }
             _ => None,
         })
     }

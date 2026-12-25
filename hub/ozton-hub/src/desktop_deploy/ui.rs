@@ -5,8 +5,8 @@ use ozton_v5::{ControllerLink, V5BrainSnapshot};
 
 use super::format::{format_bytes, format_j2000, icon_label};
 use crate::{
-    desktop_shell::{Hub, icons::icon},
-    theme::{Palette, mono_font, ui_px},
+    desktop_shell::{icons::icon, Hub},
+    theme::{mono_font, ui_px, Palette},
 };
 
 #[path = "builds_ui.rs"]
@@ -20,18 +20,6 @@ fn battery_color(pct: u8, p: Palette) -> Rgba {
     } else {
         p.red
     }
-}
-
-fn slot_badge(label: &'static str, fg: Rgba, bg: Rgba) -> Div {
-    div()
-        .px_1p5()
-        .py(ui_px(1.))
-        .rounded_sm()
-        .bg(bg)
-        .text_size(ui_px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(fg)
-        .child(label)
 }
 
 impl Hub {
@@ -138,7 +126,7 @@ impl Hub {
                             .text_color(p.dim)
                             .child(match &firmware {
                                 Some(fw) => format!(
-                                    "{} · bin {} · thumbv7a-vex-v5",
+                                    "{}    bin {}    thumbv7a-vex-v5",
                                     fw.package, fw.binary
                                 ),
                                 None => "Configure firmware profile, inspect V5 Brain slots, and manage staged builds.".to_owned(),
@@ -404,16 +392,14 @@ fn profile_picker(
                     true,
                 )),
         )
-        .child(
-            div()
-                .text_size(ui_px(11.))
-                .text_color(p.dim)
-                .child(if logging_available {
-                    "Build, Upload & Run buttons live in the top toolbar"
-                } else {
-                    "No logging feature in Cargo.toml"
-                }),
-        )
+        .when(!logging_available, |el| {
+            el.child(
+                div()
+                    .text_size(ui_px(12.))
+                    .text_color(p.dim)
+                    .child("Logging unavailable in this project"),
+            )
+        })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -435,15 +421,8 @@ fn render_slots_card(
             .flex()
             .items_center()
             .gap_1p5()
-            .px_2p5()
-            .py_1()
-            .rounded_md()
-            .bg(p.bg)
-            .border_1()
-            .border_color(p.yellow)
-            .text_size(ui_px(12.))
+            .text_size(ui_px(13.))
             .text_color(p.yellow)
-            .child(div().size(ui_px(7.)).rounded_full().bg(p.yellow))
             .child("Paused for active USB session")
     } else if let Some(s) = snap {
         let name = s
@@ -453,40 +432,27 @@ fn render_slots_card(
             .unwrap_or(&s.product);
         let batt = s
             .brain_battery_pct
-            .map_or_else(String::new, |pct| format!(" · {pct}%"));
+            .map_or_else(String::new, |pct| format!("  {pct}%"));
         let team = s
             .team_number
             .as_deref()
-            .map_or_else(String::new, |t| format!(" · {t}"));
+            .map_or_else(String::new, |t| format!("  {t}"));
         div()
             .flex()
             .items_center()
             .gap_1p5()
-            .px_2p5()
-            .py_1()
-            .rounded_md()
-            .bg(p.bg)
-            .border_1()
-            .border_color(p.border)
-            .text_size(ui_px(12.))
+            .text_size(ui_px(13.))
             .text_color(p.text)
-            .child(div().size(ui_px(7.)).rounded_full().bg(p.green))
+            .child(icon("brain", p.green))
             .child(format!("{name}{team}{batt}"))
     } else {
         div()
             .flex()
             .items_center()
             .gap_1p5()
-            .px_2p5()
-            .py_1()
-            .rounded_md()
-            .bg(p.bg)
-            .border_1()
-            .border_color(p.border)
-            .text_size(ui_px(12.))
+            .text_size(ui_px(13.))
             .text_color(p.dim)
-            .child(div().size(ui_px(7.)).rounded_full().bg(p.dimmer))
-            .child("No Brain detected · plug in via USB")
+            .child("Connect a Brain via USB")
     };
 
     let make_slot_row = |range: std::ops::RangeInclusive<u8>| {
@@ -507,7 +473,7 @@ fn render_slots_card(
                         } else if snap.is_some() {
                             "Empty".to_owned()
                         } else {
-                            "Unknown".to_owned()
+                            format!("Slot {slot_num}")
                         }
                     },
                     str::to_owned,
@@ -529,7 +495,7 @@ fn render_slots_card(
             } else if snap.is_some() {
                 "Available slot".to_owned()
             } else {
-                "Connect Brain".to_owned()
+                String::new()
             };
 
             let sub_detail = slot_info.filter(|s| s.occupied).and_then(|s| {
@@ -543,7 +509,7 @@ fn render_slots_card(
                     .id(("brain-slot-card", usize::from(slot_num)))
                     .flex_1()
                     .min_w(ui_px(200.))
-                    .min_h(ui_px(96.))
+                    .when(snap.is_some(), |el| el.min_h(ui_px(96.)))
                     .p_3()
                     .rounded_lg()
                     .bg(if is_target { p.raised } else { p.bg })
@@ -616,54 +582,67 @@ fn render_slots_card(
                                             .child(slot_num.to_string()),
                                     )
                                     .when(is_target, |el| {
-                                        el.child(slot_badge("TARGET", p.on_action, p.accent))
+                                        el.child(
+                                            div()
+                                                .text_size(ui_px(12.))
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(p.accent)
+                                                .child("Target"),
+                                        )
                                     }),
                             )
-                            .child(if is_running {
-                                slot_badge("RUNNING", p.on_action, p.green)
-                            } else if occupied {
-                                slot_badge("USED", p.text, p.panel)
-                            } else if snap.is_some() {
-                                slot_badge("EMPTY", p.dim, p.panel)
-                            } else {
-                                slot_badge("OFFLINE", p.dimmer, p.panel)
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_0p5()
-                            .child(
-                                div()
-                                    .text_size(ui_px(13.))
-                                    .font_weight(if occupied {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::NORMAL
-                                    })
-                                    .text_color(if occupied || is_target { p.text } else { p.dim })
-                                    .truncate()
-                                    .child(title),
-                            )
-                            .child(
-                                div()
-                                    .font_family(mono_font())
-                                    .text_size(ui_px(11.))
-                                    .text_color(p.dim)
-                                    .truncate()
-                                    .child(meta),
-                            )
-                            .when_some(sub_detail, |el, detail| {
+                            .when(is_running, |el| {
                                 el.child(
                                     div()
-                                        .text_size(ui_px(11.))
-                                        .text_color(p.dimmer)
-                                        .truncate()
-                                        .child(detail),
+                                        .text_size(ui_px(12.))
+                                        .text_color(p.green)
+                                        .child("Running"),
                                 )
                             }),
                     )
+                    .when(snap.is_some(), |el| {
+                        el.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_0p5()
+                                .child(
+                                    div()
+                                        .text_size(ui_px(13.))
+                                        .font_weight(if occupied {
+                                            FontWeight::SEMIBOLD
+                                        } else {
+                                            FontWeight::NORMAL
+                                        })
+                                        .text_color(if occupied || is_target {
+                                            p.text
+                                        } else {
+                                            p.dim
+                                        })
+                                        .truncate()
+                                        .child(title),
+                                )
+                                .when(!meta.is_empty(), |el| {
+                                    el.child(
+                                        div()
+                                            .font_family(mono_font())
+                                            .text_size(ui_px(12.))
+                                            .text_color(p.dim)
+                                            .truncate()
+                                            .child(meta),
+                                    )
+                                })
+                                .when_some(sub_detail, |el, detail| {
+                                    el.child(
+                                        div()
+                                            .text_size(ui_px(11.))
+                                            .text_color(p.dimmer)
+                                            .truncate()
+                                            .child(detail),
+                                    )
+                                }),
+                        )
+                    })
                     .on_click(cx.listener(move |hub, _, _, cx| {
                         hub.model.deployment.set_slot(slot_num);
                         cx.notify();
@@ -811,22 +790,6 @@ fn render_slots_card(
                         .items_center()
                         .flex_wrap()
                         .gap_2()
-                        .child(
-                            div()
-                                .px_2p5()
-                                .h(ui_px(32.))
-                                .flex()
-                                .items_center()
-                                .rounded_md()
-                                .bg(p.bg)
-                                .border_1()
-                                .border_color(p.border)
-                                .font_family(mono_font())
-                                .text_size(ui_px(12.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.text)
-                                .child(format!("Target: Slot {target_slot}")),
-                        )
                         .child(
                             div()
                                 .id("toggle-cold-upload")

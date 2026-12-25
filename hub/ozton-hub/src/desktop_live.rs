@@ -70,6 +70,12 @@ impl Live {
         self.stream.as_ref().is_some_and(usb::Stream::stopping)
     }
 
+    pub(crate) fn invalidate_devices(&mut self) {
+        if !self.active() {
+            self.scanned = false;
+        }
+    }
+
     pub(crate) fn ensure_scanned(&mut self) {
         if !self.scanned && self.scan.is_none() {
             self.scan = Some(usb::scan());
@@ -224,7 +230,7 @@ impl Live {
                 self.connected = false;
             }
         } else {
-            if ui.enabled_action(self.scan.is_none(), "Find V5 devices") {
+            if ui.enabled_action(self.scan.is_none(), "Refresh V5 devices") {
                 self.scan = Some(usb::scan());
             }
             if self.scan.is_some() {

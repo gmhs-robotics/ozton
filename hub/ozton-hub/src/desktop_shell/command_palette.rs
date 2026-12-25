@@ -15,6 +15,13 @@ pub(super) struct PaletteState {
     pub(super) was_open: bool,
 }
 
+impl PaletteState {
+    fn reset_selection(&mut self) {
+        self.selected = 0;
+        self.reveal = true;
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Group {
     Navigate,
@@ -27,11 +34,11 @@ enum Group {
 impl Group {
     fn label(self) -> &'static str {
         match self {
-            Self::Navigate => "NAVIGATE",
-            Self::Firmware => "FIRMWARE & BRAIN",
-            Self::Project => "PROJECT & WORKSPACE",
-            Self::Recordings => "RECORDINGS",
-            Self::Appearance => "APPEARANCE",
+            Self::Navigate => "Navigate",
+            Self::Firmware => "Firmware & Brain",
+            Self::Project => "Project & workspace",
+            Self::Recordings => "Recordings",
+            Self::Appearance => "Appearance",
         }
     }
 }
@@ -344,18 +351,17 @@ impl Hub {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
-        if let Some(input) = &self.palette.input {
+        if let Some(input) = self.palette.input.clone() {
             if !self.palette.was_open {
                 input.update(cx, |state, cx| {
                     state.set_value(String::new(), window, cx);
                 });
                 input.focus_handle(cx).focus(window, cx);
-                self.palette.selected = 0;
-                self.palette.reveal = true;
+                self.palette.reset_selection();
                 self.palette.last_query.clear();
             }
             self.palette.was_open = true;
-            return input.clone();
+            return input;
         }
         let input = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Search commands, or type > for actions…")
@@ -364,8 +370,7 @@ impl Hub {
         input.focus_handle(cx).focus(window, cx);
         self.palette.input = Some(input.clone());
         self.palette.was_open = true;
-        self.palette.selected = 0;
-        self.palette.reveal = true;
+        self.palette.reset_selection();
         input
     }
 
@@ -382,8 +387,7 @@ impl Hub {
         let raw_query = input.read(cx).value().to_string();
         if raw_query != self.palette.last_query {
             self.palette.last_query.clone_from(&raw_query);
-            self.palette.selected = 0;
-            self.palette.reveal = true;
+            self.palette.reset_selection();
         }
 
         let trimmed = raw_query.trim_start();
@@ -414,8 +418,7 @@ impl Hub {
 
         let total = filtered.len();
         if total > 0 && self.palette.selected >= total {
-            self.palette.selected = 0;
-            self.palette.reveal = true;
+            self.palette.reset_selection();
         }
         let selected_idx = self.palette.selected;
         let active_run: Option<fn(&mut Hub)> = filtered
@@ -640,7 +643,7 @@ impl Hub {
                                 .text_size(ui_px(10.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.accent)
-                                .child("ACTIONS"),
+                                .child("Actions"),
                         )
                     })
                     .child(
@@ -682,7 +685,7 @@ impl Hub {
                     .bg(p.bg)
                     .text_size(ui_px(11.))
                     .text_color(p.dim)
-                    .child("↑↓ Navigate  ·  ↵ Run  ·  > Actions only")
+                    .child("↑↓  Navigate      ↵  Run      >  Actions only")
                     .child("Esc Close"),
             );
 

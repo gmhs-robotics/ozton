@@ -84,18 +84,13 @@ impl Hub {
                     .child(format_clock(clock_secs)),
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(div().size(px(6.)).rounded_full().bg(mode_color))
-                    .child(
-                        div()
-                            .text_size(px(9.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(if colliding { p.yellow } else { mode_color })
-                            .child(mode_label),
-                    ),
+                div().flex().items_center().gap_1().child(
+                    div()
+                        .text_size(px(10.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(if colliding { p.yellow } else { mode_color })
+                        .child(mode_label),
+                ),
             );
 
         let mut bar = div()
@@ -142,7 +137,7 @@ impl Hub {
                         )
                         .child(
                             div()
-                                .text_size(px(9.))
+                                .text_size(px(10.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child("SKILLS"),
                         ),
@@ -169,7 +164,7 @@ impl Hub {
                         )
                         .child(
                             div()
-                                .text_size(px(9.))
+                                .text_size(px(10.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(if awp {
                                     format!("{label} · AWP")

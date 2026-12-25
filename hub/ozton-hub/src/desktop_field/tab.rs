@@ -43,7 +43,7 @@ impl Tab {
                 .unwrap_or(run.path.as_os_str())
                 .to_string_lossy()
                 .into_owned(),
-            Source::Simulation(sim) => format!("Simulation {} · {}", self.id, sim.route),
+            Source::Simulation(sim) => format!("Simulation {} ({})", self.id, sim.route),
             Source::Camera(view) if !view.publisher.is_empty() => {
                 format!("Camera · {}", view.publisher)
             }

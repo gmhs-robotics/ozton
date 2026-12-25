@@ -105,7 +105,7 @@ fn fit_integer_scale(
     let sh = f32::from(height);
     let max_k_w = ((max_logical_w * display_scale) / sw).floor() as u32;
     let max_k_h = ((max_logical_h * display_scale) / sh).floor() as u32;
-    max_k_w.min(max_k_h).clamp(1, MAX_PIXEL_SCALE)
+    max_k_w.min(max_k_h).min(MAX_PIXEL_SCALE)
 }
 
 fn snap_to_physical_px(logical: f32, display_scale: f32) -> f32 {
@@ -184,7 +184,7 @@ impl Render for BrainWindow {
                         return None;
                     }
                     let height = tab.replay.brain_screen.frame_height()?;
-                    let k = fit_integer_scale(avail_w, avail_h, display_scale, height);
+                    let k = fit_integer_scale(avail_w, avail_h, display_scale, height).max(1);
                     let (image, height, pw, ph) = tab.replay.brain_screen.frame_scaled(k)?;
                     let interactive = matches!(&tab.data, Some(Data::Telemetry(d)) if d.streaming)
                         && tab.replay.follow_live;
@@ -356,7 +356,7 @@ impl Hub {
         let open = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(280.), px(190.))),
+                window_min_size: Some(size(px(520.), px(340.))),
                 ..Default::default()
             },
             move |window, cx| {
@@ -445,7 +445,7 @@ impl Hub {
                 display_scale,
                 272,
             );
-            let next_k = desired_k.clamp(1, max_k);
+            let next_k = desired_k.clamp(1, max_k.max(1));
             self.brain.pixel_scale = Some(next_k);
             if self.brain.position.is_some() {
                 let next_w =
@@ -490,6 +490,35 @@ impl Hub {
             display_scale,
             height,
         );
+        if max_k == 0 {
+            // A V5 pixel must occupy at least one physical display pixel.
+            return Some(
+                div()
+                    .id(("brain-pop-compact", id))
+                    .absolute()
+                    .left_2()
+                    .bottom_2()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .bg(p.panel)
+                    .text_size(crate::theme::ui_px(12.))
+                    .text_color(p.text)
+                    .cursor_pointer()
+                    .occlude()
+                    .hover(move |el| el.bg(p.raised))
+                    .child(icon("popout", p.muted))
+                    .child("V5 Brain")
+                    .on_click(cx.listener(move |hub, _, _, cx| {
+                        hub.model.field.focus(id);
+                        hub.brain.dock = BrainDock::PopOut;
+                        cx.notify();
+                    })),
+            );
+        }
         let k = self.brain.effective_scale(display_scale).min(max_k);
         let (image, height, pw, ph) = tab.replay.brain_screen.frame_scaled(k)?;
         let interactive =
@@ -686,5 +715,17 @@ impl Hub {
             .child(header)
             .child(div().relative().child(screen).child(grip));
         Some(card)
+    }
+}
+
+#[cfg(test)]
+mod sizing_tests {
+    use super::fit_integer_scale;
+    #[test]
+    fn preserves_brain_pixels_or_offers_a_separate_window() {
+        assert_eq!(fit_integer_scale(479., 272., 1., 272), 0);
+        assert_eq!(fit_integer_scale(480., 271., 1., 272), 0);
+        assert_eq!(fit_integer_scale(480., 272., 1., 272), 1);
+        assert_eq!(fit_integer_scale(480., 272., 2., 272), 2);
     }
 }

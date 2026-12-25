@@ -21,12 +21,16 @@ The repository includes a ready-to-drive 6-motor CAD drivetrain in `examples/dri
 1. Launch [Ozton Hub](/docs/hub/#install-ozton-hub).
 2. Open `examples/drivetrain-28002a/Cargo.toml`.
 3. Click **Field → + Source → Simulation** and choose **Override Match**.
-4. Click **Driver Control → Run Driver**.
+4. Choose **Driver** under **Start mode**, then click **Start Driver**.
 5. Drive with **W/S** (forward/back) and **←/→** (steer)—or plug in a V5 Controller / gamepad.
 
 ### Two controllers
 
-In the running simulation’s controls panel, assign pads under **Primary controller** and **Partner controller**. Automatic assignment keeps each pad in its slot throughout the session. To drive with the keyboard and use one gamepad for mechanisms, choose **Keyboard / virtual** for Primary and assign the pad to Partner.
+Click the Brain or controller in the toolbar to open **Devices**. Use **Refresh devices** after reconnecting a controller. A V5 Controller in serial mode connects to a Brain for firmware uploads. For simulator input, the computer must recognize the controller as an HID gamepad.
+
+Under **Simulator input**, select a simulation and assign **Primary** and **Partner**. Each simulation remembers its own assignments. **Automatic** keeps each gamepad in its slot throughout the session. To drive with the keyboard and use a gamepad for mechanisms, choose **Keyboard / virtual** for Primary and assign the pad to Partner.
+
+Close **Devices** to drive. In a split, click a pane to give it both controller slots. The controller icon marks the selected simulation. Selecting a recording, leaving Field, or moving focus away from the main Hub window releases the controls. For a detached simulation, select it in **Devices** and keep the main window focused.
 
 Firmware reads the same controller slots in simulation and on a V5 Brain. With `#[ozton::main("cad/robot.ozcad")]` or `#[ozton::main("robot.yaml")]`, use `hw.controller` for Primary and `hw.partner_controller` for Partner. With Vexide `Peripherals`, use `p.primary_controller` and `p.partner_controller`.
 
@@ -39,7 +43,7 @@ Firmware reads the same controller slots in simulation and on a V5 Brain. With `
 
 ### Brain display
 
-Hub’s V5 Brain screen shows the firmware’s 480 × 240 drawing area with antialiased monospace and proportional fonts. Simulator recordings include a 32-pixel Ozton status strip with elapsed simulation time and battery charge. In a live session, click inside the firmware area to send a touch to the robot program.
+Hub’s V5 Brain screen shows the firmware’s 480 × 240 drawing area with antialiased monospace and proportional fonts. Simulator recordings include a 32-pixel Ozton status strip with elapsed simulation time and battery charge. In a live session, click inside the firmware area to send a touch to the robot program. If a pane is too narrow for the display, click **V5 Brain** to open it at native resolution in a separate window.
 
 ## Repeat a run from the CLI
 

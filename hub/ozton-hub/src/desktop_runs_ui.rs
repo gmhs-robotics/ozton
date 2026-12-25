@@ -49,7 +49,7 @@ pub(super) fn recording_display_name(
         }
         if let Ok(ms) = stem.parse::<u64>() {
             let ms = if ms < 10_000_000_000 { ms * 1000 } else { ms };
-            return (format!("Run · {}", format_timestamp_ms(ms)), "LOG");
+            return (format!("Run, {}", format_timestamp_ms(ms)), "LOG");
         }
     }
 
@@ -64,7 +64,7 @@ pub(super) fn recording_display_name(
     ] {
         if let Some(rest) = stem.strip_prefix(prefix) {
             if let Some(ms) = capture_timestamp_ms(rest) {
-                return (format!("{title} · {}", format_timestamp_ms(ms)), badge);
+                return (format!("{title}, {}", format_timestamp_ms(ms)), badge);
             }
             if let Ok(num) = rest.parse::<u64>() {
                 let ms = if num < 10_000_000_000 {
@@ -72,14 +72,14 @@ pub(super) fn recording_display_name(
                 } else {
                     num
                 };
-                return (format!("{title} · {}", format_timestamp_ms(ms)), badge);
+                return (format!("{title}, {}", format_timestamp_ms(ms)), badge);
             }
             if let Some(ms) = modified_unix_ms {
                 let human = humanize_slug(rest);
                 if !human.is_empty() {
-                    return (format!("{title} · {human}"), badge);
+                    return (format!("{title}, {human}"), badge);
                 }
-                return (format!("{title} · {}", format_timestamp_ms(ms)), badge);
+                return (format!("{title}, {}", format_timestamp_ms(ms)), badge);
             }
         }
     }
@@ -98,7 +98,7 @@ pub(super) fn recording_display_name(
             human
         };
         if let Some(ms) = modified_unix_ms {
-            return (format!("{title} · {}", format_timestamp_ms(ms)), "LOG");
+            return (format!("{title}, {}", format_timestamp_ms(ms)), "LOG");
         }
         return (title, "LOG");
     }
@@ -127,18 +127,6 @@ fn humanize_slug(raw: &str) -> String {
         }
     }
     words.join(" ")
-}
-
-fn badge_pill(label: &'static str, fg: Rgba, bg: Rgba) -> Div {
-    div()
-        .px_1p5()
-        .py(ui_px(1.))
-        .rounded_sm()
-        .bg(bg)
-        .text_size(ui_px(10.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(fg)
-        .child(label)
 }
 
 impl Hub {
@@ -216,7 +204,7 @@ impl Hub {
                             .text_color(p.dim)
                             .child(if has_project {
                                 format!(
-                                    "{} {} · {}",
+                                    "{} {} ({})",
                                     self.model.runs.len(),
                                     if self.model.runs.len() == 1 { "recording" } else { "recordings" },
                                     format_bytes(total_bytes)
@@ -420,7 +408,7 @@ impl Hub {
                     .child("No recordings match the current filter."),
             );
         } else {
-            for (idx, (filename, title, badge, entry)) in rows.into_iter().enumerate() {
+            for (idx, (filename, title, _, entry)) in rows.into_iter().enumerate() {
                 let opened = self.model.field.opened_path(&entry.path);
                 let live_capture = self.model.field.capture_active(&entry.path);
                 let confirming = self.runs_confirm_delete.as_ref() == Some(&entry.path);
@@ -428,26 +416,18 @@ impl Hub {
                 let mut meta_parts = vec![format_bytes(entry.bytes)];
                 if let Some(ms) = entry.modified_unix_ms {
                     meta_parts.push(format_relative_ms(ms));
-                    meta_parts.push(format_timestamp_ms(ms));
                 }
-                meta_parts.push(filename.clone());
-                let meta_line = meta_parts.join(" · ");
+                meta_parts.push(filename);
+                let meta_line = meta_parts.join("    ");
 
                 let path_open = entry.path.clone();
                 let path_copy = entry.path.display().to_string();
                 let path_del_ask = entry.path.clone();
                 let path_del_confirm = entry.path.clone();
-                let full_tip = entry.path.display().to_string();
-
-                let badge_bg = match badge {
-                    "USB" => p.blue,
-                    "SIM" => p.accent,
-                    _ => p.panel,
-                };
-                let badge_fg = match badge {
-                    "USB" | "SIM" => p.on_action,
-                    _ => p.muted,
-                };
+                let mut full_tip = entry.path.display().to_string();
+                if let Some(ms) = entry.modified_unix_ms {
+                    full_tip.push_str(&format!("\nModified {}", format_timestamp_ms(ms)));
+                }
 
                 list = list.child(
                     div()
@@ -459,29 +439,13 @@ impl Hub {
                         .pl_3()
                         .pr_2p5()
                         .py_2p5()
-                        .rounded_lg()
-                        .bg(if opened { p.raised } else { p.bg })
-                        .border_1()
-                        .border_color(if opened { p.outline } else { p.border })
+                        .border_b_1()
+                        .border_color(p.border)
                         .cursor_pointer()
                         .hover(move |s| s.bg(p.raised))
                         .tooltip(move |w, cx| {
                             gpui_component::tooltip::Tooltip::new(full_tip.clone()).build(w, cx)
                         })
-                        .child(
-                            div()
-                                .w(ui_px(3.))
-                                .h(ui_px(32.))
-                                .flex_none()
-                                .rounded_full()
-                                .bg(if live_capture {
-                                    p.green
-                                } else if opened {
-                                    p.accent
-                                } else {
-                                    rgba(0)
-                                }),
-                        )
                         .child(
                             div()
                                 .flex()
@@ -493,27 +457,38 @@ impl Hub {
                                     div()
                                         .flex()
                                         .items_center()
-                                        .flex_wrap()
-                                        .gap_1p5()
+                                        .gap_2()
                                         .child(
                                             div()
-                                                .text_size(ui_px(13.))
-                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(ui_px(14.))
+                                                .font_weight(FontWeight::MEDIUM)
                                                 .text_color(p.text)
                                                 .child(title),
                                         )
-                                        .child(badge_pill(badge, badge_fg, badge_bg))
-                                        .when(live_capture, |el| {
-                                            el.child(badge_pill("LIVE", p.on_action, p.green))
-                                        })
-                                        .when(opened && !live_capture, |el| {
-                                            el.child(badge_pill("OPEN", p.text, p.panel))
+                                        .when(live_capture || opened, |el| {
+                                            el.child(
+                                                div()
+                                                    .flex_none()
+                                                    .text_size(ui_px(12.))
+                                                    .text_color(if live_capture {
+                                                        p.green
+                                                    } else {
+                                                        p.muted
+                                                    })
+                                                    .child(if live_capture {
+                                                        "Recording"
+                                                    } else {
+                                                        "Open"
+                                                    }),
+                                            )
                                         }),
                                 )
                                 .child(
                                     div()
                                         .font_family(mono_font())
-                                        .text_size(ui_px(11.))
+                                        .text_size(ui_px(12.))
                                         .text_color(p.dim)
                                         .truncate()
                                         .child(meta_line),
@@ -645,41 +620,6 @@ impl Hub {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(icon("record", p.accent))
-                            .child(
-                                div()
-                                    .text_size(ui_px(15.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(p.text)
-                                    .child("Project recordings"),
-                            )
-                            .child(
-                                div()
-                                    .px_1p5()
-                                    .py(ui_px(1.))
-                                    .rounded_md()
-                                    .bg(p.bg)
-                                    .border_1()
-                                    .border_color(p.border)
-                                    .font_family(mono_font())
-                                    .text_size(ui_px(11.))
-                                    .text_color(p.dim)
-                                    .child(self.model.runs.len().to_string()),
-                            ),
-                    ),
-            )
             .when(!self.model.runs.is_empty(), |el| {
                 el.child(
                     div()
@@ -832,7 +772,7 @@ mod tests {
         assert_eq!(badge, "LOG");
 
         let (title, badge) = recording_display_name(Path::new("/runs/usb-1709208000000.log"), None);
-        assert!(title.starts_with("USB Capture · "));
+        assert!(title.starts_with("USB Capture, "));
         assert_eq!(badge, "USB");
         assert_eq!(
             recording_display_name(Path::new("usb-1709208000000123456-123-4.log"), None),

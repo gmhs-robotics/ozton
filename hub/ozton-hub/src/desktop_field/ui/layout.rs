@@ -23,6 +23,17 @@ impl Workspace {
     }
 
     pub(crate) fn open_comparison(&mut self) {
+        self.inspector_open = Some(true);
         self.comparison.open = true;
+    }
+
+    pub(crate) fn comparing_poses(&self) -> bool {
+        self.comparison.open
+    }
+
+    pub(crate) fn select_inspector(&mut self, index: usize) {
+        self.comparison.open = false;
+        self.inspector_open = Some(true);
+        self.inspector_tab = index;
     }
 }

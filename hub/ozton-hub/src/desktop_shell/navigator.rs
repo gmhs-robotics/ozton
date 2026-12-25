@@ -182,7 +182,7 @@ impl Hub {
                 }),
             )
             .when(!minimal, |el| {
-                el.child(self.device_bar(p, available < 1320., cx))
+                el.child(self.device_bar(p, available < 1180., cx))
                     .child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
                     .child(
                         button("output", "terminal", "", p, cx, |hub| {
@@ -216,7 +216,7 @@ impl Hub {
             .min_h_0()
             .overflow_y_scroll()
             .pt_1()
-            .child(caption("WORKSPACE", p));
+            .child(caption("Workspace", p));
         for (page, glyph) in Page::ALL
             .into_iter()
             .zip(["robot", "field", "nodes", "record", "chip"])
@@ -248,7 +248,7 @@ impl Hub {
             );
         }
         body = body.child(div().h_px().my_3().bg(p.border)).child(
-            caption("SOURCES", p)
+            caption("Sources", p)
                 .justify_between()
                 .child(self.source_button("new", false, p, cx)),
         );
