@@ -9,8 +9,14 @@ description = "Unified field geometry, game presets, optical/motion maps, and ro
 [features]
 default = []
 override = []
+simulation = ["override", "dep:ozton-physics", "dep:rapier3d-f64", "dep:serde", "dep:serde_json", "dep:serde_yaml_ng"]
 
 [dependencies]
+ozton-physics = { path = "../ozton-physics", optional = true }
+rapier3d-f64 = { version = "0.36", optional = true, features = ["enhanced-determinism", "serde-serialize"] }
+serde = { version = "1", optional = true, features = ["derive"] }
+serde_json = { version = "1", optional = true }
+serde_yaml_ng = { version = "0.10", optional = true }
 ozton-math.workspace = true
 
 [build-dependencies]

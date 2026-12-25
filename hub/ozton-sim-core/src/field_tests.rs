@@ -1,0 +1,178 @@
+mod behavior;
+mod delivery;
+mod field;
+mod power;
+use ozton_field::{games::GameRules, override_game::rules::Rules};
+use rapier3d_f64::math::Rotation;
+
+use crate::{
+    ColliderShape, PhysicsWorld, SimRobotSpec, competition,
+    field::{judging::Decision, *},
+    games::override_game::{OverrideCompetitionField, loaders},
+};
+
+fn robot() -> SimRobotSpec {
+    let mut spec = SimRobotSpec::discover(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a"),
+    )
+    .unwrap();
+    let mut shape = spec
+        .bodies
+        .iter()
+        .flat_map(|b| &b.colliders)
+        .next()
+        .unwrap()
+        .clone();
+    shape.local_pos_m = [0., 0., 0.1];
+    shape.local_quat_xyzw = Rotation::IDENTITY.to_array();
+    shape.shape = ColliderShape::Box {
+        half_extents_m: [0.1; 3],
+    };
+    shape.is_sensor = false;
+    shape.surface = Default::default();
+    spec.bodies.retain(|b| b.is_chassis);
+    spec.bodies[0].colliders = vec![shape];
+    spec.bodies[0].initial_pos_local_m = [0.; 3];
+    spec.bodies[0].initial_quat_xyzw = Rotation::IDENTITY.to_array();
+    spec.joints.clear();
+    spec.connections.clear();
+    spec.sensors.clear();
+    spec.components = Default::default();
+    spec.motors.clear();
+    spec.brain = Some(Default::default());
+    spec
+}
+
+#[test]
+fn projection_uses_individual_solids_at_any_height() {
+    let mut bot = robot();
+    let mut arm = bot.bodies[0].colliders[0].clone();
+    arm.shape = ColliderShape::Box {
+        half_extents_m: [0.01; 3],
+    };
+    arm.local_pos_m = [-0.9, 0., 1.4];
+    bot.bodies[0].colliders.push(arm);
+    let mut world = PhysicsWorld::new(bot.clone(), "match", (1., 0., 0.), 1).unwrap();
+    world.set_competition(competition::DRIVER, None);
+    let sc = world.evaluate_score(false).unwrap();
+    assert_eq!(sc.blue_midfield_robots, 1);
+    assert_eq!(sc.blue_score, 18);
+    assert!(
+        crate::games::ProjectGame::default()
+            .inspect_robot(&bot)
+            .iter()
+            .any(|r| r.rule == "R3"
+                && r.decision == Decision::Fail
+                && r.mark.as_ref().is_some_and(|m| m.sizing.is_some()))
+    );
+    assert!(!sc.referee.findings.iter().any(|r| r.rule == "R3"));
+    for (rule, decision) in [("SG2", Decision::Violation), ("SG3", Decision::Violation)] {
+        assert!(
+            sc.referee.findings.iter().any(|r| r.rule == rule
+                && r.decision == decision
+                && r.mark.as_ref().is_some_and(|m| m.sizing.is_some())),
+            "{rule}"
+        );
+    }
+    bot.bodies[0].colliders[1].local_pos_m[0] = -2.;
+    let w = PhysicsWorld::new(bot.clone(), "match", (1., 0., 0.), 1).unwrap();
+    assert_eq!(w.evaluate_score(false).unwrap().blue_midfield_robots, 0);
+    bot.bodies[0].colliders[1].local_pos_m[0] = -0.9;
+    bot.bodies[0].colliders[1].is_sensor = true;
+    let w = PhysicsWorld::new(bot, "match", (1., 0., 0.), 1).unwrap();
+    assert_eq!(w.evaluate_score(false).unwrap().blue_midfield_robots, 0);
+}
+
+#[test]
+fn autonomous_contact_transfers_and_latches_bonus_once() {
+    let mut w = PhysicsWorld::new(robot(), "match", (-0.9, 0., 0.), 1).unwrap();
+    w.set_competition(competition::AUTONOMOUS, None);
+    assert_eq!(w.evaluate_score(true).unwrap().blue_auton_bonus, 6);
+    w.step(0.005, false);
+    w.set_competition(competition::DISABLED, None);
+    w.set_competition(competition::DRIVER, None);
+    for _ in 0..2 {
+        let sc = w.evaluate_score(false).unwrap();
+        assert_eq!((sc.red_score, sc.blue_score), (12, 0));
+        assert_eq!(
+            sc.referee
+                .findings
+                .iter()
+                .filter(|r| r.rule == "SG7")
+                .count(),
+            1
+        );
+        let mark = sc
+            .referee
+            .findings
+            .iter()
+            .find(|r| r.rule == "SG7")
+            .unwrap()
+            .mark
+            .as_ref()
+            .unwrap();
+        assert!(mark.point_m[2].abs() < 0.01 && mark.outline.is_empty());
+        assert_eq!(mark.boundary.len(), 2);
+    }
+}
+
+#[test]
+fn raised_arm_records_only_the_clipped_load_zone_intersection() {
+    let mut bot = robot();
+    let mut arm = bot.bodies[0].colliders[0].clone();
+    arm.local_pos_m = [-0.30, 0., 0.9];
+    arm.shape = ColliderShape::Box {
+        half_extents_m: [0.04; 3],
+    };
+    bot.bodies[0].colliders.push(arm);
+    let mut w = PhysicsWorld::new(bot, "match", (-1.2, 1.35, 0.), 1).unwrap();
+    w.set_competition(competition::DRIVER, None);
+    let score = w.evaluate_score(false).unwrap();
+    let mark = score
+        .referee
+        .findings
+        .iter()
+        .find(|r| r.rule == "SG13")
+        .unwrap()
+        .mark
+        .as_ref()
+        .unwrap();
+    assert!(mark.outline.len() >= 4 && mark.point_m[2] > 0.8);
+    assert!(mark.boundary.len() >= 4);
+    assert_eq!(mark.boundary.first(), mark.boundary.last());
+    let edge = crate::engineering::field::LOAD_ZONE_INNER_X_M;
+    assert!(mark.outline.iter().all(|p| p[0] <= -edge + 1e-8));
+    assert!(mark.outline.iter().any(|p| (p[0] + edge).abs() < 1e-8));
+    let mut old = serde_json::to_value(&score).unwrap();
+    for k in ["referee", "toggle_angles_rad", "toggle_offsets_m"] {
+        old.as_object_mut().unwrap().remove(k);
+    }
+    let old: ScoreBreakdown = serde_json::from_value(old).unwrap();
+    assert!(old.toggle_offsets_m.is_empty());
+    assert!(old.referee.findings.is_empty() && old.toggle_angles_rad.is_empty());
+}
+
+#[test]
+fn shared_line_objects_and_midfield_do_not_trigger_an_autonomous_foul() {
+    let mut w = PhysicsWorld::new(robot(), "match", (-0.28, 0., 0.), 1).unwrap();
+    let line = w
+        .pieces
+        .iter()
+        .filter(|p| {
+            let [x, y, _] = p.init_pos_m;
+            (x != 0. || y != 0.)
+                && Rules.overlaps_shared_area([x, y], p.half_len_m.hypot(p.radius_m))
+        })
+        .count();
+    assert_eq!(line, 28);
+    w.set_competition(competition::AUTONOMOUS, None);
+    w.step(0.005, false);
+    assert!(
+        !w.evaluate_score(true)
+            .unwrap()
+            .referee
+            .findings
+            .iter()
+            .any(|r| r.rule.starts_with("SG7"))
+    );
+}

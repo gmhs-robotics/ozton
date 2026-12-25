@@ -16,11 +16,10 @@ mod tests;
 pub(crate) mod world;
 use std::collections::BTreeMap;
 
+pub(crate) use ozton_physics::{CONTACT_TOLERANCE_M, GRAVITY};
 use serde::{Deserialize, Serialize};
 pub use step::PHYSICS_TICK;
 pub(crate) use world::pose;
-pub(crate) const CONTACT_TOLERANCE_M: f64 = 0.0001;
-pub(crate) const GRAVITY: f64 = world::G;
 
 use crate::{
     components::{BatteryComponent, BrainComponent},

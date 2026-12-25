@@ -12,8 +12,8 @@ use crate::{
 mod fixtures;
 #[path = "mount.rs"]
 mod mount;
-#[path = "stack.rs"]
-mod stack;
+#[path = "piece_geometry.rs"]
+mod piece_geometry;
 
 pub fn measure(game: &mut Table, parts: &mut Files, out: &Path) -> Result<(), Error> {
     let field = Export::open("field.glb")?;
@@ -27,7 +27,10 @@ pub fn measure(game: &mut Table, parts: &mut Files, out: &Path) -> Result<(), Er
         ("WALL_THICKNESS_M", outer - span),
     ])?;
     fs::write(out.join("portable.rs"), dimensions)?;
-    fs::write(out.join("stack.rs"), stack::measure(&field)?)?;
+    fs::write(
+        out.join("piece_geometry.rs"),
+        piece_geometry::measure(&field)?,
+    )?;
     // The interlocking tile's diagonal support reaches the grid corner,
     // whereas the axis-aligned bounds include the protruding tabs.
     let pitch = field.get("tile")?.range(|[x, _, z]| x.abs() + z.abs())[1];

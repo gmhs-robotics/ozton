@@ -1,23 +1,6 @@
-use super::*;
+pub use ozton_physics::ColliderShape;
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(tag = "shape", rename_all = "snake_case")]
-pub enum ColliderShape {
-    Box {
-        half_extents_m: [f64; 3],
-    },
-    /// Cylinder whose local symmetry axis is Z (height along Z, circular radius in XY).
-    Cylinder {
-        half_height_m: f64,
-        radius_m: f64,
-    },
-    Sphere {
-        radius_m: f64,
-    },
-    ConvexPoints {
-        points_m: Vec<[f64; 3]>,
-    },
-}
+use super::*;
 
 /// Wheel tread / roller contact model on a wheel collider.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]

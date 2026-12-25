@@ -4,7 +4,7 @@ use std::{env, fs, path::PathBuf};
 mod cad;
 #[path = "build/mesh.rs"]
 mod mesh;
-#[path = "build/parameters.rs"]
+#[path = "../parameters.rs"]
 mod parameters;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -42,6 +42,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    let mut surfaces = String::new();
+    for (name, data) in parameters::files("catalog/surfaces")? {
+        use std::fmt::Write;
+        let id = data
+            .get("surface")
+            .and_then(toml::Value::as_str)
+            .filter(|id| parameters::valid_name(id))
+            .ok_or_else(|| format!("invalid surface in {name}.toml"))?;
+        writeln!(
+            surfaces,
+            "pub const {}: ContactMaterial = ContactMaterial::{};",
+            name.to_ascii_uppercase(),
+            id.to_ascii_uppercase()
+        )?;
+    }
+    fs::write(out.join("surfaces.rs"), surfaces)?;
     let code = parameters::compile_table(game)?;
     fs::write(out.join("engineering.rs"), code)?;
     Ok(())

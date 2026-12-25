@@ -5,16 +5,19 @@ pub use components::electrical::{battery, motor};
 pub mod behavior;
 pub mod competition;
 pub mod components;
-pub mod field;
-pub mod games;
+pub use ozton_field::simulation::{field, games};
 pub mod hardware;
 pub use games as fields;
-pub mod materials;
+pub use ozton_physics::{materials, rng};
+#[cfg(test)]
+mod contact_tests;
 pub use materials::{ContactMaterial, FrictionPair, friction_between};
 
+#[cfg(test)]
+mod field_tests;
+mod inspection;
 pub mod physics;
 pub mod protocol;
-pub mod rng;
 pub mod spec;
 pub mod vex_specs;
 
@@ -56,6 +59,7 @@ pub mod local_socket;
 
 /// Engineering defaults compiled from the checked-in simulator catalog.
 pub mod engineering {
+    pub use ozton_physics::imu;
     include!(concat!(env!("OUT_DIR"), "/parameters.rs"));
     pub use ozton_field::catalog::{field, loader, override_field, perimeter, toggle};
     include!(concat!(env!("OUT_DIR"), "/sensor_parameters.rs"));

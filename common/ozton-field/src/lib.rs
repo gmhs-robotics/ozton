@@ -1,5 +1,8 @@
 //! Unified VEX field models, perimeter geometry, game elements, and route mirroring.
-#![no_std]
+#![cfg_attr(not(feature = "simulation"), no_std)]
+
+#[cfg(feature = "simulation")]
+pub mod simulation;
 
 extern crate alloc;
 
@@ -9,6 +12,7 @@ pub use games::override_game;
 /// Compile-time field dimensions and rules shared by firmware and Hub.
 pub mod catalog;
 pub mod games;
+pub use games::{Game, Referee};
 mod perimeter;
 pub mod portable;
 mod transform;
@@ -19,6 +23,11 @@ pub use transform::FieldTransform;
 
 /// The team's competition alliance.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
+#[cfg_attr(
+    feature = "simulation",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
 pub enum Alliance {
     Red,
     #[default]

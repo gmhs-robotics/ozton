@@ -1,16 +1,15 @@
 //! Rapier 3D field construction in a Z-up field frame.
 
-use core::f64::consts::{FRAC_PI_2, PI, TAU};
+use core::f64::consts::{PI, TAU};
 
+pub(super) use ozton_physics::GRAVITY as G;
 use rapier3d_f64::prelude::*;
 
 use super::{
     FieldSpec,
     contact_materials::{MaterialHooks, collider_material},
 };
-use crate::{ColliderShape, GamePieceSpec};
-
-pub(super) const G: f64 = crate::engineering::imu::STANDARD_GRAVITY_M_S2;
+use crate::GamePieceSpec;
 
 pub(crate) fn integration_parameters() -> IntegrationParameters {
     // Rapier pads each broad-phase bound by 4% of the characteristic length.
@@ -34,12 +33,7 @@ pub(crate) fn integration_parameters() -> IntegrationParameters {
 }
 
 pub(super) const ROBOT: u128 = 1;
-pub(super) const FLOOR: u128 = 2;
-pub(super) const WALL: u128 = 3;
-pub(super) const OBSTACLE: u128 = 1 << 32;
-pub(super) const GOAL: u128 = 2 << 32;
-pub(super) const TOGGLE_BASE: u128 = 3 << 32;
-pub(super) const PIECE: u128 = 4 << 32;
+pub(super) use crate::field::fixtures::{FLOOR, GOAL, OBSTACLE, PIECE, TOGGLE_BASE, WALL};
 
 /// The shared field, game pieces, and Rapier solver. Robot handles live in each robot binding.
 #[derive(Default)]
@@ -49,64 +43,21 @@ pub(super) struct PhysicsScene {
     pub toggles: Vec<RigidBodyHandle>,
 }
 
-pub(crate) fn pose(p: [f64; 3], q: [f64; 4]) -> Pose {
-    let rot = Rotation::from_array(q);
-    let rot = if rot.length_squared() > 1e-12 {
-        rot.normalize()
-    } else {
-        Rotation::IDENTITY
-    };
-    Pose::from_parts(p.into(), rot)
-}
-
-pub(crate) fn collider(shape: &ColliderShape, mut at: Pose) -> ColliderBuilder {
-    let c = match *shape {
-        ColliderShape::Box {
-            half_extents_m: [x, y, z],
-        } => ColliderBuilder::cuboid(x.max(1e-4), y.max(1e-4), z.max(1e-4)),
-        ColliderShape::Cylinder {
-            half_height_m,
-            radius_m,
-        } => {
-            at.rotation *= Rotation::from_rotation_x(FRAC_PI_2);
-            ColliderBuilder::cylinder(half_height_m.max(1e-4), radius_m.max(1e-4))
-        }
-        ColliderShape::Sphere { radius_m } => ColliderBuilder::ball(radius_m.max(1e-4)),
-        ColliderShape::ConvexPoints { ref points_m } => {
-            let points: Vec<_> = points_m.iter().copied().map(Vector::from).collect();
-            ColliderBuilder::convex_hull(&points)
-                .unwrap_or_else(|| ColliderBuilder::cuboid(0.05, 0.05, 0.05))
-        }
-    };
-    c.position(at)
-}
-
-impl GamePieceSpec {
-    pub(super) fn collider(
-        &self,
-        material: &crate::field::setup::PieceMaterial,
-    ) -> ColliderBuilder {
-        self.shape
-            .as_ref()
-            .map_or_else(
-                || self.default_collider(),
-                |shape| collider(shape, Pose::IDENTITY),
-            )
-            .mass(self.mass_kg)
-            .restitution(material.restitution)
-    }
-}
+pub(crate) use ozton_physics::{collider, pose};
 
 impl PhysicsScene {
     pub fn new(field: &FieldSpec, parts: Option<&crate::field::setup::FieldComponents>) -> Self {
         let mut e = Self::default();
         e.sim.gravity = -Vector::Z * G;
         e.sim.integration_parameters = integration_parameters();
-        e.build_field(
-            field,
-            parts.map(|c| &c.pieces).unwrap_or(&Default::default()),
-        );
-
+        e.toggles = field.install_fixtures(&mut e.sim, |builder, id, surface| {
+            collider_material(builder, id, surface, false)
+        });
+        let default_material = Default::default();
+        let material = parts.map(|c| &c.pieces).unwrap_or(&default_material);
+        for piece in &field.pieces {
+            e.insert_piece(piece, material);
+        }
         e
     }
 
@@ -122,15 +73,8 @@ impl PhysicsScene {
         material: &crate::field::setup::PieceMaterial,
     ) {
         let i = self.pieces.len();
-        let body = if p.static_body {
-            RigidBodyBuilder::fixed()
-        } else {
-            RigidBodyBuilder::dynamic()
-        };
         let (handle, _) = self.sim.insert(
-            body.pose(pose(p.pos_m, p.quat_xyzw))
-                .linear_damping(0.12)
-                .angular_damping(0.65),
+            p.body(),
             collider_material(
                 p.collider(material),
                 PIECE + i as u128,
@@ -140,99 +84,13 @@ impl PhysicsScene {
         );
         self.pieces.push(handle);
     }
-
-    fn build_field(&mut self, f: &FieldSpec, material: &crate::field::setup::PieceMaterial) {
-        let [x, y] = f.half_extents_m;
-        let (t, h) = (f.wall_thickness_m * 0.5, f.wall_height_m * 0.5);
-        self.sim.insert_collider(
-            collider_material(
-                ColliderBuilder::cuboid(x + 2.0 * t, y + 2.0 * t, 0.05)
-                    .translation(-Vector::Z * 0.05)
-                    .restitution(f.floor_restitution),
-                FLOOR,
-                f.floor_material,
-                false,
-            ),
-            None,
-        );
-        // Mount the hinges on the perimeter body. Linked parts do not
-        // collide with their own support, but still contact robots and pieces.
-        let ground = self.sim.insert_body(RigidBodyBuilder::fixed());
-        for s in [-1.0, 1.0] {
-            for (dx, dy, px, py) in [(x + 2.0 * t, t, 0.0, s * (y + t)), (t, y, s * (x + t), 0.0)] {
-                self.sim.insert_collider(
-                    collider_material(
-                        ColliderBuilder::cuboid(dx, dy, h).translation(Vector::new(px, py, h)),
-                        WALL,
-                        f.wall_material,
-                        false,
-                    ),
-                    Some(ground),
-                );
-            }
-        }
-        for (i, o) in f.static_obstacles.iter().enumerate() {
-            self.sim.insert_collider(
-                collider_material(
-                    collider(&o.shape, pose(o.pos_m, o.quat_xyzw)).restitution(o.restitution),
-                    OBSTACLE + i as u128,
-                    o.material,
-                    false,
-                ),
-                None,
-            );
-        }
-        for (i, g) in f.goals.iter().enumerate() {
-            for builder in g.colliders() {
-                self.sim.insert_collider(
-                    collider_material(
-                        builder,
-                        GOAL + i as u128,
-                        crate::engineering::surfaces::GOAL,
-                        false,
-                    ),
-                    None,
-                );
-            }
-        }
-        for (i, t) in f.toggles.iter().enumerate() {
-            // The bar can touch its seats but is constrained to the slots
-            // of the perimeter body. Keep the seats separate from that body.
-            for seat in t.seats() {
-                self.sim.insert_collider(
-                    collider_material(seat, WALL, crate::engineering::surfaces::TOGGLE_SEAT, false),
-                    None,
-                );
-            }
-            let (body, shape, hinge) = t.builders();
-            let (bar, _) = self.sim.insert(
-                body,
-                collider_material(
-                    shape,
-                    TOGGLE_BASE + i as u128,
-                    crate::engineering::surfaces::TOGGLE,
-                    false,
-                ),
-            );
-            self.sim.insert_impulse_joint(ground, bar, hinge);
-            self.toggles.push(bar);
-        }
-        for p in &f.pieces {
-            self.insert_piece(p, material);
-        }
-    }
 }
 
 pub(super) fn unwrap(angle: f64, last: f64) -> f64 {
     last + (angle - last + PI).rem_euclid(TAU) - PI
 }
 
-pub(super) fn hinge_angle(q: Rotation, axis: Vector) -> f64 {
-    let q = q.normalize();
-    let v = Vector::new(q.x, q.y, q.z);
-    let proj = v.dot(axis);
-    2.0 * proj.atan2(q.w)
-}
+pub(super) use ozton_physics::hinge_angle;
 
 /// Extract intrinsic Z-Y-X `(yaw, pitch, roll)` from a Z-up quaternion.
 pub(crate) fn quat_to_ypr(q: Rotation) -> (f64, f64, f64) {
