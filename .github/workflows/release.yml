@@ -1,0 +1,181 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: distribution-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release tag
+        id: version
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            if ! git merge-base --is-ancestor HEAD origin/main; then
+              echo "::error::Release tags must point to commits on main."
+              exit 1
+            fi
+            version=$(python3 .github/scripts/release_version.py --tag "$GITHUB_REF_NAME")
+          else
+            version=$(python3 .github/scripts/release_version.py)
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  robot:
+    needs: version
+    uses: ./.github/workflows/rust.yml
+
+  hub:
+    needs: version
+    uses: ./.github/workflows/robot-hub.yml
+
+  docs:
+    needs: version
+    uses: ./.github/workflows/docs.yml
+    with:
+      release_version: ${{ needs.version.outputs.version }}
+
+  ios:
+    needs: version
+    uses: ./.github/workflows/ios.yml
+
+  desktop:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-desktop
+        if: runner.os == 'Linux'
+      - uses: ./.github/actions/setup-rust
+      - name: Build Hub and CLI
+        shell: bash
+        run: cargo build --release --locked --target "$TARGET" --manifest-path hub/Cargo.toml -p ozton-hub -p ozton-cli
+      - name: Smoke-test and archive the distribution
+        shell: bash
+        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "hub/target/$TARGET/release" dist
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+
+  firmware-example:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - name: Build and archive the V5 example
+        run: |
+          cargo build --release --locked -p ozton --target thumbv7a-vex-v5 --example first_robot
+          mkdir -p dist/stage
+          cp target/thumbv7a-vex-v5/release/examples/first_robot dist/stage/first_robot.elf
+          cp LICENSE-APACHE.md LICENSE-MIT.md dist/stage/
+          tar -czf "dist/ozton-${VERSION}-v5-example.tar.gz" -C dist/stage .
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: release-v5-example
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+
+  checksums:
+    needs: [robot, hub, docs, ios, desktop, firmware-example]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Check and hash the archives
+        working-directory: dist
+        run: |
+          shopt -s nullglob
+          archives=( *.tar.gz *.zip )
+          test "${#archives[@]}" -eq 6
+          printf '%s\n' "${archives[@]}" | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: release-checksums
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [version, checksums]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_COMMIT: ${{ needs.version.outputs.commit }}
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Publish the verified archives to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: dist
+        run: |
+          sha256sum --check SHA256SUMS
+          current_commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
+            echo "::error::The release tag moved after the build."
+            exit 1
+          fi
+          flags=()
+          if [[ "$VERSION" == *-rc.* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" ./* \
+            --verify-tag --generate-notes --title "Ozton $VERSION" "${flags[@]}"

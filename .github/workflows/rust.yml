@@ -2,8 +2,10 @@ name: Rust
 
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -24,12 +26,7 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           persist-credentials: false
-      - name: Install Ozton pinned toolchain
-        run: |
-          pin=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
-          test -n "$pin"
-          rustup toolchain install "$pin" --profile minimal --component rust-src --component rustfmt
-          echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-rust
       - run: cargo fmt --all --check
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
@@ -51,6 +48,8 @@ jobs:
           cargo check --locked -p ozton-motion --all-features
           cargo check --locked -p ozton-localization --all-features
       - run: cargo test -p ozton-diagnostics --locked
+      - run: cargo check --workspace --all-targets --locked --features ozton/logging
+      - run: cargo clippy --workspace --all-targets --locked --features ozton/logging -- -D warnings
       - run: cargo check --workspace --all-targets --locked
       - run: cargo check -p ozton --locked --all-features
       - run: cargo check -p ozton --locked --no-default-features
@@ -62,12 +61,7 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           persist-credentials: false
-      - name: Install Ozton pinned toolchain
-        run: |
-          pin=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
-          test -n "$pin"
-          rustup toolchain install "$pin" --profile minimal --component rust-src --component rustfmt
-          echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-rust
       # Keep build-std artifacts: metadata-based Rust caches can prune the
       # custom target's sysroot crates because they are not workspace dependencies.
       - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
@@ -78,7 +72,7 @@ jobs:
             ~/.cargo/git/db
             ~/.cargo/git/checkouts
             target
-          key: v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/rust.yml') }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
+          key: v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}
           restore-keys: |
-            v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/rust.yml') }}-
+            v5-check-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/rust.yml', '.github/actions/setup-rust/action.yml') }}-
       - run: cargo check -p ozton --examples --locked --target thumbv7a-vex-v5

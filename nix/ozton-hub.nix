@@ -21,7 +21,7 @@ let
 in
 rustPlatform.buildRustPackage {
   pname = "ozton-hub";
-  version = "0.1.0";
+  version = (builtins.fromTOML (builtins.readFile ../hub/Cargo.toml)).workspace.package.version;
   src = source;
 
   cargoRoot = "hub";

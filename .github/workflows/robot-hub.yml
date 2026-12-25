@@ -9,6 +9,7 @@ on:
       - 'design/mark.svg'
       - 'examples/drivetrain-28002a/cad/**'
       - '.github/workflows/robot-hub.yml'
+      - '.github/actions/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -26,20 +27,26 @@ on:
       - 'robot/**'
       - 'common/**'
       - '.github/workflows/robot-hub.yml'
+      - '.github/actions/**'
       - '.cargo/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
   group: hub-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
 jobs:
   check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: hub
@@ -47,14 +54,8 @@ jobs:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev pkg-config libgl1-mesa-dev libudev-dev libfontconfig1-dev libfreetype-dev libxcb1-dev libxkbcommon-x11-dev libx11-xcb-dev
-      - name: Install Ozton pinned toolchain
-        working-directory: .
-        run: |
-          pin=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
-          test -n "$pin"
-          rustup toolchain install "$pin" --profile minimal --component rust-src
-          echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/linux-desktop
+      - uses: ./.github/actions/setup-rust
       - run: bash check-boundaries.sh
       - run: cargo run --locked -p ozton-scene --example field_swift -- --check
       - run: cargo check --workspace --all-targets --locked
@@ -69,18 +70,12 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
         with:
           persist-credentials: false
-      - name: Install Ozton pinned toolchain
-        shell: pwsh
-        run: |
-          $pin = (Get-Content rust-toolchain.toml | Select-String '^channel = "([^"]+)"$').Matches[0].Groups[1].Value
-          rustup toolchain install $pin --profile minimal --component rust-src
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "RUSTUP_TOOLCHAIN=$pin" >> $env:GITHUB_ENV
+      - uses: ./.github/actions/setup-rust
       - uses: Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5 # v2.8.2
         with:
           workspaces: |

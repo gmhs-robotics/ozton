@@ -1,0 +1,12 @@
+name: Set up Ozton Rust
+description: Install the pinned nightly and its CI components.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        pin=$(tr -d '\r' < rust-toolchain.toml | sed -n 's/^channel = "\([^"]*\)"$/\1/p')
+        test -n "$pin"
+        rustup toolchain install "$pin" --profile minimal --component rust-src --component rustfmt --component clippy
+        echo "RUSTUP_TOOLCHAIN=$pin" >> "$GITHUB_ENV"

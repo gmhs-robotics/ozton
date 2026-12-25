@@ -2,6 +2,26 @@
 
 Thanks for helping improve Ozton! This repository is a single monorepo covering VEX V5 firmware (`robot/`), the desktop Hub and 3D simulator (`hub/`), the iOS companion (`ios/`), design assets (`design/`), and documentation (`docs/`).
 
+## Development setup
+
+Install Rust with Rustup. Cargo picks the pinned nightly and components from
+[rust-toolchain.toml](rust-toolchain.toml). On NixOS, use the same toolchain
+through `nix develop` for firmware or `nix develop .#hub` for desktop development.
+Run the Cargo commands below from the repository root and keep dependency
+resolution locked for normal builds.
+
+For native Ubuntu 24.04 desktop development, install the packages listed in
+the [Linux CI setup](.github/actions/linux-desktop/action.yml). On macOS, install
+the Xcode command-line tools. See the Windows setup below for MSVC.
+
+```sh
+cargo build --locked --manifest-path hub/Cargo.toml -p ozton-hub -p ozton-cli
+cargo run --locked --manifest-path hub/Cargo.toml -p ozton-cli -- capabilities
+cargo build --release --locked -p ozton --target thumbv7a-vex-v5 --example first_robot
+```
+
+See the [release workflow](docs/releases.md) for versioning, packaging, and publication.
+
 ## Before you open a pull request
 
 Run the checks for the parts of the monorepo you touched:
@@ -20,9 +40,9 @@ cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
 ### Desktop Hub & simulator (`hub/`)
 
 ```sh
-nix develop .#hub -c cargo check --manifest-path hub/Cargo.toml --workspace --all-targets
-nix develop .#hub -c cargo test --manifest-path hub/Cargo.toml -p ozton-analysis --lib
-nix develop .#hub -c cargo fmt --manifest-path hub/Cargo.toml -- --check
+cargo check --locked --manifest-path hub/Cargo.toml --workspace --all-targets
+cargo test --locked --manifest-path hub/Cargo.toml --workspace
+cargo test --locked --manifest-path hub/ozton-sim/Cargo.toml --lib
 ```
 
 ### Native Windows development
@@ -54,7 +74,7 @@ and allow inbound access to the selected port on the private network.
 
 ```sh
 cd docs
-bun install
+bun install --frozen-lockfile
 bun run build
 ```
 
