@@ -15,7 +15,7 @@ use gpui_component::{
 pub(super) fn popup_button(
     trigger: Button,
     anchor: Anchor,
-    build_items: fn(&Hub) -> Vec<MenuItem>,
+    build_items: impl Fn(&Hub) -> Vec<MenuItem> + 'static,
     p: Palette,
     cx: &Context<Hub>,
 ) -> impl IntoElement {

@@ -13,11 +13,9 @@ impl Replay {
         if rect.width() < 2.0 || rect.height() < 2.0 {
             return;
         }
-        let target = if self.follow {
-            scene::estimate_at(s, self.t).map_or(Vec3::ZERO, |p| scene::ground(p.x, p.y, 0.0))
-        } else {
-            Vec3::ZERO
-        } + self.pan;
+        let target = self.field_camera_target(
+            scene::estimate_at(s, self.t).map(|p| scene::ground(p.x, p.y, 0.0)),
+        );
         if !self.activate_camera(rect, target, 1.0, true) {
             return;
         }
@@ -50,8 +48,11 @@ impl Replay {
         if let Some(camera) = optical_camera {
             record_camera(camera, self.effects, Some(self.pan));
             scene::set_camera_scale(camera.eye(), None);
-        } else if !self.activate_camera(rect, self.pan, 1.0, true) {
-            return;
+        } else {
+            let target = self.field_camera_target(pose.map(|[x, y, _]| scene::ground(x, y, 0.)));
+            if !self.activate_camera(rect, target, 1.0, true) {
+                return;
+            }
         }
         if let Some(assets) = assets {
             scene::draw_field(cfg, assets, layout);
@@ -100,11 +101,7 @@ impl Replay {
         screen_plane: Option<ozton_sim_core::protocol::ScreenPlane>,
         colliding: bool,
     ) -> Option<glam::Mat4> {
-        let target = if self.follow {
-            truth_3d.map_or(Vec3::ZERO, |p| scene::ground(p.x, p.y, p.z))
-        } else {
-            Vec3::ZERO
-        } + self.pan;
+        let target = self.field_camera_target(truth_3d.map(|p| scene::ground(p.x, p.y, p.z)));
         if rect.width() < 2.0 || rect.height() < 2.0 {
             return None;
         }

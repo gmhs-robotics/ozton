@@ -5,7 +5,7 @@ use super::{
     brain_overlay::{BrainCorner, BrainDock},
     *,
 };
-use crate::{clipboard, desktop_field::SplitMode, desktop_replay::SceneView, theme, theme::ui_px};
+use crate::{clipboard, desktop_field::SplitMode, desktop_replay::DriverSide, theme, theme::ui_px};
 
 type MenuAction = Rc<dyn Fn(&mut Hub, &mut Window, &mut Context<Hub>)>;
 
@@ -265,6 +265,38 @@ impl Hub {
         )
     }
 
+    pub(super) fn field_view_items(&self, id: u64) -> Vec<MenuItem> {
+        let mut items = vec![
+            act("Field overview", None, None, move |hub, _, _| {
+                hub.camera(id, |r, _, _| r.field_overview());
+            }),
+            act("Top-down view", None, None, move |hub, _, _| {
+                hub.camera(id, |r, _, _| {
+                    r.field_overview();
+                    r.top = true;
+                });
+            }),
+        ];
+        if let Some(tab) = self.model.field.tabs.iter().find(|tab| tab.id == id) {
+            if !matches!(&tab.source, Source::Camera(_)) {
+                items.push(toggle(
+                    "Follow robot",
+                    tab.replay.follow,
+                    move |hub, _, _| {
+                        hub.camera(id, |r, _, _| r.toggle_robot_follow());
+                    },
+                ));
+            }
+        }
+        items.push(MenuItem::Separator);
+        items.extend(DriverSide::ALL.map(|side| {
+            act(side.label(), None, None, move |hub, _, _| {
+                hub.camera(id, |r, _, _| r.driver_view(side));
+            })
+        }));
+        items
+    }
+
     pub(super) fn viewport_menu_items(&self, id: u64) -> Vec<MenuItem> {
         let mut items = vec![
             MenuItem::Header("CAMERA"),
@@ -279,51 +311,19 @@ impl Hub {
                     hub.camera(id, |r, _, _| r.reset_camera());
                 },
             ),
-            act("Top-down view", None, None, move |hub, _, _| {
-                hub.camera(id, |r, _, _| r.top = true);
-            }),
-            act("3D Orbit view", None, None, move |hub, _, _| {
-                hub.camera(id, |r, _, _| r.top = false);
-            }),
         ];
-        if id != 0 {
-            items.push(act("Red W angle", None, None, move |hub, _, _| {
-                hub.camera(id, |r, _, _| {
-                    r.scene_view = Some(SceneView::Field);
-                    r.follow = false;
-                    r.top = false;
-                    r.orbit_from_camera(
-                        glam::vec3(-2.35, 1.6, 0.0),
-                        -glam::vec3(-2.35, 1.6, 0.0).normalize(),
-                    );
-                });
-            }));
-            items.push(act("Blue E angle", None, None, move |hub, _, _| {
-                hub.camera(id, |r, _, _| {
-                    r.scene_view = Some(SceneView::Field);
-                    r.follow = false;
-                    r.top = false;
-                    r.orbit_from_camera(
-                        glam::vec3(2.35, 1.6, 0.0),
-                        -glam::vec3(2.35, 1.6, 0.0).normalize(),
-                    );
-                });
-            }));
-            let follow = self
-                .model
-                .field
-                .tabs
-                .iter()
-                .find(|t| t.id == id)
-                .is_some_and(|t| t.replay.follow);
-            items.push(toggle("Follow robot", follow, move |hub, _, _| {
-                hub.camera(id, |r, _, _| {
-                    r.follow ^= true;
-                    if r.follow {
-                        r.pan = glam::Vec3::ZERO;
-                    }
-                });
-            }));
+        if id == 0 {
+            items.extend([
+                act("Top-down view", None, None, move |hub, _, _| {
+                    hub.camera(id, |r, _, _| r.top = true);
+                }),
+                act("3D Orbit view", None, None, move |hub, _, _| {
+                    hub.camera(id, |r, _, _| r.top = false);
+                }),
+            ]);
+        } else {
+            items.push(MenuItem::Separator);
+            items.extend(self.field_view_items(id));
             items.push(MenuItem::Separator);
             items.push(MenuItem::Header("ROBOT & BRAIN"));
             items.push(act(

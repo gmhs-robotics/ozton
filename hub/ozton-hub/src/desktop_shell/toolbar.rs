@@ -1,3 +1,5 @@
+use gpui_component::button::Button;
+
 use super::*;
 impl Hub {
     pub(super) fn scene_tools(&mut self, id: u64, p: Palette, cx: &Context<Self>) -> Div {
@@ -12,6 +14,17 @@ impl Hub {
             .border_1()
             .border_color(p.border)
             .occlude();
+        if id != 0 {
+            tools = tools.child(super::popup_menus::popup_button(
+                Button::new(("field-view", id))
+                    .label("View")
+                    .child(icon("down", p.dim)),
+                Anchor::TopRight,
+                move |hub| hub.field_view_items(id),
+                p,
+                cx,
+            ));
+        }
         let (glyph, tip) = if replay.orthographic {
             ("ortho", "Switch to perspective")
         } else {
