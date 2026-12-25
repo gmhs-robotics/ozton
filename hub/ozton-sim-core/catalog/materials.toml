@@ -16,6 +16,15 @@ field_plastic = [0.48, 0.38]
 eva_foam = [0.75, 0.64]
 omniwheel_rubber = [0.75, 0.64]
 traction_rubber = [0.95, 0.81]
+# Use the field plastic and traction rubber references for unmeasured ABS and silicone pairs.
+abs = [0.48, 0.38]
+silicone = [0.95, 0.81]
+
+[[contact.pairs]]
+materials = ["abs", "silicone"]
+peak = 1.5
+sliding = 1.2
+source = "Measured Toggle bar and Flex wheel contact"
 
 # Four-wheel incline breakaway test.
 [[contact.pairs]]
@@ -59,6 +68,7 @@ carbon_fiber = 1600.0
 rubber_tpu = 1150.0
 
 [bulk.contact]
+abs = "abs"
 aluminum6061 = "aluminum"
 steel = "steel"
 stainless_steel = "steel"

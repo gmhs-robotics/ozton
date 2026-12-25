@@ -207,12 +207,7 @@ impl PhysicsScene {
             let (body, shape, hinge) = t.builders();
             let (bar, _) = self.sim.insert(
                 body,
-                collider_material(
-                    shape,
-                    TOGGLE_BASE + i as u128,
-                    ContactMaterial::FIELD_PLASTIC,
-                    false,
-                ),
+                collider_material(shape, TOGGLE_BASE + i as u128, ContactMaterial::ABS, false),
             );
             self.sim.insert_impulse_joint(ground, bar, hinge);
             self.toggles.push(bar);

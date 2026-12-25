@@ -43,7 +43,8 @@ cup_wall_half_width_ratio = 0.48
 pin_divider_radius_ratio = 1.95
 
 [toggle]
-mass_kg = 0.36
+# Measured mass of the removable moving bar: 1.2 lb.
+mass_kg = 0.544310844
 shell_thickness_m = 0.003
 face_width_m = 0.0522
 tip = 0.0302
