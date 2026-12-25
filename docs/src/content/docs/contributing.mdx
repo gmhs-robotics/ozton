@@ -19,10 +19,14 @@ cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
 
 ## Desktop Hub & simulator checks (`hub/`)
 
+On NixOS, run `nix-shell` from the repository root or load the same environment with direnv first.
+
 ```sh
-nix develop .#hub -c cargo check --manifest-path hub/Cargo.toml --workspace --all-targets
-nix develop .#hub -c cargo test --manifest-path hub/Cargo.toml -p ozton-analysis --lib
-nix develop .#hub -c cargo fmt --manifest-path hub/Cargo.toml -- --check
+cd hub
+cargo check --workspace --all-targets --locked
+cargo test -p ozton-analysis --lib --locked
+cargo fmt -- --check
+cargo run -p ozton-hub --locked
 ```
 
 ## Documentation site (`docs/`)

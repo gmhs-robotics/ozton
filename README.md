@@ -81,13 +81,12 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 ## Getting Started
 
 1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [Your first robot](docs/src/content/docs/getting-started.mdx).
-2. **Try the desktop Hub & simulator:** Download Hub and CLI from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases) and see the [installation guide](docs/releases.md). On NixOS, build from a checkout:
+2. **Try the desktop Hub & simulator:** Download Hub and CLI from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases) and see the [installation guide](docs/releases.md). On Linux with Nix, install the default flake package:
    ```sh
-   git clone https://github.com/gmhs-robotics/ozton.git
-   cd ozton
-   nix run .#hub
+   nix profile add github:gmhs-robotics/ozton
+   ozton-hub
    ```
-   Open `examples/drivetrain-28002a/Cargo.toml`, pick **Field → + Source → Simulation**, and drive with **W/S** and **←/→**.
+   To develop from a checkout, run `cargo run -p ozton-hub` from `hub/`. See [development setup](CONTRIBUTING.md#development-setup) for native dependencies. For a sample simulation, open `examples/drivetrain-28002a/Cargo.toml` from the checkout, pick **Field → + Source → Simulation**, and drive with **W/S** and **←/→**.
 3. **Add Ozton to a vexide project:**
    ```toml
    [dependencies]

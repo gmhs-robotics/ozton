@@ -9,7 +9,7 @@ Download the archive for your machine from [GitHub Releases](https://github.com/
 | macOS Intel | `x86_64-apple-darwin.tar.gz` |
 | Windows x64 | `x86_64-pc-windows-msvc.zip` |
 
-Keep `bin/` and `share/` together after extracting. Launch `bin/ozton-hub` on Linux or macOS, or `bin\ozton-hub.exe` on Windows. Run `bin/ozton-cli --version` to identify the CLI build. The desktop downloads are unsigned archives. On Linux, use an Ubuntu 24.04-compatible runtime with graphics drivers and the Wayland/X11, XKB, fontconfig, FreeType, and udev libraries. On NixOS, use `nix run .#hub` from a checkout of the release tag.
+Keep `bin/` and `share/` together after extracting. Launch `bin/ozton-hub` on Linux or macOS, or `bin\ozton-hub.exe` on Windows. Run `bin/ozton-cli --version` to identify the CLI build. The desktop downloads are unsigned archives. On Linux, use an Ubuntu 24.04-compatible runtime with graphics drivers and the Wayland/X11, XKB, fontconfig, FreeType, and udev libraries. On Linux with flakes enabled, install a tagged release with `nix profile add github:gmhs-robotics/ozton/v0.1.0`, then launch `ozton-hub`. Replace `v0.1.0` with the release tag you want.
 
 Firmware builds require the Rust toolchain pinned in the matching source release. For host simulation, extract or check out that source and set `OZTON_SIM_SDK_PATH` to the absolute path of its `hub/ozton-sim` directory.
 
