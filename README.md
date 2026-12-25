@@ -81,7 +81,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 ## Getting Started
 
 1. **Read the docs:** Start at **[ozton.eli.best](https://ozton.eli.best)** or [Your first robot](docs/src/content/docs/getting-started.mdx).
-2. **Try the desktop Hub & simulator:**
+2. **Try the desktop Hub & simulator:** Download Hub and CLI from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases) and see the [installation guide](docs/releases.md). On NixOS, build from a checkout:
    ```sh
    git clone https://github.com/gmhs-robotics/ozton.git
    cd ozton
@@ -93,7 +93,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
    [dependencies]
    ozton = { git = "https://github.com/gmhs-robotics/ozton", branch = "main" }
    ```
-   Pin a specific `rev` for robot firmware.
+   Pin a tested release `tag` or exact `rev` for robot firmware.
 4. **Build the docs locally:**
    ```sh
    cd docs && bun install && bun run dev
@@ -105,7 +105,7 @@ New to Rust on VEX? Start with the first few chapters of [The Rust Book](https:/
 
 See the [maintainer map](docs/architecture.md) for code ownership, dependencies, and local checks.
 
-CI verifies the Rust framework, Hub, CLI, simulator builds, and documentation site. Physical V5 accuracy, live iPhone camera calibration, and USB deployment require validation on real hardware.
+CI verifies the Rust framework, Hub, CLI, simulators, iOS simulator build, and documentation site. Physical V5 accuracy, live iPhone camera calibration, and USB deployment require validation on real hardware.
 
 ## Contributing
 

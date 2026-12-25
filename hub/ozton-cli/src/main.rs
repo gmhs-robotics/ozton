@@ -4,6 +4,10 @@ use ozton_cli::{agent, diagnostics, mcp};
 
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.as_slice(), [arg] if arg == "--version" || arg == "-V") {
+        println!("ozton-cli {}", env!("CARGO_PKG_VERSION"));
+        return std::process::ExitCode::SUCCESS;
+    }
     let mode = match args.as_slice() {
         [cmd] if cmd == "serve" => "serve",
         [cmd] if cmd == "mcp" => "mcp",
