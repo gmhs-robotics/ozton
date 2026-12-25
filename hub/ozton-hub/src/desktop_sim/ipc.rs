@@ -3,7 +3,7 @@
 //! `MSG_SERIAL` diagnostics into ONE unified binary `.log` stream and `Session`.
 
 use std::{
-    io::{ErrorKind, Read, Write},
+    io::{ErrorKind, Read},
     path::PathBuf,
     sync::{mpsc, Arc, Mutex},
     thread,
@@ -11,18 +11,17 @@ use std::{
 };
 
 use ozton_sim_core::{
-    local_socket::{UnixListener, UnixStream},
-    protocol::{
-        encode_frame, ControllerInput, FrameDecoder, SimSpeed, TruthSnapshot, CMD_CONTROLLER,
-        CMD_LOAD_PARAMS, CMD_QUIT, CMD_RESET_POSE, CMD_RESET_WORLD, CMD_SAMPLE_SCENE, CMD_SET_COMP,
-        CMD_SET_SPEED, CMD_TOUCH, MSG_LIVE_SCENE,
-    },
-    PhysicsParams, SimFidelity, SimHardwareStats,
+    local_socket::UnixListener,
+    protocol::{encode_frame, FrameDecoder, TruthSnapshot, CMD_SAMPLE_SCENE, MSG_LIVE_SCENE},
+    SimHardwareStats,
 };
 use ozton_sim_opt::recording::SimulationClock;
 
 pub use crate::desktop_capture::View as SimView;
 mod capture;
+mod commands;
+use commands::flush_frame;
+pub use commands::SimCommand;
 mod hardware;
 mod viewport;
 use capture::{record, Capture, Telemetry};
@@ -53,21 +52,6 @@ impl From<&TruthSnapshot> for SimStatus {
             ..Self::default()
         }
     }
-}
-
-pub enum SimCommand {
-    GameAction(String),
-    SetCompetition(u32),
-    Touch(i16, i16),
-    ResetPose(f64, f64, f64),
-    SetSpeed(SimSpeed),
-    Controller(ControllerInput),
-    LoadParams(Box<PhysicsParams>),
-    ResetWorld,
-    Recharge,
-    Cool,
-    Fidelity(SimFidelity),
-    Quit,
 }
 
 pub struct IpcBridge {
@@ -187,77 +171,40 @@ fn run_bridge(
     let mut sample_pending = false;
     let mut telemetry = Telemetry::new();
 
+    let mut quit = false;
+    let mut pending = Vec::new();
+    let mut write_failed = false;
     loop {
-        // 1. Forward commands from UI to sim child
-        let mut quit = false;
-        loop {
-            match cmd_rx.try_recv() {
-                Ok(SimCommand::SetCompetition(flags)) => {
-                    let _ = send_cmd(&mut stream, CMD_SET_COMP, &[(flags & 0xFF) as u8]);
-                }
-                Ok(SimCommand::GameAction(id)) => {
-                    let _ = send_cmd(
-                        &mut stream,
-                        ozton_sim_core::protocol::CMD_GAME_ACTION,
-                        id.as_bytes(),
-                    );
-                }
-                Ok(SimCommand::Touch(x, y)) => {
-                    let [xl, xh] = x.to_le_bytes();
-                    let [yl, yh] = y.to_le_bytes();
-                    let _ = send_cmd(&mut stream, CMD_TOUCH, &[xl, xh, yl, yh]);
-                }
-                Ok(SimCommand::ResetPose(x, y, h)) => {
-                    let mut payload = [0u8; 24];
-                    payload[0..8].copy_from_slice(&x.to_le_bytes());
-                    payload[8..16].copy_from_slice(&y.to_le_bytes());
-                    payload[16..24].copy_from_slice(&h.to_le_bytes());
-                    let _ = send_cmd(&mut stream, CMD_RESET_POSE, &payload);
-                }
-                Ok(SimCommand::SetSpeed(speed)) => {
-                    let _ = send_cmd(&mut stream, CMD_SET_SPEED, &speed.encode());
-                }
-                Ok(SimCommand::Controller(input)) => {
-                    let _ = send_cmd(&mut stream, CMD_CONTROLLER, &input.encode());
-                }
-                Ok(SimCommand::LoadParams(params)) => {
-                    if let Ok(json) = serde_json::to_vec(&params) {
-                        let _ = send_cmd(&mut stream, CMD_LOAD_PARAMS, &json);
+        // Keep draining telemetry even when the child is slow to read commands.
+        while !write_failed {
+            if let Err(error) = flush_frame(&mut stream, &mut pending) {
+                crate::desktop_journal::event(
+                    "ERROR",
+                    "sim",
+                    format!("writing simulator IPC: {error}"),
+                );
+                write_failed = true;
+                break;
+            }
+            if !pending.is_empty() || quit {
+                break;
+            }
+            let command = match cmd_rx.try_recv() {
+                Ok(cmd) => cmd,
+                Err(mpsc::TryRecvError::Disconnected) => SimCommand::Quit,
+                Err(mpsc::TryRecvError::Empty) => {
+                    if !sample_pending && viewport.take_request() {
+                        sample_pending = true;
+                        pending = encode_frame(CMD_SAMPLE_SCENE, &[]);
+                        continue;
                     }
-                }
-                Ok(SimCommand::Recharge) => {
-                    let _ = send_cmd(
-                        &mut stream,
-                        ozton_sim_core::protocol::CMD_RECHARGE_BATTERY,
-                        &[],
-                    );
-                }
-                Ok(SimCommand::Cool) => {
-                    let _ = send_cmd(&mut stream, ozton_sim_core::protocol::CMD_COOL_MOTORS, &[]);
-                }
-                Ok(SimCommand::Fidelity(value)) => {
-                    if let Ok(json) = serde_json::to_vec(&value) {
-                        let _ = send_cmd(
-                            &mut stream,
-                            ozton_sim_core::protocol::CMD_SET_FIDELITY,
-                            &json,
-                        );
-                    }
-                }
-                Ok(SimCommand::ResetWorld) => {
-                    let _ = send_cmd(&mut stream, CMD_RESET_WORLD, &[]);
-                }
-                Ok(SimCommand::Quit) | Err(mpsc::TryRecvError::Disconnected) => {
-                    let _ = send_cmd(&mut stream, CMD_QUIT, &[]);
-                    quit = true;
                     break;
                 }
-                Err(mpsc::TryRecvError::Empty) => break,
+            };
+            quit = matches!(command, SimCommand::Quit);
+            if let Some(frame) = command.frame() {
+                pending = frame;
             }
-        }
-
-        if !quit && !sample_pending && viewport.take_request() {
-            sample_pending = send_cmd(&mut stream, CMD_SAMPLE_SCENE, &[]).is_ok();
         }
 
         // 2. Read incoming framed messages
@@ -307,8 +254,8 @@ fn run_bridge(
             }
         }
 
-        // Persist frames already queued when the transport closes or the user stops the sim.
-        if eof || quit {
+        // CMD_QUIT makes the simulator flush its output before exiting. Drain through EOF.
+        if eof || write_failed {
             break;
         }
 
@@ -328,11 +275,6 @@ fn run_bridge(
         .file
         .finish()
         .map_err(|error| format!("Could not save simulator recording: {error}"))
-}
-
-fn send_cmd(stream: &mut UnixStream, kind: u8, body: &[u8]) -> std::io::Result<()> {
-    let frame = encode_frame(kind, body);
-    stream.write_all(&frame)
 }
 
 #[cfg(test)]

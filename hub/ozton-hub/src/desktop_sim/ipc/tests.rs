@@ -1,6 +1,10 @@
+use std::io::Write;
+
 use ozton_sim_core::{
+    local_socket::UnixStream,
     protocol::{
-        decode_joints, decode_score, encode_joints, encode_score, WireJoint, MSG_OZLOG, MSG_TRUTH,
+        decode_joints, decode_score, encode_joints, encode_score, ControllerInput, WireJoint,
+        CMD_CONTROLLER, CMD_QUIT, CMD_SET_COMP, MSG_OZLOG, MSG_TRUTH,
     },
     MatchMode, ScoreRecord,
 };
@@ -132,6 +136,47 @@ fn capture_drains_final_frame_before_eof() {
     )
     .unwrap();
     assert_eq!(view.lock().unwrap().rows, 5);
+}
+
+#[test]
+fn stop_records_frames_flushed_by_the_peer_after_quit() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("sim.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let mut client = UnixStream::connect(&socket).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let peer = thread::spawn(move || {
+        let quit = encode_frame(CMD_QUIT, &[]);
+        let mut request = vec![0; quit.len()];
+        client.read_exact(&mut request).unwrap();
+        assert_eq!(request, quit);
+        let last = TruthSnapshot {
+            time_us: 567_000,
+            ..Default::default()
+        };
+        client
+            .write_all(&encode_frame(MSG_TRUTH, &last.encode()))
+            .unwrap();
+    });
+    let (tx, rx) = mpsc::channel();
+    tx.send(SimCommand::Quit).unwrap();
+    let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
+    run_bridge(
+        listener,
+        dir.path().join("stop.log"),
+        Default::default(),
+        view.clone(),
+        Arc::default(),
+        rx,
+        SimulationClock::new(None),
+        robot_output(),
+    )
+    .unwrap();
+    peer.join().unwrap();
+    let recorded = crate::log::read(&dir.path().join("stop.log")).unwrap();
+    assert!(crate::sim_events::sim_truth_at(&recorded[0], 0.).is_some());
 }
 
 #[test]
