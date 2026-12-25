@@ -98,7 +98,7 @@ impl ToggleSpec {
         // hollow extrusion with the 3 mm wall measured in toggle_bar.
         let (outer_area, outer_j) = section(ROUND);
         let (inner_area, inner_j) = section(ROUND - toggle::SHELL_THICKNESS_M);
-        let mass = toggle::MASS_KG; // Existing nominal assembly mass, not a measured value.
+        let mass = toggle::MASS_KG;
         let axial = mass * scale.powi(2) * (outer_j - inner_j) / (outer_area - inner_area);
         let transverse = axial * 0.5 + mass * self.length_m.powi(2) / 12.;
         let inertia = MassProperties::with_principal_inertia_frame(
