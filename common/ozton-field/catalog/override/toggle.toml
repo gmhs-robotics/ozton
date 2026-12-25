@@ -1,16 +1,5 @@
+cad = ["toggle_bar_toggle", "toggle_mount_mount"]
 # Measured mass of the removable moving bar: 1.2 lb.
 mass_kg = 0.544310844
-shell_thickness_m = 0.003
-face_width_m = 0.0522
-tip = 0.0302
-rise = 0.0121
-run = 0.0021
-section_height_m = 0.0516
-seat_thickness_m = 0.0025
-seat_end_offset_m = 0.0332
-seat_outboard_offset_m = 0.0069
-seat_half_length_m = 0.0155
-seat_half_width_m = 0.0291
+# Assembly height above the floor.
 axle_height_m = 0.3353
-length_m = 0.6562
-outboard_offset_m = 0.0318

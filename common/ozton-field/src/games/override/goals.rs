@@ -114,11 +114,11 @@ impl Goal {
     }
 
     pub(super) fn initial_pin(self) -> Option<Surface> {
-        let half = DVec2::splat(qty!((dimensions::LOCATOR_HALF_WIDTH_MM) mm).value);
+        let half = DVec2::splat(crate::catalog::field::PIN_RADIUS_M);
         Surface::rectangle(
             self.center - half,
             self.center + half,
-            qty!((dimensions::LOCATOR_HEIGHT_MM) mm),
+            qty!((crate::catalog::field::PIN_HALF_LENGTH_M) m),
         )?
         .with_base_height(self.kind.height())
     }

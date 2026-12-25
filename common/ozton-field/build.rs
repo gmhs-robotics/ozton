@@ -1,13 +1,21 @@
 use std::{env, fs, path::PathBuf};
 
+#[path = "build/cad.rs"]
+mod cad;
+#[path = "build/mesh.rs"]
+mod mesh;
 #[path = "build/parameters.rs"]
 mod parameters;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=catalog");
     let mut game: toml::Table = fs::read_to_string("catalog/game.toml")?.parse()?;
+    let mut parts = parameters::files("catalog/override")?;
+    game.entry("override_field")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    cad::measure(&mut game, &mut parts)?;
     // Only the original parts need legacy prefixes. New files get their own module.
-    for (part, table) in parameters::files("catalog/override")? {
+    for (part, table) in parts {
         if !matches!(part.as_str(), "goal" | "piece" | "cup" | "pin") {
             if game
                 .insert(part.clone(), toml::Value::Table(table))

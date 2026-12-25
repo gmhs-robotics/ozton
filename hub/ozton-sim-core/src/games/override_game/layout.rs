@@ -1,4 +1,7 @@
 mod initial;
+
+pub(super) use ozton_field::catalog::initial::NESTED_PIN_OFFSET_M;
+
 /// Pin color variants matching `ozton-hub`'s GPU mesh table.
 pub(super) const PIN_VAR_YELLOW: u8 = 0; // (YELLOW, YELLOW)
 pub(super) const PIN_VAR_BLUE_YELLOW: u8 = 1; // (BLUE, YELLOW)
@@ -94,7 +97,7 @@ pub(super) fn pin(
         quat_xyzw: q.to_array(),
         mass_kg: field::PIN_MASS_KG,
         radius_m: field::PIN_RADIUS_M,
-        half_len_m: field::PIECE_HALF_LENGTH_M,
+        half_len_m: field::PIN_HALF_LENGTH_M,
         pin_halves: Some(colors),
         cup_top_opaque: false,
         nested_in,
@@ -112,7 +115,7 @@ pub(super) fn cup(id: usize, pos_m: [f64; 3], q: Rotation, gray_up: bool) -> Gam
         quat_xyzw: q.to_array(),
         mass_kg: field::CUP_MASS_KG,
         radius_m: field::CUP_RADIUS_M,
-        half_len_m: field::PIECE_HALF_LENGTH_M,
+        half_len_m: field::CUP_HALF_LENGTH_M,
         pin_halves: None,
         cup_top_opaque: gray_up,
         nested_in: None,

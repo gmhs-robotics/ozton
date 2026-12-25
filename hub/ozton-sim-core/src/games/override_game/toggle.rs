@@ -26,16 +26,14 @@ impl ToggleState {
         }
     }
 }
-// Cross section from the Override manual, Appendix A, p. 136. The axle
-// is 30.2 mm below the tip and 51.6 - 30.2 mm above the opposite flat.
+// Fit the CAD section relative to the axle.
 // The rounded triangle is an equilateral core swept by a circular arc.
 pub(super) const FACE_WIDTH_M: f64 = toggle::FACE_WIDTH_M;
 const TIP: f64 = toggle::TIP;
 const FLAT: f64 = toggle::SECTION_HEIGHT_M - TIP;
 const CORE: f64 = 2. * (TIP - FLAT);
 const ROUND: f64 = TIP - CORE;
-// Measured in the local frame of override.glb toggle_mount. The ends of
-// the axle slot differ by 12.1 mm vertically and 2.1 mm outboard.
+// Travel between the two rounded ends of the axle slot.
 const RISE: f64 = toggle::RISE;
 const RUN: f64 = toggle::RUN;
 
@@ -51,8 +49,7 @@ impl ToggleSpec {
     }
 
     pub(crate) fn seats(&self) -> [ColliderBuilder; 2] {
-        // The bracket top faces span 279.4..310.4 mm along either end
-        // and slope down 30 degrees towards the outside of the field.
+        // A seat is parallel to the resting face of the triangular bar.
         let seat = self.frame() * Rotation::from_rotation_x(-FRAC_PI_6);
         let half_thickness = toggle::SEAT_THICKNESS_M / 2.;
         let center = Vector::from(self.center_m);
@@ -95,7 +92,7 @@ impl ToggleSpec {
             })
             .collect();
         // Rapier computes mass from the inner triangle only. Model the
-        // hollow extrusion with the 3 mm wall measured in toggle_bar.
+        // hollow extrusion with the wall thickness of toggle_bar.
         let (outer_area, outer_j) = section(ROUND);
         let (inner_area, inner_j) = section(ROUND - toggle::SHELL_THICKNESS_M);
         let mass = toggle::MASS_KG;

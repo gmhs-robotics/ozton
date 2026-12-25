@@ -127,7 +127,7 @@ fn stack_visibility_inversion_and_overcrowding() {
     )
     .state(0);
     let mut cup = spec.pieces[0].state(1);
-    cup.pos_m = [x, y, top + 0.085];
+    cup.pos_m = [x, y, top + layout::NESTED_PIN_OFFSET_M];
     let mut pieces = vec![pin, cup];
     let score = |p: &[DynamicPieceState]| {
         OverrideCompetitionField
@@ -144,7 +144,7 @@ fn stack_visibility_inversion_and_overcrowding() {
     assert_eq!(score(&pieces).placed_pins, 0);
     pieces[2].active = false;
     assert_eq!(score(&pieces).placed_pins, 1);
-    pieces[0].pos_m[2] = top + 0.0825;
+    pieces[0].pos_m[2] = top + super::field::PIN_HALF_LENGTH_M;
     assert_eq!(score(&pieces[..1]).placed_pins, 0);
     pieces[0].pos_m[2] -= 0.0001;
     assert_eq!(score(&pieces[..1]).placed_pins, 1);
@@ -174,8 +174,9 @@ fn raised_arm_records_only_the_clipped_load_zone_intersection() {
     assert!(mark.outline.len() >= 4 && mark.point_m[2] > 0.8);
     assert!(mark.boundary.len() >= 4);
     assert_eq!(mark.boundary.first(), mark.boundary.last());
-    assert!(mark.outline.iter().all(|p| p[0] <= -1.495273 + 1e-8));
-    assert!(mark.outline.iter().any(|p| (p[0] + 1.495273).abs() < 1e-8));
+    let edge = super::field::LOAD_ZONE_INNER_X_M;
+    assert!(mark.outline.iter().all(|p| p[0] <= -edge + 1e-8));
+    assert!(mark.outline.iter().any(|p| (p[0] + edge).abs() < 1e-8));
     let mut old = serde_json::to_value(&score).unwrap();
     for k in ["referee", "toggle_angles_rad", "toggle_offsets_m"] {
         old.as_object_mut().unwrap().remove(k);

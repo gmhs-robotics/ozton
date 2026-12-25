@@ -1,7 +1,4 @@
-x = 1.7342
+cad = ["loader_body_clear", "loader_rail_mount"]
 y = 1.4926
-front = 1.692
-half_width = 0.048
-top = 0.372865
 stroke = 0.21
 carriage_mass_kg = 0.5

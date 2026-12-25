@@ -14,6 +14,7 @@ override = []
 ozton-math.workspace = true
 
 [build-dependencies]
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 toml = "0.8"
 
 [lints]

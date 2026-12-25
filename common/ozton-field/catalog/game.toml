@@ -1,24 +1,12 @@
 # Shared VEX field and Override geometry. Lengths use the units in each key.
 [perimeter]
-# Half-span of the centered playing area in the portable field drawing.
-portable_half_span_m = 1.7832
-portable_height_in = 11.54
+# Only the portable perimeter has a CAD export.
 metal_width_in = 140.50
 metal_height_in = 11.50
 
-# Override field drawings and centered layout.
-[override_field]
-locator_half_width_mm = 23.8
-locator_height_mm = 82.5
-loader_corner_offset_mm = 290.6
-
 [field]
-wall_thickness_m = 0.04
 floor_restitution = 0.18
 empty_floor_restitution = 0.15
-midfield_tape_edge_m = 0.584677
-load_zone_inner_x_m = 1.495273
-load_zone_inner_y_m = 1.167067
 
 [referee]
 starting_span_m = 0.4572
@@ -35,8 +23,7 @@ driver_s = 105
 skills_s = 60
 
 [render_geometry]
-span = 3.5668
-tile_pitch = 0.598058
+# Drawing offsets to separate coplanar surfaces.
 tile_height = 0.000711
 tape_height = 0.0015
 
@@ -71,10 +58,8 @@ bit_cells = [
 ]
 
 [initial]
-cup_z_m = 0.0823
-nested_pin_z_m = 0.1673
-lying_pin_z_m = 0.0356
-lying_pin_tilt_deg = 104.98
+# Solver clearance above the calculated contact height for nested releases.
+nested_pin_clearance_m = 0.0005
 goal_pin_clearance_m = 0.002
 # x, y, yaw in degrees, lying, pin color variant, on goal.
 pins = [
