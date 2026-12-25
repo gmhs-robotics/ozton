@@ -21,7 +21,7 @@ use crate::{
 pub(super) fn overview_tab(
     s: &Session,
     t: f64,
-    layout: Option<scene::FieldLayout>,
+    score: Option<&ozton_sim_core::ScoreBreakdown>,
     sim: Option<&Sim>,
     p: Palette,
 ) -> Vec<AnyElement> {
@@ -309,8 +309,8 @@ pub(super) fn overview_tab(
         );
     }
 
-    // --- Match & Score (STRICTLY Override fields only!) ---
-    if let Some(sc) = sim_events::override_score_at(s, t, layout) {
+    // --- Match & Score ---
+    if let Some(sc) = score {
         let is_skills = matches!(
             sc.mode,
             ozton_sim_core::MatchMode::CodingSkills | ozton_sim_core::MatchMode::DriverSkills

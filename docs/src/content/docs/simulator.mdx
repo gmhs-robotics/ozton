@@ -1,4 +1,4 @@
-Make ---
+---
 title: "3D simulator & Onshape"
 description: "Run your real VEX V5 firmware against CAD-driven 3D physics before touching the robot."
 section: "Tools and apps"
@@ -83,7 +83,11 @@ The simulated Brain’s calendar date and time use the host’s current UTC cloc
 
 ## Referee and field actions
 
-A project binds its robot to one game. The current game is Override (`game: "override"` in `ozton.json`). Older projects default to Override. Choose **Override Match** or **Override Skills** for the layout. Hub, the CLI and project simulations reject empty fields and custom field files. Expand **Referee and inspection** to see the measured size, motor budgets and calls from the [Override v2.2 manual](https://manuals.vex.com/pdf/vex-v5-override-game-manual-v2.2.pdf). A red whistle marks a finding. The rule number, time and decision distinguish a measured issue from a request for review.
+Each Ozton project uses one VEX game. Override is the current game (`game: "override"` in `ozton.json`) and the default for older projects. Each run can use **Perimeter only**, **Override Match**, or **Override Skills**. Set the physical layout before starting a simulation. For USB and replay, the layout picker in **Field → Display** controls the field shown.
+
+With **Scoring** enabled in **Field → Display**, **Field → Control → Game referee** shows the simulator's running score and rule findings. Scrubbing a simulator recording shows the score and findings available at that time. After the run, the referee reports the settled score or flags an uncertain end state for review. Scoring requires simulator physics and a matching game layout. Open **Robot → Inspection** for model dimensions and motor checks.
+
+The referee implements deterministic checks from the [Override v2.2 manual](https://manuals.vex.com/v5/override/v2.2/game/) and relevant [official Q&A](https://events.vex.com/V5RC/2026-2027/QA).
 
 The field marks the recorded contact point. For a zone entry, a fading curtain connects the intersecting robot part to its clipped footprint. A raised arm can enter Midfield or a Load Zone without touching the floor. The autonomous line rule uses physical contact. The first finding of each kind stays visible for that period in the recording.
 

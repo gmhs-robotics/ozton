@@ -1,8 +1,8 @@
 //! Common field viewport for streamed and recorded telemetry, plus native detached OS windows.
 use std::path::Path;
 
-use super::{tab::Telemetry, Data, Source};
-use crate::{desktop_replay::Replay, scene, sim_events, App};
+use super::{Data, Source, tab::Telemetry};
+use crate::{App, desktop_replay::Replay, scene, sim_events};
 
 impl Replay {
     pub(crate) fn render_data(
@@ -16,7 +16,11 @@ impl Replay {
         let robot = geometry.robot();
         if let Some(session) = data.scene_session(self.follow_live) {
             let frame = ozton_scene::replay::Frame::at(session, self.t);
-            if let Some(truth) = frame.truth() {
+            if let Some(truth) = frame.truth().filter(|_| data.simulator) {
+                let layout = self.field_layout(data.layout);
+                let pieces = (data.layout == Some(layout))
+                    .then(|| frame.pieces())
+                    .flatten();
                 self.render_sim(
                     rect,
                     data.session.as_deref(),
@@ -24,11 +28,11 @@ impl Replay {
                     assets,
                     robot,
                     data.layout,
-                    frame.pieces().as_deref(),
+                    pieces.as_deref(),
                     Some(truth.pose),
                     scene::registered_estimate(session, self.t),
                     frame.bodies().as_ref(),
-                    sim_events::override_score_at(session, self.t, data.layout).as_ref(),
+                    data.field_state(self).as_ref(),
                     sim_events::screen_plane_at(session, self.t),
                     truth.colliding,
                 );
@@ -45,7 +49,7 @@ impl Replay {
             assets,
             robot,
             data.fallback_pose,
-            data.layout.unwrap_or(scene::FieldLayout::Match),
+            self.field_layout(data.layout),
             None,
         );
     }
@@ -85,9 +89,7 @@ impl App {
                 }
                 _ => None,
             };
-            let sim = data.layout.is_some()
-                || recording
-                    .is_some_and(|(_, s)| s.streams.contains_key(sim_events::SIM_POSE_STREAM));
+            let sim = data.simulator;
             self.geometry_cache.prepare(
                 &mut tab.geometry,
                 root,

@@ -21,11 +21,19 @@ pub(super) struct Pane {
     matrix: Option<glam::Mat4>,
     pending_matrix: Option<glam::Mat4>,
     last_size: [u32; 2],
-    last_scene: Option<(Option<crate::scene::FieldLayout>, Option<[f32; 3]>, bool)>,
+    last_scene: Option<FieldSceneState>,
     revision: (String, bool),
     time: f64,
     video: Option<Arc<RenderImage>>,
 }
+#[derive(PartialEq)]
+struct FieldSceneState {
+    layout: crate::scene::FieldLayout,
+    fallback_pose: Option<[f32; 3]>,
+    show_handle: bool,
+    scoring: bool,
+}
+
 impl Pane {
     pub fn local_pos(&self, position: Point<Pixels>) -> Option<emath::Pos2> {
         let bounds = self.image_bounds.get();
@@ -192,6 +200,12 @@ impl Hub {
             };
             match (&mut tab.source, &tab.data) {
                 (Source::Camera(view), Some(Data::Camera(camera))) => {
+                    scene_key = Some(FieldSceneState {
+                        layout: tab.replay.field_layout(None),
+                        fallback_pose: None,
+                        show_handle: false,
+                        scoring: false,
+                    });
                     video = view.sync(camera, &mut tab.replay);
                     if let Some(aspect) = view.aspect() {
                         size[0] = size[0].min(aspect * size[1]);
@@ -201,7 +215,12 @@ impl Hub {
                 (_, Some(Data::Telemetry(data))) => {
                     let show_handle = matches!(&tab.source, Source::Simulation(sim) if !sim.locked())
                         && data.scene_session(tab.replay.follow_live).is_none();
-                    scene_key = Some((data.layout, data.fallback_pose, show_handle));
+                    scene_key = Some(FieldSceneState {
+                        layout: tab.replay.field_layout(data.layout),
+                        fallback_pose: data.fallback_pose,
+                        show_handle,
+                        scoring: tab.replay.scoring,
+                    });
                     if let Some(session) = &data.session {
                         telemetry = Some((session.duration, data.streaming));
                     }

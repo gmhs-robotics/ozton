@@ -22,7 +22,7 @@ impl FieldLayout {
         match self {
             Self::Match => "Match",
             Self::Skills => "Skills",
-            Self::Empty => "Empty",
+            Self::Empty => "Perimeter only",
         }
     }
 }
@@ -140,7 +140,7 @@ pub fn range_color(index: &str) -> Color {
 mod camera;
 pub use camera::{set_camera_scale, wheel_zoom};
 pub(crate) mod placement;
-pub(crate) use placement::{draw_start_placement, PlacementPart, PlacementState};
+pub(crate) use placement::{PlacementPart, PlacementState, draw_start_placement};
 mod field;
 #[cfg(test)]
 mod tests;

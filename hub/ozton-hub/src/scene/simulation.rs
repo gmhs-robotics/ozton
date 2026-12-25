@@ -16,6 +16,7 @@ pub(crate) fn draw_sim(
     estimate: Option<Pose>,
     bodies: Option<&std::collections::BTreeMap<String, ozton_sim_core::protocol::BodyPose>>,
     score: Option<&ozton_sim_core::ScoreBreakdown>,
+    show_judgments: bool,
     show_screen: bool,
     colliding: bool,
 ) {
@@ -44,7 +45,7 @@ pub(crate) fn draw_sim(
                 draw_toggle_indicators(assets, score);
             }
         }
-        if let Some(score) = score {
+        if let Some(score) = score.filter(|_| show_judgments) {
             field::draw_judgments(&score.referee);
         }
     }

@@ -1,4 +1,4 @@
-//! Robot projects select a single game. Only its competition layouts are interchangeable.
+//! Robot projects select a single game. Runs can use its competition layouts or the bare perimeter.
 use serde::{Deserialize, Serialize};
 
 use super::*;
@@ -24,6 +24,12 @@ impl ProjectGame {
             Err(e) => Err(e.to_string()),
         }
     }
+    pub fn inspect_robot(self, robot: &crate::SimRobotSpec) -> Vec<crate::field::judging::Finding> {
+        match self {
+            Self::Override => override_game::inspection::inspect(robot),
+        }
+    }
+
     pub fn half_extents_m(self) -> [f64; 2] {
         match self {
             Self::Override => [ozton_field::portable::HALF_SPAN.value; 2],
@@ -31,7 +37,7 @@ impl ProjectGame {
     }
     pub fn layouts(self) -> &'static [Layout] {
         match self {
-            Self::Override => &[override_game::MATCH, override_game::SKILLS],
+            Self::Override => LAYOUTS,
         }
     }
     pub fn for_route(self, route: &str) -> &'static Layout {
@@ -68,9 +74,13 @@ impl ProjectGame {
 #[test]
 fn project_rejects_field_substitution() {
     let g = ProjectGame::Override;
-    for id in ["empty", "practice", "arbitrary.yaml", "another-game"] {
+    for id in ["arbitrary.yaml", "another-game"] {
         assert!(g.resolve("default", Some(id), None).is_err());
     }
+    assert_eq!(
+        g.resolve("Skills", Some("empty"), None).unwrap().id,
+        "empty"
+    );
     assert_eq!(
         g.resolve("Skills", None, Some("empty")).unwrap().id,
         override_game::SKILLS.id

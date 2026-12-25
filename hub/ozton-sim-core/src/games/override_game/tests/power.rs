@@ -14,16 +14,8 @@ fn inspection_counts_declared_motors_and_flags_unverified_drive_paths() {
             joint_id: None,
         });
     }
-    let mut judge = referee::Judge::default();
-    inspection::inspect(&mut judge, &bot, &RobotScorePose::default());
-    let decision = |rule: &str| {
-        judge
-            .findings
-            .iter()
-            .find(|r| r.rule == rule)
-            .unwrap()
-            .decision
-    };
+    let findings = inspection::inspect(&bot);
+    let decision = |rule: &str| findings.iter().find(|r| r.rule == rule).unwrap().decision;
     assert_eq!(decision("R10"), Decision::Fail);
     assert_eq!(decision("R11"), Decision::Review);
 }
@@ -60,10 +52,7 @@ fn raised_rollers_require_review_instead_of_failing_drive_inspection() {
         });
     }
     let inspect = |robot: &SimRobotSpec| {
-        let mut judge = referee::Judge::default();
-        inspection::inspect(&mut judge, robot, &RobotScorePose::default());
-        judge
-            .findings
+        inspection::inspect(robot)
             .into_iter()
             .find(|f| f.rule == "R11")
             .unwrap()

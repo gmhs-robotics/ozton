@@ -3,8 +3,9 @@ use std::path::Path;
 
 use ozton_sim_core::SimRobotSpec;
 
-use crate::{project, App, Form};
+use crate::{App, Form, project};
 
+mod inspection;
 mod preview;
 pub(crate) mod state;
 mod tag;
@@ -161,6 +162,11 @@ impl App {
                     self.dirty |=
                         tag::ui(ui, project, bundle, &mut self.robot_ui, companion_status);
                 }
+            }
+            RobotSection::Inspection => {
+                let game = self.project.as_ref().map(|project| project.game);
+                let findings = game.and_then(|game| self.sim_config.robot_inspection(&root, game));
+                inspection::ui(ui, findings);
             }
             RobotSection::Model => {
                 let sim_running = self.field.sims().any(|sim| sim.running());

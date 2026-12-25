@@ -41,6 +41,8 @@ impl Hub {
                     }
                 } else if running {
                     ("READY", p.dim, false)
+                } else if data.simulator {
+                    ("REPLAY", p.muted, false)
                 } else {
                     return None;
                 }
@@ -62,10 +64,7 @@ impl Hub {
             tab.replay.t
         };
 
-        let score = data
-            .session
-            .as_ref()
-            .and_then(|s| crate::sim_events::override_score_at(s, tab.replay.t, data.layout));
+        let score = data.score(&tab.replay);
 
         let center = div()
             .flex()

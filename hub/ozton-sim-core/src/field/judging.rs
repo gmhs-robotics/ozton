@@ -112,10 +112,16 @@ pub struct Frame<'a> {
     pub slide_m: &'a [f64],
 }
 
+/// Older simulator recordings mixed robot inspection rows into their game report.
+pub fn is_inspection_rule(rule: &str) -> bool {
+    rule.strip_prefix('R').is_some_and(|number| {
+        !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
 /// A new instance is created on every field reset. Decisions persist between
 /// telemetry packets. An action is committed only after a clear spawn check.
 pub trait Referee: Send + Sync {
-    fn inspect(&mut self, robot: &crate::SimRobotSpec, pose: &RobotScorePose);
     fn observe(&mut self, frame: &Frame<'_>);
     fn adjudicate(&self, frame: &Frame<'_>, score: &mut ScoreBreakdown);
     fn slides(&self, _field: &FieldSpec) -> Vec<SlideSpec> {

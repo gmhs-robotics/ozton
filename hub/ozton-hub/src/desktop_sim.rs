@@ -2,19 +2,20 @@
 
 pub(crate) mod behaviors;
 mod dashboard;
+mod field_actions;
 mod gamepad;
 mod ipc;
 pub(crate) mod override_game;
 mod practice;
-mod referee;
 mod timing;
 
 use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
+        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc,
     },
     thread,
     time::{Duration, Instant},
@@ -22,11 +23,11 @@ use std::{
 
 pub use ipc::{SimStatus, SimView};
 use ozton_sim_core::{
-    protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
     FieldRegistry, PhysicsParams, SimRobotSpec,
+    protocol::{ControllerInput, SimSpeed as ProtocolSpeed, btn},
 };
 
-use crate::{theme::Palette, Form};
+use crate::{Form, theme::Palette};
 
 const DEFAULT_ROUTES: [&str; 1] = ["default"];
 const CONTROLLER_SEND_INTERVAL: Duration = Duration::from_millis(33);
@@ -115,8 +116,8 @@ struct SimBuild {
 }
 
 pub struct Sim {
-    skills_layout: bool,
-    route_layouts: std::collections::BTreeMap<String, bool>,
+    layout_id: &'static str,
+    route_layouts: std::collections::BTreeMap<String, &'static str>,
     pub route: String,
     pub available_routes: Vec<String>,
     routes_root: Option<PathBuf>,
@@ -144,7 +145,7 @@ pub struct Sim {
 impl Default for Sim {
     fn default() -> Self {
         Self {
-            skills_layout: false,
+            layout_id: ozton_sim_core::games::override_game::MATCH.id,
             route_layouts: Default::default(),
             route: "default".into(),
             available_routes: DEFAULT_ROUTES.iter().map(|s| (*s).to_owned()).collect(),
@@ -216,7 +217,12 @@ impl Sim {
         match build.stage {
             0 => "Preparing simulator build".into(),
             1 => build.cargo_units.map_or_else(
-                || format!("Compiling simulator · {} artifacts reported", build.compiled),
+                || {
+                    format!(
+                        "Compiling simulator · {} artifacts reported",
+                        build.compiled
+                    )
+                },
                 |(done, total)| format!("Compiling simulator · {done}/{total} units"),
             ),
             _ => "Cargo finished · launching simulator".into(),
@@ -243,11 +249,11 @@ impl Sim {
     }
 
     pub fn effective_field_id(&self) -> &str {
-        ozton_sim_core::games::default_layout(self.skills_layout).id
+        self.layout_id
     }
 
     pub fn west_loader(&self) -> bool {
-        self.skills_layout
+        self.layout_id == ozton_sim_core::games::override_game::SKILLS.id
             || self.practice.alliance.map_or_else(
                 || self.route.to_ascii_lowercase().contains("red"),
                 |a| a == "red",
@@ -263,13 +269,10 @@ impl Sim {
         self.route = route.to_owned();
         self.practice.custom = false;
         let layout = ozton_sim_core::games::ProjectGame::default().for_route(route);
-        self.skills_layout = self
-            .route_layouts
-            .get(route)
-            .copied()
-            .unwrap_or(layout.id == ozton_sim_core::games::override_game::SKILLS.id);
-        self.practice.timing =
-            timing::preset(ozton_sim_core::games::default_layout(self.skills_layout).mode);
+        self.layout_id = self.route_layouts.get(route).copied().unwrap_or(layout.id);
+        if let Some(layout) = ozton_sim_core::FieldRegistry::builtin(self.layout_id) {
+            self.practice.timing = timing::preset(layout.mode);
+        }
     }
 
     pub fn refresh_routes(&mut self, root: Option<&Path>) {
@@ -306,10 +309,7 @@ impl Sim {
                 let game = ozton_sim_core::games::ProjectGame::default();
                 for (name, sp) in &spec.start_poses {
                     if let Ok(layout) = game.resolve(name, None, sp.field_id.as_deref()) {
-                        self.route_layouts.insert(
-                            name.clone(),
-                            layout.id == ozton_sim_core::games::override_game::SKILLS.id,
-                        );
+                        self.route_layouts.insert(name.clone(), layout.id);
                     }
                 }
                 self.practice.starts = spec
@@ -431,10 +431,7 @@ impl Sim {
             crate::desktop_journal::event(
                 "INFO",
                 "build",
-                format!(
-                    "start simulation build project={}",
-                    project_root.display()
-                ),
+                format!("start simulation build project={}", project_root.display()),
             );
             let res = ozton_sim_opt::build_host_sim_binary_streaming(
                 &project_root,
@@ -638,7 +635,8 @@ impl Sim {
             .map_err(|e| e.to_string())?;
         let output =
             ozton_sim_core::launch::Output::redirect(&mut cmd).map_err(|e| e.to_string())?;
-        let bridge = ipc::IpcBridge::bind(socket_path, capture_path, robot, output)?;
+        let bridge =
+            ipc::IpcBridge::bind(socket_path, capture_path, robot, self.layout_id, output)?;
         let child = cmd
             .current_dir(root)
             .stderr(Stdio::null())
@@ -776,16 +774,15 @@ impl Sim {
                 .panel(ui, editor, &self.route, capture.as_deref(), self.locked());
             review_capture = self.test_panel(ui, root, &field, editor);
         }
-        self.referee_panel(ui);
+        self.field_actions(ui);
 
         // 2. When not yet started, show Field, Mode, and Start Position controls; lock them once started.
         if !self.locked() {
             ui.panel(|ui| {
-                ui.weak("Override layout");
+                ui.weak("Field layout");
                 ui.row(|ui| {
-                    for skills in [false, true] {
-                        let layout = ozton_sim_core::games::default_layout(skills);
-                        if ui.choice(&mut self.skills_layout, skills, layout.label) {
+                    for layout in ozton_sim_core::games::ProjectGame::default().layouts() {
+                        if ui.choice(&mut self.layout_id, layout.id, layout.label) {
                             self.practice.timing = timing::preset(layout.mode);
                         }
                     }

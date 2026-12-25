@@ -8,14 +8,16 @@ pub(crate) enum RobotSection {
     Modifications,
     AprilTags,
     Model,
+    Inspection,
 }
 
 impl RobotSection {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::Chassis,
         Self::Modifications,
         Self::AprilTags,
         Self::Model,
+        Self::Inspection,
     ];
 
     pub(crate) fn from_index(idx: usize) -> Self {
@@ -28,6 +30,7 @@ impl RobotSection {
             Self::Modifications => 1,
             Self::AprilTags => 2,
             Self::Model => 3,
+            Self::Inspection => 4,
         }
     }
 
@@ -37,16 +40,18 @@ impl RobotSection {
             Self::Modifications => "Modifications",
             Self::AprilTags => "AprilTags",
             Self::Model => "CAD & Physics",
+            Self::Inspection => "Inspection",
         }
     }
 
-    pub(crate) fn rail_items(has_unwired: bool, has_tags: bool, p: Palette) -> [RailItem; 4] {
+    pub(crate) fn rail_items(has_unwired: bool, has_tags: bool, p: Palette) -> [RailItem; 5] {
         [
             RailItem::new("ruler", "Chassis & Origins"),
             RailItem::new("link", "Modifications").with_dot(has_unwired.then_some(p.yellow)),
             RailItem::new("tag", "AprilTags (iPhone Tracking)")
                 .with_dot(has_tags.then_some(p.accent)),
             RailItem::new("tune", "CAD, Replay & Physics"),
+            RailItem::new("flag", "Inspection"),
         ]
     }
 }

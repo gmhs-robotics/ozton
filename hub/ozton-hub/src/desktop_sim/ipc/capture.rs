@@ -6,9 +6,10 @@ use std::{
 
 use ozton_log::Decoder;
 use ozton_sim_core::protocol::{
-    decode_joints, decode_score, TruthSnapshot, WirePiece, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS,
-    MSG_OZLOG, MSG_PIECES, MSG_SCORE, MSG_TRUTH,
+    MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG, MSG_PIECES, MSG_SCORE, MSG_TRUTH,
+    TruthSnapshot, WirePiece, decode_joints, decode_score,
 };
+use ozton_sim_opt::recording::SimulationClock;
 
 use super::{SimStatus, SimView};
 use crate::desktop_capture::Recording;
@@ -21,10 +22,10 @@ impl Capture {
     pub fn open(
         path: &Path,
         view: Arc<Mutex<Arc<SimView>>>,
-        robot: Option<&str>,
+        clock: &SimulationClock,
     ) -> io::Result<Self> {
         let mut source = Vec::new();
-        ozton_sim_opt::recording::SimulationClock::new(robot)?.encode_source(&mut source)?;
+        clock.encode_source(&mut source)?;
         Ok(Self {
             file: Recording::open_simulation(path, view, &source)?,
         })

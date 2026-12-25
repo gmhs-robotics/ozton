@@ -130,7 +130,8 @@ pub(super) fn run_single_rollout_with_profiles(
     cmd.current_dir(req.project_root).stderr(Stdio::null());
 
     let clock =
-        crate::recording::SimulationClock::new(req.robot_spec.map(|spec| spec.name.as_str()))?;
+        crate::recording::SimulationClock::new(req.robot_spec.map(|spec| spec.name.as_str()))?
+            .with_field(settings.get("OZTON_SIM_FIELD").unwrap_or(req.field_id));
     let mut metadata = Vec::new();
     clock.encode_source(&mut metadata)?;
     let mut receiver = Decoder::default();

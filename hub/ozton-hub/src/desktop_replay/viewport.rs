@@ -32,7 +32,7 @@ impl Replay {
             },
             assets,
             robot_model,
-            self.layout,
+            self.field_layout(None),
         );
     }
 
@@ -117,12 +117,13 @@ impl Replay {
             self.reference,
             assets,
             robot_model,
-            field_layout.unwrap_or(self.layout),
+            self.field_layout(field_layout),
             dynamic_pieces,
             truth_3d,
             estimate,
             bodies,
             score,
+            self.scoring,
             screen_plane.is_some(),
             colliding,
         );
@@ -147,7 +148,7 @@ impl Replay {
             let camera = self.build_camera(rect, self.pan, 1.0, true);
             self.set_scene_camera(&camera);
             if let Some(assets) = assets {
-                scene::draw_field(cfg, assets, self.layout);
+                scene::draw_field(cfg, assets, self.field_layout(None));
             }
             camera
         } else {

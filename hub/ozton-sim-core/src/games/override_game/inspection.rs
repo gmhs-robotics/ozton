@@ -3,11 +3,7 @@ use std::collections::HashSet;
 
 use ozton_field::override_game::rules::Rules;
 
-use super::referee::Judge;
-use crate::{
-    ColliderSurface, SimRobotSpec,
-    field::{RobotScorePose, judging::*},
-};
+use crate::{ColliderSurface, SimRobotSpec, field::judging::*};
 
 pub(super) const START: f64 = Rules::STARTING_SPAN_M;
 // A span beyond the square's diagonal cannot fit at any yaw. In the
@@ -21,10 +17,11 @@ pub(super) fn horizontal(span: f64, limit: f64, excess: Decision) -> Decision {
         Decision::Pass
     }
 }
-pub(super) fn inspect(judge: &mut Judge, robot: &SimRobotSpec, r: &RobotScorePose) {
+pub(crate) fn inspect(robot: &SimRobotSpec) -> Vec<Finding> {
     use Decision::*;
+    let mut findings = Vec::new();
     let mut record = |rule: &str, decision, message: String| {
-        judge.findings.push(Finding {
+        findings.push(Finding {
             mark: None,
             rule: rule.into(),
             decision,
@@ -33,7 +30,7 @@ pub(super) fn inspect(judge: &mut Judge, robot: &SimRobotSpec, r: &RobotScorePos
             phase: Phase::Disabled,
         });
     };
-    if let Some([x, y, z]) = r.size_m {
+    if let Some([x, y, z]) = starting_size(robot) {
         record(
             "R3",
             if z > START + 1e-9 {
@@ -100,6 +97,25 @@ pub(super) fn inspect(judge: &mut Judge, robot: &SimRobotSpec, r: &RobotScorePos
         Review,
         "Verify parts, wiring, battery, plates, safety and legal configurations in person.".into(),
     );
+    findings
+}
+
+fn starting_size(robot: &SimRobotSpec) -> Option<[f64; 3]> {
+    use crate::physics::{pose, world::collider};
+
+    let bounds = robot.bodies.iter().flat_map(|body| {
+        let body_pose = pose(body.initial_pos_local_m, body.initial_quat_xyzw);
+        body.colliders
+            .iter()
+            .filter(|c| !c.is_sensor)
+            .map(move |c| {
+                let local = pose(c.local_pos_m, c.local_quat_xyzw);
+                collider(&c.shape, body_pose * local).build().compute_aabb()
+            })
+    });
+    let bounds = bounds
+        .reduce(|a, b| rapier3d_f64::prelude::Aabb::new(a.mins.min(b.mins), a.maxs.max(b.maxs)))?;
+    Some((bounds.maxs - bounds.mins).to_array())
 }
 
 // A powered wheel can be a raised roller. Use the solver's assembled shape

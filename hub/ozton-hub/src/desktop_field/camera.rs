@@ -6,10 +6,10 @@ pub(super) use capture::Capture;
 
 use self::projection::OpticalCamera;
 use crate::{
+    Form,
     companion::{Camera, STALE_AFTER},
     desktop_geometry::Geometry,
     desktop_replay::Replay,
-    Form,
 };
 
 pub(crate) struct CameraView {
@@ -111,7 +111,7 @@ impl CameraView {
             geometry.assets.as_deref(),
             geometry.robot(),
             reference,
-            crate::scene::FieldLayout::Match,
+            replay.field_layout(None),
             self.optics
                 .as_ref()
                 .map(|optics| optics as &dyn crate::render3d::Camera),

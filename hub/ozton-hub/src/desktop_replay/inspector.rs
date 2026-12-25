@@ -11,12 +11,7 @@ use crate::{
 
 impl Replay {
     /// Telemetry, physics truth, motion KPIs, and Brain Smart Ports for the Field Telemetry rail tab.
-    pub fn telemetry_inspector(
-        &mut self,
-        ui: &mut Form,
-        s: &Session,
-        layout: Option<scene::FieldLayout>,
-    ) {
+    pub fn telemetry_inspector(&mut self, ui: &mut Form, s: &Session) {
         let p = ui.p;
         if let Some(integrity) = s
             .recording_integrity
@@ -55,7 +50,7 @@ impl Replay {
             );
         });
 
-        self.physics_truth_card(ui, s, layout);
+        self.physics_truth_card(ui, s);
 
         ui.card_section("Motion & Path", false, |ui| {
             self.motion_inspector(ui, s);
@@ -184,22 +179,11 @@ impl Replay {
         }
     }
 
-    fn physics_truth_card(
-        &mut self,
-        ui: &mut Form,
-        s: &Session,
-        layout: Option<scene::FieldLayout>,
-    ) {
+    fn physics_truth_card(&mut self, ui: &mut Form, s: &Session) {
         let p = ui.p;
         if let Some(tr) = crate::sim_events::sim_truth_at(s, self.t) {
             let est = scene::estimate_at(s, self.t).map(|pos| (pos.x, pos.y, pos.h));
-            let score = crate::sim_events::override_score_at(s, self.t, layout);
-            let section_title = if score.is_some() {
-                "Physics truth & score"
-            } else {
-                "Physics truth"
-            };
-            ui.card_section(section_title, true, |ui| {
+            ui.card_section("Physics truth", true, |ui| {
                 if tr.colliding {
                     ui.colored_label(p.yellow, "Physical Contact (Wall / Goal)");
                 }
@@ -277,87 +261,6 @@ impl Replay {
                         ui.end_row();
                     }
                 });
-
-                if let Some(sc) = score {
-                    ui.separator();
-                    theme::eyebrow(ui, "SCOREBOARD");
-                    let is_skills = matches!(
-                        sc.mode,
-                        ozton_sim_core::MatchMode::CodingSkills
-                            | ozton_sim_core::MatchMode::DriverSkills
-                    );
-                    if is_skills {
-                        theme::compact_metric(ui, "Skills", &sc.skills_score.to_string(), p.accent);
-                    } else {
-                        ui.row(|ui| {
-                            theme::compact_metric(
-                                ui,
-                                "Red Score",
-                                &sc.red_score.to_string(),
-                                p.red,
-                            );
-                            theme::compact_metric(
-                                ui,
-                                "Blue Score",
-                                &sc.blue_score.to_string(),
-                                p.blue,
-                            );
-                        });
-                    }
-                    if sc.red_auton_bonus > 0
-                        || sc.blue_auton_bonus > 0
-                        || sc.red_awp
-                        || sc.blue_awp
-                    {
-                        ui.row(|ui| {
-                            if sc.red_auton_bonus > 0 {
-                                ui.colored_label(
-                                    p.red,
-                                    format!("Red Auton +{}", sc.red_auton_bonus),
-                                );
-                            }
-                            if sc.blue_auton_bonus > 0 {
-                                ui.colored_label(
-                                    p.blue,
-                                    format!("Blue Auton +{}", sc.blue_auton_bonus),
-                                );
-                            }
-                            if sc.red_awp {
-                                ui.colored_label(p.green, "Red AWP");
-                            }
-                            if sc.blue_awp {
-                                ui.colored_label(p.green, "Blue AWP");
-                            }
-                        });
-                    }
-                    ui.monospace(format!(
-                        "Placed {} pins · {} cups · Midfield R {} / B {}",
-                        sc.placed_pins,
-                        sc.placed_cups,
-                        sc.red_midfield_robots,
-                        sc.blue_midfield_robots
-                    ));
-                    if !sc.toggle_states.is_empty() {
-                        ui.row(|ui| {
-                            ui.label("Toggles:");
-                            for (q, state) in &sc.toggle_states {
-                                let (tag, col) = match state {
-                                    ozton_sim_core::ToggleState::Red => ("R", p.red),
-                                    ozton_sim_core::ToggleState::Blue => ("B", p.blue),
-                                    ozton_sim_core::ToggleState::Neutral => ("N", p.yellow),
-                                };
-                                let short = match q.as_str() {
-                                    "blue_north" => "N",
-                                    "blue_east" => "E",
-                                    "red_south" => "S",
-                                    "red_west" => "W",
-                                    other => other,
-                                };
-                                ui.colored_label(col, format!("{short}:{tag}"));
-                            }
-                        });
-                    }
-                }
             });
         }
     }
