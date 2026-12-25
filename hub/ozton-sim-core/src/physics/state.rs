@@ -1,11 +1,9 @@
 //! Synchronize the public simulator state from Rapier after each physics step.
-use rapier3d_f64::prelude::Vector;
 
 use super::{
-    ChassisTruth, DynamicToggleState, JointStateSnapshot, PhysicsWorld,
+    ChassisTruth, JointStateSnapshot, PhysicsWorld,
     world::{OBSTACLE, ROBOT, TOGGLE_BASE, WALL, hinge_angle, quat_to_ypr, unwrap},
 };
-use crate::ToggleState;
 
 // Active pairs include predictive contacts separated by a positive gap.
 fn touching(pair: &rapier3d_f64::geometry::ContactPair) -> bool {
@@ -26,21 +24,7 @@ impl PhysicsWorld {
             .map(|(id, p)| p.state(id))
             .collect();
 
-        self.toggles = self
-            .field_spec
-            .toggles
-            .iter()
-            .map(|t| DynamicToggleState {
-                id: t.id.clone(),
-                quadrant: t.quadrant.clone(),
-                state: t.initial_state,
-                angle_rad: t.initial_state.angle(),
-                angular_speed_radps: 0.,
-                axle_offset_m: [0.; 3],
-                axle_speed_mps: 0.,
-                touched_by_robot: false,
-            })
-            .collect();
+        self.toggles = self.field_spec.toggles.iter().map(|t| t.state()).collect();
 
         self.joints = self
             .robot
@@ -134,17 +118,7 @@ impl PhysicsWorld {
             let Some(rb) = self.engine.sim.bodies.get(handle) else {
                 continue;
             };
-            let pos = rb.position();
-            let lv = rb.linvel();
-            let av = rb.angvel();
-            piece.pos_m = [pos.translation.x, pos.translation.y, pos.translation.z];
-            piece.quat_xyzw = pos.rotation.to_array();
-            piece.vel_mps = [lv.x, lv.y, lv.z];
-            piece.angvel_radps = [av.x, av.y, av.z];
-            let disp =
-                (piece.pos_m[0] - piece.init_pos_m[0]).hypot(piece.pos_m[1] - piece.init_pos_m[1]);
-            piece.moved = !piece.static_body && disp > 0.015;
-            piece.captured_by = None;
+            piece.update(rb);
         }
 
         // Sync toggles from Rapier bodies & check robot contact.
@@ -155,15 +129,7 @@ impl PhysicsWorld {
             let Some(rb) = self.engine.sim.bodies.get(handle) else {
                 continue;
             };
-            let axis = Vector::from(self.field_spec.toggles[i].hinge_axis).normalize_or(Vector::X);
-            let angle = hinge_angle(rb.position().rotation, axis);
-            let angle = angle.sin().atan2(angle.cos());
-            tog_state.angle_rad = angle;
-            tog_state.angular_speed_radps = rb.angvel().dot(axis);
-            let center = Vector::from(self.field_spec.toggles[i].center_m);
-            tog_state.axle_offset_m = (rb.translation() - center).to_array();
-            tog_state.axle_speed_mps = rb.linvel().length();
-            tog_state.state = ToggleState::nearest(angle);
+            tog_state.update(&self.field_spec.toggles[i], rb);
             let mut touched = false;
             for &ch in rb.colliders() {
                 for pair in self.engine.sim.narrow_phase.contact_pairs_with(ch) {

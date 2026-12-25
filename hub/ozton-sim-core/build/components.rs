@@ -72,11 +72,7 @@ impl Catalog {
 
 pub fn compile(out: &Path) -> Result<(), Error> {
     let mut catalog = Catalog::default();
-    for dir in [
-        "catalog/simulation",
-        "catalog/simulation/field",
-        "catalog/simulation/tread",
-    ] {
+    for dir in ["catalog/simulation", "catalog/simulation/tread"] {
         for (name, data) in files(dir)? {
             catalog.constants(name, data)?;
         }
@@ -110,7 +106,11 @@ pub fn compile(out: &Path) -> Result<(), Error> {
     let aliases = products::wheels(wheels, flex, &mut catalog.parameters)?;
     let mut code = parameters::compile_table(catalog.parameters)?;
     writeln!(code, "{aliases}")?;
-    writeln!(code, "pub mod surfaces {{ {} }}", catalog.surfaces)?;
+    writeln!(
+        code,
+        "pub mod surfaces {{ pub use ozton_field::simulation::surfaces::*; {} }}",
+        catalog.surfaces
+    )?;
     writeln!(code, "pub mod bulk {{ {} }}", catalog.bulk)?;
     writeln!(code, "pub mod gears {{ {gears} }}")?;
     fs::write(out.join("hardware.rs"), catalog.index.render())?;

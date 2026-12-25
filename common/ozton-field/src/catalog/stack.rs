@@ -1,7 +1,7 @@
 //! Override stacks. CAD halves share a divider origin, ordered lower then upper.
 use super::initial::NESTED_PIN_CLEARANCE_M;
 
-include!(concat!(env!("OUT_DIR"), "/stack.rs"));
+include!(concat!(env!("OUT_DIR"), "/piece_geometry.rs"));
 
 /// Solver separation along the cup axis, measured between the two dividers.
 pub const NESTED_PIN_OFFSET_M: f64 = {

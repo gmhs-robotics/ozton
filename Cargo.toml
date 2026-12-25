@@ -5,6 +5,7 @@ members = [
   "robot/ozton-log",
   "robot/ozton-drivetrain",
   "common/ozton-field",
+  "common/ozton-physics",
   "robot/ozton-localization",
   "robot/ozton-math",
   "robot/ozton-macros",

@@ -4975,6 +4975,11 @@ version = "0.4.0"
 dependencies = [
  "gltf",
  "ozton-math",
+ "ozton-physics",
+ "rapier3d-f64",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
  "toml 0.8.23",
 ]
 
@@ -5048,6 +5053,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ozton-physics"
+version = "0.1.0"
+dependencies = [
+ "rapier3d-f64",
+ "serde",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "ozton-robot"
 version = "0.2.0"
 dependencies = [
@@ -5079,11 +5093,11 @@ name = "ozton-sim-core"
 version = "0.1.0"
 dependencies = [
  "ozton-field",
+ "ozton-physics",
  "ozton-robot",
  "rapier3d-f64",
  "serde",
  "serde_json",
- "serde_yaml_ng",
  "tempfile",
  "thiserror 2.0.21",
  "toml 0.8.23",

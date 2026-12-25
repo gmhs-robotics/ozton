@@ -91,7 +91,7 @@ The referee implements deterministic checks from the [Override v2.2 manual](http
 
 Rule callouts point to the affected robot part, scoring object, or field fixture in the 3D view. A zone entry shows the zone boundary and a vertical projection from the intersecting part to its clipped footprint. An autonomous-line contact highlights the painted line's relevant edge. A toggle scored neutral at a scoring cutoff shows the reason at the toggle. Use **Robot → Inspection** for the starting-size check. The cyan box shows the allowed size and the finding-colored box shows the measured robot envelope.
 
-Each season module in `ozton-sim-core/src/games` supplies its field layouts, referee, and robot inspection. Add the season to `ProjectGame` to make those layouts available to projects. The referee records positions, outlines, and sizing envelopes with its findings, so the Hub can draw evidence from any registered game using the same 3D overlay.
+Each season module in `common/ozton-field/src/games` supplies its field layouts, referee, and robot inspection. Add the season to `ProjectGame` to make those layouts available to projects. The referee records positions, outlines, and sizing envelopes with its findings, so the Hub can draw evidence from any registered game using the same 3D overlay.
 
 ### Run a match or Skills challenge
 
@@ -174,7 +174,11 @@ The single-robot referee estimates standard event scores. It flags situations th
 
 ### Adding a game
 
-Create a sibling of `override_game` under `hub/ozton-sim-core/src/games`. Register its `Layout` entries in `LAYOUTS`. Implement `CompetitionField` to supply the field, score and optional per-run `Referee`. Give convex zones stable IDs. The engine measures projections and contacts each physics step and checks release clearance before committing actions. Unscored fields can use the defaults. Provide the artwork and rendering adapter for new fixtures separately.
+Create a sibling of `override` under `common/ozton-field/src/games`. Implement `ozton_field::Game` to define the mode, initial layout, observations and score. Implement `ozton_field::Referee` for match history. Call `observe` once per physics step and `adjudicate` on a fresh score for display or recording. Start each run with `new_referee`.
+
+With the `simulation` feature enabled, implement `CompetitionField` to connect the game to Hub and register its layouts in `ProjectGame`. The existing recording format uses Override's pieces and score breakdown. Provide an adapter for different data and rendering support for new fixtures. Give convex zones stable IDs. The engine measures projections and contacts each physics step and checks release clearance before committing actions. Unscored fields can use the defaults.
+
+Run `cargo test --locked -p ozton-field --features simulation` from the repository root to check game logic and the example in the `Game` documentation.
 
 ## Import your own Onshape robot
 

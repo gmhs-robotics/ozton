@@ -32,7 +32,7 @@ file for equivalent products. Test from the repository root with
 | [hardware/device](hardware/device) | One device per file, including the [Brain](hardware/device/brain.toml), [battery](hardware/device/battery.toml) and [radio](hardware/device/radio.toml). |
 | [hardware/motor](hardware/motor) | Separate V5 and EXP electrical, thermal and curve measurements. [Cartridges](hardware/cartridge) own V5 output ratings. |
 | [hardware/structure](hardware/structure), [sheet](hardware/sheet), [cable](hardware/cable) | Stock properties for cut or variable-length parts. |
-| [simulation](simulation) | Family defaults, CAD fallbacks, solver parameters and field surface assignments. |
+| [simulation](simulation) | Family defaults, CAD fallbacks and solver parameters. |
 
 ## Shared properties
 
@@ -42,12 +42,12 @@ file for equivalent products. Test from the repository root with
   for three fallback extents, and the units in each field name for dimensions.
   Omit unknown optional measurements. A gear or Flex wheel without a stock mass
   uses geometry and bulk density on import.
-- `material` references the file stem of a [bulk material](materials) with
+- `material` references the file stem of a [bulk material](../../../common/ozton-physics/catalog/materials) with
   `density_kg_m3`. `surface` references a contact material with static `mu_s`
   and sliding `mu_k`. A material file may define both properties. For example,
-  [ABS](materials/abs.toml) has density and contact data. The [Flex model](simulation/flex.toml)
+  [ABS](../../../common/ozton-physics/catalog/materials/abs.toml) has density and contact data. The [Flex model](simulation/flex.toml)
   uses a rubber density estimate and a silicone surface.
-- Record a measurement for two surfaces once in [contacts.toml](contacts.toml)
+- Record a measurement for two surfaces once in [contacts.toml](../../../common/ozton-physics/catalog/contacts.toml)
   with a source. The Toggle and Flex wheel use 1.5 static and 1.2 sliding.
   A missing pair uses the geometric mean of each coefficient. A measured pair
   missing only `mu_k` uses the configured sliding fraction.
@@ -73,7 +73,7 @@ only makes its data available to code.
 
 [cup.toml](../../../common/ozton-field/catalog/override/cup.toml) and
 [pin.toml](../../../common/ozton-field/catalog/override/pin.toml) supply mass.
-The [stack builder](../../../common/ozton-field/build/stack.rs) reads each pair
+The [CAD measurement code](../../../common/ozton-field/build/piece_geometry.rs) reads each pair
 of meshes in lower, upper order. Both halves share the divider origin. It computes
 the collision shapes, floor support and nesting distance from the vertices.
 [Stack assembly](../../../common/ozton-field/src/catalog/stack.rs) pairs the
@@ -99,7 +99,7 @@ assumes the current local axes and part topology. Recheck those assumptions
 when changing the export process. The simulator uses a convex pin and hollow
 tapered cup to approximate the meshes. It computes inertia using the catalog mass
 and the collision shape. Recheck floor contact and nesting with
-`cargo test --manifest-path hub/Cargo.toml --locked -p ozton-sim-core initial_pieces_rest`.
+`cargo test --locked -p ozton-field --features simulation initial_pieces_rest`.
 
-Measured [contact surfaces](simulation/field) remain separate. IMU and distance
+Measured [contact surfaces](../../../common/ozton-field/catalog/surfaces) remain separate. IMU and distance
 sensor measurement models live with `ozton-tracking`.

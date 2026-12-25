@@ -17,6 +17,8 @@ pub mod pieces;
 mod referee;
 pub mod rules;
 pub mod scoring;
+#[cfg(feature = "simulation")]
+pub mod simulation;
 
 pub use geometry::{LoaderId, MIDFIELD_TAPE_POLYGON, StackId, ToggleId};
 use goals::GOALS;
