@@ -1,5 +1,5 @@
 //! Commands and navigation shared by the expanded and compact workspaces.
-use gpui_component::{button::Button, IconName};
+use gpui_component::{button::Button, tooltip::Tooltip};
 
 use super::{popup_menus::popup_button, *};
 use crate::theme::ui_px;
@@ -36,6 +36,21 @@ pub(super) fn button(
             cx.notify();
         }))
 }
+pub(super) fn source_label(tab: &crate::desktop_field::Tab, max_width: f32) -> Stateful<Div> {
+    let filename = tab.title();
+    let title = match &tab.source {
+        Source::Replay { run, .. } => runs_ui::recording_display_name(&run.path, None).0,
+        _ => filename.clone(),
+    };
+    div()
+        .id(("source-label", tab.id))
+        .min_w_0()
+        .max_w(ui_px(max_width))
+        .truncate()
+        .child(title)
+        .tooltip(move |w, cx| Tooltip::new(filename.clone()).build(w, cx))
+}
+
 pub(super) fn source_glyph(source: &Source) -> &'static str {
     match source {
         Source::Usb(_) => "usb",
@@ -56,14 +71,7 @@ fn caption(label: &'static str, p: Palette) -> Div {
         .child(label)
 }
 impl Hub {
-    pub(super) fn bar(
-        &self,
-        p: Palette,
-        compact: bool,
-        icon_only: bool,
-        w: &Window,
-        cx: &Context<Self>,
-    ) -> Div {
+    pub(super) fn bar(&self, p: Palette, compact: bool, w: &Window, cx: &Context<Self>) -> Div {
         let name = self
             .model
             .project
@@ -75,6 +83,11 @@ impl Hub {
         let right_controls =
             self.render_window_controls("window-controls-right", &controls.right, false, p, w, cx);
         let left_inset = super::titlebar::native_controls_inset(w);
+        let scale = self.model.prefs.ui_scale();
+        let available = f32::from(w.viewport_size().width - left_inset) / scale
+            - 40. * (controls.left.len() + controls.right.len()) as f32;
+        let condensed = available < 860.;
+        let minimal = available < 540.;
         let has_left = left_controls.is_some();
         let has_right = right_controls.is_some();
         let radii = gpui_component::window_corner_radii(w, cx);
@@ -96,31 +109,41 @@ impl Hub {
             })
             .when(compact, |el| {
                 el.child(popup_button(
-                    Button::new("menu").icon(IconName::Menu).tooltip("Navigate"),
+                    Button::new("menu")
+                        .child(icon("menu", p.text))
+                        .tooltip("Navigate"),
                     Anchor::TopLeft,
                     Self::navigation_menu_items,
                     p,
                     cx,
                 ))
             })
-            .child(
-                self.titlebar_drag_region("titlebar-brand-drag", w, cx)
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .h_full()
-                    .gap_2()
-                    .px_1()
-                    .child(brand(p.is_light, 20.)),
-            )
-            .child(div().mx_2().h(ui_px(20.)).w_px().bg(p.border))
+            .when(!condensed, |el| {
+                el.child(
+                    self.titlebar_drag_region("titlebar-brand-drag", w, cx)
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .h_full()
+                        .gap_2()
+                        .px_1()
+                        .child(brand(p.is_light, 20.)),
+                )
+                .child(div().mx_2().h(ui_px(20.)).w_px().bg(p.border))
+            })
             .child(popup_button(
                 Button::new("project")
-                    .icon(IconName::Folder)
-                    .max_w(ui_px(236.))
-                    .overflow_hidden()
-                    .label(name.to_owned())
-                    .child(icon("down", p.dim)),
+                    .tooltip(name.to_owned())
+                    .child(icon("folder", p.muted))
+                    .when(!minimal, |el| {
+                        el.child(
+                            div()
+                                .max_w(ui_px(if available < 710. { 88. } else { 176. }))
+                                .truncate()
+                                .child(name.to_owned()),
+                        )
+                        .child(icon("down", p.dim))
+                    }),
                 Anchor::TopLeft,
                 Self::project_menu_items,
                 p,
@@ -136,12 +159,17 @@ impl Hub {
                 button(
                     "quick",
                     "search",
-                    if compact { "" } else { "Quick Actions" },
+                    if available < 1140. {
+                        ""
+                    } else {
+                        "Quick Actions"
+                    },
                     p,
                     cx,
                     |hub| hub.model.open_quick_actions(),
                 )
-                .when(!compact, |el| {
+                .tooltip(|w, cx| Tooltip::new("Quick Actions (F1)").build(w, cx))
+                .when(available >= 1140., |el| {
                     el.child(
                         div()
                             .text_size(ui_px(11.))
@@ -153,25 +181,33 @@ impl Hub {
                     )
                 }),
             )
-            .child(self.device_bar(p, icon_only, cx))
-            .child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
-            .child(button("output", "terminal", "", p, cx, |hub| {
-                hub.model.terminal.toggle()
-            }))
-            .when(matches!(self.model.page, Page::Field | Page::Robot), |el| {
-                el.child(button("toggle", "side", "", p, cx, Self::toggle_inspector))
+            .when(!minimal, |el| {
+                el.child(self.device_bar(p, available < 1320., cx))
+                    .child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
+                    .child(
+                        button("output", "terminal", "", p, cx, |hub| {
+                            hub.model.terminal.toggle()
+                        })
+                        .tooltip(|w, cx| Tooltip::new("Toggle terminal").build(w, cx)),
+                    )
             })
-            .child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
-            .child(self.deploy_bar(p, icon_only, cx))
+            .when(matches!(self.model.page, Page::Field | Page::Robot), |el| {
+                el.child(
+                    button("toggle", "side", "", p, cx, Self::toggle_inspector)
+                        .tooltip(|w, cx| Tooltip::new("Toggle inspector").build(w, cx)),
+                )
+            })
+            .when(!minimal, |el| {
+                el.child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
+                    .child(self.deploy_bar(p, available < 1050., cx))
+            })
             .when_some(right_controls, |el, group| {
                 el.child(div().mx_1().h(ui_px(20.)).w_px().bg(p.border))
                     .child(group)
             })
     }
     pub(super) fn toggle_inspector(&mut self) {
-        let field = &mut self.model.field;
-        field.hide_sidebar = !field.hide_sidebar;
-        field.show_inspector_drawer = !field.show_inspector_drawer;
+        self.model.field.inspector_open = Some(!self.panels.inspector_visible);
     }
     pub(super) fn navigator(&self, p: Palette, cx: &Context<Self>) -> impl IntoElement {
         let mut body = div()
@@ -236,7 +272,7 @@ impl Hub {
                         source_glyph(&tab.source),
                         if active { p.accent } else { p.muted },
                     ))
-                    .child(div().flex_1().truncate().child(tab.title()))
+                    .child(source_label(tab, self.panels.nav))
                     .on_click(cx.listener(move |hub, _, w, cx| {
                         hub.menu = None;
                         hub.focus.focus(w, cx);
@@ -346,7 +382,7 @@ impl Hub {
             .flex_col()
             .h_full()
             .bg(p.panel)
-            .w(px(self.model.prefs.nav_width()))
+            .w(ui_px(self.panels.nav))
             .border_r_1()
             .border_color(p.border)
             .child(body)

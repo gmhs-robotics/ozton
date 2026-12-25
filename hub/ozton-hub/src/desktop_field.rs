@@ -39,9 +39,9 @@ pub(crate) struct Workspace {
     next_id: u64,
     tiled: bool,
     pub split_mode: SplitMode,
-    pub hide_sidebar: bool,
+    /// None follows the layout default until the user opens or closes the inspector.
+    pub inspector_open: Option<bool>,
     pub hide_timeline: bool,
-    pub show_inspector_drawer: bool,
     pub inspector_tab: usize,
     listener: Option<companion::Listener>,
     pub(crate) pairing_code: Option<companion::PairingCode>,
@@ -143,9 +143,8 @@ impl Workspace {
         self.split_mode = SplitMode::Single;
         self.secondary = None;
         self.tiled = false;
-        self.hide_sidebar = false;
+        self.inspector_open = None;
         self.hide_timeline = false;
-        self.show_inspector_drawer = false;
     }
 
     pub fn close(&mut self, id: u64) {

@@ -587,7 +587,7 @@ impl Hub {
             MenuItem::Separator,
             toggle(
                 "Show Inspector",
-                !self.model.field.hide_sidebar,
+                self.panels.inspector_visible,
                 |hub, _, _| {
                     hub.toggle_inspector();
                 },

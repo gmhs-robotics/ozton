@@ -205,8 +205,7 @@ impl Hub {
                         hub.model.robot_ui.set_section(RobotSection::AprilTags);
                         hub.model.robot_ui.active_tag_index = idx;
                         hub.model.robot_ui.selection = Some(RobotSelection::AprilTag(idx));
-                        hub.model.field.hide_sidebar = false;
-                        hub.model.field.show_inspector_drawer = true;
+                        hub.model.field.inspector_open = Some(true);
                         cx.notify();
                     })),
             );
@@ -386,8 +385,7 @@ impl Hub {
                             } else {
                                 hub.model.robot_ui.set_section(RobotSection::Modifications);
                                 hub.model.robot_ui.connecting_from = Some(cid.clone());
-                                hub.model.field.hide_sidebar = false;
-                                hub.model.field.show_inspector_drawer = true;
+                                hub.model.field.inspector_open = Some(true);
                             }
                             cx.notify();
                         })),
@@ -495,8 +493,7 @@ impl Hub {
                                 .on_click(cx.listener(move |hub, _, _, cx| {
                                     hub.model.robot_ui.set_section(RobotSection::Modifications);
                                     hub.model.description.select_device(&m.key);
-                                    hub.model.field.hide_sidebar = false;
-                                    hub.model.field.show_inspector_drawer = true;
+                                    hub.model.field.inspector_open = Some(true);
                                     cx.notify();
                                 }))
                         }),

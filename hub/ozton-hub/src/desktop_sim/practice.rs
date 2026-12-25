@@ -142,8 +142,8 @@ impl Sim {
             });
             let mode = FieldRegistry::builtin(self.effective_field_id()).map(|l| l.mode);
             if mode == Some(MatchMode::HeadToHead) {
+                ui.weak("Alliance");
                 ui.row(|ui| {
-                    ui.label("Alliance");
                     ui.choice(&mut self.practice.alliance, None, "Route");
                     ui.choice(&mut self.practice.alliance, Some("red"), "Red");
                     ui.choice(&mut self.practice.alliance, Some("blue"), "Blue");

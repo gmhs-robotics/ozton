@@ -1,4 +1,6 @@
 //! Persistent Hub diagnostics and a bounded live console.
+pub(crate) mod line;
+
 use std::{
     collections::VecDeque,
     io,
@@ -10,7 +12,53 @@ use ozton_analysis::journal::{Event, Journal};
 
 static JOURNAL: OnceLock<Journal> = OnceLock::new();
 static INITIALIZING: Mutex<()> = Mutex::new(());
-static LINES: Mutex<(usize, VecDeque<String>)> = Mutex::new((0, VecDeque::new()));
+const CAPACITY: usize = 4000;
+static LINES: Mutex<Console> = Mutex::new(Console::new());
+
+struct Console {
+    sequence: usize,
+    lines: VecDeque<String>,
+    errors: VecDeque<usize>,
+}
+
+impl Console {
+    const fn new() -> Self {
+        Self {
+            sequence: 0,
+            lines: VecDeque::new(),
+            errors: VecDeque::new(),
+        }
+    }
+
+    fn push(&mut self, text: String) {
+        self.sequence += 1;
+        if line::classify_line(&text) == line::LineKind::Error {
+            self.errors.push_back(self.sequence);
+        }
+        self.lines.push_back(text);
+        if self.lines.len() > CAPACITY {
+            self.lines.pop_front();
+            if self.errors.front() == Some(&(self.sequence - CAPACITY)) {
+                self.errors.pop_front();
+            }
+        }
+    }
+
+    fn errors_since(&self, seen: usize) -> usize {
+        self.errors.len() - self.errors.partition_point(|seq| *seq <= seen)
+    }
+}
+
+pub(crate) fn errors_since(seen: usize) -> usize {
+    LINES
+        .lock()
+        .map(|c| c.errors_since(seen))
+        .unwrap_or_default()
+}
+
+pub(crate) fn sequence() -> usize {
+    LINES.lock().map(|c| c.sequence).unwrap_or_default()
+}
 
 fn journal() -> io::Result<&'static Journal> {
     if let Some(journal) = JOURNAL.get() {
@@ -58,11 +106,7 @@ fn show<'a>(events: impl IntoIterator<Item = Event<'a>>) {
         } in events
         {
             for line in message.lines() {
-                lines.0 += 1;
-                lines.1.push_back(format!("[{source}] {level} {line}"));
-                if lines.1.len() > 4000 {
-                    lines.1.pop_front();
-                }
+                lines.push(format!("[{source}] {level} {line}"));
             }
         }
     }
@@ -71,7 +115,7 @@ fn show<'a>(events: impl IntoIterator<Item = Event<'a>>) {
 pub(crate) fn snapshot() -> (usize, Vec<String>) {
     LINES
         .lock()
-        .map(|lines| (lines.0, lines.1.iter().cloned().collect()))
+        .map(|lines| (lines.sequence, lines.lines.iter().cloned().collect()))
         .unwrap_or_default()
 }
 
@@ -94,4 +138,20 @@ pub(crate) fn initialize() {
         }
         previous(info);
     }));
+}
+
+#[test]
+fn unread_errors_exclude_seen_and_evicted_lines() {
+    let mut console = Console::new();
+    console.push("[build] INFO error: invalid type".into());
+    console.push("[terminal] STDERR failed".into());
+    assert_eq!(console.errors_since(0), 2);
+    assert_eq!(console.errors_since(1), 1);
+    assert_eq!(console.errors_since(2), 0);
+    for _ in 0..CAPACITY - 1 {
+        console.push("[build] INFO Compiling".into());
+    }
+    assert_eq!(console.errors_since(0), 1);
+    console.push("[build] WARN warning: unused".into());
+    assert_eq!(console.errors_since(0), 0);
 }

@@ -9,6 +9,8 @@ use crate::theme::{mono_font, ui_px, ColorScheme, Palette};
 pub(super) struct PaletteState {
     input: Option<Entity<InputState>>,
     selected: usize,
+    scroll: ScrollHandle,
+    reveal: bool,
     last_query: String,
     pub(super) was_open: bool,
 }
@@ -349,6 +351,7 @@ impl Hub {
                 });
                 input.focus_handle(cx).focus(window, cx);
                 self.palette.selected = 0;
+                self.palette.reveal = true;
                 self.palette.last_query.clear();
             }
             self.palette.was_open = true;
@@ -362,6 +365,7 @@ impl Hub {
         self.palette.input = Some(input.clone());
         self.palette.was_open = true;
         self.palette.selected = 0;
+        self.palette.reveal = true;
         input
     }
 
@@ -372,10 +376,14 @@ impl Hub {
         cx: &mut Context<Self>,
     ) -> Div {
         let input = self.ensure_palette_input(window, cx);
+        let height = f32::from(window.viewport_size().height) / self.model.prefs.ui_scale();
+        let top = (height * 0.10).min(88.);
+        let results_height = (height - top - 112.).clamp(48., 390.);
         let raw_query = input.read(cx).value().to_string();
         if raw_query != self.palette.last_query {
             self.palette.last_query.clone_from(&raw_query);
             self.palette.selected = 0;
+            self.palette.reveal = true;
         }
 
         let trimmed = raw_query.trim_start();
@@ -407,6 +415,7 @@ impl Hub {
         let total = filtered.len();
         if total > 0 && self.palette.selected >= total {
             self.palette.selected = 0;
+            self.palette.reveal = true;
         }
         let selected_idx = self.palette.selected;
         let active_run: Option<fn(&mut Hub)> = filtered
@@ -414,7 +423,14 @@ impl Hub {
             .find(|(idx, item)| *idx == selected_idx && item.enabled)
             .map(|(_, item)| item.run);
 
-        let mut list = div().flex().flex_col().gap_0p5().p_2();
+        let mut list = div()
+            .id("palette-scroll")
+            .track_scroll(&self.palette.scroll)
+            .max_h(ui_px(results_height))
+            .overflow_y_scroll()
+            .p_2();
+        let reveal = std::mem::take(&mut self.palette.reveal);
+        let mut headings = 0;
         if filtered.is_empty() {
             list = list.child(
                 div()
@@ -430,6 +446,7 @@ impl Hub {
             for (idx, item) in filtered {
                 if last_group != Some(item.group) {
                     last_group = Some(item.group);
+                    headings += 1;
                     list = list.child(
                         div()
                             .px_2p5()
@@ -442,10 +459,15 @@ impl Hub {
                     );
                 }
                 let is_sel = idx == selected_idx;
+                if is_sel && reveal {
+                    self.palette
+                        .scroll
+                        .scroll_to_item(if idx == 0 { 0 } else { idx + headings });
+                }
                 let enabled = item.enabled;
                 let run_fn = item.run;
                 let fg = if !enabled {
-                    p.dimmer
+                    p.dim
                 } else if is_sel {
                     p.text
                 } else {
@@ -462,10 +484,10 @@ impl Hub {
                         .px_2p5()
                         .rounded_lg()
                         .bg(if is_sel { p.raised } else { rgba(0) })
-                        .when(!enabled, |el| el.opacity(0.55))
+                        .when(!enabled, |el| el.opacity(0.8))
                         .when(enabled, |el| el.cursor_pointer())
-                        .on_hover(cx.listener(move |hub, hovered: &bool, _, cx| {
-                            if *hovered && hub.palette.selected != idx {
+                        .on_mouse_move(cx.listener(move |hub, _, _, cx| {
+                            if hub.palette.selected != idx {
                                 hub.palette.selected = idx;
                                 cx.notify();
                             }
@@ -508,15 +530,21 @@ impl Hub {
                                         .truncate()
                                         .child(item.title),
                                 )
-                                .when_some(item.subtitle, |el, sub| {
-                                    el.child(
-                                        div()
-                                            .text_size(ui_px(11.))
-                                            .text_color(p.dim)
-                                            .truncate()
-                                            .child(sub),
-                                    )
-                                }),
+                                .when_some(
+                                    item.subtitle.filter(|_| {
+                                        window.viewport_size().width
+                                            > ui_px(540.).to_pixels(window.rem_size())
+                                    }),
+                                    |el, sub| {
+                                        el.child(
+                                            div()
+                                                .text_size(ui_px(11.))
+                                                .text_color(p.dim)
+                                                .truncate()
+                                                .child(sub),
+                                        )
+                                    },
+                                ),
                         )
                         .when(!item.shortcut.is_empty(), |el| {
                             el.child(div().flex().flex_none().items_center().gap_1().children(
@@ -561,6 +589,7 @@ impl Hub {
                     }
                     "down" => {
                         if total > 0 {
+                            hub.palette.reveal = true;
                             hub.palette.selected = (hub.palette.selected + 1) % total;
                             cx.stop_propagation();
                             cx.notify();
@@ -568,6 +597,7 @@ impl Hub {
                     }
                     "up" => {
                         if total > 0 {
+                            hub.palette.reveal = true;
                             hub.palette.selected = if hub.palette.selected == 0 {
                                 total - 1
                             } else {
@@ -639,13 +669,7 @@ impl Hub {
                             })),
                     ),
             )
-            .child(
-                div()
-                    .id("palette-scroll")
-                    .max_h(ui_px(390.))
-                    .overflow_y_scroll()
-                    .child(list),
-            )
+            .child(list)
             .child(
                 div()
                     .flex()
@@ -669,7 +693,7 @@ impl Hub {
             .flex()
             .justify_center()
             .items_start()
-            .pt(px(88.))
+            .pt(ui_px(top))
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,

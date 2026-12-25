@@ -9,7 +9,6 @@ mod layout;
 use gpui_component::{
     button::{Button, ButtonVariants},
     menu::{DropdownMenu, PopupMenuItem},
-    IconName,
 };
 
 pub(super) fn popup_button(
@@ -95,10 +94,10 @@ impl Hub {
     ) -> impl IntoElement {
         popup_button(
             Button::new(id)
-                .icon(IconName::Plus)
+                .child(icon("plus", p.muted))
                 .tooltip("Add source")
                 .when(labeled, |button| {
-                    button.label("Source").child(icon("down", p.dim))
+                    button.child("Source").child(icon("down", p.dim))
                 }),
             Anchor::TopRight,
             Self::source_menu_items,
@@ -113,8 +112,7 @@ impl Hub {
                 let m = &mut hub.model;
                 add(m);
                 m.page = Page::Field;
-                m.field.hide_sidebar = false;
-                m.field.show_inspector_drawer = true;
+                m.field.inspector_open = Some(true);
             })
             .enabled(enabled)
         };
@@ -173,6 +171,13 @@ impl Hub {
         }
         items.push(MenuItem::Separator);
         items.extend(self.source_menu_items());
+        items.push(MenuItem::Separator);
+        items.push(act("Connected devices", Some("usb"), None, |hub, _, _| {
+            hub.model.v5.popover_open = true;
+        }));
+        items.push(toggle("Terminal", self.model.terminal.open, |hub, _, _| {
+            hub.model.terminal.toggle();
+        }));
         items.push(MenuItem::Separator);
         for (label, section) in [
             ("Settings", settings::SettingsSection::General),

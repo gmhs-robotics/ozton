@@ -6,7 +6,13 @@ use std::{
     sync::mpsc,
 };
 
-use crate::{desktop_journal as journal, App};
+use crate::{
+    desktop_journal::{
+        self as journal,
+        line::{classify_line, parse_header, LineKind},
+    },
+    App,
+};
 
 const MAX_VISIBLE_LINES: usize = 1000;
 
@@ -19,70 +25,11 @@ pub(crate) enum LogFilter {
     Build,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LineKind {
-    Info,
-    Build,
-    Success,
-    Warning,
-    Error,
-}
-
 pub(crate) struct TerminalSnapshot {
     pub lines: Vec<(LineKind, String)>,
     pub errors: usize,
     pub warnings: usize,
-    pub unread_errors: usize,
     pub sequence: usize,
-}
-
-pub(crate) fn classify_line(line: &str) -> LineKind {
-    let (source, level, body) = parse_header(line);
-    if level == "ERROR" || level == "STDERR" {
-        return LineKind::Error;
-    }
-    let body_lower = body.trim_start().to_ascii_lowercase();
-    if body_lower.starts_with("error:")
-        || body_lower.starts_with("error[")
-        || body_lower.starts_with("caused by:")
-        || body_lower.starts_with("thread '")
-        || (body_lower.starts_with("process exited:")
-            && !body_lower.contains("exit status: 0")
-            && !body_lower.contains("exit code: 0"))
-    {
-        return LineKind::Error;
-    }
-    if level == "WARN" || body_lower.starts_with("warning:") || body_lower.starts_with("warning[") {
-        return LineKind::Warning;
-    }
-    if body_lower.starts_with("completed ")
-        || body_lower.starts_with("staged ")
-        || body_lower.starts_with("finished ")
-        || body_lower.starts_with("process exited: exit status: 0")
-        || body_lower.starts_with("process exited: exit code: 0")
-    {
-        return LineKind::Success;
-    }
-    if matches!(
-        source,
-        "build" | "upload" | "run" | "build+upload" | "terminal"
-    ) {
-        return LineKind::Build;
-    }
-    LineKind::Info
-}
-
-fn parse_header(line: &str) -> (&str, &str, &str) {
-    let Some(rest) = line.strip_prefix('[') else {
-        return ("", "", line);
-    };
-    let Some((source, after)) = rest.split_once("] ") else {
-        return ("", "", line);
-    };
-    let Some((level, body)) = after.split_once(' ') else {
-        return (source, after, "");
-    };
-    (source, level, body)
 }
 
 pub(crate) struct Terminal {
@@ -136,13 +83,19 @@ impl Terminal {
         }
     }
     pub(crate) fn clear(&mut self) {
-        let (sequence, _) = journal::snapshot();
+        let sequence = journal::sequence();
         self.show_from = sequence;
         self.last_seen_seq = sequence;
     }
+    pub(crate) fn unread_errors(&self) -> usize {
+        if self.open {
+            0
+        } else {
+            journal::errors_since(self.last_seen_seq)
+        }
+    }
     pub(crate) fn mark_seen(&mut self) {
-        let (sequence, _) = journal::snapshot();
-        self.last_seen_seq = sequence;
+        self.last_seen_seq = journal::sequence();
     }
     pub(crate) fn step_history(&mut self, older: bool) -> bool {
         if self.history.is_empty() {
@@ -169,19 +122,12 @@ impl Terminal {
 
         let mut errors = 0usize;
         let mut warnings = 0usize;
-        let mut unread_errors = 0usize;
         let mut lines = Vec::new();
 
-        for (offset, line) in all_lines.iter().enumerate().skip(skip) {
-            let line_seq = buffer_start + offset + 1;
+        for line in all_lines.iter().skip(skip) {
             let kind = classify_line(line);
             match kind {
-                LineKind::Error => {
-                    errors += 1;
-                    if !self.open && line_seq > self.last_seen_seq {
-                        unread_errors += 1;
-                    }
-                }
+                LineKind::Error => errors += 1,
                 LineKind::Warning => warnings += 1,
                 _ => {}
             }
@@ -211,7 +157,6 @@ impl Terminal {
             lines,
             errors,
             warnings,
-            unread_errors,
             sequence,
         }
     }

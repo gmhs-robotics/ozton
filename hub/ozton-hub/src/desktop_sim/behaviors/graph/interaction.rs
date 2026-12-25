@@ -68,7 +68,10 @@ impl Editor {
     }
     pub fn motion(&mut self, pt: Vec2) -> bool {
         match self.view.drag.clone() {
-            Some(Drag::Pan(delta)) => self.view.offset = pt - delta,
+            Some(Drag::Pan(delta)) => {
+                self.view.auto_fit = false;
+                self.view.offset = pt - delta;
+            }
             Some(Drag::Move(delta)) => {
                 if let Some(n) = self
                     .draft

@@ -1,5 +1,21 @@
 use super::*;
 impl Editor {
+    /// Keep fitted profiles in frame. After manual navigation preserve the world point at center.
+    pub fn set_canvas_bounds(&mut self, bounds: gpui::Bounds<gpui::Pixels>) -> bool {
+        let old = self.view.size();
+        self.view.bounds = bounds;
+        let size = self.view.size();
+        if size == old {
+            return false;
+        }
+        if self.view.auto_fit {
+            self.fit();
+        } else {
+            self.view.offset += (size - old) * 0.5;
+        }
+        true
+    }
+
     pub fn fit(&mut self) {
         let mut lo = Vec2::splat(f32::INFINITY);
         let mut hi = -lo;
@@ -20,7 +36,7 @@ impl Editor {
                 .clamp(0.08, 1.1);
             self.view.offset = (size - (lo + hi) * self.view.zoom) * 0.5;
         }
-        self.view.fitted = true;
+        self.view.auto_fit = true;
     }
     pub fn arrange(&mut self) {
         let Some(p) = self.draft.profiles.get_mut(&self.name) else {

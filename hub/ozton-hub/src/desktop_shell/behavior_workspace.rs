@@ -5,7 +5,7 @@ mod menu;
 mod tabs;
 mod wires;
 use glam::Vec2;
-use navigator::button;
+use gpui_component::tooltip::Tooltip;
 use ozton_sim_core::behavior::{Node, Op};
 
 use super::*;
@@ -16,6 +16,21 @@ use crate::{
     },
     theme::ui_px,
 };
+
+fn action_button(
+    compact: bool,
+    id: &'static str,
+    glyph: &str,
+    label: &'static str,
+    p: Palette,
+    cx: &Context<Hub>,
+    action: impl Fn(&mut Hub) + 'static,
+) -> Stateful<Div> {
+    let text = if compact { "" } else { label };
+    navigator::button(id, glyph, text, p, cx, action).when(compact, |el| {
+        el.tooltip(move |w, cx| Tooltip::new(label).build(w, cx))
+    })
+}
 
 impl Hub {
     pub(super) fn behavior_workspace(
@@ -28,6 +43,9 @@ impl Hub {
             return div();
         };
         let busy = self.model.busy();
+        let width =
+            f32::from(w.viewport_size().width) / self.model.prefs.ui_scale() - self.panels.nav;
+        let sidebar_width = (width - 420.).clamp(260., 308.);
         self.model.prepare_preview();
         self.model.behaviors.preview.top.poll(cx);
         self.model.behaviors.preview.side.poll(cx);
@@ -105,6 +123,8 @@ impl Hub {
         });
         let dirty = editor.dirty();
         let hidden = editor.hide_properties;
+        let board_width = if hidden { width } else { width - sidebar_width };
+        let compact = board_width < 680.;
         let enabled = !editor.name.is_empty();
         let name = if enabled {
             editor.name.clone()
@@ -139,7 +159,7 @@ impl Hub {
             )
             .when(enabled, |el| {
                 el.child(
-                    button("add-node", "plus", "Add node", p, cx, |h| {
+                    action_button(compact, "add-node", "plus", "Add node", p, cx, |h| {
                         let v = &mut h.model.behaviors.view;
                         if v.menu.is_some() {
                             v.cancel()
@@ -149,28 +169,44 @@ impl Hub {
                     })
                     .bg(p.raised),
                 )
-                .child(button("arrange", "nodes", "Arrange", p, cx, |h| {
-                    h.model.behaviors.arrange()
-                }))
-                .child(button("fit", "corner", "Fit", p, cx, |h| {
+                .child(action_button(
+                    compact,
+                    "arrange",
+                    "nodes",
+                    "Arrange",
+                    p,
+                    cx,
+                    |h| h.model.behaviors.arrange(),
+                ))
+                .child(action_button(compact, "fit", "corner", "Fit", p, cx, |h| {
                     h.model.behaviors.fit()
                 }))
-                .child(
-                    div()
-                        .text_size(ui_px(11.))
-                        .text_color(p.dim)
-                        .child(format!("{:.0}%", zoom * 100.)),
-                )
+                .when(board_width >= 380., |el| {
+                    el.child(
+                        div()
+                            .text_size(ui_px(11.))
+                            .text_color(p.dim)
+                            .child(format!("{:.0}%", zoom * 100.)),
+                    )
+                })
             })
             .child(
-                button("save-graphs", "check", "Save profiles", p, cx, |h| {
-                    if !h.model.busy() && h.model.behaviors.dirty() {
-                        match h.model.behaviors.save() {
-                            Ok(()) => h.model.succeed("Behavior profiles saved"),
-                            Err(err) => h.model.fail(err),
+                action_button(
+                    compact,
+                    "save-graphs",
+                    "check",
+                    "Save profiles",
+                    p,
+                    cx,
+                    |h| {
+                        if !h.model.busy() && h.model.behaviors.dirty() {
+                            match h.model.behaviors.save() {
+                                Ok(()) => h.model.succeed("Behavior profiles saved"),
+                                Err(err) => h.model.fail(err),
+                            }
                         }
-                    }
-                })
+                    },
+                )
                 .when(dirty && !busy, |el| {
                     el.bg(p.accent)
                         .text_color(p.on_action)
@@ -178,7 +214,8 @@ impl Hub {
                 })
                 .when(!dirty || busy, |el| el.opacity(0.55)),
             )
-            .child(button(
+            .child(action_button(
+                compact,
                 "start-position",
                 "corner",
                 if editor.preview.start {
@@ -194,15 +231,23 @@ impl Hub {
                     e.hide_properties = false;
                 },
             ))
-            .child(button("properties", "side", "", p, cx, |h| {
-                let e = &mut h.model.behaviors;
-                e.hide_properties = !e.hide_properties
-            }));
+            .child(action_button(
+                true,
+                "properties",
+                "side",
+                "Toggle properties",
+                p,
+                cx,
+                |h| {
+                    let e = &mut h.model.behaviors;
+                    e.hide_properties = !e.hide_properties
+                },
+            ));
         let sidebar = div()
             .flex()
             .flex_col()
             .min_h_0()
-            .w(ui_px(308.))
+            .w(ui_px(sidebar_width))
             .flex_none()
             .border_l_1()
             .border_color(p.border)
@@ -236,7 +281,7 @@ impl Hub {
                     .p_3()
                     .child(properties),
             );
-        let tabs = self.behavior_tabs(p, cx);
+        let tabs = self.behavior_tabs(compact, p, cx);
         let board = self.graph_board(p, &active, item_form, cx);
         div()
             .flex()

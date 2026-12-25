@@ -23,17 +23,20 @@ impl Hub {
         let launch =
             m.project.is_none() && matches!(m.page, Page::Robot | Page::Deploy | Page::Behaviors);
         let scene = !launch && matches!(m.page, Page::Field | Page::Robot);
-        let sidebar = if layout.inspector_overlay {
-            m.field.show_inspector_drawer
-        } else {
-            layout.show_inspector && !m.field.hide_sidebar
-        };
+        self.panels = resize::Panels::resolve(
+            vw / m.prefs.ui_scale(),
+            &m.prefs,
+            m.page == Page::Robot,
+            scene,
+            m.field.inspector_open,
+        );
+        let sidebar = self.panels.inspector_visible;
         let page = m.page;
         let mut root = div().size_full().relative().flex().flex_col();
         if launch {
             root = root.child(self.launch(p, w, cx));
         } else {
-            root = root.child(self.bar(p, !layout.workspace_tabs, layout.inspector_overlay, w, cx));
+            root = root.child(self.bar(p, !layout.workspace_tabs, w, cx));
             let mut center = div().relative().flex().flex_1().min_h_0().min_w_0();
             if layout.workspace_tabs {
                 center = center.child(self.navigator(p, cx)).child(self.v_splitter(
@@ -46,7 +49,14 @@ impl Hub {
             if scene {
                 let mut stage = div().flex_1().flex().flex_col().min_h_0().min_w_0();
                 if page == Page::Field {
-                    stage = stage.child(self.sessions(p, cx));
+                    let width = vw / self.model.prefs.ui_scale()
+                        - self.panels.nav
+                        - if sidebar && !layout.inspector_overlay {
+                            self.panels.inspector
+                        } else {
+                            0.
+                        };
+                    stage = stage.child(self.sessions(width, p, cx));
                 }
                 center = center.child(stage.child(self.viewports(p, w, cx)));
             }
@@ -63,12 +73,6 @@ impl Hub {
                     }
                 };
                 let robot = page == Page::Robot;
-                let inspector_w = self
-                    .model
-                    .prefs
-                    .inspector_width(robot)
-                    .min((vw - if layout.workspace_tabs { 360. } else { 140. }).max(248.));
-
                 let mut inspector = div()
                     .flex()
                     .flex_row()
@@ -77,7 +81,8 @@ impl Hub {
                     .when_else(
                         scene,
                         |el| {
-                            el.w(px(inspector_w))
+                            el.w(ui_px(self.panels.inspector))
+                                .flex_none()
                                 .bg(p.panel)
                                 .border_l_1()
                                 .border_color(p.border)
@@ -88,7 +93,6 @@ impl Hub {
                         el.absolute().right_0().top_0().bottom_0().occlude()
                     });
 
-                // Blender-style vertical icon rail attached flush to the left edge of the sidebar!
                 if scene {
                     let side_rail = if robot {
                         let has_unwired = self.model.sim_config.unwired_component_count() > 0;
@@ -160,7 +164,14 @@ impl Hub {
                                     .child(section_title),
                             )
                             .child(div().flex_1())
-                            .child(button("hide", "close", "", p, cx, Self::toggle_inspector)),
+                            .child(
+                                button("hide", "close", "", p, cx, Self::toggle_inspector).tooltip(
+                                    |w, cx| {
+                                        gpui_component::tooltip::Tooltip::new("Hide inspector")
+                                            .build(w, cx)
+                                    },
+                                ),
+                            ),
                     );
                 }
 
@@ -335,7 +346,10 @@ impl Hub {
     }
     fn status(&self, p: Palette, cx: &Context<Self>) -> Div {
         let m = &self.model;
-        let active_task = m.active_task();
+        // An open terminal already shows build progress and cancellation.
+        let active_task = m
+            .active_task()
+            .filter(|task| !(m.terminal.open && task.terminal_job && task.cancellable));
         let fallback_state = if let Some(tab) = m
             .field
             .tabs
@@ -357,11 +371,7 @@ impl Hub {
         } else {
             m.feedback.latest().unwrap_or((&fallback_state, false))
         };
-        let unread_errors = if m.terminal.open {
-            0
-        } else {
-            m.terminal.snapshot().unread_errors
-        };
+        let unread_errors = m.terminal.unread_errors();
         let term_open = m.terminal.open;
         let term_bar = button("term", "terminal", "Terminal", p, cx, |h| {
             h.model.terminal.toggle()
@@ -407,12 +417,7 @@ impl Hub {
                     div()
                         .w(ui_px(136.))
                         .flex_none()
-                        .child(feedback_ui::progress_bar(
-                            task.fraction,
-                            p,
-                            p.raised,
-                            5.,
-                        )),
+                        .child(feedback_ui::progress_bar(task.fraction, p, p.raised, 5.)),
                 )
                 .when(cancellable, |el| {
                     el.child(

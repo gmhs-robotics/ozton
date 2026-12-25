@@ -66,17 +66,7 @@ pub(super) fn background(
         move |bounds, _, cx| {
             handle
                 .update(cx, |hub, cx| {
-                    let editor = &mut hub.model.behaviors;
-                    let v = &mut editor.view;
-                    if v.bounds.size != bounds.size && v.fitted {
-                        let old = v.size();
-                        v.bounds = bounds;
-                        v.offset += (v.size() - old) * 0.5;
-                        cx.notify()
-                    }
-                    v.bounds = bounds;
-                    if !v.fitted && v.size().min_element() > 0. {
-                        editor.fit();
+                    if hub.model.behaviors.set_canvas_bounds(bounds) {
                         cx.notify()
                     }
                 })

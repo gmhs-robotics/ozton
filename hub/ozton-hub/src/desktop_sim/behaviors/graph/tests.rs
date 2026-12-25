@@ -14,6 +14,27 @@ fn editor() -> Editor {
 }
 
 #[test]
+fn resizing_refits_until_manual_navigation() {
+    let mut e = editor();
+    e.add("Start", Op::Elapsed { seconds: 0. });
+    e.fit();
+    let wide = e.view.bounds;
+    let fitted = e.view.zoom;
+    let mut narrow = wide;
+    narrow.size.width = gpui::px(180.);
+    assert!(e.set_canvas_bounds(narrow));
+    assert!(e.view.zoom < fitted);
+    e.view.zoom_at(Vec2::splat(15.), 1.5);
+    let zoom = e.view.zoom;
+    let focus = e.view.world(e.view.size() * 0.5);
+    e.set_canvas_bounds(wide);
+    assert_eq!(zoom, e.view.zoom);
+    assert!(focus.abs_diff_eq(e.view.world(e.view.size() * 0.5), 0.001));
+    e.fit();
+    assert_eq!(fitted, e.view.zoom);
+}
+
+#[test]
 fn drag_rewire_disconnect_and_reject_cycles() {
     let mut e = editor();
     e.add("Start", Op::Elapsed { seconds: 0. });
