@@ -1,6 +1,7 @@
 //! Interactive replay controls, plots and native 3D viewport.
 use std::collections::HashMap;
 
+pub(crate) use camera_presets::DriverSide;
 pub(crate) use scene_view::SceneView;
 pub(crate) use timeline::PLAYBACK_SPEEDS;
 pub(crate) use view_cube::CubeHit;
@@ -221,8 +222,8 @@ impl Replay {
                     self.top = false;
                 }
                 ui.separator();
-                if ui.toggle(&mut self.follow, "Follow robot") {
-                    self.pan = Vec3::ZERO;
+                if ui.action(true, self.follow, "Follow robot") {
+                    self.toggle_robot_follow();
                 }
             });
         });
@@ -247,18 +248,9 @@ impl Replay {
         });
     }
     fn driver_views(&mut self, ui: &mut Form) {
-        // Eye height and clearance beyond the 12 ft field are practice defaults.
-        for (name, eye) in [
-            ("Red W", vec3(-2.35, 1.6, 0.0)),
-            ("Blue E", vec3(2.35, 1.6, 0.0)),
-            ("Red S", vec3(0.0, 1.6, 2.35)),
-            ("Blue N", vec3(0.0, 1.6, -2.35)),
-        ] {
-            if ui.button(name) {
-                self.scene_view = Some(SceneView::Field);
-                self.follow = false;
-                self.top = false;
-                self.orbit_from_camera(eye, -eye.normalize());
+        for side in DriverSide::ALL {
+            if ui.button(side.label()) {
+                self.driver_view(side);
             }
         }
     }
@@ -314,6 +306,7 @@ impl Replay {
     }
 }
 
+mod camera_presets;
 mod inspector;
 mod joints;
 mod navigation;
