@@ -101,7 +101,7 @@ impl Localization {
 
 impl Localization<FieldBoundary> {
     /// Select the field map and contact perimeter without replacing the shared handle.
-    pub fn set_field(&self, field: &impl ozton_field::Field) -> Result<(), LocalizationError> {
+    pub fn set_field(&self, field: &impl ozton_game::Field) -> Result<(), LocalizationError> {
         let map = field
             .surface_map()
             .ok_or(LocalizationError::InvalidFieldConfig)?;

@@ -26,7 +26,7 @@ fn physical_drops_share_stock_and_reset_cleanly() {
     w.step(0.01, false);
     assert!(w.pieces[n].pos_m[2] < z);
     assert!(w.pieces[n].pos_m[0] > 1.7);
-    assert_eq!(w.evaluate_score(false).unwrap().placed_pins, 5);
+    assert_eq!(details(&w.evaluate_score(false).unwrap()).placed_pins, 5);
     w.reset_world(start);
     assert_eq!(w.pieces.len(), n);
     w.set_competition(competition::DRIVER, None);
@@ -41,7 +41,7 @@ fn skills_only_uses_red_loaders_and_has_no_auton_awards() {
     w.game_action("north_blue").unwrap();
     assert!(w.pieces.last().unwrap().pos_m[0] < -1.7);
     let sc = w.evaluate_score(true).unwrap();
-    assert_eq!(sc.placed_pins, 0);
+    assert_eq!(details(&sc).placed_pins, 0);
     assert_eq!((sc.red_auton_bonus, sc.blue_auton_bonus), (0, 0));
     assert_eq!(sc.mode, MatchMode::CodingSkills);
     w.set_competition(competition::DRIVER, None);
@@ -66,7 +66,7 @@ fn collision_with_an_overhanging_finger_rotates_a_free_bar() {
     assert!(contact && angle > std::f64::consts::FRAC_PI_3);
     assert!(height > 0.008 && height < 0.013);
     assert_eq!(
-        world.evaluate_score(false).unwrap().toggle_states[&world.toggles[0].quadrant],
+        details(&world.evaluate_score(false).unwrap()).toggle_states[&world.toggles[0].quadrant],
         ToggleState::Red
     );
     assert!(world.toggles[1..].iter().all(|t| t.angle_rad.abs() < 1e-6));
@@ -78,7 +78,7 @@ fn pressing_into_the_support_cannot_drive_the_axle_through_the_seat() {
     let (contact, angle, _) = observe_strike(&mut world);
     assert!(contact && angle < std::f64::consts::FRAC_PI_3);
     assert_eq!(
-        world.evaluate_score(false).unwrap().toggle_states[&world.toggles[0].quadrant],
+        details(&world.evaluate_score(false).unwrap()).toggle_states[&world.toggles[0].quadrant],
         ToggleState::Neutral
     );
 }
@@ -141,7 +141,10 @@ fn a_touched_or_rotating_bar_grants_no_ownership() {
     w.toggles[0].axle_offset_m[2] = 0.005;
     let score = w.evaluate_score(false).unwrap();
     assert_eq!(score.blue_score, 0);
-    assert_eq!(score.toggle_offsets_m[&w.toggles[0].quadrant][2], 0.005);
+    assert_eq!(
+        details(&score).toggle_offsets_m[&w.toggles[0].quadrant][2],
+        0.005
+    );
     w.toggles[0].axle_offset_m[2] = 0.;
     w.toggles[0].axle_speed_mps = 0.2;
     assert_eq!(w.evaluate_score(false).unwrap().blue_score, 0);

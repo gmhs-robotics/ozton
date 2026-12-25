@@ -536,7 +536,7 @@ version = "0.4.0"
 dependencies = [
  "ozton-diagnostics",
  "ozton-drivetrain",
- "ozton-field",
+ "ozton-game",
  "ozton-localization",
  "ozton-macros",
  "ozton-math",
@@ -567,9 +567,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "ozton-field"
+name = "ozton-game"
 version = "0.4.0"
 dependencies = [
+ "glam 0.29.3",
  "gltf",
  "ozton-math",
  "ozton-physics",
@@ -586,7 +587,7 @@ version = "0.4.0"
 dependencies = [
  "glam 0.29.3",
  "ozton-diagnostics",
- "ozton-field",
+ "ozton-game",
  "ozton-log",
  "ozton-math",
 ]
@@ -625,7 +626,7 @@ dependencies = [
  "glam 0.29.3",
  "ozton-diagnostics",
  "ozton-drivetrain",
- "ozton-field",
+ "ozton-game",
  "ozton-localization",
  "ozton-log",
  "ozton-math",
@@ -658,7 +659,7 @@ version = "0.4.0"
 dependencies = [
  "ozton-diagnostics",
  "ozton-drivetrain",
- "ozton-field",
+ "ozton-game",
  "ozton-localization",
  "ozton-log",
  "ozton-math",

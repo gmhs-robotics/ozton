@@ -50,7 +50,7 @@ impl Editor {
             }
         }
         // Keep short branches beside their first consumer so a wire does not
-        // disappear behind a longer branch (e.g. Phase beside the last Stack).
+        // disappear behind a longer branch (e.g. Phase beside the last item).
         let mut next = std::collections::HashMap::new();
         for n in order.into_iter().rev() {
             let depth = next.get(&n.id).copied().unwrap_or(depths[&n.id]);

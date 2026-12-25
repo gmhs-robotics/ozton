@@ -1,27 +1,24 @@
 use super::*;
 
-/// Extract the scalar competition score from a `ScoreBreakdown` given route & field context.
-pub fn extract_competition_score(
-    score: Option<&ScoreBreakdown>,
-    field_id: &str,
-    route: &str,
-) -> f64 {
+/// Extract the scalar competition score from a `ScoreRecord` given route & field context.
+pub fn extract_competition_score(score: Option<&ScoreRecord>, field_id: &str, route: &str) -> f64 {
     let Some(sb) = score else {
         return 0.0;
     };
-    let lower_field = field_id.to_ascii_lowercase();
-    let lower_route = route.to_ascii_lowercase();
-    if lower_field.contains("skills")
-        || matches!(sb.mode, MatchMode::CodingSkills | MatchMode::DriverSkills)
+    let game = ozton_sim_core::games::ProjectGame::find(&sb.game_id);
+    // Older callers may only supply a layout alongside the totals.
+    if game.is_none()
+        && FieldRegistry::builtin(field_id).is_some_and(|layout| {
+            matches!(
+                layout.mode,
+                ozton_sim_core::MatchMode::DriverSkills | ozton_sim_core::MatchMode::CodingSkills
+            )
+        })
     {
-        f64::from(sb.skills_score)
-    } else if lower_route.contains("red") {
-        f64::from(sb.red_score)
-    } else if lower_route.contains("blue") {
-        f64::from(sb.blue_score)
-    } else {
-        f64::from(sb.red_score.max(sb.blue_score).max(sb.skills_score))
+        return f64::from(sb.skills_score);
     }
+    let points = game.map_or_else(|| sb.points_for_route(route), |g| g.objective(sb, route));
+    f64::from(points)
 }
 
 /// Compute composite autonomous optimization objective:

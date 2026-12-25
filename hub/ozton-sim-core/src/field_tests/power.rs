@@ -14,7 +14,7 @@ fn inspection_counts_declared_motors_and_flags_unverified_drive_paths() {
             joint_id: None,
         });
     }
-    let findings = crate::games::ProjectGame::Override.inspect_robot(&bot);
+    let findings = crate::games::ProjectGame::default().inspect_robot(&bot);
     let decision = |rule: &str| findings.iter().find(|r| r.rule == rule).unwrap().decision;
     assert_eq!(decision("R10"), Decision::Fail);
     assert_eq!(decision("R11"), Decision::Review);
@@ -52,7 +52,7 @@ fn raised_rollers_require_review_instead_of_failing_drive_inspection() {
         });
     }
     let inspect = |robot: &SimRobotSpec| {
-        crate::games::ProjectGame::Override
+        crate::games::ProjectGame::default()
             .inspect_robot(robot)
             .into_iter()
             .find(|f| f.rule == "R11")

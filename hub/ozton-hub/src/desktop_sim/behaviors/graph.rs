@@ -4,7 +4,9 @@ mod edit;
 mod interaction;
 mod layout;
 mod quick;
-pub use quick::{controls, Adjustment};
+pub use quick::controls;
+#[cfg(test)]
+use quick::Adjustment;
 pub(crate) mod ports;
 #[cfg(test)]
 mod tests;
@@ -20,7 +22,18 @@ pub fn height(n: &Node) -> f32 {
     OUTPUT
         + ROW * ports::inputs(n).len() as f32
         + 17.
-        + if controls(&n.op).is_empty() { 0. } else { 30. }
+        + if !matches!(
+            n.op,
+            Op::GameItem { .. }
+                | Op::During { .. }
+                | Op::Action { .. }
+                | Op::Elapsed { .. }
+                | Op::Near { .. }
+        ) {
+            0.
+        } else {
+            30.
+        }
 }
 pub fn endpoint(n: &Node, port: Socket) -> Vec2 {
     position(n)

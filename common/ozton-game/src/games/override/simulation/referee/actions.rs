@@ -2,6 +2,14 @@
 use super::*;
 
 impl Referee for Judge {
+    fn observe_frame(&mut self, frame: &Frame<'_>) {
+        crate::Referee::observe(self, frame);
+    }
+    fn score_frame(&self, f: &Frame<'_>, auton: bool) -> crate::simulation::field::ScoreRecord {
+        let mut score = Self::score(f, auton);
+        crate::Referee::adjudicate(self, f, &mut score);
+        score.into()
+    }
     fn slides(&self, field: &FieldSpec) -> Vec<SlideSpec> {
         loaders::slides(field)
     }

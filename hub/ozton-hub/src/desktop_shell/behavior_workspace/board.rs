@@ -4,7 +4,7 @@ impl Hub {
         &self,
         p: Palette,
         active: &[String],
-        mut stack_form: Option<Div>,
+        mut item_form: Option<Div>,
         cx: &Context<Self>,
     ) -> Div {
         let editor = &self.model.behaviors;
@@ -18,10 +18,18 @@ impl Hub {
             .child(wires::background(editor, p, active, cx));
         for n in editor.ordered() {
             let selected = editor.selected == n.id;
-            let mut card = cards::card(n, view, p, selected, active.contains(&n.id), cx);
+            let mut card = cards::card(
+                editor.game,
+                n,
+                view,
+                p,
+                selected,
+                active.contains(&n.id),
+                cx,
+            );
             if selected {
-                if let Some(form) = stack_form.take() {
-                    card = card.child(cards::stack_editor(n, view, p, form));
+                if let Some(form) = item_form.take() {
+                    card = card.child(cards::item_editor(n, view, p, form));
                 }
             }
             board = board.child(card);
@@ -30,7 +38,7 @@ impl Hub {
             let msg = if editor.name.is_empty() {
                 "Choose + New profile above to get started."
             } else {
-                "Shift+A → Conditions → Phase, then add a Stack and a Release."
+                "Use Shift+A to add a condition or action."
             };
             board = board.child(
                 div()
@@ -48,27 +56,30 @@ impl Hub {
                             .child("Build a behavior"),
                     )
                     .child(div().text_color(p.dim).child(msg))
-                    .when(!editor.name.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .id("starter-chain")
-                                .bg(p.accent)
-                                .text_color(p.on_action)
-                                .rounded_md()
-                                .px_3()
-                                .py_2()
-                                .cursor_pointer()
-                                .child("Insert a two-drop example")
-                                .on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(|h, _, _, cx| {
-                                        cx.stop_propagation();
-                                        h.model.behaviors.starter();
-                                        cx.notify()
-                                    }),
-                                ),
-                        )
-                    }),
+                    .when(
+                        !editor.name.is_empty() && editor.game.item_node().is_some(),
+                        |el| {
+                            el.child(
+                                div()
+                                    .id("starter-chain")
+                                    .bg(p.accent)
+                                    .text_color(p.on_action)
+                                    .rounded_md()
+                                    .px_3()
+                                    .py_2()
+                                    .cursor_pointer()
+                                    .child("Insert a game example")
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|h, _, _, cx| {
+                                            cx.stop_propagation();
+                                            h.model.behaviors.starter();
+                                            cx.notify()
+                                        }),
+                                    ),
+                            )
+                        },
+                    ),
             );
         }
         for button in [MouseButton::Left, MouseButton::Middle, MouseButton::Right] {

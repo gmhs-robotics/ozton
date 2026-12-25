@@ -1,7 +1,7 @@
 //! Uniform robot operations (`Route` and `driver`) and `RunContext`.
 use std::{future::Future, pin::Pin, rc::Rc};
 
-use ozton_field::{Alliance, FieldTransform, Perimeter, Setup, Side};
+use ozton_game::{Alliance, FieldTransform, Perimeter, Setup, Side};
 use vexide::competition::CompetitionMode;
 
 /// Competition context passed uniformly to both autonomous routes and driver control.
@@ -30,8 +30,8 @@ impl Default for RunContext {
 
 impl RunContext {
     #[cfg(feature = "override")]
-    pub const fn override_field(self) -> ozton_field::override_game::OverrideField {
-        ozton_field::override_game::OverrideField::new(self.perimeter, self.setup)
+    pub const fn override_field(self) -> ozton_game::override_game::OverrideField {
+        ozton_game::override_game::OverrideField::new(self.perimeter, self.setup)
     }
 }
 
@@ -148,7 +148,7 @@ impl<R: 'static, E: 'static> Route<R, E> {
     #[cfg(feature = "override")]
     #[must_use]
     pub const fn mirror_override(mut self) -> Self {
-        self.mirror = Some(ozton_field::override_game::OverrideField::transform);
+        self.mirror = Some(ozton_game::override_game::OverrideField::transform);
         self
     }
 

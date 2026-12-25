@@ -53,8 +53,8 @@ pub(super) fn parse_pose_jitter(raw: &str) -> (f64, f64, f64) {
     (dx, dy, dh)
 }
 
-fn resolve_auto_start() -> Option<(f64, RunMode)> {
-    let mode = RunMode::resolve(|key| settings().get(key).map(str::to_owned))
+fn resolve_auto_start(game: ozton_sim_core::games::ProjectGame) -> Option<(f64, RunMode)> {
+    let mode = RunMode::resolve(game, |key| settings().get(key).map(str::to_owned))
         .expect("invalid OZTON_SIM_TIMING JSON");
     match mode {
         RunMode::Disabled => None,
@@ -107,14 +107,14 @@ impl SimWorld {
             }
         }
 
-        let field_id = ozton_sim_core::games::ProjectGame::read(&cwd)
-            .and_then(|game| {
-                game.resolve(
-                    route,
-                    settings().get("OZTON_SIM_FIELD"),
-                    pose_spec.and_then(|p| p.field_id.as_deref()),
-                )
-            })
+        let game = ozton_sim_core::games::ProjectGame::read(&cwd)
+            .unwrap_or_else(|e| panic!("[ozton-sim] invalid project game: {e}"));
+        let field_id = game
+            .resolve(
+                route,
+                settings().get("OZTON_SIM_FIELD"),
+                pose_spec.and_then(|p| p.field_id.as_deref()),
+            )
             .unwrap_or_else(|e| panic!("[ozton-sim] invalid project game: {e}"))
             .id;
 
@@ -185,7 +185,7 @@ impl SimWorld {
             .get("OZTON_SIM_DURATION_S")
             .and_then(|s| s.parse::<f64>().ok());
         let verbose = settings().get("OZTON_SIM_VERBOSE").is_some();
-        let auto_start = resolve_auto_start();
+        let auto_start = resolve_auto_start(game);
         let ipc = IpcClient::connect();
 
         let behavior = super::behavior::Session::load(&cwd, route, seed);

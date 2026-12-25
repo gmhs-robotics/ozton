@@ -15,7 +15,7 @@ mod goal;
 use ozton_analysis::log;
 use ozton_log::Decoder;
 use ozton_sim_core::{
-    FieldRegistry, MatchMode, PhysicsParams, ScoreBreakdown, SensorKind, SimRng, SimRobotSpec,
+    FieldRegistry, PhysicsParams, ScoreRecord, SensorKind, SimRng, SimRobotSpec,
     competition::RunMode,
     protocol::{
         CMD_QUIT, FrameDecoder, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG, MSG_PIECES,

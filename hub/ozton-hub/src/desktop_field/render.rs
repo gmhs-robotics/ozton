@@ -3,8 +3,8 @@ use std::path::Path;
 
 use ozton_sim_core::field::judging::Finding;
 
-use super::{Data, Source, tab::Telemetry};
-use crate::{App, desktop_replay::Replay, scene, sim_events};
+use super::{tab::Telemetry, Data, Source};
+use crate::{desktop_replay::Replay, scene, sim_events, App};
 
 impl Replay {
     pub(crate) fn render_data(
@@ -83,8 +83,11 @@ impl App {
         };
         for tab in &mut self.field.tabs {
             if matches!(tab.source, Source::Camera(_)) {
-                self.geometry_cache
-                    .prepare_camera_field(&mut tab.geometry, &mut self.feedback);
+                self.geometry_cache.prepare_camera_field(
+                    &mut tab.geometry,
+                    project.map(|p| p.game).unwrap_or_default(),
+                    &mut self.feedback,
+                );
                 continue;
             }
             let Some(Data::Telemetry(data)) = &tab.data else {

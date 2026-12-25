@@ -16,6 +16,7 @@ use super::{FieldRegistry, Form, Path, PathBuf, SimRobotSpec};
 
 #[derive(Default)]
 pub(crate) struct Editor {
+    pub game: super::ProjectGame,
     root: Option<PathBuf>,
     saved: Library,
     draft: Library,
@@ -35,6 +36,13 @@ pub(crate) struct Editor {
     pub preview: preview::Preview,
 }
 impl Editor {
+    pub fn set_game(&mut self, game: super::ProjectGame) {
+        if self.game != game {
+            self.game = game;
+            self.field = None;
+            self.preview = Default::default();
+        }
+    }
     pub fn dirty(&self) -> bool {
         self.draft != self.saved
     }
@@ -58,6 +66,13 @@ impl Editor {
     }
     pub fn load(&mut self) {
         let Some(root) = &self.root else { return };
+        match super::ProjectGame::read(root) {
+            Ok(game) => self.game = game,
+            Err(error) => {
+                self.notice = error;
+                return;
+            }
+        }
         match Library::load(root) {
             Ok(lib) => {
                 self.saved = lib.clone();

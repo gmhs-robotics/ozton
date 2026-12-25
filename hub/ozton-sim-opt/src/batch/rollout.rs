@@ -48,14 +48,13 @@ pub(super) fn run_single_rollout_with_profiles(
 ) -> Result<RolloutOutcome, OptError> {
     use ozton_sim_core::local_socket::{UnixListener, UnixStream, temp_root};
 
-    ozton_sim_core::games::ProjectGame::read(req.project_root)
-        .and_then(|game| game.layout(req.field_id))
-        .map_err(OptError::Sim)?;
+    let game = ozton_sim_core::games::ProjectGame::read(req.project_root).map_err(OptError::Sim)?;
+    game.layout(req.field_id).map_err(OptError::Sim)?;
     if !req.duration_s.is_finite() {
         return Err(OptError::Sim("duration must be finite".into()));
     }
     let duration_s = (req.duration_s.clamp(1.0, 360.0) * 100.).round() / 100.;
-    let mode = RunMode::resolve(|key| {
+    let mode = RunMode::resolve(game, |key| {
         req.env_overrides
             .get(key)
             .cloned()
@@ -131,6 +130,7 @@ pub(super) fn run_single_rollout_with_profiles(
 
     let clock =
         crate::recording::SimulationClock::new(req.robot_spec.map(|spec| spec.name.as_str()))?
+            .with_game(game)
             .with_field(settings.get("OZTON_SIM_FIELD").unwrap_or(req.field_id));
     let mut metadata = Vec::new();
     clock.encode_source(&mut metadata)?;
@@ -195,7 +195,7 @@ pub(super) fn run_single_rollout_with_profiles(
     let mut frames = FrameDecoder::with_capacity(16_384);
     let mut tmp = [0u8; 16_384];
     let mut truth = Vec::<TruthSnapshot>::with_capacity(2048);
-    let mut latest_score: Option<ScoreBreakdown> = None;
+    let mut latest_score: Option<ScoreRecord> = None;
     let mut expects_route = false;
     let mut completed_event: Option<String> = None;
     let mut stopped_event: Option<String> = None;

@@ -57,7 +57,7 @@ impl Options {
                 return Err(
                     "Use auto, auton, driver, match, coding_skills, driver_skills or disabled"
                         .into(),
-                )
+                );
             }
         };
         let stress = match args.get(offset + 1).map(String::as_str) {
@@ -249,10 +249,8 @@ pub fn import_onshape(url: &str, project_root: &Path) -> Result<Value, String> {
 
 /// List competition layouts for Hub projects.
 pub fn fields() -> Value {
-    let entries: Vec<Value> = ozton_sim_core::games::ProjectGame::default()
-        .layouts()
+    let entries: Vec<Value> = ozton_sim_core::games::ids()
         .iter()
-        .map(|l| &l.id)
         .map(|&id| match FieldRegistry::resolve(id) {
             Ok((_, spec)) => json!({
                 "id": id,

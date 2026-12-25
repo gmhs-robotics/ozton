@@ -5,7 +5,7 @@ use Op::*;
 use super::*;
 pub(super) fn tint(op: &Op, p: Palette) -> Rgba {
     match op {
-        Stack { .. } | Sequence { .. } | Curve { .. } => p.yellow,
+        GameItem { .. } | Sequence { .. } | Curve { .. } => p.yellow,
         Op::Action { .. } | Partner { .. } => p.green,
         Assert { .. } | Fail { .. } => p.danger,
         Group { .. }
@@ -29,6 +29,7 @@ pub(super) fn color(k: Kind, p: Palette) -> Rgba {
     }
 }
 pub(super) fn card(
+    game: ozton_sim_core::games::ProjectGame,
     n: &Node,
     view: &graph::View,
     p: Palette,
@@ -94,7 +95,7 @@ pub(super) fn card(
                 .items_center()
                 .text_size(unit(12.))
                 .text_color(p.muted)
-                .child(div().truncate().child(subtitle(&n.op))),
+                .child(div().truncate().child(subtitle(game, &n.op))),
         );
     let mut row = div()
         .absolute()
@@ -105,7 +106,7 @@ pub(super) fn card(
         .flex()
         .gap(unit(3.))
         .text_size(unit(11.));
-    for &(label, action) in graph::controls(&n.op) {
+    for (label, action) in graph::controls(game, &n.op) {
         let id = n.id.clone();
         row = row.child(
             div()
@@ -179,12 +180,7 @@ pub(super) fn card(
     card
 }
 
-pub(super) fn stack_editor(
-    n: &Node,
-    view: &graph::View,
-    p: Palette,
-    form: Div,
-) -> impl IntoElement {
+pub(super) fn item_editor(n: &Node, view: &graph::View, p: Palette, form: Div) -> impl IntoElement {
     let at = view.screen(graph::position(n));
     let size = view.size();
     let card_height = graph::height(n) * view.zoom;
@@ -193,7 +189,7 @@ pub(super) fn stack_editor(
     let above = below < 260. && at.y > below;
     let available = if above { at.y } else { below };
     div()
-        .id(SharedString::from(format!("stack-editor-{}", n.id)))
+        .id(SharedString::from(format!("item-editor-{}", n.id)))
         .absolute()
         .when(above, |el| {
             el.bottom(px(card_height) - px(1.)).rounded_t_lg()

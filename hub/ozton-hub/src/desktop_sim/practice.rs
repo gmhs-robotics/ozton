@@ -151,7 +151,7 @@ impl Sim {
             }
             if self.mode == SimMode::Match {
                 ui.separator();
-                super::timing::controls(ui, mode, &mut self.practice.timing);
+                super::timing::controls(self.game, ui, mode, &mut self.practice.timing);
             }
         });
 

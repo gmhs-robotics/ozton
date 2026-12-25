@@ -1,3 +1,5 @@
+use ozton_sim_core::MatchMode;
+
 use super::*;
 
 fn dummy_outcome(
@@ -28,11 +30,11 @@ fn dummy_outcome(
         final_pose: None,
         completed_event: completed.then(|| "Completed route".into()),
         events: Vec::new(),
-        score: Some(ScoreBreakdown {
-            field_id: "override_skills".into(),
+        score: Some(ScoreRecord {
+            field_id: "test_skills".into(),
             mode: MatchMode::CodingSkills,
             skills_score,
-            ..ScoreBreakdown::default()
+            ..ScoreRecord::default()
         }),
         log_path: None,
         stop_reason: (!completed).then(|| "Timed out".into()),
@@ -75,9 +77,9 @@ fn objective_scoring_and_candidate_ranking() {
     let slow_colliding = dummy_outcome(1, true, 18.0, 1.5, 24);
     let incomplete = dummy_outcome(1, false, 25.0, 0.0, 10);
 
-    let obj_fast = score_rollout_objective(&fast_high, "override_skills", "skills");
-    let obj_slow = score_rollout_objective(&slow_colliding, "override_skills", "skills");
-    let obj_inc = score_rollout_objective(&incomplete, "override_skills", "skills");
+    let obj_fast = score_rollout_objective(&fast_high, "test_skills", "skills");
+    let obj_slow = score_rollout_objective(&slow_colliding, "test_skills", "skills");
+    let obj_inc = score_rollout_objective(&incomplete, "test_skills", "skills");
 
     assert!((obj_fast - (240.0 + 100.0 - 12.0)).abs() < 1e-9);
     assert!((obj_slow - (240.0 + 100.0 - 18.0 - 30.0)).abs() < 1e-9);
@@ -97,7 +99,7 @@ fn objective_scoring_and_candidate_ranking() {
     let ranked = rank_candidates(
         &candidates,
         vec![vec![incomplete], vec![fast_high]],
-        "override_skills",
+        "test_skills",
         "skills",
     );
     assert_eq!(ranked[0].candidate_index, 1);

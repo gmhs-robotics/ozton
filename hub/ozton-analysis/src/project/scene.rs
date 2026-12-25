@@ -13,7 +13,8 @@ pub struct Config {
     pub robot_center_right_m: f32,
     pub robot_center_forward_m: f32,
     pub clockwise_heading: bool,
-    pub override_goals: bool,
+    #[serde(alias = "override_goals")]
+    pub game_fixtures: bool,
     pub sensors: BTreeMap<String, Mount>,
     pub obstacles: Vec<Obstacle>,
     pub asset_dir: Option<String>,
@@ -52,7 +53,7 @@ impl Default for Config {
             robot_center_right_m: 0.0,
             robot_center_forward_m: 0.0,
             clockwise_heading: false,
-            override_goals: true,
+            game_fixtures: true,
             sensors: BTreeMap::new(),
             obstacles: Vec::new(),
             asset_dir: None,
@@ -63,6 +64,12 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn set_game(&mut self, game: ozton_sim_core::games::ProjectGame) {
+        [self.width_m, self.length_m] = game.half_extents_m().map(|v| (2. * v) as f32);
+        self.game_fixtures = true;
+        self.initial_objects = true;
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if ![
             self.width_m,

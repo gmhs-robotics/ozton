@@ -1,34 +1,43 @@
+use ozton_sim_core::games::ProjectGame;
+
 use super::*;
-use crate::desktop_sim::override_game;
 
 #[derive(Clone, Copy)]
 pub enum Adjustment {
     Phase(Phase),
-    Pin,
-    Cup,
-    Flip,
-    Swap,
+    Game(&'static str),
     Step(f64),
 }
-pub fn controls(op: &Op) -> &'static [(&'static str, Adjustment)] {
+pub fn controls(game: ProjectGame, op: &Op) -> Vec<(&'static str, Adjustment)> {
     use Adjustment::*;
     match op {
-        Op::During { .. } => &[
+        Op::During { .. } => vec![
             ("Autonomous", Phase(super::Phase::Autonomous)),
             ("Driver", Phase(super::Phase::Driver)),
         ],
-        Op::Stack { .. } => &[("Pin", Pin), ("Cup", Cup), ("Flip", Flip), ("Swap", Swap)],
+        Op::GameItem { .. } => game
+            .item_node()
+            .into_iter()
+            .flat_map(|node| node.adjustments.iter().map(|&id| (id, Game(id))))
+            .collect(),
         Op::Action { .. } | Op::Elapsed { .. } => {
-            &[("− 0.1 s", Step(-0.1)), ("+ 0.1 s", Step(0.1))]
+            vec![("− 0.1 s", Step(-0.1)), ("+ 0.1 s", Step(0.1))]
         }
-        Op::Near { .. } => &[("− 5 cm", Step(-0.05)), ("+ 5 cm", Step(0.05))],
-        _ => &[],
+        Op::Near { .. } => vec![("− 5 cm", Step(-0.05)), ("+ 5 cm", Step(0.05))],
+        _ => vec![],
     }
 }
 
 impl Editor {
     pub fn starter(&mut self) {
         if self.name.is_empty() || !self.nodes().is_empty() {
+            return;
+        }
+        let Some(node) = self.game.item_node() else {
+            return;
+        };
+        let items = (node.starter)(self.preview.west);
+        if items.is_empty() {
             return;
         }
         self.view.cancel();
@@ -38,12 +47,8 @@ impl Editor {
                 phase: Phase::Driver,
             },
         );
-        for cup in [false, true] {
-            let mut item = override_game::default_item(self.preview.west);
-            if cup {
-                override_game::adjust_stack(&mut item, Adjustment::Cup);
-            }
-            self.add("Stack", Op::Stack { item });
+        for item in items {
+            self.add(node.label, Op::GameItem { item });
         }
         self.add(
             "Release",
@@ -55,8 +60,11 @@ impl Editor {
             },
         );
         let nodes = &mut self.draft.profiles.get_mut(&self.name).unwrap().nodes;
-        nodes[2].inputs = vec![nodes[1].id.clone()];
-        nodes[3].inputs = vec![nodes[0].id.clone(), nodes[2].id.clone()];
+        let end = nodes.len() - 1;
+        for i in 2..end {
+            nodes[i].inputs = vec![nodes[i - 1].id.clone()];
+        }
+        nodes[end].inputs = vec![nodes[0].id.clone(), nodes[end - 1].id.clone()];
         self.selected = nodes[1].id.clone();
         self.arrange();
     }
@@ -84,7 +92,11 @@ impl Editor {
             (Op::Elapsed { seconds }, Adjustment::Step(d)) => {
                 *seconds = step(*seconds, d).clamp(0., 3600.)
             }
-            (Op::Stack { item }, a) => override_game::adjust_stack(item, a),
+            (Op::GameItem { item }, Adjustment::Game(id)) => {
+                if let Some(node) = self.game.item_node() {
+                    (node.adjust)(item, id)
+                }
+            }
             _ => {}
         }
     }

@@ -6,7 +6,7 @@ pub(super) fn analyze_rollout_capture(
     field_id: &str,
     session: &log::Session,
     truth: &[TruthSnapshot],
-    score: Option<ScoreBreakdown>,
+    score: Option<ScoreRecord>,
     completed_event: Option<String>,
     stop_reason: Option<String>,
     duration_s: f64,

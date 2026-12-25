@@ -2,6 +2,7 @@ use Op::*;
 
 use super::*;
 pub(super) fn edit(
+    game: ozton_sim_core::games::ProjectGame,
     ui: &mut Form,
     op: &mut Op,
     field: Option<&FieldSpec>,
@@ -17,7 +18,7 @@ pub(super) fn edit(
                 ui.choice(phase, Phase::Driver, "Driver");
             });
         }
-        Stack { .. } => {}
+        GameItem { .. } => {}
         Group { profile, output } => {
             ui.weak("Reuse a condition and its inputs from another profile.");
             ui.menu(format!("Condition · {profile}/{output}"), |ui| {
@@ -125,7 +126,7 @@ pub(super) fn edit(
                         preview.piece += 1;
                     }
                 });
-                preview.show_stack(ui, &items[preview.piece]);
+                preview.show_item(game, ui, &items[preview.piece]);
             }
             let weighted = *order == Order::Weighted || !weights.is_empty();
             if weighted {
@@ -137,7 +138,9 @@ pub(super) fn edit(
             for (i, item) in items.iter_mut().enumerate() {
                 ui.scope(i, |ui| {
                     ui.section(format!("Piece {}", i + 1), false, |ui| {
-                        super::super::override_game::sequence_item(ui, item);
+                        if let Some(node) = game.item_node() {
+                            (node.edit)(ui, item);
+                        }
                         if *order == Order::Weighted {
                             ui.number(&mut weights[i], None, "weight");
                         }
@@ -168,7 +171,9 @@ pub(super) fn edit(
                 }
             }
             if ui.button("Add piece") {
-                items.push(super::super::override_game::default_item(preview.west));
+                if let Some(node) = game.item_node() {
+                    items.push((node.default_item)(preview.west));
+                }
                 if weighted {
                     weights.push(1.);
                 }

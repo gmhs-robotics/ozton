@@ -1,13 +1,5 @@
 //! Orthographic views recorded through the same asynchronous GPU worker as Field.
-use ozton_sim_core::{engineering::loader, games::override_game::loaders::Status};
-
-use super::{
-    super::{
-        override_game::{self, DropPlan},
-        Sim,
-    },
-    *,
-};
+use super::{super::Sim, *};
 use crate::{
     desktop_geometry::Geometry,
     render3d::*,
@@ -20,8 +12,8 @@ struct Revision {
     pose: [f32; 3],
     layout: FieldLayout,
     west: bool,
-    plan: Option<DropPlan>,
-    isolated_stack: bool,
+    plan: Option<serde_json::Value>,
+    isolated_item: bool,
 }
 
 #[derive(Default)]
@@ -34,7 +26,7 @@ pub struct Preview {
     pub origin: [f32; 2],
     pub span: f32,
     pub start: bool,
-    pub stack_loader: bool,
+    pub release_preview: bool,
     pub piece: usize,
     pub drawing: bool,
     pub stroke: bool,
@@ -42,7 +34,7 @@ pub struct Preview {
 }
 
 impl Editor {
-    fn preview_plan(&self) -> Option<DropPlan> {
+    fn preview_plan(&self) -> Option<serde_json::Value> {
         let find = |id: &str| self.nodes().iter().find(|n| n.id == id);
         let mut n = find(&self.selected)?;
         if matches!(n.op, Op::Curve { .. }) {
@@ -54,10 +46,10 @@ impl Editor {
         }
         if matches!(n.op, Op::Action { .. }) {
             let Some(input) = n.inputs.get(1).and_then(|id| find(id)) else {
-                return serde_json::from_value(override_game::default_item(self.preview.west)).ok();
+                return Some((self.game.item_node()?.default_item)(self.preview.west));
             };
             n = input;
-            // The first linked stack is released first.
+            // The first linked item is released first.
             for _ in 0..self.nodes().len() {
                 let Some(prev) = n.inputs.first().and_then(|id| find(id)) else {
                     break;
@@ -66,15 +58,15 @@ impl Editor {
             }
         }
         let item = match &n.op {
-            Op::Stack { item } => item.clone(),
+            Op::GameItem { item } => item.clone(),
             Op::Sequence { items, .. } => items
                 .get(self.preview.piece)
                 .or_else(|| items.first())?
                 .clone(),
-            Op::Curve { .. } => override_game::default_item(self.preview.west),
+            Op::Curve { .. } => (self.game.item_node()?.default_item)(self.preview.west),
             _ => return None,
         };
-        serde_json::from_value(item).ok()
+        Some(item)
     }
 
     pub fn render_preview(
@@ -89,8 +81,12 @@ impl Editor {
             Sim::field_layout,
         );
         let west = sim.map_or_else(
-            || layout == FieldLayout::Skills || self.route.to_ascii_lowercase().contains("red"),
-            Sim::west_loader,
+            || {
+                self.game
+                    .item_node()
+                    .is_some_and(|node| (node.west_side)(self.layout().id, &self.route, None))
+            },
+            Sim::west_side,
         );
         self.preview.west = west;
         let pose = sim.map_or_else(
@@ -119,7 +115,7 @@ impl Editor {
             layout,
             west,
             plan: self.preview_plan(),
-            isolated_stack: self.selected_stack() && !self.preview.stack_loader,
+            isolated_item: self.selected_item() && !self.preview.release_preview,
         };
         let preview = &mut self.preview;
         let Some((_, field)) = &self.field else {
@@ -155,16 +151,19 @@ impl Editor {
                     scene::draw_field(&geometry.cfg, assets, layout);
                     robot();
                 });
-            if let Some(plan) = revision.plan {
-                let release = plan.raised_preview(west, field.wall_height_m);
+            if let Some(release) = revision
+                .plan
+                .as_ref()
+                .and_then(|plan| (self.game.item_node()?.preview)(plan, west, field.wall_height_m))
+            {
                 let pieces = release
                     .pieces
                     .iter()
                     .enumerate()
                     .map(|(i, p)| scene::DynamicPiece::from_spec(i, p))
                     .collect::<Vec<_>>();
-                if revision.isolated_stack && !pieces.is_empty() {
-                    preview.stack_scene(scenes, assets, &pieces, ui.p.deep);
+                if revision.isolated_item && !pieces.is_empty() {
+                    preview.item_scene(scenes, assets, &pieces, ui.p.deep);
                 } else if let Some(piece) = pieces.first() {
                     let inward = if west { 1. } else { -1. };
                     let span = (piece.z_m + 0.2).max(0.72);
@@ -180,23 +179,17 @@ impl Editor {
                         projection: Projection::Orthographics,
                         fovy: span,
                         aspect: Some(1.),
-                        z_near: 2. - loader::HALF_WIDTH as f32,
+                        z_near: 2. - release.clip_m,
                         z_far: 2. + span,
                         ..Default::default()
                     };
-                    let score = ozton_sim_core::ScoreBreakdown {
-                        loaders: Some(Status {
-                            heights_m: [loader::STROKE; 4],
-                            controls: None,
-                        }),
-                        ..Default::default()
-                    };
+                    let score = release.score;
                     preview
                         .side
                         .submit(scenes, u64::MAX - 1, [576; 2], 1., ui.p.deep, || {
                             set_camera(&side, effects());
                             assets.draw_field_dynamic(&pieces);
-                            assets.draw_bars(Some(&score));
+                            assets.draw_moving(Some(&score));
                             robot();
                         });
                 }
@@ -213,4 +206,4 @@ impl Editor {
 }
 
 mod controls;
-mod stack;
+mod item;

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use ozton_field::catalog::vision;
+use ozton_game::catalog::vision;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]

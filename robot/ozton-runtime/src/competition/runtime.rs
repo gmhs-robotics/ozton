@@ -2,7 +2,7 @@
 
 use std::{fmt::Display, time::Duration};
 
-use ozton_field::{Alliance, Setup, Side};
+use ozton_game::{Alliance, Setup, Side};
 use ozton_localization::{Localization, field::Boundary};
 use ozton_tracking::{ProvidesDriveEncoders, Tracking, TrackingSources, TrackingSystem};
 use ozton_ui::{RouteChoice, RouteSelector, RouteUi, menu::ExpectedPort};
@@ -222,7 +222,7 @@ impl<R: 'static, E: Display + 'static> Runtime<R, E> {
         if let Some(route) = self.selected_route() {
             RunContext {
                 mode: CompetitionMode::Driver,
-                mirror: ozton_field::FieldTransform::Identity,
+                mirror: ozton_game::FieldTransform::Identity,
                 ..route.context
             }
         } else {

@@ -83,7 +83,7 @@ The simulated Brain’s calendar date and time use the host’s current UTC cloc
 
 ## Referee and field actions
 
-Each Ozton project uses one VEX game. Override is the current game (`game: "override"` in `ozton.json`) and the default for older projects. Each run can use **Perimeter only**, **Override Match**, or **Override Skills**. Set the physical layout before starting a simulation. For USB and replay, the layout picker in **Field → Display** controls the field shown.
+Choose the project game in **Robot → Model → Field defaults**. Hub lists the games compiled into this build. Override is the current game (`game: "override"` in `ozton.json`) and the default for older projects. Each run can use **Perimeter only**, **Override Match**, or **Override Skills**. Set the physical layout before starting a simulation. For USB and replay, the layout picker in **Field → Display** controls the field shown.
 
 With **Scoring** enabled in **Field → Display**, **Field → Control → Game referee** shows the simulator's running score and rule findings. Scrubbing a simulator recording shows the score and findings available at that time. After the run, the referee reports the settled score or flags an uncertain end state for review. Scoring requires simulator physics and a matching game layout. Open **Robot → Inspection** for model dimensions and motor checks.
 
@@ -91,7 +91,7 @@ The referee implements deterministic checks from the [Override v2.2 manual](http
 
 Rule callouts point to the affected robot part, scoring object, or field fixture in the 3D view. A zone entry shows the zone boundary and a vertical projection from the intersecting part to its clipped footprint. An autonomous-line contact highlights the painted line's relevant edge. A toggle scored neutral at a scoring cutoff shows the reason at the toggle. Use **Robot → Inspection** for the starting-size check. The cyan box shows the allowed size and the finding-colored box shows the measured robot envelope.
 
-Each season module in `common/ozton-field/src/games` supplies its field layouts, referee, and robot inspection. Add the season to `ProjectGame` to make those layouts available to projects. The referee records positions, outlines, and sizing envelopes with its findings, so the Hub can draw evidence from any registered game using the same 3D overlay.
+Each season module in `common/ozton-game/src/games` supplies its field layouts, referee, and robot inspection. Register its `Season` implementation in `GAMES` to expose its layouts, controls, score panel, behavior items and CAD scene. Recordings identify the game independently of the open project. If the game is unavailable, Hub can still read match totals and referee findings. The referee records positions, outlines, and sizing envelopes with its findings, so the Hub can draw evidence from any registered game using the same 3D overlay.
 
 ### Run a match or Skills challenge
 
@@ -174,11 +174,11 @@ The single-robot referee estimates standard event scores. It flags situations th
 
 ### Adding a game
 
-Create a sibling of `override` under `common/ozton-field/src/games`. Implement `ozton_field::Game` to define the mode, initial layout, observations and score. Implement `ozton_field::Referee` for match history. Call `observe` once per physics step and `adjudicate` on a fresh score for display or recording. Start each run with `new_referee`.
+Create a sibling of `override` under `common/ozton-game/src/games`. Implement `ozton_game::Game` to define the mode, initial layout, observations and score. Implement `ozton_game::Referee` for match history. Call `observe` once per physics step and `adjudicate` on a fresh score for display or recording. Start each run with `new_referee`.
 
 With the `simulation` feature enabled, implement `CompetitionField` to connect the game to Hub and register its layouts in `ProjectGame`. The existing recording format uses Override's pieces and score breakdown. Provide an adapter for different data and rendering support for new fixtures. Give convex zones stable IDs. The engine measures projections and contacts each physics step and checks release clearance before committing actions. Unscored fields can use the defaults.
 
-Run `cargo test --locked -p ozton-field --features simulation` from the repository root to check game logic and the example in the `Game` documentation.
+Run `cargo test --locked -p ozton-game --features simulation` from the repository root to check game logic and the example in the `Game` documentation.
 
 ## Import your own Onshape robot
 

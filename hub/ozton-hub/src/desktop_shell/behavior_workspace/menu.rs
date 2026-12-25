@@ -7,7 +7,7 @@ type MenuAction = (&'static str, &'static str, Rgba, fn(&mut Editor));
 fn category(op: &Op) -> &'static str {
     use Op::*;
     match op {
-        Stack { .. } | Sequence { .. } | Curve { .. } | Op::Action { .. } => "Match loading",
+        GameItem { .. } | Sequence { .. } | Curve { .. } | Op::Action { .. } => "Game actions",
         Group { .. } | All | Any | Not | Branch | Edge => "Logic",
         Stable { .. } | Count { .. } | Cooldown { .. } | Elapsed { .. } => "Time & counters",
         Partner { .. } | Assert { .. } | Fail { .. } => "Controller & checks",
@@ -54,12 +54,12 @@ impl Hub {
         }
         let categories = [
             "Conditions",
-            "Match loading",
+            "Game actions",
             "Logic",
             "Time & counters",
             "Controller & checks",
         ];
-        let palette = behaviors::palette(e.preview.west);
+        let palette = behaviors::palette(e.game, e.preview.west);
         let entries = menu.category.map_or(categories.len(), |c| {
             1 + palette.iter().filter(|(_, op)| category(op) == c).count()
         });

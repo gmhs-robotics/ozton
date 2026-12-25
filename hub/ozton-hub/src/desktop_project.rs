@@ -126,6 +126,12 @@ impl App {
         {
             Ok(()) => {
                 self.dirty = false;
+                self.behaviors.set_game(project.game);
+                for sim in self.field.sims() {
+                    if sim.game != project.game {
+                        sim.force_refresh_routes(path.parent());
+                    }
+                }
                 self.succeed("Project saved");
                 true
             }

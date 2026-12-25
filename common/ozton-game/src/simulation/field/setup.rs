@@ -174,7 +174,7 @@ impl CompetitionField for ConfiguredField {
         toggles: &[DynamicToggleState],
         robots: &[RobotScorePose],
         auton_phase: bool,
-    ) -> Option<ScoreBreakdown> {
+    ) -> Option<ScoreRecord> {
         self.base
             .evaluate_score(spec, pieces, toggles, robots, auton_phase)
     }

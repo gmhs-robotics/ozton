@@ -11,7 +11,7 @@ use rapier3d_f64::{
     prelude::SharedShape,
 };
 
-use super::{PhysicsWorld, RobotScorePose, ScoreBreakdown, contact_materials::tag, world};
+use super::{PhysicsWorld, RobotScorePose, ScoreRecord, contact_materials::tag, world};
 use crate::{
     field::judging::*,
     protocol::{COMP_AUTONOMOUS, COMP_DISABLED},
@@ -103,7 +103,7 @@ impl PhysicsWorld {
         };
         self.measure_robot();
         self.read_slides();
-        judge.observe(&self.frame());
+        judge.observe_frame(&self.frame());
         self.drive_slides(judge.as_ref());
         if let Some(release) = judge.pending(&self.frame()) {
             let _ = self.release(judge.as_mut(), release);
@@ -111,26 +111,18 @@ impl PhysicsWorld {
         self.judging.referee = Some(judge);
     }
 
-    pub fn evaluate_score(&self, auton_phase: bool) -> Option<ScoreBreakdown> {
-        // Scoring without a live referee only needs measurements on demand.
-        let mut snapshot;
-        let robot = if self.judging.referee.is_some() {
-            &self.judging.robot
-        } else {
-            snapshot = RobotScorePose::default();
-            self.measure_into(&mut snapshot);
-            &snapshot
-        };
-        let mut score = self.field_impl.evaluate_score(
+    pub fn evaluate_score(&self, auton_phase: bool) -> Option<ScoreRecord> {
+        if let Some(judge) = &self.judging.referee {
+            return Some(judge.score_frame(&self.frame(), auton_phase));
+        }
+        let mut robot = RobotScorePose::default();
+        self.measure_into(&mut robot);
+        self.field_impl.evaluate_score(
             &self.field_spec,
             &self.pieces,
             &self.toggles,
-            std::slice::from_ref(robot),
+            std::slice::from_ref(&robot),
             auton_phase,
-        )?;
-        if let Some(judge) = &self.judging.referee {
-            judge.adjudicate(&self.frame(), &mut score);
-        }
-        Some(score)
+        )
     }
 }

@@ -1,9 +1,11 @@
 use super::*;
 
-pub(super) fn subtitle(op: &Op) -> String {
+pub(super) fn subtitle(game: ozton_sim_core::games::ProjectGame, op: &Op) -> String {
     match op {
         During { phase } => format!("During {phase:?}"),
-        Stack { item } => crate::desktop_sim::override_game::stack_label(item),
+        GameItem { item } => game
+            .item_node()
+            .map_or_else(|| "Unavailable item".into(), |node| (node.describe)(item)),
         Op::Action {
             count: 0,
             interval_s,

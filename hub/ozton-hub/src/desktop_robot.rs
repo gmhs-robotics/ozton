@@ -3,7 +3,7 @@ use std::path::Path;
 
 use ozton_sim_core::SimRobotSpec;
 
-use crate::{App, Form, project};
+use crate::{project, App, Form};
 
 mod inspection;
 mod preview;
@@ -184,7 +184,7 @@ impl App {
                 if let Some(project) = &mut self.project {
                     self.dirty |= self.editor.cad_ui(ui, project, &root, sim_cad);
                     ui.card_section("Field defaults", false, |ui| {
-                        self.dirty |= self.editor.metadata_ui(ui, project);
+                        self.dirty |= self.editor.metadata_ui(ui, project, !sim_running);
                     });
                 }
             }

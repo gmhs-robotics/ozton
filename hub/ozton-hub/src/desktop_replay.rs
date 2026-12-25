@@ -6,7 +6,7 @@ pub(crate) use scene_view::SceneView;
 pub(crate) use timeline::PLAYBACK_SPEEDS;
 pub(crate) use view_cube::CubeHit;
 
-use crate::{Form, render3d::*, scene};
+use crate::{render3d::*, scene, Form};
 
 const HALF_FOV: f32 = 22.5_f32.to_radians();
 const DEFAULT_CAMERA_DISTANCE: f32 = 5.2;
@@ -235,13 +235,18 @@ impl Replay {
             .unwrap_or(scene::FieldLayout::Match)
     }
 
-    pub(crate) fn field_picker(&mut self, ui: &mut Form, recorded: Option<scene::FieldLayout>) {
+    pub(crate) fn field_picker(
+        &mut self,
+        ui: &mut Form,
+        game: ozton_sim_core::games::ProjectGame,
+        recorded: Option<scene::FieldLayout>,
+    ) {
         crate::theme::inspector_control_row(ui, "Field", |ui| {
             ui.menu(self.field_layout(recorded).label(), |ui| {
                 ui.choice(&mut self.layout, None, "Automatic");
-                for layout in ozton_sim_core::games::ProjectGame::default().layouts() {
+                for layout in game.layouts() {
                     if let Some(mode) = crate::sim_events::field_layout(layout.id) {
-                        ui.choice(&mut self.layout, Some(mode), mode.label());
+                        ui.choice(&mut self.layout, Some(mode), layout.label);
                     }
                 }
             });

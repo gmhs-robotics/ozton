@@ -11,7 +11,7 @@ pub use batch::{
     optimize_auton, pose_jitter_for_seed, run_parallel_batch, run_single_rollout,
 };
 pub use host_build::{build_host_sim_binary, build_host_sim_binary_streaming};
-use ozton_sim_core::{PhysicsParams, ScoreBreakdown};
+use ozton_sim_core::{PhysicsParams, ScoreRecord};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -87,7 +87,7 @@ pub struct RolloutOutcome {
     pub completed_event: Option<String>,
     #[serde(default)]
     pub events: Vec<RolloutEvent>,
-    pub score: Option<ScoreBreakdown>,
+    pub score: Option<ScoreRecord>,
     pub log_path: Option<PathBuf>,
     pub stop_reason: Option<String>,
 }

@@ -1,8 +1,11 @@
 use Op::*;
 
 use super::*;
-pub(crate) fn palette(west: bool) -> Vec<(&'static str, Op)> {
-    vec![
+pub(crate) fn palette(
+    game: ozton_sim_core::games::ProjectGame,
+    west: bool,
+) -> Vec<(&'static str, Op)> {
+    let mut entries = vec![
         (
             "Group",
             Group {
@@ -14,12 +17,6 @@ pub(crate) fn palette(west: bool) -> Vec<(&'static str, Op)> {
             "Phase",
             During {
                 phase: Phase::Autonomous,
-            },
-        ),
-        (
-            "Stack",
-            Stack {
-                item: super::super::override_game::default_item(west),
             },
         ),
         ("Elapsed", Elapsed { seconds: 0. }),
@@ -138,5 +135,24 @@ pub(crate) fn palette(west: bool) -> Vec<(&'static str, Op)> {
                 buttons: 0,
             },
         ),
-    ]
+    ];
+    if let Some(node) = game.item_node() {
+        entries.insert(
+            2,
+            (
+                node.label,
+                GameItem {
+                    item: (node.default_item)(west),
+                },
+            ),
+        );
+    } else {
+        entries.retain(|(_, op)| {
+            !matches!(
+                op,
+                Sequence { .. } | Curve { .. } | Action { .. } | Capture { .. } | Contact { .. }
+            )
+        });
+    }
+    entries
 }

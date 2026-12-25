@@ -25,7 +25,7 @@ use crate::{
     components::{BatteryComponent, BrainComponent},
     field::{
         Alliance, CompetitionField, DynamicPieceState, DynamicToggleState, FieldRegistry,
-        FieldSpec, RobotScorePose, ScoreBreakdown,
+        FieldSpec, RobotScorePose, ScoreRecord,
     },
     motor::{MotorGearset, MotorState},
     protocol::{BodyPose, ScreenPlane, TruthSnapshot, WireJoint, WirePiece},

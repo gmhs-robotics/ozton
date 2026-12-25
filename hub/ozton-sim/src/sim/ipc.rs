@@ -10,7 +10,7 @@ pub use ozton_sim_core::protocol::{
     decode_command, encode_display_rgb565, encode_joints, encode_score, encode_stats,
 };
 use ozton_sim_core::{
-    field::ScoreBreakdown,
+    field::ScoreRecord,
     local_socket::UnixStream,
     protocol::{FrameDecoder, encode_frame_in},
 };
@@ -131,7 +131,7 @@ impl IpcClient {
         self.send_frame(MSG_JOINTS, &payload);
     }
 
-    pub fn send_score(&mut self, score: &ScoreBreakdown) {
+    pub fn send_score(&mut self, score: &ScoreRecord) {
         if self.stream.is_none() {
             return;
         }

@@ -75,9 +75,7 @@ fn stress_preserves_physical_checks_and_regulation_stock() {
     assert!(w.behavior_action(&pin, Some([0., 0., -0.5]), true).is_err());
     w.behavior_action(&pin, None, true).unwrap();
     assert!(w.behavior_action(&pin, None, true).is_err());
-    let c = w
-        .evaluate_score(false)
-        .unwrap()
+    let c = details(&w.evaluate_score(false).unwrap())
         .loaders
         .unwrap()
         .controls

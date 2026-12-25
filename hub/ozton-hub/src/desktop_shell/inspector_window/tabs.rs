@@ -21,7 +21,7 @@ use crate::{
 pub(super) fn overview_tab(
     s: &Session,
     t: f64,
-    score: Option<&ozton_sim_core::ScoreBreakdown>,
+    score: Option<&ozton_sim_core::ScoreRecord>,
     sim: Option<&Sim>,
     p: Palette,
 ) -> Vec<AnyElement> {
@@ -332,7 +332,7 @@ pub(super) fn overview_tab(
                             .text_size(ui_px(11.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.accent)
-                            .child("OVERRIDE SKILLS"),
+                            .child("SKILLS"),
                     )
                     .child(
                         div()
@@ -420,55 +420,35 @@ pub(super) fn overview_tab(
                     .into_any_element(),
             );
         }
-        body.push(
-            kv_row(
-                "Placed Pins / Cups",
-                format!("{} / {}", sc.placed_pins, sc.placed_cups),
-                p,
-                p.text,
-            )
-            .into_any_element(),
-        );
-        body.push(
-            kv_row(
-                "Midfield R / B",
-                format!("{} / {}", sc.red_midfield_robots, sc.blue_midfield_robots),
-                p,
-                p.text,
-            )
-            .into_any_element(),
-        );
-        if !sc.toggle_states.is_empty() {
-            let toggles: Vec<AnyElement> = sc
-                .toggle_states
-                .iter()
-                .map(|(q, state)| {
-                    let (tag, col) = match state {
-                        ozton_sim_core::ToggleState::Red => ("R", p.red),
-                        ozton_sim_core::ToggleState::Blue => ("B", p.blue),
-                        ozton_sim_core::ToggleState::Neutral => ("N", p.yellow),
-                    };
-                    let short = match q.as_str() {
-                        "blue_north" => "N",
-                        "blue_east" => "E",
-                        "red_south" => "S",
-                        "red_west" => "W",
-                        other => other,
-                    };
-                    badge(format!("{short}:{tag}"), col).into_any_element()
-                })
-                .collect();
-            body.push(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .pt_1()
-                    .children(toggles)
-                    .into_any_element(),
-            );
+        if let Some(game) = ozton_sim_core::games::ProjectGame::find(&sc.game_id) {
+            let panel = game.panel(&sc.state);
+            for (key, value) in panel.rows {
+                body.push(kv_row(key, value, p, p.text).into_any_element());
+            }
+            if !panel.badges.is_empty() {
+                use ozton_sim_core::field::Alliance;
+                let badges = panel.badges.into_iter().map(|(label, team)| {
+                    badge(
+                        label,
+                        match team {
+                            Some(Alliance::Red) => p.red,
+                            Some(Alliance::Blue) => p.blue,
+                            None => p.yellow,
+                        },
+                    )
+                });
+                body.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .pt_1()
+                        .children(badges)
+                        .into_any_element(),
+                );
+            }
         }
-        sections.push(card("OVERRIDE SCOREBOARD", p, body).into_any_element());
+        sections.push(card("SCOREBOARD", p, body).into_any_element());
     }
 
     // --- System & Session ---

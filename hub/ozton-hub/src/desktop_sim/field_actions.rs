@@ -1,5 +1,5 @@
-//! Live field controls use the simulator’s loader inventory.
-use super::{Form, Sim, ipc::SimCommand};
+//! Live actions supplied by the recorded game.
+use super::{ipc::SimCommand, Form, Sim};
 
 impl Sim {
     pub(super) fn field_actions(&mut self, ui: &mut Form) {
@@ -9,17 +9,13 @@ impl Sim {
             return;
         };
         let report = &score.referee;
-        if report.manual.is_empty() {
-            return;
-        }
         if let Some(bridge) = &self.bridge {
-            if let Some(status) = &score.loaders {
-                super::override_game::controls(ui, &mut self.load_plan, status, |request| {
-                    let payload =
-                        serde_json::to_string(&request).expect("serializable loader controls");
-                    bridge.send(SimCommand::GameAction(payload));
-                });
-            } else if !report.actions.is_empty() {
+            let handled = super::ProjectGame::find(&score.game_id).is_some_and(|game| {
+                game.controls(ui, &mut self.load_plan, &score.state, &|payload| {
+                    bridge.send(SimCommand::GameAction(payload))
+                })
+            });
+            if !handled && !report.actions.is_empty() {
                 ui.panel(|ui| {
                     ui.strong("Field actions");
                     for action in &report.actions {

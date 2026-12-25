@@ -3,9 +3,10 @@
 pub(crate) mod behaviors;
 mod dashboard;
 mod field_actions;
+mod game_ui;
 mod gamepad;
 mod ipc;
-pub(crate) mod override_game;
+use ozton_sim_core::games::ProjectGame;
 mod practice;
 mod timing;
 
@@ -13,9 +14,8 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
-        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc,
+        mpsc, Arc,
     },
     thread,
     time::{Duration, Instant},
@@ -23,11 +23,11 @@ use std::{
 
 pub use ipc::{SimStatus, SimView};
 use ozton_sim_core::{
+    protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
     FieldRegistry, PhysicsParams, SimRobotSpec,
-    protocol::{ControllerInput, SimSpeed as ProtocolSpeed, btn},
 };
 
-use crate::{Form, theme::Palette};
+use crate::{theme::Palette, Form};
 
 const DEFAULT_ROUTES: [&str; 1] = ["default"];
 const CONTROLLER_SEND_INTERVAL: Duration = Duration::from_millis(33);
@@ -135,7 +135,8 @@ pub struct Sim {
     practice: practice::Practice,
     #[cfg(unix)]
     sd_directory: Option<PathBuf>,
-    load_plan: override_game::DropPlan,
+    pub(crate) game: ProjectGame,
+    load_plan: serde_json::Value,
     pads: gamepad::Gamepads,
     ui_controller: ControllerInput,
     last_sent_controllers: [ControllerInput; 2],
@@ -145,7 +146,8 @@ pub struct Sim {
 impl Default for Sim {
     fn default() -> Self {
         Self {
-            layout_id: ozton_sim_core::games::override_game::MATCH.id,
+            game: ProjectGame::default(),
+            layout_id: ProjectGame::default().for_route("").id,
             route_layouts: Default::default(),
             route: "default".into(),
             available_routes: DEFAULT_ROUTES.iter().map(|s| (*s).to_owned()).collect(),
@@ -252,12 +254,14 @@ impl Sim {
         self.layout_id
     }
 
-    pub fn west_loader(&self) -> bool {
-        self.layout_id == ozton_sim_core::games::override_game::SKILLS.id
-            || self.practice.alliance.map_or_else(
-                || self.route.to_ascii_lowercase().contains("red"),
-                |a| a == "red",
+    pub fn west_side(&self) -> bool {
+        self.game.item_node().is_some_and(|node| {
+            (node.west_side)(
+                self.effective_field_id(),
+                &self.route,
+                self.practice.alliance,
             )
+        })
     }
 
     pub fn field_layout(&self) -> crate::scene::FieldLayout {
@@ -268,10 +272,11 @@ impl Sim {
     pub fn select_route(&mut self, route: &str) {
         self.route = route.to_owned();
         self.practice.custom = false;
-        let layout = ozton_sim_core::games::ProjectGame::default().for_route(route);
+        let layout = self.game.for_route(route);
         self.layout_id = self.route_layouts.get(route).copied().unwrap_or(layout.id);
         if let Some(layout) = ozton_sim_core::FieldRegistry::builtin(self.layout_id) {
-            self.practice.timing = timing::preset(layout.mode);
+            self.practice.timing =
+                ozton_sim_core::competition::MatchTiming::preset(self.game, layout.mode);
         }
     }
 
@@ -284,8 +289,17 @@ impl Sim {
     }
 
     pub fn force_refresh_routes(&mut self, root: Option<&Path>) {
-        let changed_project = self.routes_root.as_deref() != root;
+        let game = match root.map(ProjectGame::read).transpose() {
+            Ok(game) => game.unwrap_or_default(),
+            Err(error) => {
+                self.last_error = Some(error);
+                return;
+            }
+        };
+        let changed_project = self.routes_root.as_deref() != root || self.game != game;
         if changed_project {
+            self.game = game;
+            self.load_plan = Default::default();
             self.behaviors = Default::default();
             self.practice = Default::default();
             self.run_locked = false;
@@ -306,7 +320,7 @@ impl Sim {
                     self.practice.fidelity = spec.physics.fidelity;
                 }
 
-                let game = ozton_sim_core::games::ProjectGame::default();
+                let game = self.game;
                 for (name, sp) in &spec.start_poses {
                     if let Ok(layout) = game.resolve(name, None, sp.field_id.as_deref()) {
                         self.route_layouts.insert(name.clone(), layout.id);
@@ -635,8 +649,14 @@ impl Sim {
             .map_err(|e| e.to_string())?;
         let output =
             ozton_sim_core::launch::Output::redirect(&mut cmd).map_err(|e| e.to_string())?;
-        let bridge =
-            ipc::IpcBridge::bind(socket_path, capture_path, robot, self.layout_id, output)?;
+        let bridge = ipc::IpcBridge::bind(
+            socket_path,
+            capture_path,
+            robot,
+            self.game,
+            self.layout_id,
+            output,
+        )?;
         let child = cmd
             .current_dir(root)
             .stderr(Stdio::null())
@@ -781,9 +801,12 @@ impl Sim {
             ui.panel(|ui| {
                 ui.weak("Field layout");
                 ui.row(|ui| {
-                    for layout in ozton_sim_core::games::ProjectGame::default().layouts() {
+                    for layout in self.game.layouts() {
                         if ui.choice(&mut self.layout_id, layout.id, layout.label) {
-                            self.practice.timing = timing::preset(layout.mode);
+                            self.practice.timing = ozton_sim_core::competition::MatchTiming::preset(
+                                self.game,
+                                layout.mode,
+                            );
                         }
                     }
                 });
