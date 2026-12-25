@@ -1,4 +1,5 @@
 use std::{cell::Cell, rc::Rc, sync::Arc};
+
 use ozton_sim_core::field::judging::Finding;
 
 use super::*;
@@ -193,7 +194,8 @@ impl Hub {
         let bounds = pane.bounds.get();
         let mut size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
         let m = &mut self.model;
-        let inspection = id == 0 && m.robot_ui.section == crate::desktop_robot::RobotSection::Inspection;
+        let inspection =
+            id == 0 && m.robot_ui.section == crate::desktop_robot::RobotSection::Inspection;
         let inspection_findings = if inspection {
             let root = m.root().map(std::path::Path::to_path_buf);
             let game = m.project.as_ref().map(|project| project.game);
@@ -228,6 +230,9 @@ impl Hub {
                     }
                 }
                 (_, Some(Data::Telemetry(data))) => {
+                    if data.streaming && tab.replay.follow_live && data.viewport.is_some() {
+                        w.request_animation_frame();
+                    }
                     let show_handle = matches!(&tab.source, Source::Simulation(sim) if !sim.locked())
                         && data.scene_session(tab.replay.follow_live).is_none();
                     scene_key = Some(FieldSceneState {
@@ -309,14 +314,14 @@ impl Hub {
                             Some(Data::Telemetry(data)) => {
                                 if tab.replay.current_scene(tab.default_view()) == SceneView::Robot
                                 {
-                                    if let (Some(session), Some(robot)) =
-                                        (&data.session, tab.geometry.robot())
-                                    {
+                                    if let Some(robot) = tab.geometry.robot() {
+                                        let live = data.sample_viewport(&tab.replay);
                                         tab.replay.render_robot(
                                             rect,
-                                            session,
+                                            data.session.as_deref(),
                                             &tab.geometry.cfg,
                                             robot,
+                                            live.as_deref(),
                                         );
                                         return;
                                     }
@@ -333,7 +338,9 @@ impl Hub {
                                     );
                                     return;
                                 }
-                                if let Some((matrix, findings)) = tab.replay.render_data(rect, data, &tab.geometry) {
+                                if let Some((matrix, findings)) =
+                                    tab.replay.render_data(rect, data, &tab.geometry)
+                                {
                                     pane.pending_matrix = Some(matrix);
                                     pane.pending_findings = findings;
                                 }

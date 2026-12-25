@@ -97,6 +97,7 @@ impl SimWorld {
 
     pub(super) fn process_commands(&mut self, now_ms: f64) {
         let cmds = self.ipc.poll_commands();
+        let mut sample_scene = false;
         for cmd in cmds {
             match cmd {
                 HubCommand::SetCompetition(flags) => {
@@ -107,6 +108,7 @@ impl SimWorld {
                     self.comp_status = flags;
                     self.update_competition();
                 }
+                HubCommand::SampleScene => sample_scene = true,
                 HubCommand::GameAction(id) => self.game_action(&id),
                 HubCommand::Touch(x, y) => {
                     self.touch_queue.push_back(PendingTouch {
@@ -160,6 +162,12 @@ impl SimWorld {
                     std::process::exit(0);
                 }
             }
+        }
+        if sample_scene {
+            let truth = self
+                .physics
+                .truth_snapshot(self.elapsed_us(), self.comp_status);
+            self.ipc.send_live_scene(&self.physics, truth);
         }
     }
 }

@@ -8,7 +8,7 @@ use crate::{
     desktop_geometry::Geometry,
     desktop_live::Live,
     desktop_replay::{Replay, SceneView},
-    desktop_sim::Sim,
+    desktop_sim::{LiveViewport, Sim},
     desktop_tasks::Loaded,
     log, scene,
 };
@@ -73,6 +73,7 @@ pub(crate) enum Data {
 pub(crate) struct Telemetry {
     pub session: Option<Arc<log::Session>>,
     live_scene: Option<Arc<log::Session>>,
+    pub viewport: Option<Arc<LiveViewport>>,
     pub report: Option<Arc<Value>>,
     pub streaming: bool,
     pub simulator: bool,
@@ -95,6 +96,16 @@ impl Telemetry {
         let session = self.scene_session(replay.follow_live)?;
         let layout = replay.field_layout(self.layout);
         crate::sim_events::competition_score_at(session, replay.t, Some(layout))
+    }
+
+    pub fn sample_viewport(
+        &self,
+        replay: &Replay,
+    ) -> Option<Arc<ozton_sim_core::protocol::LiveScene>> {
+        if self.streaming && replay.follow_live {
+            return self.viewport.as_ref()?.sample();
+        }
+        None
     }
 
     pub fn scene_session(&self, follow_live: bool) -> Option<&log::Session> {
@@ -152,6 +163,7 @@ impl Tab {
                     session: history.map(|v| Arc::clone(&v.session)),
                     report: history.map(|v| Arc::clone(&v.report)),
                     live_scene: view.and_then(|v| v.live_scene.clone()),
+                    viewport: sim.live_viewport(),
                     streaming: sim.running(),
                     simulator: true,
                     layout: Some(sim.field_layout()),

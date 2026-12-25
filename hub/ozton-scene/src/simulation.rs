@@ -10,7 +10,7 @@ use glam::{Mat4, Vec3, vec3};
 use ozton_analysis::log::{Row, Session};
 use ozton_sim_core::{
     ScoreRecord,
-    protocol::{BodyPose, ScreenPlane},
+    protocol::{BodyPose, ScreenPlane, TruthSnapshot},
 };
 pub use ozton_sim_opt::recording::*;
 
@@ -23,6 +23,19 @@ pub struct TruthPose3D {
     pub heading: f32,
     pub pitch: f32,
     pub roll: f32,
+}
+
+impl From<TruthSnapshot> for TruthPose3D {
+    fn from(snapshot: TruthSnapshot) -> Self {
+        Self {
+            x: snapshot.x_m as f32,
+            y: snapshot.y_m as f32,
+            z: snapshot.z_m as f32,
+            heading: snapshot.heading_rad as f32,
+            pitch: snapshot.pitch_rad as f32,
+            roll: snapshot.roll_rad as f32,
+        }
+    }
 }
 
 impl TruthPose3D {
@@ -152,21 +165,23 @@ pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
     if list.is_empty() {
         return None;
     }
-    Some(
-        list.into_iter()
-            .enumerate()
-            .filter(|(_, p)| p.active)
-            .map(|(index, p)| DynamicPiece {
-                index,
-                kind_code: p.kind_code,
-                variant: p.variant,
-                x_m: p.x_m,
-                y_m: p.y_m,
-                z_m: p.z_m,
-                q: p.quat_mq,
-            })
-            .collect(),
-    )
+    Some(pieces_from_wire(&list))
+}
+
+pub fn pieces_from_wire(list: &[ozton_sim_core::WirePiece]) -> Vec<DynamicPiece> {
+    list.iter()
+        .enumerate()
+        .filter(|(_, p)| p.active)
+        .map(|(index, p)| DynamicPiece {
+            index,
+            kind_code: p.kind_code,
+            variant: p.variant,
+            x_m: p.x_m,
+            y_m: p.y_m,
+            z_m: p.z_m,
+            q: p.quat_mq,
+        })
+        .collect()
 }
 
 pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreRecord> {

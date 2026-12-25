@@ -16,38 +16,65 @@ impl Replay {
         let cfg = &geometry.cfg;
         let assets = geometry.assets.as_deref();
         let robot = geometry.robot();
-        if let Some(session) = data.scene_session(self.follow_live) {
-            let frame = ozton_scene::replay::Frame::at(session, self.t);
-            if let Some(truth) = frame.truth().filter(|_| data.simulator) {
-                let layout = self.field_layout(data.layout);
-                let pieces = (data.layout == Some(layout))
-                    .then(|| frame.pieces())
-                    .flatten();
-                let score = data.field_state(self);
-                let matrix = self.render_sim(
-                    rect,
-                    data.session.as_deref(),
-                    cfg,
-                    assets,
-                    robot,
-                    data.layout,
-                    pieces.as_deref(),
-                    Some(truth.pose),
-                    scene::registered_estimate(session, self.t),
-                    frame.bodies().as_ref(),
-                    score.as_ref(),
-                    sim_events::screen_plane_at(session, self.t),
-                    truth.colliding,
-                )?;
-                let findings = score
-                    .filter(|_| self.scoring)
-                    .map_or_else(Vec::new, |score| score.referee.findings);
-                return Some((matrix, findings));
-            }
-            if frame.estimate().is_some() || !data.streaming {
-                self.render(rect, session, cfg, assets, robot);
-                return None;
-            }
+        let session = data.scene_session(self.follow_live);
+        let frame = session.map(|session| ozton_scene::replay::Frame::at(session, self.t));
+        let live = data.sample_viewport(self);
+        let truth = live
+            .as_ref()
+            .map(|live| (live.truth.into(), live.truth.colliding))
+            .or_else(|| {
+                frame
+                    .filter(|_| data.simulator)?
+                    .truth()
+                    .map(|truth| (truth.pose, truth.colliding))
+            });
+        if let Some((pose, colliding)) = truth {
+            let layout = self.field_layout(data.layout);
+            let pieces = if data.layout == Some(layout) {
+                live.as_ref()
+                    .map(|live| ozton_scene::simulation::pieces_from_wire(&live.pieces))
+                    .or_else(|| frame?.pieces())
+            } else {
+                None
+            };
+            let recorded_bodies;
+            let bodies = if let Some(live) = &live {
+                Some(&live.bodies)
+            } else {
+                recorded_bodies = frame.and_then(|frame| frame.bodies());
+                recorded_bodies.as_ref()
+            };
+            let screen_plane = if let Some(live) = &live {
+                live.truth.screen_plane
+            } else {
+                session.and_then(|s| sim_events::screen_plane_at(s, self.t))
+            };
+            let score = data.field_state(self);
+            let matrix = self.render_sim(
+                rect,
+                data.session.as_deref(),
+                cfg,
+                assets,
+                robot,
+                data.layout,
+                pieces.as_deref(),
+                Some(pose),
+                session.and_then(|s| scene::registered_estimate(s, self.t)),
+                bodies,
+                score.as_ref(),
+                screen_plane,
+                colliding,
+            )?;
+            let findings = score
+                .filter(|_| self.scoring)
+                .map_or_else(Vec::new, |score| score.referee.findings);
+            return Some((matrix, findings));
+        }
+        if let Some(session) = session
+            .filter(|_| frame.and_then(|frame| frame.estimate()).is_some() || !data.streaming)
+        {
+            self.render(rect, session, cfg, assets, robot);
+            return None;
         }
         self.render_live(
             rect,

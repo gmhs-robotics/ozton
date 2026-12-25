@@ -21,6 +21,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) use ipc::LiveViewport;
 pub use ipc::{SimStatus, SimView};
 use ozton_sim_core::{
     protocol::{btn, ControllerInput, SimSpeed as ProtocolSpeed},
@@ -356,6 +357,10 @@ impl Sim {
 
     pub fn capture_path(&self) -> Option<&Path> {
         Some(self.bridge.as_ref()?.capture_path.as_path())
+    }
+
+    pub(crate) fn live_viewport(&self) -> Option<Arc<LiveViewport>> {
+        Some(Arc::clone(&self.bridge.as_ref()?.viewport))
     }
 
     pub fn view(&self) -> Option<Arc<SimView>> {

@@ -2,9 +2,11 @@
 
 mod display;
 mod frame;
+mod live_scene;
 
 pub use display::{decode_display_rgba, encode_display_rgb565, rgb565_to_rgba8, rgb888_to_rgb565};
 pub use frame::{FrameDecoder, encode_frame, encode_frame_in};
+pub use live_scene::LiveScene;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -22,6 +24,7 @@ pub const MSG_BODIES: u8 = 0x07;
 pub const MSG_STATS: u8 = 0x08;
 pub const MSG_OZLOG: u8 = 0x09;
 pub const MSG_STDOUT: u8 = 0x0a;
+pub const MSG_LIVE_SCENE: u8 = 0x0b;
 
 /// Rigid body pose in the simulator's Z-up field frame.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -62,6 +65,7 @@ pub const CMD_RECHARGE_BATTERY: u8 = 0x18;
 pub const CMD_COOL_MOTORS: u8 = 0x19;
 pub const CMD_SET_FIDELITY: u8 = 0x1A;
 pub const CMD_GAME_ACTION: u8 = 0x1B;
+pub const CMD_SAMPLE_SCENE: u8 = 0x1C;
 
 // V5 competition-control flags carried by SET_COMP and TruthSnapshot.
 pub const COMP_DISABLED: u32 = 1 << 0;
@@ -197,6 +201,7 @@ impl ControllerInput {
 #[derive(Clone, Debug)]
 pub enum HubCommand {
     GameAction(String),
+    SampleScene,
     SetCompetition(u32),
     Touch(i16, i16),
     ResetPose(f64, f64, f64),
@@ -349,11 +354,17 @@ pub struct WirePiece {
 }
 
 impl WirePiece {
+    const WIRE_LEN: usize = 32;
+
+    fn batch_len(count: u16) -> usize {
+        2 + usize::from(count) * Self::WIRE_LEN
+    }
+
     pub fn encode_batch(pieces: &[Self]) -> Vec<u8> {
-        let count = pieces.len().min(u16::MAX as usize);
-        let mut payload = Vec::with_capacity(2 + count * 32);
-        payload.extend_from_slice(&(count as u16).to_le_bytes());
-        for p in pieces.iter().take(count) {
+        let count = u16::try_from(pieces.len()).unwrap_or(u16::MAX);
+        let mut payload = Vec::with_capacity(Self::batch_len(count));
+        payload.extend_from_slice(&count.to_le_bytes());
+        for p in pieces.iter().take(usize::from(count)) {
             let kind_flags = (p.kind_code & 0x7F) | if p.active { 0x80 } else { 0x00 };
             let moved_flag = u16::from(p.moved);
             payload.push(kind_flags);
@@ -374,13 +385,13 @@ impl WirePiece {
             return Vec::new();
         }
         let count = u16::from_le_bytes([b[0], b[1]]) as usize;
-        let avail = (b.len().saturating_sub(2)) / 32;
+        let avail = (b.len() - 2) / Self::WIRE_LEN;
         let n = count.min(avail);
         let mut out = Vec::with_capacity(n);
         let f32_at =
             |s: &[u8], i: usize| f32::from_le_bytes(s[i..i + 4].try_into().unwrap_or([0; 4]));
         for idx in 0..n {
-            let rec = &b[2 + idx * 32..2 + (idx + 1) * 32];
+            let rec = &b[2 + idx * Self::WIRE_LEN..2 + (idx + 1) * Self::WIRE_LEN];
             let kind_flags = rec[0];
             out.push(Self {
                 kind_code: kind_flags & 0x7F,
@@ -460,6 +471,7 @@ pub fn decode_command(kind: u8, body: &[u8]) -> Option<HubCommand> {
         CMD_RECHARGE_BATTERY => Some(HubCommand::RechargeBattery),
         CMD_COOL_MOTORS => Some(HubCommand::CoolMotors),
         CMD_RESET_WORLD => Some(HubCommand::ResetWorld),
+        CMD_SAMPLE_SCENE if body.is_empty() => Some(HubCommand::SampleScene),
         CMD_QUIT => Some(HubCommand::Quit),
         _ => None,
     }
