@@ -9,15 +9,19 @@ impl Judge {
             return;
         }
         self.next_check = f.time_s + 0.02;
-        if let Some(p) = f.pieces.iter().find(|p| {
-            p.active
-                && (0..2).any(|i| {
-                    p.pos_m[i].abs()
-                        > f.field.half_extents_m[i]
-                            + f.field.wall_thickness_m
-                            + p.radius_m.hypot(p.half_len_m)
-                })
-        }) {
+        let skills = is_skills(f.field.mode);
+        // RSC1 permits objects to leave the Skills field.
+        if !skills
+            && let Some(p) = f.pieces.iter().find(|p| {
+                p.active
+                    && (0..2).any(|i| {
+                        p.pos_m[i].abs()
+                            > f.field.half_extents_m[i]
+                                + f.field.wall_thickness_m
+                                + p.radius_m.hypot(p.half_len_m)
+                    })
+            })
+        {
             self.located(
                 f,
                 "SG4",
@@ -38,10 +42,12 @@ impl Judge {
                         f,
                         "SG10",
                         Decision::Review,
-                        "A placed object left a neutral goal. Check the cause.",
+                        "An object left a neutral goal. Check attribution and whether it was simply a failed placement (Q&A 3250).",
                     );
                 }
-                if f.phase == Phase::Driver
+                // Skills has no Endgame (Q&A 3242).
+                if !skills
+                    && f.phase == Phase::Driver
                     && f.remaining_ms.is_some_and(|t| t <= 10_000)
                     && now.is_some_and(|g| f.field.goals[g].quadrant.is_none())
                 {

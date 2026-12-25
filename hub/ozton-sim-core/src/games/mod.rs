@@ -24,7 +24,7 @@ pub const LAYOUTS: &[Layout] = &[
     override_game::SKILLS,
     Layout {
         id: "empty",
-        label: "Empty 12x12",
+        label: "Perimeter only",
         aliases: &["calibration_arena", "practice"],
         mode: MatchMode::Practice,
         create: || Box::new(EmptyField),

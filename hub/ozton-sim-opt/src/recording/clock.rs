@@ -6,6 +6,7 @@ use ozton_log::{self as wire, Value};
 pub struct SimulationClock {
     clock_id: String,
     robot: Option<String>,
+    field_id: Option<String>,
 }
 
 impl SimulationClock {
@@ -15,7 +16,13 @@ impl SimulationClock {
         Ok(Self {
             clock_id: format!("{:032x}", u128::from_be_bytes(bytes)),
             robot: robot.map(str::to_owned),
+            field_id: None,
         })
+    }
+
+    pub fn with_field(mut self, field_id: &str) -> Self {
+        self.field_id = Some(field_id.to_owned());
+        self
     }
 
     pub fn write_header(&self, mut file: impl io::Write) -> io::Result<()> {
@@ -46,6 +53,11 @@ impl SimulationClock {
                 self.robot
                     .as_deref()
                     .map(|name| ("robot", Value::Text(name))),
+            )
+            .chain(
+                self.field_id
+                    .as_deref()
+                    .map(|id| ("field", Value::Text(id))),
             ),
         )?;
         out.extend(packet);

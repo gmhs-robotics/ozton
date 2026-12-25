@@ -75,11 +75,28 @@ pub(crate) struct Telemetry {
     live_scene: Option<Arc<log::Session>>,
     pub report: Option<Arc<Value>>,
     pub streaming: bool,
+    pub simulator: bool,
     pub fallback_pose: Option<[f32; 3]>,
     pub layout: Option<scene::FieldLayout>,
 }
 
 impl Telemetry {
+    pub fn score(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreBreakdown> {
+        if !replay.scoring {
+            return None;
+        }
+        self.field_state(replay)
+    }
+
+    pub fn field_state(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreBreakdown> {
+        if !self.simulator {
+            return None;
+        }
+        let session = self.scene_session(replay.follow_live)?;
+        let layout = replay.field_layout(self.layout);
+        crate::sim_events::override_score_at(session, replay.t, Some(layout))
+    }
+
     pub fn scene_session(&self, follow_live: bool) -> Option<&log::Session> {
         if let Some(scene) = self.live_scene.as_deref().filter(|scene| {
             follow_live
@@ -116,6 +133,10 @@ impl Tab {
                 })
             }
             Source::Replay { run, index } => Some(Telemetry {
+                simulator: run
+                    .sessions
+                    .get(*index)
+                    .is_some_and(|s| s.streams.contains_key(crate::sim_events::SIM_POSE_STREAM)),
                 layout: run
                     .sessions
                     .get(*index)
@@ -132,6 +153,7 @@ impl Tab {
                     report: history.map(|v| Arc::clone(&v.report)),
                     live_scene: view.and_then(|v| v.live_scene.clone()),
                     streaming: sim.running(),
+                    simulator: true,
                     layout: Some(sim.field_layout()),
                     fallback_pose: Some(sim.start_pose().map(|v| v as f32)),
                 })

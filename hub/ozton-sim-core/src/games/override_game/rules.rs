@@ -67,13 +67,16 @@ impl Judge {
                 || Some(Mark::contact(*p)),
             );
         }
+        // Q&A 3370 identifies the Skills start as Red Quadrant 1 at the red station.
+        let legal_contact = |p: [f64; 2]| side(team, p) > 0. && (!skills || p[0] < -p[1].abs());
         let floor = r
             .contacts
             .iter()
-            .any(|(c, _)| matches!(c,Contact::Floor(p) if side(team,*p)>0.));
-        let wall = r.contacts.iter().any(|(c,_)|{
-            matches!(c, Contact::Wall(p) if side(team, *p) > 0. && (!skills || p[0] < -p[1].abs()))
-        });
+            .any(|(c, _)| matches!(c, Contact::Floor(p) if legal_contact(*p)));
+        let wall = r
+            .contacts
+            .iter()
+            .any(|(c, _)| matches!(c, Contact::Wall(p) if legal_contact(*p)));
         if !floor || !wall {
             self.record(
                 f,

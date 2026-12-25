@@ -53,11 +53,14 @@ fn projection_uses_individual_solids_at_any_height() {
     let sc = world.evaluate_score(false).unwrap();
     assert_eq!(sc.blue_midfield_robots, 1);
     assert_eq!(sc.blue_score, 18);
-    for (rule, decision) in [
-        ("R3", Decision::Fail),
-        ("SG2", Decision::Violation),
-        ("SG3", Decision::Violation),
-    ] {
+    assert!(
+        crate::games::ProjectGame::default()
+            .inspect_robot(&bot)
+            .iter()
+            .any(|r| r.rule == "R3" && r.decision == Decision::Fail)
+    );
+    assert!(!sc.referee.findings.iter().any(|r| r.rule == "R3"));
+    for (rule, decision) in [("SG2", Decision::Violation), ("SG3", Decision::Violation)] {
         assert!(
             sc.referee
                 .findings

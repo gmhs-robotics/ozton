@@ -1,6 +1,7 @@
 mod companion_menu;
 mod layout;
 mod panes;
+mod referee;
 mod source_controls;
 use super::{Source, SplitMode, Workspace};
 use crate::{App, Form, Page};
@@ -36,6 +37,7 @@ impl App {
                 self.source_controls(ui, id);
                 if let Some(tab) = self.field.tab_mut(id) {
                     tab.summary_inspector(ui);
+                    tab.game_section(ui);
                     tab.control_section(ui);
                 }
             }

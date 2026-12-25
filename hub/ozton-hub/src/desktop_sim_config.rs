@@ -7,15 +7,16 @@ use std::{
 
 use ozton_robot::Robot;
 use ozton_sim_core::{
-    components::mechanical::rubber_band::{RubberBand, RubberBandModel, RubberBandSpec},
     CadConnector, RobotCadBundle, SimRobotSpec,
+    components::mechanical::rubber_band::{RubberBand, RubberBandModel, RubberBandSpec},
+    field::judging::Finding,
+    games::ProjectGame,
 };
 use ozton_sim_onshape::{ImportReport, PreparedImport};
 
 use crate::{
-    desktop_journal,
+    Form, desktop_journal,
     desktop_robot::{RobotInteraction, RobotSelection},
-    Form,
 };
 
 mod assignments;
@@ -35,6 +36,7 @@ pub struct SimConfigPanel {
     revision: u64,
     bundle: Option<RobotCadBundle>,
     spec: Option<SimRobotSpec>,
+    inspection: Option<(ProjectGame, Vec<Finding>)>,
     compile_error: Option<String>,
     saved_bundle: Option<RobotCadBundle>,
     onshape_url: String,
@@ -97,6 +99,21 @@ impl SimConfigPanel {
         (self.spec.as_ref(), self.revision)
     }
 
+    pub fn robot_inspection(&mut self, root: &Path, game: ProjectGame) -> Option<&[Finding]> {
+        self.ensure_loaded(root);
+        let spec = self.spec.as_ref()?;
+        if self
+            .inspection
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != game)
+        {
+            self.inspection = Some((game, game.inspect_robot(spec)));
+        }
+        self.inspection
+            .as_ref()
+            .map(|(_, findings)| findings.as_slice())
+    }
+
     pub fn reload(&mut self, root: &Path) {
         if self.import_rx.take().is_some() {
             self.status_msg = Some((
@@ -105,6 +122,7 @@ impl SimConfigPanel {
             ));
         }
         self.revision += 1;
+        self.inspection = None;
         self.dirty = false;
         self.band_editor = rubber_bands::Editor::default();
         self.band_pattern_editor = band_pattern::Editor::default();
@@ -130,6 +148,7 @@ impl SimConfigPanel {
     }
 
     fn recompile(&mut self, bundle: &RobotCadBundle) {
+        self.inspection = None;
         match bundle.compile() {
             Ok(spec) => {
                 self.spec = Some(spec);

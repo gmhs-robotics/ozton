@@ -63,12 +63,11 @@ impl PhysicsWorld {
                 ));
             }
         }
-        let Some(mut referee) = self.field_impl.referee() else {
+        let Some(referee) = self.field_impl.referee() else {
             return;
         };
         self.install_slides(referee.slides(&self.field_spec));
         self.measure_robot();
-        referee.inspect(&self.robot, &self.judging.robot);
         self.judging.referee = Some(referee);
     }
 

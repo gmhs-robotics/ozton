@@ -73,10 +73,6 @@ impl Judge {
 }
 
 impl Referee for Judge {
-    fn inspect(&mut self, r: &crate::SimRobotSpec, p: &RobotScorePose) {
-        inspection::inspect(self, r, p)
-    }
-
     fn observe(&mut self, f: &Frame) {
         self.stock.observe(f);
         let skills = is_skills(f.field.mode);
@@ -112,7 +108,9 @@ impl Referee for Judge {
                 && self.settled.is_none()
             {
                 let at_rest = !f.robot.moving
-                    && f.toggles.iter().all(|t| t.angular_speed_radps.abs() < 0.01)
+                    && f.toggles
+                        .iter()
+                        .all(|t| t.angular_speed_radps.abs() < 0.01 && t.axle_speed_mps < 0.001)
                     && f.pieces.iter().filter(|p| p.active).all(|p| {
                         p.vel_mps.iter().all(|v| v.abs() < 0.001)
                             && p.angvel_radps.iter().all(|v| v.abs() < 0.01)
@@ -131,9 +129,7 @@ impl Referee for Judge {
             }
             return;
         }
-        if !skills {
-            self.placements(f);
-        }
+        self.placements(f);
         self.live(f);
     }
 

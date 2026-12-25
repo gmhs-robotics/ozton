@@ -188,9 +188,11 @@ impl Render for TechInspectorWindow {
                     current_id.and_then(|id| hub.model.field.tabs.iter().find(|t| t.id == id));
                 let title = tab.map_or("No active session".to_owned(), |t| t.title());
                 let t = tab.map_or(0.0, |t| t.replay.t);
-                let (session, layout, streaming) =
+                let (session, score, streaming) =
                     tab.map_or((None, None, false), |t| match &t.data {
-                        Some(Data::Telemetry(d)) => (d.session.clone(), d.layout, d.streaming),
+                        Some(Data::Telemetry(d)) => {
+                            (d.session.clone(), d.score(&t.replay), d.streaming)
+                        }
                         _ => (None, None, false),
                     });
                 let sim = tab.and_then(|t| match &t.source {
@@ -223,7 +225,7 @@ impl Render for TechInspectorWindow {
 
                 let sections = if let Some(s) = &session {
                     match active_tab {
-                        InspectorTab::Overview => tabs::overview_tab(s, t, layout, sim, p),
+                        InspectorTab::Overview => tabs::overview_tab(s, t, score.as_ref(), sim, p),
                         InspectorTab::Hardware => tabs::hardware_tab(s, t, sim, p),
                         InspectorTab::Motion => tabs::motion_tab(s, t, p),
                         InspectorTab::Log => tabs::log_tab(s, t, current_id, self.owner.clone(), p),

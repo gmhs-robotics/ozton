@@ -5,7 +5,7 @@ pub(crate) use scene_view::SceneView;
 pub(crate) use timeline::PLAYBACK_SPEEDS;
 pub(crate) use view_cube::CubeHit;
 
-use crate::{render3d::*, scene, Form};
+use crate::{Form, render3d::*, scene};
 
 const HALF_FOV: f32 = 22.5_f32.to_radians();
 const DEFAULT_CAMERA_DISTANCE: f32 = 5.2;
@@ -34,7 +34,8 @@ pub struct Replay {
     ranges: bool,
     reference: bool,
     layers: [bool; 5],
-    layout: scene::FieldLayout,
+    layout: Option<scene::FieldLayout>,
+    pub(crate) scoring: bool,
     pub(crate) scene_view: Option<SceneView>,
     az: f32,
     pitch: f32,
@@ -73,7 +74,8 @@ impl Default for Replay {
             ranges: true,
             reference: true,
             layers: [true, true, true, false, false],
-            layout: scene::FieldLayout::Match,
+            layout: None,
+            scoring: true,
             scene_view: None,
             az: DEFAULT_CAMERA_AZIMUTH,
             pitch: DEFAULT_CAMERA_PITCH,
@@ -173,12 +175,7 @@ impl Replay {
         self.play
     }
 
-    pub fn display_inspector_rows(
-        &mut self,
-        ui: &mut Form,
-        default_view: Option<SceneView>,
-        layout: Option<scene::FieldLayout>,
-    ) {
+    pub fn display_inspector_rows(&mut self, ui: &mut Form, default_view: Option<SceneView>) {
         if let Some(default_view) = default_view {
             crate::theme::inspector_control_row(ui, "Scene", |ui| {
                 self.scene_menu(ui, default_view);
@@ -229,14 +226,22 @@ impl Replay {
                 }
             });
         });
-        if let Some(layout) = layout {
-            crate::theme::inspector_row(ui, "Field", layout.label(), false);
-            return;
-        }
+    }
+
+    pub(crate) fn field_layout(&self, recorded: Option<scene::FieldLayout>) -> scene::FieldLayout {
+        self.layout
+            .or(recorded)
+            .unwrap_or(scene::FieldLayout::Match)
+    }
+
+    pub(crate) fn field_picker(&mut self, ui: &mut Form, recorded: Option<scene::FieldLayout>) {
         crate::theme::inspector_control_row(ui, "Field", |ui| {
-            ui.menu(self.layout.label(), |ui| {
-                for mode in [scene::FieldLayout::Match, scene::FieldLayout::Skills] {
-                    ui.choice(&mut self.layout, mode, mode.label());
+            ui.menu(self.field_layout(recorded).label(), |ui| {
+                ui.choice(&mut self.layout, None, "Automatic");
+                for layout in ozton_sim_core::games::ProjectGame::default().layouts() {
+                    if let Some(mode) = crate::sim_events::field_layout(layout.id) {
+                        ui.choice(&mut self.layout, Some(mode), mode.label());
+                    }
                 }
             });
         });

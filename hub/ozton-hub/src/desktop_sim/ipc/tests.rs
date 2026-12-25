@@ -36,7 +36,7 @@ fn bridge_forwards_commands_while_the_inspector_is_blocked() {
             Default::default(),
             bridge_view,
             rx,
-            None,
+            SimulationClock::new(None).map(|clock| clock.with_field("override_match")),
             robot_output(),
         )
     });
@@ -113,7 +113,7 @@ fn capture_drains_final_frame_before_eof() {
         Default::default(),
         view.clone(),
         rx,
-        None,
+        SimulationClock::new(None).map(|clock| clock.with_field("override_match")),
         robot_output(),
     )
     .unwrap();
@@ -158,7 +158,8 @@ fn capture_records_sim_events_into_unified_session_and_log() {
     let decoded_score = decode_score(&encode_score(&score)).unwrap();
 
     let view = Arc::new(Mutex::new(Arc::new(SimView::default())));
-    let mut cap = Some(Capture::open(&path, Arc::clone(&view), None).unwrap());
+    let clock = SimulationClock::new(None).unwrap().with_field("override_match");
+    let mut cap = Some(Capture::open(&path, Arc::clone(&view), &clock).unwrap());
     let mut telemetry = super::capture::Telemetry::new();
     let mut buf = Vec::new();
     let mut receive_firmware = |buf: &[u8]| {

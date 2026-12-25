@@ -1,6 +1,6 @@
 //! V5RC Override, game manual v2.2 (December 3, 2026).
 mod geometry;
-mod inspection;
+pub(super) mod inspection;
 mod layout;
 pub mod loaders;
 mod placements;
