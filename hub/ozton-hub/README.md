@@ -130,7 +130,7 @@ Without robot CAD, the robot is a solid cuboid aligned with the logged heading. 
 
 ## Desktop visual design
 
-The [HTML design reference](../../design/ozton-hub.html) shows the launcher and Field workspace. GPUI renders the native app. Field places sources on the left, session tabs above the scene, the inspector on the right and the timeline below. Panels and the split viewport are resizable by dragging their borders (double-click to reset). The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop uses native system fonts through GPUI. `wgpu` draws the 3D views.
+The [HTML design reference](../../docs/public/branding/ozton-hub.html) shows the launcher and Field workspace. GPUI renders the native app. Field places sources on the left, session tabs above the scene, the inspector on the right and the timeline below. Panels and the split viewport are resizable by dragging their borders (double-click to reset). The default accent is Override gold (`#f5c518`). Settings includes cyan, Push Back orange, High Stakes lime, and a light theme. The desktop uses native system fonts through GPUI. `wgpu` draws the 3D views.
 
 ## Rust project IDE and deployment
 

@@ -45,7 +45,7 @@ The default firmware performs no logging. The `logging` feature emits USB diagno
 - Put reusable algorithms in `ozton-math`, input and mechanism control laws in `ozton-math`, sensors and encoders in `ozton-tracking`, and pose estimation and field maps in `ozton-localization`. Keep drivetrain models in `ozton-drivetrain`, driver control, assists, and motion execution in `ozton-motion`, and application-owned routes and mechanism coordination in the application, mode dispatch in `ozton-runtime`, selector widgets in `ozton-ui`, and serial/SD formats in `ozton-diagnostics`.
 
 Public documentation lives in `docs/` as an Astro site (`docs/src/content/docs/`). Keep examples and the README aligned with API changes; run `bun run --cwd docs build` before publishing. The production documentation project is `ozton-docs` on Vercel.
-Use the [Ozton design specification](docs/src/content/docs/design-system.md) when changing brand assets or interfaces.
+Branding or interface changes start with the [Ozton branding guide](docs/src/content/docs/branding.md). Follow its links to the assets and design requirements for the affected surface.
 
 See the [maintainer map](docs/architecture.md) for task-specific entry points and dependency checks.
 

@@ -68,7 +68,13 @@ export const SIDEBAR: SidebarGroup[] = [
     title: "Testing and replay",
     items: [
       { label: "Recording and replay", slug: "recording", href: "/docs/recording/" },
-      { label: "Design system", slug: "design-system", href: "/docs/design-system/" },
+    ],
+  },
+  {
+    title: "Branding",
+    items: [
+      { label: "Brand guide", slug: "branding", href: "/docs/branding/" },
+      { label: "Design specification", slug: "design-system", href: "/docs/design-system/" },
     ],
   },
   {
