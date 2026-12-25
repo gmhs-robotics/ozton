@@ -14,7 +14,7 @@ let
   icon = ../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png;
   source = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../rust-toolchain.toml ../hub ../simulation ../common ../robot ../assets ../docs/public/assets/lockup.svg ../docs/public/assets/lockup-light.svg icon ];
+    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../rust-toolchain.toml ../hub ../simulation ../common ../robot ../examples/first_robot.rs ../examples/field_swift.rs ../assets ../docs/public/assets/lockup.svg ../docs/public/assets/lockup-light.svg icon ];
   };
   # The installed host tools also compile project firmware and simulation binaries.
   tools = with pkgs; [ git pkg-config stdenv.cc rustToolchain ];
