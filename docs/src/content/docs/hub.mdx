@@ -6,24 +6,24 @@ section: "Tools and apps"
 
 **Ozton Hub** (`hub/ozton-hub`) is a fast native desktop app built with `GPUI` and `wgpu`. Its command-line twin, **`ozton-cli`** (`hub/ozton-cli`), powers scripting, CI, and local MCP integrations.
 
-## Launch in one command
+## Install Ozton Hub
 
-With Nix and flakes installed on Linux or macOS:
+Download the archive for your platform from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases). On Linux with flakes enabled, you can also install Hub and CLI with Nix:
 
 ```sh
-git clone https://github.com/gmhs-robotics/ozton.git
-cd ozton
-nix run .#hub
+nix profile add github:gmhs-robotics/ozton
+ozton-hub
 ```
 
-To build the headless CLI instead:
+For development, load the toolchain and native libraries and run Cargo from the `hub/` workspace. On NixOS, enter `nix-shell` from the repository root or use direnv.
 
 ```sh
-nix develop .#hub -c cargo build --release --manifest-path hub/Cargo.toml -p ozton-cli
+cd hub
+cargo run --locked -p ozton-hub
 ```
 
 > [!TIP]
-> On NixOS, you can add `inputs.ozton.packages.${pkgs.stdenv.hostPlatform.system}.hub` to `environment.systemPackages` so Ozton Hub shows up right in your app menu with `ozton-cli` on your `PATH`.
+> On NixOS, set `inputs.ozton.url = "github:gmhs-robotics/ozton"` in your system flake and add `inputs.ozton.packages.${pkgs.stdenv.hostPlatform.system}.default` to `environment.systemPackages`.
 
 ## Field sessions
 
@@ -81,7 +81,7 @@ Both Wi-Fi and USB tethering work—no cloud needed.
 <details>
 <summary>Optional NixOS iPhone companion module</summary>
 
-Add `inputs.ozton.nixosModules.iphoneCompanion` to your system configuration to auto-configure `usbmuxd`, rename the USB tether to `oztoniphone`, and open port `8710`:
+Import `"${inputs.ozton}/nix/iphone-companion.nix"` in your system configuration to configure `usbmuxd`, rename the USB tether to `oztoniphone`, and open port `8710`.
 
 ```nix
 services.ozton-iphone-companion = {

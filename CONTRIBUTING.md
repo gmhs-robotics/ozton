@@ -5,20 +5,26 @@ Thanks for helping improve Ozton! This repository is a single monorepo covering 
 ## Development setup
 
 Install Rust with Rustup. Cargo picks the pinned nightly and components from
-[rust-toolchain.toml](rust-toolchain.toml). On NixOS, use the same toolchain
-through `nix develop` for firmware or `nix develop .#hub` for desktop development.
-Run the Cargo commands below from the repository root and keep dependency
-resolution locked for normal builds.
+[rust-toolchain.toml](rust-toolchain.toml). On NixOS, run `direnv allow` from the
+repository root with the direnv hook enabled, or enter `nix-shell`. Both load
+the pinned toolchain and native libraries from `shell.nix`.
 
 For native Ubuntu 24.04 desktop development, install the packages listed in
 the [Linux CI setup](.github/actions/linux-desktop/action.yml). On macOS, install
 the Xcode command-line tools. See the Windows setup below for MSVC.
 
 ```sh
-cargo build --locked --manifest-path hub/Cargo.toml -p ozton-hub -p ozton-cli
-cargo run --locked --manifest-path hub/Cargo.toml -p ozton-cli -- capabilities
 cargo build --release --locked -p ozton --target thumbv7a-vex-v5 --example first_robot
+cd hub
+cargo run --locked -p ozton-hub
+cargo run --locked -p ozton-cli -- capabilities
 ```
+
+The root Cargo workspace contains the firmware framework. `hub/` is a separate
+Cargo workspace with its own lockfile and `target/` cache for host development.
+Run Cargo in `hub/` to select it, or pass `--manifest-path hub/Cargo.toml` from
+the root. Keep using the same profile and toolchain to reuse compiled artifacts.
+The check commands below use paths relative to the repository root.
 
 See the [release workflow](docs/releases.md) for versioning, packaging, and publication.
 
@@ -55,9 +61,10 @@ See the [Rustup Windows setup guide](https://rust-lang.github.io/rustup/installa
 From the checkout in PowerShell:
 
 ```powershell
-cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
-cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-cli -- capabilities
 cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
+cd hub
+cargo run --locked -p ozton-hub
+cargo run --locked -p ozton-cli -- capabilities
 ```
 
 For firmware builds from Hub or CLI, select the direct Cargo build option.
