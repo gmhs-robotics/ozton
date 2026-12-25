@@ -4,7 +4,10 @@ impl DropPlan {
     /// Check authored placement. The physics world checks actual collider clearance.
     pub fn validate_pose(&self) -> Result<(), String> {
         let depth = X - FRONT;
-        let radius = if self.cup { 0.040 } else { 0.039 };
+        let mut radius = if self.cup { field::CUP_RADIUS_M } else { 0. };
+        if self.pin.is_some() {
+            radius = radius.max(field::PIN_DIVIDER_RADIUS_M);
+        }
         // Top releases stay centered over the lip. The raised side opening
         // allows the full center range, subject to actual collider clearance.
         let margin = if self.entry == Entry::Top { radius } else { 0. };
@@ -68,9 +71,9 @@ impl DropPlan {
             let offset = if !self.cup {
                 0.
             } else if self.pin_below {
-                -0.085
+                -layout::NESTED_PIN_OFFSET_M
             } else {
-                0.085
+                layout::NESTED_PIN_OFFSET_M
             };
             let orientation = if self.color_up {
                 q * Rotation::from_rotation_x(std::f64::consts::PI)
@@ -89,7 +92,13 @@ impl DropPlan {
         // inverted pairs. A back release starts just over the perimeter.
         let bottom = pieces
             .iter()
-            .map(|p| p.pos_m[2] - axis.z.abs() * p.half_len_m - axis.truncate().length() * 0.045)
+            .map(|p| {
+                let pose = rapier3d_f64::math::Pose::from_parts(
+                    Vector::from(p.pos_m),
+                    Rotation::from_array(p.quat_xyzw),
+                );
+                p.default_collider().shape.compute_aabb(&pose).mins.z
+            })
             .fold(f64::INFINITY, f64::min);
         let lip = match self.entry {
             Entry::Top => TOP + h,

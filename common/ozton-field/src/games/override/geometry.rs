@@ -1,4 +1,4 @@
-use ozton_math::{geometry::DVec2, qty};
+use ozton_math::geometry::DVec2;
 
 use crate::{
     catalog::{field, loader, override_field as dimensions, toggle},
@@ -156,7 +156,7 @@ impl LoaderId {
 
     pub const fn position(self) -> DVec2 {
         let wall = portable::HALF_SPAN.value;
-        let edge = wall - qty!((dimensions::LOADER_CORNER_OFFSET_MM) mm).value;
+        let edge = loader::Y;
         match self {
             Self::EastNorth => DVec2::new(wall, edge),
             Self::EastSouth => DVec2::new(wall, -edge),

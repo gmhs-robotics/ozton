@@ -33,8 +33,7 @@ pub struct Controls {
     pub west: bool,
 }
 
-// Loader centers and lip from the supplied mesh. The estimated stroke
-// keeps the upper carriage roller (97 mm) below the rail stop (307 mm).
+// The stroke remains an estimate for the hand-operated slide.
 const X: f64 = loader::X;
 const Y: f64 = loader::Y;
 const FRONT: f64 = loader::FRONT;
@@ -55,16 +54,17 @@ pub(super) fn install(field: &mut FieldSpec) {
                 restitution: crate::engineering::field::PIECE_RESTITUTION,
             });
         };
+        let half_sheet = loader::SHEET_THICKNESS / 2.;
         for side in [-1., 1.] {
             guide(
-                [x, y + side * (HALF_WIDTH + 0.004), TOP / 2.],
-                [0.046, 0.004, TOP / 2.],
+                [x, y + side * (HALF_WIDTH + half_sheet), TOP / 2.],
+                [X - FRONT + loader::SHEET_THICKNESS, half_sheet, TOP / 2.],
             );
         }
         // Front sheet. The perimeter closes the back until the chute rises.
         guide(
-            [x.signum() * (FRONT - 0.002), y, TOP / 2.],
-            [0.002, HALF_WIDTH, TOP / 2.],
+            [x.signum() * (FRONT - half_sheet), y, TOP / 2.],
+            [half_sheet, HALF_WIDTH, TOP / 2.],
         );
     }
 }

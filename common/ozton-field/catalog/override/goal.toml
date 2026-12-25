@@ -1,11 +1,4 @@
+# Housing nodes in alliance, neutral and midfield order.
+cad = ["goal_alliance_alliance", "goal_short_goal", "goal_tall_goal"]
 near_offset_m = 0.5981
 far_offset_m = 1.1961
-housing_width_mm = 142.5
-upper_width_mm = 115.65
-alliance_top_mm = 82.5
-neutral_top_mm = 146.5
-midfield_top_mm = 222.7
-neutral_riser_mm = 64.0
-midfield_riser_mm = 140.2
-opening_radius_m = 0.040
-base_thickness_m = 0.002

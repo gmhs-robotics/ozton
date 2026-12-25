@@ -69,7 +69,29 @@ for V5 and EXP. A new device protocol, force law, gear series or connection
 requires a Rust implementation. Giving an unfamiliar device a TOML file alone
 only makes its data available to code.
 
-[Shared field measurements](../../../common/ozton-field/catalog/override) are
-compiled once by `ozton-field` for firmware and Hub. [Game setup](../../../common/ozton-field/catalog/game.toml)
-owns the layout and rules. The simulator assigns [contact surfaces](simulation/field)
-separately. IMU and distance sensor measurement models live with `ozton-tracking`.
+## Field parts with CAD
+
+The [Override parts](../../../common/ozton-field/catalog/override) identify mesh
+nodes by name. For example, [cup.toml](../../../common/ozton-field/catalog/override/cup.toml)
+specifies the two halves, mass and collision resolution. Its radius, divider,
+rim and height come from the vertices.
+
+Replace the corresponding baked, metre-scale GLB in
+[assets/fields/override](../../../assets/fields/override) and rebuild. Cargo watches
+both files. The [field build script](../../../common/ozton-field/build.rs) reads
+`field.glb` for the perimeter, tile, pin and cup, and `override.glb` for the tape,
+goals, loader and Toggle. It emits Rust constants in Cargo's output directory.
+Firmware and Hub consume those constants offline. A missing node, unbaked
+transform or duplicate dimension in a part file fails the build.
+
+The exports contain local parts. Keep assembly locations absent from the
+meshes, rules and intentional clearances in the [setup](../../../common/ozton-field/catalog/game.toml)
+or the relevant part file. The [measurement code](../../../common/ozton-field/build/cad.rs)
+assumes the current local axes and part topology. Recheck those assumptions
+when changing the export process. The simulator uses a convex pin and hollow
+tapered cup to approximate the meshes. It computes inertia using the catalog mass
+and the collision shape. Recheck floor contact and nesting with
+`cargo test --manifest-path hub/Cargo.toml --locked -p ozton-sim-core initial_pieces_rest`.
+
+Measured [contact surfaces](simulation/field) remain separate. IMU and distance
+sensor measurement models live with `ozton-tracking`.

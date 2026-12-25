@@ -62,9 +62,9 @@ impl Layout {
     /// the difference between the wall centre and its inner optical face.
     pub fn perimeter_transform(&self, width: f32, length: f32) -> Mat4 {
         Mat4::from_scale(vec3(
-            width / (geometry::SPAN as f32),
+            width / (ozton_field::portable::WIDTH.value as f32),
             1.,
-            length / (geometry::SPAN as f32),
+            length / (ozton_field::portable::WIDTH.value as f32),
         ))
     }
     pub fn base(&self, width: f32, length: f32) -> Vec<Placement> {
