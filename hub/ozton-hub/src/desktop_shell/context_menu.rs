@@ -23,12 +23,21 @@ pub(super) enum MenuItem {
     },
 }
 
+impl MenuItem {
+    pub(super) fn enabled(mut self, value: bool) -> Self {
+        if let Self::Action { enabled, .. } = &mut self {
+            *enabled = value;
+        }
+        self
+    }
+}
+
 pub(super) struct ContextMenu {
     pub position: Point<Pixels>,
     pub items: Vec<MenuItem>,
 }
 
-fn act(
+pub(super) fn act(
     label: impl Into<String>,
     glyph: Option<&'static str>,
     shortcut: Option<&'static str>,
@@ -45,7 +54,7 @@ fn act(
     }
 }
 
-fn toggle(
+pub(super) fn toggle(
     label: impl Into<String>,
     active: bool,
     f: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
@@ -564,8 +573,8 @@ impl Hub {
                     hub.model.open_quick_actions();
                 },
             ),
-            act("Add source…", Some("plus"), None, |hub, _, _| {
-                hub.menu = Some(Menu::Source);
+            act("Add source…", Some("plus"), None, |hub, w, cx| {
+                hub.open_context_menu(w.mouse_position(), hub.source_menu_items(), w, cx);
             }),
             act(
                 "Inspect robot state…",

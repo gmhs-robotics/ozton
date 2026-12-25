@@ -1,5 +1,7 @@
 //! Commands and navigation shared by the expanded and compact workspaces.
-use super::*;
+use gpui_component::{button::Button, IconName};
+
+use super::{popup_menus::popup_button, *};
 use crate::theme::ui_px;
 
 pub(super) fn button(
@@ -93,9 +95,13 @@ impl Hub {
                 el.child(group).child(div().w_1())
             })
             .when(compact, |el| {
-                el.child(button("menu", "menu", "", p, cx, |hub| {
-                    hub.menu = Some(Menu::Navigation)
-                }))
+                el.child(popup_button(
+                    Button::new("menu").icon(IconName::Menu).tooltip("Navigate"),
+                    Anchor::TopLeft,
+                    Self::navigation_menu_items,
+                    p,
+                    cx,
+                ))
             })
             .child(
                 self.titlebar_drag_region("titlebar-brand-drag", w, cx)
@@ -108,16 +114,18 @@ impl Hub {
                     .child(brand(p.is_light, 20.)),
             )
             .child(div().mx_2().h(ui_px(20.)).w_px().bg(p.border))
-            .child(
-                button("project", "folder", name, p, cx, |hub| {
-                    hub.menu = Some(Menu::Project)
-                })
-                .flex_shrink_1()
-                .min_w(ui_px(76.))
-                .max_w(ui_px(236.))
-                .overflow_hidden()
-                .child(icon("down", p.dim)),
-            )
+            .child(popup_button(
+                Button::new("project")
+                    .icon(IconName::Folder)
+                    .max_w(ui_px(236.))
+                    .overflow_hidden()
+                    .label(name.to_owned())
+                    .child(icon("down", p.dim)),
+                Anchor::TopLeft,
+                Self::project_menu_items,
+                p,
+                cx,
+            ))
             .child(
                 self.titlebar_drag_region("titlebar-drag", w, cx)
                     .flex_1()
@@ -204,14 +212,9 @@ impl Hub {
             );
         }
         body = body.child(div().h_px().my_3().bg(p.border)).child(
-            caption("SOURCES", p).justify_between().child(button(
-                "new",
-                "plus",
-                "",
-                p,
-                cx,
-                |hub| hub.menu = Some(Menu::Source),
-            )),
+            caption("SOURCES", p)
+                .justify_between()
+                .child(self.source_button("new", false, p, cx)),
         );
         for tab in &self.model.field.tabs {
             let id = tab.id;

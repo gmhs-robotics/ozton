@@ -36,6 +36,18 @@ impl Form<'_, '_> {
             body,
         )
     }
+    pub fn dialog_actions<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
+        self.container(
+            div()
+                .flex()
+                .justify_end()
+                .flex_wrap()
+                .gap_2()
+                .pt_3()
+                .flex_none(),
+            body,
+        )
+    }
     pub fn stack<R>(&mut self, body: impl FnOnce(&mut Self) -> R) -> R {
         self.container(column(), body)
     }

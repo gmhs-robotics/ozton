@@ -1,70 +1,28 @@
-//! Session layout and window actions.
-use super::super::{Source, SplitMode, Workspace};
-use crate::Form;
+//! Session tiling and comparison commands.
+use super::super::{SplitMode, Workspace};
 
 impl Workspace {
-    fn split_menu(&mut self, ui: &mut Form) {
-        let multiple = self.tabs.iter().filter(|tab| !tab.detached).count() > 1;
-        for (mode, name) in [
-            (SplitMode::Single, "Single view"),
-            (SplitMode::SplitRight, "Split right"),
-            (SplitMode::SplitBelow, "Split below"),
-        ] {
-            if ui.action(
-                multiple || mode == SplitMode::Single,
-                !self.tiled && self.split_mode == mode,
-                name,
-            ) {
-                self.set_split(mode);
-            }
-        }
-        if ui.action(multiple, self.tiled, "Tile pinned") {
-            let tiled = !self.tiled;
-            self.set_split(SplitMode::Single);
-            self.tiled = tiled;
-        }
+    pub(crate) fn is_tiled(&self) -> bool {
+        self.tiled
+    }
 
-        if let Some(tab) = self.active.and_then(|id| self.tab_mut(id)) {
-            ui.toggle(&mut tab.pinned, "Pin for tiling");
+    pub(crate) fn toggle_tiling(&mut self) {
+        let tiled = !self.tiled;
+        self.set_split(SplitMode::Single);
+        self.tiled = tiled;
+    }
+
+    pub(crate) fn is_pinned(&self, id: u64) -> bool {
+        self.tabs.iter().any(|tab| tab.id == id && tab.pinned)
+    }
+
+    pub(crate) fn toggle_pin(&mut self, id: u64) {
+        if let Some(tab) = self.tab_mut(id) {
+            tab.pinned = !tab.pinned;
         }
     }
 
-    pub(crate) fn layout_menu(&mut self, ui: &mut Form) -> bool {
-        ui.menu("Split and tile", |ui| self.split_menu(ui));
-        let mut timeline = !self.hide_timeline;
-        if ui.toggle(&mut timeline, "Timeline") {
-            self.hide_timeline = !timeline;
-        }
-        if ui.button("Reset layout") {
-            self.reset_layout();
-            return true;
-        }
-        ui.separator();
-        if ui.button("Compare poses") {
-            self.comparison.open = true;
-            return true;
-        }
-        let Some(id) = self.active else { return false };
-        let Some(tab) = self.tab_mut(id) else {
-            return false;
-        };
-        if ui.button(if tab.detached {
-            "Attach to main window"
-        } else {
-            "Detach window"
-        }) {
-            tab.detached = !tab.detached;
-            return true;
-        }
-        if matches!(tab.source, Source::Replay { .. }) && ui.button("New view of session") {
-            self.new_view_of(id);
-            return true;
-        }
-        if ui.button("Close session") {
-            self.close(id);
-            return true;
-        }
-
-        false
+    pub(crate) fn open_comparison(&mut self) {
+        self.comparison.open = true;
     }
 }

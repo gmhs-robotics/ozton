@@ -8,6 +8,7 @@ mod deploy_bar;
 mod detached;
 mod device_bar;
 mod dialogs;
+mod evidence;
 pub(crate) mod feedback_ui;
 pub(crate) mod form;
 mod gestures;
@@ -18,6 +19,7 @@ mod launch;
 mod markers;
 mod navigator;
 mod pages;
+mod popup_menus;
 pub(crate) mod rail;
 mod resize;
 #[path = "desktop_runs_ui.rs"]
@@ -31,17 +33,12 @@ mod titlebar;
 mod toolbar;
 mod transport;
 mod viewport;
-mod evidence;
 mod window_controls;
 use icons::{brand, icon};
 pub(crate) use pages::Page;
 pub(crate) use shortcuts::Keys;
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Menu {
-    Project,
-    Source,
-    Layout,
-    Navigation,
     Phone,
     Diagnostics,
 }
