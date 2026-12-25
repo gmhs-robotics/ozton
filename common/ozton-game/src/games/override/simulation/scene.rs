@@ -18,11 +18,11 @@ fn lookup<T: Copy>(table: &[(&str, T)], key: &str) -> Option<T> {
 
 pub const FIELD: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../assets/fields/override/field.glb"
+    "/fields/override/field.glb"
 ));
 pub const FIXTURES: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../assets/fields/override/override.glb"
+    "/fields/override/override.glb"
 ));
 
 pub struct Layout {

@@ -4,8 +4,8 @@ pub fn compile(out: &Path) -> Result<(), Box<dyn std::error::Error>> {
         println!("cargo:rerun-if-changed={path}");
         Ok(fs::read_to_string(path)?.parse()?)
     };
-    let finishes = read("../../assets/materials/catalog.toml")?;
-    let mut layout = read("../../assets/fields/override/layout.toml")?;
+    let finishes = read("catalog/finishes.toml")?;
+    let mut layout = read("fields/override/layout.toml")?;
     let tags: BTreeMap<String, usize> = layout.remove("tags").ok_or("missing tags")?.try_into()?;
     let bindings: BTreeMap<String, String> = layout
         .remove("bindings")

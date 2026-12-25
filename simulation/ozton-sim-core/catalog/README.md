@@ -85,7 +85,7 @@ The build measures its inside span, wall thickness and wall height. The metal
 perimeter continues to use nominal measurements in the field catalog.
 
 Replace the corresponding baked, metre-scale GLB in
-[assets/fields/override](../../../assets/fields/override) and rebuild. Cargo watches
+[the Override field directory](../../../common/ozton-game/fields/override) and rebuild. Cargo watches
 both files. The [field build script](../../../common/ozton-game/build.rs) reads
 `field.glb` for the perimeter, tile, pin and cup, and `override.glb` for the tape,
 goals, loader and Toggle. It emits Rust constants in Cargo's output directory.

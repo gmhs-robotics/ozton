@@ -1,6 +1,6 @@
 # Ozton VEX GPS field map
 
-[`game.toml`](../../common/ozton-game/catalog/game.toml) under `[vision]` supplies the Hub comparison view and the iPhone Metal GPS localization map. `schema_version` defines the map schema. The pair `id` and `revision` identifies the exact field geometry (`ozton-vex-gps` revision 1). Increment `revision` when changing strip geometry or adding/removing fixed field landmarks. Hub and phone must agree before using a projected view.
+[`game.toml`](game.toml) under `[vision]` supplies the Hub comparison view and the iPhone Metal GPS localization map. `schema_version` defines the map schema. The pair `id` and `revision` identifies the exact field geometry (`ozton-vex-gps` revision 1). Increment `revision` when changing strip geometry or adding/removing fixed field landmarks. Hub and phone must agree before using a projected view.
 
 After editing `[vision]`, regenerate the typed GPS and tag layout constants for the phone from the repository root. Commit the generated Swift file with the map. CI runs the same command with `--check` to detect drift. The iOS app uses these constants offline.
 
@@ -12,4 +12,4 @@ The origin is at the center of the floor. All points are in meters in the order 
 
 No custom field AprilTags are part of the active field map. Camera pose is solved solely from the stock VEX GPS wall strips.
 
-The AprilTag settings define the `tag36h11` bit layout and reserves IDs `200–255` for separate robot-mounted tags. The phone can detect and outline robot tags on Metal without allowing them to affect field camera pose. The tag family data comes from the [AprilRobotics tag36h11 definition](https://github.com/AprilRobotics/apriltag/blob/v3.4.5/tag36h11.c), under the accompanying license.
+The AprilTag settings define the `tag36h11` bit layout and reserves IDs `200–255` for separate robot-mounted tags. The phone can detect and outline robot tags on Metal without allowing them to affect field camera pose. The tag family data comes from the [AprilRobotics tag36h11 definition](https://github.com/AprilRobotics/apriltag/blob/v3.4.5/tag36h11.c), under the [bundled AprilTag license](../../../ios/OztonHub/Vision/AprilTag/apriltag-LICENSE.txt).

@@ -93,7 +93,7 @@ pub struct Export {
 
 impl Export {
     pub fn open(file: &str) -> Result<Self, Error> {
-        let path = format!("../../assets/fields/override/{file}");
+        let path = format!("fields/override/{file}");
         println!("cargo:rerun-if-changed={path}");
         let doc = gltf::Gltf::open(&path).map_err(|e| format!("{path}: {e}"))?;
         let mut meshes = BTreeMap::new();
