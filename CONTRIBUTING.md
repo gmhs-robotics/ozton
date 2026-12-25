@@ -1,6 +1,6 @@
 # Contributing to Ozton
 
-This repository contains the VEX V5 framework (`robot/`), desktop tools (`hub/`), simulation and physics (`simulation/`), shared libraries (`common/`), the iOS companion (`ios/`), design assets (`design/`), and documentation (`docs/`).
+This repository contains the VEX V5 framework (`robot/`), desktop tools (`hub/`), simulation and physics (`simulation/`), shared libraries (`common/`), the iOS companion (`ios/`), and the docs site (`docs/`), which houses the branding guide and assets.
 
 ## Development setup
 

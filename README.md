@@ -1,8 +1,8 @@
 <h1 align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="design/lockup.svg">
-    <source media="(prefers-color-scheme: light)" srcset="design/lockup-light.svg">
-    <img alt="Ozton" src="design/lockup.svg" width="260">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/public/assets/lockup.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/public/assets/lockup-light.svg">
+    <img alt="Ozton" src="docs/public/assets/lockup.svg" width="260">
   </picture>
 </h1>
 
@@ -75,9 +75,8 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 | [`simulation/`](simulation/) | Rapier 3D simulator, contact physics, Onshape importer, optimizer, and `vex-sdk-mock` bridge |
 | [`hub/ozton-analysis/`](hub/ozton-analysis/), [`common/ozton-robot/`](common/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
 | [`ios/`](ios/) | SwiftUI + Metal iPhone companion (`Ozton Hub.xcodeproj`) |
-| [`design/`](design/) | Ozton Design Contract v2.1 (vector masters, `tokens.json`, spec HTML) |
 | [`examples/`](examples/) | Standalone sample projects (including the 28002A CAD drivetrain) |
-| [`docs/`](docs/) | Public documentation website (Astro) |
+| [`docs/`](docs/) | Public documentation website (Astro), [branding](docs/src/content/docs/branding.md), |
 
 ## Getting Started
 

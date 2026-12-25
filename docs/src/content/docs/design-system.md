@@ -1,21 +1,14 @@
 ---
 title: "Ozton design specification"
 description: "Brand, theme, component, and interaction requirements for Ozton Hub, iOS, and the documentation."
-section: "Testing and tuning"
+section: "Branding"
 ---
 
 This specification consolidates the v2.1 design for Ozton Hub, the iOS companion, and the documentation. Layout measurements and workflow requirements are design targets. Consult the current client when planning implementation or verifying support for a capability.
 
 ## Identity
 
-![Ozton mark](/assets/mark.svg)
-
-| Asset | Repository path | Use |
-| --- | --- | --- |
-| Mark | `design/mark.svg` | Compact identity and favicon |
-| Dark-surface lockup | `design/lockup.svg` | Mark and wordmark on carbon |
-| Light-surface lockup | `design/lockup-light.svg` | Mark and wordmark on light or gold |
-| App icon | `ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png` | Desktop Hub and iOS |
+Download the original artwork from the [branding guide](/docs/branding/#assets).
 
 Use **Ozton** and **Ozton Hub** in prose. Preserve lowercase lettering in the artwork and literal crate, binary, and API names. Use one mark across the product family and set product names as live text beside it. Keep team and school attribution in a byline on team materials, such as “Garces Memorial · 28002A.”
 

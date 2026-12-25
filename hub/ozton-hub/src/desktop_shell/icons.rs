@@ -35,8 +35,8 @@ pub(super) fn brand(light: bool, height: f32) -> Div {
     use std::sync::{Arc, LazyLock};
     static LOCKUPS: LazyLock<[Arc<Image>; 2]> = LazyLock::new(|| {
         [
-            include_bytes!("../../../../design/lockup.svg").as_slice(),
-            include_bytes!("../../../../design/lockup-light.svg").as_slice(),
+            include_bytes!("../../../../docs/public/assets/lockup.svg").as_slice(),
+            include_bytes!("../../../../docs/public/assets/lockup-light.svg").as_slice(),
         ]
         .map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec())))
     });
