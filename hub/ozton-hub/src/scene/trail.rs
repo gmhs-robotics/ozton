@@ -152,3 +152,6 @@ fn simulation_trail_clips_history_and_fades_future_without_crossing_gaps() {
     let full = render(Trail::new(31.1, true, true));
     assert_eq!(full.len(), 5);
 }
+
+#[cfg(test)]
+mod benchmark;
