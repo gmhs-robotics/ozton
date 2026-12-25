@@ -22,7 +22,7 @@ pub(super) struct Assembly {
 }
 
 impl Assembly {
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn load(path: &Path) -> Result<Self, String> {
         Self::load_with_materials(path, &BTreeMap::new())
     }

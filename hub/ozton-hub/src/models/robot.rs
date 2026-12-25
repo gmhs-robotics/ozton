@@ -24,7 +24,6 @@ pub struct PickedPart {
     pub occurrence: Vec<String>,
     pub label: String,
     pub body_id: Option<String>,
-    pub hit_world: Vec3,
     pub center_drivetrain_m: [f64; 3],
     pub volume_m3: f64,
     pub min_thickness_m: f64,
@@ -250,7 +249,7 @@ impl RobotModel {
                 best = Some((t, i));
             }
         }
-        let (t, idx) = best?;
+        let (_, idx) = best?;
         let instance = &self.assembly.instances[idx];
         let mesh = self.assembly.meshes[instance.mesh].as_ref()?;
         let body_id = self
@@ -258,7 +257,6 @@ impl RobotModel {
             .get(idx)
             .and_then(Option::as_ref)
             .map(|b| b.body_id.clone());
-        let hit_world = ray_origin + ray_step * t;
         let to_drive = self.rebase * instance.transform;
         let center_local = (mesh.min + mesh.max) * 0.5;
         let center_drive = to_drive.transform_point3(center_local);
@@ -294,7 +292,6 @@ impl RobotModel {
             occurrence: instance.path.clone(),
             label: instance.label.clone(),
             body_id,
-            hit_world,
             center_drivetrain_m: [
                 f64::from(center_drive.x),
                 f64::from(center_drive.y),
@@ -304,18 +301,6 @@ impl RobotModel {
             min_thickness_m,
             planar_area_m2,
         })
-    }
-
-    /// View-space 3D center of a CAD occurrence in the robot's rest pose.
-    pub fn occurrence_center_world(&self, occurrence: &[String]) -> Option<Vec3> {
-        let instance = self
-            .assembly
-            .instances
-            .iter()
-            .find(|i| !occurrence.is_empty() && i.path.as_slice() == occurrence)?;
-        let mesh = self.assembly.meshes[instance.mesh].as_ref()?;
-        let center = (mesh.min + mesh.max) * 0.5;
-        Some((self.root * instance.transform).transform_point3(center))
     }
 
     pub fn draw_recorded<'a>(

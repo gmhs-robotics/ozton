@@ -16,7 +16,6 @@ mod desktop_field;
 mod desktop_geometry;
 mod desktop_journal;
 mod desktop_live;
-mod desktop_pages;
 mod desktop_preferences;
 mod desktop_project;
 mod desktop_replay;
