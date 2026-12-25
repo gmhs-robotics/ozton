@@ -144,6 +144,8 @@ pub struct Action {
 #[serde(default)]
 pub struct Report {
     pub manual: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score_detail: Option<String>,
     pub findings: Vec<Finding>,
     pub actions: Vec<Action>,
     pub zones: Vec<String>,

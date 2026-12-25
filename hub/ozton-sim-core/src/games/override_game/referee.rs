@@ -212,6 +212,7 @@ impl Referee for Judge {
         score.loaders = Some(self.stock.status(f));
         score.referee = Report {
             manual: "V5RC Override v2.2".into(),
+            score_detail: Some(score.override_score_detail()),
             provisional: self.settled.is_none() || self.findings.iter().any(|r| r.rule == "SC1"),
             findings: self.findings.clone(),
             actions: self.stock.actions(f),

@@ -42,6 +42,10 @@ fn touching_a_toggle_at_the_cutoff_records_the_contact_and_neutral_score() {
     assert_eq!(score.toggle_states[&toggle.quadrant], ToggleState::Neutral);
     let json = serde_json::to_string(&score).unwrap();
     let score: ScoreBreakdown = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        score.referee.score_detail.as_deref(),
+        Some("0 placed pins · 0 placed cups")
+    );
     let notes: Vec<_> = score
         .referee
         .findings
