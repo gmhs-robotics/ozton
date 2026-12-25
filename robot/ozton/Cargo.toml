@@ -10,6 +10,10 @@ keywords = ["vex", "vexide", "vex-robotics", "robotics", "autonomous"]
 version = "0.4.0"
 edition = "2024"
 
+[[example]]
+name = "first_robot"
+path = "../../examples/first_robot.rs"
+
 [lints]
 workspace = true
 

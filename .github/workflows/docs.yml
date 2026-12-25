@@ -2,9 +2,9 @@ name: Documentation
 
 on:
   push:
-    paths: ['docs/**', 'robot/ozton/examples/**', 'vercel.json', 'package.json', '.vercelignore', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'examples/first_robot.rs', 'vercel.json', 'package.json', '.vercelignore', '.github/workflows/docs.yml']
   pull_request:
-    paths: ['docs/**', 'robot/ozton/examples/**', 'vercel.json', 'package.json', '.vercelignore', '.github/workflows/docs.yml']
+    paths: ['docs/**', 'examples/first_robot.rs', 'vercel.json', 'package.json', '.vercelignore', '.github/workflows/docs.yml']
   workflow_dispatch:
   workflow_call:
     inputs:

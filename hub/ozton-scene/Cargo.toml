@@ -5,6 +5,10 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
 
+[[example]]
+name = "field_swift"
+path = "../../examples/field_swift.rs"
+
 [dependencies]
 ozton-log = { path = "../../common/ozton-log" }
 ozton-game = { path = "../../common/ozton-game", features=["scene"] }

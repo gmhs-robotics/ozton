@@ -33,7 +33,7 @@ The default firmware performs no logging. The `logging` feature emits USB diagno
 
 ## Routes and mechanisms
 
-- Register callbacks with `Runtime::new(robot).with_ui(ui).driver(Robot::driver).routes([Route::new("Label", Robot::method)])`. Each async operation receives `RunContext`. See `robot/ozton/examples/first_robot.rs` for wiring and stop handling. Keep event routines in the application.
+- Register callbacks with `Runtime::new(robot).with_ui(ui).driver(Robot::driver).routes([Route::new("Label", Robot::method)])`. Each async operation receives `RunContext`. See `examples/first_robot.rs` for wiring and stop handling. Keep event routines in the application.
 - Configure optional motion exclusions by adding the same `Surface` type to an independent `MotionMap`, never to optical localization. Do not add a game-specific autonomous-line exclusion until the application supplies its actual geometry. Routes are authored ahead of time. Direct motion commands never search or replan; host-side authored geometry validation is separate. Hardware and event faults must propagate.
 - Register the surveyed start with `drivetrain.localization.set_pose(pose)?`. Pass a bare or assisted drive to a controller capability for point and pose commands or to the stationary distance reset. Build profiled paths on the host from native `Waypoint` values and embed validated samples.
 - Override's mechanisms own their local limits. Manual lift motion follows the measured lift height with the pivot. Independent `LiftPose` targets expose a wait handle. Background scoring and its actuator references remain owned by `Scoring` through mode changes. Keep the scoring sequence inside the scoring subsystem. The driver callback retains exclusive chassis output.
