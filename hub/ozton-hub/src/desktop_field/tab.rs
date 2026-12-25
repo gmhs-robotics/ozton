@@ -94,7 +94,7 @@ impl Telemetry {
         }
         let session = self.scene_session(replay.follow_live)?;
         let layout = replay.field_layout(self.layout);
-        crate::sim_events::override_score_at(session, replay.t, Some(layout))
+        crate::sim_events::competition_score_at(session, replay.t, Some(layout))
     }
 
     pub fn scene_session(&self, follow_live: bool) -> Option<&log::Session> {

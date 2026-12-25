@@ -36,8 +36,8 @@ pub fn recorded_layout(session: &Session) -> Option<crate::scene::FieldLayout> {
         })
 }
 
-/// Returns a score breakdown only when the active/recorded field is Override.
-pub fn override_score_at(
+/// Returns a score breakdown only when the active layout matches a scored recording.
+pub fn competition_score_at(
     session: &Session,
     t: f64,
     layout: Option<crate::scene::FieldLayout>,
@@ -73,7 +73,7 @@ mod tests {
             recorded_layout(&sessions[0]),
             Some(crate::scene::FieldLayout::Empty)
         );
-        assert!(override_score_at(&sessions[0], 0., None).is_none());
+        assert!(competition_score_at(&sessions[0], 0., None).is_none());
     }
 
     #[test]
@@ -304,14 +304,14 @@ mod tests {
         let live_session = Session::from_rows(rows, 0);
         assert!(sim_truth_at(&live_session, 0.0).is_some());
         assert!(sim_score_at(&live_session, 0.0).is_some());
-        assert!(override_score_at(&live_session, 0.0, None).is_none());
+        assert!(competition_score_at(&live_session, 0.0, None).is_none());
         assert!(
-            override_score_at(&live_session, 0.0, Some(crate::scene::FieldLayout::Empty)).is_none()
+            competition_score_at(&live_session, 0.0, Some(crate::scene::FieldLayout::Empty)).is_none()
         );
     }
 
     #[test]
-    fn override_score_at_gates_on_override_field_id() {
+    fn competition_score_at_gates_on_competition_layout() {
         let mut bytes = wire::FILE_HEADER.to_vec();
         let mut frame = Vec::new();
         let ov = ScoreBreakdown {
@@ -323,11 +323,15 @@ mod tests {
         bytes.extend_from_slice(&frame);
         let sessions = crate::log::parse(std::io::Cursor::new(bytes)).unwrap();
         let session = &sessions[0];
-        assert!(override_score_at(session, 0.05, None).is_some());
-        assert!(override_score_at(session, 0.05, Some(crate::scene::FieldLayout::Match)).is_some());
-        assert!(override_score_at(session, 0.05, Some(crate::scene::FieldLayout::Empty)).is_none());
+        assert!(competition_score_at(session, 0.05, None).is_some());
         assert!(
-            override_score_at(session, 0.05, Some(crate::scene::FieldLayout::Skills)).is_none()
+            competition_score_at(session, 0.05, Some(crate::scene::FieldLayout::Match)).is_some()
+        );
+        assert!(
+            competition_score_at(session, 0.05, Some(crate::scene::FieldLayout::Empty)).is_none()
+        );
+        assert!(
+            competition_score_at(session, 0.05, Some(crate::scene::FieldLayout::Skills)).is_none()
         );
     }
 }

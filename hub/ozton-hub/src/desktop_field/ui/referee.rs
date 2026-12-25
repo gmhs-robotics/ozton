@@ -33,10 +33,9 @@ impl Tab {
                 _ => format!("Red {} · Blue {}", score.red_score, score.blue_score),
             };
             ui.strong(points);
-            ui.label(format!(
-                "{} placed pins · {} placed cups",
-                score.placed_pins, score.placed_cups
-            ));
+            if let Some(detail) = score.referee_score_detail() {
+                ui.label(detail);
+            }
             for finding in report.findings.iter().filter(|finding| {
                 !ozton_sim_core::field::judging::is_inspection_rule(&finding.rule)
             }) {

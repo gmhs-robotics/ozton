@@ -113,6 +113,26 @@ pub struct ScoreBreakdown {
     pub toggle_states: BTreeMap<String, ToggleState>,
 }
 
+impl ScoreBreakdown {
+    pub(crate) fn override_score_detail(&self) -> String {
+        format!(
+            "{} placed pins · {} placed cups",
+            self.placed_pins, self.placed_cups
+        )
+    }
+
+    /// Display text for the shared referee panel, including older Override recordings.
+    pub fn referee_score_detail(&self) -> Option<std::borrow::Cow<'_, str>> {
+        if let Some(detail) = &self.referee.score_detail {
+            Some(std::borrow::Cow::Borrowed(detail))
+        } else if self.referee.manual.starts_with("V5RC Override") {
+            Some(std::borrow::Cow::Owned(self.override_score_detail()))
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct GamePieceSpec {
     /// Explicit geometry for custom pieces. Old recordings use the kind's default.
