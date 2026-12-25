@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use ozton_log as wire;
 
-use super::{RecordingIntegrity, export::json_record, parse, reader::scan};
+use super::{export::json_record, parse, reader::scan, RecordingIntegrity};
 
 #[test]
 fn stream_range_includes_both_bounds_and_keeps_repeated_times() {
@@ -127,4 +127,24 @@ fn indexes_reference_by_path_and_sample_index() {
     assert_eq!(samples.len(), 2);
     assert_eq!(samples[0].num("sample_index"), Some(0.0));
     assert_eq!(samples[1].num("sample_index"), Some(1.0));
+}
+
+#[test]
+fn pose_index_preserves_packet_order_at_inclusive_bounds() {
+    let mut recording = wire::FILE_HEADER.to_vec();
+    let mut frame = Vec::new();
+    for ms in [10, 0, 10, 20] {
+        wire::RobotPose::new(wire::PoseMethod::Truth, [ms as f64, 1., 0.])
+            .encode(&mut frame, Duration::from_millis(ms), [])
+            .unwrap();
+        recording.extend_from_slice(&frame);
+    }
+    let sessions = parse(recording.as_slice()).unwrap();
+    let session = &sessions[0];
+    let stream = session.rows[0].identity();
+    let samples = session.pose_samples(&stream, 0.01, 0.01).unwrap();
+    assert_eq!(samples.iter().map(|s| s.line).collect::<Vec<_>>(), [1, 3]);
+    assert_eq!(samples[0].position, Some([10., 1.]));
+    assert!(session.pose_samples(&stream, 0.02, 0.).unwrap().is_empty());
+    assert!(session.pose_samples("MISSING", 0., 0.).is_none());
 }

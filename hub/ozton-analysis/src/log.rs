@@ -13,7 +13,7 @@ mod writer;
 
 pub use export::export;
 pub(crate) use export::json_value;
-pub use reader::{RecordingIntegrity, parse, read};
+pub use reader::{parse, read, RecordingIntegrity};
 pub use row::{FieldValue, Row};
 pub use writer::RecordingFile;
 
@@ -31,13 +31,32 @@ pub struct Session {
     pub duration: f64,
     pub series: BTreeMap<String, Vec<[f64; 2]>>,
     pub streams: BTreeMap<String, Vec<usize>>,
+    /// Ordered like each ROBOT_POSE stream, including gaps for invalid packets.
+    pub pose_tracks: BTreeMap<String, Vec<PoseSample>>,
     pub planned_paths: BTreeMap<u64, Vec<usize>>,
     /// Pre-indexed row indices matching `analysis::event`, avoiding per-frame full scans.
     pub event_indices: Vec<usize>,
     /// Pre-indexed stream names per V5 Smart Port (1..=21).
     pub port_streams: BTreeMap<u8, Vec<String>>,
 }
+
+/// Ground-plane coordinates for replay. Timestamps and packet order are both
+/// needed to respect registration boundaries, even at identical timestamps.
+#[derive(Clone, Copy)]
+pub struct PoseSample {
+    pub time: f64,
+    pub line: usize,
+    pub position: Option<[f32; 2]>,
+}
+
 impl Session {
+    pub fn pose_samples(&self, stream: &str, start: f64, end: f64) -> Option<&[PoseSample]> {
+        let samples = self.pose_tracks.get(stream)?;
+        let first = samples.partition_point(|p| p.time < start);
+        let window = &samples[first..];
+        Some(&window[..window.partition_point(|p| p.time <= end)])
+    }
+
     pub fn active_path_id(&self, time: f64) -> Option<u64> {
         self.latest("PATH_PLAN", time)?.unsigned("path_id")
     }

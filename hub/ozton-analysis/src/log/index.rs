@@ -1,6 +1,6 @@
 use ozton_log as wire;
 
-use super::{Row, Session, clock};
+use super::{clock, PoseSample, Row, Session};
 
 impl Session {
     /// Build the same indexed view used for recordings from a bounded live window.
@@ -84,6 +84,18 @@ impl Session {
                     }
                 }
                 let id = row.identity();
+                if row.kind == "ROBOT_POSE" {
+                    self.pose_tracks
+                        .entry(id.clone())
+                        .or_default()
+                        .push(PoseSample {
+                            time,
+                            line: row.line,
+                            position: row
+                                .robot_pose()
+                                .map(|pose| [pose.x_m as f32, pose.y_m as f32]),
+                        });
+                }
                 if let Some(port) = row.num("port").filter(|&p| (1.0..=21.0).contains(&p)) {
                     let port = port as u8;
                     if seen_port_streams.insert((port, id.clone())) {
