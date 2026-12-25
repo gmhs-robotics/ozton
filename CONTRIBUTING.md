@@ -1,6 +1,6 @@
 # Contributing to Ozton
 
-Thanks for helping improve Ozton! This repository is a single monorepo covering VEX V5 firmware (`robot/`), the desktop Hub and 3D simulator (`hub/`), the iOS companion (`ios/`), design assets (`design/`), and documentation (`docs/`).
+This repository contains the VEX V5 framework (`robot/`), desktop tools (`hub/`), simulation and physics (`simulation/`), shared libraries (`common/`), the iOS companion (`ios/`), design assets (`design/`), and documentation (`docs/`).
 
 ## Development setup
 
@@ -14,17 +14,15 @@ the [Linux CI setup](.github/actions/linux-desktop/action.yml). On macOS, instal
 the Xcode command-line tools. See the Windows setup below for MSVC.
 
 ```sh
-cargo build --release --locked -p ozton --target thumbv7a-vex-v5 --example first_robot
-cd hub
-cargo run --locked -p ozton-hub
+cargo run -p ozton-hub
 cargo run --locked -p ozton-cli -- capabilities
 ```
 
-The root Cargo workspace contains the firmware framework. `hub/` is a separate
-Cargo workspace with its own lockfile and `target/` cache for host development.
-Run Cargo in `hub/` to select it, or pass `--manifest-path hub/Cargo.toml` from
-the root. Keep using the same profile and toolchain to reuse compiled artifacts.
-The check commands below use paths relative to the repository root.
+The root Cargo workspace covers desktop, shared libraries, and simulation.
+Cargo reuses build artifacts in `target/` across runs with the same profile and
+toolchain. On NixOS, the shell supplies dependencies and Cargo still owns that
+cache. The independent workspace in `robot/` has its own lockfile, workspace
+profile, V5 Cargo configuration, and cache in `robot/target/`.
 
 See the [release workflow](docs/releases.md) for versioning, packaging, and publication.
 
@@ -35,7 +33,8 @@ Run the checks for the parts of the monorepo you touched:
 ### Robot framework (`robot/`)
 
 ```sh
-cargo fmt --all --check
+cd robot
+cargo fmt --check
 cargo check --workspace --all-targets --locked
 cargo clippy --workspace --all-targets --locked --features ozton/logging -- -D warnings
 cargo check -p ozton --locked --all-features
@@ -43,12 +42,12 @@ cargo check -p ozton --locked --no-default-features
 cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
 ```
 
-### Desktop Hub & simulator (`hub/`)
+### Desktop Hub & simulator (repository root)
 
 ```sh
-cargo check --locked --manifest-path hub/Cargo.toml --workspace --all-targets
-cargo test --locked --manifest-path hub/Cargo.toml --workspace
-cargo test --locked --manifest-path hub/ozton-sim/Cargo.toml --lib
+cargo check --locked --workspace --all-targets
+cargo test --locked --workspace
+cargo test --locked --manifest-path simulation/ozton-sim/Cargo.toml --lib
 ```
 
 ### Native Windows development
@@ -61,15 +60,16 @@ See the [Rustup Windows setup guide](https://rust-lang.github.io/rustup/installa
 From the checkout in PowerShell:
 
 ```powershell
+Push-Location robot
 cargo check -p ozton --examples --locked --target thumbv7a-vex-v5
-cd hub
+Pop-Location
 cargo run --locked -p ozton-hub
 cargo run --locked -p ozton-cli -- capabilities
 ```
 
 For firmware builds from Hub or CLI, select the direct Cargo build option.
 For host simulation, keep the Ozton source checkout available and set
-`OZTON_SIM_SDK_PATH` to its `hub/ozton-sim` folder if discovery fails.
+`OZTON_SIM_SDK_PATH` to its `simulation/ozton-sim` folder if discovery fails.
 
 Windows local sockets have a 107-byte UTF-8 path limit. If your Windows profile
 path exceeds it, set `OZTON_RUNTIME_DIR` to the same short, private directory for

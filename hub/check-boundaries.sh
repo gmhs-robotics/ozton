@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Inspect the resolved dependency graph, including transitive production dependencies.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 
 check_dependencies() {
     local package=$1 forbidden=$2 tree

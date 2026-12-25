@@ -18,13 +18,13 @@ ozton-workspace = { path = "../ozton-workspace" }
 serde_json = "1"
 
 ozton-analysis = { path = "../ozton-analysis" }
-ozton-robot = { path = "../ozton-robot" }
-ozton-sim-core = { path = "../ozton-sim-core" }
-ozton-sim-onshape = { path = "../ozton-sim-onshape" }
-ozton-sim-opt = { path = "../ozton-sim-opt" }
+ozton-robot = { path = "../../common/ozton-robot" }
+ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
+ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape" }
+ozton-sim-opt = { path = "../../simulation/ozton-sim-opt" }
 
 [dev-dependencies]
-ozton-log = { path = "../../robot/ozton-log" }
+ozton-log = { path = "../../common/ozton-log" }
 tempfile = "3"
 
 [lints]

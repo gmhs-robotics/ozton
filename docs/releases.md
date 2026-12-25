@@ -11,7 +11,7 @@ Download the archive for your machine from [GitHub Releases](https://github.com/
 
 Keep `bin/` and `share/` together after extracting. Launch `bin/ozton-hub` on Linux or macOS, or `bin\ozton-hub.exe` on Windows. Run `bin/ozton-cli --version` to identify the CLI build. The desktop downloads are unsigned archives. On Linux, use an Ubuntu 24.04-compatible runtime with graphics drivers and the Wayland/X11, XKB, fontconfig, FreeType, and udev libraries. On Linux with flakes enabled, install a tagged release with `nix profile add github:gmhs-robotics/ozton/v0.1.0`, then launch `ozton-hub`. Replace `v0.1.0` with the release tag you want.
 
-Firmware builds require the Rust toolchain pinned in the matching source release. For host simulation, extract or check out that source and set `OZTON_SIM_SDK_PATH` to the absolute path of its `hub/ozton-sim` directory.
+Firmware builds require the Rust toolchain pinned in the matching source release. For host simulation, extract or check out that source and set `OZTON_SIM_SDK_PATH` to the absolute path of its `simulation/ozton-sim` directory.
 
 Releases also include a static documentation archive and a V5 example ELF built from `first_robot.rs`. Build your own robot application for deployment. The iOS workflow builds the simulator target as a CI check. Distribution of the iOS companion requires a separate Apple signing and distribution workflow.
 
@@ -19,9 +19,9 @@ Compare your download against `SHA256SUMS` from the same release. Use `sha256sum
 
 ## Maintainer workflow
 
-The `[workspace.package].version` in `hub/Cargo.toml` is the distribution version. Hub, CLI, and the Nix Hub package use it. Firmware and protocol versions follow their own compatibility requirements.
+The `[workspace.package].version` in `Cargo.toml` is the distribution version. Hub, CLI, and the Nix Hub package use it. Firmware and protocol versions follow their own compatibility requirements.
 
-1. Open a release PR with the version bump and the updated Hub lockfile. Run `cargo update --manifest-path hub/Cargo.toml --workspace` and review the lockfile diff. Use `X.Y.Z` for a stable release or `X.Y.Z-rc.N` for a release candidate. Increment the patch for compatible fixes and the minor for compatible features. Before 1.0, increment the minor for breaking changes and document them in the PR. From 1.0 onward, increment the major for breaking changes.
+1. Open a release PR with the version bump and the updated Hub lockfile. Run `cargo update --workspace` and review the lockfile diff. Use `X.Y.Z` for a stable release or `X.Y.Z-rc.N` for a release candidate. Increment the patch for compatible fixes and the minor for compatible features. Before 1.0, increment the minor for breaking changes and document them in the PR. From 1.0 onward, increment the major for breaking changes.
 2. Run **Actions → Release → Run workflow** on the release branch to rehearse the build. Download its artifacts and check the archives on the supported platforms. This run has read-only repository access.
 3. Merge and tag the release commit on `main`. Push the matching annotated tag. For example, for version `0.1.0`:
 

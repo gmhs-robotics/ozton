@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 ozton-sim-core = { path = "../ozton-sim-core" }
-ozton-robot = { path = "../ozton-robot" }
+ozton-robot = { path = "../../common/ozton-robot" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

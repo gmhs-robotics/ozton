@@ -5,7 +5,7 @@
 From the repository root:
 
 ```sh
-cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
+cargo run --release --locked -p ozton-hub
 ```
 
 Use the launcher to open a project or go directly to **Field sessions**. Field tabs support independent USB captures, replays, simulations, and camera feeds. Turn on **Tile** and pin the sessions you want to see together. Standard field meshes ship inside the Hub, and projects can supply their own assets.
@@ -15,12 +15,12 @@ See the [Hub guide](../../docs/src/content/docs/hub.mdx) for workspace controls 
 ## Agent CLI
 
 ```sh
-cargo build --release --locked --manifest-path hub/Cargo.toml -p ozton-cli
-./hub/target/release/ozton-cli capabilities
-./hub/target/release/ozton-cli inspect /path/to/52.log
-./hub/target/release/ozton-cli channels /path/to/52.log 0
-./hub/target/release/ozton-cli events /path/to/52.log 0 0 200
-./hub/target/release/ozton-cli compare /path/to/52.log /path/to/60.log
+cargo build --release --locked -p ozton-cli
+./target/release/ozton-cli capabilities
+./target/release/ozton-cli inspect /path/to/52.log
+./target/release/ozton-cli channels /path/to/52.log 0
+./target/release/ozton-cli events /path/to/52.log 0 0 200
+./target/release/ozton-cli compare /path/to/52.log /path/to/60.log
 ```
 
 Use the CLI or `ozton-cli serve` for versioned newline-delimited JSON. Use `ozton-cli mcp` for the local stdio MCP adapter. In your agent's MCP configuration, point command to the absolute path of the compiled ozton-cli binary, args ["mcp"]. No display server is needed.
@@ -28,11 +28,11 @@ Use the CLI or `ozton-cli serve` for versioned newline-delimited JSON. Use `ozto
 ## Robot setup
 
 ```sh
-./hub/target/release/ozton-cli init ~/robots/override Override
-./hub/target/release/ozton-cli validate ~/robots/override
-./hub/target/release/ozton-cli import ~/robots/override /path/to/52.log
-./hub/target/release/ozton-cli runs ~/robots/override
-cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
+./target/release/ozton-cli init ~/robots/override Override
+./target/release/ozton-cli validate ~/robots/override
+./target/release/ozton-cli import ~/robots/override /path/to/52.log
+./target/release/ozton-cli runs ~/robots/override
+cargo run --release --locked -p ozton-hub
 ```
 
 The manifest records geometry, pivot offset, range mounts, drive gearing and ports, extensible tracking, controller and mechanism settings, and CAD references. The Robot workspace opens on the configured chassis and sensor directions. Use **Field** to show the event field around the robot. The Field workspace uses the same match summary as the CLI.
@@ -51,7 +51,7 @@ See [AGENTS.md](AGENTS.md) for the exact workflow, limitations and command disco
 From the repository root on Windows, macOS, or Linux with the pinned Rust toolchain and native graphics dependencies (`GPUI` + `wgpu`):
 
 ```sh
-cargo run --release --locked --manifest-path hub/Cargo.toml -p ozton-hub
+cargo run --release --locked -p ozton-hub
 ```
 
 The SDK workspace targets desktop hosts. Select the host target explicitly if your local Cargo configuration targets the V5.

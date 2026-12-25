@@ -10,14 +10,14 @@ Start with a V5 Brain, a controller, and at least one motor on each side. Keep t
 
 ## Prerequisites
 
-- **Rust** (pinned nightly in `rust-toolchain.toml` if building inside the monorepo)
-- **Nix with flakes** *(recommended for Linux & macOS)* — gives you Ozton Hub, the simulator, and matching toolchains with one command
-- A **vexide 0.9.0-beta.1** project (or clone `gmhs-robotics/ozton` to run the included examples right away)
+- Install [Ozton Hub](/docs/hub/) and Rustup. The Linux Nix package includes the pinned Rust toolchain.
+- Connect a V5 Brain when you are ready to upload. Firmware builds can run without hardware.
 
-> [!NOTE]
-> Never used Rust on VEX before? Create a basic project using the [vexide docs](https://vexide.dev/docs/prerequisites/) first, then add Ozton as a dependency below.
+## 1. Create a Cargo project
 
-## 1. Add Ozton to `Cargo.toml`
+In Hub, choose **New**, enter a robot name, and select an empty folder. Hub writes `src/main.rs`, the V5 Cargo configuration, the pinned toolchain, and the project metadata. You can also run `ozton-cli init ./my-robot "My robot"`.
+
+For an existing Rust V5 project, add the single `ozton` dependency. Use the tag for the release you installed:
 
 ```toml
 [package]
@@ -26,8 +26,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-ozton = { git = "https://github.com/gmhs-robotics/ozton", branch = "main" }
-vexide = { version = "=0.9.0-beta.1", features = ["macros", "startup", "allocator", "default-sdk"] }
+ozton = { git = "https://github.com/gmhs-robotics/ozton", tag = "v0.1.0" }
 
 [features]
 logging = ["ozton/logging"]
@@ -56,7 +55,7 @@ Adjust the port numbers, gearset, and motor direction to match your wiring:
 use std::time::Duration;
 
 use ozton::prelude::*;
-use vexide::{prelude::*, smart::PortError};
+use ozton::vexide::{prelude::*, smart::PortError};
 
 struct Robot {
     drive: Differential,
@@ -122,13 +121,20 @@ async fn main(p: Peripherals) -> Result<Runtime<Robot, PortError>, PortError> {
 
 Install and launch [Ozton Hub](/docs/hub/#install-ozton-hub).
 
-Open your robot folder in **Ozton Hub**, open **Firmware**, pick slot `1`–`8`, and click **Build & Run**. Toggle **Enable logging** whenever you want live USB data or SD card recordings.
+Open your robot folder in Hub, then go to **Firmware** and choose **Build** to stage the binary. Hub creates `Cargo.lock` if needed and uses it for subsequent builds. Commit the lockfile with your robot code. When you are ready for a bench test, select slot `1`–`8` and upload the staged build. Enable logging when you want USB diagnostics or SD card recordings.
 
 ### Option B: Command line
 
-Test-build the included example directly from the Ozton repo:
+Stage your project's firmware with the same pipeline Hub uses:
 
 ```sh
+ozton-cli build ./my-robot competition
+```
+
+Build the included example directly from the Ozton checkout:
+
+```sh
+cd robot
 cargo build -p ozton --example first_robot --release --target thumbv7a-vex-v5
 ```
 

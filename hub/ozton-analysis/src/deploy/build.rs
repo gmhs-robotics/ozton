@@ -63,6 +63,35 @@ fn firmware_command(root: &Path) -> Result<(Command, String), String> {
     Ok((cmd, pin))
 }
 
+fn ensure_lockfile(
+    root: &Path,
+    cancel: Option<&Arc<AtomicBool>>,
+    log: &mut impl FnMut(&str),
+) -> Result<(), String> {
+    if root.join("Cargo.lock").is_file() {
+        return Ok(());
+    }
+    let (mut locate, _) = firmware_command(root)?;
+    let output = locate
+        .args(["locate-project", "--workspace", "--message-format", "plain"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+    }
+    let manifest = std::str::from_utf8(&output.stdout).map_err(|e| e.to_string())?;
+    if Path::new(manifest.trim()).with_file_name("Cargo.lock").is_file() {
+        return Ok(());
+    }
+    let (mut generate, _) = firmware_command(root)?;
+    generate.arg("generate-lockfile");
+    log("Resolving firmware dependencies and creating Cargo.lock");
+    if !run(generate, cancel, |_, line| log(line))? {
+        return Err("Could not create the firmware Cargo.lock".into());
+    }
+    Ok(())
+}
+
 pub fn build(root: &Path, logging: bool, log: impl FnMut(&str)) -> Result<Artifact, String> {
     build_cancellable(root, logging, None, log)
 }
@@ -105,6 +134,7 @@ pub fn build_cancellable(
     let (ozton_revision, ozton_dirty) = revision(&root.join("../ozton"));
     let (mut cmd, pin) = firmware_command(&root)?;
     log(&format!("Building with Ozton toolchain {pin}"));
+    ensure_lockfile(&root, cancel.as_ref(), &mut log)?;
     cmd.current_dir(&root).args([
         "build",
         "--package",

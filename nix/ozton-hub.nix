@@ -14,19 +14,17 @@ let
   icon = ../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png;
   source = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [ ../Cargo.toml ../rust-toolchain.toml ../hub ../common ../robot ../assets ../design/lockup.svg ../design/lockup-light.svg icon ];
+    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../rust-toolchain.toml ../hub ../simulation ../common ../robot ../assets ../design/lockup.svg ../design/lockup-light.svg icon ];
   };
   # The installed host tools also compile project firmware and simulation binaries.
   tools = with pkgs; [ git pkg-config stdenv.cc rustToolchain ];
 in
 rustPlatform.buildRustPackage {
   pname = "ozton-hub";
-  version = (builtins.fromTOML (builtins.readFile ../hub/Cargo.toml)).workspace.package.version;
+  version = (builtins.fromTOML (builtins.readFile ../Cargo.toml)).workspace.package.version;
   src = source;
 
-  cargoRoot = "hub";
-  buildAndTestSubdir = "hub";
-  cargoLock.lockFile = ../hub/Cargo.lock;
+  cargoLock.lockFile = ../Cargo.lock;
   cargoBuildFlags = [ "-p" "ozton-hub" "-p" "ozton-cli" ];
   # The workspace checks run independently of the installation build.
   doCheck = false;
@@ -43,7 +41,7 @@ rustPlatform.buildRustPackage {
         --prefix PATH : ${lib.makeBinPath tools} \
         --prefix LD_LIBRARY_PATH : /run/opengl-driver/lib:${lib.makeLibraryPath replayLibraries} \
         --prefix PKG_CONFIG_PATH : ${replayPkgConfigPath} \
-        --set-default OZTON_SIM_SDK_PATH ${source}/hub/ozton-sim \
+        --set-default OZTON_SIM_SDK_PATH ${source}/simulation/ozton-sim \
         --set-default OZTON_THEMES_DIR "$out/share/ozton-hub/themes"
     done
 

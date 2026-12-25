@@ -59,7 +59,7 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 
 - **Typed robot framework (`robot/`):** Drivetrains, sensor tracking, localization, autonomous motion, autonomous route selection, and typed SI units (`qty!(24 in)`, `qty!(90 deg)`) so inches and metres never mix.
 - **Native 3D desktop Hub (`hub/ozton-hub/`):** Configure `robot.yaml`, watch live USB telemetry, replay recordings on a 3D field, compare runs, and push fast differential uploads.
-- **CAD-driven 3D simulator (`hub/ozton-sim*`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, [cable-driven lifts and rubber bands](docs/src/content/docs/sim-components.mdx#route-a-cable-through-a-cascading-lift), and battery sag.
+- **CAD-driven 3D simulator (`simulation/ozton-sim*`):** Import an Onshape assembly URL, bind Smart Ports, and run your real firmware against Rapier 3D physics, gear ratios, omniwheel rollers, [cable-driven lifts and rubber bands](docs/src/content/docs/sim-components.mdx#route-a-cable-through-a-cascading-lift), and battery sag.
 - **Offline iPhone GPS scanner (`ios/`):** Solve VEX GPS wall-strip and robot AprilTag poses on-device with Metal and stream them to Hub over a private local QR-paired connection.
 - **One shared log format:** Brain SD card, Controller USB, simulator, and iPhone all write CRC-checked `OZLOG v5` binary recordings. Zero overhead in standard builds when `logging` is off.
 
@@ -67,12 +67,13 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
 
 | Path | Role |
 | --- | --- |
-| [`robot/`](robot/) | VEX V5 framework crates (`ozton` facade, drivetrain, tracking, localization, motion, field, UI, runtime, diagnostics) |
+| [`robot/`](robot/) | VEX V5 workspace with the public `ozton` firmware package |
+| [`common/`](common/) | Shared math, game definitions, robot model, and telemetry format |
 | [`hub/ozton-hub/`](hub/ozton-hub/) | Native 3D desktop workspace (`GPUI` + `wgpu`) |
 | [`hub/ozton-workspace/`](hub/ozton-workspace/) | Shared session queries and local IPC |
 | [`hub/ozton-cli/`](hub/ozton-cli/) | Headless CLI, JSON-line server, and local stdio MCP server |
-| [`hub/ozton-sim*`](hub/) | Rapier 3D simulator, Onshape importer, optimizer, and `vex-sdk-mock` bridge |
-| [`hub/ozton-analysis/`](hub/ozton-analysis/), [`hub/ozton-robot/`](hub/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
+| [`simulation/`](simulation/) | Rapier 3D simulator, contact physics, Onshape importer, optimizer, and `vex-sdk-mock` bridge |
+| [`hub/ozton-analysis/`](hub/ozton-analysis/), [`common/ozton-robot/`](common/ozton-robot/), [`hub/ozton-v5/`](hub/ozton-v5/) | Log decoding, `robot.yaml` schema, and native V5 build/differential upload |
 | [`ios/`](ios/) | SwiftUI + Metal iPhone companion (`Ozton Hub.xcodeproj`) |
 | [`design/`](design/) | Ozton Design Contract v2.1 (vector masters, `tokens.json`, spec HTML) |
 | [`examples/`](examples/) | Standalone sample projects (including the 28002A CAD drivetrain) |
@@ -86,13 +87,13 @@ Ozton is a monorepo built on [vexide](https://vexide.dev/) that brings everythin
    nix profile add github:gmhs-robotics/ozton
    ozton-hub
    ```
-   To develop from a checkout, run `cargo run -p ozton-hub` from `hub/`. See [development setup](CONTRIBUTING.md#development-setup) for native dependencies. For a sample simulation, open `examples/drivetrain-28002a/Cargo.toml` from the checkout, pick **Field → + Source → Simulation**, and drive with **W/S** and **←/→**.
-3. **Add Ozton to a vexide project:**
+   To develop from a checkout, run `cargo run -p ozton-hub` from the repository root. See [development setup](CONTRIBUTING.md#development-setup) for native dependencies. For a sample simulation, open `examples/drivetrain-28002a/Cargo.toml`, pick **Field → + Source → Simulation**, and drive with **W/S** and **←/→**.
+3. **Create a robot:** In Hub, choose **New**, enter a name, and select an empty folder. Hub writes a Cargo project with the pinned toolchain and `ozton` as its single dependency. Edit `src/main.rs` and use **Firmware → Build** to stage it. For an existing firmware project, add the Ozton dependency using a released tag:
    ```toml
    [dependencies]
-   ozton = { git = "https://github.com/gmhs-robotics/ozton", branch = "main" }
+   ozton = { git = "https://github.com/gmhs-robotics/ozton", tag = "v0.1.0" }
    ```
-   Pin a tested release `tag` or exact `rev` for robot firmware.
+   In a local checkout before the first release, use `OZTON_FIRMWARE_PATH="$PWD/robot/ozton" cargo run -p ozton-hub` to scaffold against your checkout.
 4. **Build the docs locally:**
    ```sh
    cd docs && bun install && bun run dev

@@ -12,9 +12,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 tempfile = "3"
-ozton-robot = { path = "../ozton-robot" }
+ozton-robot = { path = "../../common/ozton-robot" }
 ozton-game = { path = "../../common/ozton-game", features = ["simulation"] }
-ozton-physics = { path = "../../common/ozton-physics" }
+ozton-physics = { path = "../ozton-physics" }
 
 [lints.rust]
 warnings = "deny"

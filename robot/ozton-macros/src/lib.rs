@@ -53,19 +53,46 @@ fn validate_signature(sig: &syn::Signature) -> syn::Result<()> {
 fn expand_raw(mut function: ItemFn) -> TokenStream {
     let attrs = std::mem::take(&mut function.attrs);
     function.sig.ident = Ident::new("__ozton_initialize", function.sig.ident.span());
+    let entrypoint = entrypoint(quote! { __ozton_initialize(__ozton_peripherals) });
     quote! {
         #(#attrs)*
         #function
 
-        #[::vexide::main(banner(enabled = false))]
-        async fn main(__ozton_peripherals: ::vexide::prelude::Peripherals) -> ::std::process::ExitCode {
-            ::ozton::runtime::run_with_metadata(
-                ::ozton::build_metadata!(),
-                __ozton_initialize(__ozton_peripherals),
-            ).await
-        }
+        #entrypoint
     }
     .into()
+}
+
+// The upstream attribute emits absolute `::vexide` paths. Use its startup API
+// through the Ozton facade so applications need only one direct dependency.
+fn entrypoint(initialize: proc_macro2::TokenStream) -> proc_macro2::TokenStream {
+    quote! {
+        const _: () = {
+            use ::ozton::vexide::program::{CodeSignature, ProgramOptions, ProgramOwner, ProgramType};
+
+            #[cfg_attr(target_os = "vexos", unsafe(link_section = ".code_signature"))]
+            #[used]
+            #[unsafe(no_mangle)]
+            static __VEXIDE_CODE_SIGNATURE: CodeSignature = CodeSignature::new(
+                ProgramType::User,
+                ProgramOwner::Partner,
+                ProgramOptions::empty(),
+            );
+        };
+
+        fn main() -> ::std::process::ExitCode {
+            // SAFETY: This is the only call and the first operation in main.
+            unsafe { ::ozton::vexide::startup::startup() };
+            let Some(__ozton_peripherals) = ::ozton::vexide::peripherals::Peripherals::take() else {
+                ::std::eprintln!("Robot peripherals are already in use");
+                return ::std::process::ExitCode::FAILURE;
+            };
+            ::ozton::vexide::runtime::block_on(::ozton::runtime::run_with_metadata(
+                ::ozton::build_metadata!(),
+                #initialize,
+            ))
+        }
+    }
 }
 
 fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<TokenStream> {
@@ -102,6 +129,16 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
     let front_m = g.front.metres();
     let [ox, oy, oz] = origin_metres(g.tracking_origin);
 
+    let entrypoint = entrypoint(quote! {
+        async move {
+            let hw = match __ozton_build_hardware(__ozton_peripherals) {
+                Ok(hw) => hw,
+                Err(err) => return Err(err.into()),
+            };
+            __ozton_initialize(hw).await
+        }
+    });
+
     Ok(quote! {
         #[allow(dead_code)]
         const __OZTON_ROBOT_MODEL: &[u8] = include_bytes!(#abs_str);
@@ -113,9 +150,9 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
 
         #[allow(dead_code)]
         pub struct #hw_ident {
-            pub display: ::vexide::display::Display,
-            pub controller: ::vexide::controller::Controller,
-            pub partner_controller: ::vexide::controller::Controller,
+            pub display: ::ozton::vexide::display::Display,
+            pub controller: ::ozton::vexide::controller::Controller,
+            pub partner_controller: ::ozton::vexide::controller::Controller,
             pub footprint: ::ozton::math::path::clearance::Footprint,
             pub tracking_origin: ::ozton::math::units::Vec3<::ozton::math::uom::si::f64::Length>,
             pub ports: &'static [::ozton::ui::menu::ExpectedPort],
@@ -124,7 +161,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
 
         #[allow(dead_code, clippy::approx_constant)]
         fn __ozton_build_hardware(
-            __p: ::vexide::prelude::Peripherals,
+            __p: ::ozton::vexide::prelude::Peripherals,
         ) -> Result<#hw_ident, &'static str> {
             let tracking_origin = ::ozton::math::units::Vec3::new(
                 ::ozton::math::qty!((#ox) m),
@@ -156,20 +193,7 @@ fn expand_description(function: &mut ItemFn, path_lit: &LitStr) -> syn::Result<T
         #(#attrs)*
         #function
 
-        #[::vexide::main(banner(enabled = false))]
-        async fn main(__ozton_peripherals: ::vexide::prelude::Peripherals) -> ::std::process::ExitCode {
-            ::ozton::runtime::run_with_metadata(
-                ::ozton::build_metadata!(),
-                async move {
-                    let hw = match __ozton_build_hardware(__ozton_peripherals) {
-                        Ok(hw) => hw,
-                        Err(err) => return Err(err.into()),
-                    };
-                    __ozton_initialize(hw).await
-                },
-            )
-            .await
-        }
+        #entrypoint
     }
     .into())
 }
@@ -259,41 +283,41 @@ fn device_type_and_init(
     port_ident: &Ident,
 ) -> (proc_macro2::TokenStream, proc_macro2::TokenStream) {
     let dir = if dev.reversed {
-        quote!(::vexide::math::Direction::Reverse)
+        quote!(::ozton::vexide::math::Direction::Reverse)
     } else {
-        quote!(::vexide::math::Direction::Forward)
+        quote!(::ozton::vexide::math::Direction::Forward)
     };
     match dev.kind {
         DeviceKind::Radio => (quote!(()), quote!(())),
         DeviceKind::Motor => {
-            let ty = quote!(::vexide::smart::motor::Motor);
+            let ty = quote!(::ozton::vexide::smart::motor::Motor);
             let init = match dev.gearset.unwrap_or(MotorKind::Green) {
                 MotorKind::Exp => {
-                    quote!(::vexide::smart::motor::Motor::new_exp(__p.#port_ident, #dir))
+                    quote!(::ozton::vexide::smart::motor::Motor::new_exp(__p.#port_ident, #dir))
                 }
                 MotorKind::Red => {
-                    quote!(::vexide::smart::motor::Motor::new(__p.#port_ident, ::vexide::smart::motor::Gearset::Red, #dir))
+                    quote!(::ozton::vexide::smart::motor::Motor::new(__p.#port_ident, ::ozton::vexide::smart::motor::Gearset::Red, #dir))
                 }
                 MotorKind::Green => {
-                    quote!(::vexide::smart::motor::Motor::new(__p.#port_ident, ::vexide::smart::motor::Gearset::Green, #dir))
+                    quote!(::ozton::vexide::smart::motor::Motor::new(__p.#port_ident, ::ozton::vexide::smart::motor::Gearset::Green, #dir))
                 }
                 MotorKind::Blue => {
-                    quote!(::vexide::smart::motor::Motor::new(__p.#port_ident, ::vexide::smart::motor::Gearset::Blue, #dir))
+                    quote!(::ozton::vexide::smart::motor::Motor::new(__p.#port_ident, ::ozton::vexide::smart::motor::Gearset::Blue, #dir))
                 }
             };
             (ty, init)
         }
         DeviceKind::Rotation => (
-            quote!(::vexide::smart::rotation::RotationSensor),
-            quote!(::vexide::smart::rotation::RotationSensor::new(__p.#port_ident, #dir)),
+            quote!(::ozton::vexide::smart::rotation::RotationSensor),
+            quote!(::ozton::vexide::smart::rotation::RotationSensor::new(__p.#port_ident, #dir)),
         ),
         DeviceKind::Inertial => (
-            quote!(::vexide::smart::imu::InertialSensor),
-            quote!(::vexide::smart::imu::InertialSensor::new(__p.#port_ident)),
+            quote!(::ozton::vexide::smart::imu::InertialSensor),
+            quote!(::ozton::vexide::smart::imu::InertialSensor::new(__p.#port_ident)),
         ),
         DeviceKind::Distance => (
-            quote!(::vexide::smart::distance::DistanceSensor),
-            quote!(::vexide::smart::distance::DistanceSensor::new(__p.#port_ident)),
+            quote!(::ozton::vexide::smart::distance::DistanceSensor),
+            quote!(::ozton::vexide::smart::distance::DistanceSensor::new(__p.#port_ident)),
         ),
     }
 }

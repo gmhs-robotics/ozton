@@ -29,4 +29,4 @@ Sample `replay::Frame::at(session, seconds)` on the recording timeline. Query po
 
 Robot and field data use metres, right / forward / up, and radians. The glTF view maps these coordinates to (right, up, −forward). Piece quaternions are XYZW in view coordinates. Apply the project CAD alignment and unit scale before placing the assembly.
 
-Run `cargo test --manifest-path hub/Cargo.toml --locked -p ozton-scene -p ozton-hub` from the repository root to check the catalog against the drivetrain example, playback, viewport shaders and detail selection.
+Run `cargo test --locked -p ozton-scene -p ozton-hub` from the repository root to check the catalog against the drivetrain example, playback, viewport shaders and detail selection.

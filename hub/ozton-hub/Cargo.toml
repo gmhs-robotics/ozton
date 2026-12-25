@@ -10,7 +10,7 @@ name = "ozton-hub"
 path = "src/main.rs"
 
 [dependencies]
-ozton-log = { path = "../../robot/ozton-log" }
+ozton-log = { path = "../../common/ozton-log" }
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11", "wayland", "font-kit"] }
 gpui-component = "=1.1.0"
@@ -44,11 +44,11 @@ subtle = "2"
 ozton-scene = { path = "../ozton-scene" }
 ozton-analysis = { path = "../ozton-analysis" }
 ozton-workspace = { path = "../ozton-workspace" }
-ozton-robot = { path = "../ozton-robot" }
+ozton-robot = { path = "../../common/ozton-robot" }
 ozton-diagnostics = { path = "../../robot/ozton-diagnostics" }
-ozton-sim-core = { path = "../ozton-sim-core" }
-ozton-sim-onshape = { path = "../ozton-sim-onshape" }
-ozton-sim-opt = { path = "../ozton-sim-opt" }
+ozton-sim-core = { path = "../../simulation/ozton-sim-core" }
+ozton-sim-onshape = { path = "../../simulation/ozton-sim-onshape" }
+ozton-sim-opt = { path = "../../simulation/ozton-sim-opt" }
 ozton-v5 = { path = "../ozton-v5" }
 meshopt = "0.7.0"
 qrcode = { version = "0.14.1", default-features = false }

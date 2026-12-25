@@ -143,7 +143,7 @@ impl App {
             });
         } else if self.show_new {
             ui.heading("Create robot project");
-            ui.label("Choose an existing Rust application folder.");
+            ui.label("Choose an empty folder to start a robot or an existing Rust application.");
             ui.text(&mut self.new_name, "Robot name");
             let choose_folder = ui.dialog_actions(|ui| {
                 if ui.button("Cancel") {

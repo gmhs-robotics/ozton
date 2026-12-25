@@ -4,6 +4,7 @@ mod cad_joints;
 mod description;
 mod recordings;
 mod scene;
+mod starter;
 mod storage;
 mod tag;
 

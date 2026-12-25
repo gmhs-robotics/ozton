@@ -21,7 +21,7 @@ material = "steel"
 A new tooth count in an existing series needs just one new file. Give it its own
 stock number and update the measurements. Use multiple stock numbers in one
 file for equivalent products. Test from the repository root with
-`cargo test --manifest-path hub/Cargo.toml --locked -p ozton-sim-core -p ozton-sim-onshape`.
+`cargo test --locked -p ozton-sim-core -p ozton-sim-onshape`.
 
 | Directory | What belongs here |
 | --- | --- |
@@ -42,12 +42,12 @@ file for equivalent products. Test from the repository root with
   for three fallback extents, and the units in each field name for dimensions.
   Omit unknown optional measurements. A gear or Flex wheel without a stock mass
   uses geometry and bulk density on import.
-- `material` references the file stem of a [bulk material](../../../common/ozton-physics/catalog/materials) with
+- `material` references the file stem of a [bulk material](../../../simulation/ozton-physics/catalog/materials) with
   `density_kg_m3`. `surface` references a contact material with static `mu_s`
   and sliding `mu_k`. A material file may define both properties. For example,
-  [ABS](../../../common/ozton-physics/catalog/materials/abs.toml) has density and contact data. The [Flex model](simulation/flex.toml)
+  [ABS](../../../simulation/ozton-physics/catalog/materials/abs.toml) has density and contact data. The [Flex model](simulation/flex.toml)
   uses a rubber density estimate and a silicone surface.
-- Record a measurement for two surfaces once in [contacts.toml](../../../common/ozton-physics/catalog/contacts.toml)
+- Record a measurement for two surfaces once in [contacts.toml](../../../simulation/ozton-physics/catalog/contacts.toml)
   with a source. The Toggle and Flex wheel use 1.5 static and 1.2 sliding.
   A missing pair uses the geometric mean of each coefficient. A measured pair
   missing only `mu_k` uses the configured sliding fraction.
