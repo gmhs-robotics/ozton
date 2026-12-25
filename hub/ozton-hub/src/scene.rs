@@ -142,6 +142,7 @@ pub use camera::{set_camera_scale, wheel_zoom};
 pub(crate) mod placement;
 pub(crate) use placement::{PlacementPart, PlacementState, draw_start_placement};
 mod field;
+pub(crate) use field::draw_judgments;
 #[cfg(test)]
 mod tests;
 pub use field::draw_field;

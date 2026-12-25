@@ -57,6 +57,14 @@ impl PhysicsWorld {
             }
         }
         r.size_m = lo.is_finite().then(|| (hi - lo).to_array());
+        r.bounds = r.size_m.map(|span_m| Envelope {
+            base_m: level
+                .inverse()
+                .transform_point(Vector::new((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, lo.z))
+                .to_array(),
+            span_m,
+            yaw_rad: self.chassis.heading_rad,
+        });
     }
 
     /// Inspect the same contact points used by the referee, with their robot

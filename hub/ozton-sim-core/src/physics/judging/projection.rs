@@ -15,6 +15,10 @@ impl Projection {
         let Some(zone) = field.zones.iter().find(|z| z.id == self.id.as_ref()) else {
             return mark;
         };
+        mark.boundary = zone.polygon_xy_m.clone();
+        if let Some(first) = mark.boundary.first().copied() {
+            mark.boundary.push(first);
+        }
         let Some(shape) = self.shape.as_support_map() else {
             return mark;
         };

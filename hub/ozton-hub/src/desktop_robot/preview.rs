@@ -64,7 +64,7 @@ pub(crate) struct ProjectedTag {
     pub(crate) selected: bool,
 }
 
-pub(super) fn project_point(
+pub(crate) fn project_point(
     matrix: Mat4,
     rect: emath::Rect,
     point: Vec3,

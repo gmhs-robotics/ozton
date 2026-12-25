@@ -29,7 +29,13 @@ impl Judge {
         let skills = is_skills(f.field.mode);
         let team = if skills { Alliance::Red } else { r.alliance };
         if r.moving {
-            self.record(f, "SG1e", Fail, "Robot moving at enable.");
+            self.on_robot(
+                f,
+                "SG1e",
+                Fail,
+                "Robot moving at enable",
+                "Robot moving at enable.",
+            );
         }
         if let Some([x, y, z]) = r.size_m {
             let size = if z > inspection::START + 1e-9 {
@@ -38,7 +44,17 @@ impl Judge {
                 inspection::horizontal(x.max(y), inspection::START, Fail)
             };
             if size != Pass {
-                self.record(f, "SG1a", size, "Check starting size in the sizing box.");
+                self.located(
+                    f,
+                    "SG1a",
+                    size,
+                    "Check starting size in the sizing box.",
+                    || {
+                        r.bounds.map(|bounds| {
+                            Mark::sizing(bounds, [inspection::START; 3]).labeled("Starting size")
+                        })
+                    },
+                );
             }
         }
         if let Some(hit) = r.projections.iter().find(|z| z.id.starts_with("load_")) {
@@ -47,7 +63,7 @@ impl Judge {
                 "SG1c",
                 Fail,
                 "Starting robot overlaps a Load Zone.",
-                || Some(hit.mark(f.field)),
+                || Some(hit.mark(f.field).labeled("Starting in Load Zone")),
             );
         }
         if let Some((c, p)) = r
@@ -64,7 +80,7 @@ impl Judge {
                 },
                 Fail,
                 "Starting robot contacts a field element or scoring object.",
-                || Some(Mark::contact(*p)),
+                || Some(Mark::contact(*p).labeled("Contact at start")),
             );
         }
         // Q&A 3370 identifies the Skills start as Red Quadrant 1 at the red station.
@@ -78,17 +94,31 @@ impl Judge {
             .iter()
             .any(|(c, _)| matches!(c, Contact::Wall(p) if legal_contact(*p)));
         if !floor || !wall {
-            self.record(
+            self.located(
                 f,
                 if skills { "RSC2" } else { "SG1f" },
                 if r.contacts.is_empty() { Review } else { Fail },
                 "Verify starting floor and perimeter contact in the required quadrant.",
+                || {
+                    let [x, y] = f.field.half_extents_m;
+                    let perimeter = match (skills, team) {
+                        (true, _) => vec![[-x, -y.min(x)], [-x, y.min(x)]],
+                        (false, Alliance::Red) => vec![[-x, x.min(y)], [-x, -y], [x.min(y), -y]],
+                        (false, Alliance::Blue) => vec![[x, -x.min(y)], [x, y], [-x.min(y), y]],
+                    };
+                    r.bounds.map(|bounds| {
+                        Mark::contact(bounds.top())
+                            .labeled("Starting contact")
+                            .with_boundary(perimeter)
+                    })
+                },
             );
         }
-        self.record(
+        self.on_robot(
             f,
             "SG5",
             Review,
+            "Verify preload",
             "Verify a legal alliance preload. The robot model has no assigned preload.",
         );
     }
@@ -98,7 +128,7 @@ impl Judge {
         let limits = Rules.robot_limits();
         if let Some([x, y, z]) = r.size_m {
             if x.max(y) > limits.horizontal_span_m + 1e-9 {
-                self.record(
+                self.located(
                     f,
                     "SG2",
                     inspection::horizontal(x.max(y), limits.horizontal_span_m, Violation),
@@ -106,14 +136,28 @@ impl Judge {
                         "Chassis-aligned horizontal span exceeds {} mm.",
                         limits.horizontal_span_m * 1000.
                     ),
+                    || {
+                        r.bounds.map(|bounds| {
+                            Mark::sizing(
+                                bounds,
+                                [limits.horizontal_span_m, limits.horizontal_span_m, z],
+                            )
+                            .labeled("Horizontal expansion")
+                        })
+                    },
                 );
             }
             if z > limits.height_m + 1e-9 {
-                self.record(
+                self.located(
                     f,
                     "SG3",
                     Violation,
                     &format!("Vertical span exceeds {} mm.", limits.height_m * 1000.),
+                    || {
+                        r.bounds.map(|bounds| {
+                            Mark::sizing(bounds, [x, y, limits.height_m]).labeled("Height limit")
+                        })
+                    },
                 );
             }
         }
@@ -127,7 +171,7 @@ impl Judge {
                 "SG13",
                 Review,
                 "Entered the opposing Load Zone. Check duration and interference.",
-                || Some(hit.mark(f.field)),
+                || Some(hit.mark(f.field).labeled("Opposing Load Zone")),
             );
         }
         let mut touched = [None; 2];
@@ -140,7 +184,7 @@ impl Judge {
                         "SG6",
                         Review,
                         "Multiple objects of one kind contacted. Verify possession.",
-                        || Some(Mark::contact(point)),
+                        || Some(Mark::contact(point).labeled("Multiple objects")),
                     );
                 }
             }
@@ -162,7 +206,7 @@ impl Judge {
                         Review
                     },
                     "Contact at an opposing alliance goal or stack.",
-                    || Some(Mark::contact(point)),
+                    || Some(Mark::contact(point).labeled("Opposing goal contact")),
                 );
             }
             if f.phase == Phase::Autonomous {
@@ -173,6 +217,18 @@ impl Judge {
 
     fn autonomous(&mut self, f: &Frame, c: Contact, point: [f64; 3]) {
         let team = f.robot.alliance;
+        let [hx, hy] = f.field.half_extents_m;
+        let offset = ozton_field::catalog::referee::AUTON_LINE_M
+            * if team == Alliance::Red { 1. } else { -1. };
+        let line = |label| {
+            let x0 = (-hx).max(offset - hy);
+            let x1 = hx.min(offset + hy);
+            Some(
+                Mark::contact(point)
+                    .labeled(label)
+                    .with_boundary(vec![[x0, offset - x0], [x1, offset - x1]]),
+            )
+        };
         let pos = match c {
             Contact::Floor(p) | Contact::Wall(p) => p,
             Contact::Goal(i) => f.field.goals[i].center_m,
@@ -199,7 +255,7 @@ impl Judge {
                         "SG7e",
                         Violation,
                         "Contact with an opposing-side scoring object.",
-                        || Some(Mark::contact(point)),
+                        || line("Opposing object contact"),
                     );
                 } else if shared([x, y], radius) {
                     self.located(
@@ -207,7 +263,7 @@ impl Judge {
                         "SG7b",
                         Review,
                         "Check which side of the line the object occupied at contact.",
-                        || Some(Mark::contact(point)),
+                        || line("Object on autonomous line"),
                     );
                 }
                 return;
@@ -219,7 +275,7 @@ impl Judge {
                 "SG7",
                 Violation,
                 "Contact with the opposing floor, perimeter or field element during autonomous.",
-                || Some(Mark::contact(point)),
+                || line("Autonomous line contact"),
             );
         }
     }

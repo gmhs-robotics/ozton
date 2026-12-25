@@ -31,6 +31,7 @@ mod titlebar;
 mod toolbar;
 mod transport;
 mod viewport;
+mod evidence;
 mod window_controls;
 use icons::{brand, icon};
 pub(crate) use pages::Page;

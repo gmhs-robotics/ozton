@@ -39,22 +39,48 @@ pub(super) fn draw_toggle_indicators(
 }
 
 /// Render the historical solver witness, even when the robot has moved on.
-pub(super) fn draw_judgments(report: &ozton_sim_core::field::judging::Report) {
-    use ozton_sim_core::field::judging::Decision;
+pub(crate) fn draw_judgments(findings: &[ozton_sim_core::field::judging::Finding]) {
+    use ozton_sim_core::field::judging::Decision::*;
     let mut mesh = Mesh {
         vertices: Vec::new(),
         indices: Vec::new(),
         texture: None,
     };
-    for row in &report.findings {
+    for row in findings {
         let Some(mark) = &row.mark else { continue };
         let [x, y, z] = mark.point_m.map(|v| v as f32);
         let point = ground(x, y, z.max(0.012));
-        let tint = if row.decision == Decision::Review {
-            Color::new(1., 0.62, 0.08, 1.)
-        } else {
-            Color::new(1., 0.12, 0.18, 1.)
+        let tint = match row.decision {
+            Info => Color::new(0.35, 0.80, 1., 1.),
+            Pass => Color::new(0.36, 0.88, 0.64, 1.),
+            Review => Color::new(1., 0.67, 0.24, 1.),
+            Fail | Violation => Color::new(1., 0.28, 0.34, 1.),
         };
+        if let Some(sizing) = mark.sizing {
+            draw_box(
+                sizing.measured,
+                sizing.limit_m,
+                Color::new(0.35, 0.80, 1., 0.85),
+                1.4,
+            );
+            draw_box(sizing.measured, sizing.measured.span_m, tint, 2.0);
+            continue;
+        }
+        let base = ground(x, y, 0.012);
+        let faint = Color { a: 0.45, ..tint };
+        if point.y > base.y {
+            draw_line_styled(base, point, 1.6, faint, tint);
+        }
+        for segment in mark.boundary.windows(2) {
+            let [a, b] = [segment[0], segment[1]].map(|[x, y]| ground(x as f32, y as f32, 0.014));
+            draw_line_styled(a, b, 2.2, tint, tint);
+            if mark.boundary.len() == 2 && point.y > base.y {
+                let top = |p: Vec3| vec3(p.x, point.y, p.z);
+                draw_line_styled(top(a), top(b), 1.2, faint, faint);
+                draw_line_styled(a, top(a), 1.2, tint, faint);
+                draw_line_styled(b, top(b), 1.2, tint, faint);
+            }
+        }
         let rotation = Mat4::from_rotation_y(std::f32::consts::FRAC_PI_4);
         draw_rotated_box(
             Mat4::from_translation(point) * rotation,
@@ -98,12 +124,36 @@ pub(super) fn draw_judgments(report: &ozton_sim_core::field::judging::Report) {
         for (a, b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
             let (a, b) = (edge(*a), edge(*b));
             let (c, d) = (vec3(a.x, point.y, a.z), vec3(b.x, point.y, b.z));
+            draw_line_styled(a, c, 1.1, tint, faint);
+            draw_line_styled(c, d, 1.1, tint, tint);
             tri([center, a, b], [0.42, 0.8, 0.8]);
             tri([a, b, c], [0.58, 0.58, 0.05]);
             tri([c, b, d], [0.05, 0.58, 0.05]);
         }
-    }
-    if !mesh.indices.is_empty() {
         draw_mesh(&mesh);
+        mesh.indices.clear();
+        mesh.vertices.clear();
+    }
+}
+
+fn draw_box(
+    envelope: ozton_sim_core::field::judging::Envelope,
+    [x, y, z]: [f64; 3],
+    tint: Color,
+    width: f32,
+) {
+    let [bx, by, bz] = envelope.base_m.map(|v| v as f32);
+    let origin = ground(bx, by, bz);
+    let rotation = Mat4::from_rotation_y(envelope.yaw_rad as f32);
+    let base = [[-x, -y], [x, -y], [x, y], [-x, y]].map(|[x, y]| {
+        origin + rotation.transform_vector3(ground(x as f32 * 0.5, y as f32 * 0.5, 0.))
+    });
+    let up = Vec3::Y * z as f32;
+    for index in 0..4 {
+        let a = base[index];
+        let b = base[(index + 1) % 4];
+        draw_line_styled(a, b, width, tint, tint);
+        draw_line_styled(a + up, b + up, width, tint, tint);
+        draw_line_styled(a, a + up, width, tint, tint);
     }
 }

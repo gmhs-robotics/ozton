@@ -31,6 +31,17 @@ pub const SKILLS: Layout = Layout {
     mode: MatchMode::CodingSkills,
     create: || Box::new(OverrideCompetitionField),
 };
+pub(super) const LAYOUTS: &[Layout] = &[MATCH, SKILLS, super::PERIMETER];
+pub(super) const HALF_EXTENTS_M: [f64; 2] = [portable::HALF_SPAN.value; 2];
+
+pub(super) fn for_route(route: &str) -> &'static Layout {
+    if route.to_ascii_lowercase().contains("skills") {
+        &SKILLS
+    } else {
+        &MATCH
+    }
+}
+
 use crate::field::{
     Alliance, CompetitionField, DynamicPieceState, DynamicToggleState, FieldSpec, GamePieceKind,
     MatchMode, PinHalfColor, RobotScorePose, ScoreBreakdown, ToggleState,
@@ -71,7 +82,7 @@ impl CompetitionField for OverrideCompetitionField {
             },
             name: self.name().into(),
             mode,
-            half_extents_m: [portable::HALF_SPAN.value; 2],
+            half_extents_m: HALF_EXTENTS_M,
             wall_height_m: height.value,
             wall_thickness_m: field::WALL_THICKNESS_M,
             floor_material: crate::engineering::surfaces::FLOOR,

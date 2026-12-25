@@ -7,6 +7,7 @@ use crate::{App, Form, project};
 
 mod inspection;
 mod preview;
+pub(crate) use preview::project_point;
 pub(crate) mod state;
 mod tag;
 

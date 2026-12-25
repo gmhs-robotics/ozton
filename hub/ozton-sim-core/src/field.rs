@@ -115,7 +115,7 @@ impl FieldRegistry {
     }
 
     pub fn builtin(id: &str) -> Option<&'static crate::games::Layout> {
-        crate::games::LAYOUTS.iter().find(|l| {
+        crate::games::layouts().find(|l| {
             l.id.eq_ignore_ascii_case(id.trim())
                 || l.aliases.iter().any(|a| a.eq_ignore_ascii_case(id.trim()))
         })
