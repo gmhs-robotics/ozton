@@ -54,7 +54,7 @@ impl PolycarbonateFinish {
         }
     }
 
-    /// Material catalog identifier in `assets/materials/catalog.toml`.
+    /// Material catalog identifier in `common/ozton-game/catalog/finishes.toml`.
     pub const fn material_id(self) -> &'static str {
         match self {
             Self::Clear => "polycarbonate",
