@@ -127,6 +127,7 @@ pub struct Sim {
     pub seed: u64,
     build: Option<SimBuild>,
     child: Option<Child>,
+    stopping_since: Option<Instant>,
     bridge: Option<ipc::IpcBridge>,
     socket_dir: Option<tempfile::TempDir>,
     last_error: Option<String>,
@@ -159,6 +160,7 @@ impl Default for Sim {
             seed: 0x2800_2A00_CAFE_BABE,
             build: None,
             child: None,
+            stopping_since: None,
             bridge: None,
             socket_dir: None,
             last_error: None,
@@ -180,7 +182,7 @@ impl Default for Sim {
 
 impl Drop for Sim {
     fn drop(&mut self) {
-        self.stop();
+        self.terminate_child();
     }
 }
 
@@ -239,7 +241,7 @@ impl Sim {
     }
 
     pub fn running(&self) -> bool {
-        self.child.is_some()
+        self.child.is_some() && self.stopping_since.is_none()
     }
 
     /// True once a simulation run has started building, is running, or has started driving.
@@ -399,14 +401,19 @@ impl Sim {
     pub fn stop(&mut self) {
         self.ui_controller = ControllerInput::default();
         self.last_sent_controllers = [ControllerInput::idle(0), ControllerInput::idle(1)];
+        if let Some(bridge) = &self.bridge {
+            if self.stopping_since.is_none() {
+                bridge.send(ipc::SimCommand::Quit);
+                self.stopping_since = Some(Instant::now());
+            }
+        }
+    }
+
+    fn terminate_child(&mut self) {
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
         }
-        if let Some(bridge) = &self.bridge {
-            bridge.send(ipc::SimCommand::Quit);
-        }
-        self.socket_dir = None;
     }
 
     pub fn finishing(&self) -> bool {
@@ -414,9 +421,12 @@ impl Sim {
     }
 
     pub fn take_finished_capture(&mut self) -> Option<Result<PathBuf, String>> {
-        if !self.finishing() || !self.bridge.as_ref()?.worker.is_finished() {
+        if !self.finishing() || self.child.is_some() || !self.bridge.as_ref()?.worker.is_finished()
+        {
             return None;
         }
+        self.socket_dir = None;
+        self.stopping_since = None;
         let bridge = self.bridge.take()?;
         Some(
             bridge
@@ -489,6 +499,18 @@ impl Sim {
         if exited {
             self.child = None;
             self.stop();
+        } else if self.child.is_some()
+            && self
+                .stopping_since
+                .is_some_and(|start| start.elapsed() >= Duration::from_secs(2))
+        {
+            // A wedged robot program may never service CMD_QUIT.
+            crate::desktop_journal::event(
+                "WARN",
+                "sim",
+                "Simulator did not exit after quit. Forcing shutdown.",
+            );
+            self.terminate_child();
         } else if self.running()
             && self
                 .bridge
