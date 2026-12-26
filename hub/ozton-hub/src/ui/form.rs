@@ -159,11 +159,21 @@ impl<'a, 'b> Form<'a, 'b> {
         let key = self.key(&label);
         let enabled = enabled && self.enabled;
         let node = kind
-            .render(("action", key), enabled, self.p)
+            .component(("action", key), enabled, self.p)
             .max_w_full()
-            .py_1()
-            .child(div().min_w_0().child(label));
-        self.press(key, enabled, node)
+            .label(label)
+            .on_click(
+                self.cx
+                    .listener(move |hub, event: &ClickEvent, window, cx| {
+                        if matches!(event, ClickEvent::Mouse(_)) {
+                            hub.focus.focus(window, cx);
+                        }
+                        hub.fields.action = Some(key);
+                        cx.notify();
+                    }),
+            );
+        self.push(node);
+        self.consume_action(key, enabled)
     }
 
     #[track_caller]
@@ -183,10 +193,9 @@ impl<'a, 'b> Form<'a, 'b> {
             Button::Secondary
         };
         let node = kind
-            .render(("action", key), enabled, self.p)
+            .component(("action", key), enabled, self.p)
             .max_w_full()
-            .py_1()
-            .child(div().min_w_0().child(label))
+            .label(label)
             .when(enabled, |node| {
                 node.on_click(
                     self.cx
