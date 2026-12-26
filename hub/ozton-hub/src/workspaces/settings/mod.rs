@@ -328,7 +328,8 @@ impl Hub {
 
         let restore_btn = show_restore.then(|| {
             Button::Quiet
-                .render("settings-restore-defaults", can_restore, p)
+                .component("settings-restore-defaults", can_restore, p)
+                .accessibility_label("Restore device defaults")
                 .when(can_restore, |el| {
                     el.on_click(cx.listener(|hub, _, _, cx| {
                         hub.settings.capturing_shortcut = None;
@@ -351,21 +352,17 @@ impl Hub {
                 ))
                 .when_else(
                     compact,
-                    |el| {
-                        el.tooltip(|w, cx| {
-                            gpui_component::tooltip::Tooltip::new("Restore device defaults")
-                                .build(w, cx)
-                        })
-                    },
+                    |el| el.tooltip("Restore device defaults"),
                     |el| el.child("Restore device defaults"),
                 )
         });
 
         let close_btn = Button::Quiet
-            .render("settings-close", true, p)
+            .component("settings-close", true, p)
             .w(ui_px(32.))
             .px_0()
-            .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Close (Esc)").build(w, cx))
+            .accessibility_label("Close")
+            .tooltip("Close (Esc)")
             .child(icon_sized("close", p.muted, 14.))
             .on_click(cx.listener(|hub, _, w, cx| {
                 hub.close_settings(w, cx);

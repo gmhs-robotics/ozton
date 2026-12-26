@@ -315,11 +315,11 @@ fn render_editor(
         )
         .child(
             Button::Quiet
-                .render("editor-close", true, p)
+                .component("editor-close", true, p)
                 .w(ui_px(32.))
                 .px_0()
-                .aria_label("Close theme editor")
-                .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Close (Esc)").build(w, cx))
+                .accessibility_label("Close theme editor")
+                .tooltip("Close (Esc)")
                 .child(icon_sized("close", p.muted, 14.))
                 .on_click(cx.listener(|hub, _, _, cx| {
                     hub.appearance.dialog = None;
@@ -376,7 +376,7 @@ fn render_editor(
         .when(has_light && has_dark, |el| {
             el.child(
                 Button::Quiet
-                    .render("ed-remove-variant", true, p)
+                    .component("ed-remove-variant", true, p)
                     .text_color(p.danger)
                     .child(if edit_light {
                         "Remove light"
@@ -551,8 +551,8 @@ fn render_editor(
                 .gap_2()
                 .child(
                     Button::Secondary
-                        .render("ed-cancel", true, p)
-                        .child("Cancel")
+                        .component("ed-cancel", true, p)
+                        .label("Cancel")
                         .on_click(cx.listener(|hub, _, _, cx| {
                             hub.appearance.dialog = None;
                             cx.notify();
@@ -560,8 +560,8 @@ fn render_editor(
                 )
                 .child(
                     Button::Primary
-                        .render("ed-save", true, p)
-                        .child("Save theme")
+                        .component("ed-save", true, p)
+                        .label("Save theme")
                         .on_click(cx.listener(|hub, _, _, cx| {
                             let result = (|| {
                                 let Some(AppearanceDialog::Editor(ed)) =
@@ -643,9 +643,9 @@ fn preset_btn(
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Secondary
-        .render(id, true, p)
+        .component(id, true, p)
         .child(label)
         .on_click(cx.listener(move |hub, _, w, cx| {
             on_click(hub, w, cx);
@@ -687,8 +687,8 @@ fn render_import(
                 )
                 .child(
                     Button::Secondary
-                        .render("imp-file", true, p)
-                        .child("Import TOML file…")
+                        .component("imp-file", true, p)
+                        .label("Import TOML file…")
                         .on_click(cx.listener(|hub, _, w, cx| {
                             if let Some(path) = rfd::FileDialog::new()
                                 .add_filter("Ozton theme TOML", &["toml"])
@@ -746,8 +746,8 @@ fn render_import(
                 .border_color(p.border)
                 .child(
                     Button::Secondary
-                        .render("imp-cancel", true, p)
-                        .child("Cancel")
+                        .component("imp-cancel", true, p)
+                        .label("Cancel")
                         .on_click(cx.listener(|hub, _, _, cx| {
                             hub.appearance.dialog = None;
                             cx.notify();
@@ -755,8 +755,8 @@ fn render_import(
                 )
                 .child(
                     Button::Primary
-                        .render("imp-add", true, p)
-                        .child("Add theme")
+                        .component("imp-add", true, p)
+                        .label("Add theme")
                         .on_click(cx.listener(|hub, _, _, cx| {
                             let raw = match hub.appearance.dialog.as_ref() {
                                 Some(AppearanceDialog::Import { textarea, .. }) => {

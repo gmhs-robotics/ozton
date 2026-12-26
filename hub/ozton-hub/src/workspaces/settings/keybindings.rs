@@ -132,15 +132,11 @@ impl Hub {
                             .when(!is_default, |el| {
                                 el.child(
                                     Button::Quiet
-                                        .render(("kb-reset", action as usize), true, p)
+                                        .component(("kb-reset", action as usize), true, p)
                                         .w(ui_px(28.))
                                         .px_0()
-                                        .tooltip(move |w, cx| {
-                                            gpui_component::tooltip::Tooltip::new(
-                                                default_tip.clone(),
-                                            )
-                                            .build(w, cx)
-                                        })
+                                        .accessibility_label("Reset shortcut")
+                                        .tooltip(default_tip)
                                         .child(icon_sized("rotate_ccw", p.dim, 12.5))
                                         .on_click(cx.listener(move |hub, _, _, cx| {
                                             hub.settings.shortcut_conflict = None;
@@ -203,8 +199,12 @@ impl Hub {
                                         .gap_1p5()
                                         .child(
                                             Button::Primary
-                                                .render(("kb-reassign", action as usize), true, p)
-                                                .child("Reassign")
+                                                .component(
+                                                    ("kb-reassign", action as usize),
+                                                    true,
+                                                    p,
+                                                )
+                                                .label("Reassign")
                                                 .on_click(cx.listener(move |hub, _, _, cx| {
                                                     hub.model
                                                         .prefs
@@ -222,12 +222,12 @@ impl Hub {
                                         )
                                         .child(
                                             Button::Quiet
-                                                .render(
+                                                .component(
                                                     ("kb-cancel-conf", action as usize),
                                                     true,
                                                     p,
                                                 )
-                                                .child("Cancel")
+                                                .label("Cancel")
                                                 .on_click(cx.listener(|hub, _, _, cx| {
                                                     hub.settings.shortcut_conflict = None;
                                                     cx.notify();
