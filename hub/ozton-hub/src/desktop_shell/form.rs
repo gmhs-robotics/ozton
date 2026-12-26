@@ -13,6 +13,7 @@ use super::{
 };
 use crate::theme::{ui_px, Palette};
 mod diagram;
+mod game_view;
 mod inputs;
 mod layout;
 mod media;
@@ -21,6 +22,7 @@ pub(crate) mod units;
 
 #[derive(Default)]
 pub(super) struct Fields {
+    game: game_view::GameView,
     pub action: Option<u64>,
     pub changed: bool,
     pub(super) held: Option<u64>,

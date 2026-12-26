@@ -1,74 +1,47 @@
-//! North-up projection shared by all markers and hit targets.
+//! Invisible hit regions project through the same camera as the rendered field.
 use gpui::{prelude::*, *};
 use gpui_component::tooltip::Tooltip;
 use ozton_sim_core::games::override_game::{
     loaders::{Loader, Status},
     wire::{Details, ToggleState},
-    Goal, GoalKind, LoaderId, OverrideField, ToggleId, MIDFIELD_TAPE_POLYGON,
+    Goal, GoalKind, LoaderId, OverrideField, ToggleId,
 };
 
 use crate::{
-    theme::{ui_px, Palette},
+    desktop_robot::project_point,
+    render3d::{Camera, Camera3D, Mat4, Projection, Vec3},
+    scene::ground,
+    theme::ui_px,
     Form,
 };
 
 mod station;
 
 const GOAL_SIZE: f32 = 0.10;
-const INSET: f32 = 0.10;
-const SPAN: f32 = 1. - 2. * INSET;
 
 #[derive(Clone, Copy)]
-struct Field([f64; 2]);
+struct Field(Mat4);
+
+fn camera(half: [f64; 2]) -> Camera3D {
+    // Include the perimeter and room to select the two edge stations.
+    let span = 2. * half[0].max(half[1]) as f32 / (1. - station::TARGET);
+    Camera3D {
+        position: Vec3::Y * 5.,
+        target: Vec3::ZERO,
+        up: -Vec3::Z,
+        projection: Projection::Orthographics,
+        fovy: span,
+        aspect: Some(1.),
+        ..Default::default()
+    }
+}
 
 impl Field {
     fn project(self, [x, y]: [f64; 2]) -> [f32; 2] {
-        let [w, h] = self.0;
-        [
-            0.5 + (x / w) as f32 * SPAN / 2.,
-            0.5 - (y / h) as f32 * SPAN / 2.,
-        ]
-    }
-
-    fn floor(self, p: Palette) -> Div {
-        let tape = MIDFIELD_TAPE_POLYGON.map(|pt| self.project(pt));
-        div()
-            .relative()
-            .w_full()
-            .max_w(ui_px(264.))
-            .aspect_square()
-            .child(
-                div()
-                    .absolute()
-                    .inset(relative(INSET))
-                    .bg(p.bg)
-                    .border_1()
-                    .border_color(p.outline),
-            )
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        let mut path = PathBuilder::stroke(px(1.5));
-                        let at = |[x, y]: [f32; 2]| {
-                            point(
-                                bounds.left() + bounds.size.width * x,
-                                bounds.top() + bounds.size.height * y,
-                            )
-                        };
-                        path.move_to(at(tape[0]));
-                        for pt in &tape[1..] {
-                            path.line_to(at(*pt));
-                        }
-                        path.close();
-                        if let Ok(line) = path.build() {
-                            window.paint_path(line, p.outline);
-                        }
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
+        let bounds = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(1., 1.));
+        let (at, _) = project_point(self.0, bounds, ground(x as f32, y as f32, 0.))
+            .expect("ground plane is inside orthographic clip range");
+        [at.x, at.y]
     }
 }
 
@@ -79,9 +52,6 @@ fn marker([x, y]: [f32; 2], w: f32, h: f32) -> Div {
         .top(relative(y - h / 2.))
         .w(relative(w))
         .h(relative(h))
-        .flex()
-        .items_center()
-        .justify_center()
 }
 
 pub(super) fn map(
@@ -91,30 +61,47 @@ pub(super) fn map(
     selected: &mut Loader,
     half: [f64; 2],
 ) {
-    let p = ui.p;
-    let field = Field(half);
+    let camera = camera(half);
+    let Some(image) = ui.game_view(camera) else {
+        if status.controls.is_some() {
+            ui.segmented(|ui| {
+                ui.seg(selected, Loader::North, "North");
+                ui.seg(selected, Loader::South, "South");
+            });
+        }
+        return;
+    };
+    let field = Field(camera.matrix());
     ui.container(div().flex().flex_none().w_full().justify_center(), |ui| {
-        ui.container(field.floor(p), |ui| {
-            for &goal in OverrideField::MATCH_PORTABLE.goals() {
-                ui.push(housing(field, goal, details, p));
-            }
-            for id in ToggleId::ALL {
-                let state = details.toggle_states.get(id.quadrant()).copied();
-                ui.push(toggle(field, id, state, p));
-            }
-            for id in LoaderId::ALL {
-                station::show(ui, field, id, status, selected);
-            }
-        });
+        ui.container(
+            div()
+                .relative()
+                .w_full()
+                .max_w(ui_px(264.))
+                .aspect_square()
+                .child(image),
+            |ui| {
+                for &goal in OverrideField::MATCH_PORTABLE.goals() {
+                    ui.push(housing(field, goal, details));
+                }
+                for id in ToggleId::ALL {
+                    let state = details.toggle_states.get(id.quadrant()).copied();
+                    ui.push(toggle(field, id, state));
+                }
+                for id in LoaderId::ALL {
+                    station::show(ui, field, id, status, selected);
+                }
+            },
+        );
     });
 }
 
-fn housing(field: Field, goal: Goal, details: &Details, p: Palette) -> impl IntoElement {
-    let (name, ink) = match goal.kind {
-        GoalKind::Red => ("red", p.red),
-        GoalKind::Blue => ("blue", p.blue),
-        GoalKind::Neutral => ("neutral", p.outline),
-        GoalKind::Midfield => ("midfield", p.text),
+fn housing(field: Field, goal: Goal, details: &Details) -> impl IntoElement {
+    let name = match goal.kind {
+        GoalKind::Red => "red",
+        GoalKind::Blue => "blue",
+        GoalKind::Neutral => "neutral",
+        GoalKind::Midfield => "midfield",
     };
     let id = goal.id.as_str();
     let height = goal.kind.height().value * 1000.;
@@ -136,50 +123,32 @@ fn housing(field: Field, goal: Goal, details: &Details, p: Palette) -> impl Into
         .role(Role::Image)
         .aria_label(label.clone())
         .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
-        .rounded(ui_px(6.))
-        .bg(ink)
-        .child(div().size(relative(0.56)).rounded_full().bg(p.deep))
 }
 
-fn toggle(field: Field, id: ToggleId, state: Option<ToggleState>, p: Palette) -> impl IntoElement {
-    let (ink, text, name) = match state {
-        Some(ToggleState::Red) => (p.red, "R", "red"),
-        Some(ToggleState::Blue) => (p.blue, "B", "blue"),
-        Some(ToggleState::Neutral) => (p.yellow, "–", "neutral"),
-        None => (p.outline, "?", "unavailable"),
+fn toggle(field: Field, id: ToggleId, state: Option<ToggleState>) -> impl IntoElement {
+    let name = match state {
+        Some(ToggleState::Red) => "red",
+        Some(ToggleState::Blue) => "blue",
+        Some(ToggleState::Neutral) => "neutral",
+        None => "unavailable",
     };
     let label = format!("{id:?} toggle · {name}");
-    let (w, h) = if matches!(id, ToggleId::North | ToggleId::South) {
-        (0.20, 0.11)
-    } else {
-        (0.11, 0.20)
-    };
-    marker(field.project(id.position().to_array()), w, h)
+    marker(field.project(id.position().to_array()), 0.12, 0.12)
         .id(id.as_str())
         .role(Role::Image)
         .aria_label(label.clone())
         .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
-        .rounded_sm()
-        .border_2()
-        .border_color(ink)
-        .bg(p.panel)
-        .text_size(ui_px(12.))
-        .line_height(ui_px(14.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(p.text)
-        .child(text)
 }
-
 #[cfg(test)]
 mod tests {
     use ozton_sim_core::games::ProjectGame;
 
-    use super::{station, Field, LoaderId, OverrideField, GOAL_SIZE};
+    use super::{camera, station, Camera, Field, LoaderId, OverrideField, GOAL_SIZE};
 
     #[test]
     fn loader_targets_fit_the_field_and_clear_all_goals() {
         let game = ProjectGame::find("override").unwrap();
-        let field = Field(game.half_extents_m());
+        let field = Field(camera(game.half_extents_m()).matrix());
         for id in LoaderId::ALL {
             let [x, y] = field.project(id.center_m());
             let r = station::TARGET / 2.;

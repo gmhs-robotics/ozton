@@ -1,7 +1,5 @@
-use ozton_sim_core::games::override_game::controls::LOADER_STROKE_M;
-
 use super::*;
-use crate::desktop_shell::controls::{toggled, Button};
+use crate::desktop_shell::controls::{self, toggled};
 
 pub(super) const TARGET: f32 = 0.20;
 
@@ -18,23 +16,16 @@ pub(super) fn show(
     let north = y > 0.;
     let loader = if north { Loader::North } else { Loader::South };
     let team = if west { "Red" } else { "Blue" };
-    let ink = if west { p.red } else { p.blue };
     let height = status.height(!west, north).max(0.);
-    let travel = (height / LOADER_STROKE_M).clamp(0., 1.) as f32;
     let label = format!("{team} {loader:?} loader · {:.0} mm", height * 1000.);
     let at = field.project([x, y]);
     let Some(controls) = status.controls.as_ref().filter(|c| c.west == west) else {
         ui.push(
-            marker(at, 0.07, 0.14)
+            marker(at, TARGET, TARGET)
                 .id(id.zone_id())
                 .role(Role::Image)
                 .aria_label(label.clone())
-                .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
-                .rounded_sm()
-                .border_1()
-                .border_color(ink)
-                .bg(p.panel)
-                .child(gauge(ink, travel, p)),
+                .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx)),
         );
         return;
     };
@@ -44,46 +35,32 @@ pub(super) fn show(
         label.push_str(&format!(" · {pending} pending"));
     }
     let active = loader == *selected;
-    let kind = if active {
-        Button::Selected
-    } else {
-        Button::Secondary
-    };
-    ui.container(marker(at, TARGET, TARGET), |ui| {
-        let pressed = ui.custom_action(id.zone_id(), |key, enabled| {
-            kind.render(key, enabled, p)
-                .role(Role::RadioButton)
-                .aria_toggled(toggled(active))
-                .aria_label(format!("Select {label}"))
-                .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
-                .size_full()
-                .min_h_0()
-                .px_0()
-                .gap_1()
-                .child(gauge(ink, travel, p))
-                .child(if north { "N" } else { "S" })
-        });
-        if pressed {
-            *selected = loader;
-        }
-    });
-}
-
-// The carriage follows measured travel, including a slide held short of its target.
-fn gauge(ink: Rgba, travel: f32, p: Palette) -> Div {
-    div()
-        .w(ui_px(6.))
-        .h(relative(0.64))
-        .rounded_sm()
-        .bg(p.border)
-        .relative()
-        .child(
-            div()
-                .absolute()
-                .bottom(relative(0.75 * travel))
-                .w_full()
-                .h(relative(0.25))
-                .bg(ink)
-                .rounded_sm(),
-        )
+    if ui.custom_action(id.zone_id(), |key, enabled| {
+        marker(at, TARGET, TARGET)
+            .id(key)
+            .role(Role::RadioButton)
+            .aria_toggled(toggled(active))
+            .aria_label(format!("Select {label}"))
+            .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+            .when(enabled, |el| {
+                controls::interactive(el, p).hover(move |s| s.border_color(p.accent))
+            })
+            .rounded_sm()
+            .border_1()
+            .border_color(if active { p.accent } else { rgba(0) })
+            .flex()
+            .items_center()
+            .when(!west, |el| el.justify_end())
+            .child(
+                div()
+                    .text_size(ui_px(11.))
+                    .text_color(if active { p.on_action } else { p.text })
+                    .bg(if active { p.accent } else { p.panel })
+                    .px_0p5()
+                    .rounded_sm()
+                    .child(if north { "N" } else { "S" }),
+            )
+    }) {
+        *selected = loader;
+    }
 }

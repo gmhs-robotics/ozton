@@ -1,6 +1,7 @@
-//! Pop-out technical Robot Inspector window with graphs, KPI cards, and trajectory mini-map.
+//! Pop-out technical Robot Inspector window with graphs, KPI cards, and a rendered field view.
 mod charts;
 mod tabs;
+const PREVIEW_TARGET: u64 = u64::MAX - 3;
 
 use super::*;
 use crate::{theme, theme::ui_px};
@@ -225,7 +226,18 @@ impl Render for TechInspectorWindow {
 
                 let sections = if let Some(s) = &session {
                     match active_tab {
-                        InspectorTab::Overview => tabs::overview_tab(s, t, score.as_ref(), sim, p),
+                        InspectorTab::Overview => {
+                            let preview = tab.and_then(|tab| {
+                                hub.inspector_preview.inspector(
+                                    tab,
+                                    p,
+                                    &mut hub.scenes,
+                                    PREVIEW_TARGET,
+                                    _cx,
+                                )
+                            });
+                            tabs::overview_tab(s, t, score.as_ref(), sim, preview, p)
+                        }
                         InspectorTab::Hardware => tabs::hardware_tab(s, t, sim, p),
                         InspectorTab::Motion => tabs::motion_tab(s, t, p),
                         InspectorTab::Log => tabs::log_tab(s, t, current_id, self.owner.clone(), p),
@@ -352,6 +364,7 @@ impl Hub {
                 window.on_window_should_close(cx, move |_, cx| {
                     weak.update(cx, |hub, cx| {
                         hub.inspector_window_open = false;
+                        hub.inspector_preview.clear(PREVIEW_TARGET, &hub.scenes, cx);
                         cx.notify();
                     })
                     .ok();
@@ -372,6 +385,7 @@ impl Hub {
             if let Err(error) = open.await {
                 weak.update(cx, |hub, cx| {
                     hub.inspector_window_open = false;
+                    hub.inspector_preview.clear(PREVIEW_TARGET, &hub.scenes, cx);
                     hub.model.fail(error);
                     cx.notify();
                 })
