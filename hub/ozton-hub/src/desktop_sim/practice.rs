@@ -1,14 +1,16 @@
-use ozton_sim_core::{competition::MatchTiming, FieldRegistry, MatchMode, SimFidelity};
+use ozton_sim_core::{
+    competition::{self, MatchTiming},
+    MatchMode, SimFidelity,
+};
 
-use super::{field_display_name, ipc::SimCommand, route_display_name, Sim, SimMode};
+use super::{ipc::SimCommand, Sim, SimMode};
 use crate::Form;
-
-const M_TO_IN: f64 = 39.3701;
 
 #[derive(Default)]
 pub(super) struct Practice {
     pub alliance: Option<&'static str>,
     pub starts: std::collections::BTreeMap<String, [f64; 3]>,
+    pub format: MatchMode,
     pub timing: MatchTiming,
     pub active: Option<MatchTiming>,
     pub custom: bool,
@@ -47,120 +49,45 @@ impl Sim {
         true
     }
 
-    pub fn match_time_left_s(&self, time_s: f64) -> Option<f64> {
-        let timing = self.practice.active?;
-        let (_, remaining) = timing.phase((time_s * 1000.0).round() as u64);
-        Some(remaining.map_or(0.0, |ms| ms as f64 / 1000.0))
-    }
-
-    pub(super) fn locked_summary(&self, ui: &mut Form) {
-        let field_label = field_display_name(self.effective_field_id());
-        let mode_label = match self.mode {
-            SimMode::Autonomous => "Auton",
-            SimMode::Driver => "Driver",
-            SimMode::Disabled => "Off",
-            SimMode::Match => "Match",
-        };
-        let alliance_label = self
-            .practice
-            .alliance
-            .map(|a| format!(" · {a}"))
-            .unwrap_or_default();
-        let start_label = if self.practice.custom {
-            "Custom".to_owned()
-        } else {
-            route_display_name(&self.route)
-        };
-        let [x, y, h] = self.start_pose();
-        ui.panel(|ui| {
-            ui.row(|ui| {
-                ui.strong("Run settings");
-                ui.weak("· Locked");
-            });
-            ui.row(|ui| {
-                ui.weak("Field");
-                ui.label(field_label);
-            });
-            ui.row(|ui| {
-                ui.weak("Mode");
-                ui.label(format!("{mode_label}{alliance_label}"));
-            });
-            ui.row(|ui| {
-                ui.weak("Start");
-                ui.label(format!(
-                    "{start_label} · {:.1}\", {:.1}\", {:.0}°",
-                    x * M_TO_IN,
-                    y * M_TO_IN,
-                    h.to_degrees()
-                ));
-            });
-            #[cfg(unix)]
-            if let Some(path) = &self.sd_directory {
-                ui.row(|ui| {
-                    ui.weak("SD card");
-                    ui.label(path.display().to_string());
-                });
-            }
-            ui.weak("Start a new Simulation to change field or run settings.");
-        });
-    }
-
-    pub(super) fn mode_and_start(&mut self, ui: &mut Form) {
-        ui.panel(|ui| {
-            ui.weak("Start mode");
-            ui.segmented(|ui| {
-                ui.seg(&mut self.mode, SimMode::Driver, "Driver");
-                ui.seg(&mut self.mode, SimMode::Autonomous, "Auton");
-                ui.seg(&mut self.mode, SimMode::Match, "Match");
-                ui.seg(&mut self.mode, SimMode::Disabled, "Off");
-            });
-            let mode = FieldRegistry::builtin(self.effective_field_id()).map(|l| l.mode);
-            if mode == Some(MatchMode::HeadToHead) {
-                ui.weak("Alliance");
-                ui.segmented(|ui| {
-                    ui.seg(&mut self.practice.alliance, None, "Route");
-                    ui.seg(&mut self.practice.alliance, Some("red"), "Red");
-                    ui.seg(&mut self.practice.alliance, Some("blue"), "Blue");
-                });
-            }
-            if self.mode == SimMode::Match {
-                ui.separator();
-                super::timing::controls(self.game, ui, mode, &mut self.practice.timing);
-            }
-        });
-
-        // Route selection; starting pose is set directly on the field by dragging the robot.
-        ui.panel(|ui| {
-            let active_label = if self.practice.custom {
-                "Custom".to_owned()
+    pub(super) fn manual_switch(&mut self, ui: &mut Form) {
+        let mut mode = self.status().map_or(self.mode, |s| {
+            if s.comp_status & 1 != 0 {
+                SimMode::Disabled
+            } else if s.comp_status & 2 != 0 {
+                SimMode::Autonomous
             } else {
-                route_display_name(&self.route)
-            };
-            ui.row(|ui| {
-                ui.strong("Start position");
-                ui.weak(format!("· {active_label}"));
-            });
-            ui.row(|ui| {
-                for route in &self.available_routes.clone() {
-                    let selected = !self.practice.custom && &self.route == route;
-                    if ui.action(true, selected, route_display_name(route)) {
-                        self.select_route(route);
-                        if let Some([x, y, h]) = self.practice.starts.get(route).copied() {
-                            self.practice.pose = [x, y, h.to_degrees()];
-                        }
+                SimMode::Driver
+            }
+        });
+        ui.segmented(|ui| {
+            for (label, value, flags) in [
+                ("Driver", SimMode::Driver, competition::DRIVER),
+                ("Auton", SimMode::Autonomous, competition::AUTONOMOUS),
+                ("Disabled", SimMode::Disabled, competition::DISABLED),
+            ] {
+                if ui.seg(&mut mode, value, label) {
+                    if let Some(bridge) = &self.bridge {
+                        bridge.send(SimCommand::SetCompetition(flags));
+                    } else {
+                        self.mode = value;
                     }
                 }
-            });
-            ui.weak(
-                "Drag the robot on the field to move it, or drag its front handle to rotate (Shift snaps 15°).",
-            );
-            if self.practice.custom && ui.button("Reset to route") {
-                self.practice.custom = false;
-                if let Some([x, y, h]) = self.practice.starts.get(&self.route).copied() {
-                    self.practice.pose = [x, y, h.to_degrees()];
-                }
             }
         });
+    }
+
+    pub(super) fn reset_controls(&self, ui: &mut Form) {
+        if let Some(bridge) = &self.bridge {
+            ui.row(|ui| {
+                if ui.button("Reset robot") {
+                    let [x, y, h] = self.start_pose();
+                    bridge.send(SimCommand::ResetPose(x, y, h));
+                }
+                if ui.button("Reset field") {
+                    bridge.send(SimCommand::ResetWorld);
+                }
+            });
+        }
     }
 
     pub(super) fn physics_settings(&mut self, ui: &mut Form) {
@@ -194,6 +121,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn event_setup_tracks_the_game_layout_and_keeps_single_route_projects_usable() {
+        let mut sim = Sim::default();
+        sim.available_routes = vec!["default".into(), "skills".into()];
+        sim.select_event(MatchMode::DriverSkills);
+        assert_eq!(sim.route, "skills");
+        assert_eq!(sim.layout_id, "override_skills");
+        assert_eq!(sim.practice.timing.autonomous_s, 0);
+        assert_eq!(sim.practice.timing.driver_s, 60);
+        sim.select_event(MatchMode::CodingSkills);
+        assert_eq!(sim.practice.timing.driver_s, 0);
+        assert_eq!(sim.practice.timing.autonomous_s, 60);
+        sim.select_event(MatchMode::HeadToHead);
+        assert_eq!(sim.route, "default");
+        assert_eq!(sim.layout_id, "override_match");
+        assert_eq!(sim.practice.timing, MatchTiming::default());
+        sim.available_routes.truncate(1);
+        sim.select_event(MatchMode::DriverSkills);
+        assert_eq!(sim.route, "default");
+        assert_eq!(sim.layout_id, "override_skills");
+        sim.select_event(MatchMode::Practice);
+        assert!(sim.mode == SimMode::Driver);
+        assert_eq!(sim.layout_id, "override_skills");
+    }
+
+    #[test]
+    fn countdown_rounds_up_and_reset_preserves_setup() {
+        use competition::MatchStage;
+        let mut sim = Sim::default();
+        sim.select_event(MatchMode::HeadToHead);
+        sim.practice.timing.driver_s = 10;
+        sim.practice.active = Some(sim.practice.timing);
+        sim.practice.alliance = Some("blue");
+        assert_eq!(sim.match_clock(2.999), Some((MatchStage::Ready, 1)));
+        assert_eq!(sim.match_clock(3.), Some((MatchStage::Autonomous, 15)));
+        assert_eq!(sim.match_clock(18.), Some((MatchStage::Intermission, 3)));
+        assert_eq!(sim.match_clock(21.), Some((MatchStage::Driver, 10)));
+        assert_eq!(sim.match_clock(31.), Some((MatchStage::Complete, 0)));
+        sim.reset_run();
+        assert!(sim.match_clock(0.).is_none());
+        assert_eq!(sim.practice.timing.driver_s, 10);
+        assert_eq!(sim.practice.alliance, Some("blue"));
+    }
+
+    #[test]
     fn start_pose_clamps_normalizes_and_respects_lock() {
         let mut sim = Sim::default();
         assert!(!sim.locked());
@@ -204,7 +175,15 @@ mod tests {
         assert!((h + std::f64::consts::FRAC_PI_2).abs() < 1e-6);
         assert!(!sim.set_start_pose(f64::NAN, 0.0, 0.0));
 
-        sim.run_locked = true;
+        let (tx, rx) = std::sync::mpsc::channel();
+        sim.build = Some(super::super::SimBuild {
+            cancel: Default::default(),
+            rx,
+            stage: 0,
+            compiled: 0,
+            cargo_units: None,
+        });
+        drop(tx);
         assert!(sim.locked());
         assert!(!sim.set_start_pose(0.0, 0.0, 0.0));
         let [lx, ly, _] = sim.start_pose();

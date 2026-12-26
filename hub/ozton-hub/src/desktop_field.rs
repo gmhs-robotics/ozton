@@ -72,6 +72,10 @@ impl Workspace {
         let id = self.next_id;
         let follow_live = !matches!(&source, Source::Replay { .. });
         let mut replay = Replay::default();
+        if matches!(source, Source::Simulation(_)) {
+            replay.use_simulation_overlays();
+            self.select_inspector(0);
+        }
         replay.effects = self.effects;
         replay.follow_live = follow_live;
         self.tabs.push(Tab {

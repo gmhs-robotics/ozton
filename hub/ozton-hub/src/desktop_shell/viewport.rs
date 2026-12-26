@@ -37,7 +37,7 @@ struct FieldSceneState {
     layout: crate::scene::FieldLayout,
     fallback_pose: Option<[f32; 3]>,
     show_handle: bool,
-    scoring: bool,
+    judgments: bool,
 }
 
 impl Pane {
@@ -294,6 +294,10 @@ impl Hub {
         };
         let mut video = None;
         let mut telemetry = None;
+        let controls_visible = self.panels.inspector_visible
+            && m.field.active == Some(id)
+            && m.field.inspector_tab == 0
+            && !m.field.comparing_poses();
         let mut scene_key = None;
         let (geometry, time, continuous) = if id == 0 {
             (&m.preview_geometry, 0., false)
@@ -307,7 +311,7 @@ impl Hub {
                         layout: tab.replay.field_layout(None),
                         fallback_pose: None,
                         show_handle: false,
-                        scoring: false,
+                        judgments: false,
                     });
                     video = view.sync(camera, &mut tab.replay);
                     if let Some(aspect) = view.aspect() {
@@ -327,9 +331,13 @@ impl Hub {
                         layout: tab.replay.field_layout(data.layout),
                         fallback_pose: data.fallback_pose,
                         show_handle,
-                        scoring: tab.replay.scoring,
+                        judgments: tab.replay.judgments,
                     });
-                    if let Some(session) = &data.session {
+                    // The live transport is the fallback when field control is out of view.
+                    let has_controls = controls_visible
+                        && !tab.detached
+                        && matches!(tab.source, Source::Simulation(_));
+                    if let Some(session) = data.session.as_ref().filter(|_| !has_controls) {
                         telemetry = Some((session.duration, data.streaming));
                     }
                 }
@@ -441,7 +449,7 @@ impl Hub {
                                                 pane.pending_controls = sim.field_controls(&score);
                                             }
                                         }
-                                        if tab.replay.scoring {
+                                        if tab.replay.judgments {
                                             pane.pending_findings = score.referee.findings;
                                         }
                                     }

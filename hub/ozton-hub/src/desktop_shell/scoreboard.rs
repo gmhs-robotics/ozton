@@ -1,4 +1,6 @@
 //! Top-of-viewport match scoreboard and competition state overlay.
+use ozton_sim_core::competition::MatchStage;
+
 use super::*;
 use crate::theme;
 
@@ -20,43 +22,54 @@ impl Hub {
         let live_status = sim.and_then(|s| s.status());
         let running = sim.is_some_and(|s| s.running());
 
-        let (mode_label, mode_color, colliding) =
-            if let Some(s) = live_status.as_ref().filter(|_| running) {
-                if s.colliding {
-                    ("CONTACT", p.yellow, true)
-                } else if (s.comp_status & 0x01) != 0 {
-                    ("DISABLED", p.yellow, false)
-                } else if (s.comp_status & 0x02) != 0 {
-                    ("AUTON", p.green, false)
-                } else {
-                    ("DRIVER", p.blue, false)
+        let clock = live_status
+            .as_ref()
+            .filter(|_| running)
+            .and_then(|s| sim?.match_clock(s.time_s));
+        let (mode_label, mode_color, colliding) = if let Some((stage, _)) = clock {
+            match stage {
+                MatchStage::Ready => ("READY", p.yellow, false),
+                MatchStage::Autonomous => ("AUTON", p.green, false),
+                MatchStage::Intermission => ("BREAK", p.yellow, false),
+                MatchStage::Driver => ("DRIVER", p.blue, false),
+                MatchStage::Complete => ("FINAL", p.muted, false),
+            }
+        } else if let Some(s) = live_status.as_ref().filter(|_| running) {
+            if s.colliding {
+                ("CONTACT", p.yellow, true)
+            } else if (s.comp_status & 0x01) != 0 {
+                ("DISABLED", p.yellow, false)
+            } else if (s.comp_status & 0x02) != 0 {
+                ("AUTON", p.green, false)
+            } else {
+                ("DRIVER", p.blue, false)
+            }
+        } else if let Some(session) = &data.session {
+            if let Some(status) = session.latest(session.competition_stream(), tab.replay.t) {
+                match status.text("mode") {
+                    "disabled" => ("DISABLED", p.yellow, false),
+                    "autonomous" => ("AUTON", p.green, false),
+                    "driver_control" => ("DRIVER", p.blue, false),
+                    _ => ("REPLAY", p.muted, false),
                 }
-            } else if let Some(session) = &data.session {
-                if let Some(status) = session.latest(session.competition_stream(), tab.replay.t) {
-                    match status.text("mode") {
-                        "disabled" => ("DISABLED", p.yellow, false),
-                        "autonomous" => ("AUTON", p.green, false),
-                        "driver_control" => ("DRIVER", p.blue, false),
-                        _ => ("REPLAY", p.muted, false),
-                    }
-                } else if running {
-                    ("READY", p.dim, false)
-                } else if data.simulator {
-                    ("REPLAY", p.muted, false)
-                } else {
-                    return None;
-                }
-            } else if sim.is_some_and(|s| s.building()) {
-                ("BUILDING", p.yellow, false)
             } else if running {
-                ("STARTING", p.yellow, false)
+                ("READY", p.dim, false)
+            } else if data.simulator {
+                ("REPLAY", p.muted, false)
             } else {
                 return None;
-            };
+            }
+        } else if sim.is_some_and(|s| s.building()) {
+            ("BUILDING", p.yellow, false)
+        } else if running {
+            ("STARTING", p.yellow, false)
+        } else {
+            return None;
+        };
 
         let clock_secs = if let Some(s) = live_status.as_ref().filter(|_| running) {
-            if let Some(remaining) = sim.and_then(|sim| sim.match_time_left_s(s.time_s)) {
-                remaining
+            if let Some((_, remaining)) = clock {
+                remaining as f64
             } else {
                 s.time_s
             }

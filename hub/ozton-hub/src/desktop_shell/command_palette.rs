@@ -290,10 +290,11 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             title: "Export to Blender…".into(),
             subtitle: Some("Save the active Field route as an animated GLB".into()),
             shortcut: &[],
-            enabled: m.field.tabs.iter().any(|tab| {
-                Some(tab.id) == m.field.active
-                    && !matches!(tab.source, crate::desktop_field::Source::Camera(_))
-            }),
+            enabled: m
+                .field
+                .tabs
+                .iter()
+                .any(|tab| Some(tab.id) == m.field.active && tab.has_route_history()),
             run: |h| {
                 if let Some(id) = h.model.field.active {
                     h.model.export_blender(id);

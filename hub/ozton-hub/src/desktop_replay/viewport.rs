@@ -122,7 +122,7 @@ impl Replay {
             estimate,
             bodies,
             score,
-            self.scoring,
+            self.judgments,
             screen_plane.is_some(),
             colliding,
         );

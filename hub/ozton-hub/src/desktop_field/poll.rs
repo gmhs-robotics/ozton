@@ -49,7 +49,13 @@ impl Workspace {
                         notices.push(result);
                     }
                     if let Some(result) = sim.take_finished_capture() {
-                        completed.push((tab.id, result.map(Some)));
+                        if std::mem::take(&mut sim.return_to_setup) {
+                            sim.reset_run();
+                            tab.replay.reset_simulation();
+                            notices.push(result.map(|_| "Recording saved"));
+                        } else {
+                            completed.push((tab.id, result.map(Some)));
+                        }
                     }
                 }
                 Source::Camera(view) => {

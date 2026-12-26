@@ -3,6 +3,7 @@
 pub(crate) mod behaviors;
 mod dashboard;
 mod field_actions;
+mod field_control;
 mod game_ui;
 pub(crate) mod gamepad;
 mod ipc;
@@ -132,7 +133,7 @@ pub struct Sim {
     socket_dir: Option<tempfile::TempDir>,
     last_error: Option<String>,
     pending_error: Option<String>,
-    run_locked: bool,
+    pub(crate) return_to_setup: bool,
     pub(crate) behaviors: behaviors::Session,
     practice: practice::Practice,
     #[cfg(unix)]
@@ -155,7 +156,7 @@ impl Default for Sim {
             route: "default".into(),
             available_routes: DEFAULT_ROUTES.iter().map(|s| (*s).to_owned()).collect(),
             routes_root: None,
-            mode: SimMode::Autonomous,
+            mode: SimMode::Match,
             speed: SimSpeed::Realtime,
             seed: 0x2800_2A00_CAFE_BABE,
             build: None,
@@ -165,7 +166,7 @@ impl Default for Sim {
             socket_dir: None,
             last_error: None,
             pending_error: None,
-            run_locked: false,
+            return_to_setup: false,
             behaviors: Default::default(),
             practice: Default::default(),
             #[cfg(unix)]
@@ -244,9 +245,9 @@ impl Sim {
         self.child.is_some() && self.stopping_since.is_none()
     }
 
-    /// True once a simulation run has started building, is running, or has started driving.
+    /// Keep setup fixed from the start of a build through the final recording flush.
     pub fn locked(&self) -> bool {
-        self.run_locked || self.building() || self.running()
+        self.building() || self.bridge.is_some()
     }
 
     pub fn touch(&self, x: i16, y: i16) {
@@ -280,6 +281,12 @@ impl Sim {
         let layout = self.game.for_route(route);
         self.layout_id = self.route_layouts.get(route).copied().unwrap_or(layout.id);
         if let Some(layout) = ozton_sim_core::FieldRegistry::builtin(self.layout_id) {
+            self.practice.format = layout.mode;
+            self.mode = if layout.mode == ozton_sim_core::MatchMode::Practice {
+                SimMode::Driver
+            } else {
+                SimMode::Match
+            };
             self.practice.timing =
                 ozton_sim_core::competition::MatchTiming::preset(self.game, layout.mode);
         }
@@ -308,7 +315,7 @@ impl Sim {
             self.field_settings = Default::default();
             self.behaviors = Default::default();
             self.practice = Default::default();
-            self.run_locked = false;
+            self.return_to_setup = false;
             // Discard the build result when switching to another project.
             if let Some(build) = self.build.take() {
                 build.cancel.store(true, Ordering::Relaxed);
@@ -436,6 +443,13 @@ impl Sim {
                 .and_then(|result| result)
                 .map(|()| bridge.capture_path),
         )
+    }
+
+    pub(crate) fn reset_run(&mut self) {
+        self.practice.active = None;
+        self.load_plan = Default::default();
+        self.last_sent_controllers = [ControllerInput::idle(0), ControllerInput::idle(1)];
+        self.ui_controller = ControllerInput::default();
     }
 
     fn start(&mut self, root: &Path) {
@@ -645,6 +659,7 @@ impl Sim {
             }
         }
         self.practice.active = (self.mode == SimMode::Match).then_some(self.practice.timing);
+        settings.remove("OZTON_SIM_TIMING");
         if let Some(timing) = self.practice.active {
             settings.set(
                 "OZTON_SIM_TIMING",
@@ -698,222 +713,10 @@ impl Sim {
             .spawn()
             .map_err(|e| format!("Could not start simulated robot binary: {e}"))?;
 
-        self.run_locked = true;
         self.socket_dir = Some(socket_dir);
         self.bridge = Some(bridge);
         self.child = Some(child);
         Ok(())
-    }
-
-    pub fn toolbar(
-        &mut self,
-        ui: &mut Form,
-        root: Option<&Path>,
-        build_blocked: bool,
-        editor: &mut behaviors::Editor,
-    ) -> Option<PathBuf> {
-        self.refresh_routes(root);
-        let p = ui.p;
-        let mut review_capture = None;
-
-        // 1. Live status + primary action card
-        ui.panel(|ui| {
-            if self.building_host() {
-                ui.colored_label(p.accent, self.build_stage_label());
-                crate::desktop_feedback::progress(ui, 0., self.build_fraction());
-                if ui.button("Cancel build") {
-                    self.cancel_build();
-                }
-            } else if self.behaviors.batch.running() {
-                ui.colored_label(p.accent, "Running behavior tests…");
-                crate::desktop_feedback::progress(ui, 0., None);
-            } else if self.running() {
-                if let Some(s) = self.status() {
-                    if s.colliding {
-                        ui.colored_label(p.yellow, "Contact");
-                    } else if (s.comp_status & 0x01) != 0 {
-                        ui.colored_label(p.yellow, "Disabled");
-                    } else if (s.comp_status & 0x02) != 0 {
-                        ui.colored_label(p.green, "Autonomous");
-                    } else {
-                        ui.colored_label(p.blue, "Driver control");
-                    }
-                    if let Some(left) = self.match_time_left_s(s.time_s) {
-                        ui.strong(if left <= 0.0 {
-                            "Match over".to_owned()
-                        } else {
-                            format!("{left:.0}s remaining")
-                        });
-                    }
-                } else {
-                    ui.colored_label(p.yellow, "Starting…");
-                }
-            } else if self.finishing() {
-                ui.weak("Saving recording…");
-            } else {
-                ui.weak("Ready to run");
-            }
-
-            if !self.running() && !self.finishing() && !self.building() {
-                let run_label = match self.mode {
-                    SimMode::Autonomous => "Start Auton",
-                    SimMode::Driver => "Start Driver",
-                    SimMode::Disabled => "Start Sim",
-                    SimMode::Match => "Start Match",
-                };
-                let can_run = root.is_some() && !build_blocked && self.bridge.is_none();
-                if ui.enabled(can_run, |ui| ui.primary(run_label)) {
-                    if let Some(root) = root {
-                        self.start(root);
-                    }
-                }
-            }
-
-            if self.running() {
-                if ui.button("Stop & review") {
-                    self.stop();
-                }
-                if let Some(bridge) = &self.bridge {
-                    let comp = self
-                        .status()
-                        .map_or(ozton_sim_core::competition::DISABLED, |s| s.comp_status);
-                    let is_disabled = (comp & 0x01) != 0;
-                    let is_auton = !is_disabled && (comp & 0x02) != 0;
-                    let is_driver = !is_disabled && (comp & 0x02) == 0;
-                    ui.segmented(|ui| {
-                        if ui.seg_button("Off", is_disabled) {
-                            self.practice.active = None;
-                            bridge.send(ipc::SimCommand::SetCompetition(
-                                ozton_sim_core::competition::DISABLED,
-                            ));
-                        }
-                        if ui.seg_button("Auton", is_auton) {
-                            self.practice.active = None;
-                            bridge.send(ipc::SimCommand::SetCompetition(
-                                ozton_sim_core::competition::AUTONOMOUS,
-                            ));
-                        }
-                        if ui.seg_button("Driver", is_driver) {
-                            self.practice.active = None;
-                            bridge.send(ipc::SimCommand::SetCompetition(
-                                ozton_sim_core::competition::DRIVER,
-                            ));
-                        }
-                    });
-                    ui.row(|ui| {
-                        if ui.button("Reset robot") {
-                            let [x, y, h] = self.start_pose();
-                            bridge.send(ipc::SimCommand::ResetPose(x, y, h));
-                        }
-                        if ui.button("Reset field") {
-                            bridge.send(ipc::SimCommand::ResetWorld);
-                        }
-                    });
-                }
-            }
-        });
-
-        self.field_actions(ui);
-        if let Some(root) = root {
-            let capture = self.capture_path().map(Path::to_owned);
-            let field = self.effective_field_id().to_string();
-            editor.load_once(root);
-            self.behaviors
-                .panel(ui, editor, &self.route, capture.as_deref(), self.locked());
-            review_capture = self.test_panel(ui, root, &field, editor);
-        }
-
-        // 2. When not yet started, show Field, Mode, and Start Position controls; lock them once started.
-        if !self.locked() {
-            ui.panel(|ui| {
-                ui.weak("Field layout");
-                ui.stack(|ui| {
-                    for layout in self.game.layouts() {
-                        if ui.choice(&mut self.layout_id, layout.id, layout.label) {
-                            self.practice.timing = ozton_sim_core::competition::MatchTiming::preset(
-                                self.game,
-                                layout.mode,
-                            );
-                        }
-                    }
-                });
-            });
-            self.mode_and_start(ui);
-            #[cfg(unix)]
-            ui.panel(|ui| {
-                ui.weak("Simulated SD card");
-                ui.row(|ui| {
-                    if ui.action(true, false, "Choose mounted folder…") {
-                        if let Some(directory) = rfd::FileDialog::new().pick_folder() {
-                            self.sd_directory = Some(directory);
-                        }
-                    }
-                    if ui.action(self.sd_directory.is_some(), false, "Eject") {
-                        self.sd_directory = None;
-                    }
-                });
-                if let Some(path) = &self.sd_directory {
-                    ui.weak(path.display().to_string());
-                }
-            });
-        } else {
-            self.locked_summary(ui);
-        }
-
-        // 3. Sim settings (speed + physics) tucked cleanly into a collapsible card
-        ui.card_section("Sim settings", false, |ui| {
-            let prev_speed = self.speed;
-            let speed_editable = !self.locked() || self.running();
-            let mut speed_idx = SimSpeed::ALL
-                .iter()
-                .position(|&s| s == self.speed)
-                .unwrap_or(1);
-            let speed_labels = SimSpeed::ALL.map(SimSpeed::label);
-            ui.enabled(speed_editable, |ui| {
-                if ui.step_slider("Speed", &mut speed_idx, &speed_labels) {
-                    self.speed = SimSpeed::ALL[speed_idx];
-                }
-            });
-            if speed_editable && self.speed != prev_speed {
-                if let Some(bridge) = &self.bridge {
-                    bridge.send(ipc::SimCommand::SetSpeed(self.speed.to_protocol()));
-                }
-            }
-            ui.separator();
-            ui.weak("Physics");
-            let locked = self.locked();
-            ui.enabled(!locked, |ui| {
-                self.physics_settings(ui);
-            });
-        });
-
-        review_capture
-    }
-
-    /// Simulator-only interactive controls (error banner + battery + controller).
-    pub fn controls_panel(&mut self, ui: &mut Form, has_session: bool, pads: &gamepad::Gamepads) {
-        let p = ui.p;
-        if let Some(err) = &self.last_error {
-            ui.colored_label(p.red, err);
-        }
-        if self.running() {
-            if let Some(status) = self.status() {
-                if let Some(stats) = &status.stats {
-                    self.dashboard(ui, stats, &status.hardware);
-                }
-            }
-            if self.is_driver_active() {
-                ui.weak("Use a plugged-in controller, or WASD + Arrows to drive.");
-            }
-            ui.card_section("Controllers", false, |ui| {
-                self.pads.controls(pads, ui);
-                self.controller_widget(ui, p);
-            });
-        } else if !has_session && !self.locked() {
-            ui.weak(
-                "Pick a field and mode, drag the robot on the field to place it, then click Start.",
-            );
-        }
     }
 
     fn controller_widget(&mut self, ui: &mut Form, p: Palette) {

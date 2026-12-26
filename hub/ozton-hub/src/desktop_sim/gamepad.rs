@@ -2,8 +2,6 @@
 use gilrs::{Axis, Button, Gamepad, GamepadId, Gilrs, GilrsBuilder};
 use ozton_sim_core::protocol::{btn, ControllerInput};
 
-use crate::Form;
-
 // SDL's V5 Game Pad layout, with the Linux evdev GUID (2888:0503, HID 1.11).
 const V5_LINUX: &str = "03000000882800000305000011010000,V5 Game Pad,a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b8,leftshoulder:b4,lefttrigger:b6,leftx:a0,lefty:a1,rightshoulder:b5,righttrigger:b7,rightx:a2,righty:a3,x:b2,y:b3,platform:Linux,";
 
@@ -159,25 +157,6 @@ impl Bindings {
             .into_iter()
             .map(|(binding, name)| (binding, name, self.bindings[slot] == binding))
             .collect()
-    }
-
-    pub fn controls(&mut self, devices: &Gamepads, ui: &mut Form) {
-        ui.weak(devices.status());
-        for (slot, label) in ["Primary", "Partner"].into_iter().enumerate() {
-            ui.scope(slot, |ui| {
-                ui.row(|ui| {
-                    ui.label(label);
-                    ui.menu(self.label(devices, slot), |ui| {
-                        for (binding, name, selected) in self.choices(devices, slot) {
-                            if ui.action(true, selected, name) {
-                                self.select(slot, binding);
-                            }
-                        }
-                    });
-                })
-            });
-        }
-        ui.weak("Keyboard and virtual controls use the primary slot.");
     }
 }
 

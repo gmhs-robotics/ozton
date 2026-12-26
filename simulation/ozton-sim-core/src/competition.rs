@@ -11,7 +11,16 @@ pub const DRIVER: u32 = COMP_CONNECTED | COMP_SYSTEM_FIELD;
 pub const AUTONOMOUS: u32 = DRIVER | COMP_AUTONOMOUS;
 pub const DISABLED: u32 = DRIVER | COMP_DISABLED;
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatchStage {
+    Ready,
+    Autonomous,
+    Intermission,
+    Driver,
+    Complete,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MatchTiming {
     pub ready_s: u32,
@@ -47,19 +56,30 @@ impl MatchTiming {
     }
     /// A zero duration skips a phase. The field stays disabled after the match.
     pub fn phase(self, elapsed_ms: u64) -> (u32, Option<u64>) {
+        let (stage, left) = self.stage(elapsed_ms);
+        let flags = match stage {
+            MatchStage::Autonomous => AUTONOMOUS,
+            MatchStage::Driver => DRIVER,
+            _ => DISABLED,
+        };
+        (flags, left)
+    }
+
+    /// The scoreboard and the simulated field switch share the same phase boundaries.
+    pub fn stage(self, elapsed_ms: u64) -> (MatchStage, Option<u64>) {
         let mut end = 0;
-        for (seconds, flags) in [
-            (self.ready_s, DISABLED),
-            (self.autonomous_s, AUTONOMOUS),
-            (self.intermission_s, DISABLED),
-            (self.driver_s, DRIVER),
+        for (seconds, stage) in [
+            (self.ready_s, MatchStage::Ready),
+            (self.autonomous_s, MatchStage::Autonomous),
+            (self.intermission_s, MatchStage::Intermission),
+            (self.driver_s, MatchStage::Driver),
         ] {
             end += u64::from(seconds) * 1000;
             if elapsed_ms < end {
-                return (flags, Some(end - elapsed_ms));
+                return (stage, Some(end - elapsed_ms));
             }
         }
-        (DISABLED, None)
+        (MatchStage::Complete, None)
     }
 }
 
@@ -113,6 +133,9 @@ mod tests {
     #[test]
     fn exact_boundaries_and_skips() {
         let mut t = MatchTiming::default();
+        assert_eq!(t.stage(0), (MatchStage::Ready, Some(3000)));
+        assert_eq!(t.stage(18000), (MatchStage::Intermission, Some(3000)));
+        assert_eq!(t.stage(126000), (MatchStage::Complete, None));
         assert_eq!(t.phase(2999), (DISABLED, Some(1)));
         assert_eq!(t.phase(3000), (AUTONOMOUS, Some(15000)));
         assert_eq!(t.phase(18000), (DISABLED, Some(3000)));

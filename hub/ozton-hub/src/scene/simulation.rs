@@ -52,7 +52,7 @@ pub(crate) fn draw_sim(
 
     // Draw true physics trail in bright cyan
     let trail_color = Color::new(0.15, 0.95, 0.85, 0.95);
-    if let Some(session) = s {
+    if let Some(session) = s.filter(|_| layers[0]) {
         trail.draw_simulation(session, trail_color);
     }
 

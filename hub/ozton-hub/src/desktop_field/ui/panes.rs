@@ -60,15 +60,11 @@ impl Tab {
         }
     }
 
-    pub(super) fn control_section(
-        &mut self,
-        ui: &mut Form,
-        pads: &crate::desktop_sim::gamepad::Gamepads,
-    ) {
+    pub(super) fn control_section(&mut self, ui: &mut Form) {
         match &self.data {
-            Some(Data::Telemetry(data)) => {
+            Some(Data::Telemetry(_)) => {
                 if let Source::Simulation(sim) = &mut self.source {
-                    sim.controls_panel(ui, data.session.is_some(), pads);
+                    sim.hardware_panel(ui);
                 } else if let Source::Usb(live) = &self.source {
                     ui.panel(|ui| live.inspector(ui));
                 }
@@ -105,6 +101,7 @@ impl Tab {
                         && self.replay.field_layout(layout) != crate::scene::FieldLayout::Empty
                     {
                         ui.toggle(&mut self.replay.scoring, "Scoring");
+                        ui.toggle(&mut self.replay.judgments, "Referee markers");
                     }
                 });
                 ui.panel(|ui| {

@@ -7,12 +7,28 @@ use super::{
 use crate::Form;
 
 impl Sim {
-    pub(super) fn dashboard(
-        &self,
-        ui: &mut Form,
-        stats: &SimHardwareStats,
-        hardware: &HardwareReadings,
-    ) {
+    pub(crate) fn hardware_panel(&self, ui: &mut Form) {
+        let Some(status) = self.status() else { return };
+        let Some(stats) = &status.stats else { return };
+        let hardware = &status.hardware;
+        let fault = stats.battery_dead
+            || !stats.brain_powered
+            || hardware
+                .motors
+                .values()
+                .any(|m| m.over_temp || m.current_limited)
+            || stats
+                .cables
+                .iter()
+                .any(|(_, c)| c.broken || !c.derailed.is_empty());
+        if fault {
+            self.dashboard(ui, stats, hardware);
+        } else {
+            ui.collapsing("Robot health", |ui| self.dashboard(ui, stats, hardware));
+        }
+    }
+
+    fn dashboard(&self, ui: &mut Form, stats: &SimHardwareStats, hardware: &HardwareReadings) {
         let p = ui.p;
         for (id, cable) in &stats.cables {
             ui.row(|ui| {
