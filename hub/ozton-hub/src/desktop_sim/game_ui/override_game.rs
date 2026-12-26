@@ -48,7 +48,7 @@ pub(super) fn show(ui: &mut Form, sidebar: &mut Sidebar) -> bool {
         let height = status.height(!c.west, plan.loader == Loader::North);
         ui.row(|ui| {
             let team = if c.west { "Red" } else { "Blue" };
-            ui.strong(format!("{team} · {:?} loader", plan.loader));
+            ui.strong(format!("{team} {:?} loader", plan.loader));
             ui.push(
                 div()
                     .flex_1()

@@ -754,15 +754,14 @@ impl Sim {
                 ui.weak("Ready to run");
             }
 
-            if !self.running() && !self.finishing() {
+            if !self.running() && !self.finishing() && !self.building() {
                 let run_label = match self.mode {
                     SimMode::Autonomous => "Start Auton",
                     SimMode::Driver => "Start Driver",
                     SimMode::Disabled => "Start Sim",
                     SimMode::Match => "Start Match",
                 };
-                let can_run =
-                    root.is_some() && !self.building() && !build_blocked && self.bridge.is_none();
+                let can_run = root.is_some() && !build_blocked && self.bridge.is_none();
                 if ui.enabled(can_run, |ui| ui.primary(run_label)) {
                     if let Some(root) = root {
                         self.start(root);
@@ -814,6 +813,7 @@ impl Sim {
             }
         });
 
+        self.field_actions(ui);
         if let Some(root) = root {
             let capture = self.capture_path().map(Path::to_owned);
             let field = self.effective_field_id().to_string();
@@ -822,7 +822,6 @@ impl Sim {
                 .panel(ui, editor, &self.route, capture.as_deref(), self.locked());
             review_capture = self.test_panel(ui, root, &field, editor);
         }
-        self.field_actions(ui);
 
         // 2. When not yet started, show Field, Mode, and Start Position controls; lock them once started.
         if !self.locked() {
