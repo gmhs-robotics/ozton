@@ -1,5 +1,6 @@
 //! V5 Rotation Sensor
 
+use ozton_sim_core::physics::RotationSensorState;
 use vex_sdk::V5_DeviceT;
 
 use crate::sim::{port_from_handle, world};
@@ -19,45 +20,38 @@ pub extern "C" fn vexDeviceAbsEncPositionSet(device: V5_DeviceT, position: i32) 
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn vexDeviceAbsEncPositionGet(device: V5_DeviceT) -> i32 {
-    let Some(port) = port_from_handle(device) else {
-        return 0;
-    };
+fn rotation_sample(device: V5_DeviceT) -> Option<RotationSensorState> {
+    let port = port_from_handle(device)? as u8;
     world()
         .lock()
-        .ok()
-        .and_then(|w| {
-            w.physics
-                .sensors
-                .rotations
-                .get(&(port as u8))
-                .map(|r| r.position_cdeg)
-        })
-        .unwrap_or(0)
+        .ok()?
+        .physics
+        .sensors
+        .rotations
+        .get(&port)
+        .copied()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn vexDeviceAbsEncPositionGet(device: V5_DeviceT) -> i32 {
+    rotation_sample(device).map_or(0, |r| r.position_cdeg)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceAbsEncVelocityGet(device: V5_DeviceT) -> i32 {
-    let Some(port) = port_from_handle(device) else {
-        return 0;
-    };
-    world()
-        .lock()
-        .ok()
-        .and_then(|w| {
-            w.physics
-                .sensors
-                .rotations
-                .get(&(port as u8))
-                .map(|r| r.velocity_cdeg_s)
-        })
-        .unwrap_or(0)
+    rotation_sample(device).map_or(0, |r| r.velocity_cdeg_s)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceAbsEncAngleGet(device: V5_DeviceT) -> i32 {
-    vexDeviceAbsEncPositionGet(device).rem_euclid(36000)
+    rotation_sample(device).map_or(0, absolute_angle)
+}
+
+pub(crate) fn absolute_angle(sample: RotationSensorState) -> i32 {
+    // The software position origin doesn't move the shaft. Remove it from
+    // the same latched sample before wrapping, even at the i32 limits.
+    let shaft_cdeg = f64::from(sample.position_cdeg) - sample.offset_cdeg;
+    shaft_cdeg.rem_euclid(36_000.0) as i32
 }
 
 #[unsafe(no_mangle)]
@@ -72,20 +66,7 @@ pub extern "C" fn vexDeviceAbsEncReverseFlagSet(device: V5_DeviceT, value: bool)
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vexDeviceAbsEncReverseFlagGet(device: V5_DeviceT) -> bool {
-    let Some(port) = port_from_handle(device) else {
-        return false;
-    };
-    world()
-        .lock()
-        .ok()
-        .and_then(|w| {
-            w.physics
-                .sensors
-                .rotations
-                .get(&(port as u8))
-                .map(|r| r.reverse)
-        })
-        .unwrap_or(false)
+    rotation_sample(device).is_some_and(|r| r.reverse)
 }
 
 #[unsafe(no_mangle)]
