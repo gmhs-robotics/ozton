@@ -71,6 +71,10 @@ pub struct GpuMesh {
 }
 
 impl GpuMesh {
+    pub(crate) fn into_data(self) -> Arc<GpuMeshData> {
+        self.data
+    }
+
     /// Stores triangle vertex slices (`len % 3 == 0`) for one-time GPU upload.
     #[cfg(test)]
     pub fn from_triangles(vertices: &[GpuVertex], cull_back: bool) -> Result<Self, String> {

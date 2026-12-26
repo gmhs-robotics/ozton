@@ -287,6 +287,22 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Recordings,
             glyph: "export",
+            title: "Export to Blender…".into(),
+            subtitle: Some("Save the active Field route as an animated GLB".into()),
+            shortcut: &[],
+            enabled: m.field.tabs.iter().any(|tab| {
+                Some(tab.id) == m.field.active
+                    && !matches!(tab.source, crate::desktop_field::Source::Camera(_))
+            }),
+            run: |h| {
+                if let Some(id) = h.model.field.active {
+                    h.model.export_blender(id);
+                }
+            },
+        },
+        PaletteItem {
+            group: Group::Recordings,
+            glyph: "export",
             title: "Export run report…".into(),
             subtitle: None,
             shortcut: &[],

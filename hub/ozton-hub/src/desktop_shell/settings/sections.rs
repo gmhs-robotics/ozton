@@ -388,6 +388,7 @@ impl Hub {
         let prefs = &self.model.prefs;
         let ortho = prefs.default_orthographic();
         let preview_field = prefs.show_preview_field();
+        let high_quality = prefs.render_high_quality();
         let detail = prefs.render_detail();
         let reflections = prefs.render_reflections();
         let shadows = prefs.render_shadows();
@@ -440,6 +441,19 @@ impl Hub {
             "Rendering",
             None,
             vec![
+                setting_row(
+                    "High quality lighting",
+                    "Use softer shadows and material-specific highlights. Requires more GPU time.",
+                    hi == Some("viewport-quality"),
+                    toggle_switch("vp-quality", high_quality, true, p, cx, |hub, _, _| {
+                        hub.model.prefs.render_high_quality = Some(!hub.model.prefs.render_high_quality());
+                        hub.model.apply_viewport_prefs();
+                        hub.mark_all_viewports_dirty();
+                        hub.model.persist_preferences();
+                    }),
+                    p,
+                )
+                .into_any_element(),
                 setting_row(
                     "Surface detail",
                     "Enable procedural foam tile, polycarbonate, and brushed metal textures in 3D viewports.",

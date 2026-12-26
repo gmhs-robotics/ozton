@@ -99,6 +99,17 @@ fn sample_shadow(world_pos: vec3<f32>, n: vec3<f32>, key_dir: vec3<f32>) -> f32 
     let step = frame.shadow_params.z;
     let ref_depth = ndc.z - frame.shadow_params.w;
     var sum = 0.0;
+    if (u32(frame.camera_pos.w) & 4u) != 0u {
+        // Separable [1, 2, 3, 2, 1] tent over hardware PCF.
+        for (var y = -2; y <= 2; y++) {
+            for (var x = -2; x <= 2; x++) {
+                let weight = f32((3 - abs(x)) * (3 - abs(y)));
+                let offset = vec2<f32>(f32(x), f32(y)) * step;
+                sum += weight * textureSampleCompareLevel(shadow_map, shadow_sampler, uv + offset, ref_depth);
+            }
+        }
+        return sum / 81.0;
+    }
     for (var y = -1; y <= 1; y = y + 1) {
         for (var x = -1; x <= 1; x = x + 1) {
             let offset = vec2<f32>(f32(x), f32(y)) * step;
@@ -163,6 +174,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let fill = max(dot(n, normalize(vec3(0.77, 0.34, -0.54))), 0.0);
     let shadow = sample_shadow(in.world_pos, n, key_dir);
     let light = 0.52 + 0.13 * n.y + 0.52 * key * shadow + 0.28 * fill;
+    if (flags & 4u) != 0u {
+        let base = pow(max(albedo, vec3(0.0)), vec3(2.2));
+        let lighting = studio_lighting(n, v, base, in.material.x, rough,
+            mix(vec3(0.04), base, in.material.x), shadow, (flags & 2u) != 0u);
+        return vec4(display_studio(lighting.body + lighting.gloss), in.color.a);
+    }
     if (flags & 2u) == 0u {
         return vec4(albedo * sqrt(light), in.color.a);
     }
@@ -232,7 +249,11 @@ fn fs_translucent(in: VsOut) -> @location(0) vec4<f32> {
 
     var spec_srgb: vec3<f32>;
     var body_srgb: vec3<f32>;
-    if (flags & 2u) != 0u {
+    if (flags & 4u) != 0u {
+        let lighting = studio_lighting(n, v, linear, metal, rough, f0, shadow, (flags & 2u) != 0u);
+        body_srgb = display_studio(lighting.body);
+        spec_srgb = display_studio(lighting.gloss);
+    } else if (flags & 2u) != 0u {
         let specular = studio(reflect(-v, n), rough) * fresnel * mix(0.65, 1.0, shadow);
         let diffuse = linear * (1.0 - metal) * (vec3(1.0) - fresnel) * light;
         let tone_body = diffuse / (vec3(1.0) + max(diffuse - vec3(0.8), vec3(0.0)));

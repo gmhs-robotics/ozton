@@ -15,7 +15,11 @@ const GL_TO_WGPU: Mat4 = Mat4::from_cols_array(&[
 
 const MSAA_SAMPLES: u32 = 4;
 
-const COLOR_SHADER: &str = include_str!("surface.wgsl");
+const COLOR_SHADER: &str = concat!(
+    include_str!("surface.wgsl"),
+    "\n",
+    include_str!("lighting.wgsl")
+);
 const LINE_SHADER: &str = include_str!("line.wgsl");
 const GRID_SHADER: &str = include_str!("grid.wgsl");
 const SHADOW_SHADER: &str = include_str!("shadow.wgsl");
