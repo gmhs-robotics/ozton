@@ -20,8 +20,8 @@ The repository includes a ready-to-drive 6-motor CAD drivetrain in `examples/dri
 
 1. Launch [Ozton Hub](/docs/hub/#install-ozton-hub).
 2. Open `examples/drivetrain-28002a/Cargo.toml`.
-3. Click **Field → + Source → Simulation** and choose **Override Match**.
-4. Choose **Driver** under **Start mode**, then click **Start Driver**.
+3. Click **Field → + Source → Simulation**.
+4. Choose **Practice** and click **Start practice**. Practice starts in Driver by default.
 5. Drive with **W/S** (forward/back) and **←/→** (steer)—or plug in a V5 Controller / gamepad.
 
 ### Two controllers
@@ -35,6 +35,8 @@ Close **Devices** to drive. In a split, click a pane to give it both controller 
 Firmware reads the same controller slots in simulation and on a V5 Brain. With `#[ozton::main("cad/robot.ozcad")]` or `#[ozton::main("robot.yaml")]`, use `hw.controller` for Primary and `hw.partner_controller` for Partner. With Vexide `Peripherals`, use `p.primary_controller` and `p.partner_controller`.
 
 ### Reading the colors in the 3D view
+
+Live simulations start with tracking overlays and referee markers hidden. Open **Display & Overlays** to show them. Scoring stays active. The **Telemetry & Motion** tab shows the robot’s position and heading.
 
 - **Cyan (solid robot)** — simulated physical ground truth.
 - **Yellow (translucent robot)** — your firmware’s pose estimate. The gap between them is real drift.
@@ -101,15 +103,21 @@ Recordings identify the game independently of the open project. If the game is u
 
 ### Run a match or Skills challenge
 
-Select **Override Match**, choose the alliance and use **Match → Standard match**. The clock runs a 3-second countdown, 15 seconds of autonomous, a 3-second pause and 105 seconds of driver control. For **Override Skills**, choose **Match → Driver skills** or **Coding skills** for a 3-second countdown and a single 60-second period.
+Choose **Match**, check your alliance and click **Start match**. The simulator runs a 3-second countdown, 15 seconds of autonomous, a 3-second break and 105 seconds of driver control. The field disables the robot at the end. The scoreboard counts down each period using simulated time.
+
+Choose **Skills** and select **Driver** or **Autonomous** for a 3-second countdown and a single 60-second period. Changing formats selects the game’s field and timing. Choose a route if your robot has more than one. Drag the robot or its front handle to change its position or heading.
+
+Use **Edit timing** to change the periods. Zero skips a period. **Practice** runs without a timer and lets you switch between Driver, Auton and Disabled. To take over a timed run, open **Advanced → Manual control → Switch to practice**. This ends the timer and disables the robot until you select a phase.
+
+**Set up again** saves the recording and keeps your setup in the same tab. **Stop & review** opens the recording instead. After the last period, this button reads **Review**. The **Advanced** section contains speed, physics, SD card and behavior settings.
 
 ### Operate a match loader
 
 During a live loading period, click **Raise** or **Lower** next to either of your alliance’s loaders. The button follows the moving chute and shows its measured travel. Each click changes only that loader’s target. It never releases a piece. In a split, the button operates the simulation in its own pane. Recordings and historical frames have no action buttons.
 
-In **Control & Pose**, open **Field display** to hide the buttons or their height readouts for this simulator. The **Override** panel renders the live field from above with north at the top. Hover over a goal to see its height or a toggle to see its current state. Hover over a loader to check its measured height.
+In **Field control**, open **Field display** to hide the buttons or their height readouts for this simulator. The **Override** panel renders the live field from above with north at the top. Hover over a goal to see its height or a toggle to see its current state. Hover over a loader to check its measured height.
 
-1. Select **N** or **S** on your alliance’s side of the map. Selecting a station changes which loader you edit without moving it. In **Auto**, the loader rises when any robot solid projects into its Load Zone. It stays up for half a second after the robot leaves. **Up** and **Down** hold a manual target. The height shown is the measured position, so a jam can leave the loader partway up.
+1. Select **N** or **S** on your alliance’s side of the rendered field. Selecting a station changes which loader you edit without moving it. Use **Restore auto lift** after moving a loader manually. If you hide the on-field buttons, the panel provides **Auto**, **Up** and **Down** instead. In **Auto**, the loader rises when any robot solid projects into its Load Zone. It stays up for half a second after the robot leaves. **Up** and **Down** hold a manual target. The height shown is the measured position, so a jam can leave the loader partway up.
 2. Choose a pin, a cup or both. Each count shows the remaining stock. Select an item again to remove it from the load. A pair starts nested. Pick which ends face up and whether the pin sits below the cup. **Top** drops from the current lip height. **Side gap** waits for the carriage to rise and releases inside the rear opening above the perimeter.
 3. Set the quantity and interval, then choose **Drop**. An accepted batch reserves stock shared by both loaders. Each release checks for physical clearance. A blocked first drop costs nothing. Later drops wait for space. Cancel pending drops to free unused stock. **Reset field** restores the starting inventory and clears calls.
 

@@ -140,6 +140,13 @@ impl Hub {
                         self.model.robot_ui.section.title()
                     } else if self.model.field.comparing_poses() {
                         "Compare poses"
+                    } else if self.model.field.inspector_tab == 0
+                        && self.model.field.tabs.iter().any(|tab| {
+                            Some(tab.id) == self.model.field.active
+                                && matches!(tab.source, Source::Simulation(_))
+                        })
+                    {
+                        "Field control"
                     } else {
                         FIELD_RAIL_TITLES
                             .get(self.model.field.inspector_tab)

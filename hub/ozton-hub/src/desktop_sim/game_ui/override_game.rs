@@ -1,7 +1,7 @@
 //! Native Override inspector. Selection edits a draft, never a live field command.
 use gpui::{prelude::*, *};
 use ozton_sim_core::games::override_game::{
-    controls::{drop_blocker, release_options, sync_pin},
+    controls::{drop_blocker, loader_buttons_enabled, release_options, sync_pin},
     loaders::{Controls, DropPlan, Entry, Lift, Loader},
     wire::Details,
 };
@@ -59,7 +59,8 @@ pub(super) fn show(ui: &mut Form, sidebar: &mut Sidebar) -> bool {
                     .child(format!("{:.0} mm", height.max(0.) * 1000.)),
             );
         });
-        editor(ui, &mut plan, c, |request| {
+        let field_buttons = loader_buttons_enabled(sidebar.settings);
+        editor(ui, &mut plan, c, field_buttons, |request| {
             (sidebar.send)(serde_json::json!(request).to_string());
         });
     });
@@ -70,22 +71,37 @@ pub(super) fn show(ui: &mut Form, sidebar: &mut Sidebar) -> bool {
     true
 }
 
-fn editor(ui: &mut Form, plan: &mut DropPlan, c: &Controls, send: impl Fn(DropPlan)) {
+fn editor(
+    ui: &mut Form,
+    plan: &mut DropPlan,
+    c: &Controls,
+    field_buttons: bool,
+    send: impl Fn(DropPlan),
+) {
     let index = plan.loader as usize;
     let station = DropPlan {
         loader: plan.loader,
         ..Default::default()
     };
-    ui.segmented(|ui| {
-        for lift in [Lift::Auto, Lift::Up, Lift::Down] {
-            if ui.seg_button(format!("{lift:?}"), c.lifts[index] == lift) {
-                send(DropPlan {
-                    lift: Some(lift),
-                    ..station
-                });
-            }
+    if field_buttons {
+        if c.lifts[index] != Lift::Auto && ui.button("Restore auto lift") {
+            send(DropPlan {
+                lift: Some(Lift::Auto),
+                ..station
+            });
         }
-    });
+    } else {
+        ui.segmented(|ui| {
+            for lift in [Lift::Auto, Lift::Up, Lift::Down] {
+                if ui.seg_button(format!("{lift:?}"), c.lifts[index] == lift) {
+                    send(DropPlan {
+                        lift: Some(lift),
+                        ..station
+                    });
+                }
+            }
+        });
+    }
     if c.pending[index] > 0 {
         if ui.button(format!("Cancel {} pending", c.pending[index])) {
             send(DropPlan {

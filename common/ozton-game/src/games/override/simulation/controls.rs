@@ -1,4 +1,5 @@
 //! Override controls. The simulator owns the inventory and all motion.
+pub use super::field_controls::loader_buttons_enabled;
 pub(super) use super::loaders::DropPlan;
 use super::loaders::{Controls, Entry, Flight, Lift, Loader, Pin, Status};
 use crate::simulation::games::GameUi;

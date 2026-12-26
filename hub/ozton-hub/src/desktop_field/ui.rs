@@ -36,9 +36,11 @@ impl App {
             0 => {
                 self.source_controls(ui, id);
                 if let Some(tab) = self.field.tab_mut(id) {
-                    tab.summary_inspector(ui);
+                    if !matches!(tab.source, Source::Simulation(_)) {
+                        tab.summary_inspector(ui);
+                    }
                     tab.game_section(ui);
-                    tab.control_section(ui, &self.gamepads);
+                    tab.control_section(ui);
                 }
             }
             // 1: Display & Overlays
@@ -50,6 +52,9 @@ impl App {
             // 2: Telemetry & Motion
             2 => {
                 if let Some(tab) = self.field.tab_mut(id) {
+                    if matches!(tab.source, Source::Simulation(_)) {
+                        tab.summary_inspector(ui);
+                    }
                     tab.telemetry_section(ui);
                 }
             }

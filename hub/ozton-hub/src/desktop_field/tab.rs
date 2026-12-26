@@ -32,6 +32,10 @@ impl Source {
 }
 
 impl Tab {
+    pub(crate) fn has_route_history(&self) -> bool {
+        matches!(&self.data, Some(Data::Telemetry(data)) if data.session.is_some())
+    }
+
     pub(crate) fn title(&self) -> String {
         match &self.source {
             Source::Usb(live) => live

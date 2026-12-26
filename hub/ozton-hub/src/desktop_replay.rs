@@ -37,6 +37,7 @@ pub struct Replay {
     layers: [bool; 5],
     layout: Option<scene::FieldLayout>,
     pub(crate) scoring: bool,
+    pub(crate) judgments: bool,
     pub(crate) scene_view: Option<SceneView>,
     az: f32,
     pitch: f32,
@@ -76,6 +77,7 @@ impl Default for Replay {
             layers: [true, true, true, false, false],
             layout: None,
             scoring: true,
+            judgments: true,
             scene_view: None,
             az: DEFAULT_CAMERA_AZIMUTH,
             pitch: DEFAULT_CAMERA_PITCH,
@@ -106,6 +108,24 @@ impl Replay {
         self.play = false;
         self.follow_live = false;
     }
+    pub(crate) fn use_simulation_overlays(&mut self) {
+        self.layers.fill(false);
+        self.reference = false;
+        self.ranges = false;
+        self.judgments = false;
+    }
+
+    pub(crate) fn reset_simulation(&mut self) {
+        self.t = 0.;
+        self.follow_live = true;
+        self.play = false;
+        self.brain_screen = Default::default();
+        self.plot_cache.clear();
+        self.plot_cache_key = (0, 0);
+        self.init = false;
+        self.recording_stream = None;
+    }
+
     pub fn reset(&mut self) {
         *self = Self {
             effects: self.effects,

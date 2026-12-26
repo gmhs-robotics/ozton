@@ -219,7 +219,7 @@ impl App {
                 None => {}
             }
         }
-        let busy = self.deployment.busy() || self.sim_building();
+        let busy = self.deployment.busy();
         if busy && !self.terminal.was_deploying {
             self.terminal.reveal_build();
         }

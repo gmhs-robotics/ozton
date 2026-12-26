@@ -11,7 +11,7 @@ impl Hub {
         cx: &Context<Self>,
     ) -> Div {
         let route_tab = self.model.field.tabs.iter().any(|tab| {
-            tab.id == id && !matches!(tab.source, crate::desktop_field::Source::Camera(_))
+            tab.id == id && tab.has_route_history() && !matches!(tab.source, Source::Simulation(_))
         });
         let Some(replay) = self.model.replay(id) else {
             return div();

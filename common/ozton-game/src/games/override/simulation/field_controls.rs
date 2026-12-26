@@ -37,6 +37,10 @@ pub(super) fn settings(ui: &mut dyn GameUi, value: &mut Value) {
     });
 }
 
+pub fn loader_buttons_enabled(settings: &Value) -> bool {
+    Settings::deserialize(settings).unwrap_or_default().buttons
+}
+
 pub(super) fn buttons(state: &Value, settings: &Value) -> Vec<FieldControl> {
     let options = Settings::deserialize(settings).unwrap_or_default();
     if !options.buttons {
@@ -88,7 +92,8 @@ pub(super) fn buttons(state: &Value, settings: &Value) -> Vec<FieldControl> {
                     }
                 ),
                 readout: options.height.then(|| format!("{mm:.0} mm")),
-                hint: "Select Auto in Control & Pose to restore automatic motion.".into(),
+                hint: "Choose Restore auto lift in the Override panel to resume automatic motion."
+                    .into(),
                 payload: serde_json::json!(plan).to_string(),
             }
         })
