@@ -6,7 +6,11 @@ license.workspace = true
 version = "0.5.0"
 edition = "2024"
 
+[features]
+geometry = ["dep:serde"]
+
 [dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
 flatbuffers = "=25.12.19"
 
 [lints]
