@@ -78,6 +78,7 @@ pub struct GpsConfig {
 pub struct SimWorld {
     started_ns: u64,
     pub(crate) next_step_ns: u64,
+    pub(crate) idle: bool,
     pub physics: PhysicsWorld,
     pub start_pose: (f64, f64, f64),
     pub motor_units: [V5MotorEncoderUnits; 21],
@@ -168,6 +169,7 @@ impl SimWorld {
 
     /// Yield to firmware and service IPC between fixed steps, even under load.
     pub fn step_to_now(&mut self) {
+        let deadline = self.next_step_ns;
         if clock::is_sprint() {
             clock::advance_virtual_ns(STEP_NS);
             self.step_physics();
@@ -181,7 +183,8 @@ impl SimWorld {
         self.update_competition();
 
         self.deliver_touch(now_ms);
-        self.process_commands(now_ms);
+        let received = self.process_commands(now_ms);
+        self.idle = !received && self.next_step_ns == deadline;
         // The next deadline is one tick ahead. Summing floating-point seconds
         // can push a long run one tick beyond the requested stop time.
         let finished = self.max_duration.is_some_and(|limit| {
