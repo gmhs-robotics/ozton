@@ -198,7 +198,6 @@ pub(super) fn run_single_rollout_with_profiles(
     let mut completed_event: Option<String> = None;
     let mut stopped_event: Option<String> = None;
     let mut finish_us = None;
-    let mut last_pieces_us = None;
     let mut frame = Vec::new();
     let mut snapshots = crate::recording::SnapshotEncoder::default();
     let mut capture_result = Ok(());
@@ -308,7 +307,7 @@ pub(super) fn run_single_rollout_with_profiles(
                             match kind {
                                 MSG_BODIES => crate::recording::encode_chunked_frame(
                                     &mut frame,
-                                    crate::recording::KIND_SIM_BODIES,
+                                    crate::recording::BODY_POSES,
                                     time_us,
                                     body,
                                 )?,
@@ -320,26 +319,18 @@ pub(super) fn run_single_rollout_with_profiles(
                                     time_us,
                                     &decode_joints(body),
                                 )?,
-                                MSG_PIECES
-                                    if last_pieces_us.is_none_or(|last| {
-                                        time_us.saturating_sub(last) >= 65_000
-                                    }) =>
-                                {
-                                    last_pieces_us = Some(time_us);
-                                    crate::recording::encode_pieces_frame(
-                                        &mut frame,
-                                        time_us,
-                                        &WirePiece::decode_batch(body),
-                                    )?;
+                                MSG_PIECES => crate::recording::encode_chunked_frame(
+                                    &mut frame,
+                                    crate::recording::FIELD_OBJECTS,
+                                    time_us,
+                                    body,
+                                )?,
+                                MSG_STATS if let Some(stats) = decode_stats(body) => {
+                                    crate::recording::encode_hardware(&mut frame, &stats)?;
                                 }
                                 MSG_SCORE if let Some(score) = &latest_score => {
                                     crate::recording::encode_score_frame(
                                         &mut frame, time_us, score,
-                                    )?;
-                                }
-                                MSG_STATS if let Some(stats) = decode_stats(body) => {
-                                    crate::recording::encode_stats_frame(
-                                        &mut frame, time_us, &stats,
                                     )?;
                                 }
                                 _ => return Ok(()),

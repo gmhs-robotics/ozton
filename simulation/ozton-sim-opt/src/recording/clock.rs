@@ -50,7 +50,7 @@ impl SimulationClock {
             "STREAM_CONTEXT",
             None,
             [
-                ("clock", Value::Text(wire::SIMULATION_CLOCK)),
+                ("clock", Value::Text(wire::ELAPSED_CLOCK)),
                 ("clock_id", Value::Text(&self.clock_id)),
                 ("firmware_clock", Value::Text(wire::TRACKING_CLOCK)),
             ]

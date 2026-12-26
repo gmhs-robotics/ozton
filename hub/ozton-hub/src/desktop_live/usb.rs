@@ -477,7 +477,9 @@ fn capture_matches_sd_recording_byte_for_byte() {
         .unwrap();
     expected.extend_from_slice(&metadata);
     expected.extend_from_slice(&frame);
-    assert_eq!(std::fs::read(path).unwrap(), expected);
+    let raw = path.with_extension("unpacked");
+    crate::log::convert(&path, &raw, false).unwrap();
+    assert_eq!(std::fs::read(raw).unwrap(), expected);
 }
 
 #[cfg(test)]

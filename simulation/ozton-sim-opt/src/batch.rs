@@ -20,8 +20,8 @@ use ozton_sim_core::{
     competition::RunMode,
     protocol::{
         CMD_QUIT, FrameDecoder, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG, MSG_PIECES,
-        MSG_SCORE, MSG_STATS, MSG_TRUTH, TruthSnapshot, WirePiece, decode_joints, decode_score,
-        decode_stats, encode_frame,
+        MSG_SCORE, MSG_STATS, MSG_TRUTH, TruthSnapshot, decode_joints, decode_score, decode_stats,
+        encode_frame,
     },
 };
 use rayon::prelude::*;

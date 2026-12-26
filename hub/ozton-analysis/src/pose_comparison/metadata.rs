@@ -1,4 +1,4 @@
-use ozton_log::{SIMULATION_CLOCK, TRACKING_CLOCK};
+use ozton_log::{ELAPSED_CLOCK, TRACKING_CLOCK};
 use serde_json::{json, Value};
 
 use crate::log::{json_value, FieldValue, Row, Session};
@@ -48,9 +48,9 @@ impl Metadata {
         Err("Provide both elapsed origins for recordings without a declared shared clock".into())
     }
 
-    pub(super) fn use_simulation_clock(&mut self, clock_id: &str) {
+    pub(super) fn use_shared_clock(&mut self, clock_id: &str) {
         if self.clock == json!({"clock": TRACKING_CLOCK}) {
-            self.clock = json!({"clock": SIMULATION_CLOCK, "clock_id": clock_id});
+            self.clock = json!({"clock": ELAPSED_CLOCK, "clock_id": clock_id});
         }
     }
 

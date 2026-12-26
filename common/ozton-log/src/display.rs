@@ -20,7 +20,7 @@ pub const fn rgb565_to_rgba8(c: u16) -> [u8; 4] {
 }
 
 /// Encode a V5 Brain display framebuffer (`pixels.len() == width * height`, RGB565)
-/// using fast PackBits-style run-length encoding for low-bandwidth simulator IPC.
+/// using fast PackBits-style run-length encoding for low-bandwidth links.
 pub fn encode_display_rgb565(width: u16, height: u16, pixels: &[u16]) -> Vec<u8> {
     let total = usize::from(width) * usize::from(height);
     let src = &pixels[..pixels.len().min(total)];
@@ -58,7 +58,7 @@ pub fn encode_display_rgb565(width: u16, height: u16, pixels: &[u16]) -> Vec<u8>
     out
 }
 
-/// Decode a `MSG_DISPLAY` payload into `(width, height, rgba8_bytes)`.
+/// Decode a recorded display frame into `(width, height, rgba8_bytes)`.
 pub fn decode_display_rgba(payload: &[u8]) -> Option<(u16, u16, Vec<u8>)> {
     if payload.len() < 5 {
         return None;

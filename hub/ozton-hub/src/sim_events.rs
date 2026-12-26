@@ -23,9 +23,7 @@ fn context(session: &Session) -> Option<&crate::log::Row> {
         .take_while(|row| row.time.is_none())
         .find(|row| {
             row.kind == "STREAM_CONTEXT"
-                && row.stream_id == PHYSICS_STREAM
-                && session.stream_sources.get(&row.stream_id)
-                    == Some(&Some(ozton_log::Source::Simulation))
+                && (!row.text("field").is_empty() || !row.text("game").is_empty())
         })
 }
 pub fn recorded_game_id(session: &Session) -> Option<String> {
@@ -138,7 +136,7 @@ mod tests {
                 .collect();
             encode_chunked_frame(
                 &mut frame,
-                KIND_SIM_BODIES,
+                BODY_POSES,
                 time_us,
                 &serde_json::to_vec(&poses).unwrap(),
             )
@@ -285,7 +283,7 @@ mod tests {
         assert!((tr.pose.x - 1.25).abs() < 1e-4);
 
         let sample = session
-            .latest("JOINT_POSITION [source=simulation name=lift_joint]", 0.0)
+            .latest("JOINT_POSITION [source=truth name=lift_joint]", 0.0)
             .expect("joint decoded from .log");
         assert!(sample.num("position").is_some());
 

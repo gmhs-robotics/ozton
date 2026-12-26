@@ -90,13 +90,59 @@ fn match_replay_survives_archive_restore_and_interrupted_capture() {
     assert!(!truncated.rows.is_empty());
     assert!(truncated.rows.len() < 5000);
     // Damage the first block's checksum. Later independent blocks still play.
-    let offset = super::blocks::HEADER.len();
-    let len = u32::from_le_bytes(encoded[offset..offset + 4].try_into().unwrap()) as usize;
-    encoded[offset + 4 + len - 1] ^= 1;
+    assert_eq!(zstd::stream::decode_all(encoded.as_slice()).unwrap(), data);
+    let offset = zstd::zstd_safe::find_frame_compressed_size(&encoded).unwrap();
+    let len = zstd::zstd_safe::find_frame_compressed_size(&encoded[offset..]).unwrap();
+    encoded[offset + len - 1] ^= 1;
     std::fs::write(path("bad"), encoded).unwrap();
     let recovered = log::read(&path("bad")).unwrap().remove(0);
     assert!(recovered.recording_integrity.unwrap().discarded_bytes > 0);
     assert_eq!(recovered.rows.last().unwrap().timestamp_us, Some(4_999_000));
     assert!(log::convert(&path("bad"), &path("lossy"), false).is_err());
     assert!(!path("lossy").exists());
+}
+
+#[test]
+fn changing_provenance_only_changes_the_stream_declaration() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut expected = Vec::new();
+    for source in [
+        wire::Source::PhysicalHardware,
+        wire::Source::ExternalObservation,
+        wire::Source::Simulation,
+    ] {
+        let mut metadata = Vec::new();
+        source.encode(&mut metadata, 7).unwrap();
+        let mut packet = Vec::new();
+        wire::RobotPose::new(wire::PoseMethod::Observed, [0.125, 0.75, -0.3])
+            .encode_in(&mut packet, 7, Duration::from_micros(28_456), [])
+            .unwrap();
+        let file = folder.path().join(source.label());
+        let mut writer = RecordingFile::compact(&file, &metadata).unwrap();
+        writer.append(&packet).unwrap();
+        wire::observation::encode_in(
+            7,
+            &mut packet,
+            wire::observation::DISPLAY_FRAME,
+            28_456,
+            &wire::display::encode_display_rgb565(2, 1, &[0xffff, 0x1f]),
+        )
+        .unwrap();
+        writer.append(&packet).unwrap();
+        writer.sync().unwrap();
+        let native = zstd::stream::decode_all(File::open(file).unwrap()).unwrap();
+        let records = native
+            .strip_prefix(wire::FILE_HEADER.as_slice())
+            .unwrap()
+            .strip_prefix(metadata.as_slice())
+            .unwrap();
+        if expected.is_empty() {
+            expected.extend_from_slice(records);
+        }
+        assert_eq!(records, expected);
+        let replay = log::parse(native.as_slice()).unwrap().remove(0);
+        assert_eq!(replay.stream_sources[&7], Some(source));
+        assert_eq!(replay.rows[1].timestamp_us, Some(28_456));
+        assert_eq!(replay.rows[2].kind, wire::observation::DISPLAY_FRAME);
+    }
 }

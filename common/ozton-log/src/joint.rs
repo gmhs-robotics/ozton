@@ -20,14 +20,14 @@ impl JointUnit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JointSource {
     Robot,
-    Simulation,
+    Reference,
 }
 
 impl JointSource {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Robot => "robot",
-            Self::Simulation => "simulation",
+            Self::Reference => "truth",
         }
     }
 }

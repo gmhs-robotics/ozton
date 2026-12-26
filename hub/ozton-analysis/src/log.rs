@@ -79,14 +79,17 @@ impl Session {
         (ms + self.tracking_offset_ms.unwrap_or(0.0) - self.origin) / 1000.0
     }
 
-    pub(crate) fn simulated_tracking_clock(&self) -> Option<&str> {
-        clock::simulated_tracking_clock(&self.rows)
+    pub(crate) fn shared_tracking_clock(&self) -> Option<&str> {
+        clock::shared_tracking_clock(&self.rows)
     }
 
-    /// The simulator controls the field state when both producers are present.
+    /// Prefer the field controller when firmware also reports its mode.
     pub fn competition_stream(&self) -> &'static str {
         const SIMULATION: &str = "COMPETITION_STATUS [source=simulation]";
-        if self.streams.contains_key(SIMULATION) {
+        const FIELD: &str = "COMPETITION_STATUS [source=field]";
+        if self.streams.contains_key(FIELD) {
+            FIELD
+        } else if self.streams.contains_key(SIMULATION) {
             SIMULATION
         } else {
             "COMPETITION_STATUS [source=robot]"

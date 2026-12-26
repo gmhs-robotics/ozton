@@ -36,7 +36,7 @@ impl<'a> Frame<'a> {
     pub fn robot_relative(self) -> Option<(simulation::TruthPose3D, BTreeMap<String, BodyPose>)> {
         let at = self
             .session
-            .latest(simulation::KIND_SIM_BODIES, self.seconds)?
+            .latest(simulation::BODY_POSES, self.seconds)?
             .time?;
         let sampled = Self::at(self.session, at);
         Some((sampled.truth()?.pose, sampled.bodies()?))

@@ -5,7 +5,7 @@ use ozton_log::{Packet, Source};
 
 use crate::{
     log::{Row, Session},
-    sim_events::{KIND_SIM_BODIES, KIND_SIM_DISPLAY, KIND_SIM_PIECES, KIND_SIM_SCORE},
+    sim_events::{BODY_POSES, DISPLAY_FRAME, FIELD_OBJECTS, FIELD_SCORE},
 };
 
 #[derive(Default)]
@@ -98,14 +98,9 @@ impl LiveScene {
                 insert_latest(&mut self.poses, "PATH_TICK", Row::from_packet(packet, line))
             }
             kind => {
-                if let Some(kind) = [
-                    KIND_SIM_BODIES,
-                    KIND_SIM_DISPLAY,
-                    KIND_SIM_PIECES,
-                    KIND_SIM_SCORE,
-                ]
-                .into_iter()
-                .find(|&scene_kind| scene_kind == kind)
+                if let Some(kind) = [BODY_POSES, DISPLAY_FRAME, FIELD_OBJECTS, FIELD_SCORE]
+                    .into_iter()
+                    .find(|&scene_kind| scene_kind == kind)
                 {
                     self.snapshots
                         .entry(kind)

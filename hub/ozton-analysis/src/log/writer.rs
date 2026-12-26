@@ -23,7 +23,7 @@ impl RecordingFile {
         Self::start(path, metadata_frames, None)
     }
 
-    /// Store complete simulation batches as independent checksummed blocks.
+    /// Store complete native batches as independent checksummed blocks.
     pub fn compact(path: &Path, metadata: &[u8]) -> io::Result<Self> {
         Self::start(path, metadata, Some(blocks::Encoder::new()?))
     }
@@ -42,13 +42,14 @@ impl RecordingFile {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let mut temporary = NamedTempFile::new_in(parent)?;
-        let (header, data) = match &mut encoder {
-            Some(codec) => (blocks::HEADER, codec.encode(metadata_frames)?),
-            None => (wire::FILE_HEADER, metadata_frames),
-        };
-        temporary.write_all(header)?;
-        temporary.write_all(data)?;
-        let committed = (header.len() + data.len()) as u64;
+        if let Some(codec) = &mut encoder {
+            temporary.write_all(codec.encode(wire::FILE_HEADER)?)?;
+            temporary.write_all(codec.encode(metadata_frames)?)?;
+        } else {
+            temporary.write_all(wire::FILE_HEADER)?;
+            temporary.write_all(metadata_frames)?;
+        }
+        let committed = temporary.stream_position()?;
         let file = temporary.persist_noclobber(path).map_err(|err| err.error)?;
         Ok(Self {
             output: Output {
