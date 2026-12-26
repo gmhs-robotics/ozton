@@ -1,7 +1,7 @@
 //! One path for leaving a project via a menu, a shortcut or the window manager.
 use std::path::PathBuf;
 
-use crate::{workspaces::field::Source, App, Form};
+use crate::{shell::commands::Command, ui::Button, workspaces::field::Source, App, Form};
 
 #[derive(Clone)]
 pub(crate) enum Transition {
@@ -10,6 +10,14 @@ pub(crate) enum Transition {
     Quit,
     ReloadRobot,
     ReloadProfiles,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TransitionCommand {
+    Cancel,
+    Drain,
+    Discard,
+    Save,
 }
 
 impl App {
@@ -70,67 +78,96 @@ impl App {
     }
 
     pub(crate) fn transition_dialog(&mut self, target: Transition, ui: &mut Form) {
-        if matches!(target, Transition::ReloadProfiles | Transition::ReloadRobot) {
+        let reload = matches!(target, Transition::ReloadProfiles | Transition::ReloadRobot);
+        let stop = !reload && self.recordings_active();
+        if reload {
             ui.heading("Discard unsaved edits?");
             ui.label(if matches!(target, Transition::ReloadRobot) {
                 "Reload robot settings and model changes from disk."
             } else {
                 "Reload behavior profiles from disk."
             });
-            ui.dialog_actions(|ui| {
-                if ui.button("Cancel") {
-                    self.transition = None;
-                }
-                if ui.destructive("Discard and reload") {
-                    self.complete(target);
-                }
-            });
-        } else if self.recordings_active() {
+        } else if stop {
             ui.heading("Stop active sessions?");
             ui.label("Hub will finish saving each recording before continuing.");
-            ui.dialog_actions(|ui| {
-                if ui.button("Cancel") {
-                    self.transition = None;
-                }
-                if ui.enabled_action(
+        } else if self.has_changes() {
+            ui.heading("Save project changes?");
+            ui.label("Unsaved robot settings and behavior edits will be lost if you discard them.");
+        } else {
+            self.complete(target);
+            return;
+        }
+
+        ui.dialog_actions(|ui| {
+            ui.command_button(
+                true,
+                false,
+                "Cancel",
+                Command::Transition(TransitionCommand::Cancel),
+            );
+            if stop {
+                ui.command_button(
                     !self.draining,
+                    false,
                     if self.draining {
                         "Saving recordings…"
                     } else {
                         "Stop and save"
                     },
-                ) {
-                    self.draining = true;
-                    let ids = self
-                        .field
-                        .tabs
-                        .iter()
-                        .filter(|tab| tab.source.streaming())
-                        .map(|tab| tab.id)
-                        .collect::<Vec<_>>();
-                    for id in ids {
-                        self.field.close(id);
-                    }
+                    Command::Transition(TransitionCommand::Drain),
+                );
+            } else {
+                ui.command_button_kind(
+                    true,
+                    Button::Destructive,
+                    if reload {
+                        "Discard and reload"
+                    } else {
+                        "Discard"
+                    },
+                    Command::Transition(TransitionCommand::Discard),
+                );
+                if !reload {
+                    ui.command_button_kind(
+                        true,
+                        Button::Primary,
+                        "Save changes",
+                        Command::Transition(TransitionCommand::Save),
+                    );
                 }
-            });
-        } else if self.has_changes() {
-            ui.heading("Save project changes?");
-            ui.label("Unsaved robot settings and behavior edits will be lost if you discard them.");
-            ui.dialog_actions(|ui| {
-                if ui.button("Cancel") {
-                    self.transition = None;
+            }
+        });
+    }
+
+    pub(crate) fn dispatch_transition(&mut self, command: TransitionCommand) {
+        let Some(target) = self.transition.clone() else {
+            return;
+        };
+        let reload = matches!(target, Transition::ReloadProfiles | Transition::ReloadRobot);
+        let active = self.recordings_active();
+        match command {
+            TransitionCommand::Cancel => self.transition = None,
+            TransitionCommand::Drain if !reload && active && !self.draining => {
+                self.draining = true;
+                let ids = self
+                    .field
+                    .tabs
+                    .iter()
+                    .filter(|tab| tab.source.streaming())
+                    .map(|tab| tab.id)
+                    .collect::<Vec<_>>();
+                for id in ids {
+                    self.field.close(id);
                 }
-                if ui.destructive("Discard") {
+            }
+            TransitionCommand::Discard if reload || !active => self.complete(target),
+            TransitionCommand::Save if !reload && !active => {
+                self.transition = None;
+                if self.save_changes() {
                     self.complete(target);
-                } else if ui.primary("Save changes") {
-                    self.transition = None;
-                    if self.save_changes() {
-                        self.complete(target);
-                    }
                 }
-            });
-        } else {
-            self.complete(target);
+            }
+            _ => {}
         }
     }
 

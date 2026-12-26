@@ -4,6 +4,7 @@ pub(crate) mod behaviors;
 mod dashboard;
 pub(crate) mod field_actions;
 mod field_control;
+pub(crate) use field_control::SimulationCommand;
 mod game_ui;
 pub(crate) mod gamepad;
 mod ipc;

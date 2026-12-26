@@ -1,13 +1,14 @@
 use ozton_sim_core::SimHardwareStats;
 
 use super::{
-    ipc::{HardwareReadings, SimCommand},
+    field_control::{session, SimulationCommand},
+    ipc::HardwareReadings,
     Sim,
 };
 use crate::Form;
 
 impl Sim {
-    pub(crate) fn hardware_panel(&self, ui: &mut Form) {
+    pub(crate) fn hardware_panel(&self, ui: &mut Form, id: u64) {
         let Some(status) = self.status() else { return };
         let Some(stats) = &status.stats else { return };
         let hardware = &status.hardware;
@@ -22,13 +23,19 @@ impl Sim {
                 .iter()
                 .any(|(_, c)| c.broken || !c.derailed.is_empty());
         if fault {
-            self.dashboard(ui, stats, hardware);
+            self.dashboard(ui, id, stats, hardware);
         } else {
-            ui.collapsing("Robot health", |ui| self.dashboard(ui, stats, hardware));
+            ui.collapsing("Robot health", |ui| self.dashboard(ui, id, stats, hardware));
         }
     }
 
-    fn dashboard(&self, ui: &mut Form, stats: &SimHardwareStats, hardware: &HardwareReadings) {
+    fn dashboard(
+        &self,
+        ui: &mut Form,
+        id: u64,
+        stats: &SimHardwareStats,
+        hardware: &HardwareReadings,
+    ) {
         let p = ui.p;
         for (id, cable) in &stats.cables {
             ui.row(|ui| {
@@ -73,14 +80,20 @@ impl Sim {
             } else if limited {
                 ui.colored_label(p.yellow, "Current limited");
             }
-            if let Some(bridge) = &self.bridge {
+            if self.bridge.is_some() {
                 ui.row(|ui| {
-                    if ui.button("Recharge") {
-                        bridge.send(SimCommand::Recharge);
-                    }
-                    if ui.button("Cool") {
-                        bridge.send(SimCommand::Cool);
-                    }
+                    ui.command_button(
+                        self.running(),
+                        false,
+                        "Recharge",
+                        session(id, SimulationCommand::Recharge),
+                    );
+                    ui.command_button(
+                        self.running(),
+                        false,
+                        "Cool",
+                        session(id, SimulationCommand::Cool),
+                    );
                 });
             }
         });

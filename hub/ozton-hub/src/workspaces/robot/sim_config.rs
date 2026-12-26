@@ -24,6 +24,7 @@ mod band_pattern;
 mod cables;
 mod device_bindings;
 mod imports;
+pub(crate) use imports::ImportCommand;
 mod materials;
 mod origins;
 mod physics_ui;
@@ -361,28 +362,21 @@ impl SimConfigPanel {
     }
 
     /// CAD import & Physics parameters section.
-    pub fn cad_and_physics_ui(
-        &mut self,
-        ui: &mut Form,
-        root: &Path,
-        sim_running: bool,
-        feedback: &mut crate::app::feedback::Feedback,
-    ) -> Option<(Option<SimRobotSpec>, bool)> {
+    pub fn cad_and_physics_ui(&mut self, ui: &mut Form, root: &Path, sim_running: bool) {
         self.ensure_loaded(root);
         let p = ui.p;
-        let mut pushed = None;
 
         ui.panel(|ui| {
             ui.strong("Onshape CAD assembly");
             if let Some((ok, msg)) = &self.status_msg {
                 ui.colored_label(if *ok { p.green } else { p.red }, msg);
             }
-            self.import_ui(ui, root, feedback);
+            self.import_ui(ui);
             self.report_ui(ui, p);
         });
 
         if self.import_rx.is_some() {
-            return None;
+            return;
         }
         if let Some(bundle) = &mut self.bundle {
             if let Some(err) = &self.compile_error {
@@ -393,16 +387,21 @@ impl SimConfigPanel {
                 let snapshot = bundle.clone();
                 self.recompile(&snapshot);
             }
-            if let Some(spec) = self.spec.as_ref().filter(|_| sim_running) {
-                if ui.button("Apply physics to running simulations") {
-                    pushed = Some((Some(spec.clone()), true));
-                    let msg = "Sent parameters to running simulations";
-                    feedback.success(msg.into());
-                    self.status_msg = Some((true, msg.into()));
-                }
+            if sim_running && self.spec.is_some() {
+                ui.command_button(
+                    true,
+                    false,
+                    "Apply physics to running simulations",
+                    crate::shell::commands::Command::ApplySimulationPhysics,
+                );
             }
         }
-        pushed
+    }
+
+    pub(crate) fn running_spec(&mut self) -> Option<SimRobotSpec> {
+        let spec = self.spec.clone().filter(|_| self.import_rx.is_none())?;
+        self.status_msg = Some((true, "Sent parameters to running simulations".into()));
+        Some(spec)
     }
 
     /// Unified atomic save for CAD bundle (optionally merging geometry/surveyed edits from `DescriptionEditor`).

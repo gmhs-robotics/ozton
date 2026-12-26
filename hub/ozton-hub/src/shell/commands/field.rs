@@ -18,6 +18,7 @@ pub(crate) enum CameraCommand {
     TopDown,
     Top(bool),
     Follow,
+    FollowPhone,
     DriverSide(DriverSide),
     ToggleOrthographic,
     Focus(glam::Vec3),
@@ -38,6 +39,17 @@ pub(crate) enum SimFieldCommand {
 
 impl Hub {
     pub(super) fn dispatch_camera(&mut self, id: u64, action: CameraCommand) {
+        if matches!(action, CameraCommand::FollowPhone) {
+            if let Some(tab) = self.model.field.tab_mut(id) {
+                if let Source::Camera(view) = &mut tab.source {
+                    view.toggle_follow(&mut tab.replay);
+                    if let Some(pane) = self.views.get_mut(&id) {
+                        pane.dirty = true;
+                    }
+                }
+            }
+            return;
+        }
         if matches!(action, CameraCommand::ToggleScoring) {
             if let Some(r) = self.model.replay(id) {
                 r.scoring ^= true;
@@ -65,7 +77,7 @@ impl Hub {
                 replay.follow = false;
                 replay.pan = target;
             }
-            CameraCommand::ToggleScoring => unreachable!(),
+            CameraCommand::ToggleScoring | CameraCommand::FollowPhone => unreachable!(),
         });
     }
 

@@ -6,17 +6,19 @@ use ozton_sim_onshape::{ImportError, OnshapeConfig, OnshapeRef, PreparedImport};
 
 use super::SimConfigPanel;
 use crate::{
+    shell::commands::Command,
     theme::{self, Palette},
     Form,
 };
 
+#[derive(Clone, Copy)]
+pub(crate) enum ImportCommand {
+    Fetch,
+    Reload,
+}
+
 impl SimConfigPanel {
-    pub(super) fn import_ui(
-        &mut self,
-        ui: &mut Form,
-        root: &Path,
-        feedback: &mut crate::app::feedback::Feedback,
-    ) {
+    pub(super) fn import_ui(&mut self, ui: &mut Form) {
         let busy = self.import_rx.is_some();
         ui.enabled(!busy, |ui| {
             ui.row(|ui| {
@@ -25,38 +27,22 @@ impl SimConfigPanel {
                     &mut self.onshape_url,
                     "https://cad.onshape.com/documents/…/w/…/e/…",
                 );
-                if ui.enabled_action(
+                ui.command_button(
                     !busy && !self.dirty && !self.onshape_url.trim().is_empty(),
+                    false,
                     "Fetch from Onshape",
-                ) {
-                    let project_root = root.to_path_buf();
-                    match OnshapeRef::parse_url(&self.onshape_url)
-                        .and_then(|reference| Ok((reference, OnshapeConfig::load()?)))
-                    {
-                        Ok((reference, config)) => {
-                            let status = "Fetching Onshape assembly…";
-                            feedback.info(status.into());
-                            self.start_import(status, move || {
-                                PreparedImport::from_onshape(&config, &reference, &project_root)
-                            });
-                        }
-                        Err(error) => {
-                            let msg = error.to_string();
-                            feedback.error(msg.clone());
-                            self.status_msg = Some((false, msg));
-                        }
-                    }
-                }
-                if ui.button(if self.dirty {
-                    "Discard model edits"
-                } else {
-                    "Reload model"
-                }) && !busy
-                {
-                    self.status_msg = None;
-                    self.reload(root);
-                    feedback.info("Reloaded robot model".into());
-                }
+                    Command::ImportModel(ImportCommand::Fetch),
+                );
+                ui.command_button(
+                    !busy,
+                    false,
+                    if self.dirty {
+                        "Discard model edits"
+                    } else {
+                        "Reload model"
+                    },
+                    Command::ImportModel(ImportCommand::Reload),
+                );
             });
         });
         if busy {
@@ -123,6 +109,44 @@ impl SimConfigPanel {
             for w in &rep.warnings {
                 ui.colored_label(p.yellow, format!("⚠ {w}"));
             }
+        }
+    }
+
+    pub(crate) fn dispatch_import(
+        &mut self,
+        command: ImportCommand,
+        root: &Path,
+        feedback: &mut crate::app::feedback::Feedback,
+    ) {
+        if self.import_rx.is_some() {
+            return;
+        }
+        match command {
+            ImportCommand::Fetch if !self.dirty && !self.onshape_url.trim().is_empty() => {
+                let project_root = root.to_path_buf();
+                match OnshapeRef::parse_url(&self.onshape_url)
+                    .and_then(|reference| Ok((reference, OnshapeConfig::load()?)))
+                {
+                    Ok((reference, config)) => {
+                        let status = "Fetching Onshape assembly…";
+                        feedback.info(status.into());
+                        self.start_import(status, move || {
+                            PreparedImport::from_onshape(&config, &reference, &project_root)
+                        });
+                    }
+                    Err(error) => {
+                        let msg = error.to_string();
+                        feedback.error(msg.clone());
+                        self.status_msg = Some((false, msg));
+                    }
+                }
+            }
+            ImportCommand::Reload => {
+                self.status_msg = None;
+                self.reload(root);
+                feedback.info("Reloaded robot model".into());
+            }
+            ImportCommand::Fetch => {}
         }
     }
 
