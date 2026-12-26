@@ -68,9 +68,33 @@ pub unsafe extern "system" fn vexFileRead(
     };
     // SAFETY: The SDK caller provides this writable buffer.
     let buffer = unsafe { slice::from_raw_parts_mut(buffer.cast::<MaybeUninit<u8>>(), bytes) };
-    rustix::io::read(file, buffer)
+    #[cfg(unix)]
+    let read = rustix::io::read(file, buffer)
         .ok()
-        .and_then(|(read, _)| i32::try_from(read.len() / size as usize).ok())
+        .map(|(read, _)| read.len());
+    #[cfg(windows)]
+    let read = {
+        use std::os::windows::io::AsRawHandle;
+
+        use windows_sys::Win32::Storage::FileSystem::ReadFile;
+        let Ok(len) = u32::try_from(bytes) else {
+            return -1;
+        };
+        let mut count = 0;
+        // SAFETY: the card owns the synchronous file handle for the duration
+        // of the call. ReadFile initializes only the returned prefix.
+        let ok = unsafe {
+            ReadFile(
+                file.as_raw_handle(),
+                buffer.as_mut_ptr().cast(),
+                len,
+                &mut count,
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0).then_some(count as usize)
+    };
+    read.and_then(|n| i32::try_from(n / size as usize).ok())
         .unwrap_or(-1)
 }
 

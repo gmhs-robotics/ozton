@@ -71,7 +71,6 @@ vex-sdk = "0.29.0"
     .unwrap();
     fs::write(root.join("src/main.rs"), src).unwrap();
     let auto = run(root, card.path(), "autonomous", "2");
-    #[cfg(unix)]
     assert_eq!(fs::read(card.path().join("sd-test.txt")).unwrap(), b"robot");
     assert!(auto["final_true_pose"]["y_m"].as_f64().unwrap() > 0.1);
     assert_eq!(auto["route_completion_observed"], false);

@@ -5,7 +5,7 @@ use std::{
     ptr, slice,
 };
 
-use rustix::fs::OFlags;
+use cap_std::fs::OpenOptions;
 pub use vex_sdk::{FIL, FRESULT};
 
 use super::card::card;
@@ -57,12 +57,6 @@ pub unsafe extern "system" fn vexFileDirectoryGet(
     result(card().list(path, buffer))
 }
 
-fn open(path: &CStr, flags: OFlags, truncate: bool) -> *mut FIL {
-    card()
-        .open_file(path, flags, truncate)
-        .map_or(ptr::null_mut(), ptr::without_provenance_mut)
-}
-
 /// # Safety
 /// Filename and any non-null mode pointer must reference NUL-terminated strings.
 #[unsafe(no_mangle)]
@@ -79,17 +73,26 @@ pub unsafe extern "system" fn vexFileOpen(
     } else {
         unsafe { CStr::from_ptr(mode) }
     };
-    let (flags, truncate) = match mode.to_bytes() {
-        b"" | b"r" | b"rb" => (OFlags::RDONLY, false),
-        b"r+" | b"r+b" | b"rb+" => (OFlags::RDWR, false),
-        b"w" | b"wb" => (OFlags::WRONLY | OFlags::CREATE, true),
-        b"w+" | b"w+b" | b"wb+" => (OFlags::RDWR | OFlags::CREATE, true),
-        b"a" | b"ab" => (OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND, false),
-        b"a+" | b"a+b" | b"ab+" => (OFlags::RDWR | OFlags::CREATE | OFlags::APPEND, false),
+    let mut options = OpenOptions::new();
+    let (access, update) = match mode.to_bytes() {
+        b"" | b"r" | b"rb" => (b'r', false),
+        b"r+" | b"r+b" | b"rb+" => (b'r', true),
+        b"w" | b"wb" => (b'w', false),
+        b"w+" | b"w+b" | b"wb+" => (b'w', true),
+        b"a" | b"ab" => (b'a', false),
+        b"a+" | b"a+b" | b"ab+" => (b'a', true),
         _ => return ptr::null_mut(),
     };
+    options
+        .read(access == b'r' || update)
+        .write(access == b'w' || update)
+        .append(access == b'a')
+        .create(access != b'r');
     // SAFETY: The SDK caller provides a NUL-terminated filename.
-    open(unsafe { CStr::from_ptr(filename) }, flags, truncate)
+    let path = unsafe { CStr::from_ptr(filename) };
+    card()
+        .open_file(path, &mut options, access == b'w')
+        .map_or(ptr::null_mut(), ptr::without_provenance_mut)
 }
 
 /// # Safety
@@ -102,7 +105,7 @@ pub unsafe extern "system" fn vexFileOpenWrite(filename: *const c_char) -> *mut 
     // SAFETY: The SDK caller provides a NUL-terminated filename.
     let path = unsafe { CStr::from_ptr(filename) };
     let mut card = card();
-    let Ok(id) = card.open_file(path, OFlags::WRONLY | OFlags::CREATE, false) else {
+    let Ok(id) = card.open_file(path, OpenOptions::new().write(true).create(true), false) else {
         return ptr::null_mut();
     };
     if card
