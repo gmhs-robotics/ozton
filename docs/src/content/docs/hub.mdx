@@ -24,6 +24,14 @@ cargo run --locked -p ozton-hub
 > [!TIP]
 > On NixOS, set `inputs.ozton.url = "github:gmhs-robotics/ozton"` in your system flake and add `inputs.ozton.packages.${pkgs.stdenv.hostPlatform.system}.default` to `environment.systemPackages`.
 
+## Project SDK and updates
+
+Open **Settings → About** to see the installed Hub version, find releases, or install Rust. Packaged builds copy the SDK into each new project under `vendor/ozton-<version>`. You can move the project and keep using the same SDK after updating Hub.
+
+When a compatible stable SDK is available in your installed Hub, **Settings → Firmware → Project SDK → Update SDK** installs it alongside the previous version. Review the Cargo manifest and lockfile changes and rebuild before running the new version on a V5 Brain. Hub leaves custom dependencies alone.
+
+A development build uses the local Ozton checkout. Set `OZTON_FIRMWARE_PATH` to another checkout’s `robot/ozton` directory to use it for new development projects. The simulator resolves the corresponding SDK from the dependency path.
+
 ## Field sessions
 
 Open a USB, simulation, or phone tab from **+ Source**. Configure the source in the Inspector, then connect the robot, start the simulator, or start recording from the selected phone. Close the tab or use **Stop & review** to end the capture. Hub saves the recording and opens it in a new Replay tab with playback and scrubbing controls.
@@ -110,7 +118,10 @@ Omit `interfaces` for USB only.
 | `Ctrl+K` / `Ctrl+P` / `F1` | Quick actions palette |
 | `Ctrl+\`` | Toggle Terminal / Output panel |
 | `Ctrl+O` | Open `.log` recording(s) |
-| `Ctrl+S` | Save project changes |
+| `Ctrl+S` | Save robot settings and behavior profiles |
+| `Ctrl+W` | Close the active field tab or project |
+| `Ctrl+Q` | Quit after finishing recordings and resolving unsaved changes |
+| `Ctrl+Z` / `Ctrl+Shift+Z` | Undo or redo a behavior edit |
 | `Ctrl+Shift+B` | Build and stage firmware |
 | `Ctrl+Shift+U` | Build and upload |
 | `Ctrl+Shift+R` | Build, upload, and run |
@@ -125,7 +136,7 @@ Omit `interfaces` for USB only.
 
 1. Open both recordings via **Field → + Source → Replay recording…**.
 2. Choose **Layout → Compare poses**.
-3. Select **Robot** on the left and **Simulation** (or the camera’s robot tag) on the right.
+3. Select **Robot** on the left and **Ground truth** (or the camera’s robot tag) on the right.
 4. For the same simulator recording, pick **Shared clock**. For separate Brain + iPhone logs, pause both at a visible shared event and click **Use cursor**.
 5. Click **Compare** to see error distributions and jump straight to the worst mismatch.
 

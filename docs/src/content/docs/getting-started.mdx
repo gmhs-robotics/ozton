@@ -1,21 +1,32 @@
 ---
 title: "Your first robot"
-description: "Go from zero to a drivable V5 robot with a Brain route selector in about five minutes."
+description: "Create a project, drive the sample robot in simulation, and prepare your V5 program."
 section: "Start here"
 ---
 
 import Figure from "../../components/Figure.astro";
 
-Start with a V5 Brain, a controller, and at least one motor on each side. Keep the wheels off the ground for your first bench test.
+You can build and drive the sample robot without hardware. For your first bench test, check the port assignments and keep the wheels off the ground.
 
 ## Prerequisites
 
-- Install [Ozton Hub](/docs/hub/) and Rustup. The Linux Nix package includes the pinned Rust toolchain.
+- Install [Ozton Hub](/docs/hub/) and [Rust via rustup](https://rustup.rs/). The Linux Nix package includes the pinned Rust toolchain.
+- For host builds, install the C++ desktop build tools on Windows, Xcode Command Line Tools on macOS, or the build-essential package on Ubuntu. The first build needs internet access for the Rust toolchain and Cargo dependencies.
 - Connect a V5 Brain when you are ready to upload. Firmware builds can run without hardware.
 
 ## 1. Create a Cargo project
 
-In Hub, choose **New**, enter a robot name, and select an empty folder. Hub writes `src/main.rs`, the V5 Cargo configuration, the pinned toolchain, and the project metadata. You can also run `ozton-cli init ./my-robot "My robot"`.
+In Hub, choose **New**, enter a robot name, leave **Include the 28002A drivetrain** selected, and choose an empty folder. The project includes a six-motor model, its CAD, and working driver and autonomous code. Open **Field → + Source → Simulation**, choose **Practice**, and start driving. Stop the session to review the recording.
+
+To start with your own hardware, clear the drivetrain option. Both templates include `src/main.rs`, the V5 Cargo configuration, the pinned toolchain, and project metadata. The examples below show how to wire up your own drivetrain.
+
+```sh
+# Create a project and run the sample route without a Brain.
+ozton-cli init ./my-robot "My robot" drivetrain
+ozton-cli sim-run ./my-robot "Drivetrain Test" empty 6.2 42
+```
+
+Omit `drivetrain` to create a blank project. Keep the entire folder together when sharing it, including `vendor/` and `Cargo.lock`.
 
 For an existing Rust V5 project, add the single `ozton` dependency. Use the tag for the release you installed:
 
