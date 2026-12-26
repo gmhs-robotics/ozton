@@ -275,7 +275,7 @@ impl ShortcutAction {
             Self::Quit => KeyCombo::new(true, false, false, "q"),
             Self::ToggleTerminal => KeyCombo::new(true, false, false, "`"),
             Self::ToggleInspector => KeyCombo::new(true, false, false, "b"),
-            Self::InspectRobot => KeyCombo::new(true, true, false, "i"),
+            Self::InspectRobot => KeyCombo::new(false, false, false, "f12"),
             Self::UiZoomIn => KeyCombo::new(true, false, false, "="),
             Self::UiZoomOut => KeyCombo::new(true, false, false, "-"),
             Self::UiZoomReset => KeyCombo::new(true, false, false, "0"),
