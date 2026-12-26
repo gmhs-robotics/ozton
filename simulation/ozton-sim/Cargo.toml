@@ -25,4 +25,4 @@ time = "0.3"
 cc = "1"
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "event"] }

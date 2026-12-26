@@ -198,6 +198,7 @@ impl SimWorld {
             behavior,
             started_ns,
             next_step_ns: started_ns + super::STEP_NS,
+            idle: false,
             physics,
             start_pose,
             motor_units: [V5MotorEncoderUnits::kMotorEncoderCounts; 21],

@@ -28,6 +28,12 @@ pub struct IpcClient {
 }
 
 impl IpcClient {
+    /// Keep the socket alive while the scheduler releases the world lock.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn command_socket(&self) -> std::io::Result<Option<UnixStream>> {
+        self.stream.as_ref().map(UnixStream::try_clone).transpose()
+    }
+
     pub fn connect() -> Self {
         let stream = super::launch::settings()
             .get("OZTON_SIM_SOCKET")
