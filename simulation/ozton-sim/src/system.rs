@@ -71,7 +71,7 @@ pub extern "C" fn vexSystemStartupOptions() -> u32 {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn vexSystemExitRequest() {
-    std::process::exit(0);
+    crate::sim::exit_request()
 }
 
 #[unsafe(no_mangle)]

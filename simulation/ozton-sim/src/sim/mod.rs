@@ -112,7 +112,22 @@ pub fn world() -> &'static Mutex<SimWorld> {
     WORLD.get_or_init(|| Mutex::new(SimWorld::new()))
 }
 
+pub(crate) fn exit_request() -> ! {
+    if let Some(world) = WORLD.get() {
+        world.lock().unwrap_or_else(|e| e.into_inner()).exit();
+    }
+    std::process::exit(0)
+}
+
 impl SimWorld {
+    fn exit(&mut self) -> ! {
+        if let Err(error) = self.ipc.finish() {
+            eprintln!("Failed to finish simulator telemetry: {error}");
+            std::process::exit(1);
+        }
+        std::process::exit(0)
+    }
+
     pub fn elapsed_us(&self) -> u64 {
         clock::now_ns().saturating_sub(self.started_ns) / 1_000
     }
@@ -195,8 +210,7 @@ impl SimWorld {
         self.publish_telemetry(now_ms, finished);
 
         if finished {
-            self.ipc.flush_output();
-            std::process::exit(0);
+            self.exit();
         }
     }
 }
