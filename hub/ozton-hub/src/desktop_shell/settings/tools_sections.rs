@@ -568,7 +568,7 @@ impl Hub {
             .child(console_card)
     }
 
-    pub(super) fn render_about_settings(&self, p: Palette) -> Div {
+    pub(super) fn render_about_settings(&self, p: Palette, cx: &Context<Self>) -> Div {
         let hi = self.settings.highlighted_id == Some("about-version");
         let version = env!("CARGO_PKG_VERSION");
         let platform = format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH);
@@ -609,13 +609,37 @@ impl Hub {
             vec![
                 setting_row(
                     "Version",
-                    "Current Ozton Hub desktop release.",
+                    format!("Ozton Hub {version}"),
                     hi,
-                    div()
-                        .font_family(crate::theme::mono_font())
-                        .text_size(ui_px(12.))
-                        .text_color(p.text)
-                        .child(format!("v{version}")),
+                    outline_btn(
+                        "hub-releases",
+                        None,
+                        "View releases",
+                        true,
+                        p,
+                        cx,
+                        |_, _, cx| {
+                            cx.open_url("https://github.com/gmhs-robotics/ozton/releases");
+                        },
+                    ),
+                    p,
+                )
+                .into_any_element(),
+                setting_row(
+                    "Project toolchain",
+                    "Rust and Cargo are required to build and simulate.",
+                    false,
+                    outline_btn(
+                        "hub-rustup",
+                        None,
+                        "Install Rust…",
+                        true,
+                        p,
+                        cx,
+                        |_, _, cx| {
+                            cx.open_url("https://rustup.rs/");
+                        },
+                    ),
                     p,
                 )
                 .into_any_element(),

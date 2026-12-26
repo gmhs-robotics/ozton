@@ -185,7 +185,7 @@ fn cargo_command(root: &Path) -> Result<Command, OptError> {
             .and_then(|output| String::from_utf8(output.stdout).ok())
     };
     let local_cargo = || {
-        let mut command = Command::new("cargo");
+        let mut command = ozton_analysis::deploy::cargo_command();
         command.current_dir(root);
         command
     };
@@ -222,7 +222,7 @@ fn cargo_command(root: &Path) -> Result<Command, OptError> {
     if !release.is_some_and(|release: (u32, u32)| release >= (1, 97)) {
         let detected = selected_version.as_deref().map_or("unavailable", str::trim);
         return Err(OptError::Sim(format!(
-            "Simulation requires Cargo 1.97+ to isolate the firmware lockfile. Detected {detected}"
+            "Simulation requires Cargo 1.97+ to isolate the firmware lockfile. Detected {detected}. Install Rust from https://rustup.rs and the project toolchain, then reopen Hub."
         )));
     }
     Ok(command)
