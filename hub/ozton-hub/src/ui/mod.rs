@@ -8,7 +8,6 @@ pub(crate) mod icons;
 pub(crate) mod kbd;
 pub(crate) mod rail;
 pub(crate) mod segment;
-pub(crate) mod status_bar;
 pub(crate) mod switch;
 pub(crate) mod tooltip;
 
@@ -20,7 +19,6 @@ use gpui::{prelude::*, *};
 pub(crate) use icons::icon_sized;
 pub(crate) use kbd::{kbd_cap, parse_shortcut, KbdGroup};
 pub(crate) use segment::{segment, segmented_choices, segments};
-pub(crate) use status_bar::{status_separator, StatusBar, StatusItem, STATUS_BAR_HEIGHT};
 pub(crate) use switch::toggle_switch;
 pub(crate) use tooltip::{shortcut_hint, tooltip};
 

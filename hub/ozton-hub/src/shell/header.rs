@@ -1,8 +1,14 @@
-use super::{commands::Command, navigator::button, *};
+use gpui_component::{button::Button as KitButton, separator::Separator, status_bar::StatusBar};
+
+use super::{
+    commands::{BehaviorCommand, Command},
+    navigator::button,
+    *,
+};
 use crate::{
     app::{commands::Action, keybindings::ShortcutAction},
     theme::ui_px,
-    ui::{rail, status_separator, Button, StatusBar, StatusItem, STATUS_BAR_HEIGHT},
+    ui::{rail, shortcut_hint, Button, ButtonSize},
     workspaces::robot::RobotSection,
 };
 
@@ -308,17 +314,27 @@ impl Hub {
         let unread_errors = m.terminal.unread_errors();
         let term_open = m.terminal.open;
 
-        let mut term_item = StatusItem::new("term", p)
-            .icon("terminal", if term_open { p.accent } else { p.muted })
-            .label("Terminal")
-            .active(term_open)
-            .tooltip_with_kbd(
+        let kind = if term_open {
+            Button::Selected
+        } else {
+            Button::Quiet
+        };
+        let mut term_item = kind
+            .component_sized("term", ButtonSize::Xs, true, p)
+            .compact()
+            .accessibility_label("Terminal")
+            .child(icons::icon_sized(
+                "terminal",
+                if term_open { p.accent } else { p.muted },
+                13.,
+            ))
+            .child("Terminal")
+            .tooltip(shortcut_hint(
                 "Toggle terminal",
-                self.model
-                    .prefs
+                m.prefs
                     .keybindings
                     .display_for(ShortcutAction::ToggleTerminal),
-            );
+            ));
         if unread_errors > 0 {
             term_item = term_item.child(
                 div()
@@ -334,7 +350,6 @@ impl Hub {
                 p.dim,
                 12.,
             ))
-            .into_div()
             .on_click(cx.listener(|hub, _, window, cx| {
                 hub.focus.focus(window, cx);
                 hub.menu = None;
@@ -372,12 +387,12 @@ impl Hub {
                 )
                 .when(cancellable, |el| {
                     el.child(
-                        StatusItem::new("status-task-cancel", p)
-                            .icon("stop", p.red)
-                            .label("Cancel")
+                        status_button("status-task-cancel", p)
+                            .accessibility_label("Cancel active operation")
+                            .child(icons::icon_sized("stop", p.red, 13.))
+                            .child("Cancel")
                             .text_color(p.red)
                             .tooltip("Cancel active operation")
-                            .into_div()
                             .on_click(cx.listener(move |hub, _, window, cx| {
                                 hub.dispatch(Command::CancelBuild(sim_tab), window, cx);
                             })),
@@ -396,7 +411,7 @@ impl Hub {
         let mut right_items: Vec<AnyElement> = Vec::new();
         let push_right = |items: &mut Vec<AnyElement>, el: AnyElement| {
             if !items.is_empty() {
-                items.push(status_separator(p).into_any_element());
+                items.push(Separator::vertical().h(ui_px(14.)).into_any_element());
             }
             items.push(el);
         };
@@ -404,18 +419,15 @@ impl Hub {
         if m.has_changes() {
             push_right(
                 &mut right_items,
-                StatusItem::new("status-unsaved", p)
-                    .icon("edit", p.yellow)
-                    .label("Modified")
+                status_button("status-unsaved", p)
+                    .accessibility_label("Save changes")
+                    .child(icons::icon_sized("edit", p.yellow, 13.))
+                    .child("Modified")
                     .text_color(p.yellow)
-                    .tooltip_with_kbd(
+                    .tooltip(shortcut_hint(
                         "Save changes",
-                        self.model
-                            .prefs
-                            .keybindings
-                            .display_for(ShortcutAction::SaveChanges),
-                    )
-                    .into_div()
+                        m.prefs.keybindings.display_for(ShortcutAction::SaveChanges),
+                    ))
                     .on_click(cx.listener(|hub, _, window, cx| {
                         hub.focus.focus(window, cx);
                         hub.dispatch(Command::Action(Action::Save), window, cx);
@@ -474,21 +486,17 @@ impl Hub {
                 let zoom_pct = (m.behaviors.view.zoom * 100.).round() as i32;
                 push_right(
                     &mut right_items,
-                    StatusItem::new("status-behavior-zoom", p)
+                    status_button("status-behavior-zoom", p)
                         .label(format!("{zoom_pct}%"))
-                        .tooltip_with_kbd(
+                        .accessibility_label("Fit behavior graph")
+                        .tooltip(shortcut_hint(
                             "Fit behavior graph",
-                            self.model
-                                .prefs
-                                .keybindings
-                                .display_for(ShortcutAction::FitView),
-                        )
-                        .into_div()
+                            m.prefs.keybindings.display_for(ShortcutAction::FitView),
+                        ))
                         .font_family(crate::theme::mono_font())
                         .on_click(cx.listener(|hub, _, window, cx| {
                             hub.focus.focus(window, cx);
-                            hub.model.behaviors.fit();
-                            cx.notify();
+                            hub.dispatch(Command::Behavior(BehaviorCommand::Fit), window, cx);
                         }))
                         .into_any_element(),
                 );
@@ -501,27 +509,32 @@ impl Hub {
             let scale_pct = (scale * 100.).round() as i32;
             push_right(
                 &mut right_items,
-                StatusItem::new("status-ui-scale", p)
+                status_button("status-ui-scale", p)
                     .label(format!("{scale_pct}%"))
+                    .accessibility_label("Reset UI scale to 100%")
                     .tooltip("Reset UI scale to 100%")
-                    .into_div()
                     .font_family(crate::theme::mono_font())
                     .on_click(cx.listener(|hub, _, window, cx| {
                         hub.focus.focus(window, cx);
-                        hub.model.prefs.scale = None;
-                        hub.model.persist_preferences();
-                        cx.notify();
+                        hub.dispatch(Command::ResetScale, window, cx);
                     }))
                     .into_any_element(),
             );
         }
 
-        let bar = StatusBar::new(p)
-            .height(STATUS_BAR_HEIGHT)
-            .left(term_bar)
-            .left(status_separator(p))
-            .center(center_el)
-            .right_children(right_items);
+        let bar = right_items.into_iter().fold(
+            StatusBar::new()
+                .h(ui_px(26.))
+                .py_0()
+                .bg(p.panel)
+                .border_color(p.border)
+                .text_size(ui_px(11.5))
+                .text_color(p.muted)
+                .left(term_bar)
+                .left(Separator::vertical().h(ui_px(14.)))
+                .child(center_el),
+            |bar, item| bar.right(item),
+        );
 
         div()
             .flex()
@@ -532,4 +545,10 @@ impl Hub {
             })
             .child(bar)
     }
+}
+
+fn status_button(id: &'static str, p: Palette) -> KitButton {
+    Button::Quiet
+        .component_sized(id, ButtonSize::Xs, true, p)
+        .compact()
 }
