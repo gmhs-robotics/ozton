@@ -37,7 +37,7 @@ impl Action {
             Self::New => "New robot project…",
             Self::Open => "Open project folder…",
             Self::CloseProject => "Close project",
-            Self::Save => "Save project settings",
+            Self::Save => "Save changes",
             Self::OpenRecording => "Open recording…",
             Self::Import => "Import recordings…",
             Self::Export => "Export run report…",
@@ -50,10 +50,10 @@ impl Action {
 
     pub(crate) fn enabled(self, app: &App) -> bool {
         match self {
-            Self::New => !app.busy() && !app.has_changes(),
+            Self::New => !app.busy() && !app.has_changes() && !app.recordings_active(),
             Self::Open => !app.busy(),
-            Self::CloseProject => app.project.is_some() && !app.busy() && !app.field.usb_active(),
-            Self::Save => app.project.is_some() && app.dirty,
+            Self::CloseProject => app.project.is_some() && !app.busy(),
+            Self::Save => app.project.is_some() && app.has_changes() && !app.busy(),
             Self::OpenRecording | Self::Import | Self::Run => {
                 app.project.is_some() && !app.recordings.busy()
             }
@@ -70,7 +70,7 @@ impl Action {
             Self::Open => app.pick_project(),
             Self::CloseProject => app.close_project(),
             Self::Save => {
-                app.save();
+                app.save_changes();
             }
             Self::OpenRecording => app.open_recording(),
             Self::Import => app.import_dialog(),
@@ -106,37 +106,14 @@ impl App {
 
     pub(crate) fn modal_open(&self) -> bool {
         self.show_new
-            || self.pending_project.is_some()
-            || self.pending_quit
+            || self.transition.is_some()
             || self.command.is_some()
             || self.feedback.showing_details()
     }
 
     pub(crate) fn dialogs(&mut self, ui: &mut Form) {
-        if self.pending_quit {
-            ui.heading("Discard changes and close?");
-            ui.label("Your unsaved project changes will be lost.");
-            ui.dialog_actions(|ui| {
-                if ui.button("Keep working") {
-                    self.pending_quit = false;
-                }
-                if ui.destructive("Discard and close") {
-                    self.exit = true;
-                }
-            });
-        } else if let Some(path) = self.pending_project.clone() {
-            ui.heading("Unsaved project settings");
-            ui.label("Save your changes before opening the other project?");
-            ui.dialog_actions(|ui| {
-                if ui.button("Cancel") {
-                    self.pending_project = None;
-                }
-                if ui.destructive("Discard and open") || ui.primary("Save and open") && self.save()
-                {
-                    self.pending_project = None;
-                    self.load_project(path);
-                }
-            });
+        if let Some(target) = self.transition.clone() {
+            self.transition_dialog(target, ui);
         } else if self.show_new {
             ui.heading("Create robot project");
             ui.text(&mut self.new_name, "Robot name");

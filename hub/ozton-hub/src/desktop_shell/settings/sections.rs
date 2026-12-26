@@ -583,9 +583,25 @@ impl Hub {
                     &["Ctrl", "O"],
                 ),
                 shortcut_row(
-                    "Save project",
-                    "Write edited robot project metadata.",
+                    "Save changes",
+                    "Save robot settings and behavior profiles.",
                     &["Ctrl", "S"],
+                ),
+                shortcut_row(
+                    "Close tab or project",
+                    "Close the active field tab or the current project.",
+                    &["Ctrl", "W"],
+                ),
+                shortcut_row(
+                    "Quit",
+                    "Finish recordings and close Ozton Hub.",
+                    &["Ctrl", "Q"],
+                ),
+                shortcut_row("Undo", "Undo a behavior edit.", &["Ctrl", "Z"]),
+                shortcut_row(
+                    "Redo",
+                    "Restore an undone behavior edit.",
+                    &["Ctrl", "Shift", "Z"],
                 ),
                 shortcut_row(
                     "Toggle terminal",

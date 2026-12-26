@@ -68,24 +68,9 @@ impl App {
     }
 
     pub(crate) fn open_project(&mut self, path: PathBuf) {
-        if self.behaviors.dirty() {
-            self.fail("Save or reload behavior profiles before switching projects");
-            return;
-        }
-        if self.sim_config.has_changes() || self.description.has_changes() {
-            self.fail("Save or reload the robot description before switching projects");
-            return;
-        }
-        if self.busy() || self.field.usb_active() {
-            self.fail("Wait for active tasks to finish before switching projects");
-            return;
-        }
-        let path = project::manifest_for(&path);
-        if self.dirty {
-            self.pending_project = Some(path);
-            return;
-        }
-        self.load_project(path);
+        self.request(crate::desktop_transition::Transition::Open(
+            project::manifest_for(&path),
+        ));
     }
 
     pub(crate) fn load_project(&mut self, path: PathBuf) {
@@ -112,14 +97,10 @@ impl App {
     }
 
     pub(crate) fn close_project(&mut self) {
-        if self.has_changes() {
-            self.fail("Save or discard edits before closing the project");
-            return;
-        }
-        if self.busy() || self.field.usb_active() {
-            self.fail("Wait for active tasks to finish before closing the project");
-            return;
-        }
+        self.request(crate::desktop_transition::Transition::Close);
+    }
+
+    pub(crate) fn unload_project(&mut self) {
         self.project = None;
         self.manifest = None;
         self.deployment.set_root(None);

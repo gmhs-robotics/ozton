@@ -61,6 +61,7 @@ impl Hub {
             });
         let editor = &mut self.model.behaviors;
         editor.load_once(&root);
+        editor.checkpoint();
         let rename = editor.renaming.then(|| {
             let mut form = Form::new("rename-profile", p, &mut self.fields, w, cx);
             editor.rename_form(&mut form);

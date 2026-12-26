@@ -309,10 +309,16 @@ impl App {
             self.refresh_runs();
             match result {
                 Ok(message) => self.succeed(message),
-                Err(error) => self.fail(error),
+                Err(error) => {
+                    if self.draining {
+                        self.transition = None;
+                        self.draining = false;
+                    }
+                    self.fail(error);
+                }
             }
         }
-        if !self.recordings.busy() {
+        if !self.finish_transition() && !self.recordings.busy() {
             if let Some(path) = self.field.pending_recordings.pop_front() {
                 self.load_run(path);
             }

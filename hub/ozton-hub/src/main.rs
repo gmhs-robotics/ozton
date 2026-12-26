@@ -27,6 +27,7 @@ mod desktop_storage;
 mod desktop_tasks;
 mod desktop_terminal;
 mod desktop_theme;
+mod desktop_transition;
 mod desktop_v5;
 use ozton_scene::field_map;
 mod models;
@@ -69,8 +70,8 @@ struct App {
     new_drivetrain: bool,
     updating_sdk: bool,
     show_new: bool,
-    pending_project: Option<PathBuf>,
-    pending_quit: bool,
+    transition: Option<desktop_transition::Transition>,
+    draining: bool,
     exit: bool,
     open_settings_requested: bool,
     command: Option<desktop_commands::QuickActions>,
@@ -267,20 +268,7 @@ impl App {
     }
 
     pub(crate) fn request_close(&mut self) {
-        if self.field.usb_active() {
-            for tab in &mut self.field.tabs {
-                if let desktop_field::Source::Usb(live) = &mut tab.source {
-                    live.stop();
-                }
-            }
-            self.fail("Closing USB capture; close again after it finishes");
-        } else if self.busy() {
-            self.fail("Wait for active tasks to finish before closing Ozton Hub");
-        } else if self.has_changes() {
-            self.pending_quit = true;
-        } else {
-            self.exit = true;
-        }
+        self.request(desktop_transition::Transition::Quit);
     }
 }
 

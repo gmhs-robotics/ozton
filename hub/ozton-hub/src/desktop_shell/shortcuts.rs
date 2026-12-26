@@ -106,8 +106,7 @@ impl Hub {
         if k.key == "escape" {
             if self.menu.take().is_some() || m.modal_open() && m.command.is_none() {
                 m.show_new = false;
-                m.pending_quit = false;
-                m.pending_project = None;
+                m.transition = None;
                 m.feedback.dismiss_details();
                 self.focus.focus(window, cx);
                 cx.stop_propagation();
@@ -147,19 +146,25 @@ impl Hub {
                 }
                 (false, "f1") | (true, "p" | "k") => m.open_quick_actions(),
                 (true, "o") if !m.recordings.busy() => m.open_recording(),
-                (true, "q" | "w") => m.request_close(),
+                (true, "q") => m.request_close(),
+                (true, "w") => match (m.page, m.field.active) {
+                    (Page::Field, Some(id)) => m.field.close(id),
+                    _ if m.project.is_some() => m.close_project(),
+                    _ => {}
+                },
                 (false, "f5") if m.project.is_some() => m.run_recording(),
                 (true, "b") if k.modifiers.shift && m.build_blocked().is_none() => m.start_build(),
                 (true, "u") if k.modifiers.shift && m.pipeline_blocked().is_none() => {
                     m.start_upload()
                 }
                 (true, "r") if k.modifiers.shift && m.pipeline_blocked().is_none() => m.start_run(),
-                (true, "s") if m.page == Page::Behaviors && !m.busy() && m.behaviors.dirty() => {
-                    match m.behaviors.save() {
-                        Ok(()) => m.succeed("Behavior profiles saved"),
-                        Err(err) => m.fail(err),
-                    }
+                (true, "s") if m.has_changes() => {
+                    m.save_changes();
                 }
+                (true, "z") if m.page == Page::Behaviors && !k.modifiers.shift => {
+                    m.behaviors.undo()
+                }
+                (true, "y" | "z") if m.page == Page::Behaviors => m.behaviors.redo(),
                 (false, "delete" | "backspace") if m.page == Page::Behaviors => {
                     m.behaviors.remove()
                 }
@@ -187,9 +192,6 @@ impl Hub {
                     if let Some(v) = self.views.get_mut(&id) {
                         v.dirty = true;
                     }
-                }
-                (true, "s") if m.dirty => {
-                    m.save();
                 }
                 _ => {}
             }

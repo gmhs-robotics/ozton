@@ -99,7 +99,9 @@ impl App {
         }
 
         if self.dirty {
-            self.save();
+            if !self.save() {
+                return;
+            }
             saved_any = true;
         }
 
@@ -112,6 +114,19 @@ impl App {
         let Some(root) = self.root().map(Path::to_path_buf) else {
             return;
         };
+        if let Some(path) = &self.manifest {
+            match project::load(path) {
+                Ok(project) => {
+                    self.behaviors.set_game(project.game);
+                    self.project = Some(project);
+                    self.dirty = false;
+                }
+                Err(error) => {
+                    self.fail(error);
+                    return;
+                }
+            }
+        }
         self.description.reload();
         self.sim_config.reload(&root);
         self.robot_ui.clear_modes();

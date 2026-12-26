@@ -166,7 +166,7 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             title: format!("Run Brain Slot {slot}"),
             subtitle: (!brain_ready).then(|| "Connect a V5 Brain".into()),
             shortcut: &[],
-            enabled: brain_ready && !m.deployment.busy() && !m.field.usb_active(),
+            enabled: brain_ready && !m.deployment.busy(),
             run: |h| {
                 match h.model.deployment.run_target_slot() {
                     Ok(msg) => h.model.succeed(msg),
@@ -206,7 +206,7 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             title: "New robot project…".into(),
             subtitle: None,
             shortcut: &[],
-            enabled: !m.busy() && !m.dirty && !m.description.has_changes() && !m.behaviors.dirty(),
+            enabled: !m.busy() && !m.has_changes() && !m.recordings_active(),
             run: |h| h.model.new_project(),
         },
         PaletteItem {
@@ -221,12 +221,12 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
         PaletteItem {
             group: Group::Project,
             glyph: "check",
-            title: "Save project settings".into(),
-            subtitle: (!m.dirty).then(|| "No unsaved changes".into()),
+            title: "Save changes".into(),
+            subtitle: (!m.has_changes()).then(|| "No unsaved changes".into()),
             shortcut: &["Ctrl", "S"],
-            enabled: has_project && m.dirty,
+            enabled: has_project && m.has_changes() && !m.busy(),
             run: |h| {
-                h.model.save();
+                h.model.save_changes();
             },
         },
         PaletteItem {
