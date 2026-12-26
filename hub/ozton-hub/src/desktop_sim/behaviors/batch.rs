@@ -85,21 +85,27 @@ impl Sim {
             ));
             ui.number(&mut sweep.count, Some(1..=100), "seeds");
             let duration = if let Some(t) = timing {
-                let length = (t.ready_s + t.autonomous_s + t.intermission_s + t.driver_s) as f64;
+                let length = [t.ready_s, t.autonomous_s, t.intermission_s, t.driver_s]
+                    .into_iter()
+                    .map(f64::from)
+                    .sum::<f64>();
                 ui.label(format!("{length} s match"));
                 length
             } else {
-                ui.number(&mut sweep.seconds, Some(1.0..=360.), "s per run");
+                ui.number(&mut sweep.seconds, None, "s per run");
                 sweep.seconds
             };
             ui.number(&mut sweep.jitter_mm, Some(0.0..=3600.), "± mm");
             ui.number(&mut sweep.heading_deg, Some(0.0..=180.), "± degrees");
             ui.weak("Uses route starts and consecutive seeds. Saves one replay per seed in runs.");
-            let valid = (1.0..=360.).contains(&duration);
-            if !valid {
-                ui.weak("Choose a match duration of 1–360 s.")
+            let validation = ozton_sim_opt::batch::rollout_duration(duration);
+            if let Err(err) = &validation {
+                ui.weak(err.to_string())
             }
-            if ui.enabled_action(saved && assigned && ready && valid, "Run tests") {
+            if ui.enabled_action(
+                saved && assigned && ready && validation.is_ok(),
+                "Run tests",
+            ) {
                 let cfg = BatchRolloutConfig {
                     project_root: root.into(),
                     field_id: field.into(),

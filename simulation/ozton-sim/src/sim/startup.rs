@@ -181,9 +181,12 @@ impl SimWorld {
             .map(|p| load_controller_script(std::path::Path::new(p.trim())))
             .unwrap_or_default();
 
-        let max_duration_s = settings()
-            .get("OZTON_SIM_DURATION_S")
-            .and_then(|s| s.parse::<f64>().ok());
+        let max_duration = settings().get("OZTON_SIM_DURATION_S").map(|s| {
+            s.parse::<f64>()
+                .ok()
+                .and_then(|seconds| std::time::Duration::try_from_secs_f64(seconds).ok())
+                .expect("invalid OZTON_SIM_DURATION_S")
+        });
         let verbose = settings().get("OZTON_SIM_VERBOSE").is_some();
         let auto_start = resolve_auto_start(game);
         let ipc = IpcClient::connect();
@@ -208,7 +211,7 @@ impl SimWorld {
             comp_status: COMP_DISABLED | COMP_CONNECTED | COMP_SYSTEM_FIELD,
             ipc,
             auto_start,
-            max_duration_s,
+            max_duration,
             verbose,
             last_truth_ms: -100.0,
             last_score_ms: -250.0,

@@ -91,7 +91,7 @@ pub struct SimWorld {
     pub comp_status: u32,
     pub ipc: IpcClient,
     auto_start: Option<(f64, RunMode)>,
-    max_duration_s: Option<f64>,
+    max_duration: Option<std::time::Duration>,
     verbose: bool,
     last_truth_ms: f64,
     last_score_ms: f64,
@@ -182,9 +182,12 @@ impl SimWorld {
 
         self.deliver_touch(now_ms);
         self.process_commands(now_ms);
-        let finished = self
-            .max_duration_s
-            .is_some_and(|limit| self.physics.sim_time_s + 1e-9 >= limit);
+        // The next deadline is one tick ahead. Summing floating-point seconds
+        // can push a long run one tick beyond the requested stop time.
+        let finished = self.max_duration.is_some_and(|limit| {
+            let completed_ns = self.next_step_ns - self.started_ns - STEP_NS;
+            std::time::Duration::from_nanos(completed_ns) >= limit
+        });
 
         self.publish_telemetry(now_ms, finished);
 

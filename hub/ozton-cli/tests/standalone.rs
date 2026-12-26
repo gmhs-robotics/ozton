@@ -3,12 +3,12 @@ use std::{fs, path::Path, process::Command};
 
 use serde_json::Value;
 
-fn run(root: &Path, card: &Path, mode: &str) -> Value {
+fn run(root: &Path, card: &Path, mode: &str, duration: &str) -> Value {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ozton-cli"));
     command
         .arg("sim-run")
         .arg(root)
-        .args(["default", "override_match", "2", "42"])
+        .args(["default", "override_match", duration, "42"])
         .env("OZTON_SIM_MODE", mode)
         .env("OZTON_SIM_SD_DIRECTORY", card)
         .env_remove("OZTON_SIM_CONTROLLER_SCRIPT");
@@ -70,13 +70,13 @@ vex-sdk = "0.29.0"
     )
     .unwrap();
     fs::write(root.join("src/main.rs"), src).unwrap();
-    let auto = run(root, card.path(), "autonomous");
+    let auto = run(root, card.path(), "autonomous", "2");
     #[cfg(unix)]
     assert_eq!(fs::read(card.path().join("sd-test.txt")).unwrap(), b"robot");
     assert!(auto["final_true_pose"]["y_m"].as_f64().unwrap() > 0.1);
     assert_eq!(auto["route_completion_observed"], false);
     assert_eq!(auto["metrics"].get("max_loc_error_mm"), Some(&Value::Null));
-    let driver = run(root, card.path(), "driver");
+    let driver = run(root, card.path(), "driver", "2");
     assert!(
         driver["final_true_pose"]["heading_deg"]
             .as_f64()
@@ -84,6 +84,8 @@ vex-sdk = "0.29.0"
             .abs()
             > 1.
     );
+    let short = run(root, card.path(), "driver", "0.125");
+    assert_eq!(short["duration_s"], 0.125);
     assert!(!root.join("Cargo.lock").exists());
 
     let ozton = std::process::Command::new(env!("CARGO_BIN_EXE_ozton-cli"))
