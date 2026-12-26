@@ -169,6 +169,28 @@ fn test_drivetrain_spec() -> SimRobotSpec {
 }
 
 #[test]
+fn resetting_rotation_position_preserves_absolute_shaft_angle() {
+    use crate::abs_enc::absolute_angle;
+
+    let mut physics =
+        ozton_sim_core::PhysicsWorld::new(test_drivetrain_spec(), "empty", (0., 0., 0.), 1)
+            .unwrap();
+    let port = 11;
+    physics
+        .sensors
+        .rotations
+        .get_mut(&port)
+        .unwrap()
+        .position_cdeg = -45_000;
+    for position in [0, 1_234, i32::MAX, i32::MIN] {
+        physics.set_rotation_position_cdeg(port, position);
+        let sample = &physics.sensors.rotations[&port];
+        assert_eq!(sample.position_cdeg, position);
+        assert_eq!(absolute_angle(*sample), 27_000);
+    }
+}
+
+#[test]
 fn discovers_smart_port_device_types() {
     let spec = test_drivetrain_spec();
     assert_eq!(
