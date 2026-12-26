@@ -24,7 +24,9 @@ mod process;
 use process::run;
 pub use process::{cargo_progress, query_cargo, run as run_streaming, CARGO_MISSING};
 mod build;
+mod toolchain;
 pub use build::{build, build_cancellable};
+pub(crate) use toolchain::firmware_command;
 mod artifacts;
 pub use artifacts::{artifacts, clean_artifacts, delete_artifact, verify, Artifact};
 use artifacts::{directory, make_build_id};
@@ -57,6 +59,10 @@ fn hash(bytes: &[u8]) -> String {
 
 fn cache(root: &Path) -> PathBuf {
     root.join(".ozton").join("builds")
+}
+
+pub(crate) fn build_lock(root: &Path) -> Result<fs::File, String> {
+    lock(&root.join(".ozton/build.lock"))
 }
 
 fn lock(path: &Path) -> Result<fs::File, String> {

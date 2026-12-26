@@ -73,6 +73,12 @@ pub struct Package {
     pub can_update: bool,
 }
 
+impl Package {
+    pub(crate) fn directory(&self, root: &Path) -> PathBuf {
+        root.join("vendor").join(format!("ozton-{}", self.version))
+    }
+}
+
 fn inspect(manifest: &toml_edit::DocumentMut) -> Option<Package> {
     let dependency = manifest.get("dependencies")?.get("ozton")?;
     let path = dependency.get("path")?.as_str()?;
@@ -104,100 +110,10 @@ pub fn package(root: &Path) -> Option<Package> {
 /// and all user-declared features, comments and other dependencies.
 pub fn update(root: &Path) -> Result<(), String> {
     let sdk = installed_sdk().ok_or("Install a packaged Hub release to update the project SDK")?;
-    install(root, &sdk).map_err(|e| format!("Could not update the robot SDK: {e}"))
+    upgrade::install(root, &sdk).map_err(|e| format!("Could not update the robot SDK: {e}"))
 }
 
-fn install(root: &Path, source: &Path) -> io::Result<()> {
-    use std::io::Write;
-    let path = root.join("Cargo.toml");
-    let original = fs::read_to_string(&path)?;
-    let mut doc = original
-        .parse::<toml_edit::DocumentMut>()
-        .map_err(io::Error::other)?;
-    if !inspect(&doc).is_some_and(|p| p.can_update) {
-        return Err(io::Error::other("No compatible update for this dependency"));
-    }
-    let vendor = root.join("vendor");
-    if !vendor.symlink_metadata()?.is_dir() || !path.symlink_metadata()?.is_file() {
-        return Err(io::Error::other(
-            "Expected a local vendor folder and manifest",
-        ));
-    }
-    let destination = vendor.join(format!("ozton-{VERSION}"));
-    let staging = tempfile::tempdir_in(&vendor)?;
-    let next = staging.path().join("sdk");
-    copy_bundle(source, &next)?;
-    doc["dependencies"]["ozton"]["path"] = toml_edit::value(managed_path(VERSION));
-    let mut output = tempfile::NamedTempFile::new_in(root)?;
-    output
-        .as_file()
-        .set_permissions(path.metadata()?.permissions())?;
-    output.write_all(doc.to_string().as_bytes())?;
-    output.as_file().sync_all()?;
-    if destination.try_exists()? || fs::read_to_string(&path)? != original {
-        return Err(io::Error::other(
-            "The destination already exists or the manifest changed",
-        ));
-    }
-    fs::rename(&next, &destination)?;
-    if let Err(error) = output.persist(path) {
-        fs::rename(destination, next)?;
-        return Err(error.error);
-    }
-    Ok(())
-}
+mod upgrade;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn upgrade_retains_user_dependencies_and_previous_sdk_and_rejects_custom_paths() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path();
-        let mut version = semver::Version::parse(VERSION).unwrap();
-        if !version.pre.is_empty() {
-            // Release candidates must never propose themselves as stable upgrades.
-            assert!(
-                !inspect(
-                    &"[dependencies]\nozton = {path = 'vendor/ozton-1.0.0-alpha/robot/ozton'}"
-                        .parse()
-                        .unwrap()
-                )
-                .unwrap()
-                .can_update
-            );
-            return;
-        }
-        version.pre = semver::Prerelease::new("rc.1").unwrap();
-        let old = managed_path(&version.to_string());
-        let previous = root.join(&old);
-        fs::create_dir_all(&previous).unwrap();
-        fs::write(previous.join("Cargo.toml"), "old").unwrap();
-        let bundle = root.join("bundle");
-        fs::create_dir_all(bundle.join("robot/ozton")).unwrap();
-        fs::write(bundle.join("robot/ozton/Cargo.toml"), "new").unwrap();
-        let path = root.join("Cargo.toml");
-        let manifest = |path: &str| {
-            format!("[dependencies]\nozton = {{ path = \"{path}\", features = [\"logging\"] }} # keep\nother = \"2\"\n")
-        };
-        fs::write(&path, manifest("../ozton")).unwrap();
-        assert!(install(root, &bundle).is_err());
-        assert_eq!(fs::read_to_string(&path).unwrap(), manifest("../ozton"));
-        fs::write(&path, manifest(&old)).unwrap();
-        install(root, &bundle).unwrap();
-        assert_eq!(
-            fs::read_to_string(&path).unwrap(),
-            manifest(&managed_path(VERSION))
-        );
-        assert_eq!(
-            fs::read_to_string(root.join(managed_path(VERSION)).join("Cargo.toml")).unwrap(),
-            "new"
-        );
-        assert_eq!(
-            fs::read_to_string(previous.join("Cargo.toml")).unwrap(),
-            "old"
-        );
-        assert!(install(root, &bundle).is_err());
-    }
-}
+mod tests;

@@ -23,7 +23,7 @@ Quit Hub and stop any CLI processes first. Find downloads in **Settings → Abou
 
 The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. Use **Settings → About → Install Rust** for the rustup installer. On Windows include the C++ desktop build tools, on macOS install Xcode Command Line Tools, and on Ubuntu install `build-essential`. Allow the first build to download the pinned toolchain and Cargo dependencies.
 
-Choose **New** and keep the drivetrain option checked to create a project with a working simulator model. The CLI equivalent is `ozton-cli init ./robot "My Robot" drivetrain`. Both copy the SDK into `vendor/ozton-<version>`. Updating Hub leaves existing copies in place. Use **Settings → Firmware → Project SDK** to apply a compatible upgrade when ready.
+Choose **New** and keep the drivetrain option checked to create a project with a working simulator model. The CLI equivalent is `ozton-cli init ./robot "My Robot" drivetrain`. Both copy the SDK into `vendor/ozton-<version>`. Updating Hub leaves existing copies in place. Use **Settings → Firmware → Project SDK** to apply a compatible upgrade when ready. Hub keeps the old SDK, refreshes an existing Cargo lockfile and updates the unmodified starter toolchain if needed. Review the changes and rebuild before uploading.
 
 Each release also includes a static documentation archive and a V5 example ELF built from `first_robot.rs`. Build your own robot application for deployment. The iOS simulator build is a CI check. The companion has a separate signing and distribution process.
 
