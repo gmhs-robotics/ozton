@@ -283,7 +283,8 @@ impl Hub {
                     .when(!blocked, |el| {
                         el.on_click(cx.listener(|hub, _, w, cx| {
                             hub.focus.focus(w, cx);
-                            hub.model.reload_robot_changes();
+                            hub.model
+                                .request(crate::desktop_transition::Transition::ReloadRobot);
                             if let Some(view) = hub.views.get_mut(&0) {
                                 view.dirty = true;
                             }

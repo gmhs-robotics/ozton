@@ -235,7 +235,7 @@ impl Render for Hub {
                 .as_ref()
                 .map_or_else(Vec::new, |proj| proj.all_robot_tags()),
         );
-        if self.menu.is_some() || self.settings.open || m.v5.popover_open {
+        if self.menu.is_some() || self.settings.open || m.v5.popover_open || m.modal_open() {
             self.keys.active = false;
             self.keys.pressed.clear();
             self.fields.held = None;

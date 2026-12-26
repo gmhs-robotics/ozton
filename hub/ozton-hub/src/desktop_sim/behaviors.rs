@@ -2,6 +2,7 @@
 mod batch;
 mod curve;
 pub(crate) mod graph;
+mod history;
 mod inspector;
 mod palette;
 mod preview;
@@ -18,6 +19,7 @@ use super::{FieldRegistry, Form, Path, PathBuf, SimRobotSpec};
 pub(crate) struct Editor {
     pub game: super::ProjectGame,
     root: Option<PathBuf>,
+    history: history::History,
     saved: Library,
     draft: Library,
     pub name: String,
@@ -105,12 +107,15 @@ impl Editor {
                         .unwrap_or_default()
                 };
                 self.select(name);
+                self.history = Default::default();
+                self.checkpoint();
                 self.notice.clear();
             }
             Err(e) => self.notice = e,
         }
     }
     pub fn save(&mut self) -> Result<(), String> {
+        self.checkpoint();
         let Some(root) = &self.root else {
             return Err("No project open".into());
         };

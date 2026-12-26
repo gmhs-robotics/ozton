@@ -87,7 +87,10 @@ impl Hub {
                 "Reload",
                 p,
                 cx,
-                |h| h.model.behaviors.load(),
+                |h| {
+                    h.model
+                        .request(crate::desktop_transition::Transition::ReloadProfiles)
+                },
             ))
     }
 }

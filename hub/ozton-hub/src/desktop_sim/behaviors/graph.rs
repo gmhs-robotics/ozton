@@ -109,6 +109,9 @@ impl View {
             None
         }
     }
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
     pub fn stop_drag(&mut self) {
         self.drag = None
     }
