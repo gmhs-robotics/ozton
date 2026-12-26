@@ -5,9 +5,10 @@ use ozton_sim_core::{field::judging::Finding, games::FieldControl};
 
 use super::{gestures, Data, Source, SplitMode};
 use crate::{
+    app::commands::Action,
     render3d::Viewport,
     replay::{CubeHit, Replay, SceneView},
-    shell::{navigator, resize, Hub, Page},
+    shell::{commands::Command, navigator, resize, Hub, Page},
     theme::Palette,
     ui::icons::{self, icon},
     App as Model,
@@ -186,7 +187,7 @@ impl Hub {
                                 "Open recording…",
                                 p,
                                 cx,
-                                |hub| hub.model.open_recording(),
+                                Command::Action(Action::OpenRecording),
                             )
                             .bg(p.raised),
                         )
@@ -198,7 +199,7 @@ impl Hub {
                                     "Set up simulation",
                                     p,
                                     cx,
-                                    |hub| hub.model.setup_simulation(),
+                                    Command::SetupSimulation,
                                 )
                                 .bg(p.raised),
                             )

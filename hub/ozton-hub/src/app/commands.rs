@@ -1,10 +1,5 @@
 //! Workspace actions and dialogs, shared by the menus and the command palette.
-use crate::{shell::Page, App, Form};
-
-#[derive(Default)]
-pub(crate) struct QuickActions {
-    query: String,
-}
+use crate::{App, Form};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Action {
@@ -14,64 +9,22 @@ pub(crate) enum Action {
     Save,
     OpenRecording,
     Import,
-    ExportBlender,
     Export,
     Build,
     Run,
-    Settings,
-    Workspace(Page),
 }
 
 impl Action {
-    pub(crate) const FILE: [Self; 8] = [
-        Self::New,
-        Self::Open,
-        Self::Save,
-        Self::CloseProject,
-        Self::OpenRecording,
-        Self::Import,
-        Self::ExportBlender,
-        Self::Export,
-    ];
-
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::New => "New robot project…",
-            Self::Open => "Open project folder…",
-            Self::CloseProject => "Close project",
-            Self::Save => "Save changes",
-            Self::OpenRecording => "Open recording…",
-            Self::Import => "Import recordings…",
-            Self::ExportBlender => "Export to Blender…",
-            Self::Export => "Export run report…",
-            Self::Build => "Build and stage firmware",
-            Self::Run => "Run recording",
-            Self::Settings => "Open Settings",
-            Self::Workspace(page) => page.label(),
-        }
-    }
-
     pub(crate) fn enabled(self, app: &App) -> bool {
         match self {
             Self::New => !app.busy() && !app.has_changes() && !app.recordings_active(),
             Self::Open => !app.busy(),
             Self::CloseProject => app.project.is_some() && !app.busy(),
             Self::Save => app.project.is_some() && app.has_changes() && !app.busy(),
-            Self::OpenRecording | Self::Import | Self::Run => {
-                app.project.is_some() && !app.recordings.busy()
-            }
-            Self::ExportBlender => {
-                !app.recordings.busy()
-                    && app
-                        .field
-                        .tabs
-                        .iter()
-                        .any(|tab| Some(tab.id) == app.field.active && tab.has_route_history())
-            }
+            Self::OpenRecording => !app.recordings.busy(),
+            Self::Import | Self::Run => app.project.is_some() && !app.recordings.busy(),
             Self::Export => app.project.is_some() && app.field.recording().is_some(),
             Self::Build => app.build_blocked().is_none(),
-            Self::Settings => true,
-            Self::Workspace(_) => app.project.is_some(),
         }
     }
 
@@ -85,26 +38,16 @@ impl Action {
             }
             Self::OpenRecording => app.open_recording(),
             Self::Import => app.import_dialog(),
-            Self::ExportBlender => {
-                if let Some(id) = app.field.active {
-                    app.open_export(id);
-                }
-            }
             Self::Export => app.export_report(),
             Self::Build => app.start_build(),
             Self::Run => app.run_recording(),
-            Self::Settings => {
-                app.open_settings_requested =
-                    Some(crate::workspaces::settings::SettingsSection::General)
-            }
-            Self::Workspace(page) => app.page = page,
         }
     }
 }
 
 impl App {
     pub(crate) fn open_quick_actions(&mut self) {
-        self.command = Some(QuickActions::default());
+        self.palette_open = true;
     }
 
     pub(crate) fn pick_project(&mut self) {
@@ -130,7 +73,7 @@ impl App {
     pub(crate) fn modal_open(&self) -> bool {
         self.creation.is_some()
             || self.transition.is_some()
-            || self.command.is_some()
+            || self.palette_open
             || self.export.is_some()
             || self.feedback.showing_details()
     }
@@ -144,29 +87,20 @@ impl App {
             }
         } else if self.export.is_some() {
             self.export_dialog(ui);
-        } else if let Some(mut quick) = self.command.take() {
-            ui.heading("Quick actions");
-            ui.search(&mut quick.query, "Find a command…");
-            let filter = quick.query.to_lowercase();
-            for action in Page::ALL
-                .into_iter()
-                .map(Action::Workspace)
-                .chain(Action::FILE)
-                .chain([Action::Build, Action::Run, Action::Settings])
-            {
-                if action.label().to_lowercase().contains(&filter)
-                    && action.enabled(self)
-                    && ui.button(action.label())
-                {
-                    action.run(self);
-                    return;
-                }
-            }
-            if !ui.button("Dismiss") {
-                self.command = Some(quick);
-            }
         } else {
             self.feedback.details(ui);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_recording_is_available_without_a_project() {
+        let app = App::default();
+        assert!(Action::OpenRecording.enabled(&app));
+        assert!(!Action::Import.enabled(&app));
     }
 }

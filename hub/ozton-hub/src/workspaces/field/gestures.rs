@@ -5,7 +5,10 @@ use gpui::{prelude::*, *};
 use crate::{
     replay::{CubeHit, SceneView},
     scene::{self, PlacementPart},
-    shell::Hub,
+    shell::{
+        commands::{Command, SimFieldCommand},
+        Hub,
+    },
     workspaces::field::Source,
 };
 
@@ -433,6 +436,7 @@ impl Hub {
         &mut self,
         id: u64,
         event: &MouseDownEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(details) = self.live_override_details(id) else {
@@ -463,22 +467,35 @@ impl Hub {
                     .loader_end()
                     .unwrap_or(ozton_sim_core::games::override_game::loaders::Loader::North);
                 if controllable && (event.click_count >= 2 || event.modifiers.shift) {
-                    self.run_sim_field_action(id, move |sim| sim.toggle_override_loader(end), cx);
+                    self.dispatch(
+                        Command::SimField(id, SimFieldCommand::ToggleLift(end)),
+                        window,
+                        cx,
+                    );
                     if let Some(pane) = self.views.get_mut(&id) {
                         pane.sim_selected = Some(scene::FieldPickTarget::Loader(loader_id));
                         pane.dirty = true;
                     }
                 } else {
-                    self.select_sim_field_target(
-                        id,
-                        scene::FieldPickTarget::Loader(loader_id),
-                        true,
+                    self.dispatch(
+                        Command::SimField(
+                            id,
+                            SimFieldCommand::Select(
+                                scene::FieldPickTarget::Loader(loader_id),
+                                true,
+                            ),
+                        ),
+                        window,
                         cx,
                     );
                 }
             }
             scene::FieldPickTarget::Goal(_) | scene::FieldPickTarget::Toggle(_) => {
-                self.select_sim_field_target(id, hit.target, true, cx);
+                self.dispatch(
+                    Command::SimField(id, SimFieldCommand::Select(hit.target, true)),
+                    window,
+                    cx,
+                );
             }
         }
         true
@@ -541,7 +558,7 @@ impl Hub {
                         hub.model.field.focus(id);
                         if button == MouseButton::Left
                             && (hub.begin_start_pose_drag(id, event.position, cx)
-                                || hub.handle_sim_field_click(id, event, cx))
+                                || hub.handle_sim_field_click(id, event, window, cx))
                         {
                             cx.stop_propagation();
                             cx.notify();
@@ -594,7 +611,7 @@ impl Hub {
                     .on_mouse_up_out(button, release_out);
             }
         }
-        area.on_key_down(cx.listener(move |hub, e, _, cx| hub.viewport_key(id, e, cx)))
+        area.on_key_down(cx.listener(move |hub, e, window, cx| hub.viewport_key(id, e, window, cx)))
             .on_scroll(cx.listener(move |hub, e: &ScrollEvent, _, cx| {
                 let wheel = f32::from(e.delta.pixel_delta(px(36.)).y) / 80.;
                 hub.zoom_at(id, e.position, wheel, cx);

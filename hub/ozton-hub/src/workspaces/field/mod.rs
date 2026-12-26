@@ -125,6 +125,11 @@ impl Workspace {
         self.listener_error.clear();
     }
 
+    pub(crate) fn hide_pairing_code(&mut self) {
+        self.pairing_code = None;
+        self.devices.show_qr = false;
+    }
+
     pub(crate) fn ensure_pairing_code(&mut self) -> Result<(), String> {
         if self.pairing_code.is_some() {
             return Ok(());
@@ -143,6 +148,43 @@ impl Workspace {
                 Err(error.into())
             }
         }
+    }
+
+    pub(crate) fn select_phone_publisher(&mut self, id: u64, publisher: String) {
+        if !self.publishers.contains_key(&publisher) {
+            return;
+        }
+        if let Some(Tab {
+            source: Source::Camera(view),
+            ..
+        }) = self.tab_mut(id)
+        {
+            if matches!(view.capture, camera::Capture::Setup) {
+                view.publisher = publisher;
+            }
+        }
+    }
+
+    pub(crate) fn start_phone_recording(&mut self, id: u64) -> Result<(), String> {
+        let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == id) else {
+            return Err("Camera session is no longer open".into());
+        };
+        let Source::Camera(view) = &mut tab.source else {
+            return Err("Selected session is not a camera".into());
+        };
+        if !matches!(view.capture, camera::Capture::Setup) {
+            return Err("Camera recording is already active".into());
+        }
+        let Some(listener) = self
+            .listener
+            .as_ref()
+            .filter(|_| self.publishers.contains_key(&view.publisher))
+        else {
+            return Err("Connect the selected camera before recording".into());
+        };
+        listener.start_camera(&view.publisher)?;
+        view.capture = camera::Capture::Recording;
+        Ok(())
     }
 
     pub(crate) fn open_phone(&mut self, publisher: String) -> u64 {

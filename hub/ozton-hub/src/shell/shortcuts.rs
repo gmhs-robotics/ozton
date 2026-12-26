@@ -1,7 +1,10 @@
-use super::*;
+use super::{
+    commands::{BehaviorCommand, CameraCommand, Command, SimFieldCommand},
+    *,
+};
 use crate::app::{
+    commands::Action,
     keybindings::{Keybindings, ShortcutAction},
-    preferences::Preferences,
 };
 mod replay;
 
@@ -67,18 +70,6 @@ impl Hub {
         })
     }
 
-    pub(crate) fn apply_ui_zoom(
-        &mut self,
-        window: &mut Window,
-        adjust: impl FnOnce(&mut Preferences) -> f32,
-        cx: &mut Context<Self>,
-    ) {
-        let scale = adjust(&mut self.model.prefs);
-        window.set_rem_size(crate::theme::ui_rem_size(scale));
-        self.model.persist_preferences();
-        cx.notify();
-    }
-
     pub(crate) fn try_handle_zoom_shortcut(
         &mut self,
         event: &KeyDownEvent,
@@ -91,30 +82,27 @@ impl Hub {
         }
         let k = &event.keystroke;
         let kb = &self.model.prefs.keybindings;
-        for (action, adjust) in [
-            (
-                ShortcutAction::UiZoomIn,
-                Preferences::zoom_in as fn(&mut Preferences) -> f32,
-            ),
-            (
-                ShortcutAction::UiZoomOut,
-                Preferences::zoom_out as fn(&mut Preferences) -> f32,
-            ),
-            (
-                ShortcutAction::UiZoomReset,
-                Preferences::zoom_reset as fn(&mut Preferences) -> f32,
-            ),
+        for (action, command) in [
+            (ShortcutAction::UiZoomIn, Command::ZoomIn),
+            (ShortcutAction::UiZoomOut, Command::ZoomOut),
+            (ShortcutAction::UiZoomReset, Command::ResetScale),
         ] {
             let combo = kb.get(action);
             if (allow_unmodified || combo.has_modifier()) && combo.matches(k) {
-                self.apply_ui_zoom(window, adjust, cx);
+                self.dispatch(command, window, cx);
                 return true;
             }
         }
         false
     }
 
-    pub(crate) fn viewport_key(&mut self, id: u64, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    pub(crate) fn viewport_key(
+        &mut self,
+        id: u64,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = &event.keystroke;
         if self.model.modal_open() {
             return;
@@ -126,8 +114,7 @@ impl Hub {
             .matches(ShortcutAction::FitView, key)
         {
             if !event.is_held {
-                self.camera(id, |r, _, _| r.fit_view());
-                cx.notify();
+                self.dispatch(Command::Camera(id, CameraCommand::Fit), window, cx);
             }
             cx.stop_propagation();
             return;
@@ -138,9 +125,8 @@ impl Hub {
             .keybindings
             .matches(ShortcutAction::ResetCamera, key)
         {
-            self.camera(id, |r, _, _| r.reset_camera());
+            self.dispatch(Command::Camera(id, CameraCommand::Reset), window, cx);
             cx.stop_propagation();
-            cx.notify();
             return;
         }
         if key.modifiers.alt || key.modifiers.platform {
@@ -197,7 +183,7 @@ impl Hub {
                 .get(ShortcutAction::ToggleTerminal);
             if (workspace_focused || term_combo.has_modifier()) && term_combo.matches(k) {
                 if !e.is_held {
-                    self.model.terminal.toggle();
+                    self.dispatch(Command::ToggleTerminal, window, cx);
                     self.focus.focus(window, cx);
                     cx.notify();
                 }
@@ -217,7 +203,7 @@ impl Hub {
                 && (workspace_focused || settings_combo.has_modifier())
                 && settings_combo.matches(k)
             {
-                self.toggle_settings(window, cx);
+                self.dispatch(Command::ToggleSettings, window, cx);
                 cx.stop_propagation();
                 cx.notify();
                 return;
@@ -228,7 +214,7 @@ impl Hub {
                 .keybindings
                 .get(ShortcutAction::InspectRobot);
             if !e.is_held && (workspace_focused || inspect.has_modifier()) && inspect.matches(k) {
-                self.open_tech_inspector(cx);
+                self.dispatch(Command::InspectRobot(None), window, cx);
                 cx.stop_propagation();
                 cx.notify();
                 return;
@@ -255,7 +241,7 @@ impl Hub {
                     }
                 }
             }
-            if self.menu.take().is_some() || m.modal_open() && m.command.is_none() {
+            if self.menu.take().is_some() || m.modal_open() && !m.palette_open {
                 m.creation = None;
                 m.transition = None;
                 m.export = None;
@@ -269,7 +255,7 @@ impl Hub {
             self.menu = None;
             self.context_menu = None;
             self.appearance.dialog = None;
-            m.command = None;
+            m.palette_open = false;
             self.palette.was_open = false;
             m.creation = None;
             m.robot_ui.clear_modes();
@@ -282,7 +268,9 @@ impl Hub {
         self.keys.modifiers = k.modifiers;
         if m.page == Page::Field {
             if let Some(id) = m.field.active {
-                if self.handle_replay_key(id, e, cx) || self.handle_sim_field_key(id, e, cx) {
+                if self.handle_replay_key(id, e, window, cx)
+                    || self.handle_sim_field_key(id, e, window, cx)
+                {
                     cx.stop_propagation();
                     return;
                 }
@@ -293,63 +281,46 @@ impl Hub {
             if kb.matches(ShortcutAction::QuickActions, k)
                 || kb.matches(ShortcutAction::CommandPalette, k)
             {
-                self.model.open_quick_actions();
+                self.dispatch(Command::QuickActions, window, cx);
             } else if kb.matches(ShortcutAction::OpenRecording, k) {
-                if !self.model.recordings.busy() {
-                    self.model.open_recording();
-                }
+                self.dispatch(Command::Action(Action::OpenRecording), window, cx);
             } else if kb.matches(ShortcutAction::SaveChanges, k) {
-                if self.model.has_changes() {
-                    self.model.save_changes();
-                }
+                self.dispatch(Command::Action(Action::Save), window, cx);
             } else if kb.matches(ShortcutAction::CloseTabOrProject, k) {
-                match (self.model.page, self.model.field.active) {
-                    (Page::Field, Some(id)) => self.model.field.close(id),
-                    _ if self.model.project.is_some() => self.model.close_project(),
-                    _ => {}
-                }
+                self.dispatch(Command::CloseTabOrProject, window, cx);
             } else if kb.matches(ShortcutAction::Quit, k) {
-                self.model.request_close();
+                self.dispatch(Command::Quit, window, cx);
             } else if kb.matches(ShortcutAction::ToggleInspector, k) {
-                self.toggle_inspector();
+                self.dispatch(Command::ToggleInspector, window, cx);
             } else if kb.matches(ShortcutAction::BuildFirmware, k) {
-                if self.model.build_blocked().is_none() {
-                    self.model.start_build();
-                }
+                self.dispatch(Command::Action(Action::Build), window, cx);
             } else if kb.matches(ShortcutAction::UploadFirmware, k) {
-                if self.model.pipeline_blocked().is_none() {
-                    self.model.start_upload();
-                }
+                self.dispatch(Command::UploadFirmware, window, cx);
             } else if kb.matches(ShortcutAction::RunFirmware, k) {
-                if self.model.pipeline_blocked().is_none() {
-                    self.model.start_run();
-                }
+                self.dispatch(Command::RunFirmware, window, cx);
             } else if kb.matches(ShortcutAction::RunRecording, k) {
-                if self.model.project.is_some() {
-                    self.model.run_recording();
-                }
+                self.dispatch(Command::Action(Action::Run), window, cx);
             } else if self.model.page == Page::Behaviors {
                 if kb.matches(ShortcutAction::Undo, k) {
-                    self.model.behaviors.undo();
+                    self.dispatch(Command::Behavior(BehaviorCommand::Undo), window, cx);
                 } else if kb.matches(ShortcutAction::Redo, k) {
-                    self.model.behaviors.redo();
+                    self.dispatch(Command::Behavior(BehaviorCommand::Redo), window, cx);
                 } else if kb.matches(ShortcutAction::AddNode, k)
                     && !self.model.behaviors.name.is_empty()
                 {
-                    let view = &mut self.model.behaviors.view;
-                    view.open_menu(view.local(window.mouse_position()));
+                    self.dispatch(Command::Behavior(BehaviorCommand::Add), window, cx);
                 } else if kb.matches(ShortcutAction::DuplicateNode, k) {
-                    self.model.behaviors.duplicate();
+                    self.dispatch(Command::Behavior(BehaviorCommand::Duplicate), window, cx);
                 } else if kb.matches(ShortcutAction::DeleteNode, k)
                     || (kb.is_default(ShortcutAction::DeleteNode)
                         && !k.modifiers.modified()
                         && k.key == "backspace")
                 {
-                    self.model.behaviors.remove();
+                    self.dispatch(Command::Behavior(BehaviorCommand::Delete), window, cx);
                 } else if kb.matches(ShortcutAction::FitView, k)
                     || kb.matches(ShortcutAction::ResetCamera, k)
                 {
-                    self.model.behaviors.fit();
+                    self.dispatch(Command::Behavior(BehaviorCommand::Fit), window, cx);
                 }
             } else if kb.matches(ShortcutAction::FitView, k) {
                 let id = if self.model.page == Page::Robot {
@@ -357,19 +328,14 @@ impl Hub {
                 } else {
                     self.model.field.active.unwrap_or(0)
                 };
-                self.camera(id, |r, _, _| r.fit_view());
+                self.dispatch(Command::Camera(id, CameraCommand::Fit), window, cx);
             } else if kb.matches(ShortcutAction::ResetCamera, k) {
                 let id = if self.model.page == Page::Robot {
                     0
                 } else {
                     self.model.field.active.unwrap_or(0)
                 };
-                if let Some(r) = self.model.replay(id) {
-                    r.reset_camera();
-                }
-                if let Some(v) = self.views.get_mut(&id) {
-                    v.dirty = true;
-                }
+                self.dispatch(Command::Camera(id, CameraCommand::Reset), window, cx);
             }
         }
         cx.notify();
@@ -379,6 +345,7 @@ impl Hub {
         &mut self,
         id: u64,
         event: &KeyDownEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.model.modal_open() {
@@ -391,25 +358,11 @@ impl Hub {
         ) else {
             return false;
         };
-        let result = self.model.field.tab_mut(id).and_then(|tab| {
-            let Source::Simulation(sim) = &mut tab.source else {
-                return None;
-            };
-            if !sim.running() || !tab.replay.follow_live {
-                return None;
-            }
-            sim.handle_override_key(action)
-        });
-        let Some((outcome, loader_id)) = result else {
-            return false;
-        };
-        if let Some(pane) = self.views.get_mut(&id) {
-            pane.sim_selected = Some(crate::scene::FieldPickTarget::Loader(loader_id));
-            pane.dirty = true;
-        }
-        self.apply_field_action_outcome(outcome);
-        cx.notify();
-        true
+        self.dispatch(
+            Command::SimField(id, SimFieldCommand::Shortcut(action)),
+            window,
+            cx,
+        )
     }
 }
 

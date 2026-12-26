@@ -2,8 +2,12 @@
 use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 
-use super::{icons::icon, Hub, Page};
-use crate::theme::{mono_font, ui_px, ColorScheme, Palette};
+use super::{commands::Command, icons::icon, Hub, Page};
+use crate::{
+    app::commands::Action,
+    theme::{mono_font, ui_px, ColorScheme, Palette},
+    workspaces::settings::SettingsSection,
+};
 
 #[derive(Default)]
 pub(super) struct PaletteState {
@@ -48,17 +52,11 @@ struct PaletteItem {
     glyph: &'static str,
     title: String,
     subtitle: Option<String>,
-    enabled: bool,
-    run: fn(&mut Hub),
-}
-
-fn nav_page(hub: &mut Hub, page: Page) {
-    hub.model.page = page;
+    command: Command,
 }
 
 fn build_items(hub: &Hub) -> Vec<PaletteItem> {
     let m = &hub.model;
-    let has_project = m.project.is_some();
     let slot = m.deployment.target_slot();
     let build_blocked = m.build_blocked();
     let pipe_blocked = m.pipeline_blocked();
@@ -72,54 +70,42 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "robot",
             title: "Go to Robot".into(),
             subtitle: Some("Geometry, hardware devices, sensor mounts".into()),
-            enabled: has_project,
-            run: |h| nav_page(h, Page::Robot),
+            command: Command::Navigate(Page::Robot),
         },
         PaletteItem {
             group: Group::Navigate,
             glyph: "field",
             title: "Go to Field".into(),
             subtitle: Some("Live USB, camera, simulation, and replay".into()),
-            enabled: true,
-            run: |h| nav_page(h, Page::Field),
+            command: Command::Navigate(Page::Field),
         },
         PaletteItem {
             group: Group::Navigate,
             glyph: "nodes",
             title: "Go to Behaviors".into(),
             subtitle: Some("Edit simulated teammate profiles and route assignments".into()),
-            enabled: has_project,
-            run: |h| nav_page(h, Page::Behaviors),
+            command: Command::Navigate(Page::Behaviors),
         },
         PaletteItem {
             group: Group::Navigate,
             glyph: "record",
             title: "Manage Recordings".into(),
             subtitle: Some("Browse, import, and clean up telemetry logs in Settings".into()),
-            enabled: true,
-            run: |h| {
-                h.model.open_settings_requested =
-                    Some(crate::workspaces::settings::SettingsSection::Recordings);
-            },
+            command: Command::OpenSettings(SettingsSection::Recordings),
         },
         PaletteItem {
             group: Group::Navigate,
             glyph: "chip",
             title: "Go to Firmware".into(),
             subtitle: Some("Brain slots, build profiles, and staged artifacts".into()),
-            enabled: has_project,
-            run: |h| nav_page(h, Page::Deploy),
+            command: Command::Navigate(Page::Deploy),
         },
         PaletteItem {
             group: Group::Navigate,
             glyph: "gear",
             title: "Open Settings".into(),
             subtitle: Some("General, appearance, workspace, 3D, firmware, MCP".into()),
-            enabled: true,
-            run: |h| {
-                h.model.open_settings_requested =
-                    Some(crate::workspaces::settings::SettingsSection::General);
-            },
+            command: Command::OpenSettings(SettingsSection::General),
         },
         // Firmware & Brain
         PaletteItem {
@@ -129,60 +115,42 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             subtitle: build_blocked
                 .map(str::to_owned)
                 .or_else(|| Some(format!("Target Slot {slot}"))),
-            enabled: build_blocked.is_none(),
-            run: |h| h.model.start_build(),
+            command: Command::Action(Action::Build),
         },
         PaletteItem {
             group: Group::Firmware,
             glyph: "upload",
             title: format!("Build and upload to Brain slot {slot}"),
             subtitle: pipe_blocked.map(str::to_owned),
-            enabled: pipe_blocked.is_none(),
-            run: |h| h.model.start_upload(),
+            command: Command::UploadFirmware,
         },
         PaletteItem {
             group: Group::Firmware,
             glyph: "play",
             title: format!("Build, upload and run Brain slot {slot}"),
             subtitle: pipe_blocked.map(str::to_owned),
-            enabled: pipe_blocked.is_none(),
-            run: |h| h.model.start_run(),
+            command: Command::RunFirmware,
         },
         PaletteItem {
             group: Group::Firmware,
             glyph: "play",
             title: format!("Run Brain Slot {slot}"),
             subtitle: slot_blocked.map(str::to_owned),
-            enabled: slot_blocked.is_none(),
-            run: |h| {
-                match h.model.run_target_slot() {
-                    Ok(msg) => h.model.succeed(msg),
-                    Err(e) => h.model.fail(e),
-                }
-                h.model.v5.trigger_refresh();
-            },
+            command: Command::RunBrainSlot,
         },
         PaletteItem {
             group: Group::Firmware,
             glyph: "stop",
             title: format!("Stop Brain Slot {slot}"),
             subtitle: slot_blocked.map(str::to_owned),
-            enabled: slot_blocked.is_none(),
-            run: |h| {
-                match h.model.stop_target_slot() {
-                    Ok(msg) => h.model.succeed(msg),
-                    Err(e) => h.model.fail(e),
-                }
-                h.model.v5.trigger_refresh();
-            },
+            command: Command::StopBrainSlot,
         },
         PaletteItem {
             group: Group::Firmware,
             glyph: "refresh",
             title: "Refresh connected V5 devices".into(),
             subtitle: Some("Re-scan USB ports, Brain slots, and batteries".into()),
-            enabled: !m.v5.paused_for_io,
-            run: |h| h.model.v5.trigger_refresh(),
+            command: Command::RefreshV5,
         },
         // Project & Workspace
         PaletteItem {
@@ -190,42 +158,35 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "plus",
             title: "New robot project…".into(),
             subtitle: None,
-            enabled: !m.busy() && !m.has_changes() && !m.recordings_active(),
-            run: |h| h.model.new_project(),
+            command: Command::Action(Action::New),
         },
         PaletteItem {
             group: Group::Project,
             glyph: "folder",
             title: "Open project folder…".into(),
             subtitle: None,
-            enabled: !m.busy(),
-            run: |h| h.model.pick_project(),
+            command: Command::Action(Action::Open),
         },
         PaletteItem {
             group: Group::Project,
             glyph: "check",
             title: "Save changes".into(),
             subtitle: (!m.has_changes()).then(|| "No unsaved changes".into()),
-            enabled: has_project && m.has_changes() && !m.busy(),
-            run: |h| {
-                h.model.save_changes();
-            },
+            command: Command::Action(Action::Save),
         },
         PaletteItem {
             group: Group::Project,
             glyph: "close",
             title: "Close project".into(),
             subtitle: None,
-            enabled: has_project && !m.busy() && !m.field.usb_active(),
-            run: |h| h.model.close_project(),
+            command: Command::Action(Action::CloseProject),
         },
         PaletteItem {
             group: Group::Project,
             glyph: "terminal",
             title: "Toggle Terminal panel".into(),
             subtitle: None,
-            enabled: true,
-            run: |h| h.model.terminal.toggle(),
+            command: Command::ToggleTerminal,
         },
         // Recordings
         PaletteItem {
@@ -233,56 +194,42 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "record",
             title: "Open recording…".into(),
             subtitle: None,
-            enabled: !m.recordings.busy(),
-            run: |h| h.model.open_recording(),
+            command: Command::Action(Action::OpenRecording),
         },
         PaletteItem {
             group: Group::Recordings,
             glyph: "plus",
             title: "Import recordings…".into(),
             subtitle: None,
-            enabled: has_project && !m.recordings.busy(),
-            run: |h| h.model.import_dialog(),
+            command: Command::Action(Action::Import),
         },
         PaletteItem {
             group: Group::Recordings,
             glyph: "compare",
             title: "Compare recordings…".into(),
             subtitle: None,
-            enabled: !m.recordings.busy(),
-            run: |h| h.model.compare_dialog(),
+            command: Command::CompareRecordings,
         },
         PaletteItem {
             group: Group::Recordings,
             glyph: "play",
             title: "Play / Run recording".into(),
             subtitle: None,
-            enabled: has_project && !m.recordings.busy(),
-            run: |h| h.model.run_recording(),
+            command: Command::Action(Action::Run),
         },
         PaletteItem {
             group: Group::Recordings,
             glyph: "export",
             title: "Export to Blender…".into(),
             subtitle: Some("Export the active Field recording as a .blend scene".into()),
-            enabled: m
-                .field
-                .tabs
-                .iter()
-                .any(|tab| Some(tab.id) == m.field.active && tab.has_route_history()),
-            run: |h| {
-                if let Some(id) = h.model.field.active {
-                    h.model.open_export(id);
-                }
-            },
+            command: Command::ExportBlender(None),
         },
         PaletteItem {
             group: Group::Recordings,
             glyph: "export",
             title: "Export run report…".into(),
             subtitle: None,
-            enabled: has_project && m.field.recording().is_some(),
-            run: |h| h.model.export_report(),
+            command: Command::Action(Action::Export),
         },
         // Appearance
         PaletteItem {
@@ -290,44 +237,28 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
             glyph: "moon",
             title: "Switch to Dark theme".into(),
             subtitle: (scheme == ColorScheme::Dark).then(|| "Active".into()),
-            enabled: true,
-            run: |h| {
-                h.model.prefs.set_scheme(ColorScheme::Dark);
-                h.model.persist_preferences();
-            },
+            command: Command::SetColorScheme(ColorScheme::Dark),
         },
         PaletteItem {
             group: Group::Appearance,
             glyph: "sun",
             title: "Switch to Light theme".into(),
             subtitle: (scheme == ColorScheme::Light).then(|| "Active".into()),
-            enabled: true,
-            run: |h| {
-                h.model.prefs.set_scheme(ColorScheme::Light);
-                h.model.persist_preferences();
-            },
+            command: Command::SetColorScheme(ColorScheme::Light),
         },
         PaletteItem {
             group: Group::Appearance,
             glyph: "display",
             title: "Follow System appearance".into(),
             subtitle: (scheme == ColorScheme::System).then(|| "Active".into()),
-            enabled: true,
-            run: |h| {
-                h.model.prefs.set_scheme(ColorScheme::System);
-                h.model.persist_preferences();
-            },
+            command: Command::SetColorScheme(ColorScheme::System),
         },
         PaletteItem {
             group: Group::Appearance,
             glyph: "refresh",
             title: "Reset UI scale to 100%".into(),
             subtitle: None,
-            enabled: m.prefs.scale.is_some(),
-            run: |h| {
-                h.model.prefs.scale = None;
-                h.model.persist_preferences();
-            },
+            command: Command::ResetScale,
         },
     ]
 }
@@ -408,10 +339,10 @@ impl Hub {
             self.palette.reset_selection();
         }
         let selected_idx = self.palette.selected;
-        let active_run: Option<fn(&mut Hub)> = filtered
+        let active_command = filtered
             .iter()
-            .find(|(idx, item)| *idx == selected_idx && item.enabled)
-            .map(|(_, item)| item.run);
+            .find(|(idx, item)| *idx == selected_idx && item.command.enabled(self))
+            .map(|(_, item)| item.command.clone());
 
         let mut list = div()
             .id("palette-scroll")
@@ -454,8 +385,8 @@ impl Hub {
                         .scroll
                         .scroll_to_item(if idx == 0 { 0 } else { idx + headings });
                 }
-                let enabled = item.enabled;
-                let run_fn = item.run;
+                let enabled = item.command.enabled(self);
+                let command = item.command.clone();
                 let fg = if !enabled {
                     p.dim
                 } else if is_sel {
@@ -485,7 +416,7 @@ impl Hub {
                         .on_click(cx.listener(move |hub, _, window, cx| {
                             if enabled {
                                 hub.close_palette(window, cx);
-                                run_fn(hub);
+                                hub.dispatch(command.clone(), window, cx);
                                 cx.notify();
                             }
                         }))
@@ -581,9 +512,9 @@ impl Hub {
                         }
                     }
                     "enter" => {
-                        if let Some(run_fn) = active_run {
+                        if let Some(command) = &active_command {
                             hub.close_palette(window, cx);
-                            run_fn(hub);
+                            hub.dispatch(command.clone(), window, cx);
                             cx.stop_propagation();
                             cx.notify();
                         }
@@ -679,7 +610,7 @@ impl Hub {
     }
 
     pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.model.command = None;
+        self.model.palette_open = false;
         self.palette.was_open = false;
         self.focus.focus(window, cx);
     }

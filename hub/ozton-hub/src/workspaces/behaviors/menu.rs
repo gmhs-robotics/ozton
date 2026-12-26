@@ -3,12 +3,13 @@
 use crate::app::keybindings::ShortcutAction;
 mod render;
 
-use std::rc::Rc;
-
-use super::{tabs::delete_profile, *};
+use super::*;
 use crate::{
-    shell::context_menus::{act, MenuItem as HubMenuItem},
-    ui::context_menu::{MenuAction, MenuItem as UiMenuItem},
+    shell::{
+        commands::Command,
+        context_menus::{command, danger, MenuItem as HubMenuItem},
+    },
+    ui::context_menu::MenuItem as UiMenuItem,
 };
 
 const CATEGORIES: [&str; 5] = [
@@ -42,14 +43,6 @@ fn socket_title(node: &Node, socket: Socket) -> String {
     }
 }
 
-fn select_preserving_bounds(e: &mut behaviors::Editor, name: &str) {
-    if e.name != name {
-        let bounds = e.view.bounds;
-        e.select(name.to_owned());
-        e.view.bounds = bounds;
-    }
-}
-
 pub(super) enum CanvasEntry {
     Header {
         title: String,
@@ -62,7 +55,7 @@ pub(super) enum CanvasEntry {
         shortcut: Option<ShortcutAction>,
         danger: bool,
         enabled: bool,
-        run: MenuAction<Hub>,
+        command: BehaviorCommand,
     },
     Submenu(&'static str),
     Back(&'static str),
@@ -77,7 +70,7 @@ impl CanvasEntry {
         label: impl Into<String>,
         glyph: Option<&'static str>,
         shortcut: Option<ShortcutAction>,
-        f: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
+        command: BehaviorCommand,
     ) -> Self {
         Self::Action {
             label: label.into(),
@@ -85,7 +78,7 @@ impl CanvasEntry {
             shortcut,
             danger: false,
             enabled: true,
-            run: Rc::new(f),
+            command,
         }
     }
 
@@ -93,7 +86,7 @@ impl CanvasEntry {
         label: impl Into<String>,
         glyph: Option<&'static str>,
         shortcut: Option<ShortcutAction>,
-        f: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
+        command: BehaviorCommand,
     ) -> Self {
         Self::Action {
             label: label.into(),
@@ -101,7 +94,7 @@ impl CanvasEntry {
             shortcut,
             danger: true,
             enabled: true,
-            run: Rc::new(f),
+            command,
         }
     }
 
@@ -124,26 +117,31 @@ impl CanvasEntry {
 impl Hub {
     /// Context menu items for right-clicking a Behavior profile tab.
     pub(super) fn behavior_tab_menu_items(&self, profile: String) -> Vec<HubMenuItem> {
-        let rename_target = profile.clone();
-        let dup_target = profile.clone();
-        let del_target = profile;
         vec![
-            act("Rename", Some("edit"), None, move |h, _, _| {
-                select_preserving_bounds(&mut h.model.behaviors, &rename_target);
-                h.model.behaviors.begin_rename();
-            }),
-            act("Duplicate profile", Some("copy"), None, move |h, _, _| {
-                select_preserving_bounds(&mut h.model.behaviors, &dup_target);
-                h.model.behaviors.new_tab(true);
-            }),
-            act("Reload profiles", Some("refresh"), None, |h, _, _| {
-                h.model
-                    .request(crate::app::transition::Transition::ReloadProfiles);
-            }),
+            command(
+                "Rename",
+                Some("edit"),
+                None,
+                Command::Behavior(BehaviorCommand::RenameProfile(Some(profile.clone()))),
+            ),
+            command(
+                "Duplicate profile",
+                Some("copy"),
+                None,
+                Command::Behavior(BehaviorCommand::DuplicateProfile(Some(profile.clone()))),
+            ),
+            command(
+                "Reload profiles",
+                Some("refresh"),
+                None,
+                Command::Behavior(BehaviorCommand::ReloadProfiles),
+            ),
             UiMenuItem::separator(),
-            HubMenuItem::danger("Delete profile", Some("trash"), move |h: &mut Hub, _, _| {
-                delete_profile(&mut h.model.behaviors, &del_target);
-            }),
+            danger(
+                "Delete profile",
+                Some("trash"),
+                Command::Behavior(BehaviorCommand::DeleteProfile(profile)),
+            ),
         ]
     }
 
@@ -176,24 +174,31 @@ fn build_canvas_entries(
     if menu.tab {
         let profile = e.name.clone();
         entries.extend([
-            CanvasEntry::action("Rename", Some("edit"), None, |h, _, _| {
-                h.model.behaviors.begin_rename();
-                h.model.behaviors.view.cancel();
-            }),
-            CanvasEntry::action("Duplicate profile", Some("copy"), None, |h, _, _| {
-                h.model.behaviors.new_tab(true);
-                h.model.behaviors.view.cancel();
-            }),
-            CanvasEntry::action("Reload profiles", Some("refresh"), None, |h, _, _| {
-                h.model.behaviors.view.cancel();
-                h.model
-                    .request(crate::app::transition::Transition::ReloadProfiles);
-            }),
+            CanvasEntry::action(
+                "Rename",
+                Some("edit"),
+                None,
+                BehaviorCommand::RenameProfile(None),
+            ),
+            CanvasEntry::action(
+                "Duplicate profile",
+                Some("copy"),
+                None,
+                BehaviorCommand::DuplicateProfile(None),
+            ),
+            CanvasEntry::action(
+                "Reload profiles",
+                Some("refresh"),
+                None,
+                BehaviorCommand::ReloadProfiles,
+            ),
             CanvasEntry::Separator,
-            CanvasEntry::danger("Delete profile", Some("trash"), None, move |h, _, _| {
-                h.model.behaviors.view.cancel();
-                delete_profile(&mut h.model.behaviors, &profile);
-            }),
+            CanvasEntry::danger(
+                "Delete profile",
+                Some("trash"),
+                None,
+                BehaviorCommand::DeleteProfile(profile),
+            ),
         ]);
         return entries;
     }
@@ -211,20 +216,17 @@ fn build_canvas_entries(
                     title,
                     shortcut: None,
                 },
-                CanvasEntry::action("Disconnect socket", Some("link"), None, |h, _, _| {
-                    h.model.behaviors.unlink();
-                }),
+                CanvasEntry::action(
+                    "Disconnect socket",
+                    Some("link"),
+                    None,
+                    BehaviorCommand::Disconnect,
+                ),
                 CanvasEntry::action(
                     "Add node…",
                     Some("plus"),
                     Some(ShortcutAction::AddNode),
-                    |h, _, _| {
-                        if let Some(m) = &mut h.model.behaviors.view.menu {
-                            m.context = false;
-                            m.socket = None;
-                            m.category = None;
-                        }
-                    },
+                    BehaviorCommand::AddAtContext,
                 ),
             ]);
             return entries;
@@ -235,31 +237,30 @@ fn build_canvas_entries(
                 title: e.selected.clone(),
                 shortcut: None,
             },
-            CanvasEntry::action("Edit properties", Some("sliders"), None, |h, _, _| {
-                let e = &mut h.model.behaviors;
-                e.hide_properties = false;
-                e.preview.start = false;
-                e.view.cancel();
-            }),
+            CanvasEntry::action(
+                "Edit properties",
+                Some("sliders"),
+                None,
+                BehaviorCommand::ShowProperties,
+            ),
             CanvasEntry::action(
                 "Duplicate",
                 Some("copy"),
                 Some(ShortcutAction::DuplicateNode),
-                |h, _, _| {
-                    h.model.behaviors.duplicate();
-                },
+                BehaviorCommand::Duplicate,
             ),
-            CanvasEntry::action("Disconnect all", Some("link"), None, |h, _, _| {
-                h.model.behaviors.unlink();
-            }),
+            CanvasEntry::action(
+                "Disconnect all",
+                Some("link"),
+                None,
+                BehaviorCommand::Disconnect,
+            ),
             CanvasEntry::Separator,
             CanvasEntry::danger(
                 "Delete node",
                 Some("trash"),
                 Some(ShortcutAction::DeleteNode),
-                |h, _, _| {
-                    h.model.behaviors.remove();
-                },
+                BehaviorCommand::Delete,
             ),
         ]);
         return entries;
@@ -289,44 +290,31 @@ fn build_canvas_entries(
                 "Undo",
                 Some("rotate_ccw"),
                 Some(ShortcutAction::Undo),
-                |h, _, _| {
-                    h.model.behaviors.undo();
-                    h.model.behaviors.view.cancel();
-                },
+                BehaviorCommand::Undo,
             ),
             CanvasEntry::action(
                 "Redo",
                 Some("rotate_cw"),
                 Some(ShortcutAction::Redo),
-                |h, _, _| {
-                    h.model.behaviors.redo();
-                    h.model.behaviors.view.cancel();
-                },
+                BehaviorCommand::Redo,
             ),
             CanvasEntry::action(
                 "Fit all",
                 Some("corner"),
                 Some(ShortcutAction::FitView),
-                |h, _, _| {
-                    h.model.behaviors.fit();
-                    h.model.behaviors.view.cancel();
-                },
+                BehaviorCommand::Fit,
             ),
-            CanvasEntry::action("Arrange nodes", Some("nodes"), None, |h, _, _| {
-                h.model.behaviors.arrange();
-                h.model.behaviors.view.cancel();
-            }),
+            CanvasEntry::action(
+                "Arrange nodes",
+                Some("nodes"),
+                None,
+                BehaviorCommand::Arrange,
+            ),
             CanvasEntry::action(
                 "Save profiles",
                 Some("check"),
                 Some(ShortcutAction::SaveChanges),
-                |h, _, _| {
-                    h.model.behaviors.view.cancel();
-                    match h.model.behaviors.save() {
-                        Ok(()) => h.model.succeed("Behavior profiles saved"),
-                        Err(err) => h.model.fail(err),
-                    }
-                },
+                BehaviorCommand::Save,
             )
             .enabled(can_save),
         ]);

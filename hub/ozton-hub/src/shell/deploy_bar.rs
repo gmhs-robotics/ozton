@@ -1,7 +1,7 @@
 //! Top-bar firmware Build, Upload, and Run action buttons.
-use super::*;
+use super::{commands::Command, *};
 use crate::{
-    app::keybindings::ShortcutAction,
+    app::{commands::Action, keybindings::ShortcutAction},
     theme::ui_px,
     ui::{icons::icon_sized, tooltip, tooltip_with_kbd, Button, ButtonGroup, ButtonSize},
 };
@@ -56,8 +56,8 @@ impl Hub {
                     .when(icon_only, |el| el.w(ui_px(30.)).px_0())
                     .text_color(p.danger)
                     .tooltip(tooltip(cancel_tip))
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        hub.model.cancel_active_build(sim_tab);
+                    .on_click(cx.listener(move |hub, _, window, cx| {
+                        hub.dispatch(Command::CancelBuild(sim_tab), window, cx);
                         cx.notify();
                     }))
                     .child(icon_sized("stop", p.red, icon_px))
@@ -80,7 +80,7 @@ impl Hub {
                           glyph: &'static str,
                           glyph_color: Rgba,
                           accent: Option<Rgba>,
-                          on_click: fn(&mut Model)| {
+                          command: Command| {
             let text_color = if !enabled {
                 p.dim
             } else {
@@ -97,8 +97,7 @@ impl Hub {
                     el.on_click(cx.listener(move |hub, _, window, cx| {
                         hub.focus.focus(window, cx);
                         hub.menu = None;
-                        on_click(&mut hub.model);
-                        cx.notify();
+                        hub.dispatch(command.clone(), window, cx);
                     }))
                 })
                 .when_else(
@@ -130,7 +129,7 @@ impl Hub {
                     p.dim
                 },
                 None,
-                Model::start_build,
+                Command::Action(Action::Build),
             ))
             .child(action_btn(
                 "top-upload",
@@ -145,7 +144,7 @@ impl Hub {
                     p.dim
                 },
                 None,
-                Model::start_upload,
+                Command::UploadFirmware,
             ))
             .child(action_btn(
                 "top-run",
@@ -160,7 +159,7 @@ impl Hub {
                     p.dim
                 },
                 Some(p.green),
-                Model::start_run,
+                Command::RunFirmware,
             ))
             .into_div()
     }

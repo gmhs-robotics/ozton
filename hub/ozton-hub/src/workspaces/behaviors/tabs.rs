@@ -1,5 +1,8 @@
 use super::*;
-use crate::ui::{ButtonSize, TabBar, TabItem};
+use crate::{
+    shell::commands::Command,
+    ui::{ButtonSize, TabBar, TabItem},
+};
 
 const TAB_BAR_HEIGHT: f32 = 44.;
 
@@ -45,9 +48,11 @@ impl Hub {
                     cx.stop_propagation();
                     h.focus.focus(w, cx);
                     h.context_menu = None;
-                    h.model.behaviors.view.cancel();
-                    delete_profile(&mut h.model.behaviors, &delete_name);
-                    cx.notify();
+                    h.dispatch(
+                        Command::Behavior(BehaviorCommand::DeleteProfile(delete_name.clone())),
+                        w,
+                        cx,
+                    );
                 }));
             let item = TabItem::new(("behavior-profile", i), name.clone(), active, p)
                 .height(TAB_BAR_HEIGHT)
@@ -60,15 +65,14 @@ impl Hub {
                 .on_click(cx.listener(move |h, event: &ClickEvent, w, cx| {
                     h.focus.focus(w, cx);
                     h.context_menu = None;
-                    let e = &mut h.model.behaviors;
-                    if name != e.name {
-                        e.select(name.clone());
-                    }
-                    e.view.cancel();
-                    if event.click_count() == 2 {
-                        e.begin_rename();
-                    }
-                    cx.notify();
+                    h.dispatch(
+                        Command::Behavior(BehaviorCommand::SelectProfile {
+                            name: name.clone(),
+                            rename: event.click_count() == 2,
+                        }),
+                        w,
+                        cx,
+                    );
                 }))
                 .on_mouse_down(
                     MouseButton::Right,
@@ -98,9 +102,7 @@ impl Hub {
             .on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
                 h.context_menu = None;
-                h.model.behaviors.view.cancel();
-                h.model.behaviors.new_tab(false);
-                cx.notify();
+                h.dispatch(Command::Behavior(BehaviorCommand::NewProfile), w, cx);
             }));
 
         let reload_btn = Button::Quiet
@@ -118,10 +120,7 @@ impl Hub {
             .on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
                 h.context_menu = None;
-                h.model.behaviors.view.cancel();
-                h.model
-                    .request(crate::app::transition::Transition::ReloadProfiles);
-                cx.notify();
+                h.dispatch(Command::Behavior(BehaviorCommand::ReloadProfiles), w, cx);
             }));
 
         bar.trailing(new_btn).trailing(reload_btn).into_div()

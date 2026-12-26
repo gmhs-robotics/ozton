@@ -7,6 +7,7 @@ use gpui::{prelude::*, *};
 use super::{CanvasEntry, Hub, Palette};
 use crate::{
     app::keybindings::Keybindings,
+    shell::commands::{BehaviorCommand, Command},
     theme::{ui_font, ui_px},
     ui::{context_menu::clamp_menu_position, icons::icon_sized, kbd::KbdGroup},
     workspaces::behaviors::cards,
@@ -100,7 +101,7 @@ fn render_entry(
             shortcut,
             danger,
             enabled,
-            run,
+            command,
         } => {
             let fg = if !enabled {
                 p.dim
@@ -134,8 +135,7 @@ fn render_entry(
                         .hover(move |s| s.bg(p.panel))
                         .on_click(cx.listener(move |h, _, w, cx| {
                             h.focus.focus(w, cx);
-                            run(h, w, cx);
-                            cx.notify();
+                            h.dispatch(Command::Behavior(command.clone()), w, cx);
                         }))
                 })
                 .child(
@@ -231,8 +231,11 @@ fn render_entry(
                 .child(div().size(px(8.)).rounded_full().flex_none().bg(dot))
                 .on_click(cx.listener(move |h, _, w, cx| {
                     h.focus.focus(w, cx);
-                    h.model.behaviors.add(title, op.clone());
-                    cx.notify();
+                    h.dispatch(
+                        Command::Behavior(BehaviorCommand::InsertNode(title, op.clone())),
+                        w,
+                        cx,
+                    );
                 }))
                 .into_any_element()
         }

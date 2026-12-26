@@ -498,7 +498,10 @@ impl App {
         self.start_transfer(Operation::BuildUploadAndRun);
     }
 
-    pub(crate) fn start_upload_selected(&mut self) {
+    pub(crate) fn start_upload_selected(&mut self, artifact: Option<String>) {
+        if let Some(artifact) = artifact {
+            self.deployment.selected = Some(artifact);
+        }
         self.start_transfer(Operation::Upload);
     }
 
@@ -524,8 +527,14 @@ impl App {
         self.control_slot(deploy::stop_slot_on, "Stopped")
     }
 
-    fn erase_target_slot(&mut self) -> Result<String, String> {
-        self.deployment.confirm_erase_slot = None;
+    pub(crate) fn set_erase_confirmation(&mut self, slot: Option<u8>) {
+        self.deployment.confirm_erase_slot = slot;
+    }
+
+    pub(crate) fn erase_target_slot(&mut self) -> Result<String, String> {
+        if self.deployment.confirm_erase_slot.take() != Some(self.deployment.target_slot()) {
+            return Err("Confirm the current slot before erasing".into());
+        }
         self.control_slot(deploy::erase_slot_on, "Erased")
     }
 

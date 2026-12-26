@@ -22,7 +22,10 @@ use crate::{
         self,
         field_picking::{loader_live_height, nearest_alliance_loader, FieldPickTarget},
     },
-    shell::Hub,
+    shell::{
+        commands::{Command, SimFieldCommand},
+        Hub,
+    },
     sim::field_actions::{
         loader_id_for, parse_override_details, plan_summary, station_name, FieldActionOutcome,
     },
@@ -167,9 +170,9 @@ pub(crate) fn overlay(
                                     .unwrap_or(Loader::North);
                                 let instant_toggle = e.modifiers.shift || e.click_count >= 2;
                                 if instant_toggle {
-                                    hub.run_sim_field_action(
-                                        id,
-                                        move |sim| sim.toggle_override_loader(end),
+                                    hub.dispatch(
+                                        Command::SimField(id, SimFieldCommand::ToggleLift(end)),
+                                        w,
                                         cx,
                                     );
                                     if let Some(pane) = hub.views.get_mut(&id) {
@@ -177,10 +180,15 @@ pub(crate) fn overlay(
                                         pane.dirty = true;
                                     }
                                 } else {
-                                    hub.select_sim_field_target(
-                                        id,
-                                        FieldPickTarget::Loader(lid),
-                                        true,
+                                    hub.dispatch(
+                                        Command::SimField(
+                                            id,
+                                            SimFieldCommand::Select(
+                                                FieldPickTarget::Loader(lid),
+                                                true,
+                                            ),
+                                        ),
+                                        w,
                                         cx,
                                     );
                                 }

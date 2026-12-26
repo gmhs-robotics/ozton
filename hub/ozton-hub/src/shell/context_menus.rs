@@ -9,15 +9,17 @@ mod tests;
 
 use gpui::{Context, Div, Pixels, Point, SharedString, Stateful, Window};
 
-use super::{Hub, Page};
+use super::{
+    commands::{Command, ReplayCommand},
+    Hub,
+};
 use crate::{
-    clipboard,
     theme::Palette,
     ui::context_menu::{ContextMenu, MenuItem as UiMenuItem},
     workspaces::{
         field::{
             brain_overlay::{BrainCorner, BrainDock},
-            Data, Source, SplitMode, Tab,
+            Source, SplitMode, Tab,
         },
         settings::SettingsSection,
     },
@@ -38,6 +40,23 @@ pub(crate) fn act(
     UiMenuItem::action(label, glyph, shortcut, f)
 }
 
+pub(crate) fn command(
+    label: impl Into<String>,
+    glyph: Option<&'static str>,
+    shortcut: Option<ShortcutAction>,
+    value: Command,
+) -> MenuItem {
+    act(label, glyph, shortcut, move |hub, window, cx| {
+        hub.dispatch(value.clone(), window, cx);
+    })
+}
+
+pub(crate) fn toggle_command(label: impl Into<String>, selected: bool, value: Command) -> MenuItem {
+    toggle(label, selected, move |hub, window, cx| {
+        hub.dispatch(value.clone(), window, cx);
+    })
+}
+
 pub(crate) fn toggle(
     label: impl Into<String>,
     active: bool,
@@ -46,77 +65,72 @@ pub(crate) fn toggle(
     UiMenuItem::toggle(label, active, f)
 }
 
-fn danger(
+pub(crate) fn danger(
     label: impl Into<String>,
     glyph: Option<&'static str>,
-    f: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
+    value: Command,
 ) -> MenuItem {
-    UiMenuItem::danger(label, glyph, f)
+    UiMenuItem::danger(label, glyph, move |hub: &mut Hub, window, cx| {
+        hub.dispatch(value.clone(), window, cx);
+    })
 }
 
 pub(super) fn build_tab_menu(id: u64, can_dup: bool, has_route_history: bool) -> Vec<MenuItem> {
     let mut items = vec![
-        act("Focus Tab", Some("eye"), None, move |hub, _, _| {
-            hub.model.page = Page::Field;
-            hub.model.field.focus(id);
-        }),
-        act(
+        command("Focus Tab", Some("eye"), None, Command::FocusTab(id)),
+        command(
             "Inspect Robot…",
             Some("info"),
             Some(ShortcutAction::InspectRobot),
-            move |hub, _, cx| {
-                hub.model.field.focus(id);
-                hub.open_tech_inspector(cx);
-            },
+            Command::InspectRobot(Some(id)),
         ),
     ];
     if has_route_history {
-        items.push(act(
+        items.push(command(
             "Export to Blender…",
             Some("export"),
             None,
-            move |hub, _, _| {
-                hub.model.open_export(id);
-            },
+            Command::ExportBlender(Some(id)),
         ));
     }
     if can_dup {
-        items.push(act(
+        items.push(command(
             "Open Second View",
             Some("split"),
             None,
-            move |hub, _, _| {
-                hub.model.field.new_view_of(id);
-            },
+            Command::DuplicateTab(id),
         ));
     }
     items.extend([
         UiMenuItem::Separator,
-        act("Split Right", Some("split"), None, move |hub, _, _| {
-            hub.model.field.focus(id);
-            hub.model.field.set_split(SplitMode::SplitRight);
-        }),
-        act("Split Below", Some("split"), None, move |hub, _, _| {
-            hub.model.field.focus(id);
-            hub.model.field.set_split(SplitMode::SplitBelow);
-        }),
-        act("Detach Window", Some("popout"), None, move |hub, _, _| {
-            if let Some(tab) = hub.model.field.tab_mut(id) {
-                tab.detached = true;
-            }
-        }),
+        command(
+            "Split Right",
+            Some("split"),
+            None,
+            Command::SplitField(Some(id), SplitMode::SplitRight),
+        ),
+        command(
+            "Split Below",
+            Some("split"),
+            None,
+            Command::SplitField(Some(id), SplitMode::SplitBelow),
+        ),
+        command(
+            "Detach Window",
+            Some("popout"),
+            None,
+            Command::DetachFieldTab(id, true),
+        ),
         UiMenuItem::Separator,
-        danger("Close Tab", Some("close"), move |hub, _, _| {
-            hub.model.field.close(id);
-        })
-        .with_shortcut(ShortcutAction::CloseTabOrProject),
+        danger("Close Tab", Some("close"), Command::CloseTab(id))
+            .with_shortcut(ShortcutAction::CloseTabOrProject),
     ]);
     items
 }
 
 pub(super) fn build_transport_menu(
     id: u64,
-    duration: f64,
+    _duration: f64,
     is_replay: bool,
     playing: bool,
     speed: f64,
@@ -126,134 +140,68 @@ pub(super) fn build_transport_menu(
     if is_replay {
         items.extend([
             header("PLAYBACK"),
-            act(
+            command(
                 "Play / Pause",
                 Some(if playing { "pause" } else { "play" }),
                 Some(ShortcutAction::PlayPause),
-                move |hub, _, _| {
-                    if let Some(r) = hub.model.replay(id) {
-                        r.transport(duration);
-                    }
-                },
+                Command::Replay(id, ReplayCommand::TogglePlay),
             ),
-            act(
+            command(
                 "Seek Back 5s",
                 Some("back"),
                 Some(ShortcutAction::SeekBack),
-                move |hub, _, _| {
-                    if let Some(r) = hub.model.replay(id) {
-                        r.seek_by(-5.0, duration);
-                    }
-                    if let Some(view) = hub.views.get_mut(&id) {
-                        view.dirty = true;
-                    }
-                },
+                Command::Replay(id, ReplayCommand::SeekBy(-5.0)),
             ),
-            act(
+            command(
                 "Seek Forward 5s",
                 Some("arrow_right"),
                 Some(ShortcutAction::SeekForward),
-                move |hub, _, _| {
-                    if let Some(r) = hub.model.replay(id) {
-                        r.seek_by(5.0, duration);
-                    }
-                    if let Some(view) = hub.views.get_mut(&id) {
-                        view.dirty = true;
-                    }
-                },
+                Command::Replay(id, ReplayCommand::SeekBy(5.0)),
             ),
-            act(
+            command(
                 "Previous Sample",
                 Some("rewind"),
                 Some(ShortcutAction::StepPrev),
-                move |hub, _, _| {
-                    if let Some(tab) = hub.model.field.tab_mut(id) {
-                        if let Some(Data::Telemetry(data)) = &tab.data {
-                            if let Some(session) = data.session.as_deref() {
-                                tab.replay.step_sample(false, session);
-                            }
-                        }
-                    }
-                    if let Some(view) = hub.views.get_mut(&id) {
-                        view.dirty = true;
-                    }
-                },
+                Command::Replay(id, ReplayCommand::StepSample { forward: false }),
             ),
-            act(
+            command(
                 "Next Sample",
                 Some("right"),
                 Some(ShortcutAction::StepNext),
-                move |hub, _, _| {
-                    if let Some(tab) = hub.model.field.tab_mut(id) {
-                        if let Some(Data::Telemetry(data)) = &tab.data {
-                            if let Some(session) = data.session.as_deref() {
-                                tab.replay.step_sample(true, session);
-                            }
-                        }
-                    }
-                    if let Some(view) = hub.views.get_mut(&id) {
-                        view.dirty = true;
-                    }
-                },
+                Command::Replay(id, ReplayCommand::StepSample { forward: true }),
             ),
-            act(
+            command(
                 "Slower",
                 Some("minus"),
                 Some(ShortcutAction::SpeedSlower),
-                move |hub, _, _| {
-                    if let Some(r) = hub.model.replay(id) {
-                        r.step_speed(false);
-                    }
-                },
+                Command::Replay(id, ReplayCommand::StepSpeed { faster: false }),
             ),
-            act(
+            command(
                 "Faster",
                 Some("plus"),
                 Some(ShortcutAction::SpeedFaster),
-                move |hub, _, _| {
-                    if let Some(r) = hub.model.replay(id) {
-                        r.step_speed(true);
-                    }
-                },
+                Command::Replay(id, ReplayCommand::StepSpeed { faster: true }),
             ),
-            act(
+            command(
                 "Jump to Start",
                 Some("rewind"),
                 Some(ShortcutAction::JumpStart),
-                move |hub, _, _| {
-                    if let Some(r) = hub.model.replay(id) {
-                        r.jump_to(0.0, duration);
-                    }
-                    if let Some(view) = hub.views.get_mut(&id) {
-                        view.dirty = true;
-                    }
-                },
+                Command::Replay(id, ReplayCommand::JumpStart),
             ),
-            act(
+            command(
                 "Jump to End",
                 Some("arrow_right"),
                 Some(ShortcutAction::JumpEnd),
-                move |hub, _, _| {
-                    if let Some(r) = hub.model.replay(id) {
-                        r.jump_to(duration, duration);
-                    }
-                    if let Some(view) = hub.views.get_mut(&id) {
-                        view.dirty = true;
-                    }
-                },
+                Command::Replay(id, ReplayCommand::JumpEnd),
             ),
             UiMenuItem::Separator,
             header("SPEED"),
         ]);
         for rate in crate::replay::PLAYBACK_SPEEDS {
-            items.push(toggle(
+            items.push(toggle_command(
                 format!("{rate}×"),
                 (speed - rate).abs() < 0.01,
-                move |hub, _, _| {
-                    if let Some(r) = hub.model.replay(id) {
-                        *r.rate() = rate;
-                    }
-                },
+                Command::Replay(id, ReplayCommand::SetSpeed(rate)),
             ));
         }
         items.push(UiMenuItem::Separator);
@@ -262,22 +210,18 @@ pub(super) fn build_transport_menu(
     }
 
     if has_route_history {
-        items.push(act(
+        items.push(command(
             "Export to Blender…",
             Some("export"),
             None,
-            move |hub, _, _| {
-                hub.model.open_export(id);
-            },
+            Command::ExportBlender(Some(id)),
         ));
     }
-    items.push(act(
+    items.push(command(
         "Inspect Robot…",
         Some("info"),
         Some(ShortcutAction::InspectRobot),
-        |hub, _, cx| {
-            hub.open_tech_inspector(cx);
-        },
+        Command::InspectRobot(None),
     ));
     items
 }
@@ -285,55 +229,40 @@ pub(super) fn build_transport_menu(
 pub(super) fn build_terminal_menu() -> Vec<MenuItem> {
     vec![
         header("TERMINAL"),
-        act("Copy Output", Some("copy"), None, |hub, _, _| {
-            let text = hub.model.terminal.snapshot().text();
-            if clipboard::set_text(&text) {
-                hub.model.succeed("Terminal output copied");
-            } else {
-                hub.model.fail("Clipboard unavailable");
-            }
-        }),
-        act("Clear Output", Some("trash"), None, |hub, _, _| {
-            hub.model.terminal.clear();
-        }),
+        command("Copy Output", Some("copy"), None, Command::CopyTerminal),
+        command("Clear Output", Some("trash"), None, Command::ClearTerminal),
         UiMenuItem::Separator,
-        act(
+        command(
             "Toggle Terminal",
             Some("terminal"),
             Some(ShortcutAction::ToggleTerminal),
-            |hub, _, _| {
-                hub.model.terminal.toggle();
-            },
+            Command::ToggleTerminal,
         ),
     ]
 }
 
 pub(super) fn build_global_menu(inspector_visible: bool, terminal_open: bool) -> Vec<MenuItem> {
     vec![
-        act(
+        command(
             "Quick Actions…",
             Some("search"),
             Some(ShortcutAction::QuickActions),
-            |hub, _, _| {
-                hub.model.open_quick_actions();
-            },
+            Command::QuickActions,
         ),
-        toggle("Toggle Inspector", inspector_visible, |hub, _, _| {
-            hub.toggle_inspector();
-        })
+        toggle_command(
+            "Toggle Inspector",
+            inspector_visible,
+            Command::ToggleInspector,
+        )
         .with_shortcut(ShortcutAction::ToggleInspector),
-        toggle("Toggle Terminal", terminal_open, |hub, _, _| {
-            hub.model.terminal.toggle();
-        })
-        .with_shortcut(ShortcutAction::ToggleTerminal),
+        toggle_command("Toggle Terminal", terminal_open, Command::ToggleTerminal)
+            .with_shortcut(ShortcutAction::ToggleTerminal),
         UiMenuItem::Separator,
-        act(
+        command(
             "Settings",
             Some("gear"),
             Some(ShortcutAction::OpenSettings),
-            |hub, w, cx| {
-                hub.open_settings(SettingsSection::General, w, cx);
-            },
+            Command::OpenSettings(SettingsSection::General),
         ),
     ]
 }
@@ -369,46 +298,41 @@ impl Hub {
     pub(crate) fn brain_menu_items(&self, id: u64) -> Vec<MenuItem> {
         let mut items = vec![
             header("V5 BRAIN"),
-            act("Pop Out Window", Some("popout"), None, |hub, _, _| {
-                hub.brain.dock = BrainDock::PopOut;
-            }),
-            act("Reset Position", Some("refresh"), None, |hub, _, _| {
-                hub.brain.dock_corner(BrainCorner::BottomLeft);
-            }),
+            command("Pop Out Window", Some("popout"), None, Command::PopOutBrain),
+            command(
+                "Reset Position",
+                Some("refresh"),
+                None,
+                Command::DockBrain(BrainCorner::BottomLeft),
+            ),
         ];
         items.push(UiMenuItem::Separator);
         items.push(header("SNAP TO CORNER"));
         for corner in BrainCorner::ALL {
-            items.push(toggle(
+            items.push(toggle_command(
                 corner.label(),
                 self.brain.dock == BrainDock::Corner
                     && self.brain.position.is_none()
                     && self.brain.corner == corner,
-                move |hub, _, _| {
-                    hub.brain.dock_corner(corner);
-                },
+                Command::DockBrain(corner),
             ));
         }
         items.push(UiMenuItem::Separator);
         items.push(header("PIXEL SCALE"));
         let active_scale = self.brain.effective_scale(self.brain.last_display_scale);
         for k in 1..=4u32 {
-            items.push(toggle(
+            items.push(toggle_command(
                 format!("{k}× ({}×{})", 480 * k, 272 * k),
                 active_scale == k,
-                move |hub, _, _| {
-                    hub.brain.set_scale(k);
-                },
+                Command::SetBrainScale(k),
             ));
         }
         items.push(UiMenuItem::Separator);
-        items.push(act(
+        items.push(command(
             "Hide V5 Brain",
             Some("close"),
             None,
-            move |hub, _, _| {
-                hub.brain.set_hidden(id, true);
-            },
+            Command::HideBrain(id),
         ));
         items
     }

@@ -4,7 +4,10 @@ use gpui::{prelude::*, *};
 use super::status_pill;
 use crate::{
     companion::{self, fusion},
-    shell::{Hub, Page},
+    shell::{
+        commands::{Command, DeviceCommand},
+        Hub,
+    },
     theme::{mono_font, ui_px, Palette},
     ui::{icons::icon, Button, ButtonSize, Card, Checkbox},
 };
@@ -119,13 +122,19 @@ impl Hub {
                                             .enabled(!locked_selection)
                                             .into_div()
                                             .when(!locked_selection, |el| {
-                                                el.on_click(cx.listener(move |hub, _, _, cx| {
-                                                    hub.model
-                                                        .field
-                                                        .devices
-                                                        .toggle_camera(&pub_for_toggle);
-                                                    cx.notify();
-                                                }))
+                                                el.on_click(cx.listener(
+                                                    move |hub, _, window, cx| {
+                                                        hub.dispatch(
+                                                            Command::Device(
+                                                                DeviceCommand::ToggleCamera(
+                                                                    pub_for_toggle.clone(),
+                                                                ),
+                                                            ),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                ))
                                             }),
                                     )
                                     .child(
@@ -172,10 +181,14 @@ impl Hub {
                                     .child(icon("field", p.accent))
                                     .child("Open in Field")
                                     .on_click(cx.listener(move |hub, _, w, cx| {
-                                        hub.model.field.open_phone(pub_for_open.clone());
-                                        hub.model.page = Page::Field;
                                         hub.focus.focus(w, cx);
-                                        cx.notify();
+                                        hub.dispatch(
+                                            Command::Device(DeviceCommand::OpenPhone(
+                                                pub_for_open.clone(),
+                                            )),
+                                            w,
+                                            cx,
+                                        );
                                     })),
                             ),
                     )
@@ -311,26 +324,24 @@ impl Hub {
                     .render("devices-combined-stop", true, p)
                     .child(icon("stop", p.on_danger))
                     .child("Stop & Fuse Recording")
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        match hub.model.field.stop_and_fuse_combined_recording() {
-                            Ok(()) => hub.model.notify("Stopping cameras and fusing recordings…"),
-                            Err(err) => hub.model.fail(err),
-                        }
-                        cx.notify();
+                    .on_click(cx.listener(|hub, _, window, cx| {
+                        hub.dispatch(
+                            Command::Device(DeviceCommand::StopCombinedRecording),
+                            window,
+                            cx,
+                        );
                     }))
             } else {
                 Button::Primary
                     .render("devices-combined-start", can_record, p)
                     .child(icon("record", p.on_action))
                     .child("Start Combined Recording")
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        match hub.model.field.start_combined_recording() {
-                            Ok(count) => hub.model.succeed(format!(
-                                "Started synchronized recording on {count} iPhone(s)"
-                            )),
-                            Err(err) => hub.model.fail(err),
-                        }
-                        cx.notify();
+                    .on_click(cx.listener(|hub, _, window, cx| {
+                        hub.dispatch(
+                            Command::Device(DeviceCommand::StartCombinedRecording),
+                            window,
+                            cx,
+                        );
                     }))
             };
 
@@ -339,12 +350,12 @@ impl Hub {
                 .child(icon("field", p.accent))
                 .child("Open Combined View in Field")
                 .on_click(cx.listener(move |hub, _, w, cx| {
-                    hub.model
-                        .field
-                        .open_combined_phones(selected_for_view.clone());
-                    hub.model.page = Page::Field;
                     hub.focus.focus(w, cx);
-                    cx.notify();
+                    hub.dispatch(
+                        Command::Device(DeviceCommand::OpenPhoneArray(selected_for_view.clone())),
+                        w,
+                        cx,
+                    );
                 }));
 
             panel = panel.child(
@@ -401,9 +412,12 @@ impl Hub {
                             .render("devices-open-last-fused", true, p)
                             .child(icon("record", p.accent))
                             .child("Open in Field")
-                            .on_click(cx.listener(move |hub, _, _, cx| {
-                                hub.model.load_run(path_for_open.clone());
-                                cx.notify();
+                            .on_click(cx.listener(move |hub, _, window, cx| {
+                                hub.dispatch(
+                                    Command::LoadRecording(path_for_open.clone()),
+                                    window,
+                                    cx,
+                                );
                             })),
                     ),
             );

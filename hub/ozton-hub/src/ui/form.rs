@@ -9,7 +9,7 @@ use gpui::{prelude::*, *};
 
 use super::{checkbox, Button};
 use crate::{
-    shell::Hub,
+    shell::{commands::Command, Hub},
     theme::{ui_px, Palette},
 };
 mod diagram;
@@ -163,6 +163,43 @@ impl<'a, 'b> Form<'a, 'b> {
             .py_1()
             .child(div().min_w_0().child(label));
         self.press(key, enabled, node)
+    }
+
+    #[track_caller]
+    pub(crate) fn command_button(
+        &mut self,
+        enabled: bool,
+        active: bool,
+        label: impl ToString,
+        command: Command,
+    ) {
+        let label = label.to_string();
+        let key = self.key(&label);
+        let enabled = enabled && self.enabled;
+        let kind = if active {
+            Button::Selected
+        } else {
+            Button::Secondary
+        };
+        let node = kind
+            .render(("action", key), enabled, self.p)
+            .max_w_full()
+            .py_1()
+            .child(div().min_w_0().child(label))
+            .when(enabled, |node| {
+                node.on_click(
+                    self.cx
+                        .listener(move |hub, event: &ClickEvent, window, cx| {
+                            if matches!(event, ClickEvent::Mouse(_)) {
+                                hub.focus.focus(window, cx);
+                            }
+                            if hub.dispatch(command.clone(), window, cx) {
+                                hub.fields.changed = true;
+                            }
+                        }),
+                )
+            });
+        self.push(node);
     }
 
     /// Bind a custom control to this form's focus, enabled state and scoped action queue.

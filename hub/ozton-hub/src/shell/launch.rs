@@ -1,9 +1,9 @@
 //! Project launcher. The example render never starts a viewport or loads project CAD.
 use std::sync::{Arc, LazyLock};
 
-use super::{navigator::button, *};
+use super::{commands::Command, navigator::button, *};
 use crate::{
-    app::keybindings::ShortcutAction,
+    app::{commands::Action, keybindings::ShortcutAction},
     theme::ui_px,
     ui::{self, Button},
 };
@@ -86,9 +86,8 @@ impl Hub {
                     .tooltip(move |w, cx| {
                         gpui_component::tooltip::Tooltip::new(location.clone()).build(w, cx)
                     })
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        hub.model.open_project(path.clone());
-                        cx.notify();
+                    .on_click(cx.listener(move |hub, _, window, cx| {
+                        hub.dispatch(Command::OpenRecentProject(path.clone()), window, cx);
                     }))
             }));
         div()
@@ -122,9 +121,8 @@ impl Hub {
                     .px_3()
                     .child(icon("folder", p.on_action))
                     .child("Open project…")
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        hub.model.pick_project();
-                        cx.notify();
+                    .on_click(cx.listener(|hub, _, window, cx| {
+                        hub.dispatch(Command::Action(Action::Open), window, cx);
                     })),
             )
             .child(
@@ -134,15 +132,19 @@ impl Hub {
                     .px_3()
                     .child(icon("plus", p.text))
                     .child("New project…")
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        hub.model.new_project();
-                        cx.notify();
+                    .on_click(cx.listener(|hub, _, window, cx| {
+                        hub.dispatch(Command::Action(Action::New), window, cx);
                     })),
             )
             .child(
-                button("open-log", "record", "Open recording…", p, cx, |hub| {
-                    hub.model.open_recording()
-                })
+                button(
+                    "open-log",
+                    "record",
+                    "Open recording…",
+                    p,
+                    cx,
+                    Command::Action(Action::OpenRecording),
+                )
                 .h(ui_px(36.)),
             )
     }
@@ -207,7 +209,9 @@ impl Hub {
                     ))
                     .child(icon("gear", p.muted))
                     .child("Settings")
-                    .on_click(cx.listener(|hub, _, w, cx| hub.toggle_settings(w, cx))),
+                    .on_click(cx.listener(|hub, _, w, cx| {
+                        hub.dispatch(Command::ToggleSettings, w, cx);
+                    })),
             )
             .children(self.launch_titlebar(p, w, cx))
     }

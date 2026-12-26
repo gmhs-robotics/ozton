@@ -1,6 +1,6 @@
-use super::{navigator::button, *};
+use super::{commands::Command, navigator::button, *};
 use crate::{
-    app::keybindings::ShortcutAction,
+    app::{commands::Action, keybindings::ShortcutAction},
     theme::ui_px,
     ui::{rail, status_separator, Button, StatusBar, StatusItem, STATUS_BAR_HEIGHT},
     workspaces::robot::RobotSection,
@@ -180,9 +180,14 @@ impl Hub {
                             .h(ui_px(38.))
                             .when(rule_open, |el| {
                                 el.child(
-                                    button("back-to-inspector", "back", "", p, cx, |hub| {
-                                        hub.rules.close()
-                                    })
+                                    button(
+                                        "back-to-inspector",
+                                        "back",
+                                        "",
+                                        p,
+                                        cx,
+                                        Command::CloseRulebook,
+                                    )
                                     .aria_label("Back to controls"),
                                 )
                             })
@@ -198,12 +203,11 @@ impl Hub {
                             )
                             .child(div().flex_1())
                             .child(
-                                button("hide", "close", "", p, cx, Self::toggle_inspector).tooltip(
-                                    |w, cx| {
+                                button("hide", "close", "", p, cx, Command::ToggleInspector)
+                                    .tooltip(|w, cx| {
                                         gpui_component::tooltip::Tooltip::new("Hide inspector")
                                             .build(w, cx)
-                                    },
-                                ),
+                                    }),
                             ),
                     );
                 }
@@ -275,11 +279,7 @@ impl Hub {
                     .when(can_save, |el| {
                         el.on_click(cx.listener(|hub, _, w, cx| {
                             hub.focus.focus(w, cx);
-                            hub.model.save_robot_changes();
-                            if let Some(view) = hub.views.get_mut(&0) {
-                                view.dirty = true;
-                            }
-                            cx.notify();
+                            hub.dispatch(Command::SaveRobot, w, cx);
                         }))
                     })
                     .child(if dirty { "Save changes" } else { "Saved" }),
@@ -290,12 +290,7 @@ impl Hub {
                     .when(!blocked, |el| {
                         el.on_click(cx.listener(|hub, _, w, cx| {
                             hub.focus.focus(w, cx);
-                            hub.model
-                                .request(crate::app::transition::Transition::ReloadRobot);
-                            if let Some(view) = hub.views.get_mut(&0) {
-                                view.dirty = true;
-                            }
-                            cx.notify();
+                            hub.dispatch(Command::ReloadRobot, w, cx);
                         }))
                     })
                     .child("Reload"),
@@ -345,8 +340,7 @@ impl Hub {
             .on_click(cx.listener(|hub, _, window, cx| {
                 hub.focus.focus(window, cx);
                 hub.menu = None;
-                hub.model.terminal.toggle();
-                cx.notify();
+                hub.dispatch(Command::ToggleTerminal, window, cx);
             }));
 
         let center_el: AnyElement = if let Some(task) = &active_task {
@@ -365,10 +359,10 @@ impl Hub {
                         .truncate()
                         .text_color(p.accent)
                         .when(terminal_job, |el| {
-                            el.cursor_pointer().on_click(cx.listener(|hub, _, _, cx| {
-                                hub.model.terminal.reveal();
-                                cx.notify();
-                            }))
+                            el.cursor_pointer()
+                                .on_click(cx.listener(|hub, _, window, cx| {
+                                    hub.dispatch(Command::RevealTerminal, window, cx);
+                                }))
                         })
                         .child(task.label.clone()),
                 )
@@ -386,9 +380,8 @@ impl Hub {
                             .text_color(p.red)
                             .tooltip("Cancel active operation")
                             .into_div()
-                            .on_click(cx.listener(move |hub, _, _, cx| {
-                                hub.model.cancel_active_build(sim_tab);
-                                cx.notify();
+                            .on_click(cx.listener(move |hub, _, window, cx| {
+                                hub.dispatch(Command::CancelBuild(sim_tab), window, cx);
                             })),
                     )
                 })
@@ -427,11 +420,7 @@ impl Hub {
                     .into_div()
                     .on_click(cx.listener(|hub, _, window, cx| {
                         hub.focus.focus(window, cx);
-                        hub.model.save_changes();
-                        if let Some(view) = hub.views.get_mut(&0) {
-                            view.dirty = true;
-                        }
-                        cx.notify();
+                        hub.dispatch(Command::Action(Action::Save), window, cx);
                     }))
                     .into_any_element(),
             );

@@ -3,7 +3,10 @@ use std::{cell::Cell, rc::Rc};
 use gpui::{prelude::*, *};
 
 use crate::{
-    shell::Hub,
+    shell::{
+        commands::{Command, ReplayCommand},
+        Hub,
+    },
     theme::{ui_px, Palette},
     ui::{icons::icon, Button},
     workspaces::field::{Data, Source},
@@ -43,7 +46,7 @@ impl Hub {
                    glyph: &str,
                    label: &'static str,
                    kind: Button,
-                   action: Box<dyn Fn(&mut Hub) + 'static>| {
+                   command: Command| {
             let focus = focus_pane.clone();
             kind.render(elem_id, true, p)
                 .when(label.is_empty(), |el| el.w(ui_px(32.)).px_0())
@@ -59,8 +62,7 @@ impl Hub {
                 .on_click(cx.listener(move |hub, _, window, cx| {
                     focus(hub, window, cx);
                     hub.menu = None;
-                    action(hub);
-                    cx.notify();
+                    hub.dispatch(command.clone(), window, cx);
                 }))
         };
         if !matches!(tab.source, Source::Replay { .. }) {
@@ -88,7 +90,7 @@ impl Hub {
                         "stop",
                         "Stop & review",
                         Button::Quiet,
-                        Box::new(move |hub| hub.model.field.close(id)),
+                        Command::CloseTab(id),
                     ))
                 });
         }
@@ -136,11 +138,7 @@ impl Hub {
                     "rewind",
                     "",
                     Button::Quiet,
-                    Box::new(move |hub| {
-                        if let Some(r) = hub.model.replay(id) {
-                            r.seek(0.);
-                        }
-                    }),
+                    Command::Replay(id, ReplayCommand::ResetPosition),
                 )
                 .aria_label("Rewind")
                 .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Rewind (0)").build(w, cx)),
@@ -151,11 +149,7 @@ impl Hub {
                     if r.is_playing() { "pause" } else { "play" },
                     "",
                     Button::Primary,
-                    Box::new(move |hub| {
-                        if let Some(r) = hub.model.replay(id) {
-                            r.transport(duration);
-                        }
-                    }),
+                    Command::Replay(id, ReplayCommand::TogglePlay),
                 )
                 .aria_label("Play or pause")
                 .tooltip(|w, cx| {
@@ -197,10 +191,7 @@ impl Hub {
                     .child(format!("{}×", r.rate()))
                     .on_click(cx.listener(move |hub, _, window, cx| {
                         speed_focus(hub, window, cx);
-                        if let Some(r) = hub.model.replay(id) {
-                            r.cycle_speed();
-                            cx.notify();
-                        }
+                        hub.dispatch(Command::Replay(id, ReplayCommand::CycleSpeed), window, cx);
                     })),
             );
         let area = Rc::new(Cell::new(Bounds::<Pixels>::default()));

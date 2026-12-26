@@ -3,6 +3,7 @@
 use super::*;
 use crate::{
     app::keybindings::ShortcutAction,
+    shell::commands::{BehaviorCommand, Command},
     theme::mono_font,
     ui::{icons::icon_sized, ButtonGroup, ButtonSize},
 };
@@ -65,13 +66,7 @@ impl Hub {
             .on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
                 h.context_menu = None;
-                let v = &mut h.model.behaviors.view;
-                if v.menu.is_some() {
-                    v.cancel();
-                } else {
-                    v.open_menu(v.size() * 0.5);
-                }
-                cx.notify();
+                h.dispatch(Command::Behavior(BehaviorCommand::ToggleAddMenu), w, cx);
             }));
 
             let arrange_btn = Button::Quiet
@@ -86,9 +81,7 @@ impl Hub {
                 .on_click(cx.listener(|h, _, w, cx| {
                     h.focus.focus(w, cx);
                     h.context_menu = None;
-                    h.model.behaviors.view.cancel();
-                    h.model.behaviors.arrange();
-                    cx.notify();
+                    h.dispatch(Command::Behavior(BehaviorCommand::Arrange), w, cx);
                 }));
 
             let fit_btn = Button::Quiet
@@ -109,9 +102,7 @@ impl Hub {
                 .on_click(cx.listener(|h, _, w, cx| {
                     h.focus.focus(w, cx);
                     h.context_menu = None;
-                    h.model.behaviors.view.cancel();
-                    h.model.behaviors.fit();
-                    cx.notify();
+                    h.dispatch(Command::Behavior(BehaviorCommand::Fit), w, cx);
                 }));
 
             island = island.child(
@@ -145,12 +136,7 @@ impl Hub {
             el.on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
                 h.context_menu = None;
-                h.model.behaviors.view.cancel();
-                match h.model.behaviors.save() {
-                    Ok(()) => h.model.succeed("Behavior profiles saved"),
-                    Err(err) => h.model.fail(err),
-                }
-                cx.notify();
+                h.dispatch(Command::Behavior(BehaviorCommand::Save), w, cx);
             }))
         });
 
@@ -174,11 +160,11 @@ impl Hub {
         .on_click(cx.listener(|h, _, w, cx| {
             h.focus.focus(w, cx);
             h.context_menu = None;
-            let e = &mut h.model.behaviors;
-            e.view.cancel();
-            e.preview.start = !e.preview.start;
-            e.hide_properties = false;
-            cx.notify();
+            h.dispatch(
+                Command::Behavior(BehaviorCommand::ToggleStartPlacement),
+                w,
+                cx,
+            );
         }));
 
         island = island.child(save_btn).child(start_btn);
@@ -197,12 +183,7 @@ impl Hub {
                 .on_click(cx.listener(|h, _, w, cx| {
                     h.focus.focus(w, cx);
                     h.context_menu = None;
-                    let v = &mut h.model.behaviors.view;
-                    let center = v.size() * 0.5;
-                    let factor = 1.0 / v.zoom.max(0.08);
-                    v.zoom_at(center, factor);
-                    v.zoom = 1.0;
-                    cx.notify();
+                    h.dispatch(Command::Behavior(BehaviorCommand::ResetZoom), w, cx);
                 }));
             island = island
                 .child(div().w_px().h(ui_px(18.)).bg(p.border))
@@ -254,9 +235,7 @@ impl Hub {
             .on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
                 h.context_menu = None;
-                let e = &mut h.model.behaviors;
-                e.hide_properties = !e.hide_properties;
-                cx.notify();
+                h.dispatch(Command::Behavior(BehaviorCommand::ToggleProperties), w, cx);
             }));
 
         div()

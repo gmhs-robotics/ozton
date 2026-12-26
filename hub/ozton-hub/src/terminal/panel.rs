@@ -14,6 +14,7 @@ use crate::{
 };
 
 mod command;
+pub(crate) use command::TerminalCommand;
 mod output;
 mod shell;
 mod toolbar;

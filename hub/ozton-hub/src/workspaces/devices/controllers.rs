@@ -5,7 +5,12 @@ use ozton_v5::{ControllerLink, DeviceKind};
 
 use super::{detail_row, status_pill};
 use crate::{
-    shell::{context_menus::toggle, popup_menus::popup_button, Hub, Page},
+    shell::{
+        commands::{Command, DeviceCommand},
+        context_menus::toggle_command,
+        popup_menus::popup_button,
+        Hub,
+    },
     theme::{mono_font, ui_px, Palette},
     ui::{self, icons::icon, Button, SectionBlock},
     workspaces::field::Source,
@@ -90,10 +95,12 @@ impl Hub {
                         .render("devices-ctrl-refresh", true, p)
                         .child(icon("refresh", p.muted))
                         .child("Refresh")
-                        .on_click(cx.listener(|hub, _, _, cx| {
-                            hub.model.gamepads.refresh();
-                            hub.model.v5.trigger_refresh();
-                            cx.notify();
+                        .on_click(cx.listener(|hub, _, window, cx| {
+                            hub.dispatch(
+                                Command::Device(DeviceCommand::RefreshControllers),
+                                window,
+                                cx,
+                            );
                         })),
                 )
                 .into_any_element(),
@@ -164,11 +171,12 @@ impl Hub {
                             .render("devices-new-sim", true, p)
                             .child(icon("plus", p.accent))
                             .child("New simulation")
-                            .on_click(cx.listener(|hub, _, _, cx| {
-                                hub.model.field.add(Source::Simulation(Default::default()));
-                                hub.model.page = Page::Field;
-                                hub.model.field.inspector_open = Some(true);
-                                cx.notify();
+                            .on_click(cx.listener(|hub, _, window, cx| {
+                                hub.dispatch(
+                                    Command::Device(DeviceCommand::AddSimulation),
+                                    window,
+                                    cx,
+                                );
                             })),
                     )
                 }),
@@ -248,9 +256,12 @@ impl Hub {
                                             .text_color(p.muted)
                                             .child(mode),
                                     )
-                                    .on_click(cx.listener(move |hub, _, _, cx| {
-                                        hub.model.field.focus(id);
-                                        cx.notify();
+                                    .on_click(cx.listener(move |hub, _, window, cx| {
+                                        hub.dispatch(
+                                            Command::Device(DeviceCommand::SelectSimulation(id)),
+                                            window,
+                                            cx,
+                                        );
                                     })),
                             )
                             .child(
@@ -259,10 +270,8 @@ impl Hub {
                                     .child(icon("field", p.accent))
                                     .child("Open in Field")
                                     .on_click(cx.listener(move |hub, _, w, cx| {
-                                        hub.model.field.focus(id);
-                                        hub.model.page = Page::Field;
                                         hub.focus.focus(w, cx);
-                                        cx.notify();
+                                        hub.dispatch(Command::FocusTab(id), w, cx);
                                     })),
                             ),
                     );
@@ -295,15 +304,17 @@ impl Hub {
                                             .choices(&m.gamepads, slot)
                                             .into_iter()
                                             .map(|(binding, name, is_sel)| {
-                                                toggle(name, is_sel, move |hub, _, _| {
-                                                    if let Some(tab) = hub.model.field.tab_mut(id) {
-                                                        if let Source::Simulation(sim) =
-                                                            &mut tab.source
-                                                        {
-                                                            sim.pads.select(slot, binding);
-                                                        }
-                                                    }
-                                                })
+                                                toggle_command(
+                                                    name,
+                                                    is_sel,
+                                                    Command::Device(
+                                                        DeviceCommand::BindController {
+                                                            tab: id,
+                                                            slot,
+                                                            binding,
+                                                        },
+                                                    ),
+                                                )
                                             })
                                             .collect()
                                     },

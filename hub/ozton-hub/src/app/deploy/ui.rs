@@ -5,7 +5,8 @@ use ozton_v5::V5BrainSnapshot;
 
 use super::format::{format_bytes, format_j2000, icon_label};
 use crate::{
-    shell::Hub,
+    app::commands::Action,
+    shell::{commands::Command, Hub},
     theme::{mono_font, ui_px, Palette},
     ui::{self as controls, icons::icon, Button},
 };
@@ -60,9 +61,8 @@ impl Hub {
                         Button::Primary
                             .render("deploy-open-project", true, p)
                             .child("Open project folder…")
-                            .on_click(cx.listener(|hub, _, _, cx| {
-                                hub.model.pick_project();
-                                cx.notify();
+                            .on_click(cx.listener(|hub, _, window, cx| {
+                                hub.dispatch(Command::Action(Action::Open), window, cx);
                             })),
                     ),
             );
@@ -643,22 +643,16 @@ fn render_slots_card(
                 Button::Destructive
                     .render("slot-erase-confirm", true, p)
                     .child(format!("Confirm erase S{target_slot}"))
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        match hub.model.erase_target_slot() {
-                            Ok(msg) => hub.model.succeed(msg),
-                            Err(err) => hub.model.fail(err),
-                        }
-                        hub.model.v5.trigger_refresh();
-                        cx.notify();
+                    .on_click(cx.listener(|hub, _, window, cx| {
+                        hub.dispatch(Command::EraseBrainSlot, window, cx);
                     })),
             )
             .child(
                 Button::Secondary
                     .render("slot-erase-cancel", true, p)
                     .child("Cancel")
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        hub.model.deployment.confirm_erase_slot = None;
-                        cx.notify();
+                    .on_click(cx.listener(|hub, _, window, cx| {
+                        hub.dispatch(Command::CancelEraseSlot, window, cx);
                     })),
             )
     } else {
@@ -669,8 +663,8 @@ fn render_slots_card(
             can_erase,
             p,
             cx,
-            move |hub| {
-                hub.model.deployment.confirm_erase_slot = Some(target_slot);
+            move |hub, window, cx| {
+                hub.dispatch(Command::ConfirmEraseSlot(target_slot), window, cx);
             },
         ))
     };
@@ -747,9 +741,8 @@ fn render_slots_card(
                                     .build(w, cx)
                                 })
                                 .child("Full cold upload")
-                                .on_click(cx.listener(|hub, _, _, cx| {
-                                    hub.model.deployment.cold = !hub.model.deployment.cold;
-                                    cx.notify();
+                                .on_click(cx.listener(|hub, _, window, cx| {
+                                    hub.dispatch(Command::ToggleColdUpload, window, cx);
                                 })),
                         ),
                 )
@@ -763,9 +756,8 @@ fn render_slots_card(
                             Button::Primary
                                 .render("slot-upload-selected", can_upload, p)
                                 .when(can_upload, |el| {
-                                    el.on_click(cx.listener(|hub, _, _, cx| {
-                                        hub.model.start_upload_selected();
-                                        cx.notify();
+                                    el.on_click(cx.listener(|hub, _, window, cx| {
+                                        hub.dispatch(Command::UploadStaged(None), window, cx);
                                     }))
                                 })
                                 .child(icon(
@@ -781,13 +773,7 @@ fn render_slots_card(
                             can_ctrl,
                             p,
                             cx,
-                            |hub| {
-                                match hub.model.run_target_slot() {
-                                    Ok(msg) => hub.model.succeed(msg),
-                                    Err(err) => hub.model.fail(err),
-                                }
-                                hub.model.v5.trigger_refresh();
-                            },
+                            |hub, window, cx| { hub.dispatch(Command::RunBrainSlot, window, cx); },
                         ))
                         .child(action_btn(
                             "slot-stop",
@@ -796,13 +782,7 @@ fn render_slots_card(
                             can_ctrl,
                             p,
                             cx,
-                            |hub| {
-                                match hub.model.stop_target_slot() {
-                                    Ok(msg) => hub.model.succeed(msg),
-                                    Err(err) => hub.model.fail(err),
-                                }
-                                hub.model.v5.trigger_refresh();
-                            },
+                            |hub, window, cx| { hub.dispatch(Command::StopBrainSlot, window, cx); },
                         ))
                         .child(erase_controls),
                 ),
@@ -996,13 +976,13 @@ fn action_btn(
     enabled: bool,
     p: Palette,
     cx: &Context<Hub>,
-    on_click: impl Fn(&mut Hub) + 'static,
+    on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
 ) -> Stateful<Div> {
     Button::Secondary
         .render(id, enabled, p)
         .when(enabled, |el| {
-            el.on_click(cx.listener(move |hub, _, _, cx| {
-                on_click(hub);
+            el.on_click(cx.listener(move |hub, _, window, cx| {
+                on_click(hub, window, cx);
                 cx.notify();
             }))
         })

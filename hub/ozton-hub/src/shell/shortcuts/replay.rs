@@ -1,19 +1,12 @@
 //! Shared playback keybindings for docked, split, and detached replay panes.
 use super::*;
-use crate::app::keybindings::{Keybindings, ShortcutAction};
+use crate::{
+    app::keybindings::{Keybindings, ShortcutAction},
+    shell::commands::ReplayCommand,
+};
 
 const SEEK_STEP_S: f64 = 5.0;
 const SEEK_FINE_STEP_S: f64 = 1.0;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum ReplayCommand {
-    TogglePlay,
-    SeekBy(f64),
-    StepSample { forward: bool },
-    StepSpeed { faster: bool },
-    JumpStart,
-    JumpEnd,
-}
 
 pub(super) fn replay_command(
     key: &Keystroke,
@@ -76,6 +69,7 @@ impl Hub {
         &mut self,
         id: u64,
         event: &KeyDownEvent,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if self.model.modal_open() {
@@ -88,32 +82,7 @@ impl Hub {
         ) else {
             return false;
         };
-        let Some(tab) = self.model.field.tab_mut(id) else {
-            return false;
-        };
-        if !matches!(tab.source, Source::Replay { .. }) {
-            return false;
-        }
-        let Some(Data::Telemetry(data)) = &tab.data else {
-            return false;
-        };
-        let Some(session) = data.session.as_deref() else {
-            return false;
-        };
-        let duration = session.duration;
-        match command {
-            ReplayCommand::TogglePlay => tab.replay.transport(duration),
-            ReplayCommand::SeekBy(delta) => tab.replay.seek_by(delta, duration),
-            ReplayCommand::StepSample { forward } => tab.replay.step_sample(forward, session),
-            ReplayCommand::StepSpeed { faster } => tab.replay.step_speed(faster),
-            ReplayCommand::JumpStart => tab.replay.jump_to(0.0, duration),
-            ReplayCommand::JumpEnd => tab.replay.jump_to(duration, duration),
-        }
-        if let Some(view) = self.views.get_mut(&id) {
-            view.dirty = true;
-        }
-        cx.notify();
-        true
+        self.dispatch(Command::Replay(id, command), window, cx)
     }
 }
 
