@@ -1,20 +1,24 @@
-use ozton_sim_core::protocol::COMP_AUTONOMOUS;
+use ozton_sim_core::{PhysicsWorld, protocol::COMP_AUTONOMOUS};
 
-use super::{SimWorld, stats};
+use super::{SimWorld, ipc::IpcClient, stats};
+
+impl IpcClient {
+    pub(super) fn publish_scene(&mut self, physics: &PhysicsWorld, time_us: u64, comp_status: u32) {
+        self.send_truth(physics.truth_snapshot(time_us, comp_status));
+        if self.streams_scene() {
+            self.send_bodies(physics);
+            self.send_pieces(&physics.wire_pieces());
+            self.send_joints(&physics.wire_joints());
+        }
+    }
+}
 
 impl SimWorld {
     pub(super) fn publish_telemetry(&mut self, now_ms: f64, finished: bool) {
-        // Emit 60 Hz truth pose, pieces, and joints over IPC
         if finished || now_ms - self.last_truth_ms >= super::SCENE_INTERVAL.as_millis() as f64 {
             self.last_truth_ms = now_ms;
-            let time_us = self.elapsed_us();
-            let snap = self.physics.truth_snapshot(time_us, self.comp_status);
-            self.ipc.send_truth(snap);
-            if self.ipc.streams_scene() {
-                self.ipc.send_bodies(&self.physics);
-                self.ipc.send_pieces(&self.physics.wire_pieces());
-                self.ipc.send_joints(&self.physics.wire_joints());
-            }
+            self.ipc
+                .publish_scene(&self.physics, self.elapsed_us(), self.comp_status);
         }
 
         // Scores carry measured fixture poses. Increase their rate during motion.

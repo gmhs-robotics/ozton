@@ -12,7 +12,10 @@ use std::{
 use ozton_sim_core::{
     launch::Settings,
     local_socket::{UnixListener, temp_root},
-    protocol::{CMD_SAMPLE_SCENE, FrameDecoder, MSG_SERIAL, encode_frame},
+    protocol::{
+        CMD_SAMPLE_SCENE, FrameDecoder, MSG_BODIES, MSG_JOINTS, MSG_PIECES, MSG_SERIAL, MSG_TRUTH,
+        TruthSnapshot, encode_frame,
+    },
 };
 use vex_sdk_mock::{
     serial::{vexSerialWriteBuffer, vexSerialWriteChar},
@@ -40,6 +43,7 @@ fn firmware_exit_delivers_buffered_serial_before_eof() {
     let listener = UnixListener::bind(&path).unwrap();
     let mut settings = Settings::default();
     settings.set("OZTON_SIM_SOCKET", path.to_str().unwrap());
+    settings.set("OZTON_SIM_START_POSE", "0.25,-0.75,0.5");
     let mut child = Command::new(env::current_exe().unwrap());
     child
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a"))
@@ -66,6 +70,17 @@ fn firmware_exit_delivers_buffered_serial_before_eof() {
     assert!(child.wait().unwrap().success());
     let mut frames = FrameDecoder::with_capacity(received.len());
     frames.push(&received);
+    let (kind, data) = frames.next_frame().expect("missing starting pose");
+    assert_eq!(kind, MSG_TRUTH);
+    let start = TruthSnapshot::decode(data).unwrap();
+    assert_eq!(start.time_us, 0);
+    assert_eq!(
+        (start.x_m, start.y_m, start.heading_rad),
+        (0.25, -0.75, 0.5)
+    );
+    for kind in [MSG_BODIES, MSG_PIECES, MSG_JOINTS] {
+        assert_eq!(frames.next_frame().unwrap().0, kind);
+    }
     let (kind, data) = frames.next_frame().expect("lost serial burst");
     assert_eq!(kind, MSG_SERIAL);
     assert!(data == burst);
