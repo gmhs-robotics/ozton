@@ -10,6 +10,7 @@ pub(crate) struct Session {
     pub report: Report,
     last: Option<Instant>,
     length: u64,
+    event_end: Option<usize>,
 }
 impl Session {
     pub(crate) fn batch_running(&self) -> bool {
@@ -61,7 +62,12 @@ impl Session {
                 self.report.captures,
                 self.report.failures.len()
             ));
-            for e in self.report.events.iter().rev().take(4) {
+            let events = &self.report.events;
+            const PAGE_SIZE: usize = 4;
+            // Pin older pages to their event indices as new live events arrive.
+            let end = self.event_end.unwrap_or(events.len()).min(events.len());
+            let start = end.saturating_sub(PAGE_SIZE);
+            for e in events[start..end].iter().rev() {
                 ui.colored_label(
                     if e.kind == "failure" {
                         ui.p.danger
@@ -71,12 +77,28 @@ impl Session {
                     format!("{:.2}s · {} {} · {}", e.time_s, e.node, e.kind, e.detail),
                 );
             }
+            if events.len() > PAGE_SIZE {
+                ui.weak(format!("Events {}–{} of {}", start + 1, end, events.len()));
+                ui.row(|ui| {
+                    if ui.enabled_action(start > 0, "Older") {
+                        self.event_end = Some(start);
+                    }
+                    if ui.enabled_action(end < events.len(), "Newer") {
+                        let next = end + PAGE_SIZE;
+                        self.event_end = (next < events.len()).then_some(next);
+                    }
+                    if self.event_end.is_some() && ui.button("Latest") {
+                        self.event_end = None;
+                    }
+                });
+            }
         }
     }
     pub(crate) fn refresh(&mut self, capture: Option<&Path>) {
         let path = capture.map(Trace::path);
         if self.trace != path {
             self.trace = path;
+            self.event_end = None;
             self.report = Report::default();
             self.length = 0;
             self.last = None
@@ -88,6 +110,9 @@ impl Session {
             self.last = Some(Instant::now());
             if let Some(meta) = path.metadata().ok().filter(|m| m.len() != self.length) {
                 if let Ok(report) = Report::read(path) {
+                    if report.events.len() < self.report.events.len() {
+                        self.event_end = None;
+                    }
                     self.report = report;
                     self.length = meta.len();
                 }

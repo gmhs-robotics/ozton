@@ -2,17 +2,15 @@
 use gpui_component::input::{Input, InputEvent, InputState};
 
 use super::{resize::PanelTarget, *};
-use crate::{
-    desktop_journal::line::LineKind, desktop_shell::controls::Button, desktop_terminal::LogFilter,
-    theme::ui_px,
-};
+use crate::{desktop_shell::controls::Button, desktop_terminal::LogFilter, theme::ui_px};
+
+mod output;
 
 #[derive(Default)]
 pub(super) struct TerminalView {
-    scroll: ScrollHandle,
+    output: Option<output::Output>,
     filter_input: Option<Entity<InputState>>,
     cmd_input: Option<Entity<InputState>>,
-    last_seq: usize,
     was_open: bool,
     synced_cmd: String,
 }
@@ -90,20 +88,18 @@ impl Hub {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         self.ensure_terminal_inputs(w, cx);
-        let snap = self.model.terminal.snapshot();
+        let output = self
+            .terminal_view
+            .output
+            .get_or_insert_with(|| output::Output::new(&self.model.terminal));
+        output.sync(&self.model.terminal, !self.terminal_view.was_open);
+        self.terminal_view.was_open = true;
+        let snap = &output.snapshot;
         let floating = self.model.terminal.floating;
         let maximized = self.model.terminal.maximized && !floating;
         let follow = self.model.terminal.follow_tail;
         let level = self.model.terminal.level;
         let size = resize::TerminalSize::resolve(&self.model, f32::from(w.viewport_size().height));
-        let should_scroll = follow
-            && (!self.terminal_view.was_open || snap.sequence != self.terminal_view.last_seq);
-        self.terminal_view.was_open = true;
-        self.terminal_view.last_seq = snap.sequence;
-        if should_scroll {
-            self.terminal_view.scroll.scroll_to_bottom();
-        }
-
         let filter_option =
             |id: &'static str, label: String, target: LogFilter, badge: Option<(usize, Rgba)>| {
                 let active = level == target;
@@ -211,32 +207,28 @@ impl Hub {
                 follow,
                 |hub| {
                     hub.model.terminal.follow_tail = !hub.model.terminal.follow_tail;
-                    if hub.model.terminal.follow_tail {
-                        hub.terminal_view.scroll.scroll_to_bottom();
+                    if let Some(output) = hub
+                        .terminal_view
+                        .output
+                        .as_ref()
+                        .filter(|_| hub.model.terminal.follow_tail)
+                    {
+                        output.list.scroll_to_end();
                     }
                 },
             ))
             .child(
                 Button::Quiet
                     .render("term-copy", true, p)
-                    .aria_label("Copy visible output")
+                    .aria_label("Copy filtered output")
                     .w(ui_px(32.))
                     .px_0()
                     .tooltip(|w, cx| {
-                        gpui_component::tooltip::Tooltip::new("Copy visible output").build(w, cx)
+                        gpui_component::tooltip::Tooltip::new("Copy filtered output").build(w, cx)
                     })
                     .child(icon("copy", p.muted))
                     .on_click(cx.listener(move |hub, _, _, cx| {
-                        let copy_text = hub
-                            .model
-                            .terminal
-                            .snapshot()
-                            .lines
-                            .iter()
-                            .map(|(_, line)| line.as_str())
-                            .collect::<Vec<_>>()
-                            .join("\n");
-
+                        let copy_text = hub.model.terminal.snapshot().text();
                         if crate::clipboard::set_text(&copy_text) {
                             hub.model.succeed("Terminal output copied");
                         } else {
@@ -316,48 +308,10 @@ impl Hub {
                 )
         });
 
-        let mono = crate::theme::mono_font();
-        let mut body = div()
-            .id("terminal-log")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.terminal_view.scroll)
-            .bg(p.deep)
-            .font_family(mono)
-            .text_size(ui_px(12.))
-            .py_1p5();
-
-        if snap.lines.is_empty() {
-            body = body.child(div().px_3().py_2().text_color(p.dim).child(
-                if self.model.terminal.filter.trim().is_empty() && level == LogFilter::All {
-                    "No output yet. Build, upload, or run a command below."
-                } else {
-                    "No lines match the current filter."
-                },
-            ));
-        } else {
-            for (kind, line) in snap.lines {
-                let (fg, row_bg, stripe) = match kind {
-                    LineKind::Error => (p.red, rgba(0xE0414A18), Some(p.red)),
-                    LineKind::Warning => (p.yellow, rgba(0xEBC32814), Some(p.yellow)),
-                    LineKind::Success => (p.green, rgba(0x00000000), None),
-                    LineKind::Build => (p.text, rgba(0x00000000), None),
-                    LineKind::Info => (p.muted, rgba(0x00000000), None),
-                };
-                body = body.child(
-                    div()
-                        .flex()
-                        .w_full()
-                        .px_3()
-                        .py(ui_px(1.))
-                        .bg(row_bg)
-                        .when_some(stripe, |el, color| el.border_l_2().border_color(color))
-                        .text_color(fg)
-                        .child(div().min_w_0().flex_1().child(line)),
-                );
-            }
-        }
+        let body = output.render(
+            p,
+            self.model.terminal.filter.trim().is_empty() && level == LogFilter::All,
+        );
 
         let can_run = self.model.root().is_some()
             && !self.model.deployment.busy()
@@ -366,6 +320,7 @@ impl Hub {
             && !self.model.terminal.busy()
             && !self.model.terminal.command.trim().is_empty();
 
+        let mono = crate::theme::mono_font();
         let footer = div()
             .flex()
             .flex_none()

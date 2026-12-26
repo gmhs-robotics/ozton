@@ -311,7 +311,9 @@ impl Hub {
                     }
                 }
                 (_, Some(Data::Telemetry(data))) => {
-                    if data.streaming && tab.replay.follow_live && data.viewport.is_some() {
+                    if tab.replay.is_playing()
+                        || (data.streaming && tab.replay.follow_live && data.viewport.is_some())
+                    {
                         w.request_animation_frame();
                     }
                     let show_handle = matches!(&tab.source, Source::Simulation(sim) if !sim.locked())

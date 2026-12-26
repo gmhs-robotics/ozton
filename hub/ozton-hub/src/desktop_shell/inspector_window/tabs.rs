@@ -993,7 +993,7 @@ pub(super) fn motion_tab(s: &Session, t: f64, p: Palette) -> Vec<AnyElement> {
 }
 
 pub(super) fn log_tab(
-    s: &Session,
+    s: &std::sync::Arc<Session>,
     t: f64,
     current_id: Option<u64>,
     owner: WeakEntity<crate::desktop_shell::Hub>,
@@ -1018,82 +1018,92 @@ pub(super) fn log_tab(
     )
     .into_any_element()];
 
-    let events: Vec<AnyElement> = s
-        .event_indices
-        .iter()
-        .rev()
-        .take(50)
-        .map(|&idx| {
-            let r = &s.rows[idx];
-            let ts = r.time.unwrap_or(0.0);
-            let title = analysis::event_title(r);
-            let col = event_color(&r.kind, p);
-            let owner = owner.clone();
+    if s.event_indices.is_empty() {
+        sections.push(
             div()
-                .id(("ev-jump", idx))
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2p5()
-                .py_1p5()
-                .rounded_md()
-                .cursor_pointer()
-                .border_1()
-                .border_color(rgba(0x00000000))
-                .hover(move |s| s.bg(p.raised).border_color(p.border))
-                .child(div().size(ui_px(7.)).rounded_full().bg(col).flex_none())
-                .child(
+                .text_color(p.dim)
+                .child("No events recorded")
+                .into_any_element(),
+        );
+        return sections;
+    }
+    let s = s.clone();
+    let count = s.event_indices.len();
+    let events = uniform_list(
+        ("inspector-events", current_id.unwrap_or_default()),
+        count,
+        move |range, _, _| {
+            range
+                .map(|row| {
+                    let idx = s.event_indices[count - 1 - row];
+                    let r = &s.rows[idx];
+                    let ts = r.time.unwrap_or(0.0);
+                    let title = analysis::event_title(r);
+                    let col = event_color(&r.kind, p);
+                    let owner = owner.clone();
                     div()
-                        .font_family(theme::mono_font())
-                        .text_size(ui_px(11.))
-                        .text_color(p.accent)
-                        .w(ui_px(54.))
-                        .flex_none()
-                        .child(format!("{ts:6.2}s")),
-                )
-                .child(
-                    div()
-                        .text_size(ui_px(12.))
-                        .text_color(p.text)
-                        .truncate()
-                        .child(title),
-                )
-                .on_click(move |_, _, cx| {
-                    owner
-                        .update(cx, |hub, cx| {
-                            if let Some(id) = current_id {
-                                if let Some(tab) = hub.model.field.tab_mut(id) {
-                                    if matches!(
-                                        tab.source,
-                                        crate::desktop_field::Source::Replay { .. }
-                                    ) {
-                                        tab.replay.seek(ts);
-                                    }
-                                }
-                            }
-                            cx.notify();
+                        .id(("ev-jump", idx))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2p5()
+                        .py_1p5()
+                        .rounded_md()
+                        .map(|el| crate::desktop_shell::controls::interactive(el, p))
+                        .h(ui_px(34.))
+                        .border_1()
+                        .border_color(rgba(0x00000000))
+                        .hover(move |s| s.bg(p.raised).border_color(p.border))
+                        .child(div().size(ui_px(7.)).rounded_full().bg(col).flex_none())
+                        .child(
+                            div()
+                                .font_family(theme::mono_font())
+                                .text_size(ui_px(11.))
+                                .text_color(p.accent)
+                                .w(ui_px(54.))
+                                .flex_none()
+                                .child(format!("{ts:6.2}s")),
+                        )
+                        .child(
+                            div()
+                                .text_size(ui_px(12.))
+                                .text_color(p.text)
+                                .truncate()
+                                .child(title.clone()),
+                        )
+                        .tooltip(move |w, cx| {
+                            gpui_component::tooltip::Tooltip::new(title.clone()).build(w, cx)
                         })
-                        .ok();
+                        .on_click(move |_, _, cx| {
+                            owner
+                                .update(cx, |hub, cx| {
+                                    if let Some(id) = current_id {
+                                        if let Some(tab) = hub.model.field.tab_mut(id) {
+                                            if matches!(
+                                                tab.source,
+                                                crate::desktop_field::Source::Replay { .. }
+                                            ) {
+                                                tab.replay.seek(ts);
+                                            }
+                                        }
+                                    }
+                                    cx.notify();
+                                })
+                                .ok();
+                        })
+                        .into_any_element()
                 })
-                .into_any_element()
-        })
-        .collect();
-
+                .collect()
+        },
+    )
+    .size_full();
     sections.push(
-        card(
-            "RECENT EVENTS (CLICK TO SEEK)",
-            p,
-            if events.is_empty() {
-                vec![div()
-                    .text_size(ui_px(12.))
-                    .text_color(p.dim)
-                    .child("No events recorded")
-                    .into_any_element()]
-            } else {
-                events
-            },
-        )
-        .into_any_element(),
+        div()
+            .flex_1()
+            .min_h(ui_px(108.))
+            .overflow_hidden()
+            .child(events)
+            .into_any_element(),
     );
     sections
 }

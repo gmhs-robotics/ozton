@@ -7,16 +7,17 @@ use std::{
 
 use ozton_robot::Robot;
 use ozton_sim_core::{
-    CadConnector, RobotCadBundle, SimRobotSpec,
     components::mechanical::rubber_band::{RubberBand, RubberBandModel, RubberBandSpec},
     field::judging::Finding,
     games::ProjectGame,
+    CadConnector, RobotCadBundle, SimRobotSpec,
 };
 use ozton_sim_onshape::{ImportReport, PreparedImport};
 
 use crate::{
-    Form, desktop_journal,
+    desktop_journal,
     desktop_robot::{RobotInteraction, RobotSelection},
+    Form,
 };
 
 mod assignments;
@@ -505,16 +506,9 @@ pub(crate) fn compact_cad_label(raw: &str) -> String {
     } else {
         segs.join(" / ")
     };
-    let full = match mate_suffix {
+    match mate_suffix {
         Some(m) => format!("{head} · {m}"),
         None => head,
-    };
-    if full.chars().count() > 30 {
-        let mut s: String = full.chars().take(29).collect();
-        s.push('…');
-        s
-    } else {
-        full
     }
 }
 
