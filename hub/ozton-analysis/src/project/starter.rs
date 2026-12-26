@@ -12,10 +12,9 @@ const IGNORE: &str = include_str!("starter/gitignore");
 
 pub(super) fn create(
     root: &Path,
-    name: &str,
-    metadata: &[u8],
+    mut project: super::Project,
     drivetrain: bool,
-) -> Result<(), String> {
+) -> Result<Vec<String>, String> {
     let (dependency, bundle) = super::sdk::firmware()?;
     let example = super::sdk::installed_sdk()
         .unwrap_or_else(super::sdk::checkout)
@@ -27,7 +26,7 @@ pub(super) fn create(
         MAIN.as_bytes().to_vec()
     };
     let manifest = MANIFEST
-        .replace("__PACKAGE__", &package_name(name))
+        .replace("__PACKAGE__", &package_name(&project.name))
         .replace("__DEPENDENCY__", &dependency);
     fs::create_dir_all(root).map_err(|e| format!("Cannot create {}: {e}", root.display()))?;
     if fs::read_dir(root)
@@ -42,7 +41,7 @@ pub(super) fn create(
 
     let mut files = Vec::new();
     let mut dirs = Vec::new();
-    let result: io::Result<()> = (|| {
+    let result: io::Result<Vec<String>> = (|| {
         for name in [".cargo", "src", "cad", "runs"] {
             let dir = root.join(name);
             fs::create_dir(&dir)?;
@@ -62,7 +61,9 @@ pub(super) fn create(
             super::sdk::copy_bundle(&example.join(BUNDLE_DIR), &root.join(BUNDLE_DIR))?;
             // Once attached, the physical description owns the robot's name.
             let mut bundle = RobotCadBundle::load_from_project(root).map_err(io::Error::other)?;
-            bundle.manifest.name = name.to_owned();
+            bundle.manifest.name.clone_from(&project.name);
+            super::apply_description(&mut project, &bundle.description())
+                .map_err(io::Error::other)?;
             bundle.save().map_err(io::Error::other)?;
         }
         for (name, content) in [
@@ -71,24 +72,22 @@ pub(super) fn create(
             ("rust-toolchain.toml", TOOLCHAIN.as_bytes()),
             (".gitignore", IGNORE.as_bytes()),
             ("Cargo.toml", manifest.as_bytes()),
-            ("ozton.json", metadata),
         ] {
             let file = root.join(name);
             write_new(&file, content)?;
             files.push(file);
         }
-        Ok(())
+        super::storage::write_metadata(root, &project)
     })();
-    if let Err(error) = result {
+    result.map_err(|error| {
         for file in files.into_iter().rev() {
             let _ = fs::remove_file(file);
         }
         for dir in dirs.into_iter().rev() {
             let _ = fs::remove_dir_all(dir);
         }
-        return Err(format!("Cannot initialize {}: {error}", root.display()));
-    }
-    Ok(())
+        format!("Cannot initialize {}: {error}", root.display())
+    })
 }
 
 pub(super) fn write_new(path: &Path, content: &[u8]) -> io::Result<()> {
