@@ -62,6 +62,8 @@ Hub and the CLI build the simulated robot with `cargo build --release` for the l
 
 ### CLI launch options
 
+Single runs and batches accept positive durations in seconds, including fractions. The simulator rounds up to a complete 1 ms physics tick. Durations must fit the V5 clock’s 32-bit millisecond range. Longer runs use more memory and recording space, especially across parallel seeds.
+
 These environment variables configure the CLI launcher. The robot process receives its usual SDK calls and does not inherit these variables.
 
 | Variable | What it does |

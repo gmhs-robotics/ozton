@@ -50,10 +50,8 @@ pub(super) fn run_single_rollout_with_profiles(
 
     let game = ozton_sim_core::games::ProjectGame::read(req.project_root).map_err(OptError::Sim)?;
     game.layout(req.field_id).map_err(OptError::Sim)?;
-    if !req.duration_s.is_finite() {
-        return Err(OptError::Sim("duration must be finite".into()));
-    }
-    let duration_s = (req.duration_s.clamp(1.0, 360.0) * 100.).round() / 100.;
+    let duration = rollout_duration(req.duration_s)?;
+    let duration_s = duration.as_secs_f64();
     let mode = RunMode::resolve(game, |key| {
         req.env_overrides
             .get(key)
@@ -112,7 +110,7 @@ pub(super) fn run_single_rollout_with_profiles(
     settings.set("OZTON_SIM_SCENE", scene);
     settings.set("OZTON_SIM_DISPLAY", scene);
     settings.set("OZTON_SIM_SEED", req.seed.to_string());
-    settings.set("OZTON_SIM_DURATION_S", format!("{duration_s:.2}"));
+    settings.set("OZTON_SIM_DURATION_S", duration_s.to_string());
 
     if let Some((dx, dy, dh)) = req.pose_jitter {
         settings.set("OZTON_SIM_POSE_JITTER", format!("{dx:.6},{dy:.6},{dh:.6}"));
@@ -205,7 +203,7 @@ pub(super) fn run_single_rollout_with_profiles(
     let mut snapshots = crate::recording::SnapshotEncoder::default();
     let mut capture_result = Ok(());
     let start = Instant::now();
-    let deadline = start + Duration::from_secs_f64(duration_s + 5.0);
+    let deadline = start + duration + Duration::from_secs(5);
 
     'capture: loop {
         if Instant::now() >= deadline {

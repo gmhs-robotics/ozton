@@ -78,10 +78,7 @@ pub fn run_with_options(
     seed: u64,
     options: Options,
 ) -> Result<Value, String> {
-    if !duration_s.is_finite() {
-        return Err("duration must be finite".into());
-    }
-    let duration_s = duration_s.clamp(1.0, 360.0);
+    ozton_sim_opt::batch::rollout_duration(duration_s).map_err(|e| e.to_string())?;
     let seed = if seed == 0 {
         SimRng::DEFAULT_SEED
     } else {
@@ -156,7 +153,7 @@ pub fn run_with_options(
         "route_completion_observed":outcome.completed_event.is_some(),
         "completed_event": outcome.completed_event,
         "stop_reason": outcome.stop_reason,
-        "duration_s": round2(outcome.duration_s),
+        "duration_s": outcome.duration_s,
         "log_path": outcome.log_path,
         "final_true_pose": final_pose,
         "score": outcome.score,
@@ -211,7 +208,7 @@ pub fn batch(
         project_root: project_root.to_path_buf(),
         field_id: field_id.clone(),
         route: route.to_owned(),
-        duration_s: duration_s.clamp(1.0, 360.0),
+        duration_s,
         seeds,
         pose_jitter_m: (jitter_mm * 0.001).max(0.0),
         heading_jitter_rad: heading_deg.to_radians(),

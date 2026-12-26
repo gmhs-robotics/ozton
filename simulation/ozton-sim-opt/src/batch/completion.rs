@@ -1,5 +1,22 @@
 //! A route finishing only ends a standalone autonomous run.
-use ozton_sim_core::competition::RunMode;
+use std::time::Duration;
+
+use ozton_sim_core::{competition::RunMode, physics::PHYSICS_TICK};
+
+use crate::OptError;
+
+/// End at the first complete physics tick at or after the requested time.
+/// The simulated V5 SDK reports elapsed milliseconds as a u32.
+pub fn rollout_duration(seconds: f64) -> Result<Duration, OptError> {
+    let requested = Duration::try_from_secs_f64(seconds)
+        .ok()
+        .filter(|d| !d.is_zero() && *d <= Duration::from_millis(u64::from(u32::MAX)))
+        .ok_or_else(|| {
+            OptError::Sim("Duration must be positive and fit the V5 millisecond clock".into())
+        })?;
+    let ticks = requested.as_nanos().div_ceil(PHYSICS_TICK.as_nanos());
+    Ok(PHYSICS_TICK * ticks as u32)
+}
 
 pub(super) fn incomplete_reason(
     mode: RunMode,
@@ -26,6 +43,19 @@ pub(super) fn incomplete_reason(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duration_respects_requested_ticks_and_the_sdk_clock() {
+        for (seconds, ms) in [(0.0004, 1), (0.125, 125), (0.1251, 126), (361.025, 361025)] {
+            assert_eq!(
+                rollout_duration(seconds).unwrap(),
+                Duration::from_millis(ms)
+            );
+        }
+        for seconds in [0., -1., f64::NAN, f64::INFINITY, f64::MAX, 4294967.296] {
+            assert!(rollout_duration(seconds).is_err());
+        }
+    }
 
     #[test]
     fn practice_and_match_have_their_own_completion_conditions() {

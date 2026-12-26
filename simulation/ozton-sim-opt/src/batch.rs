@@ -11,6 +11,7 @@ use std::{
 };
 
 mod completion;
+pub use completion::rollout_duration;
 mod goal;
 use ozton_analysis::log;
 use ozton_log::Decoder;
@@ -90,6 +91,7 @@ fn build_rayon_pool(workers: usize, tasks: usize) -> Result<rayon::ThreadPool, O
 
 /// Run a batch sweep across multiple seeds concurrently using Rayon.
 pub fn run_parallel_batch(cfg: &BatchRolloutConfig) -> Result<BatchReport, OptError> {
+    rollout_duration(cfg.duration_s)?;
     if cfg.seeds.is_empty() {
         return Err(OptError::Sim(
             "BatchRolloutConfig.seeds must not be empty".into(),
