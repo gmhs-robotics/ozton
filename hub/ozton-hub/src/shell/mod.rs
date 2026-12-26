@@ -97,7 +97,8 @@ pub(crate) fn is_system_light(window: &Window) -> bool {
 }
 
 pub(crate) fn run() {
-    gpui_platform::application().run(|cx| {
+    let app = gpui_platform::application().with_assets(gpui_kit_assets::Assets);
+    app.run(|cx| {
         gpui_component::init(cx);
         crate::theme::init_fonts(cx);
         icons::init_fonts(cx);

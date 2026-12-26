@@ -1,5 +1,6 @@
 //! Paired iPhone publisher cards and Combined Multi-iPhone Array fusion controls.
 use gpui::{prelude::*, *};
+use gpui_component::{checkbox::Checkbox, Disableable as _};
 
 use super::status_pill;
 use crate::{
@@ -9,7 +10,7 @@ use crate::{
         Hub,
     },
     theme::{mono_font, ui_px, Palette},
-    ui::{icons::icon, Button, ButtonSize, Card, Checkbox},
+    ui::{icons::icon, Button, ButtonSize, Card},
 };
 
 impl Hub {
@@ -118,24 +119,21 @@ impl Hub {
                                     .items_start()
                                     .gap_2p5()
                                     .child(
-                                        Checkbox::new(("devices-phone-check", idx), selected, p)
-                                            .enabled(!locked_selection)
-                                            .into_div()
-                                            .when(!locked_selection, |el| {
-                                                el.on_click(cx.listener(
-                                                    move |hub, _, window, cx| {
-                                                        hub.dispatch(
-                                                            Command::Device(
-                                                                DeviceCommand::ToggleCamera(
-                                                                    pub_for_toggle.clone(),
-                                                                ),
-                                                            ),
-                                                            window,
-                                                            cx,
-                                                        );
-                                                    },
-                                                ))
-                                            }),
+                                        Checkbox::new(("devices-phone-check", idx))
+                                            .checked(selected)
+                                            .disabled(locked_selection)
+                                            .accessibility_label(format!(
+                                                "Include {publisher} in fused array"
+                                            ))
+                                            .on_change(cx.listener(move |hub, _, window, cx| {
+                                                hub.dispatch(
+                                                    Command::Device(DeviceCommand::ToggleCamera(
+                                                        pub_for_toggle.clone(),
+                                                    )),
+                                                    window,
+                                                    cx,
+                                                );
+                                            })),
                                     )
                                     .child(
                                         div()

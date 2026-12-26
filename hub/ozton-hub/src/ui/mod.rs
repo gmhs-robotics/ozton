@@ -32,7 +32,7 @@ pub(crate) use kbd::{kbd_cap, parse_shortcut, Kbd, KbdGroup};
 pub(crate) use rail::{vertical_rail, RailItem};
 pub(crate) use segment::{segment, segmented_choices, segments, SegmentedControl};
 pub(crate) use status_bar::{status_separator, StatusBar, StatusItem, STATUS_BAR_HEIGHT};
-pub(crate) use switch::{checkbox, toggle_switch, Checkbox, Switch};
+pub(crate) use switch::{toggle_switch, Switch};
 pub(crate) use tabs::{TabBar, TabItem};
 pub(crate) use tooltip::{tooltip, tooltip_with_kbd};
 

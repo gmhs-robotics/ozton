@@ -1,6 +1,6 @@
 //! Native GPUI Firmware (Build & deploy) workspace with visual Brain slot grid.
 use gpui::{prelude::*, *};
-use gpui_component::input::InputState;
+use gpui_component::{checkbox::Checkbox, input::InputState};
 use ozton_v5::V5BrainSnapshot;
 
 use super::format::{format_bytes, format_j2000, icon_label};
@@ -699,16 +699,11 @@ fn render_slots_card(
                                 .child("Brain slots"),
                         ),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(conn_pill)
-                        .child(small_ghost_btn("slots-refresh", "refresh", "Refresh", p, cx, |hub| {
-                            hub.model.v5.trigger_refresh();
-                        })),
-                ),
+                .child(div().flex().items_center().gap_2().child(conn_pill).child(
+                    small_ghost_btn("slots-refresh", "refresh", "Refresh", p, cx, |hub| {
+                        hub.model.v5.trigger_refresh();
+                    }),
+                )),
         )
         .child(
             div()
@@ -727,24 +722,17 @@ fn render_slots_card(
                 .flex_wrap()
                 .gap_3()
                 .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            controls::checkbox("toggle-cold-upload", cold, true, p)
-                                .tooltip(|w, cx| {
-                                    gpui_component::tooltip::Tooltip::new(
-                                        "Send a fresh differential base binary instead of a small patch",
-                                    )
-                                    .build(w, cx)
-                                })
-                                .child("Full cold upload")
-                                .on_click(cx.listener(|hub, _, window, cx| {
-                                    hub.dispatch(Command::ToggleColdUpload, window, cx);
-                                })),
-                        ),
+                    div().flex().items_center().flex_wrap().gap_2().child(
+                        Checkbox::new("toggle-cold-upload")
+                            .checked(cold)
+                            .tooltip(
+                                "Send a fresh differential base binary instead of a small patch",
+                            )
+                            .label("Full cold upload")
+                            .on_change(cx.listener(|hub, _, window, cx| {
+                                hub.dispatch(Command::ToggleColdUpload, window, cx);
+                            })),
+                    ),
                 )
                 .child(
                     div()
@@ -773,7 +761,9 @@ fn render_slots_card(
                             can_ctrl,
                             p,
                             cx,
-                            |hub, window, cx| { hub.dispatch(Command::RunBrainSlot, window, cx); },
+                            |hub, window, cx| {
+                                hub.dispatch(Command::RunBrainSlot, window, cx);
+                            },
                         ))
                         .child(action_btn(
                             "slot-stop",
@@ -782,7 +772,9 @@ fn render_slots_card(
                             can_ctrl,
                             p,
                             cx,
-                            |hub, window, cx| { hub.dispatch(Command::StopBrainSlot, window, cx); },
+                            |hub, window, cx| {
+                                hub.dispatch(Command::StopBrainSlot, window, cx);
+                            },
                         ))
                         .child(erase_controls),
                 ),
