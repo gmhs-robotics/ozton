@@ -158,10 +158,7 @@ impl SimWorld {
                     self.last_score_ms = now_ms - 200.0;
                     self.last_stats_ms = now_ms - 250.0;
                 }
-                HubCommand::Quit => {
-                    self.ipc.flush_output();
-                    std::process::exit(0);
-                }
+                HubCommand::Quit => self.exit(),
             }
         }
         if sample_scene {

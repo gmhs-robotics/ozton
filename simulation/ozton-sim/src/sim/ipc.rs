@@ -95,9 +95,19 @@ impl IpcClient {
         self.serial_buf = payload;
     }
 
-    pub fn flush_output(&mut self) {
+    fn flush_output(&mut self) {
         self.flush_serial();
         self.publish_stdout();
+    }
+
+    pub(crate) fn finish(&mut self) -> std::io::Result<()> {
+        self.flush_output();
+        // The world lives in a static. Process exit skips its destructors and
+        // Winsock can reset the connection before the host reads the last frame.
+        if let Some(stream) = self.stream.take() {
+            stream.shutdown(std::net::Shutdown::Write)?;
+        }
+        Ok(())
     }
 
     fn publish_stdout(&mut self) {
@@ -184,7 +194,8 @@ impl IpcClient {
             return;
         };
         encode_frame_in(&mut self.tx_buf, kind, payload);
-        if write_all_best_effort(stream, &self.tx_buf).is_err() {
+        if let Err(error) = write_all_best_effort(stream, &self.tx_buf) {
+            eprintln!("Writing simulator telemetry: {error}");
             self.stream = None;
         }
     }
@@ -204,7 +215,9 @@ impl IpcClient {
                 }
                 Ok(n) => self.frames.push(&tmp[..n]),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-                Err(_) => {
+                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    eprintln!("Reading simulator commands: {error}");
                     self.stream = None;
                     break;
                 }
@@ -225,6 +238,7 @@ fn write_all_best_effort(stream: &mut UnixStream, mut data: &[u8]) -> std::io::R
         match stream.write(data) {
             Ok(0) => return Err(std::io::Error::new(ErrorKind::WriteZero, "eof")),
             Ok(n) => data = &data[n..],
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
                 retries += 1;
                 let max_retries = if super::clock::is_sprint() { 500 } else { 50 };

@@ -124,7 +124,12 @@ pub(super) fn run_single_rollout_with_profiles(
     let mut cmd = Command::new(req.binary);
     settings.configure_child(&mut cmd)?;
     let mut output = ozton_sim_core::launch::Output::redirect(&mut cmd)?;
-    cmd.current_dir(req.project_root).stderr(Stdio::null());
+    cmd.current_dir(req.project_root);
+    // A recorded run needs the firmware's own diagnostics if it terminates
+    // before the last telemetry frame. Keep parallel search workers quiet.
+    if req.save_log_path.is_none() {
+        cmd.stderr(Stdio::null());
+    }
 
     let clock =
         crate::recording::SimulationClock::new(req.robot_spec.map(|spec| spec.name.as_str()))?
