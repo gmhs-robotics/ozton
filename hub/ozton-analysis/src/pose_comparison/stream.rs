@@ -233,9 +233,7 @@ fn selector_parts(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'st
     match (source, publisher, tag, parts.next()) {
         // Keep the original CLI selector usable with existing scripts.
         ("simulation", None, None, None) => Ok(("truth", None, None)),
-        ("robot" | "camera" | "truth" | "fusion", None, None, None) => {
-            Ok((source, None, None))
-        }
+        ("robot" | "camera" | "truth" | "fusion", None, None, None) => Ok((source, None, None)),
         ("camera", Some(id), tag, None) if !id.is_empty() => {
             let tag_id = tag
                 .map(str::parse)

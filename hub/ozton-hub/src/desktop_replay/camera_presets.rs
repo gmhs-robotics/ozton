@@ -1,4 +1,4 @@
-use super::{FIELD_HALF_M, Replay, SceneView, Vec3};
+use super::{Replay, SceneView, Vec3, FIELD_HALF_M};
 use crate::scene;
 
 #[derive(Clone, Copy)]

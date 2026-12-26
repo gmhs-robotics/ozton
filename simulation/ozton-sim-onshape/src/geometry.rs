@@ -1,10 +1,9 @@
 //! Binary glTF (GLB) triangle meshes decoded directly from Onshape exports.
 mod gltf;
 
-use ozton_sim_core::ColliderShape;
-
 pub(crate) use gltf::decode_gltf;
 pub use gltf::{onshape_occurrence, resolve_node_occurrence};
+use ozton_sim_core::ColliderShape;
 
 use crate::{ImportError, math::*};
 
@@ -132,6 +131,9 @@ impl TriangleMesh {
             return None;
         }
         let centroid = std::array::from_fn(|k| origin[k] + moment[k] / (4.0 * signed_vol6));
-        centroid.into_iter().all(f64::is_finite).then_some((vol, centroid))
+        centroid
+            .into_iter()
+            .all(f64::is_finite)
+            .then_some((vol, centroid))
     }
 }

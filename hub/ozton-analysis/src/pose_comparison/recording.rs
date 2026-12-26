@@ -8,8 +8,8 @@ use ozton_log::{self as wire, Value};
 use tempfile::NamedTempFile;
 
 use super::{
-    Alignment, Sample, Stream,
     fusion::{FusedPose, Fusion, METHOD},
+    Alignment, Sample, Stream,
 };
 
 pub(super) struct FusionRecording {
