@@ -8,13 +8,13 @@ for binary in /usr/bin/ozton-{hub,cli}; do
     if grep -q 'not found' <<< "$linkage"; then exit 1; fi
 done
 
+checks=$(cd "$(dirname "$0")" && pwd)
 HOME=$(mktemp -d)
 XDG_RUNTIME_DIR=$(mktemp -d)
 export HOME XDG_RUNTIME_DIR XDG_CONFIG_HOME="$HOME/.config"
 cd "$HOME"
 ozton-cli --version
-ozton-cli init "Student Robot" Starter drivetrain
-ozton-cli validate "Student Robot" >/dev/null
+python3 -B "$checks/student_workflow.py" /usr/bin/ozton-cli
 test -s "Student Robot/cad/robot.ozcad/meshes.glb"
 mkdir -p .config/ozton-hub
 printf '{"last_project":"%s/Student Robot/ozton.json"}\n' "$HOME" >.config/ozton-hub/settings.json

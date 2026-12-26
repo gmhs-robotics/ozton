@@ -10,13 +10,12 @@ You can build and drive the sample robot without hardware. For your first bench 
 
 ## Prerequisites
 
-- Install [Ozton Hub](/docs/hub/) and [Rust via rustup](https://rustup.rs/). The Linux Nix package includes the pinned Rust toolchain.
-- For host builds, install the C++ desktop build tools on Windows, Xcode Command Line Tools on macOS, or the build-essential package on Ubuntu. The first build needs internet access for the Rust toolchain and Cargo dependencies.
+- [Install Ozton Hub and the build tools for your computer](/docs/hub/#install-ozton-hub). Keep an internet connection for the first simulation and firmware build.
 - Connect a V5 Brain when you are ready to upload. Firmware builds can run without hardware.
 
 ## 1. Create a Cargo project
 
-In Hub, choose **New**, enter a robot name, leave **Include the 28002A drivetrain** selected, and choose an empty folder. The project includes a six-motor model, its CAD, and working driver and autonomous code. Open **Field → + Source → Simulation**, choose **Practice**, and start driving. Stop the session to review the recording.
+In Hub, choose **New project**, enter a robot name, leave **Include the 28002A drivetrain** selected, and choose an empty folder. The project includes a six-motor model, its CAD, and working driver and autonomous code. Open **Field → + Source → Simulation**, choose **Practice**, and start driving. Stop the session to review the recording.
 
 To start with your own hardware, clear the drivetrain option. Both templates include `src/main.rs`, the V5 Cargo configuration, the pinned toolchain, and project metadata. The examples below show how to wire up your own drivetrain.
 

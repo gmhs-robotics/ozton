@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -37,7 +38,7 @@ def stage(package, build_dir):
     stage_sdk(ROOT, data / "sdk")
 
 
-def smoke(binaries, version):
+def smoke(binaries, version, *, test_project=False):
     extension = ".exe" if sys.platform == "win32" else ""
     cli = binaries / f"ozton-cli{extension}"
     hub = binaries / f"ozton-hub{extension}"
@@ -53,12 +54,15 @@ def smoke(binaries, version):
         capabilities = subprocess.check_output([cli, "capabilities"], cwd=cwd)
         if json.loads(capabilities).get("name") != "ozton-hub":
             raise SystemExit("Unexpected CLI capabilities response")
-        env = os.environ.copy()
-        env.pop("OZTON_FIRMWARE_PATH", None)
-        project = Path(cwd) / "Robot Project"
-        subprocess.run(
-            [cli, "init", project, "Release smoke test", "drivetrain"], cwd=cwd, env=env, check=True
-        )
+        if test_project:
+            project = student_workflow(cli, Path(cwd))
+        else:
+            env = os.environ.copy()
+            env.pop("OZTON_FIRMWARE_PATH", None)
+            project = Path(cwd) / "Robot Project"
+            subprocess.run(
+                [cli, "init", project, "Release smoke test", "drivetrain"], cwd=cwd, env=env, check=True
+            )
         for source in (
             "Cargo.toml",
             "robot/ozton/Cargo.toml",
@@ -87,7 +91,7 @@ def main():
     )
     parser.add_argument(
         "--test-project", action="store_true",
-        help="Build and simulate a fresh drivetrain project from the extracted archive",
+        help="Simulate and stage firmware from the archive, mounted Mac app or installed Windows app",
     )
     args = parser.parse_args()
     validate_version(args.version)
@@ -117,20 +121,18 @@ def main():
         )
         shutil.unpack_archive(archive, work / "portable")
         portable_bin = work / "portable" / name / "bin"
-        smoke(portable_bin, args.version)
-        if args.test_project:
-            binary = "ozton-cli.exe" if sys.platform == "win32" else "ozton-cli"
-            with TemporaryDirectory() as folder:
-                student_workflow(portable_bin / binary, Path(folder))
+        check = partial(smoke, test_project=args.test_project)
+        check(portable_bin, args.version)
 
         artifact = output / (name + native)
         if sys.platform == "win32":
             installer(
-                package, args.version, artifact, RESOURCES, args.test_install, smoke
+                package, args.version, artifact, RESOURCES, args.test_install, check
             )
         elif sys.platform == "darwin":
-            disk_image(package, args.version, artifact, ICON, smoke)
+            disk_image(package, args.version, artifact, ICON, check)
         else:
+            # The Ubuntu job runs the full workflow inside the installed system.
             debian(package, args.version, artifact, RESOURCES, ICON, smoke)
 
 

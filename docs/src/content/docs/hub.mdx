@@ -4,11 +4,50 @@ description: "Your native 3D workspace for robot setup, live telemetry, replay, 
 section: "Tools and apps"
 ---
 
-**Ozton Hub** (`hub/ozton-hub`) is a fast native desktop app built with `GPUI` and `wgpu`. Its command-line twin, **`ozton-cli`** (`hub/ozton-cli`), powers scripting, CI, and local MCP integrations.
+Use **Ozton Hub** to create a robot project, run a simulation, review recordings and upload firmware to a V5 Brain. The included **`ozton-cli`** runs the same workflows from a terminal.
 
 ## Install Ozton Hub
 
-Download the archive for your platform from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases). On Linux with flakes enabled, you can also install Hub and CLI with Nix:
+Choose the installer for your computer from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases). To simulate or build a robot program, install the tools in the last column. You can open recordings without them.
+
+| Computer | Install Hub | Build and simulation tools |
+| --- | --- | --- |
+| Windows x64 | Run the file ending in `-setup.exe`. Open **Ozton Hub** from Start. | [Rust via rustup](https://rustup.rs/) and the **Desktop development with C++** workload in Visual Studio Build Tools |
+| Mac | Choose `aarch64` for Apple silicon or `x86_64` for Intel. Open the disk image and drag **Ozton Hub** to Applications. | [Rust via rustup](https://rustup.rs/) and Xcode Command Line Tools (`xcode-select --install`) |
+| Ubuntu 24.04 x86-64 | Install the `.deb` and open **Ozton Hub** from the applications menu. | `rustup` and `build-essential` |
+
+On a fresh Ubuntu laptop, open a terminal in the download folder. Substitute the version you downloaded.
+
+```sh
+sudo apt update
+sudo apt install ./ozton-1.0.0-x86_64-unknown-linux-gnu.deb rustup build-essential ca-certificates
+```
+
+Start with [Your first robot](/docs/getting-started/). Stay online for the first simulation and firmware build while Hub downloads the project's Rust toolchain and dependencies. A Brain is only needed for upload.
+
+### Using the CLI
+
+The Ubuntu package installs `ozton-cli` on your path. For a default Windows or Mac installation, use the following command in the terminal where you want to run the CLI examples.
+
+**Windows PowerShell**
+
+```powershell
+$env:Path = "$env:LOCALAPPDATA\Programs\Ozton Hub\bin;$env:Path"
+ozton-cli --version
+```
+
+**macOS Terminal**
+
+```sh
+export PATH="/Applications/Ozton Hub.app/Contents/MacOS:$PATH"
+ozton-cli --version
+```
+
+If you use a portable archive, keep `bin` and `share` together. The app and CLI are both in `bin`.
+
+### Linux with Nix flakes
+
+The Nix package includes the pinned Rust toolchain.
 
 ```sh
 nix profile add github:gmhs-robotics/ozton

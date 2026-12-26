@@ -3,10 +3,11 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 
-def student_workflow(cli: Path, folder: Path):
+def student_workflow(cli: Path, folder: Path) -> Path:
     cli = cli.resolve()
     folder = folder.resolve()
     env = os.environ.copy()
@@ -26,7 +27,8 @@ def student_workflow(cli: Path, folder: Path):
         raise RuntimeError("The starter did not load its drivetrain geometry consistently")
     if loaded["project"]["name"] != "Starter":
         raise RuntimeError("The template replaced the project name")
-    run("build", project, "competition")
+    # The first-run guide starts with driving. Don't let a firmware build
+    # prepare the toolchain or create Cargo.lock on the simulator's behalf.
     result = run("sim-run", project, "Drivetrain Test", "empty", "6.2", "42")
     if not result["completed"] or result["failed_criteria"]:
         raise RuntimeError(f"Starter route did not complete: {result['stop_reason']}")
@@ -53,3 +55,17 @@ def student_workflow(cli: Path, folder: Path):
     if replay != session:
         raise RuntimeError("Replay changed after repacking")
     print(f"Drivetrain Test completed. {session['decoded_rows']} records verified.")
+
+    staged = run("build", project, "competition")
+    if staged["logging"] or staged["firmware"]["slot"] != 1:
+        raise RuntimeError("Unexpected competition firmware settings")
+    if staged not in run("builds", project):
+        raise RuntimeError("The staged build disappeared after reopening the project")
+    if run("verify-build", project, staged["id"]) != staged:
+        raise RuntimeError("Staged firmware changed before upload")
+    print(f"Verified {staged['bytes']} bytes of competition firmware.")
+    return project
+
+
+if __name__ == "__main__":
+    student_workflow(Path(sys.argv[1]), Path.cwd())
