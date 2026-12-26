@@ -50,7 +50,7 @@ pub fn build_host_sim_binary_streaming(
         "patch.crates-io.vex-sdk-mock.path={}",
         toml::Value::String(sim_sdk.to_owned()),
     );
-    let mut cmd = cargo_command(&root)?;
+    let mut cmd = cargo_command(&root, cancel.as_ref(), &mut on_line)?;
     cmd.env("CARGO_RESOLVER_LOCKFILE_PATH", host_lock)
         .env("CARGO_TERM_PROGRESS_WHEN", "always")
         .env("CARGO_TERM_PROGRESS_WIDTH", "100")
@@ -175,14 +175,14 @@ pub fn build_host_sim_binary_streaming(
     Ok(binary)
 }
 
-fn cargo_command(root: &Path) -> Result<Command, OptError> {
-    let version = |mut command: Command| {
-        command
-            .arg("--version")
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .and_then(|output| String::from_utf8(output.stdout).ok())
+fn cargo_command(
+    root: &Path,
+    cancel: Option<&Arc<AtomicBool>>,
+    log: &mut impl FnMut(&str),
+) -> Result<Command, OptError> {
+    let mut version = |mut command: Command| {
+        command.arg("--version");
+        ozton_analysis::deploy::query_cargo(command, cancel, &mut *log)
     };
     let local_cargo = || {
         let mut command = ozton_analysis::deploy::cargo_command();
@@ -198,29 +198,25 @@ fn cargo_command(root: &Path) -> Result<Command, OptError> {
     };
     let local_version = version(local_cargo());
     let nightly_in_shell = std::env::var_os("IN_NIX_SHELL").is_some()
-        && local_version
-            .as_ref()
-            .is_some_and(|v| v.contains("nightly"));
+        && local_version.as_ref().is_ok_and(|v| v.contains("nightly"));
     let (command, selected_version) = if !nightly_in_shell
         && root.join("flake.nix").is_file()
-        && version(Command::new("nix")).is_some()
+        && version(Command::new("nix")).is_ok()
     {
         (nix_cargo(), version(nix_cargo()))
     } else {
         (local_cargo(), local_version)
     };
-    let release = selected_version
-        .as_deref()
-        .and_then(|v| v.split_whitespace().nth(1))
-        .and_then(|v| {
-            let mut components = v.split('.');
-            Some((
-                components.next()?.parse().ok()?,
-                components.next()?.parse().ok()?,
-            ))
-        });
+    let selected_version = selected_version.map_err(OptError::Sim)?;
+    let release = selected_version.split_whitespace().nth(1).and_then(|v| {
+        let mut components = v.split('.');
+        Some((
+            components.next()?.parse().ok()?,
+            components.next()?.parse().ok()?,
+        ))
+    });
     if !release.is_some_and(|release: (u32, u32)| release >= (1, 97)) {
-        let detected = selected_version.as_deref().map_or("unavailable", str::trim);
+        let detected = selected_version.trim();
         return Err(OptError::Sim(format!(
             "Simulation requires Cargo 1.97+ to isolate the firmware lockfile. Detected {detected}. Install Rust from https://rustup.rs and the project toolchain, then reopen Hub."
         )));

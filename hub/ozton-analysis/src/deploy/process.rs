@@ -44,12 +44,22 @@ pub fn run(
     cancel: Option<&Arc<AtomicBool>>,
     mut on_line: impl FnMut(bool, &str),
 ) -> Result<bool, String> {
+    if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+        return Err("Operation cancelled".into());
+    }
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| format!("Could not launch command: {e}"))?;
+    let mut child = cmd.spawn().map_err(|e| {
+        let tool = Path::new(cmd.get_program());
+        if e.kind() == std::io::ErrorKind::NotFound
+            && tool.file_stem().is_some_and(|stem| stem == "cargo")
+        {
+            return "Cannot find Cargo. Install Rust from https://rustup.rs and reopen Hub."
+                .to_owned();
+        }
+        format!("Could not launch {}: {e}", tool.display())
+    })?;
     let (tx, rx) = mpsc::channel();
     let stdout = child.stdout.take().ok_or("Missing stdout")?;
     let stderr = child.stderr.take().ok_or("Missing stderr")?;
@@ -81,6 +91,33 @@ pub fn run(
     let _ = r1.join();
     let _ = r2.join();
     Ok(child.wait().map_err(|e| e.to_string())?.success())
+}
+
+/// Even "cargo --version" may start a toolchain download on a fresh machine.
+/// Stream rustup diagnostics and keep cancellation active while reading the result.
+pub fn query_cargo(
+    command: Command,
+    cancel: Option<&Arc<AtomicBool>>,
+    mut log: impl FnMut(&str),
+) -> Result<String, String> {
+    let mut result = String::new();
+    let mut diagnostic = String::new();
+    let success = run(command, cancel, |err, line| {
+        if err {
+            log(line);
+            diagnostic.clear();
+            diagnostic.push_str(line);
+        } else {
+            result.push_str(line);
+        }
+    })?;
+    if success && !result.is_empty() {
+        Ok(result)
+    } else if !diagnostic.is_empty() {
+        Err(diagnostic)
+    } else {
+        Err("Cargo did not return a result".into())
+    }
 }
 
 #[cfg(test)]
