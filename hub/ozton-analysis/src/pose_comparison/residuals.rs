@@ -1,6 +1,6 @@
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
-use super::{Sample, seconds, wrap};
+use super::{seconds, wrap, Sample};
 use crate::analysis::stats;
 
 struct Peak {

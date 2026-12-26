@@ -96,9 +96,9 @@ impl Journal {
             .lock()
             .map_err(|_| io::Error::other("diagnostic journal lock poisoned"))?;
         let start = file.stream_position()?;
-        let result =
-            file.write_all(&bytes)
-                .and_then(|()| if sync { file.sync_data() } else { Ok(()) });
+        let result = file
+            .write_all(&bytes)
+            .and_then(|()| if sync { file.sync_data() } else { Ok(()) });
         if result.is_err() {
             // A short write may leave a partial JSON line at the end of the file.
             file.set_len(start)?;

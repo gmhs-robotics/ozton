@@ -1,6 +1,6 @@
 //! Decode the native phone upload into the live camera model. Recording retains the raw frames.
 use axum::http::StatusCode;
-use ozton_log::{self as wire, Packet, PoseMethod, flat};
+use ozton_log::{self as wire, flat, Packet, PoseMethod};
 
 use super::{Pose, Projection, RobotReference};
 use crate::field_map::Identity;

@@ -6,10 +6,10 @@ pub(super) use capture::Capture;
 
 use self::projection::OpticalCamera;
 use crate::{
-    Form,
     companion::{Camera, STALE_AFTER},
     desktop_geometry::Geometry,
     desktop_replay::Replay,
+    Form,
 };
 
 pub(crate) struct CameraView {
