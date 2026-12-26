@@ -82,9 +82,7 @@ impl App {
         if let Some(target) = self.transition.clone() {
             self.transition_dialog(target, ui);
         } else if let Some(dialog) = &mut self.creation {
-            if dialog.dialog(ui) {
-                self.creation = None;
-            }
+            dialog.dialog(ui);
         } else if self.export.is_some() {
             self.export_dialog(ui);
         } else {

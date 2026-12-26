@@ -1,11 +1,13 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+use ozton_sim_core::competition::MatchTiming;
 use ozton_sim_opt::{run_parallel_batch, BatchReport, BatchRolloutConfig};
 
 use super::{
-    super::{Sim, SimMode},
+    super::{field_control, Sim, SimMode},
     *,
 };
+use crate::shell::commands::Command;
 
 pub(in crate::sim) struct Sweep {
     count: usize,
@@ -47,20 +49,14 @@ impl Sweep {
     }
 }
 impl Sim {
-    pub(in crate::sim) fn test_panel(
-        &mut self,
-        ui: &mut Form,
-        root: &Path,
-        field: &str,
-        editor: &Editor,
-    ) -> Option<PathBuf> {
-        let mut replay = None;
+    pub(in crate::sim) fn test_panel(&mut self, ui: &mut Form, id: u64, editor: &Editor) {
+        let field = self.effective_field_id().to_owned();
         let ready = !self.running() && !self.building() && self.mode != SimMode::Disabled;
         let saved = !editor.dirty();
         let assigned = !editor.saved.assigned(&self.route).is_empty();
         let sweep = &mut self.behaviors.batch;
         if !assigned && !sweep.running() && sweep.report.is_none() {
-            return None;
+            return;
         }
         ui.card_section("Behavior tests", false, |ui| {
             if sweep.running() {
@@ -85,10 +81,7 @@ impl Sim {
             ));
             ui.number(&mut sweep.count, Some(1..=100), "seeds");
             let duration = if let Some(t) = timing {
-                let length = [t.ready_s, t.autonomous_s, t.intermission_s, t.driver_s]
-                    .into_iter()
-                    .map(f64::from)
-                    .sum::<f64>();
+                let length = match_duration(t);
                 ui.label(format!("{length} s match"));
                 length
             } else {
@@ -102,32 +95,12 @@ impl Sim {
             if let Err(err) = &validation {
                 ui.weak(err.to_string())
             }
-            if ui.enabled_action(
+            ui.command_button(
                 saved && assigned && ready && validation.is_ok(),
+                false,
                 "Run tests",
-            ) {
-                let cfg = BatchRolloutConfig {
-                    project_root: root.into(),
-                    field_id: field.into(),
-                    route: self.route.clone(),
-                    seeds: (0..sweep.count)
-                        .map(|i| self.seed.wrapping_add(i as u64))
-                        .collect(),
-                    duration_s: duration,
-                    pose_jitter_m: sweep.jitter_mm / 1000.,
-                    heading_jitter_rad: sweep.heading_deg.to_radians(),
-                    workers: 0,
-                    behavior_stress: self.behaviors.stress,
-                    mode: Some(self.mode.env_name().into()),
-                    timing,
-                };
-                let (tx, rx) = mpsc::channel();
-                sweep.running = Some(rx);
-                sweep.report = None;
-                std::thread::spawn(move || {
-                    let _ = tx.send(run_parallel_batch(&cfg).map_err(|e| e.to_string()));
-                });
-            }
+                field_control::session(id, field_control::SimulationCommand::RunBehaviorBatch),
+            );
             let Some(report) = &sweep.report else { return };
             match report {
                 Err(e) => ui.colored_label(ui.p.danger, e),
@@ -152,15 +125,70 @@ impl Sim {
                                 ui.colored_label(ui.p.danger, e);
                             }
                             if let Some(log) = &o.log_path {
-                                if ui.button("Open replay") {
-                                    replay = Some(log.clone())
-                                }
+                                ui.command_button(
+                                    true,
+                                    false,
+                                    "Open replay",
+                                    Command::LoadRecording(log.clone()),
+                                );
                             }
                         });
                     }
                 }
             }
         });
-        replay
     }
+
+    pub(crate) fn run_behavior_batch(&mut self, root: &Path, editor: &Editor) -> bool {
+        if self.running()
+            || self.building()
+            || self.mode == SimMode::Disabled
+            || editor.dirty()
+            || editor.saved.assigned(&self.route).is_empty()
+        {
+            return false;
+        }
+
+        let field_id = self.effective_field_id().to_owned();
+        let timing = (self.mode == SimMode::Match).then_some(self.practice.timing);
+        let sweep = &mut self.behaviors.batch;
+        let duration_s = timing.map_or(sweep.seconds, match_duration);
+        if ozton_sim_opt::batch::rollout_duration(duration_s).is_err() {
+            return false;
+        }
+        let cfg = BatchRolloutConfig {
+            project_root: root.into(),
+            field_id,
+            route: self.route.clone(),
+            seeds: (0..sweep.count)
+                .map(|i| self.seed.wrapping_add(i as u64))
+                .collect(),
+            duration_s,
+            pose_jitter_m: sweep.jitter_mm / 1000.,
+            heading_jitter_rad: sweep.heading_deg.to_radians(),
+            workers: 0,
+            behavior_stress: self.behaviors.stress,
+            mode: Some(self.mode.env_name().into()),
+            timing,
+        };
+        let (tx, rx) = mpsc::channel();
+        sweep.running = Some(rx);
+        sweep.report = None;
+        std::thread::spawn(move || {
+            let _ = tx.send(run_parallel_batch(&cfg).map_err(|e| e.to_string()));
+        });
+        true
+    }
+}
+
+fn match_duration(timing: MatchTiming) -> f64 {
+    [
+        timing.ready_s,
+        timing.autonomous_s,
+        timing.intermission_s,
+        timing.driver_s,
+    ]
+    .into_iter()
+    .map(f64::from)
+    .sum()
 }

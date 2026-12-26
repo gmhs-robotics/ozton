@@ -5,7 +5,6 @@ use gpui::{prelude::*, *};
 use crate::{
     shell::Hub,
     theme::{self, ui_px, Palette},
-    workspaces::field::Source,
 };
 
 pub(super) fn with_alpha(c: Rgba, a: f32) -> Rgba {
@@ -31,19 +30,16 @@ pub(super) fn seek_field(
     owner: &WeakEntity<Hub>,
     tab_id: Option<u64>,
     timestamp_s: f64,
+    window: &mut Window,
     cx: &mut App,
 ) {
     owner
         .update(cx, |hub, cx| {
-            let id = tab_id.or(hub.model.field.active);
-            if let Some(id) = id {
-                if let Some(tab) = hub.model.field.tab_mut(id) {
-                    if !matches!(tab.source, Source::Camera(_)) {
-                        tab.replay.seek(timestamp_s.max(0.0));
-                    }
-                }
-            }
-            cx.notify();
+            hub.dispatch(
+                crate::shell::commands::Command::SeekField(tab_id, timestamp_s),
+                window,
+                cx,
+            );
         })
         .ok();
 }

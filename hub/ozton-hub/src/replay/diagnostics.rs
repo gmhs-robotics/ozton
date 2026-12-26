@@ -3,7 +3,9 @@ use std::{path::Path, sync::Arc};
 
 use ozton_analysis::analysis;
 
-use crate::{theme, value_ui, workspaces::field::Source, write_json, App, Form};
+use crate::{
+    shell::commands::Command, theme, value_ui, workspaces::field::Source, write_json, App, Form,
+};
 
 impl App {
     pub(crate) fn replay_diagnostics(&mut self, ui: &mut Form, id: u64) {
@@ -16,13 +18,12 @@ impl App {
         let loading = loader.is_some();
         let (run, selected) = (Arc::clone(run), *index);
         ui.card_section("Recording diagnostics", false, |ui| {
-            if ui.button("Export run report…") {
-                if loading {
-                    self.fail("Wait for the recording to finish loading");
-                } else {
-                    self.export_recording_report(&run);
-                }
-            }
+            ui.command_button(
+                true,
+                false,
+                "Export run report…",
+                Command::ExportRecordingReport(id),
+            );
             if loading {
                 ui.weak("Loading recording…");
                 return;
@@ -40,7 +41,6 @@ impl App {
                 }
             });
             let report = &run.reports[selected];
-            let mut seek = None;
             match self.diagnostic_tab {
                 0 => {
                     report_metrics(ui, report);
@@ -61,9 +61,12 @@ impl App {
                             ui.scope(row_index, |ui| {
                                 ui.row(|ui| {
                                     if let Some(time) = row.time {
-                                        if ui.button(format!("{time:.3} s")) {
-                                            seek = Some(time);
-                                        }
+                                        ui.command_button(
+                                            true,
+                                            false,
+                                            format!("{time:.3} s"),
+                                            Command::SeekField(Some(id), time),
+                                        );
                                     }
                                     ui.label(title);
                                 });
@@ -84,28 +87,52 @@ impl App {
                 3 => value_ui(ui, &report["profile_peak_by_stage"]),
                 _ => value_ui(ui, report),
             }
-            if let Some(time) = seek {
-                if let Some(tab) = self.field.tab_mut(id) {
-                    tab.replay.seek(time);
-                }
-            }
         });
+    }
+
+    pub(crate) fn export_recording_report_for_tab(&mut self, id: u64) {
+        let Some(tab) = self.field.tabs.iter().find(|tab| tab.id == id) else {
+            return;
+        };
+        let Source::Replay { run, loader, .. } = &tab.source else {
+            return;
+        };
+        if loader.is_some() {
+            self.fail("Wait for the recording to finish loading");
+            return;
+        }
+        self.export_recording_report(&Arc::clone(run));
+    }
+
+    pub(crate) fn export_recording_comparison(&mut self) {
+        let Some(value) = &self.recordings.comparison else {
+            return;
+        };
+        if let Some(path) = rfd::FileDialog::new()
+            .set_file_name("run-comparison.json")
+            .save_file()
+        {
+            if let Err(error) = write_json(&path, value) {
+                self.fail(error);
+            }
+        }
     }
 
     pub(crate) fn run_comparison_ui(&mut self, ui: &mut Form) {
         ui.row(|ui| {
-            if ui.enabled_action(!self.recordings.busy(), "Compare recordings…") {
-                self.compare_dialog();
-            }
+            ui.command_button(
+                !self.recordings.busy(),
+                false,
+                "Compare recordings…",
+                Command::CompareRecordings,
+            );
             if self.recordings.comparison.is_some() {
                 let label = if self.recordings.show_comparison {
                     "Hide comparison"
                 } else {
                     "Show comparison"
                 };
-                if ui.button(label) {
-                    self.recordings.show_comparison = !self.recordings.show_comparison;
-                }
+                ui.command_button(true, false, label, Command::ToggleRecordingComparison);
             }
         });
         if !self.recordings.show_comparison {
@@ -115,16 +142,12 @@ impl App {
             return;
         };
         ui.heading("Run comparison");
-        if ui.button("Export comparison…") {
-            if let Some(path) = rfd::FileDialog::new()
-                .set_file_name("run-comparison.json")
-                .save_file()
-            {
-                if let Err(e) = write_json(&path, value) {
-                    ui.colored_label(ui.p.red, e);
-                }
-            }
-        }
+        ui.command_button(
+            true,
+            false,
+            "Export comparison…",
+            Command::ExportRecordingComparison,
+        );
         if let Some(runs) = value["runs"].as_array() {
             for run in runs {
                 let name = run["path"]
