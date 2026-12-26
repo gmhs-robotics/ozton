@@ -1,35 +1,56 @@
 # Ozton releases
 
-Download the archive for your machine from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases). Each desktop archive contains the Hub, CLI, bundled themes, and licenses.
+Choose a version from [GitHub Releases](https://github.com/gmhs-robotics/ozton/releases). Each desktop download includes Ozton Hub, the CLI, themes, firmware and simulator SDK sources, and licenses. Download the file matching your platform and `SHA256SUMS` from the same release.
 
-| Platform | Archive suffix |
-| --- | --- |
-| Linux x86-64, built on Ubuntu 24.04 | `x86_64-unknown-linux-gnu.tar.gz` |
-| macOS Apple silicon | `aarch64-apple-darwin.tar.gz` |
-| macOS Intel | `x86_64-apple-darwin.tar.gz` |
-| Windows x64 | `x86_64-pc-windows-msvc.zip` |
+| Platform | Native download suffix | Portable download suffix |
+| --- | --- | --- |
+| Windows x64 | `x86_64-pc-windows-msvc-setup.exe` | `x86_64-pc-windows-msvc.zip` |
+| macOS Apple silicon | `aarch64-apple-darwin.dmg` | `aarch64-apple-darwin.tar.gz` |
+| macOS Intel | `x86_64-apple-darwin.dmg` | `x86_64-apple-darwin.tar.gz` |
+| Ubuntu 24.04 x86-64 | `x86_64-unknown-linux-gnu.deb` | `x86_64-unknown-linux-gnu.tar.gz` |
 
-Keep `bin/` and `share/` together after extracting. Launch `bin/ozton-hub` on Linux or macOS, or `bin\ozton-hub.exe` on Windows. Run `bin/ozton-cli --version` to identify the CLI build. The desktop downloads are unsigned archives. On Linux, use an Ubuntu 24.04-compatible runtime with graphics drivers and the Wayland/X11, XKB, fontconfig, FreeType, and udev libraries. On Linux with flakes enabled, install a tagged release with `nix profile add github:gmhs-robotics/ozton/v0.1.0`, then launch `ozton-hub`. Replace `v0.1.0` with the release tag you want.
+Compare the SHA-256 hash with the line for your filename. Use `Get-FileHash <file> -Algorithm SHA256` in PowerShell, `shasum -a 256 <file>` on macOS, or `sha256sum <file>` on Linux. Checksums detect damaged downloads. The hosted builds have no verified publisher signature by default. Windows and macOS may warn or block launch. Follow your organization's software installation policy.
 
-Firmware builds require the Rust toolchain pinned in the matching source release. For host simulation, extract or check out that source and set `OZTON_SIM_SDK_PATH` to the absolute path of its `simulation/ozton-sim` directory.
+## Install or upgrade
 
-Releases also include a static documentation archive and a V5 example ELF built from `first_robot.rs`. Build your own robot application for deployment. The iOS workflow builds the simulator target as a CI check. Distribution of the iOS companion requires a separate Apple signing and distribution workflow.
+Quit Hub and stop any CLI processes first. Updates are manual. For a patch such as 1.0.1, repeat the installation with the new download. Keep your robot projects outside the installation directory.
 
-Compare your download against `SHA256SUMS` from the same release. Use `sha256sum <archive>` on Linux, `shasum -a 256 <archive>` on macOS, or `Get-FileHash <archive> -Algorithm SHA256` in PowerShell.
+- **Windows** — Run the setup executable. It installs for your account and adds Ozton Hub to Start. Keep the previous installation directory on upgrade. The default CLI is `& "$env:LOCALAPPDATA\Programs\Ozton Hub\bin\ozton-cli.exe" --version` in PowerShell. Remove Hub from **Settings → Apps → Installed apps**.
+- **macOS** — Open the disk image, drag **Ozton Hub** to **Applications**, replace the previous copy when prompted, and eject the image. Launch the installed app. Run `"/Applications/Ozton Hub.app/Contents/MacOS/ozton-cli" --version` in Terminal. Remove the app from Applications to uninstall.
+- **Ubuntu** — From the download directory run `sudo apt install ./ozton-1.0.0-x86_64-unknown-linux-gnu.deb`, substituting your version. Launch Ozton Hub from the applications menu or run `ozton-hub`. Check `ozton-cli --version`. Uninstall with `sudo apt remove ozton-hub`. The package installs local files and does not add a software repository.
+- **Portable** — Extract to a fresh directory and keep `bin/` and `share/` together. Launch `bin/ozton-hub` or `bin\ozton-hub.exe`. Use the adjacent `ozton-cli` executable. Linux archives require an Ubuntu 24.04-compatible runtime with graphics drivers and Wayland/X11, XKB, fontconfig, FreeType and udev libraries.
+- **Linux with Nix flakes** — Run `nix profile add github:gmhs-robotics/ozton/v1.0.0` with the desired tag, then launch `ozton-hub`.
+
+The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. New projects created by the packaged CLI copy the SDK into `vendor/ozton`. Updating Hub leaves existing project copies in place.
+
+Each release also includes a static documentation archive and a V5 example ELF built from `first_robot.rs`. Build your own robot application for deployment. The iOS simulator build is a CI check. The companion has a separate signing and distribution process.
 
 ## Maintainer workflow
 
-The `[workspace.package].version` in `Cargo.toml` is the distribution version. Hub, CLI, and the Nix Hub package use it. Firmware and protocol versions follow their own compatibility requirements.
-
-1. Open a release PR with the version bump and the updated Hub lockfile. Run `cargo update --workspace` and review the lockfile diff. Use `X.Y.Z` for a stable release or `X.Y.Z-rc.N` for a release candidate. Increment the patch for compatible fixes and the minor for compatible features. Before 1.0, increment the minor for breaking changes and document them in the PR. From 1.0 onward, increment the major for breaking changes.
-2. Run **Actions → Release → Run workflow** on the release branch to rehearse the build. Download its artifacts and check the archives on the supported platforms. This run has read-only repository access.
-3. Merge and tag the release commit on `main`. Push the matching annotated tag. For example, for version `0.1.0`:
+1. In a release PR, set `[workspace.package].version` in the root `Cargo.toml`. Update the root lockfile with `cargo update --workspace` and review the diff. Hub, CLI and the Nix package share this version. Firmware and protocol versions have independent compatibility requirements.
+2. Use `X.Y.Z` for stable releases or `X.Y.Z-rc.N` with a positive candidate number. Increment the patch for compatible fixes, the minor for compatible features, and the major for breaking changes. For example, a fix after `1.0.0` can go through `1.0.1-rc.1` to `1.0.1`. Debian packages use `1.0.1~rc.1` so the final release sorts higher.
+3. Run **Actions → Release → Run workflow** on the release branch. This rehearsal has read-only repository access. It checks both locked versions and tests the CLI, theme and project SDK from each archive and native package. It installs and removes the Windows package on a disposable runner, mounts each macOS image, and checks dependencies in a clean Ubuntu container.
+4. Download the artifacts. On each supported platform, check first launch, project creation, opening an existing project, and upgrading from the previous release. Verify icons, shortcuts, and removal. Separately exercise any affected hardware paths.
+5. Merge the PR. Tag the exact commit on `main` and push the matching annotated tag. For example, for the first patch run
 
    ```sh
-   git tag -a v0.1.0 -m "Ozton 0.1.0" <release-commit>
-   git push origin refs/tags/v0.1.0
+   git tag -a v1.0.1 -m "Ozton 1.0.1" <release-commit>
+   git push origin refs/tags/v1.0.1
    ```
 
-4. Follow the Release run. The workflow validates the tag and commit, runs the CI checks, builds the archives, and creates the GitHub release with generated notes and checksums. Release candidates are marked as prereleases. Vercel builds the public docs through its existing integration.
+6. Follow the tag run. Publication requires the Rust, Hub, documentation and iOS jobs, four native packages, four portable archives, the docs archive and V5 example. The publisher checks the tag still resolves to the built commit and verifies the manifest and all ten files before creating the release. Release candidates are prereleases.
 
-If a job fails transiently, rerun it from Actions. If a publish failure leaves a draft, inspect the draft and its assets before retrying. For changes to a published release, prepare a new version and tag.
+Rerun failed jobs for transient errors. Inspect any leftover draft and its files before retrying publication. For changes to a published release, prepare a new version and tag.
+
+## Optional signing
+
+The hosted workflow runs without signing credentials. macOS apps receive an ad hoc signature for local integrity. For a separately provisioned build host, run the same `.github/scripts/package_desktop.py VERSION TARGET BUILD_DIR OUTPUT_DIR` command with Python 3.11+ on the target OS. Signing errors fail the build.
+
+- On Windows, install Inno Setup 6.3+ and put Windows SDK `signtool.exe` on PATH. Set `OZTON_WINDOWS_SIGN_SHA1` to the thumbprint of a code signing certificate in the current user's certificate store. The tool signs both binaries, setup and the uninstaller with SHA-256. Use `--test-install` only on a disposable Windows account because the test writes to Start and the uninstall registry.
+- On macOS, set `OZTON_MAC_SIGN_IDENTITY` to an available Developer ID Application identity to sign the app, its CLI and the DMG. Setting `OZTON_MAC_NOTARY_PROFILE` as well submits the disk image to Apple using that existing notarytool keychain profile and staples the ticket. These options apply to the native image. The portable macOS archive contains the original Cargo binaries.
+
+The macOS and Linux packages use the [canonical app icon](../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png). To refresh the Windows icon from the repository root, run
+
+```sh
+magick ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png -define icon:auto-resize=256,128,64,48,32,24,16 .github/scripts/packaging/ozton.ico
+```

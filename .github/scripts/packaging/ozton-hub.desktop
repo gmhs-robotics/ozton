@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ozton Hub
+Comment=Configure robots and analyze field sessions
+Exec=ozton-hub %F
+Icon=ozton-hub
+Terminal=false
+Categories=Development;

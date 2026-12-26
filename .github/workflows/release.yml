@@ -23,7 +23,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify the release tag
+      - name: Test version and asset gates
+        run: python3 .github/scripts/test_release.py
+      - name: Verify the release tag and locked desktop versions
         id: version
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
@@ -81,13 +83,37 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/linux-desktop
         if: runner.os == 'Linux'
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.13'
+      - name: Set up Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress --version=6.7.1
+          }
       - uses: ./.github/actions/setup-rust
       - name: Build Hub and CLI
         shell: bash
         run: cargo build --release --locked --target "$TARGET" -p ozton-hub -p ozton-cli
-      - name: Smoke-test and archive the distribution
+      - name: Build and smoke-test portable and native packages
         shell: bash
-        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist
+        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist --test-install
+      - name: Verify dependencies on a clean Ubuntu installation
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:24.04 bash -euc '
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /dist/*.deb
+            for binary in /usr/bin/ozton-{hub,cli}; do
+              linkage=$(ldd "$binary")
+              echo "$linkage"
+              if grep -q "not found" <<< "$linkage"; then exit 1; fi
+            done
+            ozton-cli --version
+            ozton-cli capabilities >/dev/null
+          '
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: release-${{ matrix.target }}
@@ -123,22 +149,28 @@ jobs:
           compression-level: 0
 
   checksums:
-    needs: [robot, hub, docs, ios, desktop, firmware-example]
+    needs: [version, robot, hub, docs, ios, desktop, firmware-example]
     runs-on: ubuntu-24.04
+    outputs:
+      manifest: ${{ steps.hash.outputs.manifest }}
     steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Check and hash the archives
-        working-directory: dist
+      - name: Require and hash the exact set of release files
+        id: hash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          shopt -s nullglob
-          archives=( *.tar.gz *.zip )
-          test "${#archives[@]}" -eq 6
-          printf '%s\n' "${archives[@]}" | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
-          sha256sum --check SHA256SUMS
+          python3 .github/scripts/release_assets.py "$VERSION" dist
+          cd dist
+          sha256sum --check --strict SHA256SUMS
+          echo "manifest=$(sha256sum SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
           name: release-checksums
@@ -162,12 +194,15 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Publish the verified archives to GitHub Releases
+      - name: Publish only verified files to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
+          MANIFEST: ${{ needs.checksums.outputs.manifest }}
         working-directory: dist
         run: |
-          sha256sum --check SHA256SUMS
+          echo "$MANIFEST  SHA256SUMS" | sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS
+          mapfile -t assets < <(awk '{print $2}' SHA256SUMS)
           current_commit=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
           if [[ "$current_commit" != "$RELEASE_COMMIT" ]]; then
             echo "::error::The release tag moved after the build."
@@ -177,5 +212,5 @@ jobs:
           if [[ "$VERSION" == *-rc.* ]]; then
             flags+=(--prerelease)
           fi
-          gh release create "$GITHUB_REF_NAME" ./* \
+          gh release create "$GITHUB_REF_NAME" SHA256SUMS "${assets[@]}" \
             --verify-tag --generate-notes --title "Ozton $VERSION" "${flags[@]}"
