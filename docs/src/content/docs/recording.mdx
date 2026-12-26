@@ -11,7 +11,7 @@ Turn on the `logging` feature in firmware to record CRC-checked **OZLOG v5** (`.
 <Figure
   src="/diagrams/sim-telemetry.svg"
   alt="Real telemetry plot of left/right wheel speed and battery voltage from a 6-second simulation run"
-  caption="Every producer—Brain SD, Controller USB, Simulator, and iPhone—writes the same binary format."
+  caption="Hub reads telemetry from the Brain, controller, simulator and iPhone."
 />
 
 ## Where recordings come from
@@ -82,7 +82,11 @@ ozton-cli session-compare session.json brain robot reference camera 0.1
 The manifest can reference open capture files and saved recordings together. Each query reads the available frames. The original times, values, and provenance stay with their inputs. Optional `session-fuse` creates a separate derived recording with its input alignment and weights. Keep the independent observations for evaluating accuracy.
 
 <details>
-<summary>OZLOG v5 frames and diagnostics</summary>
+<summary>OZLOG 5 frames and OZLOG 6 recordings</summary>
+
+Simulation runs use lossless OZLOG 6 compression. Each block after the `OZLOG 06 FB` header starts with a little-endian 32-bit byte count followed by one checksummed Zstandard frame. Each frame expands to at most 256 KiB of original OZLOG 5 packet bytes. Hub reports truncated blocks and skips damaged payloads with valid lengths. An invalid length stops decoding. Live captures flush smaller blocks so the field can follow the robot.
+
+Use `ozton-cli compact original.log compact.log` to archive an existing run or `ozton-cli unpack compact.log restored.log` to open it with an older tool. Both commands refuse to overwrite an existing file or convert damaged input. The simulator keeps every sample and timestamp. Brain, USB and phone capture still use OZLOG 5.
 
 - The header is `OZLOG 05 FB`. Each record contains sync bytes `D3 FB`, a little-endian 16-bit payload length (up to 8,192 bytes), a FlatBuffers `Record` with identifier `OZFB`, and a little-endian CRC-16/CCITT-FALSE over the length and payload. The record header and checksum let readers recover after incomplete or damaged writes.
 - `common/ozton-log/schema/ozlog.fbs` defines telemetry for Rust and Swift. Run `common/ozton-log/schema/generate.sh` with `flatc` 25.12.19 to regenerate both bindings. The header identifies the FlatBuffers v5 format. Recordings from the earlier development codec need to be recorded again.

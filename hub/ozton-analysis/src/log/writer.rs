@@ -7,44 +7,73 @@ use std::{
 use ozton_log as wire;
 use tempfile::NamedTempFile;
 
-const BUFFER_BYTES: usize = 64 * 1024;
+use super::blocks;
 
 /// Writes batches of complete OZLOG frames. A failed disk write is rolled back
 /// to the end of the last successful batch before further writes can proceed.
 pub struct RecordingFile {
     output: Output,
     pending: Vec<u8>,
+    encoder: Option<blocks::Encoder>,
 }
 
 impl RecordingFile {
     /// Publish a new recording with its header and initial metadata in place.
     pub fn create(path: &Path, metadata_frames: &[u8]) -> io::Result<Self> {
+        Self::start(path, metadata_frames, None)
+    }
+
+    /// Store complete simulation batches as independent checksummed blocks.
+    pub fn compact(path: &Path, metadata: &[u8]) -> io::Result<Self> {
+        Self::start(path, metadata, Some(blocks::Encoder::new()?))
+    }
+
+    pub fn committed_bytes(&self) -> u64 {
+        self.output.committed
+    }
+
+    fn start(
+        path: &Path,
+        metadata_frames: &[u8],
+        mut encoder: Option<blocks::Encoder>,
+    ) -> io::Result<Self> {
         let parent = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
         let mut temporary = NamedTempFile::new_in(parent)?;
-        temporary.write_all(wire::FILE_HEADER)?;
-        temporary.write_all(metadata_frames)?;
+        let (header, data) = match &mut encoder {
+            Some(codec) => (blocks::HEADER, codec.encode(metadata_frames)?),
+            None => (wire::FILE_HEADER, metadata_frames),
+        };
+        temporary.write_all(header)?;
+        temporary.write_all(data)?;
+        let committed = (header.len() + data.len()) as u64;
         let file = temporary.persist_noclobber(path).map_err(|err| err.error)?;
         Ok(Self {
             output: Output {
                 file,
-                committed: (wire::FILE_HEADER.len() + metadata_frames.len()) as u64,
+                committed,
                 poisoned: false,
             },
             pending: Vec::new(),
+            encoder,
         })
     }
 
     /// Queue whole frames for the next flush. Oversize batches go straight to disk.
     pub fn append(&mut self, frames: &[u8]) -> io::Result<()> {
         self.output.check()?;
-        if frames.len() > BUFFER_BYTES - self.pending.len() {
+        let limit = if self.encoder.is_some() {
+            blocks::BLOCK
+        } else {
+            64 * 1024
+        };
+        if frames.len() > limit - self.pending.len() {
             self.flush()?;
         }
-        if frames.len() > BUFFER_BYTES {
-            self.output.write(frames)
+        if frames.len() > limit {
+            self.output.write(frames, &mut self.encoder)
         } else {
             self.pending.extend_from_slice(frames);
             Ok(())
@@ -54,14 +83,14 @@ impl RecordingFile {
     /// Write whole frames before returning, for producers that acknowledge each batch.
     pub fn append_now(&mut self, frames: &[u8]) -> io::Result<()> {
         self.flush()?;
-        self.output.write(frames)
+        self.output.write(frames, &mut self.encoder)
     }
 
     /// Commit the pending frames. On failure they stay in memory for retry.
     pub fn flush(&mut self) -> io::Result<()> {
         self.output.check()?;
         if !self.pending.is_empty() {
-            self.output.write(&self.pending)?;
+            self.output.write(&self.pending, &mut self.encoder)?;
             self.pending.clear();
         }
         Ok(())
@@ -88,7 +117,11 @@ impl Output {
         Ok(())
     }
 
-    fn write(&mut self, frames: &[u8]) -> io::Result<()> {
+    fn write(&mut self, frames: &[u8], encoder: &mut Option<blocks::Encoder>) -> io::Result<()> {
+        let frames = match encoder {
+            Some(codec) => codec.encode(frames)?,
+            None => frames,
+        };
         self.commit(frames.len(), |file| file.write_all(frames))
     }
 

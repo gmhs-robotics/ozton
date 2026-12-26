@@ -97,7 +97,7 @@ impl Window {
         let report = Arc::new(ozton_analysis::analysis::summary(&session));
         View {
             rows: self.total as u64,
-            bytes: checkpoint.bytes,
+            bytes: checkpoint.stored,
             session,
             report,
             live_scene: None,

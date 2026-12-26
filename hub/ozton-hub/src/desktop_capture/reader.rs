@@ -61,23 +61,16 @@ fn replace_view(view: &Mutex<Arc<View>>, update: impl FnOnce(&View) -> View) {
 }
 
 fn read_checkpoints<T>(
-    mut reader: File,
+    reader: File,
     publication: Publication,
     interval: Duration,
     mut index: T,
     mut push: impl FnMut(&mut T, &wire::Packet, usize),
     mut publish: impl FnMut(&T, Checkpoint),
 ) -> io::Result<()> {
-    let mut header = [0; wire::FILE_HEADER.len()];
-    reader.read_exact(&mut header)?;
-    if header != *wire::FILE_HEADER {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "invalid OZLOG header",
-        ));
-    }
+    let mut reader = ozton_analysis::log::RecordingReader::new(reader)?;
     let mut published = Checkpoint::default();
-    let mut offset = header.len() as u64;
+    let mut offset = wire::FILE_HEADER.len() as u64;
     let mut decoder = Decoder::default();
     let mut line = 0;
     let mut next_publish = Instant::now();

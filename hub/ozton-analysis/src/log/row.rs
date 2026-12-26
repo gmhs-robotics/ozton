@@ -48,7 +48,7 @@ pub struct Row {
     pub stream_id: wire::StreamId,
     pub timestamp_us: Option<u64>,
     pub time: Option<f64>,
-    fields: Box<[(Box<str>, StoredValue)]>,
+    fields: std::sync::Arc<[(Box<str>, StoredValue)]>,
 }
 
 impl Row {
@@ -70,7 +70,7 @@ impl Row {
             stream_id: packet.stream_id(),
             time,
             timestamp_us,
-            fields: fields.into_boxed_slice(),
+            fields: fields.into(),
         }
     }
 
@@ -149,7 +149,14 @@ impl Row {
     }
 
     pub fn identity(&self) -> String {
-        let mut identity = self.kind.clone();
+        let mut identity = String::new();
+        self.write_identity(&mut identity);
+        identity
+    }
+
+    pub(super) fn write_identity(&self, identity: &mut String) {
+        identity.clear();
+        identity.push_str(&self.kind);
         let mut delimiter = " [";
         for key in ["source", "port", "index", "name", "axis", "stage"] {
             if let Some(value) = self
@@ -169,7 +176,6 @@ impl Row {
         if delimiter == " " {
             identity.push(']');
         }
-        identity
     }
 }
 

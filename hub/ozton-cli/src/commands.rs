@@ -45,6 +45,14 @@ pub(crate) const COMMANDS: &[Command] = &[
         }),
     },
     Command {
+        usage: "compact INPUT OUTPUT",
+        tool: None,
+    },
+    Command {
+        usage: "unpack INPUT OUTPUT",
+        tool: None,
+    },
+    Command {
         usage: "inspect LOG",
         tool: Some(Tool {
             description: "Inspect a recorded run (defaults to the log open in Ozton Hub) for recording integrity, competition modes, route outcomes, faults, registration, profiling and metrics.",
