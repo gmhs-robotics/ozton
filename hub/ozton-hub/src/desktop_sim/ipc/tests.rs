@@ -64,15 +64,19 @@ fn bridge_forwards_commands_while_the_inspector_is_blocked() {
     send_truth(&mut client, 1).unwrap();
     let deadline = Instant::now() + Duration::from_secs(3);
     let checkpoint_flushed = loop {
-        if std::fs::metadata(&capture_path)
-            .is_ok_and(|m| m.len() > ozton_log::FILE_HEADER.len() as u64)
-        {
+        // Opening the file already writes metadata. Wait for the robot pose
+        // to reach disk while the inspector still holds the view.
+        if crate::log::read(&capture_path).is_ok_and(|sessions| {
+            sessions
+                .iter()
+                .any(|session| crate::sim_events::sim_truth_at(session, 0.).is_some())
+        }) {
             break true;
         }
         if Instant::now() >= deadline {
             break false;
         }
-        thread::sleep(Duration::from_millis(5));
+        thread::sleep(SCENE_INTERVAL);
     };
     let sent = (2..=4_000).try_for_each(|tick| send_truth(&mut client, tick));
     let mut command = encode_frame(CMD_SET_COMP, &[3]);

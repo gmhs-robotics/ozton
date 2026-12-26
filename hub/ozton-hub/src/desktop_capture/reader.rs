@@ -2,92 +2,30 @@ use std::{
     fs::File,
     io::{self, Read},
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
 };
 
 use ozton_log::{self as wire, Decoder};
 
-use super::{live_scene::LiveScene, window::Window, Checkpoint, Publication, View};
+use super::{window::Window, Checkpoint, Publication, View};
 
 pub(super) fn follow(
     reader: File,
     publication: Publication,
     view: Arc<Mutex<Arc<View>>>,
-    interval: Duration,
 ) -> io::Result<()> {
-    read_checkpoints(
-        reader,
-        publication,
-        interval,
-        Window::default(),
-        |history, packet, _| history.push(packet),
-        |history, checkpoint| {
-            let mut next = history.snapshot(checkpoint);
-            replace_view(&view, |previous| {
-                next.live_scene.clone_from(&previous.live_scene);
-                next
-            });
-        },
-    )
-}
-
-pub(super) fn follow_scene(
-    reader: File,
-    publication: Publication,
-    view: Arc<Mutex<Arc<View>>>,
-) -> io::Result<()> {
-    read_checkpoints(
-        reader,
-        publication,
-        Duration::ZERO,
-        LiveScene::default(),
-        LiveScene::push,
-        |scene, _| {
-            let session = Arc::new(scene.session());
-            replace_view(&view, |previous| View {
-                live_scene: Some(session),
-                ..previous.clone()
-            });
-        },
-    )
-}
-
-fn replace_view(view: &Mutex<Arc<View>>, update: impl FnOnce(&View) -> View) {
-    let mut published = view.lock().unwrap();
-    let next = Arc::new(update(&published));
-    let old = std::mem::replace(&mut *published, next);
-    drop(published);
-    drop(old);
-}
-
-fn read_checkpoints<T>(
-    reader: File,
-    publication: Publication,
-    interval: Duration,
-    mut index: T,
-    mut push: impl FnMut(&mut T, &wire::Packet, usize),
-    mut publish: impl FnMut(&T, Checkpoint),
-) -> io::Result<()> {
+    let mut history = Window::default();
     let mut reader = ozton_analysis::log::RecordingReader::new(reader)?;
     let mut published = Checkpoint::default();
     let mut offset = wire::FILE_HEADER.len() as u64;
     let mut decoder = Decoder::default();
-    let mut line = 0;
-    let mut next_publish = Instant::now();
     let mut buffer = [0; 16 * 1024];
     let (progress, changed) = &*publication;
     loop {
-        let mut state = changed
+        let state = changed
             .wait_while(progress.lock().unwrap(), |p| {
                 !p.closed && p.latest == published
             })
             .unwrap();
-        let delay = next_publish.saturating_duration_since(Instant::now());
-        if !state.closed && !delay.is_zero() {
-            (state, _) = changed
-                .wait_timeout_while(state, delay, |p| !p.closed)
-                .unwrap();
-        }
         let (checkpoint, closed) = (state.latest, state.closed);
         drop(state);
 
@@ -98,8 +36,7 @@ fn read_checkpoints<T>(
                 offset += len as u64;
                 decoder.push(&buffer[..len]);
                 for packet in decoder.by_ref() {
-                    line += 1;
-                    push(&mut index, &packet, line);
+                    history.push(&packet);
                 }
             }
             if decoder.discarded_bytes() != 0 || decoder.trailing() {
@@ -108,9 +45,13 @@ fn read_checkpoints<T>(
                     "invalid OZLOG frame",
                 ));
             }
-            publish(&index, checkpoint);
+            let mut next = history.snapshot(checkpoint);
+            let mut current = view.lock().unwrap();
+            next.live_scene.clone_from(&current.live_scene);
+            let old = std::mem::replace(&mut *current, Arc::new(next));
+            drop(current);
+            drop(old);
             published = checkpoint;
-            next_publish = Instant::now() + interval;
         }
         if closed {
             return Ok(());

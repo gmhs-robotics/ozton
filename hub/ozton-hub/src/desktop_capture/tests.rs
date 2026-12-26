@@ -41,13 +41,7 @@ fn reader_stops_at_the_flushed_checkpoint() {
         Condvar::new(),
     ));
     let view = Arc::new(Mutex::new(Arc::new(View::default())));
-    reader::follow(
-        File::open(path).unwrap(),
-        progress,
-        view.clone(),
-        Duration::ZERO,
-    )
-    .unwrap();
+    reader::follow(File::open(path).unwrap(), progress, view.clone()).unwrap();
     let view = view.lock().unwrap();
     assert_eq!(view.rows, 1);
     assert_eq!(view.bytes, checkpoint.bytes);
@@ -96,7 +90,7 @@ fn simulation_publishes_latest_pose_and_sparse_display_without_joint_history() {
         .unwrap()
         .encode_source(&mut source)
         .unwrap();
-    let mut writer = Recording::open_simulation(&path, Arc::clone(&view), &source).unwrap();
+    let mut writer = SimulationRecording::open(&path, Arc::clone(&view), &source).unwrap();
     let mut bytes = Vec::new();
     wire::encode(
         &mut bytes,
@@ -137,4 +131,38 @@ fn simulation_publishes_latest_pose_and_sparse_display_without_joint_history() {
     assert_eq!(truth.pose.x, 0.25);
     let chunks = ozton_scene::simulation::display_chunks_at(scene, scene.duration).unwrap();
     assert_eq!(crate::sim_events::decode_chunks(chunks).unwrap(), display);
+}
+
+#[test]
+fn interrupted_simulation_drains_queued_and_unpublished_native_frames() {
+    use std::io::Read;
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("interrupted.log");
+    let view = Arc::new(Mutex::new(Arc::new(View::default())));
+    let mut original = Vec::new();
+    ozton_sim_opt::recording::SimulationClock::new(None)
+        .unwrap()
+        .encode_source(&mut original)
+        .unwrap();
+    let mut writer = SimulationRecording::open(&path, view.clone(), &original).unwrap();
+    let mut encoded = Vec::new();
+    for tick in 0..4096 {
+        frame(&mut encoded, tick);
+        writer.append(&encoded).unwrap();
+        original.extend_from_slice(&encoded);
+        if tick < 100 {
+            writer.publish().unwrap();
+        }
+    }
+    // The bridge can lose its transport between scene updates. Include the last
+    // short batch after several storage blocks even without an explicit finish.
+    drop(writer);
+    let mut storage = crate::log::RecordingReader::new(File::open(&path).unwrap()).unwrap();
+    let mut restored = Vec::new();
+    storage.read_to_end(&mut restored).unwrap();
+    assert_eq!(original.len(), restored.len());
+    assert!(original == restored, "native record order or bytes changed");
+    let inspected = crate::log::read(&path).unwrap();
+    assert_eq!(view.lock().unwrap().rows as usize, inspected[0].rows.len());
 }

@@ -27,7 +27,7 @@ use capture::{record, Capture, Telemetry};
 pub(super) use hardware::HardwareReadings;
 pub(crate) use viewport::LiveViewport;
 
-const RECORDING_CHECKPOINT_INTERVAL: Duration = Duration::from_millis(25);
+const SCENE_INTERVAL: Duration = Duration::from_millis(25);
 
 /// Lightweight live status snapshot for the Simulation toolbar & driver-input gate.
 /// All telemetry (pose, velocity, joints, pieces, score) lives in the unified `Session`.
@@ -142,7 +142,7 @@ fn run_bridge(
     }
     let mut frames = FrameDecoder::with_capacity(16_384);
     let mut tmp = [0u8; 16_384];
-    let mut last_checkpoint = Instant::now();
+    let mut last_scene = Instant::now();
     let mut telemetry = Telemetry::new();
     let mut write_error = None;
 
@@ -184,9 +184,9 @@ fn run_bridge(
             }
         }
 
-        if last_checkpoint.elapsed() >= RECORDING_CHECKPOINT_INTERVAL {
+        if last_scene.elapsed() >= SCENE_INTERVAL {
             record(&mut capture, |cap| cap.file.publish());
-            last_checkpoint = Instant::now();
+            last_scene = Instant::now();
         }
 
         if idle {

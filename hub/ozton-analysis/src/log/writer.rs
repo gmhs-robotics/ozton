@@ -18,6 +18,9 @@ pub struct RecordingFile {
 }
 
 impl RecordingFile {
+    /// A producer may batch whole frames up to this size before handing them to storage.
+    pub const COMPACT_BLOCK_BYTES: usize = blocks::BLOCK;
+
     /// Publish a new recording with its header and initial metadata in place.
     pub fn create(path: &Path, metadata_frames: &[u8]) -> io::Result<Self> {
         Self::start(path, metadata_frames, None)
@@ -66,7 +69,7 @@ impl RecordingFile {
     pub fn append(&mut self, frames: &[u8]) -> io::Result<()> {
         self.output.check()?;
         let limit = if self.encoder.is_some() {
-            blocks::BLOCK
+            Self::COMPACT_BLOCK_BYTES
         } else {
             64 * 1024
         };
