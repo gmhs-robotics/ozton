@@ -29,6 +29,21 @@ pub fn upload_with_events(
     cold: bool,
     after: &str,
     cancel: Option<Arc<AtomicBool>>,
+    on_event: impl FnMut(UploadEvent) + Send,
+    log: impl FnMut(&str) + Send,
+) -> Result<Artifact, String> {
+    upload_to_with_events(root, id, slot, cold, after, None, cancel, on_event, log)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn upload_to_with_events(
+    root: &Path,
+    id: &str,
+    slot: u8,
+    cold: bool,
+    after: &str,
+    port: Option<&str>,
+    cancel: Option<Arc<AtomicBool>>,
     mut on_event: impl FnMut(UploadEvent) + Send,
     mut log: impl FnMut(&str) + Send,
 ) -> Result<Artifact, String> {
@@ -81,7 +96,7 @@ pub fn upload_with_events(
         .map_err(|e| e.to_string())?;
     let summary = rt
         .block_on(ozton_v5::upload_program(
-            None,
+            port,
             &transfer_bin,
             &opts,
             cancel,
@@ -109,29 +124,41 @@ pub fn upload_with_events(
 }
 
 pub fn run_slot(slot: u8) -> Result<String, String> {
+    run_slot_on(None, slot)
+}
+
+pub fn run_slot_on(port: Option<&str>, slot: u8) -> Result<String, String> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    rt.block_on(ozton_v5::run_slot_over_usb(None, slot))
+    rt.block_on(ozton_v5::run_slot_over_usb(port, slot))
         .map_err(|e| e.to_string())
 }
 
 pub fn stop_slot(slot: u8) -> Result<String, String> {
+    stop_slot_on(None, slot)
+}
+
+pub fn stop_slot_on(port: Option<&str>, slot: u8) -> Result<String, String> {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    rt.block_on(ozton_v5::stop_slot_over_usb(None, slot))
+    rt.block_on(ozton_v5::stop_slot_over_usb(port, slot))
         .map_err(|e| e.to_string())
 }
 
 pub fn erase_slot(slot: u8) -> Result<String, String> {
+    erase_slot_on(None, slot)
+}
+
+pub fn erase_slot_on(port: Option<&str>, slot: u8) -> Result<String, String> {
     let _guard = upload_lock()?;
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    rt.block_on(ozton_v5::erase_slot_over_usb(None, slot))
+    rt.block_on(ozton_v5::erase_slot_over_usb(port, slot))
         .map_err(|e| e.to_string())
 }

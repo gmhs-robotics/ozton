@@ -129,9 +129,10 @@ impl Hub {
             source("USB robot", "usb", true, |m| {
                 m.field.add(Source::Usb(Default::default()));
             }),
-            source("Simulation", "sim", self.model.project.is_some(), |m| {
-                m.field.add(Source::Simulation(Default::default()));
-            }),
+            act("Simulation", Some("sim"), None, |hub, _, _| {
+                hub.model.setup_simulation()
+            })
+            .enabled(self.model.project.is_some()),
             source("Phone camera", "camera", true, |m| {
                 m.field.add_phone();
             }),
@@ -209,7 +210,7 @@ impl Hub {
             );
             items.push(
                 act(
-                    format!("Run in slot {slot}"),
+                    format!("Upload and run on Brain slot {slot}"),
                     Some("play"),
                     None,
                     |hub, _, _| hub.model.start_run(),

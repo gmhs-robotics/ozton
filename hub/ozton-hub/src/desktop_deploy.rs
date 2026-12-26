@@ -111,56 +111,6 @@ impl Deployment {
         }
     }
 
-    pub fn launch_upload_selected(&mut self) {
-        self.launch(Operation::Upload);
-    }
-
-    pub fn run_target_slot(&mut self) -> Result<String, String> {
-        let slot = self.target_slot();
-        match ozton_analysis::deploy::run_slot(slot) {
-            Ok(port) => {
-                let msg = format!("Started slot {slot} via {port}");
-                self.status = msg.clone();
-                Ok(msg)
-            }
-            Err(e) => {
-                self.status = e.clone();
-                Err(e)
-            }
-        }
-    }
-
-    pub fn stop_target_slot(&mut self) -> Result<String, String> {
-        let slot = self.target_slot();
-        match ozton_analysis::deploy::stop_slot(slot) {
-            Ok(port) => {
-                let msg = format!("Stopped slot {slot} via {port}");
-                self.status = msg.clone();
-                Ok(msg)
-            }
-            Err(e) => {
-                self.status = e.clone();
-                Err(e)
-            }
-        }
-    }
-
-    pub fn erase_target_slot(&mut self) -> Result<String, String> {
-        let slot = self.target_slot();
-        self.confirm_erase_slot = None;
-        match ozton_analysis::deploy::erase_slot(slot) {
-            Ok(port) => {
-                let msg = format!("Erased slot {slot} via {port}");
-                self.status = msg.clone();
-                Ok(msg)
-            }
-            Err(e) => {
-                self.status = e.clone();
-                Err(e)
-            }
-        }
-    }
-
     pub fn busy(&self) -> bool {
         self.active.is_some()
     }
@@ -317,7 +267,7 @@ impl Deployment {
         }
     }
 
-    fn launch(&mut self, operation: Operation) {
+    fn launch(&mut self, operation: Operation, port: Option<String>) {
         if self.busy() {
             return;
         }
@@ -353,52 +303,41 @@ impl Deployment {
             let on_upload = |ev: UploadEvent| {
                 let _ = tx_ev.send(Message::Upload(ev));
             };
-            let result = match operation {
-                Operation::Build => {
+            let result = match (operation, port.as_deref()) {
+                (Operation::Build, _) => {
                     deploy::build_cancellable(&root, logging, Some(cancel_worker), &mut log)
                 }
-                Operation::Upload => match id {
-                    Some(id) => deploy::upload_with_events(
-                        &root,
-                        &id,
-                        slot,
-                        cold,
-                        "none",
-                        Some(cancel_worker),
-                        on_upload,
-                        log,
-                    ),
-                    None => Err("Select a staged build".into()),
-                },
-                Operation::BuildAndUpload => {
-                    deploy::build_cancellable(&root, logging, Some(cancel_worker.clone()), &mut log)
-                        .and_then(|artifact| {
-                            deploy::upload_with_events(
-                                &root,
-                                &artifact.id,
-                                slot,
-                                cold,
-                                "none",
-                                Some(cancel_worker),
-                                on_upload,
-                                log,
-                            )
-                        })
-                }
-                Operation::BuildUploadAndRun => {
-                    deploy::build_cancellable(&root, logging, Some(cancel_worker.clone()), &mut log)
-                        .and_then(|artifact| {
-                            deploy::upload_with_events(
-                                &root,
-                                &artifact.id,
-                                slot,
-                                cold,
-                                "run",
-                                Some(cancel_worker),
-                                on_upload,
-                                log,
-                            )
-                        })
+                (_, None) => Err("No verified Brain connection".into()),
+                (_, Some(port)) => {
+                    let artifact = if operation.builds() {
+                        deploy::build_cancellable(
+                            &root,
+                            logging,
+                            Some(cancel_worker.clone()),
+                            &mut log,
+                        )
+                        .map(|artifact| artifact.id)
+                    } else {
+                        id.ok_or_else(|| "Select a staged build".to_owned())
+                    };
+                    let after = if matches!(operation, Operation::BuildUploadAndRun) {
+                        "run"
+                    } else {
+                        "none"
+                    };
+                    artifact.and_then(|id| {
+                        deploy::upload_to_with_events(
+                            &root,
+                            &id,
+                            slot,
+                            cold,
+                            after,
+                            Some(port),
+                            Some(cancel_worker),
+                            on_upload,
+                            log,
+                        )
+                    })
                 }
             };
             if let Ok(a) = &result {
@@ -518,44 +457,72 @@ impl App {
     }
 
     pub(crate) fn pipeline_blocked(&self) -> Option<&'static str> {
-        if let Some(reason) = self.build_blocked() {
-            Some(reason)
-        } else if self.field.usb_active() {
-            Some("Disconnect the Live USB capture before uploading")
-        } else {
-            None
+        self.build_blocked().or_else(|| self.slot_port().err())
+    }
+
+    pub(crate) fn slot_port(&self) -> Result<&str, &'static str> {
+        if self.field.usb_active() {
+            return Err("Disconnect the Live USB capture before uploading");
         }
+        if self.deployment.busy() || self.terminal.busy() || self.sim_building() {
+            return Err("Wait for the current task to finish");
+        }
+        self.v5.deployment_port()
+    }
+
+    fn start_transfer(&mut self, operation: Operation) {
+        if let Some(reason) = self.build_blocked() {
+            self.fail(reason);
+            return;
+        }
+        let port = match self.slot_port() {
+            Ok(port) => port.to_owned(),
+            Err(reason) => {
+                self.fail(reason);
+                return;
+            }
+        };
+        self.terminal.reveal_build();
+        self.deployment.launch(operation, Some(port));
     }
 
     pub(crate) fn start_upload(&mut self) {
-        if let Some(reason) = self.pipeline_blocked() {
-            self.fail(reason);
-            return;
-        }
-        self.terminal.reveal_build();
-        self.deployment.launch(Operation::BuildAndUpload);
+        self.start_transfer(Operation::BuildAndUpload);
     }
 
     pub(crate) fn start_run(&mut self) {
-        if let Some(reason) = self.pipeline_blocked() {
-            self.fail(reason);
-            return;
-        }
-        self.terminal.reveal_build();
-        self.deployment.launch(Operation::BuildUploadAndRun);
+        self.start_transfer(Operation::BuildUploadAndRun);
     }
 
     pub(crate) fn start_upload_selected(&mut self) {
-        if let Some(reason) = self.build_blocked().or_else(|| {
-            self.field
-                .usb_active()
-                .then_some("Disconnect the Live USB capture before uploading")
-        }) {
-            self.fail(reason);
-            return;
-        }
-        self.terminal.reveal_build();
-        self.deployment.launch_upload_selected();
+        self.start_transfer(Operation::Upload);
+    }
+
+    fn control_slot(
+        &mut self,
+        action: fn(Option<&str>, u8) -> Result<String, String>,
+        label: &str,
+    ) -> Result<String, String> {
+        let slot = self.deployment.target_slot();
+        let port = self.slot_port()?;
+        let result = action(Some(port), slot).map(|port| format!("{label} slot {slot} via {port}"));
+        self.deployment.status = match &result {
+            Ok(msg) | Err(msg) => msg.clone(),
+        };
+        result
+    }
+
+    pub(crate) fn run_target_slot(&mut self) -> Result<String, String> {
+        self.control_slot(deploy::run_slot_on, "Started")
+    }
+
+    pub(crate) fn stop_target_slot(&mut self) -> Result<String, String> {
+        self.control_slot(deploy::stop_slot_on, "Stopped")
+    }
+
+    fn erase_target_slot(&mut self) -> Result<String, String> {
+        self.deployment.confirm_erase_slot = None;
+        self.control_slot(deploy::erase_slot_on, "Erased")
     }
 
     pub(crate) fn start_build(&mut self) {
@@ -564,6 +531,6 @@ impl App {
             return;
         }
         self.terminal.reveal_build();
-        self.deployment.launch(Operation::Build);
+        self.deployment.launch(Operation::Build, None);
     }
 }

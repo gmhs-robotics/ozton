@@ -122,19 +122,32 @@ impl Hub {
             .child(div().w_px().h(ui_px(16.)).bg(p.border))
             .child(action_btn(
                 "top-run",
-                "Run",
+                "Upload & Run",
                 pipe_blocked.is_none(),
                 run_tip,
-                icons::icon_sized(
-                    "play",
-                    if pipe_blocked.is_none() {
-                        p.green
-                    } else {
-                        p.dim
-                    },
-                    14.,
-                )
-                .into_any_element(),
+                div()
+                    .flex()
+                    .items_center()
+                    .when(icon_only, |el| {
+                        el.child(icon(
+                            "upload",
+                            if pipe_blocked.is_none() {
+                                p.muted
+                            } else {
+                                p.dim
+                            },
+                        ))
+                    })
+                    .child(icons::icon_sized(
+                        "play",
+                        if pipe_blocked.is_none() {
+                            p.green
+                        } else {
+                            p.dim
+                        },
+                        14.,
+                    ))
+                    .into_any_element(),
                 Some(p.green),
                 Model::start_run,
             ));

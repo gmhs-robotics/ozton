@@ -22,7 +22,7 @@ impl Hub {
         &self,
         search_input: &Entity<InputState>,
         target_slot: u8,
-        live_blocked: bool,
+        upload_blocked: bool,
         busy: bool,
         p: Palette,
         cx: &Context<Self>,
@@ -260,7 +260,7 @@ impl Hub {
                                 .flex_none()
                                 .items_center()
                                 .gap_1()
-                                .when(selected && !busy && !live_blocked, |el| {
+                                .when(selected && !busy && !upload_blocked, |el| {
                                     el.child(
                                         Button::Primary
                                             .render(("build-upload", idx), true, p)

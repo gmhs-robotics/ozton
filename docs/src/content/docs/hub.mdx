@@ -109,7 +109,8 @@ Open a project and press **Ctrl + backtick** to show the bottom panel. **Termina
 
 - Drag to select text, then use **Ctrl+Shift+C** to copy or **Ctrl+Shift+V** to paste. On macOS, use **Cmd+C** and **Cmd+V**. **Ctrl+C** interrupts the foreground command.
 - Scroll or use **Shift+Page Up** and **Shift+Page Down** to review earlier output.
-- **Build**, **Upload**, and **Run** use the selected firmware profile, device and slot. Their progress and cancellation controls appear above either tab. If the panel is closed, the task opens **Output**.
+- **Build** compiles firmware locally. **Upload** writes it to the selected Brain slot. **Upload & Run** also starts the program immediately. For a local simulation, choose **Field → Set up simulation**. Progress and cancellation controls appear above either terminal tab. If the panel is closed, the task opens **Output**.
+- For uploads, connect one V5 Brain over USB or one V5 serial controller linked to the Brain. Refresh the device list if Hub reports no connection. A HID gamepad only controls the simulator.
 - Use **Output** to filter or copy Hub logs. Its command field runs one command in the project folder and adds the command and output to the logs. Interactive shell input stays out of these logs.
 
 ## Navigate a 3D view
