@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 use super::{
     metadata::{self, Metadata},
@@ -148,8 +148,8 @@ impl<'a> Stream<'a> {
             return Err("No timed, finite canonical pose samples".into());
         }
         if source == "robot" {
-            if let Some(clock_id) = recording.session.simulated_tracking_clock() {
-                metadata.use_simulation_clock(clock_id);
+            if let Some(clock_id) = recording.session.shared_tracking_clock() {
+                metadata.use_shared_clock(clock_id);
             }
         }
         Ok(Self {

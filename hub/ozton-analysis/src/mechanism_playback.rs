@@ -56,7 +56,7 @@ pub fn at(session: &Session, time: f64) -> impl Iterator<Item = JointPosition<'_
 fn read_joint(row: &Row) -> Option<JointPosition<'_>> {
     let source = match row.text("source") {
         "robot" => JointSource::Robot,
-        "simulation" => JointSource::Simulation,
+        "truth" | "simulation" => JointSource::Reference,
         _ => return None,
     };
     let unit = match row.text("unit") {
@@ -112,7 +112,7 @@ mod tests {
     #[test]
     fn samples_at_the_playhead_without_mixing_producers() {
         let simulation = JointPosition {
-            source: JointSource::Simulation,
+            source: JointSource::Reference,
             ..lift(0.75, None)
         };
         let session = session(&[
@@ -134,7 +134,7 @@ mod tests {
         );
         assert_eq!(
             (exact[1].source, exact[1].position),
-            (JointSource::Simulation, 0.75)
+            (JointSource::Reference, 0.75)
         );
         assert_eq!(at(&session, 0.060).next().unwrap().velocity, None);
     }

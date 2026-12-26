@@ -57,7 +57,17 @@ impl Row {
         let time = timestamp_us.map(|t| t as f64 / 1000.0);
         let mut fields: Vec<_> = packet
             .fields()
-            .map(|(key, value)| (Box::<str>::from(key), value.into()))
+            .map(|(key, value)| {
+                let value = match (packet.kind(), key, value) {
+                    (
+                        "STREAM_CONTEXT",
+                        "clock",
+                        FieldValue::Text("simulation_elapsed_microseconds"),
+                    ) => FieldValue::Text(wire::ELAPSED_CLOCK),
+                    _ => value,
+                };
+                (Box::<str>::from(key), value.into())
+            })
             .chain(time.map(|ms| (Box::<str>::from("t_ms"), StoredValue::Number(ms))))
             .collect();
         // When a field is repeated, keep its last value, as in the JSON export.
@@ -65,7 +75,14 @@ impl Row {
         fields.sort_by(|a, b| a.0.cmp(&b.0));
         fields.dedup_by(|a, b| a.0 == b.0);
         Self {
-            kind: packet.kind().into(),
+            kind: match packet.kind() {
+                "SIM_PIECES" => wire::observation::FIELD_OBJECTS,
+                "SIM_BODIES" => wire::observation::BODY_POSES,
+                "SIM_SCORE" => wire::observation::FIELD_SCORE,
+                "SIM_DISPLAY" => wire::observation::DISPLAY_FRAME,
+                kind => kind,
+            }
+            .into(),
             line: ordinal,
             stream_id: packet.stream_id(),
             time,

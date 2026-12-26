@@ -371,7 +371,9 @@ fn pose_only_camera_records_both_streams_without_a_frame() {
     assert!(listener.cameras()["phone"].recording_path().is_none());
     assert_eq!(std::fs::metadata(path).unwrap().len(), bytes_after);
     let original = ozlog_batch(&batch);
-    let saved = std::fs::read(path).unwrap();
+    let unpacked = path.with_extension("unpacked");
+    ozton_analysis::log::convert(path, &unpacked, false).unwrap();
+    let saved = std::fs::read(unpacked).unwrap();
     assert!(saved.ends_with(&original[ozton_log::FILE_HEADER.len()..]));
     let recording = ozton_analysis::log::parse(std::fs::File::open(path).unwrap()).unwrap();
     let session = &recording[0];

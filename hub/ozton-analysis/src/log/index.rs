@@ -32,7 +32,7 @@ impl Session {
                 })
                 .or_insert(source);
         }
-        self.tracking_offset_ms = if self.simulated_tracking_clock().is_some() {
+        self.tracking_offset_ms = if self.shared_tracking_clock().is_some() {
             Some(0.0)
         } else {
             clock::infer_tracking_offset(&self.rows)

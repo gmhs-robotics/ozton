@@ -5193,6 +5193,7 @@ name = "ozton-sim-core"
 version = "0.1.0"
 dependencies = [
  "ozton-game",
+ "ozton-log",
  "ozton-physics",
  "ozton-robot",
  "rapier3d-f64",

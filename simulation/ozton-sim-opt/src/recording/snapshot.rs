@@ -38,7 +38,7 @@ impl SnapshotEncoder {
                 super::PHYSICS_STREAM,
                 CompetitionStatus::KIND,
                 Some(Duration::from_micros(snapshot.time_us)),
-                status.fields(CompetitionSource::Simulation),
+                status.fields(CompetitionSource::Field),
             )?;
             out.extend_from_slice(&self.status_packet);
             self.last_status = Some(status);

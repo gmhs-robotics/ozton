@@ -5,6 +5,10 @@
 use std::io;
 
 mod competition;
+pub mod display;
+mod object;
+pub mod observation;
+pub use object::FieldObject;
 mod encode;
 mod field;
 mod joint;
@@ -17,7 +21,7 @@ mod view;
 
 pub const SCHEMA: u8 = 5;
 pub const FILE_HEADER: &[u8; 7] = b"OZLOG\x05\xfb";
-pub const SIMULATION_CLOCK: &str = "simulation_elapsed_microseconds";
+pub const ELAPSED_CLOCK: &str = "elapsed_microseconds";
 pub const TRACKING_CLOCK: &str = "tracking_monotonic_microseconds";
 const SYNC: [u8; 2] = [0xD3, 0xFB];
 const PREFIX: usize = SYNC.len() + 2;

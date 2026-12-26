@@ -37,14 +37,14 @@ impl CompetitionSystem {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompetitionSource {
     Robot,
-    Simulation,
+    Field,
 }
 
 impl CompetitionSource {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Robot => "robot",
-            Self::Simulation => "simulation",
+            Self::Field => "field",
         }
     }
 }

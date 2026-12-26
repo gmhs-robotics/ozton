@@ -128,11 +128,11 @@ pub fn screen_plane_at(s: &Session, t: f64) -> Option<ScreenPlane> {
 }
 
 pub fn display_chunks_at(s: &Session, t: f64) -> Option<Vec<&[u8]>> {
-    chunks_at(s, KIND_SIM_DISPLAY, t, MAX_DISPLAY_CHUNKS)
+    chunks_at(s, DISPLAY_FRAME, t, MAX_DISPLAY_CHUNKS)
 }
 
 pub fn sim_bodies_at(s: &Session, t: f64) -> Option<std::collections::BTreeMap<String, BodyPose>> {
-    let chunks = chunks_at(s, KIND_SIM_BODIES, t, usize::MAX)?;
+    let chunks = chunks_at(s, BODY_POSES, t, usize::MAX)?;
     serde_json::from_slice(&decode_chunks(chunks)?).ok()
 }
 
@@ -160,7 +160,7 @@ fn chunks_at<'a>(s: &'a Session, kind: &str, t: f64, max: usize) -> Option<Vec<&
 }
 
 pub fn sim_pieces_at(s: &Session, t: f64) -> Option<Vec<DynamicPiece>> {
-    let chunks = chunks_at(s, KIND_SIM_PIECES, t, usize::MAX)?;
+    let chunks = chunks_at(s, FIELD_OBJECTS, t, usize::MAX)?;
     let list = ozton_sim_core::WirePiece::decode_batch(&decode_chunks(chunks)?);
     if list.is_empty() {
         return None;
@@ -185,6 +185,6 @@ pub fn pieces_from_wire(list: &[ozton_sim_core::WirePiece]) -> Vec<DynamicPiece>
 }
 
 pub fn sim_score_at(s: &Session, t: f64) -> Option<ScoreRecord> {
-    let chunks = chunks_at(s, KIND_SIM_SCORE, t, usize::MAX)?;
+    let chunks = chunks_at(s, FIELD_SCORE, t, usize::MAX)?;
     ScoreRecord::decode(&decode_chunks(chunks)?)
 }

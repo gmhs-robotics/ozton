@@ -1,8 +1,8 @@
-use ozton_log::{SIMULATION_CLOCK, TRACKING_CLOCK};
+use ozton_log::{ELAPSED_CLOCK, TRACKING_CLOCK};
 
 use super::Row;
 
-pub(super) fn simulated_tracking_clock(rows: &[Row]) -> Option<&str> {
+pub(super) fn shared_tracking_clock(rows: &[Row]) -> Option<&str> {
     let mut tracking_declared = false;
     let mut clock_id = None;
     for row in rows.iter().filter(|row| row.kind == "STREAM_CONTEXT") {
@@ -10,7 +10,7 @@ pub(super) fn simulated_tracking_clock(rows: &[Row]) -> Option<&str> {
             TRACKING_CLOCK if row.stream_id == 0 => {
                 tracking_declared = row.value("clock_id").is_none();
             }
-            SIMULATION_CLOCK => {
+            ELAPSED_CLOCK => {
                 let id = row.text("clock_id");
                 if row.text("firmware_clock") != TRACKING_CLOCK
                     || id.is_empty()

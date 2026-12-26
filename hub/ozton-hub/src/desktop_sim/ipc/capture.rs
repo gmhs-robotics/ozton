@@ -6,8 +6,8 @@ use std::{
 
 use ozton_log::Decoder;
 use ozton_sim_core::protocol::{
-    MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG, MSG_PIECES, MSG_SCORE, MSG_TRUTH,
-    TruthSnapshot, WirePiece, decode_joints, decode_score,
+    decode_joints, decode_score, TruthSnapshot, MSG_BODIES, MSG_DISPLAY, MSG_JOINTS, MSG_OZLOG,
+    MSG_PIECES, MSG_SCORE, MSG_TRUTH,
 };
 use ozton_sim_opt::recording::SimulationClock;
 
@@ -63,7 +63,6 @@ pub(super) fn record(
 pub(super) struct Telemetry {
     receiver: Decoder,
     last_time_us: u64,
-    last_pieces_log_us: u64,
     wire_buf: Vec<u8>,
     snapshots: crate::sim_events::SnapshotEncoder,
 }
@@ -73,7 +72,6 @@ impl Telemetry {
         Self {
             receiver: Decoder::default(),
             last_time_us: 0,
-            last_pieces_log_us: 0,
             wire_buf: Vec::with_capacity(4096),
             snapshots: crate::sim_events::SnapshotEncoder::default(),
         }
@@ -102,20 +100,15 @@ impl Telemetry {
                 }
             }
             ozton_sim_core::protocol::MSG_STATS => {
-                if let (Some(stats), Ok(mut st)) =
-                    (ozton_sim_core::protocol::decode_stats(body), status.lock())
-                {
-                    let stats = std::sync::Arc::new(stats);
-                    st.stats = Some(stats.clone());
-                    drop(st);
+                if let Some(stats) = ozton_sim_core::protocol::decode_stats(body) {
                     record(capture, |cap| {
-                        let encoded = ozton_sim_opt::recording::encode_stats_frame(
-                            &mut self.wire_buf,
-                            self.last_time_us,
-                            &stats,
-                        );
+                        let encoded =
+                            crate::sim_events::encode_hardware(&mut self.wire_buf, &stats);
                         cap.append_event(encoded, &self.wire_buf)
                     });
+                    if let Ok(mut st) = status.lock() {
+                        st.stats = Some(std::sync::Arc::new(stats));
+                    }
                 }
             }
             MSG_TRUTH => {
@@ -134,19 +127,15 @@ impl Telemetry {
                 }
             }
             MSG_PIECES => {
-                if self.last_pieces_log_us == 0
-                    || self.last_time_us.saturating_sub(self.last_pieces_log_us) >= 65_000
-                {
-                    self.last_pieces_log_us = self.last_time_us;
-                    record(capture, |cap| {
-                        let encoded = crate::sim_events::encode_pieces_frame(
-                            &mut self.wire_buf,
-                            self.last_time_us,
-                            &WirePiece::decode_batch(body),
-                        );
-                        cap.append_event(encoded, &self.wire_buf)
-                    });
-                }
+                record(capture, |cap| {
+                    let encoded = crate::sim_events::encode_chunked_frame(
+                        &mut self.wire_buf,
+                        crate::sim_events::FIELD_OBJECTS,
+                        self.last_time_us,
+                        body,
+                    );
+                    cap.append_event(encoded, &self.wire_buf)
+                });
             }
             MSG_JOINTS => {
                 record(capture, |cap| {
@@ -162,7 +151,7 @@ impl Telemetry {
                 record(capture, |cap| {
                     let encoded = crate::sim_events::encode_chunked_frame(
                         &mut self.wire_buf,
-                        crate::sim_events::KIND_SIM_BODIES,
+                        crate::sim_events::BODY_POSES,
                         self.last_time_us,
                         body,
                     );

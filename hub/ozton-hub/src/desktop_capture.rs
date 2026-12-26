@@ -76,11 +76,7 @@ impl Recording {
         metadata_frames: &[u8],
         simulation: bool,
     ) -> io::Result<Self> {
-        let file = if simulation {
-            RecordingFile::compact(path, metadata_frames)?
-        } else {
-            RecordingFile::create(path, metadata_frames)?
-        };
+        let file = RecordingFile::compact(path, metadata_frames)?;
         let stored = file.committed_bytes();
         let mut recording = Self {
             file,
@@ -151,7 +147,7 @@ impl Recording {
     }
 
     pub fn bytes(&self) -> u64 {
-        self.written.bytes
+        self.file.committed_bytes()
     }
 
     pub fn set_rejected(&mut self, rejected: u64) {

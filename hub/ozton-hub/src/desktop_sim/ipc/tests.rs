@@ -246,7 +246,7 @@ fn viewport_samples_arrive_without_a_recorded_piece_frame() {
     let recorded = crate::log::read(&capture_path).unwrap();
     assert!(!recorded[0]
         .streams
-        .contains_key(crate::sim_events::KIND_SIM_PIECES));
+        .contains_key(crate::sim_events::FIELD_OBJECTS));
 }
 
 #[test]
