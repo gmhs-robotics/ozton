@@ -115,6 +115,14 @@ impl Deployment {
         self.active.is_some()
     }
 
+    /// A transfer reserves its selected port through compilation and upload.
+    /// Staging a local build leaves the device monitor free to scan.
+    pub(crate) fn reserves_serial(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|(operation, _, _)| !matches!(operation, Operation::Build))
+    }
+
     pub fn cancel(&self) {
         if let Some((_, flag, _)) = &self.active {
             flag.store(true, Ordering::Relaxed);
