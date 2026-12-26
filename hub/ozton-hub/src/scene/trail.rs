@@ -118,7 +118,7 @@ impl Trail {
         let mut previous_sample = None;
         let mut previous_point: Option<[f32; 2]> = None;
         for PoseSample { time, position, .. } in
-            self.positions(session, ozton_sim_opt::recording::SIM_POSE_STREAM)
+            self.positions(session, ozton_sim_opt::recording::TRUTH_POSE_STREAM)
         {
             let Some(pose) = position else {
                 previous_point = None;

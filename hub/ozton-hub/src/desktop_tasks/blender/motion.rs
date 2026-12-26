@@ -2,7 +2,7 @@ use glam::{Mat4, Quat, Vec3};
 use ozton_scene::{
     poses::{self, Source},
     replay::Frame,
-    simulation::SIM_POSE_STREAM,
+    simulation::TRUTH_POSE_STREAM,
 };
 use serde_json::{json, Value};
 
@@ -26,14 +26,14 @@ struct Key {
 impl Motion {
     pub fn read(session: &Session, clockwise: bool) -> Result<Self, String> {
         for (stream, source, observation) in [
-            (SIM_POSE_STREAM, "simulation truth", None),
+            (TRUTH_POSE_STREAM, "ground truth", None),
             (scene::POSES[0], "robot estimate", None),
             ("MOTION_STEP", "motion estimate", None),
             ("PATH_TICK", "path estimate", None),
             (Source::Fusion.stream(), "fused pose", Some(Source::Fusion)),
             (Source::Camera.stream(), "camera pose", Some(Source::Camera)),
         ] {
-            if stream != SIM_POSE_STREAM
+            if stream != TRUTH_POSE_STREAM
                 && observation.is_none()
                 && !session.streams.contains_key("LOCALIZATION_REGISTER")
             {
@@ -73,7 +73,7 @@ impl Motion {
                 continue;
             };
             let mut registration = None;
-            let transform = if stream == SIM_POSE_STREAM {
+            let transform = if stream == TRUTH_POSE_STREAM {
                 Frame::at(session, time)
                     .truth()
                     .map(|truth| truth.pose.world_transform())

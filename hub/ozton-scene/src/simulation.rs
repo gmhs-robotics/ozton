@@ -85,7 +85,7 @@ fn read_truth_row(r: &Row) -> Option<SessionTruth> {
 
 /// Interpolated 3D simulator truth at timestamp `t` (works for both live Simulation and saved Replay!).
 pub fn sim_truth_at(s: &Session, t: f64) -> Option<SessionTruth> {
-    let indices = s.streams.get(SIM_POSE_STREAM)?;
+    let indices = s.streams.get(TRUTH_POSE_STREAM)?;
     if indices.is_empty() {
         return None;
     }
@@ -123,7 +123,7 @@ pub fn sim_truth_at(s: &Session, t: f64) -> Option<SessionTruth> {
 
 pub fn screen_plane_at(s: &Session, t: f64) -> Option<ScreenPlane> {
     let plane: ScreenPlane =
-        serde_json::from_str(s.latest(SIM_POSE_STREAM, t)?.text("screen_plane")).ok()?;
+        serde_json::from_str(s.latest(TRUTH_POSE_STREAM, t)?.text("screen_plane")).ok()?;
     plane.is_valid().then_some(plane)
 }
 

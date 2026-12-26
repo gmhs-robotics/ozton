@@ -184,7 +184,7 @@ impl Side {
 fn source_label(source: &str) -> String {
     match source {
         "robot" => "Robot".into(),
-        "simulation" => "Simulation".into(),
+        "truth" => "Ground truth".into(),
         "fusion" => "Fused pose".into(),
         "camera" => "Camera".into(),
         _ => match source.split(':').collect::<Vec<_>>().as_slice() {

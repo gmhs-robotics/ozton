@@ -151,7 +151,7 @@ impl Tab {
                 simulator: run
                     .sessions
                     .get(*index)
-                    .is_some_and(|s| s.streams.contains_key(crate::sim_events::SIM_POSE_STREAM)),
+                    .is_some_and(|s| s.streams.contains_key(crate::sim_events::TRUTH_POSE_STREAM)),
                 layout: run
                     .sessions
                     .get(*index)

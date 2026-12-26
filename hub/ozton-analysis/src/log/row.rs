@@ -105,7 +105,7 @@ impl Row {
         }
         Some(match wire::PoseMethod::parse(self.text("method"))? {
             wire::PoseMethod::Estimated => "robot",
-            wire::PoseMethod::Truth => "simulation",
+            wire::PoseMethod::Truth => "truth",
             wire::PoseMethod::Observed => "camera",
             wire::PoseMethod::Fused => "fusion",
         })
