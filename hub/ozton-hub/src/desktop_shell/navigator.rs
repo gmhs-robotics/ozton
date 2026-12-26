@@ -196,6 +196,7 @@ impl Hub {
             })
     }
     pub(super) fn toggle_inspector(&mut self) {
+        self.rules.close();
         self.model.field.inspector_open = Some(!self.panels.inspector_visible);
     }
     pub(super) fn navigator(&self, p: Palette, cx: &Context<Self>) -> impl IntoElement {

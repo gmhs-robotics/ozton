@@ -93,6 +93,10 @@ Choose the project game in **Robot → Model → Field defaults**. Hub lists the
 
 With **Scoring** enabled in **Field → Display**, **Field → Control → Game referee** shows the simulator's running score and rule findings. Scrubbing a simulator recording shows the score and findings available at that time. After the run, the referee reports the settled score or flags an uncertain end state for review. Scoring requires simulator physics and a matching game layout. Open **Robot → Inspection** for model dimensions and motor checks.
 
+Click a red violation code or an amber review code to open the corresponding rule in the sidebar. The simulator’s observation appears above the official text. A clause such as **SG1e** opens the whole rule with clause **e** highlighted. Use the back arrow to return to field control. **Referee markers** adds the measured outlines to the field.
+
+The first lookup downloads the [official Override v2.2 PDF](https://manuals.vex.com/pdf/vex-v5-override-game-manual-v2.2.pdf?v=860f770d) from VEX. Hub verifies the edition and caches it for offline reading. Use **Open in PDF** for figures and original layout. Recordings from other manual editions keep their own observations.
+
 The referee implements deterministic checks from the [Override v2.2 manual](https://manuals.vex.com/v5/override/v2.2/game/) and relevant [official Q&A](https://events.vex.com/V5RC/2026-2027/QA).
 
 Rule callouts point to the affected robot part, scoring object, or field fixture in the 3D view. A zone entry shows the zone boundary and a vertical projection from the intersecting part to its clipped footprint. An autonomous-line contact highlights the painted line's relevant edge. A toggle scored neutral at a scoring cutoff shows the reason at the toggle. Use **Robot → Inspection** for the starting-size check. The cyan box shows the allowed size and the finding-colored box shows the measured robot envelope.

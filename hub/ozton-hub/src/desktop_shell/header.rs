@@ -32,6 +32,7 @@ impl Hub {
         );
         let sidebar = self.panels.inspector_visible;
         let page = m.page;
+        let rule_open = self.rules.visible(m);
         let mut root = div().size_full().relative().flex().flex_col();
         if launch {
             root = root.child(self.launch(p, w, cx));
@@ -64,6 +65,7 @@ impl Hub {
                 center = center.child(self.behavior_workspace(p, w, cx));
             } else if !scene || sidebar {
                 let page_body = match page {
+                    _ if rule_open => self.rules.panel(p, cx).into_any_element(),
                     Page::Deploy => self.deploy_view(p, w, cx).into_any_element(),
                     Page::Runs => self.runs_view(p, w, cx).into_any_element(),
                     _ => {
@@ -113,6 +115,7 @@ impl Hub {
                                 hub.model
                                     .robot_ui
                                     .set_section(RobotSection::from_index(idx));
+                                hub.rules.close();
                                 if let Some(view) = hub.views.get_mut(&0) {
                                     view.dirty = true;
                                 }
@@ -127,6 +130,7 @@ impl Hub {
                             cx,
                             |hub, idx, w, cx| {
                                 hub.focus.focus(w, cx);
+                                hub.rules.close();
                                 hub.model.field.select_inspector(idx);
                             },
                         )
@@ -136,7 +140,9 @@ impl Hub {
 
                 let mut body_col = div().flex().flex_col().flex_1().min_h_0().min_w_0();
                 if scene {
-                    let section_title = if robot {
+                    let section_title = if rule_open {
+                        "Game manual"
+                    } else if robot {
                         self.model.robot_ui.section.title()
                     } else if self.model.field.comparing_poses() {
                         "Compare poses"
@@ -162,6 +168,14 @@ impl Hub {
                             .pr_2()
                             .flex_none()
                             .h(ui_px(38.))
+                            .when(rule_open, |el| {
+                                el.child(
+                                    button("back-to-inspector", "back", "", p, cx, |hub| {
+                                        hub.rules.close()
+                                    })
+                                    .aria_label("Back to controls"),
+                                )
+                            })
                             .border_b_1()
                             .border_color(p.border)
                             .child(
@@ -187,17 +201,21 @@ impl Hub {
                 body_col = body_col
                     .child(
                         div()
-                            .id(("page", page as usize))
+                            .id(if rule_open {
+                                ElementId::Name(self.rules.scroll_key())
+                            } else {
+                                ("page", page as usize).into()
+                            })
                             .flex_1()
                             .min_h_0()
                             .overflow_y_scroll()
                             .p_3()
                             .child(page_body),
                     )
-                    .when(scene && robot, |el| {
+                    .when(scene && robot && !rule_open, |el| {
                         el.child(self.robot_inspector_footer(p, cx))
                     })
-                    .when(scene && page == Page::Field, |el| {
+                    .when(scene && page == Page::Field && !rule_open, |el| {
                         el.child(self.field_inspector_footer(p, cx))
                     });
 

@@ -1,4 +1,4 @@
-use ozton_sim_core::{field::judging::Decision, MatchMode};
+use ozton_sim_core::MatchMode;
 
 use super::super::{Data, Tab};
 use crate::Form;
@@ -15,7 +15,7 @@ impl Tab {
         if report.manual.is_empty() {
             return;
         }
-        let p = ui.p;
+
         ui.card_section(
             "Game referee",
             !matches!(self.source, super::super::Source::Simulation(_)),
@@ -39,22 +39,11 @@ impl Tab {
                 if let Some(detail) = score.referee_score_detail() {
                     ui.label(detail);
                 }
-                for finding in report.findings.iter().filter(|finding| {
+                for (index, finding) in report.findings.iter().enumerate().filter(|(_, finding)| {
                     !ozton_sim_core::field::judging::is_inspection_rule(&finding.rule)
                 }) {
-                    let color = match finding.decision {
-                        Decision::Info => p.accent,
-                        Decision::Pass => p.green,
-                        Decision::Review => p.yellow,
-                        Decision::Fail | Decision::Violation => p.red,
-                    };
-                    ui.colored_label(
-                        color,
-                        format!(
-                            "{} · {:?} · {:.2}s",
-                            finding.rule, finding.decision, finding.time_s
-                        ),
-                    );
+                    ui.finding_link(self.id, &report.manual, finding, index);
+                    ui.weak(format!("{:.2} s", finding.time_s));
                     ui.label(&finding.message);
                 }
             },

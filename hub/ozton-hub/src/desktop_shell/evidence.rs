@@ -1,95 +1,80 @@
-use ozton_sim_core::field::judging::{Decision, Finding};
+use ozton_sim_core::field::judging::Decision;
 
 use super::*;
 use crate::{desktop_robot::project_point, scene};
 
 pub(super) fn overlay(
-    mut image: Div,
-    matrix: glam::Mat4,
+    id: u64,
+    scale: f32,
     size: [f32; 2],
-    findings: &[Finding],
+    pane: &viewport::Pane,
     p: Palette,
     mut occupied: Vec<emath::Rect>,
-    scale: f32,
-) -> Div {
+    cx: &Context<Hub>,
+) -> Option<Div> {
+    let matrix = pane.matrix?;
     let height = 23. * scale;
     let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
-    let mut leaders = Vec::new();
-    for finding in findings.iter().rev() {
-        let Some(mark) = &finding.mark else { continue };
-        let [x, y, z] = mark.point_m.map(|v| v as f32);
-        let Some((anchor, _)) = project_point(matrix, rect, scene::ground(x, y, z.max(0.012)))
-        else {
-            continue;
-        };
-        if !rect.contains(anchor) {
+    let mut layer = div().absolute().inset_0();
+    let mut seen = HashSet::new();
+    for (index, finding) in pane.findings.iter().enumerate().rev() {
+        if matches!(finding.decision, Decision::Pass | Decision::Info)
+            || !seen.insert(&finding.rule)
+        {
             continue;
         }
-        let text = match &mark.label {
-            Some(label) => format!("{} · {label}", finding.rule),
-            None => finding.rule.clone(),
-        };
+        let anchor = finding
+            .mark
+            .as_ref()
+            .and_then(|mark| {
+                let [x, y, z] = mark.point_m.map(|v| v as f32);
+                project_point(matrix, rect, scene::ground(x, y, z.max(0.012))).map(|v| v.0)
+            })
+            .filter(|point| rect.contains(*point))
+            .unwrap_or(emath::pos2(0., 100. * scale));
+        let text = finding.rule.clone();
         let width = (text.chars().count() as f32 * 6.5 + 18.) * scale;
         let Some(label) = place_label(rect, anchor, emath::vec2(width, height), &occupied) else {
             continue;
         };
         occupied.push(label);
-        let color = match finding.decision {
-            Decision::Info => p.accent,
-            Decision::Pass => p.green,
-            Decision::Review => p.yellow,
-            Decision::Fail | Decision::Violation => p.red,
-        };
-        let edge = emath::pos2(
-            anchor.x.clamp(label.left(), label.right()),
-            anchor.y.clamp(label.top(), label.bottom()),
-        );
-        leaders.push((edge, anchor, color));
-        image = image.child(
-            div()
-                .absolute()
-                .left(px(label.left()))
-                .top(px(label.top()))
-                .w(px(label.width()))
-                .h(px(height))
-                .flex()
-                .items_center()
-                .px_2()
-                .rounded_md()
-                .bg(p.panel)
-                .border_1()
-                .border_color(color)
-                .text_xs()
-                .text_color(p.text)
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .child(text),
-        );
+        let color = super::rulebook::decision_color(finding.decision, p);
+        let edition = pane.edition.clone();
+        let finding = finding.clone();
+        let description = format!("{} · {:?} · {}", text, finding.decision, finding.message);
+        let action = div()
+            .id(SharedString::from(format!("referee-rule-{id}-{index}")))
+            .role(Role::Button)
+            .aria_label(description.clone())
+            .absolute()
+            .left(px(label.left()))
+            .top(px(label.top()))
+            .w(px(label.width()))
+            .h(px(height))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .border_1()
+            .border_color(color)
+            .bg(p.panel)
+            .text_size(crate::theme::ui_px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text)
+            .child(text)
+            .occlude()
+            .hover(move |el| el.bg(p.panel.blend(color.opacity(0.16))))
+            .tooltip(move |w, cx| {
+                gpui_component::tooltip::Tooltip::new(description.clone()).build(w, cx)
+            })
+            .on_click(cx.listener(move |hub, _, window, cx| {
+                cx.stop_propagation();
+                hub.focus.focus(window, cx);
+                hub.open_rule(id, edition.clone(), finding.clone(), cx);
+            }));
+        layer = layer.child(controls::interactive(action, p));
     }
-    image.child(
-        canvas(
-            |_, _, _| {},
-            move |bounds, _, window, _| {
-                let point_at = |pt: emath::Pos2| bounds.origin + point(px(pt.x), px(pt.y));
-                for (edge, anchor, color) in &leaders {
-                    let direction = (*anchor - *edge).normalized();
-                    let side = emath::vec2(-direction.y, direction.x) * 3.;
-                    let back = *anchor - direction * 6.;
-                    let mut leader = PathBuilder::stroke(px(1.2));
-                    leader.move_to(point_at(*edge));
-                    leader.line_to(point_at(*anchor));
-                    leader.move_to(point_at(back + side));
-                    leader.line_to(point_at(*anchor));
-                    leader.line_to(point_at(back - side));
-                    if let Ok(path) = leader.build() {
-                        window.paint_path(path, *color);
-                    }
-                }
-            },
-        )
-        .absolute()
-        .size_full(),
-    )
+    Some(layer)
 }
 
 fn place_label(
