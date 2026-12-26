@@ -173,32 +173,47 @@ impl<'a, 'b> Form<'a, 'b> {
         label: impl ToString,
         command: Command,
     ) {
-        let label = label.to_string();
-        let key = self.key(&label);
-        let enabled = enabled && self.enabled;
         let kind = if active {
             Button::Selected
         } else {
             Button::Secondary
         };
+        self.command_button_kind(enabled, kind, label, command);
+    }
+
+    #[track_caller]
+    pub(crate) fn command_button_kind(
+        &mut self,
+        enabled: bool,
+        kind: Button,
+        label: impl ToString,
+        command: Command,
+    ) {
+        let label = label.to_string();
+        let key = self.key(&label);
+        let enabled = enabled && self.enabled;
         let node = kind
             .render(("action", key), enabled, self.p)
             .max_w_full()
             .py_1()
-            .child(div().min_w_0().child(label))
-            .when(enabled, |node| {
-                node.on_click(
-                    self.cx
-                        .listener(move |hub, event: &ClickEvent, window, cx| {
-                            if matches!(event, ClickEvent::Mouse(_)) {
-                                hub.focus.focus(window, cx);
-                            }
-                            if hub.dispatch(command.clone(), window, cx) {
-                                hub.fields.changed = true;
-                            }
-                        }),
-                )
-            });
+            .child(div().min_w_0().child(label));
+        self.command_control(node, enabled, command);
+    }
+
+    fn command_control(&mut self, node: Stateful<Div>, enabled: bool, command: Command) {
+        let node = node.when(enabled, |node| {
+            node.on_click(
+                self.cx
+                    .listener(move |hub, event: &ClickEvent, window, cx| {
+                        if matches!(event, ClickEvent::Mouse(_)) {
+                            hub.focus.focus(window, cx);
+                        }
+                        if hub.dispatch(command.clone(), window, cx) {
+                            hub.fields.changed = true;
+                        }
+                    }),
+            )
+        });
         self.push(node);
     }
 

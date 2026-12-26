@@ -52,7 +52,7 @@ impl Sim {
         }
     }
 
-    pub(super) fn setup(&mut self, ui: &mut Form) {
+    pub(super) fn setup(&mut self, ui: &mut Form, id: u64) {
         let mut event = if self.mode == SimMode::Match {
             self.practice.format
         } else {
@@ -93,7 +93,7 @@ impl Sim {
             }
             self.clock_settings(ui);
         } else {
-            self.manual_switch(ui);
+            self.manual_switch(ui, id);
             ui.collapsing(field_display_name(self.layout_id), |ui| {
                 for layout in self.game.layouts() {
                     ui.choice(&mut self.layout_id, layout.id, layout.label);
