@@ -1,5 +1,5 @@
 //! Workspace actions and dialogs, shared by the menus and the command palette.
-use crate::{desktop_shell::Page, project, App, Form};
+use crate::{desktop_shell::Page, App, Form};
 
 #[derive(Default)]
 pub(crate) struct QuickActions {
@@ -99,13 +99,17 @@ impl App {
             self.fail("Save project changes and finish active tasks before creating a project");
             return;
         }
-        self.new_name = "New robot".into();
-        self.new_drivetrain = true;
-        self.show_new = true;
+        self.creation = Some(Default::default());
+    }
+
+    pub(crate) fn creating_project(&self) -> bool {
+        self.creation
+            .as_ref()
+            .is_some_and(|dialog| dialog.writing())
     }
 
     pub(crate) fn modal_open(&self) -> bool {
-        self.show_new
+        self.creation.is_some()
             || self.transition.is_some()
             || self.command.is_some()
             || self.feedback.showing_details()
@@ -114,45 +118,9 @@ impl App {
     pub(crate) fn dialogs(&mut self, ui: &mut Form) {
         if let Some(target) = self.transition.clone() {
             self.transition_dialog(target, ui);
-        } else if self.show_new {
-            ui.heading("Create robot project");
-            ui.text(&mut self.new_name, "Robot name");
-            ui.toggle(&mut self.new_drivetrain, "Include the 28002A drivetrain");
-            if self.new_drivetrain {
-                ui.weak("Choose an empty folder. Drive the six-motor robot in Practice or run its autonomous routine.");
-            } else {
-                ui.weak(
-                    "Choose an empty folder for a blank robot or select an existing Rust project.",
-                );
-            }
-            let choose_folder = ui.dialog_actions(|ui| {
-                if ui.button("Cancel") {
-                    self.show_new = false;
-                }
-                if self.new_name.trim().is_empty() {
-                    ui.enabled_action(false, "Choose folder…")
-                } else {
-                    ui.primary("Choose folder…")
-                }
-            });
-            if choose_folder {
-                if let Some(root) = rfd::FileDialog::new().pick_folder() {
-                    let init = if self.new_drivetrain {
-                        project::init_drivetrain
-                    } else {
-                        project::init
-                    };
-                    match init(&root, self.new_name.trim().into()) {
-                        Ok(_) => {
-                            self.show_new = false;
-                            self.open_project(root);
-                            self.page = Page::Robot;
-                        }
-                        Err(error) => {
-                            self.fail(error);
-                        }
-                    }
-                }
+        } else if let Some(dialog) = &mut self.creation {
+            if dialog.dialog(ui) {
+                self.creation = None;
             }
         } else if let Some(mut quick) = self.command.take() {
             ui.heading("Quick actions");

@@ -21,6 +21,8 @@ mod inspector_window;
 mod launch;
 mod markers;
 mod navigator;
+mod new_project;
+pub(crate) use new_project::NewProject;
 mod overlays;
 mod pages;
 mod popup_menus;
