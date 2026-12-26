@@ -15,7 +15,10 @@ mod trace_model;
 use std::{sync::Arc, time::Instant};
 
 use gpui::{prelude::*, *};
-use gpui_component::Root;
+use gpui_component::{
+    tab::{Tab, TabBar},
+    Root,
+};
 
 use self::{
     analysis::AnalysisCache,
@@ -27,7 +30,7 @@ use crate::{
     shell::{is_system_light, Hub},
     sim::Sim,
     theme::{self, ui_px, Palette},
-    ui::{icons::icon_sized, interactive, Button, ButtonSize, TabBar, TabItem},
+    ui::{icons::icon_sized, interactive, Button, ButtonSize},
     workspaces::field::{Data, Source},
 };
 
@@ -290,30 +293,37 @@ impl Render for TechInspectorWindow {
         };
 
         // --- Chrome DevTools Top Tab Bar ---
-        let mut tab_bar = TabBar::new("devtools-tabs", p).height(34.).bg(p.bg);
-        for (tab_kind, glyph, label, shortcut) in InspectorTab::ALL {
+        let mut tab_bar = TabBar::new("devtools-tabs")
+            .underline()
+            .bg(p.bg)
+            .border_b_1()
+            .border_color(p.border);
+        let mut tab_actions = div().flex().items_center().gap_1().pr_2();
+        for (index, (tab_kind, glyph, label, shortcut)) in InspectorTab::ALL.into_iter().enumerate()
+        {
             let this = this_weak.clone();
-            let item = TabItem::new(
-                format!("devtools-tab-{label}"),
-                label,
-                active_tab == tab_kind,
-                p,
-            )
-            .height(34.)
-            .icon(glyph)
-            .tooltip(format!("{label} ({shortcut})"))
-            .into_div()
-            .on_click(move |_, _, cx| {
-                this.update(cx, |win, cx| {
-                    win.tab = tab_kind;
-                    if tab_kind != InspectorTab::Profiler {
-                        win.profiler_ui.highlight_faults = false;
-                    }
-                    cx.notify();
-                })
-                .ok();
-            });
-            tab_bar = tab_bar.tab(item);
+            let active = active_tab == tab_kind;
+            let item = Tab::new()
+                .label(label)
+                .prefix(icon_sized(
+                    glyph,
+                    if active { p.accent } else { p.muted },
+                    15.,
+                ))
+                .tooltip(crate::ui::tooltip(format!("{label} ({shortcut})")))
+                .on_click(move |_, _, cx| {
+                    this.update(cx, |win, cx| {
+                        win.tab = tab_kind;
+                        if tab_kind != InspectorTab::Profiler {
+                            win.profiler_ui.highlight_faults = false;
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                });
+            tab_bar = tab_bar
+                .child(item)
+                .when(active, |bar| bar.selected_index(index));
         }
 
         // Subtle clickable fault counter (only when faults exist; jumps straight to Profiler -> Faults)
@@ -358,7 +368,7 @@ impl Render for TechInspectorWindow {
                         })
                         .ok();
                     });
-                tab_bar = tab_bar.trailing(fault_btn);
+                tab_actions = tab_actions.child(fault_btn);
             }
         }
 
@@ -391,12 +401,12 @@ impl Render for TechInspectorWindow {
                     })
                     .ok();
                 });
-            tab_bar = tab_bar.trailing(toggle);
+            tab_actions = tab_actions.child(toggle);
         }
 
         // Playhead timestamp (plain monospace, NO LIVE/REPLAY pills) + Session title
-        tab_bar = tab_bar
-            .trailing(
+        tab_actions = tab_actions
+            .child(
                 div()
                     .px_1p5()
                     .font_family(theme::mono_font())
@@ -404,7 +414,7 @@ impl Render for TechInspectorWindow {
                     .text_color(p.accent)
                     .child(format!("t = {}", format_timestamp(snap.t))),
             )
-            .trailing(
+            .child(
                 div()
                     .max_w(ui_px(180.))
                     .truncate()
@@ -512,7 +522,7 @@ impl Render for TechInspectorWindow {
                     cx.stop_propagation();
                 }
             }))
-            .child(tab_bar)
+            .child(tab_bar.suffix(tab_actions))
             .child(body)
             .into_any_element()
     }
