@@ -1,27 +1,65 @@
+//! Project launcher. The example render never starts a viewport or loads project CAD.
+use std::sync::{Arc, LazyLock};
+
 use super::{navigator::button, *};
 use crate::{
     desktop_shell::controls::{self, Button},
     theme::ui_px,
 };
-impl Hub {
-    pub(super) fn launch(&self, p: Palette, w: &Window, cx: &Context<Self>) -> Div {
-        let mut recent = div().flex().flex_col().flex_1().min_w_0().gap_2().child(
+
+fn drivetrain(width: f32, p: Palette) -> Div {
+    static RENDER: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Webp,
+            include_bytes!("../../assets/drivetrain.webp").to_vec(),
+        ))
+    });
+    div()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_center()
+        .child(
+            img(RENDER.clone())
+                .w(ui_px(width))
+                .h(ui_px(width * 1140. / 1504.)),
+        )
+        .child(
             div()
-                .text_size(ui_px(11.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.dim)
-                .child("Recent projects"),
-        );
-        for (i, path) in self.model.prefs.recent.iter().cloned().enumerate() {
-            let folder = path.parent().unwrap_or(&path);
-            let name = folder
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned();
-            recent = recent.child(
+                .text_color(p.muted)
+                .text_size(ui_px(12.))
+                .child("28002A drivetrain"),
+        )
+}
+
+impl Hub {
+    fn recent_projects(&self, p: Palette, cx: &Context<Self>) -> Div {
+        let paths = &self.model.prefs.recent;
+        let list = div()
+            .id("recent-projects")
+            .min_h_0()
+            .overflow_y_scroll()
+            .when(paths.is_empty(), |el| {
+                el.child(
+                    div()
+                        .py_3()
+                        .text_color(p.muted)
+                        .text_size(ui_px(13.))
+                        .child("Projects you open will appear here."),
+                )
+            })
+            .children(paths.iter().enumerate().map(|(i, path)| {
+                let path = path.clone();
+                let folder = path.parent().unwrap_or(&path);
+                let name = folder
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                let location = folder.display().to_string();
                 div()
                     .id(("recent", i))
+                    .role(Role::Button)
                     .map(|el| controls::interactive(el, p))
                     .flex()
                     .items_center()
@@ -30,112 +68,143 @@ impl Hub {
                     .py_2()
                     .rounded_md()
                     .hover(move |el| el.bg(p.raised))
-                    .child(icon("folder", p.dim))
+                    .child(icon("folder", p.muted))
                     .child(
                         div()
                             .min_w_0()
                             .flex_1()
-                            .child(div().truncate().child(name))
+                            .child(div().truncate().font_weight(FontWeight::MEDIUM).child(name))
                             .child(
                                 div()
                                     .text_size(ui_px(12.))
-                                    .text_color(p.dim)
+                                    .text_color(p.muted)
                                     .truncate()
-                                    .child(folder.display().to_string()),
+                                    .child(location.clone()),
                             ),
                     )
+                    .tooltip(move |w, cx| {
+                        gpui_component::tooltip::Tooltip::new(location.clone()).build(w, cx)
+                    })
                     .on_click(cx.listener(move |hub, _, _, cx| {
                         hub.model.open_project(path.clone());
                         cx.notify();
-                    })),
-            );
-        }
-        if self.model.prefs.recent.is_empty() {
-            recent = recent.child(div().text_color(p.dim).child("No recent projects"));
-        }
-        let actions = div()
+                    }))
+            }));
+        div()
             .flex()
             .flex_col()
+            .min_h_0()
+            .child(
+                div()
+                    .text_size(ui_px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .pb_2()
+                    .mb_1()
+                    .border_b_1()
+                    .border_color(p.border)
+                    .child("Recent projects"),
+            )
+            .child(list)
+    }
+
+    fn launch_actions(&self, p: Palette, cx: &Context<Self>) -> Div {
+        div()
+            .flex()
+            .flex_none()
+            .flex_wrap()
+            .items_center()
             .gap_2()
-            .w(ui_px(226.))
             .child(
                 Button::Primary
                     .render("open-project", true, p)
-                    .min_h(ui_px(38.))
+                    .h(ui_px(36.))
+                    .px_3()
                     .child(icon("folder", p.on_action))
                     .child("Open project…")
-                    .on_click(cx.listener(|h, _, _, cx| {
-                        h.model.pick_project();
+                    .on_click(cx.listener(|hub, _, _, cx| {
+                        hub.model.pick_project();
                         cx.notify();
                     })),
             )
             .child(
                 Button::Secondary
                     .render("new-project", true, p)
-                    .min_h(ui_px(38.))
-                    .child(icon("plus", p.muted))
+                    .h(ui_px(36.))
+                    .px_3()
+                    .child(icon("plus", p.text))
                     .child("New project…")
-                    .on_click(cx.listener(|h, _, _, cx| {
-                        h.model.new_project();
+                    .on_click(cx.listener(|hub, _, _, cx| {
+                        hub.model.new_project();
                         cx.notify();
                     })),
             )
             .child(
-                button("open-log", "record", "Open recording…", p, cx, |h| {
-                    h.model.open_recording()
+                button("open-log", "record", "Open recording…", p, cx, |hub| {
+                    hub.model.open_recording()
                 })
-                .h(ui_px(38.)),
-            );
+                .h(ui_px(36.)),
+            )
+    }
+
+    pub(super) fn launch(&self, p: Palette, w: &Window, cx: &Context<Self>) -> Div {
+        let scale = self.model.prefs.ui_scale();
+        let width = f32::from(w.viewport_size().width) / scale;
+        let height = f32::from(w.viewport_size().height) / scale;
+        let short = height < 540.;
+        let show_robot = width >= 900. && height >= 440.;
+        let panel_width = (width - 48.).clamp(0., 454.);
+        let content_height = (height - if height < 360. { 80. } else { 100. }).clamp(0., 520.);
+        let preview_width = (width - panel_width - 104.)
+            .min(620.)
+            .min((content_height - 22.) * 1504. / 1140.);
+        let actions = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .w(ui_px(panel_width))
+            .max_h_full()
+            .when_else(short, |el| el.gap_3(), |el| el.gap_7())
+            .child(brand(p.is_light, if short { 32. } else { 40. }))
+            .child(self.launch_actions(p, cx))
+            .child(self.recent_projects(p, cx));
         div()
             .relative()
             .flex()
             .flex_1()
             .min_h_0()
+            .min_w_0()
             .overflow_hidden()
             .items_center()
             .justify_center()
             .child(
                 div()
-                    .id("launcher-content")
-                    .w(ui_px(720.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
                     .max_w_full()
+                    .gap(ui_px((width * 0.055).min(76.)))
+                    .h(ui_px(content_height))
                     .max_h_full()
-                    .overflow_y_scroll()
-                    .py_12()
-                    .px_6()
-                    .child(brand(p.is_light, 32.).mb_8())
-                    .child(
-                        div()
-                            .flex()
-                            .gap_6()
-                            .when(
-                                w.viewport_size().width < ui_px(570.).to_pixels(w.rem_size()),
-                                |el| el.flex_col(),
-                            )
-                            .child(actions)
-                            .child(recent),
-                    ),
+                    .child(actions)
+                    .when(show_robot, |el| el.child(drivetrain(preview_width, p))),
             )
             .child(
                 Button::Quiet
                     .render("launch-settings-btn", true, p)
                     .absolute()
                     .left_3()
-                    .bottom_3()
-                    .size(ui_px(32.))
-                    .px_0()
+                    .bottom_1()
+                    .h(ui_px(32.))
+                    .px_2()
                     .tooltip(|w, cx| {
                         gpui_component::tooltip::Tooltip::new("Settings (Ctrl+,)").build(w, cx)
                     })
                     .child(icon("gear", p.muted))
-                    .on_click(cx.listener(|hub, _, w, cx| {
-                        hub.toggle_settings(w, cx);
-                        cx.notify();
-                    })),
+                    .child("Settings")
+                    .on_click(cx.listener(|hub, _, w, cx| hub.toggle_settings(w, cx))),
             )
             .children(self.launch_titlebar(p, w, cx))
     }
-
     /// Minimal transparent top drag strip with integrated window buttons for the launch screen.
     fn launch_titlebar(&self, p: Palette, w: &Window, cx: &Context<Self>) -> Option<Div> {
         let controls = self.window_controls_layout(w, cx);
