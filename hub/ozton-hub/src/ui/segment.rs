@@ -1,11 +1,17 @@
 //! Segmented control primitives for mutually exclusive choices.
 
 use gpui::{prelude::*, *};
+use gpui_component::{
+    button::{Toggle, ToggleGroup, ToggleVariants as _},
+    Sizable as _, Size,
+};
 
 use super::{interactive, toggled};
 use crate::theme::{ui_px, Palette};
 
 /// Container pill holding 2+ [`segment`] radio options.
+///
+/// Kept as a `Div` because callers pass it to `Form::container` and return `Div`.
 pub(crate) fn segments(p: Palette) -> Div {
     div()
         .flex()
@@ -19,6 +25,9 @@ pub(crate) fn segments(p: Palette) -> Div {
 }
 
 /// Individual radio segment inside [`segments`] or [`SegmentedControl`].
+///
+/// Kept as a `Stateful<Div>` because callers rely on `Form::press`, GPUI `.tooltip`,
+/// and `StatefulInteractiveElement::on_click`.
 pub(crate) fn segment(
     id: impl Into<ElementId>,
     selected: bool,
@@ -95,7 +104,8 @@ impl RenderOnce for SegmentedControl {
     }
 }
 
-/// Compact segmented picker for 2–4 short options bound to a view `V`.
+/// Compact segmented picker for 2–4 short options bound to a view `V`,
+/// backed by `gpui_component::button::ToggleGroup`.
 pub(crate) fn segmented_choices<V: 'static, T: Copy + PartialEq + 'static>(
     id_prefix: &'static str,
     options: &[(T, &'static str)],
@@ -103,13 +113,33 @@ pub(crate) fn segmented_choices<V: 'static, T: Copy + PartialEq + 'static>(
     p: Palette,
     cx: &Context<V>,
     on_select: impl Fn(&mut V, T) + Copy + 'static,
-) -> Div {
-    segments(p).children(options.iter().enumerate().map(|(idx, &(value, label))| {
-        segment((id_prefix, idx), value == current, true, p)
-            .child(label)
-            .on_click(cx.listener(move |view, _, _, cx| {
-                on_select(view, value);
-                cx.notify();
-            }))
-    }))
+) -> ToggleGroup {
+    let values: Vec<T> = options.iter().map(|&(value, _)| value).collect();
+    ToggleGroup::new(id_prefix)
+        .segmented()
+        .single()
+        .outline()
+        .with_size(Size::Medium)
+        .children(options.iter().enumerate().map(|(idx, &(value, label))| {
+            let selected = value == current;
+            Toggle::new((id_prefix, idx))
+                .checked(selected)
+                .label(label)
+                .text_size(ui_px(12.))
+                .line_height(ui_px(16.))
+                .font_weight(FontWeight::MEDIUM)
+                .border_color(p.border)
+                .bg(if selected { p.raised } else { p.bg })
+                .text_color(if selected { p.text } else { p.muted })
+        }))
+        .on_click(cx.listener(move |view, states: &Vec<bool>, _, cx| {
+            if let Some(idx) = states.iter().position(|&on| on) {
+                if let Some(&value) = values.get(idx) {
+                    if value != current {
+                        on_select(view, value);
+                        cx.notify();
+                    }
+                }
+            }
+        }))
 }
