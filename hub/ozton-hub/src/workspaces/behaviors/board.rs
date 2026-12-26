@@ -2,6 +2,7 @@ use super::*;
 impl Hub {
     pub(super) fn graph_board(
         &self,
+        board_width: f32,
         p: Palette,
         active: &[String],
         mut item_form: Option<Div>,
@@ -36,9 +37,9 @@ impl Hub {
         }
         if editor.nodes().is_empty() {
             let msg = if editor.name.is_empty() {
-                "Choose + New profile above to get started."
+                "Choose New profile above to get started."
             } else {
-                "Use Shift+A to add a condition or action."
+                "Right-click or choose Add node to build a behavior."
             };
             board = board.child(
                 div()
@@ -90,6 +91,7 @@ impl Hub {
                         cx.stop_propagation();
                     }
                     h.focus.focus(w, cx);
+                    h.context_menu = None;
                     let ed = &mut h.model.behaviors;
                     ed.down(
                         ed.view.local(e.position),
@@ -145,6 +147,9 @@ impl Hub {
             .min_h_0()
             .overflow_hidden()
             .child(board)
+            .child(self.properties_toggle_button(board_width, p, cx))
+            .children(self.canvas_error_pill(p))
+            .child(self.floating_node_toolbar(board_width, p, cx))
             .when_some(view.menu, |el, menu| el.child(self.add_menu(menu, p, cx)))
     }
 }
