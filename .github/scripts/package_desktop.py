@@ -55,7 +55,7 @@ def smoke(binaries, version):
         env.pop("OZTON_FIRMWARE_PATH", None)
         project = Path(cwd) / "Robot Project"
         subprocess.run(
-            [cli, "init", project, "Release smoke test"], cwd=cwd, env=env, check=True
+            [cli, "init", project, "Release smoke test", "drivetrain"], cwd=cwd, env=env, check=True
         )
         for source in (
             "Cargo.toml",
@@ -63,7 +63,7 @@ def smoke(binaries, version):
             "simulation/ozton-sim/Cargo.toml",
         ):
             installed = data / "sdk" / source
-            vendored = project / "vendor/ozton" / source
+            vendored = project / f"vendor/ozton-{version}" / source
             if (
                 not installed.is_file()
                 or not vendored.is_file()

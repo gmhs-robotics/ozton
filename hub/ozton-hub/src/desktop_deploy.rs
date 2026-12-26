@@ -478,7 +478,9 @@ impl Deployment {
 
 impl App {
     pub(crate) fn build_blocked(&self) -> Option<&'static str> {
-        if self.terminal.busy() {
+        if self.updating_sdk {
+            Some("Wait for the project SDK update to finish")
+        } else if self.terminal.busy() {
             Some("Wait for the terminal command to finish")
         } else if self.sim_building() {
             Some("Wait for the simulation build to finish")

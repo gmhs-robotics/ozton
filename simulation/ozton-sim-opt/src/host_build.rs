@@ -243,7 +243,9 @@ fn find_sim_sdk_dir(root: &Path, manifest: &toml::Table) -> Result<PathBuf, OptE
             source.join("hub/ozton-sim"),
         ]
     });
-    let candidates = project_locations.chain(configured).chain([
+    let installed =
+        ozton_analysis::project::installed_sdk().map(|sdk| sdk.join("simulation/ozton-sim"));
+    let candidates = project_locations.chain(configured).chain(installed).chain([
         root.join("simulation/ozton-sim"),
         root.join("ozton/simulation/ozton-sim"),
         root.join("../ozton/simulation/ozton-sim"),
@@ -253,7 +255,7 @@ fn find_sim_sdk_dir(root: &Path, manifest: &toml::Table) -> Result<PathBuf, OptE
     candidates
         .into_iter()
         .find(|path| path.join("Cargo.toml").is_file())
-        .ok_or_else(|| OptError::Sim("Could not locate simulation/ozton-sim crate".into()))
+        .ok_or_else(|| OptError::Sim("Cannot find the simulation SDK. Reinstall Hub or set OZTON_SIM_SDK_PATH to simulation/ozton-sim.".into()))
 }
 
 fn host_target_triple() -> Result<&'static str, OptError> {

@@ -106,6 +106,15 @@ pub fn read_scene(path: &Path) -> Result<Config, String> {
 }
 
 pub fn init(root: &Path, name: String) -> Result<Value, String> {
+    initialize(root, name, false)
+}
+
+/// Start with the working CAD, autonomous routine and controller mapping.
+pub fn init_drivetrain(root: &Path, name: String) -> Result<Value, String> {
+    initialize(root, name, true)
+}
+
+fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, String> {
     let p = Project::new(name);
     let warnings = p.validate()?;
     let path = root.join("ozton.json");
@@ -114,6 +123,9 @@ pub fn init(root: &Path, name: String) -> Result<Value, String> {
     }
     let metadata = serde_json::to_vec_pretty(&p).map_err(|e| e.to_string())?;
     match fs::symlink_metadata(root.join("Cargo.toml")) {
+        Ok(_) if drivetrain => {
+            return Err("Choose an empty folder for the drivetrain example".into())
+        }
         Ok(_) => {
             crate::deploy::discover(root)?;
             for folder in ["runs", "cad"] {
@@ -122,7 +134,7 @@ pub fn init(root: &Path, name: String) -> Result<Value, String> {
             super::starter::write_new(&path, &metadata).map_err(|e| e.to_string())?;
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            super::starter::create(root, &p.name, &metadata)?;
+            super::starter::create(root, &p.name, &metadata, drivetrain)?;
         }
         Err(e) => return Err(e.to_string()),
     }

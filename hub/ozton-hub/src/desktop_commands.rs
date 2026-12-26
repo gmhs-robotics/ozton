@@ -50,12 +50,7 @@ impl Action {
 
     pub(crate) fn enabled(self, app: &App) -> bool {
         match self {
-            Self::New => {
-                !app.busy()
-                    && !app.dirty
-                    && !app.description.has_changes()
-                    && !app.behaviors.dirty()
-            }
+            Self::New => !app.busy() && !app.has_changes(),
             Self::Open => !app.busy(),
             Self::CloseProject => app.project.is_some() && !app.busy() && !app.field.usb_active(),
             Self::Save => app.project.is_some() && app.dirty,
@@ -105,6 +100,7 @@ impl App {
             return;
         }
         self.new_name = "New robot".into();
+        self.new_drivetrain = true;
         self.show_new = true;
     }
 
@@ -143,8 +139,15 @@ impl App {
             });
         } else if self.show_new {
             ui.heading("Create robot project");
-            ui.label("Choose an empty folder to start a robot or an existing Rust application.");
             ui.text(&mut self.new_name, "Robot name");
+            ui.toggle(&mut self.new_drivetrain, "Include the 28002A drivetrain");
+            if self.new_drivetrain {
+                ui.weak("Choose an empty folder. Drive the six-motor robot in Practice or run its autonomous routine.");
+            } else {
+                ui.weak(
+                    "Choose an empty folder for a blank robot or select an existing Rust project.",
+                );
+            }
             let choose_folder = ui.dialog_actions(|ui| {
                 if ui.button("Cancel") {
                     self.show_new = false;
@@ -157,14 +160,18 @@ impl App {
             });
             if choose_folder {
                 if let Some(root) = rfd::FileDialog::new().pick_folder() {
-                    match project::init(&root, self.new_name.trim().into()) {
+                    let init = if self.new_drivetrain {
+                        project::init_drivetrain
+                    } else {
+                        project::init
+                    };
+                    match init(&root, self.new_name.trim().into()) {
                         Ok(_) => {
                             self.show_new = false;
                             self.open_project(root);
                             self.page = Page::Robot;
                         }
                         Err(error) => {
-                            self.show_new = false;
                             self.fail(error);
                         }
                     }
