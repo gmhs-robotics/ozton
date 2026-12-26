@@ -35,6 +35,9 @@ def student_workflow(cli: Path, folder: Path) -> Path:
 
     recording = folder / result["log_path"]
     session, = run("inspect", recording)["sessions"]
+    first = run("query", recording, "0", "ROBOT_POSE", "0", "0", "0", "1")["items"]
+    if not first or first[0]["timestamp_us"] != 0:
+        raise RuntimeError("Replay has no starting pose at zero")
     counts = session["record_counts"]
     if (session["errors"] or session["recording_loss"]
             or any(session["recording_integrity"].values())
@@ -63,6 +66,13 @@ def student_workflow(cli: Path, folder: Path) -> Path:
         raise RuntimeError("The staged build disappeared after reopening the project")
     if run("verify-build", project, staged["id"]) != staged:
         raise RuntimeError("Staged firmware changed before upload")
+    lock = project / "Cargo.lock"
+    pinned = lock.read_bytes()
+    logged = run("build", project, "logging")
+    if not logged["logging"] or logged["id"] == staged["id"]:
+        raise RuntimeError("The logging build replaced the competition build")
+    if lock.read_bytes() != pinned or run("verify-build", project, staged["id"]) != staged:
+        raise RuntimeError("Rebuilding changed the firmware lock or a previous artifact")
     print(f"Verified {staged['bytes']} bytes of competition firmware.")
     return project
 

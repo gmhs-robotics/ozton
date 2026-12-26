@@ -80,7 +80,9 @@ cargo run --locked -p ozton-hub
 
 Open **Settings → About** to see the installed Hub version, find releases, or install Rust. Packaged builds copy the SDK into each new project under `vendor/ozton-<version>`. You can move the project and keep using the same SDK after updating Hub.
 
-When a compatible stable SDK is available in your installed Hub, **Settings → Firmware → Project SDK → Update SDK** installs it alongside the previous version. Review the Cargo manifest and lockfile changes and rebuild before running the new version on a V5 Brain. Hub leaves custom dependencies alone.
+When a compatible stable SDK is available, choose **Settings → Firmware → Project SDK → Update SDK**. Hub keeps the previous SDK, updates the dependency in `Cargo.toml` and asks Cargo to refresh an existing `Cargo.lock`. Stay online if the update needs new dependencies. If Cargo cannot resolve them, Hub restores the previous configuration.
+
+The project's Rust toolchain stays paired with its SDK. Hub updates the starter's unchanged `rust-toolchain.toml` when required and leaves custom pins for you to review. Review the changed files and rebuild before running the new version on a V5 Brain.
 
 A development build uses the local Ozton checkout. Set `OZTON_FIRMWARE_PATH` to another checkout’s `robot/ozton` directory to use it for new development projects. The simulator resolves the corresponding SDK from the dependency path.
 
