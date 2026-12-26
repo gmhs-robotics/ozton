@@ -14,8 +14,11 @@ let
   icon = ../ios/OztonHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png;
   source = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../rust-toolchain.toml ../hub ../simulation ../common ../robot ../examples/drivetrain-28002a ../examples/first_robot.rs ../examples/field_swift.rs ../docs/public/assets/lockup.svg ../docs/public/assets/lockup-light.svg icon ];
+    fileset = lib.fileset.unions [ ../Cargo.toml ../Cargo.lock ../README.md ../LICENSE-APACHE.md ../LICENSE-MIT.md ../rust-toolchain.toml ../hub ../simulation ../common ../robot ../examples/drivetrain-28002a ../examples/first_robot.rs ../examples/field_swift.rs ../docs/public/assets/lockup.svg ../docs/public/assets/lockup-light.svg icon ];
   };
+  sdk = pkgs.runCommand "ozton-project-sdk" { } ''
+    ${pkgs.python3}/bin/python3 ${../.github/scripts/stage_sdk.py} --filtered-source ${source} "$out"
+  '';
   # The installed host tools also compile project firmware and simulation binaries.
   tools = with pkgs; [ git pkg-config stdenv.cc rustToolchain ];
 in
@@ -23,6 +26,7 @@ rustPlatform.buildRustPackage {
   pname = "ozton-hub";
   version = (builtins.fromTOML (builtins.readFile ../Cargo.toml)).workspace.package.version;
   src = source;
+  passthru.sdk = sdk;
 
   cargoLock.lockFile = ../Cargo.lock;
   cargoBuildFlags = [ "-p" "ozton-hub" "-p" "ozton-cli" ];
@@ -34,6 +38,7 @@ rustPlatform.buildRustPackage {
 
   postInstall = ''
     install -d "$out/share/ozton-hub/themes"
+    ln -s ${sdk} "$out/share/ozton-hub/sdk"
     cp ${source}/hub/ozton-hub/themes/*.toml "$out/share/ozton-hub/themes/"
 
     for executable in ozton-hub ozton-cli; do
@@ -41,7 +46,6 @@ rustPlatform.buildRustPackage {
         --prefix PATH : ${lib.makeBinPath tools} \
         --prefix LD_LIBRARY_PATH : /run/opengl-driver/lib:${lib.makeLibraryPath replayLibraries} \
         --prefix PKG_CONFIG_PATH : ${replayPkgConfigPath} \
-        --set-default OZTON_SIM_SDK_PATH ${source}/simulation/ozton-sim \
         --set-default OZTON_THEMES_DIR "$out/share/ozton-hub/themes"
     done
 
