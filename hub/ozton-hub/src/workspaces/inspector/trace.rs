@@ -1,7 +1,11 @@
 //! Tab 1: Chrome DevTools-style Ozton Execution & Call Waterfall.
 
 use gpui::{prelude::*, *};
-use gpui_component::input::{Input, InputState};
+use gpui_component::{
+    button::{Button, ButtonCustomVariant, ButtonVariants},
+    input::{Input, InputState},
+    Sizable,
+};
 
 use super::{
     profiler_model::{AutonFault, FaultSeverity},
@@ -12,7 +16,7 @@ use super::{
 use crate::{
     shell::Hub,
     theme::{self, ui_px, Palette},
-    ui::{icons::icon_sized, interactive, Button, ButtonSize},
+    ui::{icons::icon_sized, interactive},
 };
 
 const LABEL_COL_W: f32 = 228.0;
@@ -505,7 +509,8 @@ pub(super) fn render_trace_tab(
 
     // --- Bottom Call Detail Drawer ---
     let selected_span = selected_id.and_then(|id| trace.spans.get(id));
-    let drawer = selected_span.map(|span| render_detail_drawer(span, tab_id, owner, this_weak, p));
+    let drawer =
+        selected_span.map(|span| render_detail_drawer(span, tab_id, owner, this_weak, p, cx));
 
     div()
         .flex_1()
@@ -527,6 +532,7 @@ fn render_detail_drawer(
     owner: WeakEntity<Hub>,
     this_weak: WeakEntity<TechInspectorWindow>,
     p: Palette,
+    cx: &App,
 ) -> Div {
     let col = lane_color(span.lane, span.status, p);
     let jump_t = span.start_s;
@@ -713,23 +719,45 @@ fn render_detail_drawer(
                         .items_center()
                         .gap_1p5()
                         .child(
-                            Button::Secondary
-                                .builder("trace-jump-ts", p)
-                                .size(ButtonSize::Xs)
-                                .left_icon("arrow_right")
-                                .label("Jump to timestamp")
-                                .into_div()
+                            Button::new("trace-jump-ts")
+                                .small()
+                                .compact()
+                                .custom(
+                                    ButtonCustomVariant::new(cx)
+                                        .color(p.raised.into())
+                                        .foreground(p.text.into())
+                                        .hover_foreground(p.text.into())
+                                        .hover(p.raised.blend(p.text.opacity(0.08)).into())
+                                        .active(p.raised.blend(p.text.opacity(0.14)).into()),
+                                )
+                                .border_1()
+                                .border_color(p.border)
+                                .accessibility_label("Jump to timestamp")
+                                .tooltip("Jump Field playhead to the start of this span")
+                                .child(icon_sized("arrow_right", p.muted, 13.))
+                                .child("Jump to timestamp")
                                 .on_click(move |_, _, cx| {
                                     seek_field(&owner, tab_id, jump_t, cx);
                                 }),
                         )
                         .child(
-                            Button::Quiet
-                                .builder("trace-close-drawer", p)
-                                .size(ButtonSize::IconSm)
-                                .left_icon("close")
-                                .aria_label("Close detail drawer")
-                                .into_div()
+                            Button::new("trace-close-drawer")
+                                .small()
+                                .compact()
+                                .w(ui_px(26.))
+                                .h(ui_px(26.))
+                                .px_0()
+                                .custom(
+                                    ButtonCustomVariant::new(cx)
+                                        .color(rgba(0).into())
+                                        .foreground(p.muted.into())
+                                        .hover_foreground(p.text.into())
+                                        .hover(p.raised.into())
+                                        .active(p.raised.blend(p.text.opacity(0.08)).into()),
+                                )
+                                .accessibility_label("Close detail drawer")
+                                .tooltip("Close detail drawer")
+                                .child(icon_sized("close", p.muted, 13.))
                                 .on_click(move |_, _, cx| {
                                     this_weak
                                         .update(cx, |win, cx| {
