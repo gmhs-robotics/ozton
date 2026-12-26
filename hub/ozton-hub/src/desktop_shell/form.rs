@@ -163,6 +163,18 @@ impl<'a, 'b> Form<'a, 'b> {
         self.press(key, enabled, node)
     }
 
+    /// Bind a custom control to this form's focus, enabled state and scoped action queue.
+    #[track_caller]
+    pub(crate) fn custom_action(
+        &mut self,
+        id: impl Hash,
+        build: impl FnOnce(ElementId, bool) -> Stateful<Div>,
+    ) -> bool {
+        let key = self.key(id);
+        let node = build(("custom", key).into(), self.enabled);
+        self.press(key, self.enabled, node)
+    }
+
     fn press(&mut self, key: u64, enabled: bool, node: Stateful<Div>) -> bool {
         let node = node.when(enabled, |el| {
             el.on_click(
