@@ -12,10 +12,10 @@ use ozton_sim_core::protocol::{
 use ozton_sim_opt::recording::SimulationClock;
 
 use super::{SimStatus, SimView};
-use crate::desktop_capture::Recording;
+use crate::desktop_capture::SimulationRecording;
 
 pub(super) struct Capture {
-    pub file: Recording,
+    pub file: SimulationRecording,
 }
 
 impl Capture {
@@ -27,7 +27,7 @@ impl Capture {
         let mut source = Vec::new();
         clock.encode_source(&mut source)?;
         Ok(Self {
-            file: Recording::open_simulation(path, view, &source)?,
+            file: SimulationRecording::open(path, view, &source)?,
         })
     }
 }
