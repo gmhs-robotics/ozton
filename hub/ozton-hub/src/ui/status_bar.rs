@@ -42,22 +42,8 @@ impl StatusBar {
         self
     }
 
-    pub(crate) fn left_children(
-        mut self,
-        items: impl IntoIterator<Item = impl IntoElement>,
-    ) -> Self {
-        self.left
-            .extend(items.into_iter().map(IntoElement::into_any_element));
-        self
-    }
-
     pub(crate) fn center(mut self, item: impl IntoElement) -> Self {
         self.center = Some(item.into_any_element());
-        self
-    }
-
-    pub(crate) fn right(mut self, item: impl IntoElement) -> Self {
-        self.right.push(item.into_any_element());
         self
     }
 

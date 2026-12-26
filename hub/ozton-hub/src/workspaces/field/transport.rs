@@ -48,7 +48,7 @@ impl Hub {
                    kind: Button,
                    command: Command| {
             let focus = focus_pane.clone();
-            kind.render(elem_id, true, p)
+            kind.component(elem_id, true, p)
                 .when(label.is_empty(), |el| el.w(ui_px(32.)).px_0())
                 .child(icon(
                     glyph,
@@ -140,8 +140,8 @@ impl Hub {
                     Button::Quiet,
                     Command::Replay(id, ReplayCommand::ResetPosition),
                 )
-                .aria_label("Rewind")
-                .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Rewind (0)").build(w, cx)),
+                .accessibility_label("Rewind")
+                .tooltip("Rewind (0)"),
             )
             .child(
                 btn(
@@ -151,10 +151,8 @@ impl Hub {
                     Button::Primary,
                     Command::Replay(id, ReplayCommand::TogglePlay),
                 )
-                .aria_label("Play or pause")
-                .tooltip(|w, cx| {
-                    gpui_component::tooltip::Tooltip::new("Play or pause (Space)").build(w, cx)
-                }),
+                .accessibility_label("Play or pause")
+                .tooltip("Play or pause (Space)"),
             )
             .child(clock(r.t).id(("replay-position", id)).when(compact, |el| {
                 el.tooltip(move |w, cx| {
@@ -184,10 +182,8 @@ impl Hub {
             })
             .child(
                 Button::Secondary
-                    .render(("speed", id), true, p)
-                    .tooltip(|w, cx| {
-                        gpui_component::tooltip::Tooltip::new("Change playback speed").build(w, cx)
-                    })
+                    .component(("speed", id), true, p)
+                    .tooltip("Change playback speed")
                     .child(format!("{}×", r.rate()))
                     .on_click(cx.listener(move |hub, _, window, cx| {
                         speed_focus(hub, window, cx);

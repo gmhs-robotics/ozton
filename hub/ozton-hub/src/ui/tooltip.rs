@@ -46,3 +46,17 @@ pub(crate) fn tooltip_with_kbd(
             .build(w, cx)
     }
 }
+
+/// Shortcuts for Kit controls that accept text-only tooltips.
+pub(crate) fn shortcut_hint(
+    label: impl Into<SharedString>,
+    shortcut: impl AsRef<str>,
+) -> SharedString {
+    let label = label.into();
+    let shortcut = shortcut.as_ref();
+    if shortcut.is_empty() {
+        label
+    } else {
+        format!("{label} ({shortcut})").into()
+    }
+}

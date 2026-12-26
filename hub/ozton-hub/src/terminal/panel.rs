@@ -112,7 +112,7 @@ impl Hub {
                 )))
                 .child(
                     Button::Quiet
-                        .render("term-cancel-deploy", true, p)
+                        .component("term-cancel-deploy", true, p)
                         .text_color(p.danger)
                         .child("Cancel")
                         .on_click(cx.listener(move |hub, _, _, cx| {

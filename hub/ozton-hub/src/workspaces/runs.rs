@@ -282,7 +282,7 @@ impl Hub {
                 .gap_1p5()
                 .child(
                     Button::Destructive
-                        .render("runs-cleanup-confirm", true, p)
+                        .component("runs-cleanup-confirm", true, p)
                         .child(format!("Delete {deletable_count} recording(s)"))
                         .on_click(cx.listener(|hub, _, window, cx| {
                             hub.dispatch(Command::Recordings(LibraryCommand::CleanUp), window, cx);
@@ -354,7 +354,7 @@ impl Hub {
                     .gap_2()
                     .child(
                         Button::Primary
-                            .render("runs-open-dialog", !busy, p)
+                            .component("runs-open-dialog", !busy, p)
                             .when(!busy, |el| {
                                 el.on_click(cx.listener(|hub, _, w, cx| {
                                     let before = hub.model.field.pending_recordings.len();
@@ -410,7 +410,7 @@ impl Hub {
 
         let sort_option = |id: &'static str, label: &'static str, val: RunSort| {
             let active = sort == val;
-            controls::segment(id, active, true, p)
+            controls::segment(id, active, true)
                 .child(label)
                 .on_click(cx.listener(move |hub, _, _, cx| {
                     hub.runs_sort = val;
@@ -563,7 +563,7 @@ impl Hub {
                                 .when(confirming, |el| {
                                     el.child(
                                         Button::Destructive
-                                            .render(("run-del-confirm", idx), true, p)
+                                            .component(("run-del-confirm", idx), true, p)
                                             .child("Confirm delete")
                                             .on_click(cx.listener(move |hub, _, window, cx| {
                                                 cx.stop_propagation();
@@ -599,15 +599,11 @@ impl Hub {
                                         |el| {
                                             el.child(
                                                 Button::Quiet
-                                                    .render(("run-del", idx), true, p)
+                                                    .component(("run-del", idx), true, p)
                                                     .w(ui_px(32.))
                                                     .px_0()
-                                                    .tooltip(|w, cx| {
-                                                        gpui_component::tooltip::Tooltip::new(
-                                                            "Delete recording",
-                                                        )
-                                                        .build(w, cx)
-                                                    })
+                                                    .accessibility_label("Delete recording")
+                                                    .tooltip("Delete recording")
                                                     .child(icon("trash", p.danger))
                                                     .on_click(cx.listener(
                                                         move |hub, _, window, cx| {
@@ -724,9 +720,9 @@ fn toolbar_btn(
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Secondary
-        .render(id, enabled, p)
+        .component(id, enabled, p)
         .when(enabled, |el| {
             el.on_click(cx.listener(move |hub, _, w, cx| {
                 on_click(hub, w, cx);
@@ -744,9 +740,9 @@ fn ghost_btn(
     p: Palette,
     cx: &Context<Hub>,
     command: Command,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Quiet
-        .render(id, true, p)
+        .component(id, true, p)
         .when(label.is_empty(), |el| el.w(ui_px(32.)).px_0())
         .child(icon(glyph, p.dim))
         .when(!label.is_empty(), |el| el.child(label))

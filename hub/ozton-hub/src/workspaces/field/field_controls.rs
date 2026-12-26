@@ -30,7 +30,7 @@ use crate::{
         loader_id_for, parse_override_details, plan_summary, station_name, FieldActionOutcome,
     },
     theme::{mono_font, ui_px, Palette},
-    ui::{icons::icon_sized, segment, segments, tooltip, tooltip_with_kbd, Button, ButtonSize},
+    ui::{icons::icon_sized, segment, segments, tooltip, Button, ButtonSize},
     workspaces::robot::project_point,
 };
 
@@ -112,11 +112,6 @@ pub(crate) fn overlay(
         } else {
             control.hint.clone()
         };
-        let variant = if is_selected {
-            Button::Selected
-        } else {
-            Button::Secondary
-        };
         layer = layer
             .child(
                 div()
@@ -132,8 +127,15 @@ pub(crate) fn overlay(
                     }),
             )
             .child(
-                variant
-                    .render((key, id), true, p)
+                crate::ui::interactive(div().id((key, id)), p)
+                    .role(Role::Button)
+                    .aria_selected(is_selected)
+                    .flex()
+                    .items_center()
+                    .border_1()
+                    .border_color(if is_selected { p.accent } else { p.border })
+                    .bg(if is_selected { p.panel } else { p.raised })
+                    .text_color(p.text)
                     .min_h(px(pill_h))
                     .px_1p5()
                     .absolute()
@@ -388,14 +390,17 @@ fn anchored_popover(
     Some((card, pop_rect))
 }
 
-fn close_button(id: u64, p: Palette, cx: &Context<Hub>) -> Stateful<Div> {
+fn close_button(id: u64, p: Palette, cx: &Context<Hub>) -> gpui_component::button::Button {
     Button::Quiet
-        .builder(("field-popover-close", id), p)
-        .size(ButtonSize::IconSm)
-        .left_icon("close")
-        .aria_label("Close field control popover")
-        .tooltip_with_kbd("Close", "Esc")
-        .into_div()
+        .icon_component(
+            ("field-popover-close", id),
+            ButtonSize::IconSm,
+            true,
+            p,
+            "close",
+        )
+        .accessibility_label("Close field control popover")
+        .tooltip(crate::ui::shortcut_hint("Close", "Esc"))
         .on_click(cx.listener(move |hub, _, _, cx| {
             cx.stop_propagation();
             if let Some(pane) = hub.views.get_mut(&id) {

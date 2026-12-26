@@ -184,14 +184,14 @@ fn nearby_loader_button(
     controls: &Controls,
     p: Palette,
     cx: &Context<Hub>,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     let nearest = nearest_alliance_loader(point_xy, controls.west);
     let end = FieldPickTarget::Loader(nearest)
         .loader_end()
         .unwrap_or(Loader::North);
     let label = format!("Control {}", station_name(end, controls.west));
     Button::Secondary
-        .render_sized(("field-jump-loader", id), ButtonSize::Sm, true, p)
+        .component_sized(("field-jump-loader", id), ButtonSize::Sm, true, p)
         .w_full()
         .gap_1p5()
         .child(icon_sized("sliders", p.muted, 13.))

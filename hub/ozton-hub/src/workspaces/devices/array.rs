@@ -170,7 +170,7 @@ impl Hub {
                             )
                             .child(
                                 Button::Secondary
-                                    .render_sized(
+                                    .component_sized(
                                         ("devices-phone-open", idx),
                                         ButtonSize::Sm,
                                         true,
@@ -314,12 +314,12 @@ impl Hub {
 
             let record_btn = if is_fusing {
                 Button::Secondary
-                    .render("devices-combined-fusing", false, p)
+                    .component("devices-combined-fusing", false, p)
                     .child(icon("layers", p.muted))
                     .child("Fusing recordings…")
             } else if is_recording {
                 Button::Destructive
-                    .render("devices-combined-stop", true, p)
+                    .component("devices-combined-stop", true, p)
                     .child(icon("stop", p.on_danger))
                     .child("Stop & Fuse Recording")
                     .on_click(cx.listener(|hub, _, window, cx| {
@@ -331,7 +331,7 @@ impl Hub {
                     }))
             } else {
                 Button::Primary
-                    .render("devices-combined-start", can_record, p)
+                    .component("devices-combined-start", can_record, p)
                     .child(icon("record", p.on_action))
                     .child("Start Combined Recording")
                     .on_click(cx.listener(|hub, _, window, cx| {
@@ -344,7 +344,7 @@ impl Hub {
             };
 
             let open_combined_btn = Button::Secondary
-                .render("devices-open-combined-field", true, p)
+                .component("devices-open-combined-field", true, p)
                 .child(icon("field", p.accent))
                 .child("Open Combined View in Field")
                 .on_click(cx.listener(move |hub, _, w, cx| {
@@ -407,7 +407,7 @@ impl Hub {
                     )
                     .child(
                         Button::Quiet
-                            .render("devices-open-last-fused", true, p)
+                            .component("devices-open-last-fused", true, p)
                             .child(icon("record", p.accent))
                             .child("Open in Field")
                             .on_click(cx.listener(move |hub, _, window, cx| {

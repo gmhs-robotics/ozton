@@ -73,10 +73,8 @@ pub(super) fn loader_popover(
             )
             .child(
                 Button::Secondary
-                    .builder(("switch-own-loader", id), p)
-                    .size(ButtonSize::Sm)
+                    .component_sized(("switch-own-loader", id), ButtonSize::Sm, true, p)
                     .label(format!("Control {own_name}"))
-                    .into_div()
                     .w_full()
                     .on_click(cx.listener(move |hub, _, window, cx| {
                         cx.stop_propagation();
@@ -121,23 +119,18 @@ pub(super) fn loader_popover(
         .into_iter()
         .enumerate()
         .map(|(i, (lift, label, tip, kbd))| {
-            segment(
-                ("field-lift", id * 8 + i as u64),
-                active_lift == lift,
-                true,
-                p,
-            )
-            .flex_1()
-            .child(label)
-            .tooltip(tooltip_with_kbd(tip, keybindings.display_for(kbd), p))
-            .on_click(cx.listener(move |hub, _, window, cx| {
-                cx.stop_propagation();
-                hub.dispatch(
-                    Command::SimField(id, SimFieldCommand::SetLift(end, lift)),
-                    window,
-                    cx,
-                );
-            }))
+            segment(("field-lift", id * 8 + i as u64), active_lift == lift, true)
+                .flex_1()
+                .child(label)
+                .tooltip(crate::ui::shortcut_hint(tip, keybindings.display_for(kbd)))
+                .on_click(cx.listener(move |hub, _, window, cx| {
+                    cx.stop_propagation();
+                    hub.dispatch(
+                        Command::SimField(id, SimFieldCommand::SetLift(end, lift)),
+                        window,
+                        cx,
+                    );
+                }))
         }),
     );
 
@@ -160,28 +153,23 @@ pub(super) fn loader_popover(
         .enumerate()
         .map(|(i, (station, label, tip, kbd))| {
             let target_lid = loader_id_for(station, c.west);
-            segment(
-                ("field-station", id * 4 + i as u64),
-                end == station,
-                true,
-                p,
-            )
-            .flex_1()
-            .min_h(ui_px(22.))
-            .text_size(ui_px(11.5))
-            .child(label)
-            .tooltip(tooltip_with_kbd(tip, keybindings.display_for(kbd), p))
-            .on_click(cx.listener(move |hub, _, window, cx| {
-                cx.stop_propagation();
-                hub.dispatch(
-                    Command::SimField(
-                        id,
-                        SimFieldCommand::Select(FieldPickTarget::Loader(target_lid), true),
-                    ),
-                    window,
-                    cx,
-                );
-            }))
+            segment(("field-station", id * 4 + i as u64), end == station, true)
+                .flex_1()
+                .min_h(ui_px(22.))
+                .text_size(ui_px(11.5))
+                .child(label)
+                .tooltip(crate::ui::shortcut_hint(tip, keybindings.display_for(kbd)))
+                .on_click(cx.listener(move |hub, _, window, cx| {
+                    cx.stop_propagation();
+                    hub.dispatch(
+                        Command::SimField(
+                            id,
+                            SimFieldCommand::Select(FieldPickTarget::Loader(target_lid), true),
+                        ),
+                        window,
+                        cx,
+                    );
+                }))
         }),
     );
 
@@ -196,14 +184,12 @@ pub(super) fn loader_popover(
     if pending > 0 {
         content = content.child(
             Button::Destructive
-                .builder(("field-cancel-pending", id), p)
-                .size(ButtonSize::Sm)
+                .component_sized(("field-cancel-pending", id), ButtonSize::Sm, true, p)
                 .label(format!("Cancel {pending} pending"))
-                .tooltip_with_kbd(
+                .tooltip(crate::ui::shortcut_hint(
                     "Cancel pending drops",
                     keybindings.display_for(ShortcutAction::CancelLoaderDrop),
-                )
-                .into_div()
+                ))
                 .w_full()
                 .on_click(cx.listener(move |hub, _, window, cx| {
                     cx.stop_propagation();
@@ -241,7 +227,7 @@ pub(super) fn loader_popover(
         };
         stock_row = stock_row.child(
             Button::Secondary
-                .render_sized(
+                .component_sized(
                     ("field-drop-pin", id * 8 + idx_pin as u64),
                     ButtonSize::Xs,
                     enabled,
@@ -258,7 +244,7 @@ pub(super) fn loader_popover(
                         .text_color(if enabled { p.muted } else { p.dim })
                         .child(count.to_string()),
                 )
-                .tooltip(tooltip(tip))
+                .tooltip(tip)
                 .when(enabled, |el| {
                     el.on_click(cx.listener(move |hub, _, window, cx| {
                         cx.stop_propagation();
@@ -285,7 +271,7 @@ pub(super) fn loader_popover(
     };
     stock_row = stock_row.child(
         Button::Secondary
-            .render_sized(("field-drop-cup", id), ButtonSize::Xs, cup_enabled, p)
+            .component_sized(("field-drop-cup", id), ButtonSize::Xs, cup_enabled, p)
             .flex_1()
             .min_w(ui_px(52.))
             .gap_1()
@@ -304,7 +290,7 @@ pub(super) fn loader_popover(
                     .text_color(if cup_enabled { p.muted } else { p.dim })
                     .child(c.cups.to_string()),
             )
-            .tooltip(tooltip(cup_tip))
+            .tooltip(cup_tip)
             .when(cup_enabled, |el| {
                 el.on_click(cx.listener(move |hub, _, window, cx| {
                     cx.stop_propagation();
@@ -333,15 +319,12 @@ pub(super) fn loader_popover(
 
     content = content.child(stock_row).child(
         Button::Primary
-            .builder(("field-drop-plan", id), p)
-            .size(ButtonSize::Sm)
-            .enabled(drop_enabled)
+            .component_sized(("field-drop-plan", id), ButtonSize::Sm, drop_enabled, p)
             .label(drop_label)
-            .tooltip_with_kbd(
+            .tooltip(crate::ui::shortcut_hint(
                 "Drop current load plan",
                 keybindings.display_for(ShortcutAction::DropLoaderPlan),
-            )
-            .into_div()
+            ))
             .w_full()
             .when(drop_enabled, |el| {
                 el.on_click(cx.listener(move |hub, _, window, cx| {

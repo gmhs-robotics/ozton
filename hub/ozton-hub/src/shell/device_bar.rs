@@ -1,11 +1,12 @@
 //! V5 status and connection details.
 mod inputs;
+use gpui_component::{button::ButtonGroup, Selectable as _};
 use ozton_v5::{ControllerLink, DeviceKind};
 
 use super::*;
 use crate::{
     theme::ui_px,
-    ui::{icons::icon_sized, tooltip, Button, ButtonGroup, ButtonSize},
+    ui::{icons::icon_sized, Button, ButtonSize},
 };
 
 fn battery_color(pct: u8, p: Palette) -> Rgba {
@@ -28,7 +29,7 @@ fn channel_label(ch: u8) -> String {
 }
 
 impl Hub {
-    pub(super) fn device_bar(&self, p: Palette, compact: bool, cx: &Context<Self>) -> Div {
+    pub(super) fn device_bar(&self, p: Palette, compact: bool, cx: &Context<Self>) -> ButtonGroup {
         let (phone_listening, phone_recent_poll) = self.model.field.companion_sync_status();
         let phone_publishers = self.model.field.companion_publisher_count();
         let phone_active = phone_publishers > 0 || phone_recent_poll;
@@ -162,12 +163,14 @@ impl Hub {
                     label: String,
                     aria: &'static str,
                     tip: String| {
-            ButtonGroup::item_sized(Button::Quiet, id, ButtonSize::Sm, true, p)
-                .aria_label(aria)
+            Button::Quiet
+                .component_sized(id, ButtonSize::Sm, true, p)
+                .accessibility_label(aria)
+                .selected(selected)
                 .aria_selected(selected)
                 .when(selected, |el| el.bg(p.raised).text_color(p.text))
                 .when(compact, |el| el.w(ui_px(30.)).px_0())
-                .tooltip(tooltip(tip))
+                .tooltip(tip)
                 .child(icon_sized(glyph, fg, icon_px))
                 .when(!compact, |el| {
                     el.child(
@@ -243,13 +246,18 @@ impl Hub {
             cx.notify();
         }));
 
-        ButtonGroup::new(p)
-            .active(popover_open || phone_open)
+        ButtonGroup::new("device-group")
             .bg(p.panel)
+            .rounded_md()
+            .border_1()
+            .border_color(if popover_open || phone_open {
+                p.outline
+            } else {
+                p.border
+            })
             .child(phone_btn)
             .child(brain_btn)
             .child(ctrl_btn)
-            .into_div()
     }
 
     pub(super) fn device_popover(&self, p: Palette, cx: &Context<Self>) -> Div {
@@ -312,7 +320,7 @@ impl Hub {
                         .gap_1()
                         .child(
                             Button::Quiet
-                                .render("popover-refresh-v5", true, p)
+                                .component("popover-refresh-v5", true, p)
                                 .child(icon("refresh", p.muted))
                                 .child(if v5.refreshing() {
                                     "Refreshing…"
@@ -332,7 +340,7 @@ impl Hub {
                         )
                         .child(
                             Button::Quiet
-                                .render("popover-close-v5", true, p)
+                                .component("popover-close-v5", true, p)
                                 .size(ui_px(32.))
                                 .px_0()
                                 .child(icon("close", p.dim))
@@ -571,7 +579,7 @@ impl Hub {
         // Footer button to open Firmware page
         card = card.child(
             Button::Secondary
-                .render("popover-open-firmware", true, p)
+                .component("popover-open-firmware", true, p)
                 .child(icon("chip", p.accent))
                 .child("Firmware and slots")
                 .on_click(cx.listener(|hub, _, _, cx| {

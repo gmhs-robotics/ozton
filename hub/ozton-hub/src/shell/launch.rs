@@ -195,19 +195,19 @@ impl Hub {
             )
             .child(
                 Button::Quiet
-                    .render("launch-settings-btn", true, p)
+                    .component("launch-settings-btn", true, p)
                     .absolute()
                     .left_3()
                     .bottom_1()
                     .h(ui_px(32.))
                     .px_2()
-                    .tooltip(ui::tooltip_with_kbd(
+                    .accessibility_label("Settings")
+                    .tooltip(ui::shortcut_hint(
                         "Settings",
                         self.model
                             .prefs
                             .keybindings
                             .display_for(ShortcutAction::OpenSettings),
-                        p,
                     ))
                     .child(icon("gear", p.muted))
                     .child("Settings")

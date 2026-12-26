@@ -211,13 +211,6 @@ impl<'a, 'b> Form<'a, 'b> {
         self.push(node);
     }
 
-    fn command_control(&mut self, node: Stateful<Div>, enabled: bool, command: Command) {
-        let node = node.when(enabled, |node| {
-            node.on_click(self.command_listener(command))
-        });
-        self.push(node);
-    }
-
     fn command_listener(
         &self,
         command: Command,
@@ -247,6 +240,27 @@ impl<'a, 'b> Form<'a, 'b> {
         let key = self.key(id);
         let node = build(("custom", key).into(), self.enabled);
         self.press(key, self.enabled, node)
+    }
+
+    #[track_caller]
+    pub(crate) fn button_action(
+        &mut self,
+        id: impl Hash,
+        build: impl FnOnce(ElementId, bool) -> gpui_component::button::Button,
+    ) -> bool {
+        let key = self.key(id);
+        let enabled = self.enabled;
+        let node = build(("custom", key).into(), enabled).on_click(self.cx.listener(
+            move |hub, event: &ClickEvent, window, cx| {
+                if matches!(event, ClickEvent::Mouse(_)) {
+                    hub.focus.focus(window, cx);
+                }
+                hub.fields.action = Some(key);
+                cx.notify();
+            },
+        ));
+        self.push(node);
+        self.consume_action(key, enabled)
     }
 
     fn press(&mut self, key: u64, enabled: bool, node: Stateful<Div>) -> bool {

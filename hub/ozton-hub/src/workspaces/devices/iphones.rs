@@ -12,7 +12,7 @@ use crate::{
         Hub,
     },
     theme::{mono_font, ui_px, Palette},
-    ui::{icons::icon, toggle_switch, Button, ButtonGroup, ButtonSize, SectionBlock},
+    ui::{icons::icon, toggle_switch, Button, ButtonSize, SectionBlock},
 };
 
 const DEFAULT_COMPANION_PORT: u16 = 8710;
@@ -145,18 +145,13 @@ impl Hub {
             let selected = address_val == target;
             let input_ref = address_input.clone();
             iface_chips = iface_chips.child(
-                Button::builder(
-                    if selected {
-                        Button::Selected
-                    } else {
-                        Button::Secondary
-                    },
-                    ("devices-iface", idx),
-                    p,
-                )
-                .size(ButtonSize::Sm)
+                (if selected {
+                    Button::Selected
+                } else {
+                    Button::Secondary
+                })
+                .component_sized(("devices-iface", idx), ButtonSize::Sm, true, p)
                 .label(format!("{label} · {ip}"))
-                .into_div()
                 .on_click(cx.listener(move |hub, _, w, cx| {
                     hub.dispatch(
                         Command::Device(DeviceCommand::SetListenAddress(target.clone())),
@@ -229,7 +224,7 @@ impl Hub {
                     )
                     .child(
                         Button::Primary
-                            .render("devices-start-listener", !address_val.is_empty(), p)
+                            .component("devices-start-listener", !address_val.is_empty(), p)
                             .child(icon("radio", p.on_action))
                             .child("Start Private Listener")
                             .on_click(cx.listener(|hub, _, window, cx| {
@@ -253,9 +248,13 @@ impl Hub {
         let polled = listener.has_recent_status_poll();
         let show_qr = self.model.field.devices.show_qr;
 
-        let mut copy_group = ButtonGroup::new(p)
+        let mut copy_group = div()
+            .flex()
+            .items_center()
+            .gap_1()
             .child(
-                ButtonGroup::item(Button::Quiet, "devices-copy-url", true, p)
+                Button::Quiet
+                    .component_sized("devices-copy-url", crate::ui::ButtonSize::Sm, true, p)
                     .child(icon("copy", p.muted))
                     .child("URL")
                     .on_click(cx.listener({
@@ -269,7 +268,8 @@ impl Hub {
                     })),
             )
             .child(
-                ButtonGroup::item(Button::Quiet, "devices-copy-token", true, p)
+                Button::Quiet
+                    .component_sized("devices-copy-token", crate::ui::ButtonSize::Sm, true, p)
                     .child(icon("copy", p.muted))
                     .child("Token")
                     .on_click(cx.listener(move |hub, _, window, cx| {
@@ -282,7 +282,8 @@ impl Hub {
             );
         if fingerprint.is_some() {
             copy_group = copy_group.child(
-                ButtonGroup::item(Button::Quiet, "devices-copy-fp", true, p)
+                Button::Quiet
+                    .component_sized("devices-copy-fp", crate::ui::ButtonSize::Sm, true, p)
                     .child(icon("copy", p.muted))
                     .child("Fingerprint")
                     .on_click(cx.listener(move |hub, _, window, cx| {
@@ -342,7 +343,7 @@ impl Hub {
                     )
                     .child(
                         Button::Destructive
-                            .render("devices-stop-listener", true, p)
+                            .component("devices-stop-listener", true, p)
                             .child(icon("stop", p.on_danger))
                             .child("Stop Listener")
                             .on_click(cx.listener(|hub, _, window, cx| {
@@ -370,7 +371,6 @@ impl Hub {
                                 "devices-toggle-qr",
                                 show_qr,
                                 !is_loopback,
-                                p,
                                 cx,
                                 |hub, window, cx| {
                                     hub.dispatch(
@@ -472,7 +472,7 @@ impl Hub {
                         .child(
                             div().pt_1().child(
                                 Button::Secondary
-                                    .render("devices-hide-qr", true, p)
+                                    .component("devices-hide-qr", true, p)
                                     .child("Hide QR")
                                     .on_click(cx.listener(|hub, _, _, cx| {
                                         hub.model.field.devices.show_qr = false;

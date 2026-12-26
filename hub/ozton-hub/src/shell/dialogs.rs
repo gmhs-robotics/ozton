@@ -29,9 +29,8 @@ impl Hub {
                             ui.cx,
                             commands::Command::CloseMenu,
                         )
-                        .tooltip(|w, cx| {
-                            gpui_component::tooltip::Tooltip::new("Close (Esc)").build(w, cx)
-                        }),
+                        .accessibility_label("Close dialog")
+                        .tooltip("Close (Esc)"),
                     ),
             );
             match menu {

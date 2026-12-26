@@ -81,20 +81,15 @@ impl Hub {
 
         let scheme_cards = if compact {
             controls::segments(p).children(ColorScheme::ALL.map(|(scheme, label)| {
-                controls::segment(
-                    ("scheme", scheme as usize),
-                    active_scheme == scheme,
-                    true,
-                    p,
-                )
-                .flex_1()
-                .px_0p5()
-                .child(label)
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    hub.model.prefs.set_scheme(scheme);
-                    hub.model.persist_preferences();
-                    cx.notify();
-                }))
+                controls::segment(("scheme", scheme as usize), active_scheme == scheme, true)
+                    .flex_1()
+                    .px_0p5()
+                    .child(label)
+                    .on_click(cx.listener(move |hub, _, _, cx| {
+                        hub.model.prefs.set_scheme(scheme);
+                        hub.model.persist_preferences();
+                        cx.notify();
+                    }))
             }))
         } else {
             div()
