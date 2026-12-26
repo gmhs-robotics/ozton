@@ -1043,6 +1043,7 @@ pub(super) fn log_tab(
                     let owner = owner.clone();
                     div()
                         .id(("ev-jump", idx))
+                        .w_full()
                         .flex()
                         .items_center()
                         .gap_2()
