@@ -1,11 +1,16 @@
-//! Unified Switch (pill toggle) and Checkbox primitives.
+//! Unified Switch (gpui-component pill toggle) and Checkbox primitives.
 
 use gpui::{prelude::*, *};
+use gpui_component::{switch::Switch as KitSwitch, Disableable as _};
 
 use super::{icons::icon_sized, interactive, toggled};
 use crate::theme::{ui_px, Palette};
 
-/// Pill toggle switch (`36×20` rounded-full track + circular thumb).
+/// Pill toggle switch (`36×20` track + spring-animated thumb) backed by `gpui-component`.
+///
+/// The checked track uses `p.accent`. Unchecked track and thumb colors currently
+/// come from `gpui_component::Theme::tokens` (`switch` / `switch_thumb`).
+#[derive(IntoElement)]
 pub(crate) struct Switch {
     id: ElementId,
     checked: bool,
@@ -28,35 +33,17 @@ impl Switch {
         self
     }
 
-    pub(crate) fn into_div(self) -> Stateful<Div> {
-        let p = self.p;
-        let checked = self.checked;
-        let thumb_color = if checked { p.on_action } else { p.text };
-        div()
-            .id(self.id)
-            .role(Role::Switch)
-            .aria_toggled(toggled(checked))
-            .w(ui_px(36.))
-            .h(ui_px(20.))
-            .px(px(2.))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .when_else(checked, |el| el.justify_end(), |el| el.justify_start())
-            .bg(if checked { p.accent } else { p.raised })
-            .border_1()
-            .border_color(if checked { p.accent } else { p.border })
-            .when(!self.enabled, |el| el.opacity(0.45))
-            .when(self.enabled, |el| {
-                interactive(el, p).hover(move |s| {
-                    if checked {
-                        s.opacity(0.92)
-                    } else {
-                        s.border_color(p.outline)
-                    }
-                })
-            })
-            .child(div().size(ui_px(14.)).rounded_full().bg(thumb_color))
+    pub(crate) fn into_component(self) -> KitSwitch {
+        KitSwitch::new(self.id)
+            .checked(self.checked)
+            .disabled(!self.enabled)
+            .color(self.p.accent)
+    }
+}
+
+impl RenderOnce for Switch {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        self.into_component()
     }
 }
 
@@ -68,19 +55,21 @@ pub(crate) fn toggle_switch<V: 'static>(
     p: Palette,
     cx: &Context<V>,
     on_toggle: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
-) -> Stateful<Div> {
+) -> KitSwitch {
     Switch::new(id, checked, p)
         .enabled(enabled)
-        .into_div()
-        .when(enabled, |el| {
-            el.on_click(cx.listener(move |view, _, w, cx| {
-                on_toggle(view, w, cx);
-                cx.notify();
-            }))
-        })
+        .into_component()
+        .on_change(cx.listener(move |view, _, w, cx| {
+            on_toggle(view, w, cx);
+            cx.notify();
+        }))
 }
 
 /// Checkbox primitive with accessible `CheckBox` role and optional inline label.
+///
+/// Kept as a `Stateful<Div>` using the bundled Lucide check glyph because the
+/// Hub does not register `gpui-component`'s icon `AssetSource` and callers
+/// rely on `Stateful<Div>` (`form::press`, GPUI `.tooltip`, `.on_click`).
 pub(crate) struct Checkbox {
     id: ElementId,
     checked: bool,
