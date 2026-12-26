@@ -6,8 +6,9 @@ use std::{
 };
 
 use gpui::{prelude::*, *};
+use gpui_component::{checkbox::Checkbox, Disableable as _};
 
-use super::{checkbox, Button};
+use super::Button;
 use crate::{
     shell::{commands::Command, Hub},
     theme::{ui_px, Palette},
@@ -228,6 +229,10 @@ impl<'a, 'b> Form<'a, 'b> {
             )
         });
         self.push(node);
+        self.consume_action(key, enabled)
+    }
+
+    fn consume_action(&mut self, key: u64, enabled: bool) -> bool {
         if enabled && self.fields.action == Some(key) {
             self.fields.action = None;
             self.fields.changed = true;
@@ -249,11 +254,16 @@ impl<'a, 'b> Form<'a, 'b> {
     pub fn toggle(&mut self, value: &mut bool, label: impl ToString) -> bool {
         let label = label.to_string();
         let key = self.key(&label);
-        let node = checkbox(("action", key), *value, self.enabled, self.p)
-            .flex_none()
-            .max_w_full()
-            .child(div().min_w_0().child(label));
-        if self.press(key, self.enabled, node) {
+        let node = Checkbox::new(("action", key))
+            .checked(*value)
+            .disabled(!self.enabled)
+            .label(label)
+            .on_change(self.cx.listener(move |hub, _, _, cx| {
+                hub.fields.action = Some(key);
+                cx.notify();
+            }));
+        self.push(node);
+        if self.consume_action(key, self.enabled) {
             *value = !*value;
             true
         } else {
