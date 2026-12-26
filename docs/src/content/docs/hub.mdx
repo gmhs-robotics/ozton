@@ -43,6 +43,15 @@ Open any robot project folder to unlock all tabs. Toggle the built-in terminal a
 
 In **Field**, select a replay and open **Recording diagnostics** in the Inspector to review events, sensor health, and profiling or export the run report. Click an event timestamp to seek to that point in the replay. Use **Compare recordings…** in the Inspector to compare two or more logs.
 
+## Terminal and Output
+
+Open a project and press **Ctrl + backtick** to show the bottom panel. **Terminal** starts your system shell in the project folder. Switching to **Output** or hiding the panel keeps the shell running. Switching projects ends the session. Type `exit` and choose **New terminal** to start over.
+
+- Drag to select text, then use **Ctrl+Shift+C** to copy or **Ctrl+Shift+V** to paste. On macOS, use **Cmd+C** and **Cmd+V**. **Ctrl+C** interrupts the foreground command.
+- Scroll or use **Shift+Page Up** and **Shift+Page Down** to review earlier output.
+- **Build**, **Upload**, and **Run** use the selected firmware profile, device and slot. Their progress and cancellation controls appear above either tab. If the panel is closed, the task opens **Output**.
+- Use **Output** to filter or copy Hub logs. Its command field runs one command in the project folder and adds the command and output to the logs. Interactive shell input stays out of these logs.
+
 ## Navigate a 3D view
 
 The Robot and Field viewports use the same controls in docked, split, and detached windows. They open in orthographic projection. Use the projection button to switch to perspective.

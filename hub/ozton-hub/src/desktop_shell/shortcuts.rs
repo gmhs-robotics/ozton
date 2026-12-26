@@ -91,6 +91,16 @@ impl Hub {
             }
             return;
         }
+        if (k.modifiers.control || k.modifiers.platform) && k.key == "`" && !self.model.modal_open()
+        {
+            if !e.is_held {
+                self.model.terminal.toggle();
+                self.focus.focus(window, cx);
+                cx.notify();
+            }
+            cx.stop_propagation();
+            return;
+        }
         let viewport_focused = self.viewport_focused(window);
         let m = &mut self.model;
         if k.key == "escape" {
@@ -181,7 +191,6 @@ impl Hub {
                 (true, "s") if m.dirty => {
                     m.save();
                 }
-                (true, "`") => m.terminal.toggle(),
                 _ => {}
             }
         }

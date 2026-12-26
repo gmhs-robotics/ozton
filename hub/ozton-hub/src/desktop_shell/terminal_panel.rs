@@ -4,11 +4,15 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use super::{resize::PanelTarget, *};
 use crate::{desktop_shell::controls::Button, desktop_terminal::LogFilter, theme::ui_px};
 
+mod command;
 mod output;
+mod shell;
+mod toolbar;
 
 #[derive(Default)]
 pub(super) struct TerminalView {
     output: Option<output::Output>,
+    shell: Option<Entity<shell::Shell>>,
     filter_input: Option<Entity<InputState>>,
     cmd_input: Option<Entity<InputState>>,
     was_open: bool,
@@ -16,266 +20,66 @@ pub(super) struct TerminalView {
 }
 
 impl TerminalView {
-    pub(super) fn mark_closed(&mut self) {
+    pub(super) fn sync_project(&mut self, root: Option<&std::path::Path>, cx: &App) {
+        if self
+            .shell
+            .as_ref()
+            .is_some_and(|s| Some(s.read(cx).root.as_path()) != root)
+        {
+            self.shell = None;
+        }
+    }
+    pub(super) fn mark_closed(&mut self, w: &mut Window, focus: &FocusHandle, cx: &mut App) {
+        if self.was_open
+            && self
+                .shell
+                .as_ref()
+                .is_some_and(|s| s.read(cx).focus.is_focused(w))
+        {
+            focus.focus(w, cx);
+        }
         self.was_open = false;
     }
 }
 
 impl Hub {
-    fn ensure_terminal_inputs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.terminal_view.filter_input.is_none() {
-            let filter = self.model.terminal.filter.clone();
-            let input = cx.new(|cx| {
-                InputState::new(w, cx)
-                    .default_value(filter)
-                    .placeholder("Filter output…")
-            });
-            cx.observe(&input, |hub, input, cx| {
-                hub.model.terminal.filter = input.read(cx).value().to_string();
-                cx.notify();
-            })
-            .detach();
-            self.terminal_view.filter_input = Some(input);
-        }
-        if self.terminal_view.cmd_input.is_none() {
-            let input = cx.new(|cx| InputState::new(w, cx).placeholder("Run shell command…"));
-            cx.observe(&input, |hub, input, cx| {
-                let value = input.read(cx).value().to_string();
-                hub.model.terminal.command = value.clone();
-                hub.terminal_view.synced_cmd = value;
-                cx.notify();
-            })
-            .detach();
-            cx.subscribe(&input, |hub, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    hub.submit_terminal_command(cx);
-                }
-            })
-            .detach();
-            self.terminal_view.cmd_input = Some(input);
-        }
-        if self.terminal_view.synced_cmd != self.model.terminal.command {
-            let target = self.model.terminal.command.clone();
-            if let Some(input) = self.terminal_view.cmd_input.clone() {
-                input.update(cx, |state, cx| state.set_value(target.clone(), w, cx));
-            }
-            self.terminal_view.synced_cmd = target;
-        }
-    }
-
-    fn submit_terminal_command(&mut self, cx: &mut Context<Self>) {
-        let blocked = self.model.deployment.busy()
-            || self.model.sim_building()
-            || self.model.field.usb_active();
-        if blocked || self.model.terminal.busy() {
-            return;
-        }
-        let Some(root) = self.model.root().map(std::path::Path::to_path_buf) else {
-            return;
-        };
-        if self.model.terminal.command.trim().is_empty() {
-            return;
-        }
-        self.model.terminal.run(root);
-        self.terminal_view.synced_cmd = String::new();
-        cx.notify();
-    }
-
     pub(super) fn terminal_panel(
         &mut self,
         p: Palette,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let root = self.model.root().map(std::path::Path::to_path_buf);
+        let can_launch = root.is_some();
+        let shell_active = can_launch && self.model.terminal.shell_active;
+        let shell = root.filter(|_| shell_active).map(|root| {
+            let view = self
+                .terminal_view
+                .shell
+                .get_or_insert_with(|| cx.new(|cx| shell::Shell::new(root, p, cx)));
+            if !self.terminal_view.was_open {
+                view.read(cx).focus.clone().focus(w, cx);
+            }
+            if view.read(cx).palette != p {
+                view.update(cx, |shell, cx| {
+                    shell.palette = p;
+                    cx.notify();
+                });
+            }
+            view.clone()
+        });
         self.ensure_terminal_inputs(w, cx);
         let output = self
             .terminal_view
             .output
             .get_or_insert_with(|| output::Output::new(&self.model.terminal));
-        output.sync(&self.model.terminal, !self.terminal_view.was_open);
+        if !shell_active {
+            output.sync(&self.model.terminal, !self.terminal_view.was_open);
+        }
         self.terminal_view.was_open = true;
-        let snap = &output.snapshot;
         let floating = self.model.terminal.floating;
-        let maximized = self.model.terminal.maximized && !floating;
-        let follow = self.model.terminal.follow_tail;
         let level = self.model.terminal.level;
         let size = resize::TerminalSize::resolve(&self.model, f32::from(w.viewport_size().height));
-        let filter_option =
-            |id: &'static str, label: String, target: LogFilter, badge: Option<(usize, Rgba)>| {
-                let active = level == target;
-                controls::segment(id, active, true, p)
-                    .gap_1()
-                    .child(label)
-                    .when_some(badge.filter(|(n, _)| *n > 0), |el, (n, color)| {
-                        el.child(
-                            div()
-                                .px_1()
-                                .rounded_sm()
-                                .text_size(ui_px(10.5))
-                                .text_color(color)
-                                .child(n.to_string()),
-                        )
-                    })
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        hub.model.terminal.level = target;
-                        cx.notify();
-                    }))
-            };
-
-        let icon_btn = |id: &'static str,
-                        glyph: &'static str,
-                        tip: &'static str,
-                        active: bool,
-                        action: fn(&mut Hub)| {
-            let color = if active { p.accent } else { p.muted };
-            Button::Quiet
-                .render(id, true, p)
-                .aria_label(tip)
-                .w(ui_px(32.))
-                .px_0()
-                .when(active, |el| el.bg(p.raised))
-                .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
-                .child(icon(glyph, color))
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    action(hub);
-                    cx.notify();
-                }))
-        };
-
-        let filter_input = self.terminal_view.filter_input.clone().unwrap();
-        let cmd_input = self.terminal_view.cmd_input.clone().unwrap();
-
-        let compact = f32::from(w.viewport_size().width) / self.model.prefs.ui_scale() < 850.;
-        let header = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .flex_wrap()
-            .min_h(ui_px(40.))
-            .py_1()
-            .px_3()
-            .bg(p.panel)
-            .border_b_1()
-            .border_color(p.border)
-            .when(!compact, |el| {
-                el.child(icon("terminal", p.accent)).child(
-                    div()
-                        .text_size(ui_px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child("Terminal"),
-                )
-            })
-            .child(
-                controls::segments(p)
-                    .child(filter_option(
-                        "term-all",
-                        "All".into(),
-                        LogFilter::All,
-                        None,
-                    ))
-                    .child(filter_option(
-                        "term-err",
-                        "Errors".into(),
-                        LogFilter::Errors,
-                        Some((snap.errors, p.red)),
-                    ))
-                    .child(filter_option(
-                        "term-warn",
-                        "Warnings".into(),
-                        LogFilter::Warnings,
-                        Some((snap.warnings, p.yellow)),
-                    ))
-                    .child(filter_option(
-                        "term-build",
-                        "Build".into(),
-                        LogFilter::Build,
-                        None,
-                    )),
-            )
-            .child(div().flex_1().min_w_0())
-            .child(
-                div()
-                    .w(ui_px(if compact { 120. } else { 180. }))
-                    .text_size(ui_px(12.))
-                    .child(Input::new(&filter_input)),
-            )
-            .child(icon_btn(
-                "term-follow",
-                "arrow_down",
-                "Auto-scroll to latest output",
-                follow,
-                |hub| {
-                    hub.model.terminal.follow_tail = !hub.model.terminal.follow_tail;
-                    if let Some(output) = hub
-                        .terminal_view
-                        .output
-                        .as_ref()
-                        .filter(|_| hub.model.terminal.follow_tail)
-                    {
-                        output.list.scroll_to_end();
-                    }
-                },
-            ))
-            .child(
-                Button::Quiet
-                    .render("term-copy", true, p)
-                    .aria_label("Copy filtered output")
-                    .w(ui_px(32.))
-                    .px_0()
-                    .tooltip(|w, cx| {
-                        gpui_component::tooltip::Tooltip::new("Copy filtered output").build(w, cx)
-                    })
-                    .child(icon("copy", p.muted))
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        let copy_text = hub.model.terminal.snapshot().text();
-                        if crate::clipboard::set_text(&copy_text) {
-                            hub.model.succeed("Terminal output copied");
-                        } else {
-                            hub.model.fail("Clipboard unavailable");
-                        }
-                        cx.notify();
-                    })),
-            )
-            .child(icon_btn(
-                "term-clear",
-                "trash",
-                "Clear view",
-                false,
-                |hub| hub.model.terminal.clear(),
-            ))
-            .child(icon_btn(
-                "term-float",
-                if floating { "dock" } else { "popout" },
-                if floating {
-                    "Dock terminal"
-                } else {
-                    "Pop out terminal"
-                },
-                floating,
-                |hub| hub.model.terminal.floating = !hub.model.terminal.floating,
-            ))
-            .when(!floating, |el| {
-                el.child(icon_btn(
-                    "term-max",
-                    if maximized { "minimize" } else { "maximize" },
-                    if maximized {
-                        "Restore terminal height"
-                    } else {
-                        "Expand terminal"
-                    },
-                    maximized,
-                    |hub| hub.model.terminal.maximized = !hub.model.terminal.maximized,
-                ))
-            })
-            .child(icon_btn(
-                "term-hide",
-                "close",
-                "Hide terminal (Ctrl+`)",
-                false,
-                |hub| hub.model.terminal.open = false,
-            ));
-
         let progress = self.model.active_build().map(|build| {
             let sim_tab = build.sim_tab;
             div()
@@ -308,72 +112,15 @@ impl Hub {
                 )
         });
 
-        let body = output.render(
-            p,
-            self.model.terminal.filter.trim().is_empty() && level == LogFilter::All,
-        );
-
-        let can_run = self.model.root().is_some()
-            && !self.model.deployment.busy()
-            && !self.model.sim_building()
-            && !self.model.field.usb_active()
-            && !self.model.terminal.busy()
-            && !self.model.terminal.command.trim().is_empty();
-
-        let mono = crate::theme::mono_font();
-        let footer = div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .gap_2()
-            .h(ui_px(38.))
-            .px_3()
-            .bg(p.panel)
-            .border_t_1()
-            .border_color(p.border)
-            .child(
-                div()
-                    .font_family(mono)
-                    .text_size(ui_px(12.))
-                    .text_color(p.dim)
-                    .child("$"),
+        let body = (!shell_active).then(|| {
+            output.render(
+                p,
+                self.model.terminal.filter.trim().is_empty() && level == LogFilter::All,
             )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(ui_px(12.))
-                    .font_family(mono)
-                    .on_key_down(cx.listener(|hub, e: &KeyDownEvent, w, cx| {
-                        match e.keystroke.key.as_str() {
-                            "up" => {
-                                if hub.model.terminal.step_history(true) {
-                                    hub.ensure_terminal_inputs(w, cx);
-                                    cx.notify();
-                                }
-                            }
-                            "down" => {
-                                if hub.model.terminal.step_history(false) {
-                                    hub.ensure_terminal_inputs(w, cx);
-                                    cx.notify();
-                                }
-                            }
-                            _ => {}
-                        }
-                    }))
-                    .child(Input::new(&cmd_input)),
-            )
-            .child(
-                Button::Secondary
-                    .render("term-run-cmd", can_run, p)
-                    .when(can_run, |el| {
-                        el.on_click(cx.listener(|hub, _, _, cx| {
-                            hub.submit_terminal_command(cx);
-                        }))
-                    })
-                    .child("Run"),
-            );
+        });
 
+        let header = self.terminal_toolbar(p, w, shell_active, can_launch, cx);
+        let show_command = !shell_active && progress.is_none();
         let mut panel = div()
             .id("terminal")
             .flex()
@@ -415,7 +162,8 @@ impl Hub {
         panel
             .child(header)
             .children(progress)
-            .child(body)
-            .child(footer)
+            .children(shell)
+            .children(body)
+            .when(show_command, |el| el.child(self.command_bar(p, cx)))
     }
 }

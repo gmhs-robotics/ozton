@@ -28,6 +28,7 @@ pub(crate) use output::TerminalSnapshot;
 
 pub(crate) struct Terminal {
     pub(crate) open: bool,
+    pub(crate) shell_active: bool,
     pub(crate) floating: bool,
     pub(crate) maximized: bool,
     pub(crate) follow_tail: bool,
@@ -46,6 +47,7 @@ impl Default for Terminal {
     fn default() -> Self {
         Self {
             open: false,
+            shell_active: true,
             floating: false,
             maximized: false,
             follow_tail: true,
@@ -66,14 +68,20 @@ impl Terminal {
     pub(crate) fn busy(&self) -> bool {
         self.job.is_some()
     }
+    pub(crate) fn reveal_build(&mut self) {
+        if !self.open {
+            self.reveal();
+        }
+    }
     pub(crate) fn reveal(&mut self) {
+        self.shell_active = false;
         self.open = true;
         self.mark_seen();
     }
     pub(crate) fn toggle(&mut self) {
         self.open = !self.open;
         if self.open {
-            self.mark_seen();
+            self.shell_active = true;
         }
     }
     pub(crate) fn clear(&mut self) {
@@ -82,7 +90,7 @@ impl Terminal {
         self.last_seen_seq = sequence;
     }
     pub(crate) fn unread_errors(&self) -> usize {
-        if self.open {
+        if self.open && !self.shell_active {
             0
         } else {
             journal::errors_since(self.last_seen_seq)
@@ -213,10 +221,10 @@ impl App {
         }
         let busy = self.deployment.busy() || self.sim_building();
         if busy && !self.terminal.was_deploying {
-            self.terminal.reveal();
+            self.terminal.reveal_build();
         }
         self.terminal.was_deploying = busy;
-        if self.terminal.open {
+        if self.terminal.open && !self.terminal.shell_active {
             self.terminal.mark_seen();
         }
     }
@@ -259,9 +267,24 @@ mod tests {
     }
 
     #[test]
+    fn builds_show_output_without_replacing_an_open_shell() {
+        let mut terminal = Terminal::default();
+        terminal.reveal_build();
+        assert!(terminal.open && !terminal.shell_active);
+        terminal.toggle();
+        terminal.toggle();
+        terminal.reveal_build();
+        assert!(terminal.open && terminal.shell_active);
+        terminal.reveal();
+        assert!(terminal.open && !terminal.shell_active);
+    }
+
+    #[test]
     fn history_steps_older_and_newer() {
-        let mut term = Terminal::default();
-        term.history = vec!["cargo check".into(), "cargo test".into()];
+        let mut term = Terminal {
+            history: vec!["cargo check".into(), "cargo test".into()],
+            ..Default::default()
+        };
         assert!(term.step_history(true));
         assert_eq!(term.command, "cargo test");
         assert!(term.step_history(true));

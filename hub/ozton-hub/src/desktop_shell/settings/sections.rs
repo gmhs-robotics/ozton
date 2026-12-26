@@ -180,13 +180,23 @@ impl Hub {
             .child(panels_section)
     }
 
-    pub(super) fn render_workspace_settings(&self, p: Palette, cx: &Context<Self>) -> Div {
+    pub(super) fn render_workspace_settings(
+        &self,
+        p: Palette,
+        w: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
         let hi = self.settings.highlighted_id;
         let prefs = &self.model.prefs;
         let nav_w = prefs.nav_width();
         let insp_w = prefs.inspector_width(false);
         let robot_w = prefs.inspector_width(true);
-        let term_h = prefs.terminal_height();
+        let term_limit = crate::desktop_shell::resize::TerminalSize::resolve(
+            &self.model,
+            f32::from(w.viewport_size().height),
+        )
+        .limit;
+        let term_h = prefs.terminal_height().min(term_limit);
         let split = prefs.split_ratio();
         let has_custom = prefs.has_custom_layout();
 
@@ -292,17 +302,17 @@ impl Hub {
                         "ws-term-h",
                         format!("{term_h:.0} px"),
                         term_h > 120.0,
-                        term_h < 720.0,
+                        term_h < term_limit,
                         prefs.terminal_height.is_some(),
                         p,
                         cx,
-                        |hub| {
-                            let next = (hub.model.prefs.terminal_height() - 24.0).clamp(120.0, 720.0);
+                        move |hub| {
+                            let next = (term_h - 24.0).max(120.);
                             hub.model.prefs.terminal_height = Some(next);
                             hub.model.persist_preferences();
                         },
-                        |hub| {
-                            let next = (hub.model.prefs.terminal_height() + 24.0).clamp(120.0, 720.0);
+                        move |hub| {
+                            let next = (term_h + 24.0).min(term_limit);
                             hub.model.prefs.terminal_height = Some(next);
                             hub.model.persist_preferences();
                         },
