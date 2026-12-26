@@ -20,10 +20,12 @@ pub(super) struct Pane {
     pub focus: Option<FocusHandle>,
     image_bounds: Rc<Cell<Bounds<Pixels>>>,
     gpu: Viewport,
-    matrix: Option<glam::Mat4>,
+    pub(super) matrix: Option<glam::Mat4>,
     pending_matrix: Option<glam::Mat4>,
-    findings: Vec<Finding>,
+    pub(super) findings: Vec<Finding>,
     pending_findings: Vec<Finding>,
+    pub(super) edition: String,
+    pending_edition: String,
     pub(super) controls: Vec<FieldControl>,
     pending_controls: Vec<FieldControl>,
     last_size: [u32; 2],
@@ -275,6 +277,7 @@ impl Hub {
         if pane.gpu.poll(cx) {
             pane.matrix = pane.pending_matrix.take();
             pane.findings = std::mem::take(&mut pane.pending_findings);
+            pane.edition = std::mem::take(&mut pane.pending_edition);
             pane.controls = std::mem::take(&mut pane.pending_controls);
         }
         let bounds = pane.bounds.get();
@@ -294,7 +297,8 @@ impl Hub {
         };
         let mut video = None;
         let mut telemetry = None;
-        let controls_visible = self.panels.inspector_visible
+        let controls_visible = !self.rules.visible(m)
+            && self.panels.inspector_visible
             && m.field.active == Some(id)
             && m.field.inspector_tab == 0
             && !m.field.comparing_poses();
@@ -404,6 +408,8 @@ impl Hub {
                             .map(|cam| crate::render3d::Camera::matrix(&cam));
                         if pane.pending_matrix.is_some() {
                             crate::scene::draw_judgments(&inspection_findings);
+                            pane.pending_edition =
+                                super::rulebook::inspection_edition(g.game.id()).into();
                             pane.pending_findings = inspection_findings;
                         }
                     } else if let Some(tab) = m.field.tab_mut(id) {
@@ -449,9 +455,8 @@ impl Hub {
                                                 pane.pending_controls = sim.field_controls(&score);
                                             }
                                         }
-                                        if tab.replay.judgments {
-                                            pane.pending_findings = score.referee.findings;
-                                        }
+                                        pane.pending_edition = score.referee.manual;
+                                        pane.pending_findings = score.referee.findings;
                                     }
                                 }
                             }
@@ -500,17 +505,13 @@ impl Hub {
                 occupied = bounds;
                 layer
             });
-        if let Some(matrix) = pane.matrix.filter(|_| !pane.findings.is_empty()) {
-            image = super::evidence::overlay(
-                image,
-                matrix,
-                size,
-                &pane.findings,
-                p,
-                occupied,
-                m.prefs.ui_scale(),
-            );
-        }
+        let evidence = if !pane.findings.is_empty()
+            && (id == 0 || m.field.tabs.iter().any(|t| t.id == id && t.replay.scoring))
+        {
+            super::evidence::overlay(id, m.prefs.ui_scale(), size, pane, p, occupied, cx)
+        } else {
+            None
+        };
         let mut scene = div()
             .relative()
             .flex()
@@ -555,7 +556,8 @@ impl Hub {
         let matrix = pane.matrix;
         scene = scene
             .child(self.gestures(id, &focus, cx))
-            .children(field_controls);
+            .children(field_controls)
+            .children(evidence);
         if let Some(matrix) = matrix.filter(|_| id == 0) {
             let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
             scene = self.overlay_markers(scene, matrix, rect, p, cx);

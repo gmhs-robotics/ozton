@@ -26,6 +26,7 @@ mod pages;
 mod popup_menus;
 pub(crate) mod rail;
 mod resize;
+mod rulebook;
 #[path = "desktop_runs_ui.rs"]
 mod runs_ui;
 mod scoreboard;
@@ -69,6 +70,7 @@ pub(crate) struct Hub {
     menu: Option<Menu>,
     context_menu: Option<context_menu::ContextMenu>,
     brain: brain_overlay::BrainState,
+    rules: rulebook::Reader,
     inspector_window_open: bool,
     inspector_preview: field_preview::FieldPreview,
     detached: HashSet<u64>,
@@ -162,6 +164,7 @@ pub(crate) fn run() {
                         brain: brain_overlay::BrainState::default(),
                         inspector_window_open: false,
                         inspector_preview: Default::default(),
+                        rules: Default::default(),
                         detached: HashSet::new(),
                         fields: Fields::default(),
                         focus,

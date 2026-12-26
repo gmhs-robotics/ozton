@@ -55,6 +55,8 @@ fn lucide_icon(name: &str) -> Option<Icon> {
         "menu" => Icon::Menu,
         "folder" => Icon::Folder,
         "down" => Icon::ChevronDown,
+        "back" => Icon::ArrowLeft,
+        "external-link" => Icon::ExternalLink,
         "right" => Icon::ChevronRight,
         "search" => Icon::Search,
         "terminal" => Icon::Terminal,

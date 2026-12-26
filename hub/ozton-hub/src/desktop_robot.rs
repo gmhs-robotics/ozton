@@ -167,7 +167,7 @@ impl App {
             RobotSection::Inspection => {
                 let game = self.project.as_ref().map(|project| project.game);
                 let findings = game.and_then(|game| self.sim_config.robot_inspection(&root, game));
-                inspection::ui(ui, findings);
+                inspection::ui(ui, findings, game.map(|g| g.id()).unwrap_or_default());
             }
             RobotSection::Model => {
                 let sim_running = self.field.sims().any(|sim| sim.running());
