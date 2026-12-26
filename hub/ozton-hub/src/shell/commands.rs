@@ -7,6 +7,8 @@ use gpui::{Context, Window};
 use super::{Hub, Page};
 
 mod devices;
+mod sessions;
+pub(crate) use sessions::SessionCommand;
 mod field;
 pub(crate) use devices::{DeviceCommand, PairingValue};
 pub(crate) use field::{CameraCommand, SimFieldCommand};
@@ -79,6 +81,8 @@ pub(crate) enum Command {
     ToggleColdUpload,
     SaveRobot,
     ReloadRobot,
+    ImportModel(crate::workspaces::robot::ImportCommand),
+    ApplySimulationPhysics,
     RunFirmware,
     RunBrainSlot,
     ConfirmEraseSlot(u8),
@@ -88,6 +92,9 @@ pub(crate) enum Command {
     RefreshV5,
     CompareRecordings,
     ExportBlender(Option<u64>),
+    ExportDialog(crate::app::tasks::export::ExportCommand),
+    Transition(crate::app::transition::TransitionCommand),
+    Session(u64, SessionCommand),
     Recordings(crate::workspaces::runs::LibraryCommand),
     SelectRecordingSession(u64, usize),
     CopyRecordingPath(PathBuf),
@@ -263,6 +270,15 @@ impl Hub {
                 }
                 self.model.v5.trigger_refresh();
             }
+            Command::ImportModel(action) => {
+                let Some(root) = self.model.root().map(ToOwned::to_owned) else {
+                    return false;
+                };
+                self.model
+                    .sim_config
+                    .dispatch_import(action, &root, &mut self.model.feedback);
+            }
+            Command::ApplySimulationPhysics => self.model.apply_running_simulation_physics(),
             Command::RefreshV5 => self.model.v5.trigger_refresh(),
             Command::CompareRecordings => self.model.compare_dialog(),
             Command::ExportBlender(id) => {
@@ -270,6 +286,13 @@ impl Hub {
                     return false;
                 };
                 self.model.open_export(id);
+            }
+            Command::ExportDialog(action) => self.model.dispatch_export(action),
+            Command::Transition(action) => self.model.dispatch_transition(action),
+            Command::Session(id, action) => {
+                if !self.dispatch_session(id, action) {
+                    return false;
+                }
             }
             Command::Recordings(action) => self.dispatch_recording_library(action),
             Command::SelectRecordingSession(id, index) => {

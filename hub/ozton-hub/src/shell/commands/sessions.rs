@@ -1,0 +1,39 @@
+use super::Hub;
+use crate::{app::live::UsbCaptureCommand, sim::SimulationCommand, workspaces::field::Source};
+
+#[derive(Clone, Copy)]
+pub(crate) enum SessionCommand {
+    Simulation(SimulationCommand),
+    Usb(UsbCaptureCommand),
+}
+
+impl Hub {
+    pub(super) fn dispatch_session(&mut self, id: u64, command: SessionCommand) -> bool {
+        let root = self.model.root().map(ToOwned::to_owned);
+        let blocked = self.model.deployment.busy() || self.model.terminal.busy();
+        let sim_blocked = blocked || self.model.sim_building();
+        let occupied = if matches!(command, SessionCommand::Usb(UsbCaptureCommand::Connect)) {
+            self.model.field.occupied_ports(id)
+        } else {
+            Vec::new()
+        };
+        let Some(tab) = self.model.field.tab_mut(id) else {
+            return false;
+        };
+        match (&mut tab.source, command) {
+            (Source::Simulation(sim), SessionCommand::Simulation(command)) => {
+                sim.dispatch_simulation(command, root.as_deref(), sim_blocked)
+            }
+            (Source::Usb(live), SessionCommand::Usb(command)) => {
+                match live.dispatch_capture(command, root.as_deref(), blocked, &occupied) {
+                    Ok(changed) => changed,
+                    Err(error) => {
+                        self.model.fail(error);
+                        true
+                    }
+                }
+            }
+            _ => false,
+        }
+    }
+}

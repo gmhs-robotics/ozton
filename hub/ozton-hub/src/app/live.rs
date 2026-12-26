@@ -7,9 +7,20 @@ use std::{
     time::Duration,
 };
 
-use crate::{App, Form};
+use crate::{
+    shell::commands::{Command, SessionCommand},
+    ui::Button,
+    App, Form,
+};
 
 const STALE_AFTER: Duration = Duration::from_millis(1500);
+
+#[derive(Clone, Copy)]
+pub(crate) enum UsbCaptureCommand {
+    Refresh,
+    Connect,
+    Stop,
+}
 
 #[derive(Default)]
 pub struct Live {
@@ -209,13 +220,7 @@ impl Live {
             .then_some(sample.position)
     }
 
-    pub(crate) fn toolbar(
-        &mut self,
-        ui: &mut Form,
-        uploading: bool,
-        root: Option<&Path>,
-        occupied: &[String],
-    ) {
+    pub(crate) fn toolbar(&mut self, ui: &mut Form, id: u64, uploading: bool, occupied: &[String]) {
         let p = ui.p;
         if let Some(stream) = self.stream.as_mut() {
             ui.monospace(&stream.port);
@@ -225,14 +230,19 @@ impl Live {
             if !self.connected || self.retrying {
                 ui.weak("Working…");
             }
-            if ui.enabled_action(!stream.stopping(), "Stop & review") {
-                stream.disconnect();
-                self.connected = false;
-            }
+            ui.command_button(
+                !stream.stopping(),
+                false,
+                "Stop & review",
+                Command::Session(id, SessionCommand::Usb(UsbCaptureCommand::Stop)),
+            );
         } else {
-            if ui.enabled_action(self.scan.is_none(), "Refresh V5 devices") {
-                self.scan = Some(usb::scan());
-            }
+            ui.command_button(
+                self.scan.is_none(),
+                false,
+                "Refresh V5 devices",
+                Command::Session(id, SessionCommand::Usb(UsbCaptureCommand::Refresh)),
+            );
             if self.scan.is_some() {
                 ui.weak("Working…");
             }
@@ -256,41 +266,62 @@ impl Live {
                         }
                     },
                 );
-                if ui.enabled(
+                ui.command_button_kind(
                     !uploading
                         && self
                             .selected
                             .as_ref()
                             .is_some_and(|port| !occupied.contains(port))
                         && self.scan.is_none(),
-                    |ui| ui.primary("Connect"),
-                ) {
-                    if let Some(port) = self.selected.clone() {
-                        let name = crate::workspaces::field::capture_name("usb");
-                        let capture = if let Some(root) = root {
-                            let runs = root.join("runs");
-                            match std::fs::create_dir_all(&runs) {
-                                Ok(()) => Some(runs.join(&name)),
-                                Err(error) => {
-                                    ui.colored_label(p.red, error.to_string());
-                                    None
-                                }
-                            }
-                        } else {
-                            rfd::FileDialog::new()
-                                .set_file_name(&name)
-                                .add_filter("Ozton recording", &["log"])
-                                .save_file()
-                        };
-                        if let Some(path) = capture {
-                            self.connect(port, path);
-                        }
-                    }
-                }
+                    Button::Primary,
+                    "Connect",
+                    Command::Session(id, SessionCommand::Usb(UsbCaptureCommand::Connect)),
+                );
             } else if self.scan.is_none() && self.scanned {
                 ui.colored_label(p.dim, "No USB V5 devices found");
             }
         }
+    }
+
+    pub(crate) fn dispatch_capture(
+        &mut self,
+        command: UsbCaptureCommand,
+        root: Option<&Path>,
+        blocked: bool,
+        occupied: &[String],
+    ) -> Result<bool, String> {
+        match command {
+            UsbCaptureCommand::Stop if self.active() && !self.stopping() => self.stop(),
+            UsbCaptureCommand::Refresh if !self.active() && self.scan.is_none() => {
+                self.scan = Some(usb::scan());
+            }
+            UsbCaptureCommand::Connect if !self.active() && !blocked && self.scan.is_none() => {
+                let Some(port) = self
+                    .selected
+                    .clone()
+                    .filter(|port| !occupied.contains(port))
+                else {
+                    return Ok(false);
+                };
+                let name = crate::workspaces::field::capture_name("usb");
+                let capture = if let Some(root) = root {
+                    let runs = root.join("runs");
+                    std::fs::create_dir_all(&runs).map_err(|error| error.to_string())?;
+                    Some(runs.join(&name))
+                } else {
+                    rfd::FileDialog::new()
+                        .set_file_name(&name)
+                        .add_filter("Ozton recording", &["log"])
+                        .save_file()
+                };
+                let Some(path) = capture else {
+                    return Ok(false);
+                };
+                self.connect(port, path);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
     }
 
     pub(crate) fn inspector(&self, ui: &mut Form) {

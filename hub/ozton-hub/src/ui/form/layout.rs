@@ -76,6 +76,17 @@ impl Form<'_, '_> {
         }
     }
     #[track_caller]
+    pub(crate) fn segment_command(&mut self, label: impl ToString, active: bool, command: Command) {
+        let label = label.to_string();
+        let key = self.key(&label);
+        let node = crate::ui::segment(("seg", key), active, self.enabled, self.p)
+            .flex_1()
+            .px_0p5()
+            .child(div().truncate().child(label));
+        self.command_control(node, self.enabled && !active, command);
+    }
+
+    #[track_caller]
     pub fn seg_button(&mut self, label: impl ToString, active: bool) -> bool {
         let label = label.to_string();
         let key = self.key(&label);

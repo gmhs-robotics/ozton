@@ -4,7 +4,7 @@ use super::{
     blender::{settings::View, Export},
     Job,
 };
-use crate::{App, Form};
+use crate::{shell::commands::Command, ui::Button, App, Form};
 
 pub(crate) struct Dialog {
     title: String,
@@ -13,7 +13,7 @@ pub(crate) struct Dialog {
 }
 
 impl Dialog {
-    fn form(&mut self, ui: &mut Form) -> Action {
+    fn form(&mut self, ui: &mut Form) {
         let settings = &mut self.blend.settings;
         ui.heading("Export");
         ui.weak(&self.title);
@@ -71,14 +71,12 @@ impl Dialog {
         ui.strong("Blender executable");
         ui.row(|ui| {
             ui.weak(settings.blender.display());
-            if ui.button("Browse…") {
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Choose Blender 4.5 or later")
-                    .pick_file()
-                {
-                    settings.blender = path;
-                }
-            }
+            ui.command_button(
+                true,
+                false,
+                "Browse…",
+                Command::ExportDialog(ExportCommand::Browse),
+            );
         });
 
         let range = settings.range();
@@ -86,20 +84,26 @@ impl Dialog {
             ui.label(error);
         }
         ui.dialog_actions(|ui| {
-            if ui.button("Cancel") {
-                Action::Close
-            } else if ui.enabled(range.is_ok(), |ui| ui.primary("Save .blend…")) {
-                Action::Save
-            } else {
-                Action::Keep
-            }
-        })
+            ui.command_button(
+                true,
+                false,
+                "Cancel",
+                Command::ExportDialog(ExportCommand::Cancel),
+            );
+            ui.command_button_kind(
+                range.is_ok(),
+                Button::Primary,
+                "Save .blend…",
+                Command::ExportDialog(ExportCommand::Save),
+            );
+        });
     }
 }
 
-enum Action {
-    Keep,
-    Close,
+#[derive(Clone, Copy)]
+pub(crate) enum ExportCommand {
+    Browse,
+    Cancel,
     Save,
 }
 
@@ -127,22 +131,44 @@ impl App {
     }
 
     pub(crate) fn export_dialog(&mut self, ui: &mut Form) {
-        let Some(mut dialog) = self.export.take() else {
+        if let Some(dialog) = self.export.as_mut() {
+            dialog.form(ui);
+        }
+    }
+
+    pub(crate) fn dispatch_export(&mut self, action: ExportCommand) {
+        let Some(dialog) = self.export.as_mut() else {
             return;
         };
-        match dialog.form(ui) {
-            Action::Close => {}
-            Action::Keep => self.export = Some(dialog),
-            Action::Save => match destination() {
-                Ok(Some(path)) => self
-                    .recordings
-                    .start(Job::Blender(Box::new(dialog.blend), path)),
-                Ok(None) => self.export = Some(dialog),
-                Err(error) => {
-                    dialog.error = Some(error);
-                    self.export = Some(dialog);
+        match action {
+            ExportCommand::Browse => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Choose Blender 4.5 or later")
+                    .pick_file()
+                {
+                    dialog.blend.settings.blender = path;
                 }
-            },
+            }
+            ExportCommand::Cancel => self.export = None,
+            ExportCommand::Save => {
+                if self.recordings.busy() {
+                    dialog.error = Some("Wait for the current recording task to finish".into());
+                    return;
+                }
+                if dialog.blend.settings.range().is_err() {
+                    return;
+                }
+                match destination() {
+                    Ok(Some(path)) => {
+                        if let Some(dialog) = self.export.take() {
+                            self.recordings
+                                .start(Job::Blender(Box::new(dialog.blend), path));
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(error) => dialog.error = Some(error),
+                }
+            }
         }
     }
 }
