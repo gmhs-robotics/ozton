@@ -93,7 +93,7 @@ impl PhysicsWorld {
                 fidelity.motor_current_limit,
             );
             let loss = if fidelity.drag_and_stiction {
-                0.001 * *vel_radps + 0.004 * (*vel_radps / 1.5).tanh()
+                0.001 * *vel_radps + 0.004 * libm::tanh(*vel_radps / 1.5)
             } else {
                 0.0
             };
@@ -146,7 +146,7 @@ impl PhysicsWorld {
             }
 
             let q_loss = if fidelity.drag_and_stiction {
-                params.bearing_stiction_nm * (train.root_vel / 1.5).tanh()
+                params.bearing_stiction_nm * libm::tanh(train.root_vel / 1.5)
             } else {
                 0.0
             };
@@ -183,7 +183,7 @@ impl PhysicsWorld {
         for (j_idx, (spec, state)) in self.robot.joints.iter().zip(&self.joints).enumerate() {
             if spec.damping > 0.0 {
                 let live_i = steps[j_idx].inertia;
-                let decay = 1.0 - (-(spec.damping / live_i.max(1e-7)) * dt).exp();
+                let decay = 1.0 - libm::exp(-(spec.damping / live_i.max(1e-7)) * dt);
                 steps[j_idx].impulse -= live_i * state.velocity * decay;
             }
             if spec.stiffness > 0.0 {

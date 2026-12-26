@@ -92,7 +92,7 @@ impl FrictionPair {
         if ratio <= 1. {
             self.peak
         } else {
-            self.sliding + (self.peak - self.sliding) * (-SLIP_FALLOFF * (ratio - 1.)).exp()
+            self.sliding + (self.peak - self.sliding) * libm::exp(-SLIP_FALLOFF * (ratio - 1.))
         }
     }
 }

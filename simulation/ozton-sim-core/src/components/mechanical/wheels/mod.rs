@@ -89,7 +89,7 @@ impl Wheel {
     ) -> [f64; 2] {
         let slip = match c.kind {
             WheelSurfaceKind::Omni => c.long_slip.abs(),
-            WheelSurfaceKind::Traction => c.long_slip.hypot(c.lateral_slip),
+            WheelSurfaceKind::Traction => libm::hypot(c.long_slip, c.lateral_slip),
         };
         let cap_long = if p.fidelity.wheel_slip {
             self.traction(slip, c.friction) * c.normal_impulse
@@ -112,9 +112,7 @@ impl Wheel {
             }
         };
         let fraction = |x: f64, limit: f64| if limit > 0. { x / limit } else { 0. };
-        let cone = fraction(long, cap_long)
-            .hypot(fraction(lateral, lateral_cap))
-            .max(1.);
+        let cone = libm::hypot(fraction(long, cap_long), fraction(lateral, lateral_cap)).max(1.);
         let impulse = [long / cone, lateral / cone];
         if let Some(r) = roller {
             r.apply(impulse[1], omni::resistance(&c, p));

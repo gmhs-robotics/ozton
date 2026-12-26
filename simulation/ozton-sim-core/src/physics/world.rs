@@ -96,9 +96,9 @@ pub(super) use ozton_physics::hinge_angle;
 pub(crate) fn quat_to_ypr(q: Rotation) -> (f64, f64, f64) {
     let q = q.normalize();
     let (x, y, z, w) = (q.x, q.y, q.z, q.w);
-    let yaw = (2.0 * (w * z + x * y)).atan2(1.0 - 2.0 * (y * y + z * z));
+    let yaw = libm::atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z));
     let sinp = (2.0 * (w * y - z * x)).clamp(-1.0, 1.0);
-    let pitch = sinp.asin();
-    let roll = (2.0 * (w * x + y * z)).atan2(1.0 - 2.0 * (x * x + y * y));
+    let pitch = libm::asin(sinp);
+    let roll = libm::atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y));
     (yaw, pitch, roll)
 }

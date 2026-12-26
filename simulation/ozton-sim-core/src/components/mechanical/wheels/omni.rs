@@ -51,7 +51,7 @@ impl RollerBank {
 
     /// Integrate viscous bearing drag once per tick, including unloaded rollers.
     pub(crate) fn coast(&mut self, drag: f64, dt: f64) {
-        let decay = (-drag * dt / self.mass).exp();
+        let decay = libm::exp(-drag * dt / self.mass);
         for v in &mut self.speeds {
             *v *= decay;
         }

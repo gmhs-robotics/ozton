@@ -196,7 +196,7 @@ impl RubberBandNet {
 
         let [ra, rb] = radial.map(|r| r.reject_from_normalized(axis).normalize());
         let pitch = std::f64::consts::TAU / f64::from(a.teeth);
-        let phase = axis.dot(ra.cross(rb)).atan2(ra.dot(rb));
+        let phase = libm::atan2(axis.dot(ra.cross(rb)), ra.dot(rb));
         if (Rotation::from_axis_angle(axis, (phase / pitch).round() * pitch) * ra - rb).length()
             * radii[1]
             > CAD_TOLERANCE_M

@@ -66,5 +66,5 @@ pub fn hinge_angle(q: Rotation, axis: Vector) -> f64 {
     let q = q.normalize();
     let v = Vector::new(q.x, q.y, q.z);
     let proj = v.dot(axis);
-    2.0 * proj.atan2(q.w)
+    2.0 * libm::atan2(proj, q.w)
 }
