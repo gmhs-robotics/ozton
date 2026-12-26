@@ -4,7 +4,7 @@ use ozton_v5::{ControllerLink, DeviceKind};
 
 use super::{detail_row, status_pill};
 use crate::{
-    shell::{Hub, Page},
+    shell::{commands::Command, Hub, Page},
     theme::{mono_font, ui_px, Palette},
     ui::{icons::icon, Button, SectionBlock},
     workspaces::field::Source,
@@ -261,11 +261,8 @@ impl Hub {
                                 .truncate()
                                 .child(subtitle),
                         )
-                        .on_click(cx.listener(move |hub, _, _, cx| {
-                            hub.model.deployment.set_slot(slot_num);
-                            hub.model
-                                .notify(format!("Upload target set to Slot {slot_num}"));
-                            cx.notify();
+                        .on_click(cx.listener(move |hub, _, window, cx| {
+                            hub.dispatch(Command::SetFirmwareSlot(slot_num), window, cx);
                         })),
                 );
             }

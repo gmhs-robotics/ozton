@@ -11,6 +11,29 @@ pub(crate) enum LibraryCommand {
     Refresh,
 }
 
+impl LibraryCommand {
+    pub(crate) fn enabled(&self, hub: &Hub) -> bool {
+        if hub.model.recordings.busy() {
+            return matches!(
+                self,
+                Self::ConfirmCleanUp(false) | Self::ConfirmDelete(None)
+            );
+        }
+        match self {
+            Self::ConfirmCleanUp(true) | Self::CleanUp => hub
+                .model
+                .runs
+                .iter()
+                .any(|entry| !hub.model.field.capture_active(&entry.path)),
+            Self::ConfirmDelete(Some(path)) | Self::Delete(path) => {
+                hub.model.runs.iter().any(|entry| entry.path == *path)
+                    && !hub.model.field.capture_active(path)
+            }
+            _ => true,
+        }
+    }
+}
+
 impl Hub {
     pub(crate) fn dispatch_recording_library(&mut self, action: LibraryCommand) {
         match action {

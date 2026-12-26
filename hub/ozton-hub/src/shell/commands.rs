@@ -23,7 +23,8 @@ use crate::{
             brain_overlay::{BrainCorner, BrainDock},
             Data, Source, SplitMode,
         },
-        settings::SettingsSection,
+        robot::RobotSection,
+        settings::{PreferenceCommand, SettingsSection},
     },
 };
 
@@ -46,6 +47,7 @@ pub(crate) enum Command {
     Navigate(Page),
     OpenSettings(SettingsSection),
     ToggleSettings,
+    Preference(PreferenceCommand),
     QuickActions,
     CloseTabOrProject,
     FocusTab(u64),
@@ -79,6 +81,10 @@ pub(crate) enum Command {
     UploadFirmware,
     UploadStaged(Option<String>),
     ToggleColdUpload,
+    SetFirmwareLogging(bool),
+    SetFirmwareSlot(u8),
+    OpenRobotSection(RobotSection),
+    OpenFieldInspector(usize),
     SaveRobot,
     ReloadRobot,
     ImportModel(crate::workspaces::robot::ImportCommand),
@@ -133,8 +139,35 @@ impl Command {
             Self::Action(action) => action.enabled(app),
             Self::Navigate(Page::Field) => true,
             Self::Navigate(_) => app.project.is_some(),
+            Self::Preference(command) => command.enabled(hub),
+            Self::Recordings(command) => command.enabled(hub),
+            Self::LoadRecording(_) => !app.recordings.busy(),
+            Self::SaveRobot => app.robot_has_unsaved_changes(),
+            Self::ReloadRobot | Self::OpenRobotSection(_) => app.project.is_some(),
+            Self::OpenFieldInspector(_) => app.field.active.is_some(),
+            Self::ImportModel(command) => {
+                app.project.is_some() && app.sim_config.import_enabled(*command)
+            }
+            Self::ApplySimulationPhysics => app
+                .field
+                .tabs
+                .iter()
+                .any(|tab| matches!(&tab.source, Source::Simulation(sim) if sim.running())),
             Self::Terminal(command) => command.enabled(hub),
             Self::SetupSimulation => app.project.is_some(),
+            Self::SetFirmwareLogging(logging) => {
+                !app.deployment.busy()
+                    && app
+                        .deployment
+                        .firmware
+                        .as_ref()
+                        .is_some_and(|firmware| !logging || firmware.logging_available)
+            }
+            Self::SetFirmwareSlot(slot) => (1..=8).contains(slot),
+            Self::ConfirmEraseSlot(slot) => {
+                *slot == app.deployment.target_slot() && app.slot_port().is_ok()
+            }
+            Self::UploadStaged(artifact) => app.staged_upload_enabled(artifact.as_deref()),
             Self::UploadFirmware | Self::RunFirmware => app.pipeline_blocked().is_none(),
             Self::RunBrainSlot | Self::StopBrainSlot => app.slot_port().is_ok(),
             Self::RefreshV5 => !app.v5.paused_for_io,
@@ -172,6 +205,7 @@ impl Hub {
             }
             Command::Navigate(page) => self.model.page = page,
             Command::OpenSettings(section) => self.open_settings(section, window, cx),
+            Command::Preference(command) => self.dispatch_preference(command),
             Command::ToggleSettings => self.toggle_settings(window, cx),
             Command::QuickActions => self.model.open_quick_actions(),
             Command::CloseTabOrProject => match (self.model.page, self.model.field.active) {
@@ -248,6 +282,28 @@ impl Hub {
             Command::UploadFirmware => self.model.start_upload(),
             Command::UploadStaged(artifact) => self.model.start_upload_selected(artifact),
             Command::ToggleColdUpload => self.model.deployment.cold ^= true,
+            Command::SetFirmwareLogging(logging) => self.model.deployment.logging = logging,
+            Command::SetFirmwareSlot(slot) => {
+                self.model.deployment.set_slot(slot);
+                self.model
+                    .notify(format!("Upload target set to Slot {slot}"));
+            }
+            Command::OpenRobotSection(section) => {
+                self.model.page = Page::Robot;
+                self.model.robot_ui.set_section(section);
+                self.model.field.inspector_open = Some(true);
+                self.rules.close();
+                if let Some(view) = self.views.get_mut(&0) {
+                    view.dirty = true;
+                }
+                self.focus.focus(window, cx);
+            }
+            Command::OpenFieldInspector(index) => {
+                self.model.page = Page::Field;
+                self.rules.close();
+                self.model.field.select_inspector(index);
+                self.focus.focus(window, cx);
+            }
             Command::SaveRobot => {
                 self.model.save_robot_changes();
                 if let Some(view) = self.views.get_mut(&0) {
@@ -262,7 +318,10 @@ impl Hub {
                 }
             }
             Command::RunFirmware => self.model.start_run(),
-            Command::ConfirmEraseSlot(slot) => self.model.set_erase_confirmation(Some(slot)),
+            Command::ConfirmEraseSlot(slot) => {
+                self.model.page = Page::Deploy;
+                self.model.set_erase_confirmation(Some(slot));
+            }
             Command::CancelEraseSlot => self.model.set_erase_confirmation(None),
             Command::RunBrainSlot | Command::StopBrainSlot | Command::EraseBrainSlot => {
                 let result = match command {
@@ -300,7 +359,18 @@ impl Hub {
                     return false;
                 }
             }
-            Command::Recordings(action) => self.dispatch_recording_library(action),
+            Command::Recordings(action) => {
+                use crate::workspaces::runs::LibraryCommand;
+                if matches!(
+                    &action,
+                    LibraryCommand::ConfirmCleanUp(true) | LibraryCommand::ConfirmDelete(Some(_))
+                ) && (!self.settings.open
+                    || self.settings.section != SettingsSection::Recordings)
+                {
+                    self.open_settings(SettingsSection::Recordings, window, cx);
+                }
+                self.dispatch_recording_library(action);
+            }
             Command::SelectRecordingSession(id, index) => {
                 let Some(tab) = self.model.field.tab_mut(id) else {
                     return false;

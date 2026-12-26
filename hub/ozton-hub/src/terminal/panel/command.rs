@@ -17,6 +17,7 @@ pub(crate) enum TerminalCommand {
 impl TerminalCommand {
     pub(crate) fn enabled(self, hub: &Hub) -> bool {
         match self {
+            Self::Shell => hub.model.root().is_some(),
             Self::Run => {
                 hub.model.root().is_some()
                     && !hub.model.deployment.busy()
@@ -48,10 +49,14 @@ impl Hub {
                     self.ensure_terminal_inputs(window, cx);
                 }
             }
-            TerminalCommand::Filter(level) => self.model.terminal.level = level,
+            TerminalCommand::Filter(level) => {
+                self.model.terminal.level = level;
+                self.model.terminal.reveal();
+            }
             TerminalCommand::Shell | TerminalCommand::Output => {
                 if matches!(command, TerminalCommand::Shell) {
                     self.model.terminal.shell_active = true;
+                    self.model.terminal.open = true;
                 } else {
                     self.model.terminal.reveal();
                 }

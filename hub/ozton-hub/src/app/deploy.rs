@@ -498,6 +498,25 @@ impl App {
         self.start_transfer(Operation::BuildUploadAndRun);
     }
 
+    pub(crate) fn staged_upload_enabled(&self, artifact: Option<&str>) -> bool {
+        self.pipeline_blocked().is_none()
+            && artifact
+                .or(self.deployment.selected.as_deref())
+                .is_some_and(|id| {
+                    self.deployment
+                        .artifacts
+                        .iter()
+                        .any(|artifact| artifact.id == id)
+                })
+    }
+
+    pub(crate) fn staged_firmware(&self) -> impl Iterator<Item = (String, String)> + '_ {
+        self.deployment
+            .artifacts
+            .iter()
+            .map(|artifact| (format::artifact_title(artifact), artifact.id.clone()))
+    }
+
     pub(crate) fn start_upload_selected(&mut self, artifact: Option<String>) {
         if let Some(artifact) = artifact {
             self.deployment.selected = Some(artifact);

@@ -1,9 +1,12 @@
 //! General, Workspace, and Viewport & 3D settings panels.
 use gpui::{prelude::*, *};
 
-use super::primitives::{
-    outline_btn, path_row, section_block, segmented_choices, setting_row, stepper_control,
-    toggle_switch,
+use super::{
+    primitives::{
+        outline_btn, path_row, section_block, segmented_choices, setting_row, stepper_control,
+        toggle_switch,
+    },
+    PreferenceCommand as Pref,
 };
 use crate::{
     app::preferences::{
@@ -34,10 +37,8 @@ impl Hub {
                     "Reopen last project on launch",
                     "Automatically load your most recent robot project when Ozton Hub starts.",
                     hi == Some("reopen-last-project"),
-                    toggle_switch("set-reopen", reopen, true, cx, |hub, _, _| {
-                        let next = !hub.model.prefs.reopen_last_project();
-                        hub.model.prefs.reopen_last_project = Some(next);
-                        hub.model.persist_preferences();
+                    toggle_switch("set-reopen", reopen, true, cx, |hub, w, cx| {
+                        hub.dispatch(Command::Preference(Pref::ReopenProject), w, cx);
                     }),
                     p,
                 )
@@ -60,10 +61,8 @@ impl Hub {
                         recent_count > 0,
                         p,
                         cx,
-                        |hub, _, _| {
-                            hub.model.prefs.recent.clear();
-                            hub.model.persist_preferences();
-                            hub.model.succeed("Cleared recent projects");
+                        |hub, w, cx| {
+                            hub.dispatch(Command::Preference(Pref::ClearRecentProjects), w, cx);
                         },
                     ),
                     p,
@@ -390,10 +389,8 @@ impl Hub {
                     has_custom,
                     p,
                     cx,
-                    |hub, _, _| {
-                        hub.model.prefs.reset_layout();
-                        hub.model.persist_preferences();
-                        hub.model.succeed("Workspace panel sizes reset");
+                    |hub, w, cx| {
+                        hub.dispatch(Command::Preference(Pref::ResetPanelSizes), w, cx);
                     },
                 ),
                 p,
@@ -465,10 +462,7 @@ impl Hub {
                         p,
                         cx,
                         |hub, next| {
-                            hub.model.prefs.default_orthographic = Some(next);
-                            hub.model.apply_viewport_prefs();
-                            hub.mark_all_viewports_dirty();
-                            hub.model.persist_preferences();
+                            hub.dispatch_preference(Pref::Projection(next));
                         },
                     ),
                     p,
@@ -478,12 +472,8 @@ impl Hub {
                     "Show field in Robot preview",
                     "Render the full field perimeter behind the robot on the Robot setup workspace.",
                     hi == Some("viewport-preview-field"),
-                    toggle_switch("vp-preview-field", preview_field, true, cx, |hub, _, _| {
-                        let next = !hub.model.prefs.show_preview_field();
-                        hub.model.prefs.show_preview_field = Some(next);
-                        hub.model.apply_viewport_prefs();
-                        hub.mark_all_viewports_dirty();
-                        hub.model.persist_preferences();
+                    toggle_switch("vp-preview-field", preview_field, true, cx, |hub, w, cx| {
+                        hub.dispatch(Command::Preference(Pref::PreviewField), w, cx);
                     }),
                     p,
                 )
@@ -500,11 +490,8 @@ impl Hub {
                     "High quality lighting",
                     "Use softer shadows and material-specific highlights. Requires more GPU time.",
                     hi == Some("viewport-quality"),
-                    toggle_switch("vp-quality", high_quality, true, cx, |hub, _, _| {
-                        hub.model.prefs.render_high_quality = Some(!hub.model.prefs.render_high_quality());
-                        hub.model.apply_viewport_prefs();
-                        hub.mark_all_viewports_dirty();
-                        hub.model.persist_preferences();
+                    toggle_switch("vp-quality", high_quality, true, cx, |hub, w, cx| {
+                        hub.dispatch(Command::Preference(Pref::HighQuality), w, cx);
                     }),
                     p,
                 )
@@ -513,12 +500,8 @@ impl Hub {
                     "Surface detail",
                     "Enable procedural foam tile, polycarbonate, and brushed metal textures in 3D viewports.",
                     hi == Some("viewport-detail"),
-                    toggle_switch("vp-detail", detail, true, cx, |hub, _, _| {
-                        let next = !hub.model.prefs.render_detail();
-                        hub.model.prefs.render_detail = Some(next);
-                        hub.model.apply_viewport_prefs();
-                        hub.mark_all_viewports_dirty();
-                        hub.model.persist_preferences();
+                    toggle_switch("vp-detail", detail, true, cx, |hub, w, cx| {
+                        hub.dispatch(Command::Preference(Pref::SurfaceDetail), w, cx);
                     }),
                     p,
                 )
@@ -527,12 +510,8 @@ impl Hub {
                     "Reflections",
                     "Render specular environment reflections on metallic and glossy CAD surfaces.",
                     hi == Some("viewport-reflections"),
-                    toggle_switch("vp-reflections", reflections, true, cx, |hub, _, _| {
-                        let next = !hub.model.prefs.render_reflections();
-                        hub.model.prefs.render_reflections = Some(next);
-                        hub.model.apply_viewport_prefs();
-                        hub.mark_all_viewports_dirty();
-                        hub.model.persist_preferences();
+                    toggle_switch("vp-reflections", reflections, true, cx, |hub, w, cx| {
+                        hub.dispatch(Command::Preference(Pref::Reflections), w, cx);
                     }),
                     p,
                 )
@@ -541,12 +520,8 @@ impl Hub {
                     "Shadows",
                     "Cast soft directional shadows from opaque robot and field geometry.",
                     hi == Some("viewport-shadows"),
-                    toggle_switch("vp-shadows", shadows, true, cx, |hub, _, _| {
-                        let next = !hub.model.prefs.render_shadows();
-                        hub.model.prefs.render_shadows = Some(next);
-                        hub.model.apply_viewport_prefs();
-                        hub.mark_all_viewports_dirty();
-                        hub.model.persist_preferences();
+                    toggle_switch("vp-shadows", shadows, true, cx, |hub, w, cx| {
+                        hub.dispatch(Command::Preference(Pref::Shadows), w, cx);
                     }),
                     p,
                 )
@@ -555,12 +530,8 @@ impl Hub {
                     "Full CAD geometry",
                     "Bypass level-of-detail simplification to draw full imported robot meshes.",
                     hi == Some("viewport-full-cad"),
-                    toggle_switch("vp-full-cad", full_cad, true, cx, |hub, _, _| {
-                        let next = !hub.model.prefs.render_full_cad();
-                        hub.model.prefs.render_full_cad = Some(next);
-                        hub.model.apply_viewport_prefs();
-                        hub.mark_all_viewports_dirty();
-                        hub.model.persist_preferences();
+                    toggle_switch("vp-full-cad", full_cad, true, cx, |hub, w, cx| {
+                        hub.dispatch(Command::Preference(Pref::FullCad), w, cx);
                     }),
                     p,
                 )
@@ -569,12 +540,8 @@ impl Hub {
                     "Render statistics",
                     "Overlay frame timing and draw statistics on active 3D viewports.",
                     hi == Some("viewport-stats"),
-                    toggle_switch("vp-stats", stats, true, cx, |hub, _, _| {
-                        let next = !hub.model.prefs.show_render_stats();
-                        hub.model.prefs.show_render_stats = Some(next);
-                        hub.model.apply_viewport_prefs();
-                        hub.mark_all_viewports_dirty();
-                        hub.model.persist_preferences();
+                    toggle_switch("vp-stats", stats, true, cx, |hub, w, cx| {
+                        hub.dispatch(Command::Preference(Pref::RenderStats), w, cx);
                     }),
                     p,
                 )

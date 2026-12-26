@@ -18,6 +18,14 @@ pub(crate) enum ImportCommand {
 }
 
 impl SimConfigPanel {
+    pub(crate) fn import_enabled(&self, command: ImportCommand) -> bool {
+        self.import_rx.is_none()
+            && match command {
+                ImportCommand::Fetch => !self.dirty && !self.onshape_url.trim().is_empty(),
+                ImportCommand::Reload => true,
+            }
+    }
+
     pub(super) fn import_ui(&mut self, ui: &mut Form) {
         let busy = self.import_rx.is_some();
         ui.enabled(!busy, |ui| {
@@ -28,7 +36,7 @@ impl SimConfigPanel {
                     "https://cad.onshape.com/documents/…/w/…/e/…",
                 );
                 ui.command_button(
-                    !busy && !self.dirty && !self.onshape_url.trim().is_empty(),
+                    self.import_enabled(ImportCommand::Fetch),
                     false,
                     "Fetch from Onshape",
                     Command::ImportModel(ImportCommand::Fetch),
@@ -118,11 +126,11 @@ impl SimConfigPanel {
         root: &Path,
         feedback: &mut crate::app::feedback::Feedback,
     ) {
-        if self.import_rx.is_some() {
+        if !self.import_enabled(command) {
             return;
         }
         match command {
-            ImportCommand::Fetch if !self.dirty && !self.onshape_url.trim().is_empty() => {
+            ImportCommand::Fetch => {
                 let project_root = root.to_path_buf();
                 match OnshapeRef::parse_url(&self.onshape_url)
                     .and_then(|reference| Ok((reference, OnshapeConfig::load()?)))
@@ -146,7 +154,6 @@ impl SimConfigPanel {
                 self.reload(root);
                 feedback.info("Reloaded robot model".into());
             }
-            ImportCommand::Fetch => {}
         }
     }
 

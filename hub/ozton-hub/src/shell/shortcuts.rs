@@ -158,11 +158,40 @@ impl Hub {
         }
     }
 
+    pub(super) fn capture_palette_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.model.modal_open()
+            || self.appearance.dialog.is_some()
+            || self.settings.capturing_shortcut.is_some()
+        {
+            return;
+        }
+        let bindings = &self.model.prefs.keybindings;
+        if bindings.matches(ShortcutAction::QuickActions, &event.keystroke)
+            || bindings.matches(ShortcutAction::CommandPalette, &event.keystroke)
+        {
+            if !event.is_held {
+                self.menu = None;
+                self.context_menu = None;
+                self.model.v5.popover_open = false;
+                self.dispatch(Command::QuickActions, window, cx);
+            }
+            cx.stop_propagation();
+        }
+    }
+
     pub(crate) fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.handle_settings_key(e, window, cx) {
+        if self.model.palette_open {
             return;
         }
         let k = &e.keystroke;
+        if self.handle_settings_key(e, window, cx) {
+            return;
+        }
         if self.model.v5.popover_open {
             if k.key == "escape" {
                 self.model.v5.popover_open = false;
@@ -278,11 +307,7 @@ impl Hub {
         }
         if !e.is_held {
             let kb = self.model.prefs.keybindings.clone();
-            if kb.matches(ShortcutAction::QuickActions, k)
-                || kb.matches(ShortcutAction::CommandPalette, k)
-            {
-                self.dispatch(Command::QuickActions, window, cx);
-            } else if kb.matches(ShortcutAction::OpenRecording, k) {
+            if kb.matches(ShortcutAction::OpenRecording, k) {
                 self.dispatch(Command::Action(Action::OpenRecording), window, cx);
             } else if kb.matches(ShortcutAction::SaveChanges, k) {
                 self.dispatch(Command::Action(Action::Save), window, cx);

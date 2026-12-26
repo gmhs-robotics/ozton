@@ -284,6 +284,7 @@ impl Render for Hub {
                 }))
             })
             .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::capture_palette_key))
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(|hub, e: &KeyUpEvent, _, _| {
                 hub.keys.pressed.remove(&e.keystroke.key);
