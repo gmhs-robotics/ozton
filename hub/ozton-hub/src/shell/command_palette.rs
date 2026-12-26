@@ -1,26 +1,12 @@
 //! GPUI Kit command palette with Ozton command metadata.
-use std::collections::HashSet;
-
 use gpui::{prelude::*, *};
 use gpui_component::{
     command::{Command as KitCommand, CommandGroup, CommandItem, CommandState},
     Disableable as _,
 };
 
-use super::{
-    commands::{BehaviorCommand, Command, DeviceCommand, SessionCommand},
-    context_menus::MenuItem,
-    icons::icon,
-    Hub, Page,
-};
-use crate::{
-    app::{commands::Action, keybindings::ShortcutAction},
-    theme::{ui_px, ColorScheme, Palette},
-    workspaces::{
-        field::{Data, Source},
-        settings::{SettingsSection, NAV_GROUPS},
-    },
-};
+use super::{commands::Command, icons::icon, Hub};
+use crate::theme::{ui_px, Palette};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Group {
@@ -29,6 +15,8 @@ enum Group {
     Project,
     Recordings,
     Appearance,
+    Robot,
+    Settings,
     Viewport,
     Behaviors,
     Devices,
@@ -43,6 +31,8 @@ impl Group {
             Self::Project => "Project & workspace",
             Self::Recordings => "Recordings",
             Self::Appearance => "Appearance",
+            Self::Robot => "Robot",
+            Self::Settings => "Settings",
             Self::Viewport => "Viewport",
             Self::Behaviors => "Behaviors",
             Self::Devices => "Devices",
@@ -59,495 +49,8 @@ struct PaletteItem {
     command: Command,
 }
 
-fn build_items(hub: &Hub) -> Vec<PaletteItem> {
-    let m = &hub.model;
-    let slot = m.deployment.target_slot();
-    let build_blocked = m.build_blocked();
-    let pipe_blocked = m.pipeline_blocked();
-    let slot_blocked = m.slot_port().err();
-    let scheme = m.prefs.scheme();
-
-    vec![
-        // Navigation
-        PaletteItem {
-            group: Group::Navigate,
-            glyph: "robot",
-            title: "Go to Robot".into(),
-            subtitle: Some("Geometry, hardware devices, sensor mounts".into()),
-            command: Command::Navigate(Page::Robot),
-        },
-        PaletteItem {
-            group: Group::Navigate,
-            glyph: "field",
-            title: "Go to Field".into(),
-            subtitle: Some("Live USB, camera, simulation, and replay".into()),
-            command: Command::Navigate(Page::Field),
-        },
-        PaletteItem {
-            group: Group::Navigate,
-            glyph: "nodes",
-            title: "Go to Behaviors".into(),
-            subtitle: Some("Edit simulated teammate profiles and route assignments".into()),
-            command: Command::Navigate(Page::Behaviors),
-        },
-        PaletteItem {
-            group: Group::Navigate,
-            glyph: "record",
-            title: "Manage Recordings".into(),
-            subtitle: Some("Browse, import, and clean up telemetry logs in Settings".into()),
-            command: Command::OpenSettings(SettingsSection::Recordings),
-        },
-        PaletteItem {
-            group: Group::Navigate,
-            glyph: "chip",
-            title: "Go to Firmware".into(),
-            subtitle: Some("Brain slots, build profiles, and staged artifacts".into()),
-            command: Command::Navigate(Page::Deploy),
-        },
-        PaletteItem {
-            group: Group::Navigate,
-            glyph: "gear",
-            title: "Open Settings".into(),
-            subtitle: Some("General, appearance, workspace, 3D, firmware, MCP".into()),
-            command: Command::OpenSettings(SettingsSection::General),
-        },
-        // Firmware & Brain
-        PaletteItem {
-            group: Group::Firmware,
-            glyph: "build",
-            title: "Build and stage firmware".into(),
-            subtitle: build_blocked
-                .map(str::to_owned)
-                .or_else(|| Some(format!("Target Slot {slot}"))),
-            command: Command::Action(Action::Build),
-        },
-        PaletteItem {
-            group: Group::Firmware,
-            glyph: "upload",
-            title: format!("Build and upload to Brain slot {slot}"),
-            subtitle: pipe_blocked.map(str::to_owned),
-            command: Command::UploadFirmware,
-        },
-        PaletteItem {
-            group: Group::Firmware,
-            glyph: "play",
-            title: format!("Build, upload and run Brain slot {slot}"),
-            subtitle: pipe_blocked.map(str::to_owned),
-            command: Command::RunFirmware,
-        },
-        PaletteItem {
-            group: Group::Firmware,
-            glyph: "play",
-            title: format!("Run Brain Slot {slot}"),
-            subtitle: slot_blocked.map(str::to_owned),
-            command: Command::RunBrainSlot,
-        },
-        PaletteItem {
-            group: Group::Firmware,
-            glyph: "stop",
-            title: format!("Stop Brain Slot {slot}"),
-            subtitle: slot_blocked.map(str::to_owned),
-            command: Command::StopBrainSlot,
-        },
-        PaletteItem {
-            group: Group::Firmware,
-            glyph: "refresh",
-            title: "Refresh connected V5 devices".into(),
-            subtitle: Some("Re-scan USB ports, Brain slots, and batteries".into()),
-            command: Command::RefreshV5,
-        },
-        // Project & Workspace
-        PaletteItem {
-            group: Group::Project,
-            glyph: "plus",
-            title: "New robot project…".into(),
-            subtitle: None,
-            command: Command::Action(Action::New),
-        },
-        PaletteItem {
-            group: Group::Project,
-            glyph: "folder",
-            title: "Open project folder…".into(),
-            subtitle: None,
-            command: Command::Action(Action::Open),
-        },
-        PaletteItem {
-            group: Group::Project,
-            glyph: "check",
-            title: "Save changes".into(),
-            subtitle: (!m.has_changes()).then(|| "No unsaved changes".into()),
-            command: Command::Action(Action::Save),
-        },
-        PaletteItem {
-            group: Group::Project,
-            glyph: "close",
-            title: "Close project".into(),
-            subtitle: None,
-            command: Command::Action(Action::CloseProject),
-        },
-        PaletteItem {
-            group: Group::Project,
-            glyph: "terminal",
-            title: "Toggle Terminal panel".into(),
-            subtitle: None,
-            command: Command::ToggleTerminal,
-        },
-        // Recordings
-        PaletteItem {
-            group: Group::Recordings,
-            glyph: "record",
-            title: "Open recording…".into(),
-            subtitle: None,
-            command: Command::Action(Action::OpenRecording),
-        },
-        PaletteItem {
-            group: Group::Recordings,
-            glyph: "plus",
-            title: "Import recordings…".into(),
-            subtitle: None,
-            command: Command::Action(Action::Import),
-        },
-        PaletteItem {
-            group: Group::Recordings,
-            glyph: "compare",
-            title: "Compare recordings…".into(),
-            subtitle: None,
-            command: Command::CompareRecordings,
-        },
-        PaletteItem {
-            group: Group::Recordings,
-            glyph: "play",
-            title: "Play / Run recording".into(),
-            subtitle: None,
-            command: Command::Action(Action::Run),
-        },
-        PaletteItem {
-            group: Group::Recordings,
-            glyph: "export",
-            title: "Export to Blender…".into(),
-            subtitle: Some("Export the active Field recording as a .blend scene".into()),
-            command: Command::ExportBlender(None),
-        },
-        PaletteItem {
-            group: Group::Recordings,
-            glyph: "export",
-            title: "Export run report…".into(),
-            subtitle: None,
-            command: Command::Action(Action::Export),
-        },
-        // Appearance
-        PaletteItem {
-            group: Group::Appearance,
-            glyph: "moon",
-            title: "Switch to Dark theme".into(),
-            subtitle: (scheme == ColorScheme::Dark).then(|| "Active".into()),
-            command: Command::SetColorScheme(ColorScheme::Dark),
-        },
-        PaletteItem {
-            group: Group::Appearance,
-            glyph: "sun",
-            title: "Switch to Light theme".into(),
-            subtitle: (scheme == ColorScheme::Light).then(|| "Active".into()),
-            command: Command::SetColorScheme(ColorScheme::Light),
-        },
-        PaletteItem {
-            group: Group::Appearance,
-            glyph: "display",
-            title: "Follow System appearance".into(),
-            subtitle: (scheme == ColorScheme::System).then(|| "Active".into()),
-            command: Command::SetColorScheme(ColorScheme::System),
-        },
-        PaletteItem {
-            group: Group::Appearance,
-            glyph: "refresh",
-            title: "Reset UI scale to 100%".into(),
-            subtitle: None,
-            command: Command::ResetScale,
-        },
-    ]
-}
-
-fn catalog(hub: &Hub) -> Vec<(PaletteItem, bool, Option<ShortcutAction>)> {
-    let mut items: Vec<_> = build_items(hub)
-        .into_iter()
-        .map(|item| (item, true, None))
-        .collect();
-    let mut names: HashSet<_> = items
-        .iter()
-        .map(|(item, _, _)| item.title.to_lowercase())
-        .collect();
-    let mut add_menu = |group, menu: Vec<MenuItem>| {
-        for item in menu {
-            if let MenuItem::Action {
-                label,
-                glyph,
-                enabled,
-                shortcut,
-                command,
-                ..
-            } = item
-            {
-                if names.insert(label.to_lowercase()) {
-                    items.push((
-                        PaletteItem {
-                            group,
-                            title: label,
-                            glyph: glyph.unwrap_or("arrow_right"),
-                            subtitle: None,
-                            command,
-                        },
-                        enabled,
-                        shortcut,
-                    ));
-                }
-            }
-        }
-    };
-    let mut navigation = Vec::new();
-    let mut firmware = Vec::new();
-    let mut in_firmware = false;
-    for item in hub.navigation_menu_items() {
-        if let MenuItem::Header(label) = &item {
-            in_firmware = label == "Firmware";
-        } else if matches!(item, MenuItem::Separator) {
-            in_firmware = false;
-        }
-        if in_firmware {
-            firmware.push(item);
-        } else {
-            navigation.push(item);
-        }
-    }
-    add_menu(Group::Firmware, firmware);
-    add_menu(Group::Navigate, navigation);
-    add_menu(
-        Group::Navigate,
-        NAV_GROUPS
-            .iter()
-            .flat_map(|group| group.sections.iter())
-            .map(|section| {
-                MenuItem::action(
-                    format!("Open {} Settings", section.label()),
-                    Some(section.icon()),
-                    None,
-                    Command::OpenSettings(*section),
-                )
-            })
-            .collect(),
-    );
-    add_menu(
-        Group::Project,
-        [
-            ("Quit Ozton Hub", Command::Quit),
-            ("Close active tab or project", Command::CloseTabOrProject),
-            ("Zoom UI in", Command::ZoomIn),
-            ("Zoom UI out", Command::ZoomOut),
-        ]
-        .into_iter()
-        .map(|(label, command)| MenuItem::action(label, None, None, command))
-        .collect(),
-    );
-    add_menu(Group::Project, hub.project_menu_items());
-    add_menu(Group::Project, hub.source_menu_items());
-    add_menu(Group::Terminal, hub.terminal_menu_items());
-    add_menu(
-        Group::Viewport,
-        hub.global_menu_items()
-            .into_iter()
-            .filter(|item| {
-                !matches!(
-                    item,
-                    MenuItem::Action {
-                        command: Command::QuickActions,
-                        ..
-                    }
-                )
-            })
-            .collect(),
-    );
-
-    let model = &hub.model;
-    if model.page == Page::Robot {
-        add_menu(Group::Viewport, hub.viewport_view_dropdown_items(0));
-        add_menu(Group::Viewport, hub.robot_viewport_menu_items_at(None));
-    }
-    if let Some(tab) = model
-        .field
-        .tabs
-        .iter()
-        .find(|tab| Some(tab.id) == model.field.active)
-    {
-        add_menu(Group::Viewport, hub.layout_menu_items());
-        add_menu(Group::Viewport, hub.tab_menu_items(tab.id));
-        add_menu(Group::Viewport, hub.viewport_view_dropdown_items(tab.id));
-        add_menu(Group::Viewport, hub.viewport_menu_items(tab.id));
-        let duration = match &tab.data {
-            Some(Data::Telemetry(data)) => {
-                data.session.as_ref().map_or(0., |session| session.duration)
-            }
-            _ => 0.,
-        };
-        add_menu(
-            Group::Recordings,
-            hub.transport_menu_items(tab.id, duration),
-        );
-        match &tab.source {
-            Source::Simulation(sim) => {
-                use crate::sim::SimulationCommand as S;
-                add_menu(
-                    Group::Viewport,
-                    [
-                        (
-                            "Start active simulation",
-                            S::Start,
-                            !sim.locked() && model.project.is_some(),
-                        ),
-                        (
-                            "Stop simulation and review",
-                            S::Stop { setup_again: false },
-                            sim.running(),
-                        ),
-                        (
-                            "Cancel simulation build",
-                            S::CancelBuild,
-                            sim.building_host(),
-                        ),
-                        ("Mount simulation SD folder", S::MountSd, !sim.locked()),
-                        ("Eject simulation SD folder", S::EjectSd, !sim.locked()),
-                        ("Reset simulated robot", S::ResetRobot, sim.running()),
-                        ("Reset simulated field", S::ResetField, sim.running()),
-                        ("Recharge simulated robot", S::Recharge, sim.running()),
-                        ("Cool simulated robot", S::Cool, sim.running()),
-                    ]
-                    .into_iter()
-                    .map(|(label, command, enabled)| {
-                        MenuItem::action(
-                            label,
-                            Some("sim"),
-                            None,
-                            Command::Session(tab.id, SessionCommand::Simulation(command)),
-                        )
-                        .enabled(enabled)
-                    })
-                    .collect(),
-                );
-            }
-            Source::Replay { run, .. } => {
-                add_menu(
-                    Group::Recordings,
-                    run.sessions
-                        .iter()
-                        .enumerate()
-                        .map(|(index, _)| {
-                            MenuItem::action(
-                                format!("Open recording session {}", index + 1),
-                                Some("record"),
-                                None,
-                                Command::SelectRecordingSession(tab.id, index),
-                            )
-                        })
-                        .collect(),
-                );
-            }
-            Source::Usb(live) => {
-                use crate::app::live::UsbCaptureCommand as U;
-                add_menu(
-                    Group::Recordings,
-                    [
-                        (
-                            "Refresh USB capture ports",
-                            U::Refresh,
-                            !live.connected() && !live.stopping(),
-                        ),
-                        (
-                            "Start USB capture",
-                            U::Connect,
-                            !live.connected() && !live.stopping(),
-                        ),
-                        (
-                            "Stop USB capture",
-                            U::Stop,
-                            live.connected() && !live.stopping(),
-                        ),
-                    ]
-                    .into_iter()
-                    .map(|(label, command, enabled)| {
-                        MenuItem::action(
-                            label,
-                            Some("usb"),
-                            None,
-                            Command::Session(tab.id, SessionCommand::Usb(command)),
-                        )
-                        .enabled(enabled)
-                    })
-                    .collect(),
-                );
-            }
-            _ => {}
-        }
-    }
-    if model.page == Page::Behaviors && model.project.is_some() {
-        use BehaviorCommand as B;
-        let has_profile = !model.behaviors.name.is_empty();
-        add_menu(
-            Group::Behaviors,
-            [
-                ("New profile", B::NewProfile, true),
-                ("Reload profiles", B::ReloadProfiles, true),
-                ("Save profiles", B::Save, has_profile),
-                ("Undo behavior edit", B::Undo, has_profile),
-                ("Redo behavior edit", B::Redo, has_profile),
-                ("Add behavior node", B::Add, has_profile),
-                ("Duplicate behavior nodes", B::Duplicate, has_profile),
-                ("Delete behavior nodes", B::Delete, has_profile),
-                ("Arrange behavior graph", B::Arrange, has_profile),
-                ("Fit behavior graph", B::Fit, has_profile),
-                ("Reset behavior zoom", B::ResetZoom, has_profile),
-                ("Toggle behavior properties", B::ToggleProperties, true),
-                ("Place robot start", B::ToggleStartPlacement, has_profile),
-            ]
-            .into_iter()
-            .map(|(label, command, enabled)| {
-                MenuItem::action(label, Some("nodes"), None, Command::Behavior(command))
-                    .enabled(enabled)
-            })
-            .collect(),
-        );
-    }
-    let listening = model.field.listener().is_some();
-    add_menu(
-        Group::Devices,
-        [
-            (
-                "Refresh controllers",
-                DeviceCommand::RefreshControllers,
-                true,
-            ),
-            (
-                "Start iPhone companion listener",
-                DeviceCommand::StartListener,
-                !listening,
-            ),
-            (
-                "Stop iPhone companion listener",
-                DeviceCommand::StopListener,
-                listening,
-            ),
-            (
-                "Show iPhone pairing code",
-                DeviceCommand::ShowPairingCode,
-                listening,
-            ),
-        ]
-        .into_iter()
-        .map(|(label, command, enabled)| {
-            MenuItem::action(label, Some("controller"), None, Command::Device(command))
-                .enabled(enabled)
-        })
-        .collect(),
-    );
-    items
-}
+mod catalog;
+use catalog::catalog;
 
 impl Hub {
     pub(super) fn command_palette(
@@ -595,38 +98,63 @@ impl Hub {
                 owner.update(cx, |_, cx| cx.notify()).ok();
             });
         let mut commands = Vec::new();
-        for group in [
+        let mut groups = [
             Group::Navigate,
             Group::Firmware,
             Group::Project,
             Group::Recordings,
             Group::Appearance,
+            Group::Robot,
+            Group::Settings,
             Group::Viewport,
             Group::Behaviors,
             Group::Devices,
             Group::Terminal,
-        ] {
+        ];
+        groups.sort_by_key(|group| {
+            items
+                .iter()
+                .filter(|(item, enabled, _)| {
+                    item.group == *group && *enabled && item.command.enabled(self)
+                })
+                .filter_map(|(item, _, _)| {
+                    match_rank(
+                        &filter,
+                        &item.title,
+                        item.subtitle.as_deref(),
+                        group.label(),
+                    )
+                })
+                .min()
+                .unwrap_or(u8::MAX)
+        });
+        for group in groups {
             if actions_only && group == Group::Navigate {
                 continue;
             }
             let mut kit_group = CommandGroup::new().label(group.label());
             let mut group_commands = Vec::new();
-            for (item, menu_enabled, shortcut) in
-                items.iter().filter(|(item, _, _)| item.group == group)
-            {
-                if !item.title.to_lowercase().contains(&filter)
-                    && !item
-                        .subtitle
-                        .as_ref()
-                        .is_some_and(|subtitle| subtitle.to_lowercase().contains(&filter))
-                    && !group.label().to_lowercase().contains(&filter)
-                {
-                    continue;
-                }
+            let mut matches: Vec<_> = items
+                .iter()
+                .filter_map(|(item, menu_enabled, shortcut)| {
+                    if item.group != group {
+                        return None;
+                    }
+                    let rank = match_rank(
+                        &filter,
+                        &item.title,
+                        item.subtitle.as_deref(),
+                        group.label(),
+                    )?;
+                    let enabled = *menu_enabled && item.command.enabled(self);
+                    Some((rank, enabled, item, shortcut))
+                })
+                .collect();
+            matches.sort_by_key(|(rank, enabled, _, _)| (!enabled, *rank));
+            for (_, enabled, item, shortcut) in matches {
                 let title = item.title.clone();
                 let subtitle = item.subtitle.clone();
                 let glyph = item.glyph;
-                let enabled = *menu_enabled && item.command.enabled(self);
                 let shortcut =
                     shortcut.map(|action| self.model.prefs.keybindings.display_for(action));
                 kit_group = kit_group.item(
@@ -680,6 +208,20 @@ impl Hub {
                 .update(cx, |hub, cx| {
                     if hub.model.palette_open && command.enabled(hub) {
                         hub.close_palette(window, cx);
+                        if hub.settings.open
+                            && !matches!(
+                                command,
+                                Command::Preference(_)
+                                    | Command::OpenSettings(_)
+                                    | Command::ToggleSettings
+                                    | Command::SetColorScheme(_)
+                                    | Command::ZoomIn
+                                    | Command::ZoomOut
+                                    | Command::ResetScale
+                            )
+                        {
+                            hub.close_settings(window, cx);
+                        }
                         hub.dispatch(command, window, cx);
                     }
                 })
@@ -721,5 +263,46 @@ impl Hub {
         self.model.palette_open = false;
         self.palette = None;
         self.focus.focus(window, cx);
+    }
+}
+
+fn match_rank(query: &str, title: &str, subtitle: Option<&str>, group: &str) -> Option<u8> {
+    let title = title.to_lowercase();
+    if title.starts_with(query) {
+        return Some(0);
+    }
+    if title.contains(query) {
+        return Some(1);
+    }
+    let subtitle = subtitle.unwrap_or_default().to_lowercase();
+    let group = group.to_lowercase();
+    query
+        .split_whitespace()
+        .all(|word| title.contains(word) || subtitle.contains(word) || group.contains(word))
+        .then_some(2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::match_rank;
+
+    #[test]
+    fn ranks_command_phrases_before_split_matches() {
+        assert_eq!(
+            match_rank("inspect robot", "Inspect Robot…", None, "Viewport"),
+            Some(0)
+        );
+        assert_eq!(
+            match_rank("inspect robot", "Open Robot Inspection", None, "Robot"),
+            Some(2)
+        );
+        assert_eq!(
+            match_rank("robot cad", "Reload CAD model", None, "Robot"),
+            Some(2)
+        );
+        assert_eq!(
+            match_rank("robot logging", "Reload CAD model", None, "Robot"),
+            None
+        );
     }
 }

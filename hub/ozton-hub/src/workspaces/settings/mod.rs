@@ -1,5 +1,7 @@
 //! T3 Code-style pop-out Settings modal (ported from `AppRouteModal.tsx` and `_chat.settings.tsx`).
 pub(crate) mod appearance;
+mod commands;
+pub(crate) use commands::PreferenceCommand;
 mod diagnostics;
 mod keybindings;
 mod model;

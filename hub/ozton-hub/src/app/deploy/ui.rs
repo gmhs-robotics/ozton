@@ -333,9 +333,8 @@ fn profile_picker(
     let seg = |id: &'static str, label: &'static str, active: bool, enabled: bool, val: bool| {
         controls::segment(id, active, enabled)
             .when(enabled, |el| {
-                el.on_click(cx.listener(move |hub, _, _, cx| {
-                    hub.model.deployment.logging = val;
-                    cx.notify();
+                el.on_click(cx.listener(move |hub, _, window, cx| {
+                    hub.dispatch(Command::SetFirmwareLogging(val), window, cx);
                 }))
             })
             .child(label)
@@ -610,9 +609,8 @@ fn render_slots_card(
                                 }),
                         )
                     })
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        hub.model.deployment.set_slot(slot_num);
-                        cx.notify();
+                    .on_click(cx.listener(move |hub, _, window, cx| {
+                        hub.dispatch(Command::SetFirmwareSlot(slot_num), window, cx);
                     })),
             );
         }

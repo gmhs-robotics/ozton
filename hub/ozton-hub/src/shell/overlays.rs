@@ -17,12 +17,6 @@ impl Hub {
         if self.model.v5.popover_open {
             overlays.push(("devices", self.device_popover(p, cx).into_any_element()));
         }
-        if self.model.palette_open {
-            overlays.push((
-                "commands",
-                self.command_palette(p, w, cx).into_any_element(),
-            ));
-        }
         if (self.model.modal_open() && !self.model.palette_open) || self.menu.is_some() {
             overlays.push(("dialog", self.dialog(p, w, cx).into_any_element()));
         }
@@ -31,6 +25,12 @@ impl Hub {
         }
         if let Some(dialog) = self.appearance_dialog(p, w, cx) {
             overlays.push(("appearance", dialog.into_any_element()));
+        }
+        if self.model.palette_open {
+            overlays.push((
+                "commands",
+                self.command_palette(p, w, cx).into_any_element(),
+            ));
         }
         if let Some((name, overlay)) = overlays.pop() {
             let (current, focus) = self
@@ -54,8 +54,10 @@ impl Hub {
                     .child(overlay)
                     .focus_trap(name, focus),
             );
-        } else if self.overlay_focus.take().is_some() {
-            self.focus.focus(w, cx);
+        } else if let Some((_, focus)) = self.overlay_focus.take() {
+            if focus.contains_focused(w, cx) || previous.is_none() {
+                self.focus.focus(w, cx);
+            }
         }
         root
     }

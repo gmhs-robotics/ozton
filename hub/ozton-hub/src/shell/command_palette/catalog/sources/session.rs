@@ -1,0 +1,179 @@
+use ozton_sim_core::SimFidelity;
+
+use super::{action, Command, Group, Hub, MenuItem, Source};
+use crate::{
+    app::{keybindings::ShortcutAction as K, live::UsbCaptureCommand as U},
+    shell::commands::{ReplayCommand as R, SessionCommand},
+    sim::{Sim, SimMode, SimulationCommand as S},
+    workspaces::field::Tab,
+};
+
+pub(in crate::shell::command_palette::catalog) fn session(
+    hub: &Hub,
+    tab: &Tab,
+) -> (Group, Vec<MenuItem>) {
+    let id = tab.id;
+    match &tab.source {
+        Source::Simulation(sim) => (Group::Viewport, simulation(hub, id, sim)),
+        Source::Replay { run, .. } => {
+            let mut items = replay(tab);
+            items.extend(run.sessions.iter().enumerate().map(|(index, _)| {
+                action(
+                    format!("Open recording session {}", index + 1),
+                    Command::SelectRecordingSession(id, index),
+                )
+            }));
+            (Group::Recordings, items)
+        }
+        Source::Usb(live) => {
+            let idle = !live.active();
+            let busy = hub.model.deployment.busy() || hub.model.terminal.busy();
+            let items = [
+                ("Refresh USB capture ports", U::Refresh, idle),
+                (
+                    "Start USB capture",
+                    U::Connect,
+                    idle && !busy && live.port().is_some(),
+                ),
+                (
+                    "Stop USB capture",
+                    U::Stop,
+                    live.active() && !live.stopping(),
+                ),
+            ]
+            .into_iter()
+            .map(|(label, command, enabled)| {
+                action(label, Command::Session(id, SessionCommand::Usb(command))).enabled(enabled)
+            })
+            .collect();
+            (Group::Recordings, items)
+        }
+        Source::Camera(_) => (Group::Devices, Vec::new()),
+    }
+}
+
+fn replay(tab: &Tab) -> Vec<MenuItem> {
+    if !tab.has_route_history() {
+        return Vec::new();
+    }
+    let id = tab.id;
+    [
+        ("Play or pause recording", R::TogglePlay, K::PlayPause),
+        ("Seek recording back 5s", R::SeekBy(-5.), K::SeekBack),
+        ("Seek recording forward 5s", R::SeekBy(5.), K::SeekForward),
+        (
+            "Previous recording sample",
+            R::StepSample { forward: false },
+            K::StepPrev,
+        ),
+        (
+            "Next recording sample",
+            R::StepSample { forward: true },
+            K::StepNext,
+        ),
+        (
+            "Slow down recording",
+            R::StepSpeed { faster: false },
+            K::SpeedSlower,
+        ),
+        (
+            "Speed up recording",
+            R::StepSpeed { faster: true },
+            K::SpeedFaster,
+        ),
+        ("Jump to recording start", R::JumpStart, K::JumpStart),
+        ("Jump to recording end", R::JumpEnd, K::JumpEnd),
+    ]
+    .into_iter()
+    .map(|(label, command, shortcut)| {
+        action(label, Command::Replay(id, command)).with_shortcut(shortcut)
+    })
+    .chain(crate::replay::PLAYBACK_SPEEDS.into_iter().map(|rate| {
+        action(
+            format!("Set recording speed to {rate}×"),
+            Command::Replay(id, R::SetSpeed(rate)),
+        )
+    }))
+    .collect()
+}
+
+fn simulation(hub: &Hub, id: u64, sim: &Sim) -> Vec<MenuItem> {
+    let model = &hub.model;
+    let running = sim.running();
+    let locked = sim.locked();
+    let in_match = sim.mode == SimMode::Match;
+    let build_blocked = model.deployment.busy() || model.terminal.busy() || model.sim_building();
+    let manual = !locked || (running && !in_match);
+    [
+        (
+            "Start active simulation",
+            S::Start,
+            !locked && model.project.is_some() && !build_blocked,
+        ),
+        (
+            "Run behavior test batch",
+            S::RunBehaviorBatch,
+            model.project.is_some() && sim.can_run_behavior_batch(&model.behaviors),
+        ),
+        (
+            "Stop simulation and review",
+            S::Stop { setup_again: false },
+            running,
+        ),
+        (
+            "Stop simulation and return to setup",
+            S::Stop { setup_again: true },
+            running,
+        ),
+        (
+            "Switch simulation to practice",
+            S::SwitchToPractice,
+            running && in_match,
+        ),
+        (
+            "Cancel simulation build",
+            S::CancelBuild,
+            sim.building_host(),
+        ),
+        ("Mount simulation SD folder", S::MountSd, !locked),
+        ("Eject simulation SD folder", S::EjectSd, !locked),
+        ("Reset simulated robot", S::ResetRobot, running),
+        ("Reset simulated field", S::ResetField, running),
+        ("Recharge simulated robot", S::Recharge, running),
+        ("Cool simulated robot", S::Cool, running),
+        (
+            "Set simulation mode to autonomous",
+            S::SetMode(SimMode::Autonomous),
+            manual,
+        ),
+        (
+            "Set simulation mode to driver",
+            S::SetMode(SimMode::Driver),
+            manual,
+        ),
+        (
+            "Set simulation mode to disabled",
+            S::SetMode(SimMode::Disabled),
+            manual,
+        ),
+        (
+            "Set simulation fidelity to realistic",
+            S::SetFidelity(SimFidelity::realistic()),
+            !locked,
+        ),
+        (
+            "Set simulation fidelity to fast auton",
+            S::SetFidelity(SimFidelity::fast_auton()),
+            !locked,
+        ),
+    ]
+    .into_iter()
+    .map(|(label, command, enabled)| {
+        action(
+            label,
+            Command::Session(id, SessionCommand::Simulation(command)),
+        )
+        .enabled(enabled)
+    })
+    .collect()
+}

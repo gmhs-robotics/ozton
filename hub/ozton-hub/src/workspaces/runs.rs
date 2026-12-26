@@ -170,7 +170,8 @@ impl Hub {
             .filter_map(|entry| {
                 let filename = entry.path.file_name()?.to_string_lossy().into_owned();
                 let (title, badge) = recording_display_name(&entry.path, entry.modified_unix_ms);
-                if !query.is_empty()
+                if self.runs_confirm_delete.as_ref() != Some(&entry.path)
+                    && !query.is_empty()
                     && !filename.to_ascii_lowercase().contains(&query)
                     && !title.to_ascii_lowercase().contains(&query)
                     && !badge.to_ascii_lowercase().contains(&query)

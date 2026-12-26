@@ -139,13 +139,20 @@ impl Sim {
         });
     }
 
+    pub(crate) fn can_run_behavior_batch(&self, editor: &Editor) -> bool {
+        let timing = (self.mode == SimMode::Match).then_some(self.practice.timing);
+        let duration = timing.map_or(self.behaviors.batch.seconds, match_duration);
+        !self.running()
+            && !self.building()
+            && !self.behaviors.batch.running()
+            && self.mode != SimMode::Disabled
+            && !editor.dirty()
+            && !editor.saved.assigned(&self.route).is_empty()
+            && ozton_sim_opt::batch::rollout_duration(duration).is_ok()
+    }
+
     pub(crate) fn run_behavior_batch(&mut self, root: &Path, editor: &Editor) -> bool {
-        if self.running()
-            || self.building()
-            || self.mode == SimMode::Disabled
-            || editor.dirty()
-            || editor.saved.assigned(&self.route).is_empty()
-        {
+        if !self.can_run_behavior_batch(editor) {
             return false;
         }
 
@@ -153,9 +160,6 @@ impl Sim {
         let timing = (self.mode == SimMode::Match).then_some(self.practice.timing);
         let sweep = &mut self.behaviors.batch;
         let duration_s = timing.map_or(sweep.seconds, match_duration);
-        if ozton_sim_opt::batch::rollout_duration(duration_s).is_err() {
-            return false;
-        }
         let cfg = BatchRolloutConfig {
             project_root: root.into(),
             field_id,

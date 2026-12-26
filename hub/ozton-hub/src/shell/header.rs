@@ -24,7 +24,7 @@ const FIELD_RAIL_ITEMS: [rail::RailItem; 4] = [
     rail::RailItem::new("list", "Events, Logs & Diagnostics"),
 ];
 
-const FIELD_RAIL_TITLES: [&str; 4] = [
+pub(super) const FIELD_RAIL_TITLES: [&str; 4] = [
     "Control & Pose",
     "Display & Overlays",
     "Telemetry & Motion",
@@ -127,14 +127,11 @@ impl Hub {
                             p,
                             cx,
                             |hub, idx, w, cx| {
-                                hub.focus.focus(w, cx);
-                                hub.model
-                                    .robot_ui
-                                    .set_section(RobotSection::from_index(idx));
-                                hub.rules.close();
-                                if let Some(view) = hub.views.get_mut(&0) {
-                                    view.dirty = true;
-                                }
+                                hub.dispatch(
+                                    Command::OpenRobotSection(RobotSection::from_index(idx)),
+                                    w,
+                                    cx,
+                                );
                             },
                         )
                     } else {
@@ -145,9 +142,7 @@ impl Hub {
                             p,
                             cx,
                             |hub, idx, w, cx| {
-                                hub.focus.focus(w, cx);
-                                hub.rules.close();
-                                hub.model.field.select_inspector(idx);
+                                hub.dispatch(Command::OpenFieldInspector(idx), w, cx);
                             },
                         )
                     };
