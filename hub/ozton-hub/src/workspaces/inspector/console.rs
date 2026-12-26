@@ -3,7 +3,11 @@
 use std::{collections::BTreeSet, sync::Arc, time::Instant};
 
 use gpui::{prelude::*, *};
-use gpui_component::input::{Input, InputState};
+use gpui_component::{
+    button::{Button, ButtonCustomVariant, ButtonVariants},
+    input::{Input, InputState},
+    Sizable,
+};
 
 use super::{
     console_model::{
@@ -17,7 +21,7 @@ use crate::{
     log::Session,
     shell::Hub,
     theme::{self, ui_px, Palette},
-    ui::{icons::icon_sized, interactive, Button, ButtonSize},
+    ui::{icons::icon_sized, interactive},
 };
 
 #[derive(Default)]
@@ -174,7 +178,19 @@ pub(super) fn render_console_tab(
         uniform_list(
             ("devtools-console-list", tab_id.unwrap_or_default()),
             count,
-            move |range, _, _| {
+            move |range, _, cx| {
+                let quiet_variant = ButtonCustomVariant::new(cx)
+                    .color(rgba(0).into())
+                    .foreground(p.muted.into())
+                    .hover_foreground(p.text.into())
+                    .hover(p.raised.into())
+                    .active(p.raised.blend(p.text.opacity(0.08)).into());
+                let secondary_variant = ButtonCustomVariant::new(cx)
+                    .color(p.raised.into())
+                    .foreground(p.text.into())
+                    .hover_foreground(p.text.into())
+                    .hover(p.raised.blend(p.text.opacity(0.08)).into())
+                    .active(p.raised.blend(p.text.opacity(0.14)).into());
                 range
                     .map(|idx| match &flat_clone[idx] {
                         ConsoleFlatItem::Entry(entry_idx) => {
@@ -267,13 +283,24 @@ pub(super) fn render_console_tab(
                                         .child(format!("{} · {}", entry.stream, entry.summary)),
                                 )
                                 .when(is_selected || is_expanded, |el| {
+                                    let label = if just_copied { "Copied" } else { "JSON" };
                                     el.child(
-                                        Button::Quiet
-                                            .builder(("console-copy-inline", row_index), p)
-                                            .size(ButtonSize::Xs)
-                                            .left_icon(if just_copied { "check" } else { "copy" })
-                                            .label(if just_copied { "Copied" } else { "JSON" })
-                                            .into_div()
+                                        Button::new(("console-copy-inline", row_index))
+                                            .small()
+                                            .compact()
+                                            .custom(quiet_variant)
+                                            .accessibility_label(label)
+                                            .tooltip(if just_copied {
+                                                "Row JSON copied"
+                                            } else {
+                                                "Copy row as JSON"
+                                            })
+                                            .child(icon_sized(
+                                                if just_copied { "check" } else { "copy" },
+                                                p.muted,
+                                                13.,
+                                            ))
+                                            .child(label)
                                             .on_click(move |_, _, cx| {
                                                 cx.stop_propagation();
                                                 if let Some(row) = session_copy.rows.get(row_index)
@@ -330,27 +357,40 @@ pub(super) fn render_console_tab(
                                 )
                                 .child(div().flex_1())
                                 .child(
-                                    Button::Secondary
-                                        .builder(("console-jump-btn", row_index), p)
-                                        .size(ButtonSize::Xs)
-                                        .left_icon("arrow_right")
-                                        .label("Jump")
-                                        .into_div()
+                                    Button::new(("console-jump-btn", row_index))
+                                        .small()
+                                        .compact()
+                                        .custom(secondary_variant)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .accessibility_label("Jump")
+                                        .tooltip("Jump Field playhead to this timestamp")
+                                        .child(icon_sized("arrow_right", p.muted, 13.))
+                                        .child("Jump")
                                         .on_click(move |_, _, cx| {
                                             seek_field(&owner_seek, tab_id, ts, cx);
                                         }),
                                 )
-                                .child(
-                                    Button::Secondary
-                                        .builder(("console-json-btn", row_index), p)
-                                        .size(ButtonSize::Xs)
-                                        .left_icon(if just_copied { "check" } else { "copy" })
-                                        .label(if just_copied {
-                                            "Copied JSON"
-                                        } else {
-                                            "Copy as JSON"
-                                        })
-                                        .into_div()
+                                .child({
+                                    let label = if just_copied {
+                                        "Copied JSON"
+                                    } else {
+                                        "Copy as JSON"
+                                    };
+                                    Button::new(("console-json-btn", row_index))
+                                        .small()
+                                        .compact()
+                                        .custom(secondary_variant)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .accessibility_label(label)
+                                        .tooltip("Copy row payload as JSON")
+                                        .child(icon_sized(
+                                            if just_copied { "check" } else { "copy" },
+                                            p.muted,
+                                            13.,
+                                        ))
+                                        .child(label)
                                         .on_click(move |_, _, cx| {
                                             if let Some(row) = session_copy.rows.get(row_index) {
                                                 crate::clipboard::set_text(&row_to_json(row));
@@ -362,8 +402,8 @@ pub(super) fn render_console_tab(
                                                     })
                                                     .ok();
                                             }
-                                        }),
-                                )
+                                        })
+                                })
                                 .into_any_element()
                         }
                         ConsoleFlatItem::Field {

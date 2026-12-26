@@ -15,7 +15,10 @@ mod trace_model;
 use std::{sync::Arc, time::Instant};
 
 use gpui::{prelude::*, *};
-use gpui_component::Root;
+use gpui_component::{
+    button::{Button, ButtonCustomVariant, ButtonVariants},
+    Root, Selectable, Sizable,
+};
 
 use self::{
     analysis::AnalysisCache,
@@ -27,7 +30,7 @@ use crate::{
     shell::{is_system_light, Hub},
     sim::Sim,
     theme::{self, ui_px, Palette},
-    ui::{icons::icon_sized, interactive, Button, ButtonSize, TabBar, TabItem},
+    ui::{icons::icon_sized, interactive, TabBar, TabItem},
     workspaces::field::{Data, Source},
 };
 
@@ -366,25 +369,45 @@ impl Render for TechInspectorWindow {
         if snap.is_live_sim {
             let active = self.debug_trace;
             let this = this_weak.clone();
-            let toggle = if active {
-                Button::Selected
+            let variant = if active {
+                let selected_fill = p.panel.blend(p.accent.opacity(0.12));
+                ButtonCustomVariant::new(cx)
+                    .color(p.accent.into())
+                    .foreground(p.text.into())
+                    .hover_foreground(p.text.into())
+                    .hover(selected_fill.blend(p.text.opacity(0.08)).into())
+                    .active(selected_fill.into())
             } else {
-                Button::Quiet
-            }
-            .builder("devtools-debug-trace", p)
-            .size(ButtonSize::Xs)
-            .left_icon_colored("pulse", if active { p.accent } else { p.muted })
-            .label("Debug Trace")
-            .tooltip("Monitor live simulation tick timing, overruns, and Ozton call traces")
-            .into_div()
-            .on_click(move |_, _, cx| {
-                this.update(cx, |win, cx| {
-                    win.debug_trace = !win.debug_trace;
-                    win.live_trace.reset();
-                    cx.notify();
-                })
-                .ok();
-            });
+                ButtonCustomVariant::new(cx)
+                    .color(rgba(0).into())
+                    .foreground(p.muted.into())
+                    .hover_foreground(p.text.into())
+                    .hover(p.raised.into())
+                    .active(p.raised.blend(p.text.opacity(0.08)).into())
+            };
+            let toggle = Button::new("devtools-debug-trace")
+                .small()
+                .compact()
+                .selected(active)
+                .toggled(active)
+                .custom(variant)
+                .when(active, |btn| btn.border_1())
+                .accessibility_label("Debug Trace")
+                .tooltip("Monitor live simulation tick timing, overruns, and Ozton call traces")
+                .child(icon_sized(
+                    "pulse",
+                    if active { p.accent } else { p.muted },
+                    13.,
+                ))
+                .child("Debug Trace")
+                .on_click(move |_, _, cx| {
+                    this.update(cx, |win, cx| {
+                        win.debug_trace = !win.debug_trace;
+                        win.live_trace.reset();
+                        cx.notify();
+                    })
+                    .ok();
+                });
             tab_bar = tab_bar.trailing(toggle);
         }
 
