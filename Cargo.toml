@@ -23,6 +23,11 @@ members = [
 ]
 resolver = "2"
 
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
 [workspace.package]
 version = "0.1.0"
 repository = "https://github.com/gmhs-robotics/ozton"
