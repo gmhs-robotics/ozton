@@ -1,10 +1,13 @@
+use gpui_component::{
+    tab::{Tab, TabBar},
+    Sizable as _, Size,
+};
+
 use super::*;
 use crate::{
     shell::commands::Command,
-    ui::{ButtonSize, TabBar, TabItem},
+    ui::{icons::icon_sized, tooltip, ButtonSize},
 };
-
-const TAB_BAR_HEIGHT: f32 = 44.;
 
 pub(super) fn delete_profile(e: &mut behaviors::Editor, target: &str) {
     if e.name == target {
@@ -30,20 +33,22 @@ pub(super) fn delete_profile(e: &mut behaviors::Editor, target: &str) {
 impl Hub {
     pub(super) fn behavior_tabs(&self, compact: bool, p: Palette, cx: &Context<Self>) -> Div {
         let e = &self.model.behaviors;
-        let mut bar = TabBar::new("behavior-tabs", p)
-            .height(TAB_BAR_HEIGHT)
+        let mut bar = TabBar::new("behavior-tabs")
+            .underline()
+            .with_size(Size::Large)
+            .max_width(px(240.))
+            .border_b_1()
+            .border_color(p.border)
             .bg(p.bg);
         for (i, name) in e.names().cloned().enumerate() {
             let right = name.clone();
             let delete_name = name.clone();
             let active = e.name == name;
             let close = Button::Quiet
-                .builder(("delete-behavior-tab", i), p)
-                .size(ButtonSize::IconSm)
-                .left_icon("close")
-                .aria_label("Delete profile")
+                .component_sized(("delete-behavior-tab", i), ButtonSize::IconSm, true, p)
+                .accessibility_label("Delete profile")
                 .tooltip("Delete profile")
-                .into_div()
+                .child(icon_sized("close", p.muted, 13.))
                 .on_click(cx.listener(move |h, _, w, cx| {
                     cx.stop_propagation();
                     h.focus.focus(w, cx);
@@ -54,14 +59,15 @@ impl Hub {
                         cx,
                     );
                 }));
-            let item = TabItem::new(("behavior-profile", i), name.clone(), active, p)
-                .height(TAB_BAR_HEIGHT)
-                .icon("nodes")
-                .max_label_width(184.)
-                .tooltip(name.clone())
-                .close_button(close)
-                .into_div()
-                .when(active, |el| el.bg(p.raised))
+            let item = Tab::new()
+                .label(name.clone())
+                .prefix(icon_sized(
+                    "nodes",
+                    if active { p.accent } else { p.muted },
+                    15.,
+                ))
+                .suffix(close)
+                .tooltip(tooltip(name.clone()))
                 .on_click(cx.listener(move |h, event: &ClickEvent, w, cx| {
                     h.focus.focus(w, cx);
                     h.context_menu = None;
@@ -84,21 +90,24 @@ impl Hub {
                         h.open_context_menu(event.position, items, w, cx);
                     }),
                 );
-            bar = bar.tab(item);
+            bar = bar.child(item).when(active, |bar| bar.selected_index(i));
         }
 
         let new_btn = Button::Quiet
-            .builder("new-behavior", p)
-            .size(if compact {
-                ButtonSize::IconSm
-            } else {
-                ButtonSize::Sm
-            })
-            .left_icon("plus")
-            .when(!compact, |b| b.label("New profile"))
-            .aria_label("New profile")
+            .component_sized(
+                "new-behavior",
+                if compact {
+                    ButtonSize::IconSm
+                } else {
+                    ButtonSize::Sm
+                },
+                true,
+                p,
+            )
+            .child(icon_sized("plus", p.muted, 13.))
+            .when(!compact, |button| button.child("New profile"))
+            .accessibility_label("New profile")
             .tooltip("New profile")
-            .into_div()
             .on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
                 h.context_menu = None;
@@ -106,24 +115,37 @@ impl Hub {
             }));
 
         let reload_btn = Button::Quiet
-            .builder("reload-behavior", p)
-            .size(if compact {
-                ButtonSize::IconSm
-            } else {
-                ButtonSize::Sm
-            })
-            .left_icon("refresh")
-            .when(!compact, |b| b.label("Reload"))
-            .aria_label("Reload profiles")
+            .component_sized(
+                "reload-behavior",
+                if compact {
+                    ButtonSize::IconSm
+                } else {
+                    ButtonSize::Sm
+                },
+                true,
+                p,
+            )
+            .child(icon_sized("refresh", p.muted, 13.))
+            .when(!compact, |button| button.child("Reload"))
+            .accessibility_label("Reload profiles")
             .tooltip("Reload profiles")
-            .into_div()
             .on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
                 h.context_menu = None;
                 h.dispatch(Command::Behavior(BehaviorCommand::ReloadProfiles), w, cx);
             }));
 
-        bar.trailing(new_btn).trailing(reload_btn).into_div()
+        div().flex_none().child(
+            bar.suffix(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .pr_2()
+                    .child(new_btn)
+                    .child(reload_btn),
+            ),
+        )
     }
 }
 

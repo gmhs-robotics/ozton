@@ -18,7 +18,6 @@ pub(crate) mod rail;
 pub(crate) mod segment;
 pub(crate) mod status_bar;
 pub(crate) mod switch;
-pub(crate) mod tabs;
 pub(crate) mod tooltip;
 
 pub(crate) use button::{Button, ButtonBuilder, ButtonSize};
@@ -33,7 +32,6 @@ pub(crate) use rail::{vertical_rail, RailItem};
 pub(crate) use segment::{segment, segmented_choices, segments, SegmentedControl};
 pub(crate) use status_bar::{status_separator, StatusBar, StatusItem, STATUS_BAR_HEIGHT};
 pub(crate) use switch::{toggle_switch, Switch};
-pub(crate) use tabs::{TabBar, TabItem};
 pub(crate) use tooltip::{tooltip, tooltip_with_kbd};
 
 use crate::theme::Palette;

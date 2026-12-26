@@ -1,14 +1,19 @@
 use gpui::{prelude::*, *};
-use gpui_component::button::Button as GpuiButton;
+use gpui_component::{
+    button::Button as GpuiButton,
+    tab::{Tab, TabBar},
+    Sizable as _, Size,
+};
 
 use crate::{
     shell::{commands::Command, navigator::source_glyph, popup_menus::popup_button, Hub},
     theme::Palette,
-    ui::{icons::icon, Button, ButtonSize, TabBar, TabItem},
+    ui::{
+        icons::{icon, icon_sized},
+        tooltip, Button, ButtonSize,
+    },
     workspaces::{field::Source, runs as runs_ui},
 };
-
-const TAB_BAR_HEIGHT: f32 = 44.;
 
 #[derive(Default)]
 pub(crate) struct SessionStrip {
@@ -35,11 +40,15 @@ impl Hub {
             }
         }
         let max_label_width = (width - 210.).clamp(64., 220.);
-        let mut bar = TabBar::new("sessions", p)
-            .height(TAB_BAR_HEIGHT)
+        let mut bar = TabBar::new("sessions")
+            .underline()
+            .with_size(Size::Large)
             .bg(p.bg)
-            .scroll_handle(&strip.scroll);
-        for tab in &self.model.field.tabs {
+            .border_b_1()
+            .border_color(p.border)
+            .max_width(px(max_label_width + 58.))
+            .track_scroll(&strip.scroll);
+        for (index, tab) in self.model.field.tabs.iter().enumerate() {
             let id = tab.id;
             let active = Some(id) == self.model.field.active;
             let filename = tab.title();
@@ -48,26 +57,25 @@ impl Hub {
                 _ => filename.clone(),
             };
             let close = Button::Quiet
-                .builder(("close", id), p)
-                .size(ButtonSize::IconSm)
-                .left_icon("close")
-                .aria_label("Close source")
+                .component_sized(("close", id), ButtonSize::IconSm, true, p)
+                .accessibility_label("Close source")
                 .tooltip("Close source")
-                .into_div()
+                .child(icon_sized("close", p.muted, 13.))
                 .on_click(cx.listener(move |hub, _, w, cx| {
                     cx.stop_propagation();
                     hub.focus.focus(w, cx);
                     hub.menu = None;
                     hub.dispatch(Command::CloseTab(id), w, cx);
                 }));
-            let item = TabItem::new(("session", id), title, active, p)
-                .height(TAB_BAR_HEIGHT)
-                .icon(source_glyph(&tab.source))
-                .max_label_width(max_label_width)
-                .tooltip(filename)
-                .close_button(close)
-                .into_div()
-                .when(active, |el| el.bg(p.raised))
+            let item = Tab::new()
+                .label(title)
+                .prefix(icon_sized(
+                    source_glyph(&tab.source),
+                    if active { p.accent } else { p.muted },
+                    15.,
+                ))
+                .suffix(close)
+                .tooltip(tooltip(filename))
                 .on_click(cx.listener(move |hub, _, w, cx| {
                     hub.focus.focus(w, cx);
                     hub.dispatch(Command::FocusTab(id), w, cx);
@@ -80,18 +88,28 @@ impl Hub {
                         hub.open_context_menu(e.position, items, w, cx);
                     }),
                 );
-            bar = bar.tab(item);
+            bar = bar
+                .child(item)
+                .when(active, |bar| bar.selected_index(index));
         }
-        bar.trailing(self.source_button("add", width >= 540., p, cx))
-            .trailing(popup_button(
-                GpuiButton::new("layout")
-                    .tooltip("Session layout")
-                    .child(icon("split", p.muted)),
-                Anchor::TopRight,
-                Self::layout_menu_items,
-                p,
-                cx,
-            ))
-            .into_div()
+        div().flex_none().child(
+            bar.suffix(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .pr_2()
+                    .child(self.source_button("add", width >= 540., p, cx))
+                    .child(popup_button(
+                        GpuiButton::new("layout")
+                            .tooltip("Session layout")
+                            .child(icon("split", p.muted)),
+                        Anchor::TopRight,
+                        Self::layout_menu_items,
+                        p,
+                        cx,
+                    )),
+            ),
+        )
     }
 }
