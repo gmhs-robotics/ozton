@@ -356,28 +356,13 @@ impl ThemeCatalog {
     }
 
     fn base_colors(&mut self) -> (ThemeColors, ThemeColors) {
-        if let Some(ozton) = self.load_by_id_uncached_fallback(OZTON_THEME_ID) {
+        if let Some(ozton) = self.get_or_load(OZTON_THEME_ID) {
             let light = ozton.light.unwrap_or_else(|| ThemeColors::fallback(true));
             let dark = ozton.dark.unwrap_or_else(|| ThemeColors::fallback(false));
             (light, dark)
         } else {
             (ThemeColors::fallback(true), ThemeColors::fallback(false))
         }
-    }
-
-    fn load_by_id_uncached_fallback(&mut self, id: &str) -> Option<ThemeDef> {
-        let path = Self::find_theme_path(id)?;
-        let raw = fs::read_to_string(&path).ok()?;
-        let stem = path.file_stem().and_then(|s| s.to_str());
-        let mut def = ThemeDef::from_toml(
-            &raw,
-            stem,
-            ThemeColors::fallback(true),
-            ThemeColors::fallback(false),
-        )
-        .ok()?;
-        def.source_path = Some(path);
-        Some(def)
     }
 
     fn find_theme_path(id: &str) -> Option<PathBuf> {
@@ -568,17 +553,15 @@ impl ThemeCatalog {
     }
 
     pub fn base_pair(&mut self, accent: Accent) -> (ThemeColors, ThemeColors) {
-        let (light, dark) = self.base_colors();
         let empty = BTreeMap::new();
-        let (l, d) = if let Some(ozton) = self.get_or_load(OZTON_THEME_ID) {
+        if let Some(ozton) = self.get_or_load(OZTON_THEME_ID) {
             (
                 ozton.resolve(true, accent, &empty).1,
                 ozton.resolve(false, accent, &empty).1,
             )
         } else {
-            (light, dark)
-        };
-        (l, d)
+            (ThemeColors::fallback(true), ThemeColors::fallback(false))
+        }
     }
 }
 

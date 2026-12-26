@@ -5,7 +5,11 @@ use ozton_v5::{ControllerLink, V5BrainSnapshot};
 
 use super::format::{format_bytes, format_j2000, icon_label};
 use crate::{
-    desktop_shell::{icons::icon, Hub},
+    desktop_shell::{
+        controls::{self, Button},
+        icons::icon,
+        Hub,
+    },
     theme::{mono_font, ui_px, Palette},
 };
 
@@ -56,16 +60,8 @@ impl Hub {
                             .child("Open a Rust V5 application folder to configure profiles, inspect Brain slots, and stage builds."),
                     )
                     .child(
-                        div()
-                            .id("deploy-open-project")
-                            .px_4()
-                            .py_2()
-                            .rounded_md()
-                            .bg(p.accent)
-                            .text_color(p.on_action)
-                            .text_size(ui_px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .cursor_pointer()
+                        Button::Primary
+                            .render("deploy-open-project", true, p)
                             .child("Open project folder…")
                             .on_click(cx.listener(|hub, _, _, cx| {
                                 hub.model.pick_project();
@@ -335,35 +331,12 @@ fn profile_picker(
     cx: &Context<Hub>,
 ) -> Div {
     let seg = |id: &'static str, label: &'static str, active: bool, enabled: bool, val: bool| {
-        div()
-            .id(id)
-            .px_3()
-            .py_1p5()
-            .rounded_md()
-            .text_size(ui_px(12.))
-            .font_weight(if active {
-                FontWeight::SEMIBOLD
-            } else {
-                FontWeight::MEDIUM
-            })
-            .bg(if active { p.accent } else { rgba(0) })
-            .text_color(if active {
-                p.on_action
-            } else if enabled {
-                p.muted
-            } else {
-                p.dimmer
-            })
-            .when(!enabled, |el| el.opacity(0.45))
+        controls::segment(id, active, enabled, p)
             .when(enabled, |el| {
-                el.cursor_pointer()
-                    .when(!active, |el| {
-                        el.hover(move |s| s.bg(p.raised).text_color(p.text))
-                    })
-                    .on_click(cx.listener(move |hub, _, _, cx| {
-                        hub.model.deployment.logging = val;
-                        cx.notify();
-                    }))
+                el.on_click(cx.listener(move |hub, _, _, cx| {
+                    hub.model.deployment.logging = val;
+                    cx.notify();
+                }))
             })
             .child(label)
     };
@@ -374,15 +347,7 @@ fn profile_picker(
         .items_end()
         .gap_1()
         .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_0p5()
-                .p_0p5()
-                .rounded_lg()
-                .bg(p.panel)
-                .border_1()
-                .border_color(p.border)
+            controls::segments(p)
                 .child(seg("prof-comp", "Competition", !logging, !busy, false))
                 .child(seg(
                     "prof-log",
@@ -528,7 +493,9 @@ fn render_slots_card(
                     .flex_col()
                     .justify_between()
                     .gap_2()
-                    .cursor_pointer()
+                    .map(|el| controls::interactive(el, p))
+                    .role(Role::Button)
+                    .aria_selected(is_target)
                     .hover(move |s| {
                         if is_target {
                             s
@@ -664,24 +631,15 @@ fn render_slots_card(
         None
     };
 
-    let erase_controls = if confirm_erase == Some(target_slot) {
+    let can_erase = can_ctrl && target_occupied;
+    let erase_controls = if can_erase && confirm_erase == Some(target_slot) {
         div()
             .flex()
             .items_center()
             .gap_1p5()
             .child(
-                div()
-                    .id("slot-erase-confirm")
-                    .px_2p5()
-                    .h(ui_px(32.))
-                    .flex()
-                    .items_center()
-                    .rounded_md()
-                    .bg(p.danger)
-                    .text_color(p.on_danger)
-                    .text_size(ui_px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .cursor_pointer()
+                Button::Destructive
+                    .render("slot-erase-confirm", true, p)
                     .child(format!("Confirm erase S{target_slot}"))
                     .on_click(cx.listener(|hub, _, _, cx| {
                         match hub.model.deployment.erase_target_slot() {
@@ -693,19 +651,8 @@ fn render_slots_card(
                     })),
             )
             .child(
-                div()
-                    .id("slot-erase-cancel")
-                    .px_2p5()
-                    .h(ui_px(32.))
-                    .flex()
-                    .items_center()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(p.border)
-                    .bg(p.raised)
-                    .text_size(ui_px(12.))
-                    .text_color(p.text)
-                    .cursor_pointer()
+                Button::Secondary
+                    .render("slot-erase-cancel", true, p)
                     .child("Cancel")
                     .on_click(cx.listener(|hub, _, _, cx| {
                         hub.model.deployment.confirm_erase_slot = None;
@@ -715,10 +662,9 @@ fn render_slots_card(
     } else {
         div().child(action_btn(
             "slot-erase",
-            "trash",
+            icon("trash", if can_erase { p.danger } else { p.muted }),
             "Erase",
-            can_ctrl && target_occupied,
-            Some(p.danger),
+            can_erase,
             p,
             cx,
             move |hub| {
@@ -791,29 +737,13 @@ fn render_slots_card(
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            div()
-                                .id("toggle-cold-upload")
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .px_2p5()
-                                .h(ui_px(32.))
-                                .rounded_md()
-                                .border_1()
-                                .border_color(if cold { p.accent } else { p.border })
-                                .bg(if cold { p.raised } else { p.bg })
-                                .text_size(ui_px(12.))
-                                .text_color(if cold { p.text } else { p.muted })
-                                .cursor_pointer()
+                            controls::checkbox("toggle-cold-upload", cold, true, p)
                                 .tooltip(|w, cx| {
                                     gpui_component::tooltip::Tooltip::new(
                                         "Send a fresh differential base binary instead of a small patch",
                                     )
                                     .build(w, cx)
                                 })
-                                .child(div().size(ui_px(8.)).rounded_sm().border_1().border_color(
-                                    if cold { p.accent } else { p.outline },
-                                ).when(cold, |el| el.bg(p.accent)))
                                 .child("Full cold upload")
                                 .on_click(cx.listener(|hub, _, _, cx| {
                                     hub.model.deployment.cold = !hub.model.deployment.cold;
@@ -828,37 +758,25 @@ fn render_slots_card(
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            div()
-                                .id("slot-upload-selected")
-                                .flex()
-                                .items_center()
-                                .gap_1p5()
-                                .px_3p5()
-                                .h(ui_px(32.))
-                                .rounded_md()
-                                .bg(if can_upload { p.accent } else { p.raised })
-                                .text_color(if can_upload { p.on_action } else { p.dim })
-                                .text_size(ui_px(12.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .when(!can_upload, |el| el.opacity(0.5))
+                            Button::Primary
+                                .render("slot-upload-selected", can_upload, p)
                                 .when(can_upload, |el| {
-                                    el.cursor_pointer().on_click(cx.listener(|hub, _, _, cx| {
+                                    el.on_click(cx.listener(|hub, _, _, cx| {
                                         hub.model.start_upload_selected();
                                         cx.notify();
                                     }))
                                 })
                                 .child(icon(
                                     "upload",
-                                    if can_upload { p.on_action } else { p.dim },
+                                    if can_upload { p.on_action } else { p.muted },
                                 ))
                                 .child(format!("Upload to Slot {target_slot}")),
                         )
                         .child(action_btn(
                             "slot-run",
-                            "play",
+                            icon("play", if can_ctrl { p.green } else { p.muted }),
                             "Run",
                             can_ctrl,
-                            Some(p.green),
                             p,
                             cx,
                             |hub| {
@@ -871,10 +789,9 @@ fn render_slots_card(
                         ))
                         .child(action_btn(
                             "slot-stop",
-                            "stop",
+                            icon("stop", if can_ctrl { p.text } else { p.muted }),
                             "Stop",
                             can_ctrl,
-                            None,
                             p,
                             cx,
                             |hub| {
@@ -1072,43 +989,22 @@ fn render_hardware_card(snap: &V5BrainSnapshot, open: bool, p: Palette, cx: &Con
 
 fn action_btn(
     id: &'static str,
-    glyph: &'static str,
+    glyph: impl IntoElement,
     label: &'static str,
     enabled: bool,
-    tint: Option<Rgba>,
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub) + 'static,
 ) -> Stateful<Div> {
-    let fg = if enabled {
-        tint.unwrap_or(p.text)
-    } else {
-        p.dim
-    };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .px_2p5()
-        .h(ui_px(32.))
-        .rounded_md()
-        .bg(p.raised)
-        .border_1()
-        .border_color(p.border)
-        .text_size(ui_px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(fg)
-        .when(!enabled, |el| el.opacity(0.45))
+    Button::Secondary
+        .render(id, enabled, p)
         .when(enabled, |el| {
-            el.cursor_pointer()
-                .hover(move |s| s.border_color(p.outline))
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    on_click(hub);
-                    cx.notify();
-                }))
+            el.on_click(cx.listener(move |hub, _, _, cx| {
+                on_click(hub);
+                cx.notify();
+            }))
         })
-        .child(icon(glyph, fg))
+        .child(glyph)
         .child(label)
 }
 
@@ -1120,18 +1016,8 @@ pub(super) fn small_ghost_btn(
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub) + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .px_2()
-        .h(ui_px(28.))
-        .rounded_md()
-        .cursor_pointer()
-        .text_size(ui_px(12.))
-        .text_color(p.muted)
-        .hover(move |s| s.bg(p.raised).text_color(p.text))
+    Button::Quiet
+        .render(id, true, p)
         .child(icon(glyph, p.dim))
         .child(label)
         .on_click(cx.listener(move |hub, _, _, cx| {

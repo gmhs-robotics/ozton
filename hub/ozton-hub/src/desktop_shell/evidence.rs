@@ -9,11 +9,11 @@ pub(super) fn overlay(
     size: [f32; 2],
     findings: &[Finding],
     p: Palette,
+    mut occupied: Vec<emath::Rect>,
+    scale: f32,
 ) -> Div {
-    const HEIGHT: f32 = 23.;
-    const MARGIN: f32 = 7.;
+    let height = 23. * scale;
     let rect = emath::Rect::from_min_size(emath::Pos2::ZERO, emath::vec2(size[0], size[1]));
-    let mut occupied = Vec::new();
     let mut leaders = Vec::new();
     for finding in findings.iter().rev() {
         let Some(mark) = &finding.mark else { continue };
@@ -29,29 +29,8 @@ pub(super) fn overlay(
             Some(label) => format!("{} · {label}", finding.rule),
             None => finding.rule.clone(),
         };
-        let width = (text.chars().count() as f32 * 6.5 + 18.).min(rect.width() - MARGIN * 2.);
-        if width <= 0. || rect.height() < HEIGHT + 2. * MARGIN {
-            continue;
-        }
-        let right = (anchor.x + 12.).clamp(MARGIN, rect.width() - MARGIN - width);
-        let left = (anchor.x - width - 12.).clamp(MARGIN, rect.width() - MARGIN - width);
-        let top = (anchor.y - HEIGHT - 10.).clamp(MARGIN, rect.height() - MARGIN - HEIGHT);
-        let Some(label) = (0..=findings.len())
-            .flat_map(|step| {
-                let offset = step as f32 * (HEIGHT + MARGIN);
-                [top - offset, top + offset].into_iter().flat_map(move |y| {
-                    [right, left].map(|x| {
-                        emath::Rect::from_min_size(emath::pos2(x, y), emath::vec2(width, HEIGHT))
-                    })
-                })
-            })
-            .find(|label| {
-                rect.shrink(MARGIN).contains_rect(*label)
-                    && occupied
-                        .iter()
-                        .all(|other| !label.expand(3.).intersects(*other))
-            })
-        else {
+        let width = (text.chars().count() as f32 * 6.5 + 18.) * scale;
+        let Some(label) = place_label(rect, anchor, emath::vec2(width, height), &occupied) else {
             continue;
         };
         occupied.push(label);
@@ -71,8 +50,8 @@ pub(super) fn overlay(
                 .absolute()
                 .left(px(label.left()))
                 .top(px(label.top()))
-                .w(px(width))
-                .h(px(HEIGHT))
+                .w(px(label.width()))
+                .h(px(height))
                 .flex()
                 .items_center()
                 .px_2()
@@ -111,4 +90,65 @@ pub(super) fn overlay(
         .absolute()
         .size_full(),
     )
+}
+
+fn place_label(
+    viewport: emath::Rect,
+    anchor: emath::Pos2,
+    size: emath::Vec2,
+    occupied: &[emath::Rect],
+) -> Option<emath::Rect> {
+    const MARGIN: f32 = 7.;
+    let bounds = viewport.shrink(MARGIN);
+    let width = size.x.min(bounds.width());
+    let height = size.y;
+    if width <= 0. || bounds.height() < height {
+        return None;
+    }
+    let clamp_x = |x: f32| x.clamp(bounds.left(), (bounds.right() - width).max(bounds.left()));
+    let right = clamp_x(anchor.x + 12.);
+    let left = clamp_x(anchor.x - width - 12.);
+    let top =
+        (anchor.y - height - 10.).clamp(bounds.top(), (bounds.bottom() - height).max(bounds.top()));
+    let stride = height + MARGIN;
+    let rows = (bounds.height() / stride).ceil() as usize;
+    (0..rows)
+        .flat_map(|step| {
+            let offset = step as f32 * stride;
+            [top - offset, top + offset].into_iter().flat_map(move |y| {
+                [right, left].map(|x| {
+                    emath::Rect::from_min_size(emath::pos2(x, y), emath::vec2(width, height))
+                })
+            })
+        })
+        .find(|label| {
+            bounds.contains_rect(*label)
+                && occupied
+                    .iter()
+                    .all(|other| !label.expand(3.).intersects(*other))
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use emath::{pos2, vec2, Rect};
+
+    use super::place_label;
+
+    #[test]
+    fn referee_labels_leave_live_controls_and_prior_findings_clear() {
+        let viewport = Rect::from_min_size(pos2(0., 0.), vec2(260., 144.));
+        let loader = Rect::from_min_size(pos2(68., 45.), vec2(128., 25.));
+        let place =
+            |occupied: &[Rect]| place_label(viewport, pos2(130., 80.), vec2(105., 23.), occupied);
+        assert!(place(&[]).unwrap().intersects(loader));
+        let first = place(&[loader]).unwrap();
+        let second = place(&[loader, first]).unwrap();
+        for label in [first, second] {
+            assert!(viewport.contains_rect(label));
+            assert!(!label.intersects(loader));
+        }
+        assert!(!first.intersects(second));
+        assert_eq!(place(&[viewport]), None);
+    }
 }

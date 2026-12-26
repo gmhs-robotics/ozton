@@ -7,7 +7,10 @@ use std::{
 
 use gpui::{prelude::*, *};
 
-use super::Hub;
+use super::{
+    controls::{self, Button},
+    Hub,
+};
 use crate::theme::{ui_px, Palette};
 mod diagram;
 mod inputs;
@@ -125,17 +128,11 @@ impl<'a, 'b> Form<'a, 'b> {
     }
     #[track_caller]
     pub fn primary(&mut self, label: impl ToString) -> bool {
-        self.action(true, true, label)
+        self.button_control(true, Button::Primary, label.to_string())
     }
     #[track_caller]
     pub fn destructive(&mut self, label: &str) -> bool {
-        let saved = self.p;
-        self.p.accent = saved.danger;
-        self.p.on_action = saved.on_danger;
-        self.p.outline = saved.danger_pressed;
-        let clicked = self.action(true, true, label);
-        self.p = saved;
-        clicked
+        self.button_control(true, Button::Destructive, label.to_owned())
     }
     #[track_caller]
     pub fn enabled_action(&mut self, enabled: bool, label: impl ToString) -> bool {
@@ -143,64 +140,42 @@ impl<'a, 'b> Form<'a, 'b> {
     }
     #[track_caller]
     pub fn action(&mut self, enabled: bool, active: bool, label: impl ToString) -> bool {
-        self.control(enabled, active, label.to_string(), false)
+        self.button_control(
+            enabled,
+            if active {
+                Button::Selected
+            } else {
+                Button::Secondary
+            },
+            label.to_string(),
+        )
     }
 
     #[track_caller]
-    fn control(&mut self, enabled: bool, active: bool, label: String, toggle: bool) -> bool {
+    fn button_control(&mut self, enabled: bool, kind: Button, label: String) -> bool {
         let key = self.key(&label);
         let enabled = enabled && self.enabled;
-        let p = self.p;
-        let node = div()
-            .id(("action", key))
-            .flex_none()
+        let node = kind
+            .render(("action", key), enabled, self.p)
+            .max_w_full()
             .py_1()
-            .rounded_md()
-            .when_else(
-                toggle,
-                |el| {
-                    el.flex().items_center().gap_2().child(
-                        div()
-                            .size(ui_px(16.))
-                            .flex_none()
-                            .rounded_sm()
-                            .border_1()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .border_color(if active { p.accent } else { p.outline })
-                            .bg(if active { p.accent } else { p.bg })
-                            .when(active, |el| {
-                                el.child(super::icons::icon_sized("check", p.on_action, 13.))
-                            }),
-                    )
-                },
-                |el| {
-                    el.px_2()
-                        .border_1()
-                        .bg(if active { p.accent } else { p.raised })
-                        .border_color(if active { p.accent } else { p.border })
-                        .text_color(if active { p.on_action } else { p.text })
-                        .font_weight(FontWeight::MEDIUM)
-                },
-            )
-            .child(div().min_w_0().child(label))
-            .when(!enabled, |el| el.opacity(0.46))
-            .when(enabled, |el| {
-                el.cursor_pointer()
-                    .hover(move |s| {
-                        if toggle {
-                            s.bg(p.raised)
-                        } else {
-                            s.border_color(p.outline)
+            .child(div().min_w_0().child(label));
+        self.press(key, enabled, node)
+    }
+
+    fn press(&mut self, key: u64, enabled: bool, node: Stateful<Div>) -> bool {
+        let node = node.when(enabled, |el| {
+            el.on_click(
+                self.cx
+                    .listener(move |hub, event: &ClickEvent, window, cx| {
+                        if matches!(event, ClickEvent::Mouse(_)) {
+                            hub.focus.focus(window, cx);
                         }
-                    })
-                    .on_click(self.cx.listener(move |hub, _, window, cx| {
-                        hub.focus.focus(window, cx);
                         hub.fields.action = Some(key);
                         cx.notify();
-                    }))
-            });
+                    }),
+            )
+        });
         self.push(node);
         if enabled && self.fields.action == Some(key) {
             self.fields.action = None;
@@ -221,7 +196,13 @@ impl<'a, 'b> Form<'a, 'b> {
     }
     #[track_caller]
     pub fn toggle(&mut self, value: &mut bool, label: impl ToString) -> bool {
-        if self.control(true, *value, label.to_string(), true) {
+        let label = label.to_string();
+        let key = self.key(&label);
+        let node = controls::checkbox(("action", key), *value, self.enabled, self.p)
+            .flex_none()
+            .max_w_full()
+            .child(div().min_w_0().child(label));
+        if self.press(key, self.enabled, node) {
             *value = !*value;
             true
         } else {

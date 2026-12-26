@@ -8,7 +8,11 @@ use super::{
 };
 use crate::{
     desktop_deploy::BuildFilter,
-    desktop_shell::{icons::icon, Hub},
+    desktop_shell::{
+        controls::{self, Button},
+        icons::icon,
+        Hub,
+    },
     theme::{mono_font, ui_px, Palette},
 };
 
@@ -52,23 +56,9 @@ impl Hub {
             })
             .collect();
 
-        let filter_pill = |id: &'static str, label: &'static str, val: BuildFilter| {
+        let filter_option = |id: &'static str, label: &'static str, val: BuildFilter| {
             let active = filter == val;
-            div()
-                .id(id)
-                .px_2p5()
-                .py_1()
-                .rounded_md()
-                .text_size(ui_px(12.))
-                .font_weight(if active {
-                    FontWeight::SEMIBOLD
-                } else {
-                    FontWeight::MEDIUM
-                })
-                .bg(if active { p.raised } else { rgba(0) })
-                .text_color(if active { p.text } else { p.muted })
-                .cursor_pointer()
-                .hover(move |s| s.bg(p.raised).text_color(p.text))
+            controls::segment(id, active, true, p)
                 .child(label)
                 .on_click(cx.listener(move |hub, _, _, cx| {
                     hub.model.deployment.build_filter = val;
@@ -84,18 +74,8 @@ impl Hub {
                 .items_center()
                 .gap_1p5()
                 .child(
-                    div()
-                        .id("builds-clean-confirm")
-                        .px_2p5()
-                        .h(ui_px(28.))
-                        .flex()
-                        .items_center()
-                        .rounded_md()
-                        .bg(p.danger)
-                        .text_color(p.on_danger)
-                        .text_size(ui_px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .cursor_pointer()
+                    Button::Destructive
+                        .render("builds-clean-confirm", true, p)
                         .child(format!("Confirm clean ({})", dep.artifacts.len()))
                         .on_click(cx.listener(|hub, _, _, cx| {
                             hub.model.deployment.confirm_clean = false;
@@ -215,7 +195,9 @@ impl Hub {
                         .bg(if selected { p.raised } else { p.bg })
                         .border_1()
                         .border_color(if selected { p.outline } else { p.border })
-                        .cursor_pointer()
+                        .map(|el| controls::interactive(el, p))
+                        .role(Role::Button)
+                        .aria_selected(selected)
                         .hover(move |s| s.bg(p.raised))
                         .tooltip(move |w, cx| {
                             gpui_component::tooltip::Tooltip::new(format!(
@@ -280,19 +262,8 @@ impl Hub {
                                 .gap_1()
                                 .when(selected && !busy && !live_blocked, |el| {
                                     el.child(
-                                        div()
-                                            .id(("build-upload", idx))
-                                            .flex()
-                                            .items_center()
-                                            .gap_1()
-                                            .px_2p5()
-                                            .h(ui_px(28.))
-                                            .rounded_md()
-                                            .bg(p.accent)
-                                            .text_color(p.on_action)
-                                            .text_size(ui_px(11.))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .cursor_pointer()
+                                        Button::Primary
+                                            .render(("build-upload", idx), true, p)
                                             .child(icon("upload", p.on_action))
                                             .child(format!("S{target_slot}"))
                                             .on_click(cx.listener(move |hub, _, _, cx| {
@@ -428,18 +399,10 @@ impl Hub {
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_0p5()
-                                .p_0p5()
-                                .rounded_md()
-                                .bg(p.bg)
-                                .border_1()
-                                .border_color(p.border)
-                                .child(filter_pill("bf-all", "All", BuildFilter::All))
-                                .child(filter_pill("bf-log", "Logging", BuildFilter::Logging))
-                                .child(filter_pill(
+                            controls::segments(p)
+                                .child(filter_option("bf-all", "All", BuildFilter::All))
+                                .child(filter_option("bf-log", "Logging", BuildFilter::Logging))
+                                .child(filter_option(
                                     "bf-comp",
                                     "Standard",
                                     BuildFilter::Competition,
@@ -472,15 +435,10 @@ fn row_icon_btn(
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub) + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .size(ui_px(28.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_md()
-        .cursor_pointer()
-        .hover(move |s| s.bg(p.panel))
+    Button::Quiet
+        .render(id, true, p)
+        .w(ui_px(32.))
+        .px_0()
         .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
         .child(icon(glyph, fg))
         .on_click(cx.listener(move |hub, _, _, cx| {

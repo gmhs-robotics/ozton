@@ -1,5 +1,8 @@
 use super::{navigator::button, *};
-use crate::theme::ui_px;
+use crate::{
+    desktop_shell::controls::{self, Button},
+    theme::ui_px,
+};
 impl Hub {
     pub(super) fn launch(&self, p: Palette, w: &Window, cx: &Context<Self>) -> Div {
         let mut recent = div().flex().flex_col().flex_1().min_w_0().gap_2().child(
@@ -19,13 +22,13 @@ impl Hub {
             recent = recent.child(
                 div()
                     .id(("recent", i))
+                    .map(|el| controls::interactive(el, p))
                     .flex()
                     .items_center()
                     .gap_3()
                     .px_2()
                     .py_2()
                     .rounded_md()
-                    .cursor_pointer()
                     .hover(move |el| el.bg(p.raised))
                     .child(icon("folder", p.dim))
                     .child(
@@ -56,19 +59,9 @@ impl Hub {
             .gap_2()
             .w(ui_px(226.))
             .child(
-                div()
-                    .id("open-project")
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .h(ui_px(38.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .rounded_md()
-                    .bg(p.accent)
-                    .text_color(p.on_action)
-                    .cursor_pointer()
-                    .hover(|el| el.opacity(0.9))
+                Button::Primary
+                    .render("open-project", true, p)
+                    .min_h(ui_px(38.))
                     .child(icon("folder", p.on_action))
                     .child("Open project…")
                     .on_click(cx.listener(|h, _, _, cx| {
@@ -77,13 +70,15 @@ impl Hub {
                     })),
             )
             .child(
-                button("new-project", "plus", "New project…", p, cx, |h| {
-                    h.model.new_project()
-                })
-                .bg(p.raised)
-                .h(ui_px(38.))
-                .border_1()
-                .border_color(p.border),
+                Button::Secondary
+                    .render("new-project", true, p)
+                    .min_h(ui_px(38.))
+                    .child(icon("plus", p.muted))
+                    .child("New project…")
+                    .on_click(cx.listener(|h, _, _, cx| {
+                        h.model.new_project();
+                        cx.notify();
+                    })),
             )
             .child(
                 button("open-log", "record", "Open recording…", p, cx, |h| {
@@ -120,18 +115,13 @@ impl Hub {
                     ),
             )
             .child(
-                div()
-                    .id("launch-settings-btn")
+                Button::Quiet
+                    .render("launch-settings-btn", true, p)
                     .absolute()
                     .left_3()
                     .bottom_3()
-                    .size(ui_px(34.))
-                    .rounded_lg()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(move |el| el.bg(p.raised))
+                    .size(ui_px(32.))
+                    .px_0()
                     .tooltip(|w, cx| {
                         gpui_component::tooltip::Tooltip::new("Settings (Ctrl+,)").build(w, cx)
                     })

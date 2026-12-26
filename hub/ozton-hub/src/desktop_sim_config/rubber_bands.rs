@@ -81,14 +81,11 @@ impl Editor {
                 return;
             }
 
-            if pending_auto > 0 {
-                if ui.primary(format!(
+            run_auto_connect = pending_auto > 0
+                && ui.primary(format!(
                     "Auto-connect {pending_auto} OZTON_BAND pair{}",
                     if pending_auto == 1 { "" } else { "s" }
-                )) {
-                    run_auto_connect = true;
-                }
-            }
+                ));
 
             if has_ozton && (hidden_count > 0 || interaction.show_all_cad_connectors) {
                 let toggle_label = if interaction.show_all_cad_connectors {
@@ -336,9 +333,9 @@ fn edit_band(
             ui.number(&mut spec.count, Some(1..=16), "×");
         });
         ui.segmented(|ui| {
-            ui.seg(&mut spec.wraps, 1, "1× Single", p.accent, p.on_action);
-            ui.seg(&mut spec.wraps, 2, "2× Doubled", p.accent, p.on_action);
-            ui.seg(&mut spec.wraps, 3, "3× Tripled", p.accent, p.on_action);
+            ui.seg(&mut spec.wraps, 1, "1× Single");
+            ui.seg(&mut spec.wraps, 2, "2× Doubled");
+            ui.seg(&mut spec.wraps, 3, "3× Tripled");
         });
         if spec != prev {
             band.apply_spec(spec);

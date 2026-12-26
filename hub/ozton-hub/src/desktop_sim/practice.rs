@@ -106,47 +106,21 @@ impl Sim {
     }
 
     pub(super) fn mode_and_start(&mut self, ui: &mut Form) {
-        let p = ui.p;
-        // Mode selector (always visible, unmistakable)
         ui.panel(|ui| {
             ui.weak("Start mode");
             ui.segmented(|ui| {
-                ui.seg(
-                    &mut self.mode,
-                    SimMode::Driver,
-                    "Driver",
-                    p.blue,
-                    gpui::rgb(0xFFFFFF),
-                );
-                ui.seg(
-                    &mut self.mode,
-                    SimMode::Autonomous,
-                    "Auton",
-                    p.green,
-                    gpui::rgb(0x121317),
-                );
-                ui.seg(
-                    &mut self.mode,
-                    SimMode::Match,
-                    "Match",
-                    p.accent,
-                    p.on_action,
-                );
-                ui.seg(
-                    &mut self.mode,
-                    SimMode::Disabled,
-                    "Off",
-                    p.yellow,
-                    gpui::rgb(0x121317),
-                );
+                ui.seg(&mut self.mode, SimMode::Driver, "Driver");
+                ui.seg(&mut self.mode, SimMode::Autonomous, "Auton");
+                ui.seg(&mut self.mode, SimMode::Match, "Match");
+                ui.seg(&mut self.mode, SimMode::Disabled, "Off");
             });
             let mode = FieldRegistry::builtin(self.effective_field_id()).map(|l| l.mode);
             if mode == Some(MatchMode::HeadToHead) {
                 ui.weak("Alliance");
-                ui.row(|ui| {
-                    ui.choice(&mut self.practice.alliance, None, "Route");
-                    ui.choice(&mut self.practice.alliance, Some("red"), "Red");
-                    ui.choice(&mut self.practice.alliance, Some("blue"), "Blue");
+                ui.segmented(|ui| {
+                    ui.seg(&mut self.practice.alliance, None, "Route");
+                    ui.seg(&mut self.practice.alliance, Some("red"), "Red");
+                    ui.seg(&mut self.practice.alliance, Some("blue"), "Blue");
                 });
             }
             if self.mode == SimMode::Match {

@@ -4,6 +4,7 @@ mod behavior_workspace;
 mod brain_overlay;
 mod command_palette;
 mod context_menu;
+pub(crate) mod controls;
 mod deploy_bar;
 mod detached;
 mod device_bar;
@@ -19,6 +20,7 @@ mod inspector_window;
 mod launch;
 mod markers;
 mod navigator;
+mod overlays;
 mod pages;
 mod popup_menus;
 pub(crate) mod rail;
@@ -71,6 +73,7 @@ pub(crate) struct Hub {
     pub(crate) model: Model,
     fields: Fields,
     focus: FocusHandle,
+    overlay_focus: Option<(&'static str, FocusHandle)>,
     keys: Keys,
     scenes: Scenes,
     views: HashMap<u64, viewport::Pane>,
@@ -159,6 +162,7 @@ pub(crate) fn run() {
                         detached: HashSet::new(),
                         fields: Fields::default(),
                         focus,
+                        overlay_focus: None,
                         keys: Keys::default(),
                         scenes: Scenes::default(),
                         views: HashMap::new(),

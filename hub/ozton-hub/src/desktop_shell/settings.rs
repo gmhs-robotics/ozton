@@ -10,7 +10,10 @@ use gpui_component::input::{InputEvent, InputState};
 pub(super) use model::SettingsSection;
 
 use super::{icons::icon_sized, Hub};
-use crate::theme::{ui_px, Palette};
+use crate::{
+    desktop_shell::controls::Button,
+    theme::{ui_px, Palette},
+};
 
 #[derive(Default)]
 pub(super) struct SettingsUi {
@@ -155,7 +158,13 @@ impl Hub {
             return true;
         }
         if (cmd && k.key == "f" && !k.modifiers.shift && !k.modifiers.alt)
-            || (!cmd && !k.modifiers.alt && k.key == "/" && self.focus.is_focused(window))
+            || (!cmd
+                && !k.modifiers.alt
+                && k.key == "/"
+                && self
+                    .overlay_focus
+                    .as_ref()
+                    .is_some_and(|(_, focus)| focus.is_focused(window)))
         {
             self.focus_settings_search(window, cx);
             cx.notify();
@@ -214,7 +223,11 @@ impl Hub {
         let sidebar = self.render_settings_sidebar(p, w, cx);
         let body = match section {
             SettingsSection::General => self.render_general_settings(p, cx),
-            SettingsSection::Appearance => self.appearance_settings_body(p, cx),
+            SettingsSection::Appearance => self.appearance_settings_body(
+                p,
+                (vw - 2. * pad) / self.model.prefs.ui_scale() < 792.,
+                cx,
+            ),
             SettingsSection::Workspace => self.render_workspace_settings(p, cx),
             SettingsSection::Viewport => self.render_viewport_settings(p, cx),
             SettingsSection::Keybindings => self.render_keybindings_settings(p),
@@ -243,32 +256,20 @@ impl Hub {
             );
 
         let restore_btn = show_restore.then(|| {
-            div()
-                .id("settings-restore-defaults")
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap_1p5()
-                .h(ui_px(28.))
-                .px_2p5()
-                .rounded_md()
-                .text_size(ui_px(12.))
-                .text_color(if can_restore { p.muted } else { p.dimmer })
-                .when(!can_restore, |el| el.opacity(0.45))
+            Button::Quiet
+                .render("settings-restore-defaults", can_restore, p)
                 .when(can_restore, |el| {
-                    el.cursor_pointer()
-                        .hover(move |s| s.bg(p.raised).text_color(p.text))
-                        .on_click(cx.listener(|hub, _, _, cx| {
-                            hub.model.prefs.restore_device_defaults();
-                            hub.model.apply_viewport_prefs();
-                            hub.mark_all_viewports_dirty();
-                            hub.model
-                                .deployment
-                                .apply_defaults(Some(1), Some(false), Some(false));
-                            hub.model.persist_preferences();
-                            hub.model.succeed("Device defaults restored");
-                            cx.notify();
-                        }))
+                    el.on_click(cx.listener(|hub, _, _, cx| {
+                        hub.model.prefs.restore_device_defaults();
+                        hub.model.apply_viewport_prefs();
+                        hub.mark_all_viewports_dirty();
+                        hub.model
+                            .deployment
+                            .apply_defaults(Some(1), Some(false), Some(false));
+                        hub.model.persist_preferences();
+                        hub.model.succeed("Device defaults restored");
+                        cx.notify();
+                    }))
                 })
                 .child(icon_sized(
                     "rotate_ccw",
@@ -287,16 +288,10 @@ impl Hub {
                 )
         });
 
-        let close_btn = div()
-            .id("settings-close")
-            .size(ui_px(28.))
-            .flex_none()
-            .rounded_md()
-            .flex()
-            .items_center()
-            .justify_center()
-            .cursor_pointer()
-            .hover(move |s| s.bg(p.raised))
+        let close_btn = Button::Quiet
+            .render("settings-close", true, p)
+            .w(ui_px(32.))
+            .px_0()
             .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Close (Esc)").build(w, cx))
             .child(icon_sized("close", p.muted, 14.))
             .on_click(cx.listener(|hub, _, w, cx| {
@@ -325,6 +320,7 @@ impl Hub {
             .min_h_0()
             .flex()
             .flex_col()
+            .rounded_r_lg()
             .bg(p.bg)
             .child(header)
             .child(
@@ -356,7 +352,7 @@ impl Hub {
             .flex()
             .flex_row()
             .overflow_hidden()
-            .rounded(ui_px(16.))
+            .rounded_lg()
             .border_1()
             .border_color(p.border)
             .bg(p.bg)

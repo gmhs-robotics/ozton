@@ -6,7 +6,11 @@ use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 
 use super::{AppearanceDialog, ThemeEditor};
 use crate::{
-    desktop_shell::{icons::icon_sized, Hub},
+    desktop_shell::{
+        controls::{self, Button},
+        icons::icon_sized,
+        Hub,
+    },
     theme::{
         self, format_hex, parse_hex, ui_px, Palette, ThemeAccents, ThemeColors, ThemeDef,
         VariantMode,
@@ -207,12 +211,12 @@ impl Hub {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let presets = collect_presets(&mut self.model.themes, self.model.prefs.accent);
         let dialog = self.appearance.dialog.as_mut()?;
         let body = match dialog {
             AppearanceDialog::Editor(editor) => {
                 editor.ensure_hex_inputs(window, cx);
                 let _ = editor.sync_from_inputs(cx);
+                let presets = collect_presets(&mut self.model.themes, self.model.prefs.accent);
                 render_editor(editor, presets, p, cx)
             }
             AppearanceDialog::Import { textarea, error } => {
@@ -313,15 +317,13 @@ fn render_editor(
                 ),
         )
         .child(
-            div()
-                .id("editor-close")
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer()
-                .text_color(p.dim)
-                .hover(move |s| s.bg(p.raised).text_color(p.text))
-                .child("Esc")
+            Button::Quiet
+                .render("editor-close", true, p)
+                .w(ui_px(32.))
+                .px_0()
+                .aria_label("Close theme editor")
+                .tooltip(|w, cx| gpui_component::tooltip::Tooltip::new("Close (Esc)").build(w, cx))
+                .child(icon_sized("close", p.muted, 14.))
                 .on_click(cx.listener(|hub, _, _, cx| {
                     hub.appearance.dialog = None;
                     cx.notify();
@@ -330,75 +332,55 @@ fn render_editor(
 
     let mode_tabs = div()
         .flex()
+        .flex_wrap()
         .items_center()
         .gap_2()
         .child(
-            div()
-                .id("ed-tab-light")
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .px_3()
-                .py_1p5()
-                .rounded_md()
-                .border_1()
-                .border_color(if edit_light { p.accent } else { p.border })
-                .bg(if edit_light { p.raised } else { p.panel })
-                .text_color(if edit_light { p.text } else { p.muted })
-                .cursor_pointer()
-                .child(icon_sized("sun", p.text, 13.))
-                .child(if has_light { "Light" } else { "+ Light" })
-                .on_click(cx.listener(|hub, _, w, cx| {
-                    let (base_l, _) = hub.model.themes.base_pair(hub.model.prefs.accent);
-                    if let Some(AppearanceDialog::Editor(ed)) = hub.appearance.dialog.as_mut() {
-                        if ed.light.is_none() {
-                            ed.light = Some(base_l);
-                        }
-                        ed.edit_light = true;
-                        ed.ensure_hex_inputs(w, cx);
-                    }
-                    cx.notify();
-                })),
-        )
-        .child(
-            div()
-                .id("ed-tab-dark")
-                .flex()
-                .items_center()
-                .gap_1p5()
-                .px_3()
-                .py_1p5()
-                .rounded_md()
-                .border_1()
-                .border_color(if !edit_light { p.accent } else { p.border })
-                .bg(if !edit_light { p.raised } else { p.panel })
-                .text_color(if !edit_light { p.text } else { p.muted })
-                .cursor_pointer()
-                .child(icon_sized("moon", p.text, 13.))
-                .child(if has_dark { "Dark" } else { "+ Dark" })
-                .on_click(cx.listener(|hub, _, w, cx| {
-                    let (_, base_d) = hub.model.themes.base_pair(hub.model.prefs.accent);
-                    if let Some(AppearanceDialog::Editor(ed)) = hub.appearance.dialog.as_mut() {
-                        if ed.dark.is_none() {
-                            ed.dark = Some(base_d);
-                        }
-                        ed.edit_light = false;
-                        ed.ensure_hex_inputs(w, cx);
-                    }
-                    cx.notify();
-                })),
+            controls::segments(p)
+                .child(
+                    controls::segment("ed-tab-light", edit_light, true, p)
+                        .gap_1p5()
+                        .child(icon_sized("sun", p.text, 13.))
+                        .child(if has_light { "Light" } else { "+ Light" })
+                        .on_click(cx.listener(|hub, _, w, cx| {
+                            let (base_l, _) = hub.model.themes.base_pair(hub.model.prefs.accent);
+                            if let Some(AppearanceDialog::Editor(ed)) =
+                                hub.appearance.dialog.as_mut()
+                            {
+                                if ed.light.is_none() {
+                                    ed.light = Some(base_l);
+                                }
+                                ed.edit_light = true;
+                                ed.ensure_hex_inputs(w, cx);
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    controls::segment("ed-tab-dark", !edit_light, true, p)
+                        .gap_1p5()
+                        .child(icon_sized("moon", p.text, 13.))
+                        .child(if has_dark { "Dark" } else { "+ Dark" })
+                        .on_click(cx.listener(|hub, _, w, cx| {
+                            let (_, base_d) = hub.model.themes.base_pair(hub.model.prefs.accent);
+                            if let Some(AppearanceDialog::Editor(ed)) =
+                                hub.appearance.dialog.as_mut()
+                            {
+                                if ed.dark.is_none() {
+                                    ed.dark = Some(base_d);
+                                }
+                                ed.edit_light = false;
+                                ed.ensure_hex_inputs(w, cx);
+                            }
+                            cx.notify();
+                        })),
+                ),
         )
         .when(has_light && has_dark, |el| {
             el.child(
-                div()
-                    .id("ed-remove-variant")
-                    .px_2()
-                    .py_1p5()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .text_size(ui_px(12.))
-                    .text_color(p.dim)
-                    .hover(move |s| s.text_color(p.danger))
+                Button::Quiet
+                    .render("ed-remove-variant", true, p)
+                    .text_color(p.danger)
                     .child(if edit_light {
                         "Remove light"
                     } else {
@@ -571,16 +553,8 @@ fn render_editor(
                 .items_center()
                 .gap_2()
                 .child(
-                    div()
-                        .id("ed-cancel")
-                        .px_3()
-                        .py_1p5()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(p.border)
-                        .bg(p.raised)
-                        .text_color(p.text)
-                        .cursor_pointer()
+                    Button::Secondary
+                        .render("ed-cancel", true, p)
                         .child("Cancel")
                         .on_click(cx.listener(|hub, _, _, cx| {
                             hub.appearance.dialog = None;
@@ -588,15 +562,8 @@ fn render_editor(
                         })),
                 )
                 .child(
-                    div()
-                        .id("ed-save")
-                        .px_3()
-                        .py_1p5()
-                        .rounded_md()
-                        .bg(p.accent)
-                        .text_color(p.on_action)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .cursor_pointer()
+                    Button::Primary
+                        .render("ed-save", true, p)
                         .child("Save theme")
                         .on_click(cx.listener(|hub, _, _, cx| {
                             let result = (|| {
@@ -680,18 +647,8 @@ fn preset_btn(
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .px_2()
-        .py_1()
-        .rounded_md()
-        .border_1()
-        .border_color(p.border)
-        .bg(p.bg)
-        .text_size(ui_px(11.))
-        .text_color(p.muted)
-        .cursor_pointer()
-        .hover(move |s| s.bg(p.raised).text_color(p.text))
+    Button::Secondary
+        .render(id, true, p)
         .child(label)
         .on_click(cx.listener(move |hub, _, w, cx| {
             on_click(hub, w, cx);
@@ -705,7 +662,6 @@ fn render_import(
     p: Palette,
     cx: &mut Context<Hub>,
 ) -> Div {
-    let sample = "name = \"Nord\"\n[dark]\nbg = \"#2E3440\"\npanel = \"#3B4252\"\naccent = \"#88C0D0\"\ntext = \"#ECEFF4\"";
     div()
         .flex()
         .flex_col()
@@ -733,18 +689,8 @@ fn render_import(
                         ),
                 )
                 .child(
-                    div()
-                        .id("imp-file")
-                        .px_2p5()
-                        .py_1()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(p.border)
-                        .bg(p.raised)
-                        .text_size(ui_px(12.))
-                        .text_color(p.text)
-                        .cursor_pointer()
-                        .hover(move |s| s.border_color(p.outline))
+                    Button::Secondary
+                        .render("imp-file", true, p)
                         .child("Import TOML file…")
                         .on_click(cx.listener(|hub, _, w, cx| {
                             if let Some(path) = rfd::FileDialog::new()
@@ -776,30 +722,22 @@ fn render_import(
                 ),
         )
         .child(
-            div()
-                .text_size(ui_px(12.))
-                .text_color(p.muted)
-                .child("Import a .toml theme file or paste a full or partial Ozton theme below. Omitted colors inherit from ozton.toml."),
-        )
-        .child(
-            div()
-                .p_2()
-                .rounded_md()
-                .bg(p.bg)
-                .border_1()
-                .border_color(p.border)
-                .font_family(theme::mono_font())
-                .text_size(ui_px(11.))
-                .text_color(p.dim)
-                .child(sample),
+            div().text_size(ui_px(12.)).text_color(p.muted).child(
+                "Choose a TOML file or paste a theme below. Missing colors inherit from Ozton.",
+            ),
         )
         .child(
             div()
                 .font_family(theme::mono_font())
-                .child(Textarea::new(textarea).h(ui_px(180.))),
+                .child(Textarea::new(textarea).h(ui_px(146.))),
         )
         .when_some(error, |el, msg| {
-            el.child(div().text_size(ui_px(12.)).text_color(p.danger).child(msg.to_owned()))
+            el.child(
+                div()
+                    .text_size(ui_px(12.))
+                    .text_color(p.danger)
+                    .child(msg.to_owned()),
+            )
         })
         .child(
             div()
@@ -810,16 +748,8 @@ fn render_import(
                 .border_t_1()
                 .border_color(p.border)
                 .child(
-                    div()
-                        .id("imp-cancel")
-                        .px_3()
-                        .py_1p5()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(p.border)
-                        .bg(p.raised)
-                        .text_color(p.text)
-                        .cursor_pointer()
+                    Button::Secondary
+                        .render("imp-cancel", true, p)
                         .child("Cancel")
                         .on_click(cx.listener(|hub, _, _, cx| {
                             hub.appearance.dialog = None;
@@ -827,15 +757,8 @@ fn render_import(
                         })),
                 )
                 .child(
-                    div()
-                        .id("imp-add")
-                        .px_3()
-                        .py_1p5()
-                        .rounded_md()
-                        .bg(p.accent)
-                        .text_color(p.on_action)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .cursor_pointer()
+                    Button::Primary
+                        .render("imp-add", true, p)
                         .child("Add theme")
                         .on_click(cx.listener(|hub, _, _, cx| {
                             let raw = match hub.appearance.dialog.as_ref() {
