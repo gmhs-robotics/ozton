@@ -141,7 +141,16 @@ impl<V: 'static, S> ContextMenu<V, S> {
         dismiss: fn(&mut V),
         shortcut_text: impl Fn(&S) -> String,
     ) -> Stateful<Div> {
-        let width = 236.0_f32;
+        let has_shortcuts = self.items.iter().any(|item| {
+            matches!(
+                item,
+                MenuItem::Action {
+                    shortcut: Some(_),
+                    ..
+                }
+            )
+        });
+        let width = if has_shortcuts { 304.0_f32 } else { 236.0_f32 };
         let est_height = self
             .items
             .iter()
