@@ -97,7 +97,13 @@ def main():
         "--test-project", action="store_true",
         help="Simulate and stage firmware from the archive, mounted Mac app or installed Windows app",
     )
+    parser.add_argument(
+        "--package-only", action="store_true",
+        help="Create macOS downloads without mounting the DMG or executing target binaries",
+    )
     args = parser.parse_args()
+    if args.package_only and (sys.platform != "darwin" or args.test_install or args.test_project):
+        parser.error("--package-only requires a Mac build without runtime checks")
     validate_version(args.version)
     name = f"ozton-{args.version}-{args.target}"
     portable, native = DESKTOP[args.target]
@@ -123,10 +129,12 @@ def main():
             root_dir=work,
             base_dir=name,
         )
-        shutil.unpack_archive(archive, work / "portable")
-        portable_bin = work / "portable" / name / "bin"
-        check = partial(smoke, test_project=args.test_project)
-        check(portable_bin, args.version)
+        check = None
+        if not args.package_only:
+            shutil.unpack_archive(archive, work / "portable")
+            portable_bin = work / "portable" / name / "bin"
+            check = partial(smoke, test_project=args.test_project)
+            check(portable_bin, args.version)
 
         artifact = output / (name + native)
         if sys.platform == "win32":
