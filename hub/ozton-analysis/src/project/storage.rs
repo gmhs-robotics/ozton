@@ -57,13 +57,17 @@ pub fn load(path: &Path) -> Result<Project, String> {
         serde_json::from_reader(fs::File::open(&path).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?
     };
-    let description = ozton_sim_core::project_description_path(root);
-    if description.is_file() {
-        let robot = ozton_sim_core::load_project_description(root).map_err(|e| e.to_string())?;
-        apply_description(&mut p, &robot)?;
-    }
+    attach_description(root, &mut p)?;
     p.validate()?;
     Ok(p)
+}
+
+fn attach_description(root: &Path, p: &mut Project) -> Result<(), String> {
+    if ozton_sim_core::project_description_path(root).is_file() {
+        let robot = ozton_sim_core::load_project_description(root).map_err(|e| e.to_string())?;
+        apply_description(p, &robot)?;
+    }
+    Ok(())
 }
 
 pub fn read_scene(path: &Path) -> Result<Config, String> {
@@ -115,28 +119,37 @@ pub fn init_drivetrain(root: &Path, name: String) -> Result<Value, String> {
 }
 
 fn initialize(root: &Path, name: String, drivetrain: bool) -> Result<Value, String> {
-    let p = Project::new(name);
-    let warnings = p.validate()?;
+    let mut p = Project::new(name);
+    p.validate()?;
     let path = root.join("ozton.json");
     if path.exists() {
         return Err("Project metadata already exists".into());
     }
-    let metadata = serde_json::to_vec_pretty(&p).map_err(|e| e.to_string())?;
-    match fs::symlink_metadata(root.join("Cargo.toml")) {
+    let warnings = match fs::symlink_metadata(root.join("Cargo.toml")) {
         Ok(_) if drivetrain => {
             return Err("Choose an empty folder for the drivetrain example".into())
         }
         Ok(_) => {
             crate::deploy::discover(root)?;
+            attach_description(root, &mut p)?;
             for folder in ["runs", "cad"] {
                 fs::create_dir_all(root.join(folder)).map_err(|e| e.to_string())?;
             }
-            super::starter::write_new(&path, &metadata).map_err(|e| e.to_string())?;
+            write_metadata(root, &p).map_err(|e| e.to_string())?
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            super::starter::create(root, &p.name, &metadata, drivetrain)?;
+            super::starter::create(root, p, drivetrain)?
         }
         Err(e) => return Err(e.to_string()),
-    }
+    };
     Ok(json!({"project": path, "warnings": warnings}))
+}
+
+/// Write the same metadata as a later save and report warnings for the actual robot.
+pub(super) fn write_metadata(root: &Path, project: &Project) -> std::io::Result<Vec<String>> {
+    let path = root.join("ozton.json");
+    let warnings = project.validate().map_err(std::io::Error::other)?;
+    let value = metadata_value(project, &path).map_err(std::io::Error::other)?;
+    super::starter::write_new(&path, &serde_json::to_vec_pretty(&value)?)?;
+    Ok(warnings)
 }

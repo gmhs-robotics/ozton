@@ -229,7 +229,7 @@ mod tests {
                 "drivetrain".into(),
             ])
         };
-        initialize(&project).unwrap();
+        let created = initialize(&project).unwrap();
         let new_home = home.path().join("Moved Robot");
         std::fs::rename(project, &new_home).unwrap();
         let source = new_home.join("src/main.rs");
@@ -243,5 +243,9 @@ mod tests {
         let check = dispatch(&["validate".into(), path.to_str().unwrap().into()]).unwrap();
         assert_eq!(check["result"]["project"]["name"], "Robot");
         assert_eq!(check["result"]["valid"], true);
+        assert_eq!(created["result"]["warnings"], check["result"]["warnings"]);
+        assert_eq!(check["result"]["project"]["geometry_measured"], true);
+        let metadata: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert!(metadata.get("drive").is_none());
     }
 }
