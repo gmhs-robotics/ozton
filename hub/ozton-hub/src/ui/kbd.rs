@@ -1,7 +1,7 @@
-//! Subtle `<kbd>` keycap and key-chord primitives for shortcuts in tooltips,
-//! context menus, command palettes, and Keybindings settings.
+//! Subtle `<kbd>` keycap and key-chord primitives backed by `gpui_component::kbd::Kbd`.
 
 use gpui::{prelude::*, *};
+use gpui_component::kbd::Kbd as KitKbd;
 
 use crate::theme::{mono_font, ui_px, Palette};
 
@@ -45,7 +45,7 @@ pub(crate) fn parse_shortcut(shortcut: &str) -> Vec<&str> {
     keys
 }
 
-/// Single keycap badge.
+/// Single keycap badge backed by `gpui_component::kbd::Kbd`.
 #[derive(IntoElement)]
 pub(crate) struct Kbd {
     label: SharedString,
@@ -68,49 +68,35 @@ impl Kbd {
         self
     }
 
-    pub(crate) fn into_div(self) -> Div {
-        let p = self.p;
+    fn into_component(self) -> KitKbd {
+        let kbd = KitKbd::label(self.label)
+            .outline()
+            // `Theme::sync_base` does not update `Theme::tokens.background`.
+            .bg(self.p.bg)
+            .font_family(mono_font());
         if self.compact {
-            div()
-                .flex_none()
-                .px_1()
-                .py(ui_px(0.5))
-                .rounded_sm()
-                .border_1()
-                .border_color(p.border)
-                .bg(p.bg)
-                .font_family(mono_font())
+            kbd.py(ui_px(0.5))
+                .min_w(ui_px(16.))
                 .text_size(ui_px(10.))
                 .line_height(ui_px(13.))
-                .text_color(p.dim)
-                .child(self.label)
         } else {
-            div()
-                .flex_none()
-                .px_1p5()
+            kbd.px_1p5()
                 .py(ui_px(1.))
-                .rounded_sm()
-                .border_1()
-                .border_color(p.border)
-                .bg(p.bg)
-                .font_family(mono_font())
                 .text_size(ui_px(11.))
                 .line_height(ui_px(15.))
-                .text_color(p.dim)
-                .child(self.label)
         }
     }
 }
 
 impl RenderOnce for Kbd {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        self.into_div()
+        self.into_component()
     }
 }
 
-/// Convenience helper for a single keycap `Div`.
-pub(crate) fn kbd_cap(label: impl Into<SharedString>, p: Palette) -> Div {
-    Kbd::new(label, p).into_div()
+/// Convenience helper for a single keycap badge.
+pub(crate) fn kbd_cap(label: impl Into<SharedString>, p: Palette) -> Kbd {
+    Kbd::new(label, p)
 }
 
 /// Group of one or more keycaps representing a chord (e.g. `Ctrl` `Shift` `B`).
@@ -159,9 +145,9 @@ impl KbdGroup {
             .children(self.keys.into_iter().map(move |key| {
                 let kbd = Kbd::new(key, p);
                 if compact {
-                    kbd.compact().into_div()
+                    kbd.compact()
                 } else {
-                    kbd.into_div()
+                    kbd
                 }
             }))
     }
