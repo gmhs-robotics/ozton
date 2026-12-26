@@ -116,7 +116,8 @@ impl Hub {
             .gap_2()
             .child(
                 Button::Primary
-                    .render("open-project", true, p)
+                    .component("open-project", true, p)
+                    .accessibility_label("Open project…")
                     .h(ui_px(36.))
                     .px_3()
                     .child(icon("folder", p.on_action))
@@ -127,7 +128,8 @@ impl Hub {
             )
             .child(
                 Button::Secondary
-                    .render("new-project", true, p)
+                    .component("new-project", true, p)
+                    .accessibility_label("New project…")
                     .h(ui_px(36.))
                     .px_3()
                     .child(icon("plus", p.text))

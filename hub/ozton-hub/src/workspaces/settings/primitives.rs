@@ -6,7 +6,7 @@ pub(super) use crate::ui::{kbd_cap, section_block, segmented_choices, setting_ro
 use crate::{
     shell::Hub,
     theme::{ui_px, Palette},
-    ui::{icons::icon_sized, tooltip, Button},
+    ui::{icons::icon_sized, Button},
 };
 
 /// Numeric stepper (`−` value `+` + optional Reset) for Settings rows.
@@ -57,10 +57,11 @@ pub(super) fn stepper_control(
         .when(can_reset, |el| {
             el.child(
                 Button::Quiet
-                    .render((id_prefix, 2usize), true, p)
+                    .component((id_prefix, 2usize), true, p)
                     .w(ui_px(32.))
                     .px_0()
-                    .tooltip(tooltip("Reset to default"))
+                    .accessibility_label("Reset to default")
+                    .tooltip("Reset to default")
                     .child(icon_sized("rotate_ccw", p.dim, 13.))
                     .on_click(cx.listener(move |hub, _, _, cx| {
                         on_reset(hub);
@@ -77,9 +78,9 @@ fn stepper_btn(
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub) + 'static,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Secondary
-        .render(id, enabled, p)
+        .component(id, enabled, p)
         .w(ui_px(32.))
         .px_0()
         .when(enabled, |el| {
@@ -88,7 +89,7 @@ fn stepper_btn(
                 cx.notify();
             }))
         })
-        .child(label)
+        .label(label)
 }
 
 /// Secondary outlined button for settings rows.
@@ -100,9 +101,9 @@ pub(super) fn outline_btn(
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Secondary
-        .render(id, enabled, p)
+        .component(id, enabled, p)
         .when(enabled, |el| {
             el.on_click(cx.listener(move |hub, _, w, cx| {
                 on_click(hub, w, cx);

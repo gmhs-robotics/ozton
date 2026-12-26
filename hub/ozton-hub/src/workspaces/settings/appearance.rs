@@ -615,7 +615,7 @@ fn theme_card(
     def: &ThemeDef,
     selected: bool,
     orbs: Div,
-    actions: Vec<Stateful<Div>>,
+    actions: Vec<gpui_component::button::Button>,
     p: Palette,
     cx: &Context<Hub>,
 ) -> Stateful<Div> {
@@ -686,13 +686,14 @@ fn icon_btn(
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Quiet
-        .render(id, true, p)
+        .component(id, true, p)
         .min_h(ui_px(28.))
         .w(ui_px(28.))
         .px_0()
-        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
+        .accessibility_label(tip)
+        .tooltip(tip)
         .child(icon_sized(glyph, p.dim, 13.))
         .on_click(cx.listener(move |hub, _, w, cx| {
             cx.stop_propagation();
@@ -708,9 +709,9 @@ fn theme_action(
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Secondary
-        .render(id, true, p)
+        .component(id, true, p)
         .child(icon_sized(glyph, p.muted, 13.))
         .child(label)
         .on_click(cx.listener(move |hub, _, w, cx| {
