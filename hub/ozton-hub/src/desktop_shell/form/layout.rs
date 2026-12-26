@@ -15,7 +15,7 @@ impl Form<'_, '_> {
         self.enabled = old;
         result
     }
-    fn container<R>(&mut self, node: Div, body: impl FnOnce(&mut Self) -> R) -> R {
+    pub(crate) fn container<R>(&mut self, node: Div, body: impl FnOnce(&mut Self) -> R) -> R {
         let old = std::mem::take(&mut self.nodes);
         let result = body(self);
         let children = std::mem::replace(&mut self.nodes, old);

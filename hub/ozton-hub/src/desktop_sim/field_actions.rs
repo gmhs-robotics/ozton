@@ -1,7 +1,7 @@
 //! Live actions supplied by the recorded game.
 use ozton_sim_core::{games::FieldControl, ScoreRecord};
 
-use super::{ipc::SimCommand, Form, Sim};
+use super::{game_ui::Sidebar, ipc::SimCommand, Form, Sim};
 
 impl Sim {
     pub(crate) fn field_controls(&self, score: &ScoreRecord) -> Vec<FieldControl> {
@@ -27,11 +27,14 @@ impl Sim {
         let report = &score.referee;
         if let Some(bridge) = &self.bridge {
             let handled = super::ProjectGame::find(&score.game_id).is_some_and(|game| {
-                let handled = game.controls(ui, &mut self.load_plan, &score.state, &|payload| {
-                    bridge.send(SimCommand::GameAction(payload))
-                });
-                game.field_settings(ui, &mut self.field_settings);
-                handled
+                Sidebar {
+                    game,
+                    score: &score,
+                    draft: &mut self.load_plan,
+                    settings: &mut self.field_settings,
+                    send: &|payload| bridge.send(SimCommand::GameAction(payload)),
+                }
+                .show(ui)
             });
             if !handled && !report.actions.is_empty() {
                 ui.panel(|ui| {

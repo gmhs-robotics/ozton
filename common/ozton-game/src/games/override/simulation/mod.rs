@@ -1,5 +1,5 @@
 //! V5RC Override, game manual v2.2 (December 3, 2026).
-mod controls;
+pub mod controls;
 #[cfg(test)]
 mod evidence;
 mod field_controls;
@@ -25,10 +25,12 @@ pub mod wire;
 pub use referee::Judge;
 use visibility::Stacks;
 
+pub use crate::override_game::{
+    Goal, GoalKind, LoaderId, MIDFIELD_TAPE_POLYGON, OverrideField, ToggleId,
+};
 use crate::{
     Field, Game,
     catalog::field,
-    override_game::OverrideField,
     portable,
     simulation::{
         field::{
