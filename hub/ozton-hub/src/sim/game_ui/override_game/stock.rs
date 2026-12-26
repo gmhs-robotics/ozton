@@ -4,7 +4,7 @@ use ozton_sim_core::games::override_game::loaders::{Controls, DropPlan, Pin};
 
 use crate::{
     theme::{mono_font, ui_px, Palette},
-    ui::{toggled, Button},
+    ui::Button,
     Form,
 };
 
@@ -39,10 +39,10 @@ fn item(ui: &mut Form, pin: Option<Pin>, count: u8, selected: bool, flipped: boo
     } else {
         name.into()
     };
-    ui.custom_action(name, |id, enabled| {
-        kind.render(id, enabled, p)
-            .aria_toggled(toggled(selected))
-            .aria_label(format!("{label}, {count} available"))
+    ui.button_action(name, |id, enabled| {
+        kind.component(id, enabled, p)
+            .toggled(selected)
+            .accessibility_label(format!("{label}, {count} available"))
             .flex_1()
             .flex_col()
             .min_w(ui_px(48.))

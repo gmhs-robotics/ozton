@@ -188,7 +188,7 @@ impl Hub {
                                         cx,
                                         Command::CloseRulebook,
                                     )
-                                    .aria_label("Back to controls"),
+                                    .accessibility_label("Back to controls"),
                                 )
                             })
                             .border_b_1()
@@ -204,10 +204,8 @@ impl Hub {
                             .child(div().flex_1())
                             .child(
                                 button("hide", "close", "", p, cx, Command::ToggleInspector)
-                                    .tooltip(|w, cx| {
-                                        gpui_component::tooltip::Tooltip::new("Hide inspector")
-                                            .build(w, cx)
-                                    }),
+                                    .accessibility_label("Hide inspector")
+                                    .tooltip("Hide inspector"),
                             ),
                     );
                 }
@@ -274,7 +272,7 @@ impl Hub {
             .bg(p.panel)
             .child(
                 Button::Primary
-                    .render("robot-save-btn", can_save, p)
+                    .component("robot-save-btn", can_save, p)
                     .flex_1()
                     .when(can_save, |el| {
                         el.on_click(cx.listener(|hub, _, w, cx| {
@@ -286,7 +284,7 @@ impl Hub {
             )
             .child(
                 Button::Secondary
-                    .render("robot-reload-btn", !blocked, p)
+                    .component("robot-reload-btn", !blocked, p)
                     .when(!blocked, |el| {
                         el.on_click(cx.listener(|hub, _, w, cx| {
                             hub.focus.focus(w, cx);

@@ -253,7 +253,7 @@ impl Hub {
             )
             .child(
                 Button::Secondary
-                    .render("devices-refresh-all", !refreshing, p)
+                    .component("devices-refresh-all", !refreshing, p)
                     .child(icon("refresh", p.muted))
                     .child(if refreshing {
                         "Refreshing…"

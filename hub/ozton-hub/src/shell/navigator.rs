@@ -3,8 +3,9 @@ use gpui_component::{button::Button, tooltip::Tooltip};
 
 use super::{commands::Command, popup_menus::popup_button, *};
 use crate::{
+    app::keybindings::ShortcutAction,
     theme::ui_px,
-    ui::{self as controls, tooltip_with_kbd},
+    ui::{self as controls, shortcut_hint},
     workspaces::runs as runs_ui,
 };
 
@@ -15,10 +16,10 @@ pub(crate) fn button(
     p: Palette,
     cx: &Context<Hub>,
     command: Command,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     let label = label.into();
     controls::Button::Quiet
-        .render(id, true, p)
+        .component(id, true, p)
         .when(label.is_empty(), |el| el.w(ui_px(32.)).px_0())
         .child(icon(glyph, p.muted))
         .when(!label.is_empty(), |el| el.child(label))
@@ -160,18 +161,33 @@ impl Hub {
                     cx,
                     Command::QuickActions,
                 )
-                .tooltip(tooltip_with_kbd("Quick Actions", "F1", p)),
+                .accessibility_label("Quick Actions")
+                .tooltip(shortcut_hint(
+                    "Quick Actions",
+                    self.model
+                        .prefs
+                        .keybindings
+                        .display_for(ShortcutAction::QuickActions),
+                )),
             )
             .when(!minimal, |el| {
                 el.child(self.device_bar(p, available < 1180., cx)).child(
                     button("output", "terminal", "", p, cx, Command::ToggleTerminal)
-                        .tooltip(tooltip_with_kbd("Toggle terminal", "Ctrl+`", p)),
+                        .accessibility_label("Toggle terminal")
+                        .tooltip(shortcut_hint(
+                            "Toggle terminal",
+                            self.model
+                                .prefs
+                                .keybindings
+                                .display_for(ShortcutAction::ToggleTerminal),
+                        )),
                 )
             })
             .when(matches!(self.model.page, Page::Field | Page::Robot), |el| {
                 el.child(
                     button("toggle", "side", "", p, cx, Command::ToggleInspector)
-                        .tooltip(|w, cx| Tooltip::new("Toggle inspector").build(w, cx)),
+                        .accessibility_label("Toggle inspector")
+                        .tooltip("Toggle inspector"),
                 )
             })
             .when(!minimal, |el| {
@@ -282,13 +298,19 @@ impl Hub {
             .gap_1()
             .child(
                 controls::Button::Quiet
-                    .render("sidebar-settings-btn", true, p)
+                    .component("sidebar-settings-btn", true, p)
                     .w(ui_px(32.))
                     .px_0()
-                    .aria_label("Settings")
+                    .accessibility_label("Settings")
                     .relative()
                     .when(settings_open, |el| el.bg(p.raised))
-                    .tooltip(tooltip_with_kbd("Settings", "Ctrl+,", p))
+                    .tooltip(shortcut_hint(
+                        "Settings",
+                        self.model
+                            .prefs
+                            .keybindings
+                            .display_for(ShortcutAction::OpenSettings),
+                    ))
                     .child(icon("gear", if settings_open { p.accent } else { p.muted }))
                     .when(has_error, |el| {
                         el.child(

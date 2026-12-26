@@ -177,7 +177,7 @@ impl Hub {
         let level_filter =
             controls::segments(p).children(DiagLevel::ALL.into_iter().map(|(choice, label)| {
                 let active = level == choice;
-                controls::segment(("diag-lvl", choice as usize), active, true, p)
+                controls::segment(("diag-lvl", choice as usize), active, true)
                     .child(label)
                     .on_click(cx.listener(move |hub, _, _, cx| {
                         hub.settings.diag_level = choice;

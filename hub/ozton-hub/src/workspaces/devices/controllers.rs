@@ -92,7 +92,7 @@ impl Hub {
                 )
                 .child(
                     Button::Secondary
-                        .render("devices-ctrl-refresh", true, p)
+                        .component("devices-ctrl-refresh", true, p)
                         .child(icon("refresh", p.muted))
                         .child("Refresh")
                         .on_click(cx.listener(|hub, _, window, cx| {
@@ -168,7 +168,7 @@ impl Hub {
                 .when(model.project.is_some(), |el| {
                     el.child(
                         Button::Quiet
-                            .render("devices-new-sim", true, p)
+                            .component("devices-new-sim", true, p)
                             .child(icon("plus", p.accent))
                             .child("New simulation")
                             .on_click(cx.listener(|hub, _, window, cx| {
@@ -266,7 +266,7 @@ impl Hub {
                             )
                             .child(
                                 Button::Quiet
-                                    .render(("devices-sim-open", id), true, p)
+                                    .component(("devices-sim-open", id), true, p)
                                     .child(icon("field", p.accent))
                                     .child("Open in Field")
                                     .on_click(cx.listener(move |hub, _, w, cx| {

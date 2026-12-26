@@ -1,14 +1,6 @@
-//! Reusable, zero-cost GPUI primitives for Ozton Hub.
-//!
-//! Every primitive uses the builder / `IntoElement` pattern over GPUI `Div` / `Stateful<Div>`
-//! with semantic [`crate::theme::Palette`] tokens, consistent keyboard focus rings,
-//! and AccessKit roles.
-
-// Primitives in this binary-crate UI kit are exported for incremental adoption across workspaces.
-#![allow(dead_code, unused_imports)]
+//! Shared Ozton controls and adapters for GPUI Kit.
 
 pub(crate) mod button;
-pub(crate) mod button_group;
 pub(crate) mod card;
 pub(crate) mod context_menu;
 pub(crate) mod form;
@@ -20,19 +12,17 @@ pub(crate) mod status_bar;
 pub(crate) mod switch;
 pub(crate) mod tooltip;
 
-pub(crate) use button::{Button, ButtonBuilder, ButtonSize};
-pub(crate) use button_group::ButtonGroup;
-pub(crate) use card::{section_block, setting_row, Card, SectionBlock, SettingRow};
-pub(crate) use context_menu::{ContextMenu, MenuAction, MenuItem};
+pub(crate) use button::{Button, ButtonSize};
+pub(crate) use card::{section_block, setting_row, Card, SectionBlock};
+pub(crate) use context_menu::ContextMenu;
 pub(crate) use form::Form;
 use gpui::{prelude::*, *};
-pub(crate) use icons::{brand, icon, icon_sized};
-pub(crate) use kbd::{kbd_cap, parse_shortcut, Kbd, KbdGroup};
-pub(crate) use rail::{vertical_rail, RailItem};
-pub(crate) use segment::{segment, segmented_choices, segments, SegmentedControl};
+pub(crate) use icons::icon_sized;
+pub(crate) use kbd::{kbd_cap, parse_shortcut, KbdGroup};
+pub(crate) use segment::{segment, segmented_choices, segments};
 pub(crate) use status_bar::{status_separator, StatusBar, StatusItem, STATUS_BAR_HEIGHT};
-pub(crate) use switch::{toggle_switch, Switch};
-pub(crate) use tooltip::{tooltip, tooltip_with_kbd};
+pub(crate) use switch::toggle_switch;
+pub(crate) use tooltip::{shortcut_hint, tooltip};
 
 use crate::theme::Palette;
 

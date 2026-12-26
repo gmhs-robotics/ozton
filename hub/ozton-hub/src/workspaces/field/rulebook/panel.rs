@@ -48,7 +48,7 @@ impl Reader {
             Some(Err(error)) => {
                 return body.child(error.clone()).child(
                     controls::Button::Secondary
-                        .render("retry-rule", true, p)
+                        .component("retry-rule", true, p)
                         .child("Retry")
                         .on_click(cx.listener(|hub, _, _, cx| {
                             hub.rules.fetch(cx);
@@ -64,7 +64,7 @@ impl Reader {
         let page = rule.page;
         body = body.child(
             controls::Button::Secondary
-                .render("read-pdf", true, p)
+                .component("read-pdf", true, p)
                 .child(format!("Open {parent} in PDF"))
                 .child(icon("external-link", p.muted))
                 .on_click(move |_, _, cx| cx.open_url(&format!("{}#page={page}", manual::URL))),

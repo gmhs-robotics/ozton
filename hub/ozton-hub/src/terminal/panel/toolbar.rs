@@ -54,7 +54,7 @@ impl Hub {
         let filter_option =
             |id: &'static str, label: String, target: LogFilter, badge: Option<(usize, Rgba)>| {
                 let active = level == target;
-                controls::segment(id, active, true, p)
+                controls::segment(id, active, true)
                     .gap_1()
                     .child(label)
                     .when_some(badge.filter(|(n, _)| *n > 0), |el, (n, color)| {
@@ -101,12 +101,12 @@ impl Hub {
                         command: Command| {
             let color = if active { p.accent } else { p.muted };
             Button::Quiet
-                .render(id, true, p)
-                .aria_label(tip)
+                .component(id, true, p)
+                .accessibility_label(tip)
                 .w(ui_px(32.))
                 .px_0()
                 .when(active, |el| el.bg(p.raised))
-                .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
+                .tooltip(tip)
                 .child(icon(glyph, color))
                 .on_click(cx.listener(move |hub, _, window, cx| {
                     hub.dispatch(command.clone(), window, cx);
@@ -130,7 +130,7 @@ impl Hub {
             .child(
                 controls::segments(p)
                     .child(
-                        controls::segment("shell-tab", shell_active, can_launch, p)
+                        controls::segment("shell-tab", shell_active, can_launch)
                             .child("Terminal")
                             .when(can_launch, |el| {
                                 el.on_click(cx.listener(|hub, _, w, cx| {
@@ -139,7 +139,7 @@ impl Hub {
                             }),
                     )
                     .child(
-                        controls::segment("output-tab", !shell_active, true, p)
+                        controls::segment("output-tab", !shell_active, true)
                             .child("Output")
                             .on_click(cx.listener(|hub, _, w, cx| {
                                 hub.dispatch(Command::Terminal(TerminalCommand::Output), w, cx);
@@ -167,14 +167,11 @@ impl Hub {
                     ))
                     .child(
                         Button::Quiet
-                            .render("term-copy", true, p)
-                            .aria_label("Copy filtered output")
+                            .component("term-copy", true, p)
+                            .accessibility_label("Copy filtered output")
                             .w(ui_px(32.))
                             .px_0()
-                            .tooltip(|w, cx| {
-                                gpui_component::tooltip::Tooltip::new("Copy filtered output")
-                                    .build(w, cx)
-                            })
+                            .tooltip("Copy filtered output")
                             .child(icon("copy", p.muted))
                             .on_click(cx.listener(move |hub, _, window, cx| {
                                 hub.dispatch(Command::CopyTerminal, window, cx);

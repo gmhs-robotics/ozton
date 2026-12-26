@@ -121,12 +121,15 @@ impl Hub {
             "Properties"
         };
         let close_sidebar = Button::Quiet
-            .builder("close-behavior-properties", p)
-            .size(ButtonSize::IconSm)
-            .left_icon("close")
-            .aria_label("Hide properties")
+            .icon_component(
+                "close-behavior-properties",
+                ButtonSize::IconSm,
+                true,
+                p,
+                "close",
+            )
+            .accessibility_label("Hide properties")
             .tooltip("Hide properties")
-            .into_div()
             .on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
                 h.model.behaviors.hide_properties = true;

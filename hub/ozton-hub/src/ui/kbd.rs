@@ -108,15 +108,6 @@ pub(crate) struct KbdGroup {
 }
 
 impl KbdGroup {
-    pub(crate) fn new(keys: &[&str], p: Palette) -> Self {
-        Self {
-            keys: keys.iter().map(|k| SharedString::from(*k)).collect(),
-            p,
-            compact: false,
-        }
-    }
-
-    /// Build a `KbdGroup` by splitting a chord string like `"Ctrl+Shift+B"` or `"F1"`.
     pub(crate) fn from_shortcut(shortcut: &str, p: Palette) -> Self {
         let keys = parse_shortcut(shortcut)
             .into_iter()

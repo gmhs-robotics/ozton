@@ -17,18 +17,6 @@ impl Form<'_, '_> {
     }
 
     #[track_caller]
-    pub fn search(&mut self, value: &mut String, hint: &str) {
-        let id = self.key(hint);
-        let new = !self.fields.inputs.contains_key(&id);
-        self.edit(id, value, hint, false);
-        if new {
-            self.fields.inputs[&id]
-                .editor
-                .focus_handle(self.cx)
-                .focus(self.window, self.cx);
-        }
-    }
-
     /// Synchronize a GPUI `InputState` entity with `value` and return `(changed, editor)`.
     pub(super) fn sync_input(
         &mut self,

@@ -335,7 +335,7 @@ fn render_editor(
         .child(
             controls::segments(p)
                 .child(
-                    controls::segment("ed-tab-light", edit_light, true, p)
+                    controls::segment("ed-tab-light", edit_light, true)
                         .gap_1p5()
                         .child(icon_sized("sun", p.text, 13.))
                         .child(if has_light { "Light" } else { "+ Light" })
@@ -354,7 +354,7 @@ fn render_editor(
                         })),
                 )
                 .child(
-                    controls::segment("ed-tab-dark", !edit_light, true, p)
+                    controls::segment("ed-tab-dark", !edit_light, true)
                         .gap_1p5()
                         .child(icon_sized("moon", p.text, 13.))
                         .child(if has_dark { "Dark" } else { "+ Dark" })

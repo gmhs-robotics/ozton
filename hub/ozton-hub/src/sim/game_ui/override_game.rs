@@ -122,9 +122,9 @@ fn editor(
     let reason = drop_blocker(plan, c);
     let p = ui.p;
     let pressed = ui.enabled(reason.is_none(), |ui| {
-        ui.custom_action("drop", |id, enabled| {
+        ui.button_action("drop", |id, enabled| {
             Button::Primary
-                .render(id, enabled, p)
+                .component(id, enabled, p)
                 .w_full()
                 .child(format!("Drop × {}", plan.quantity))
         })

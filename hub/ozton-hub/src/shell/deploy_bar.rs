@@ -3,7 +3,7 @@ use super::{commands::Command, *};
 use crate::{
     app::{commands::Action, keybindings::ShortcutAction},
     theme::ui_px,
-    ui::{icons::icon_sized, tooltip, tooltip_with_kbd, Button, ButtonGroup, ButtonSize},
+    ui::{icons::icon_sized, shortcut_hint, Button, ButtonSize},
 };
 
 impl Hub {
@@ -18,52 +18,42 @@ impl Hub {
             } else {
                 "Cancel firmware operation"
             };
-            return ButtonGroup::new(p)
-                .active(true)
+            return div()
+                .flex()
+                .items_center()
+                .gap_1()
                 .bg(p.panel)
                 .child(
-                    ButtonGroup::item_sized(
-                        Button::Quiet,
-                        "deploy-progress",
-                        ButtonSize::Sm,
-                        true,
-                        p,
-                    )
-                    .when(icon_only, |el| el.w(ui_px(30.)).px_0())
-                    .text_color(p.accent)
-                    .tooltip(tooltip_with_kbd(
-                        "Show terminal output",
-                        m.prefs
-                            .keybindings
-                            .display_for(ShortcutAction::ToggleTerminal),
-                        p,
-                    ))
-                    .on_click(cx.listener(|hub, _, _, cx| {
-                        hub.model.terminal.reveal();
-                        cx.notify();
-                    }))
-                    .child(icon_sized("terminal", p.accent, icon_px))
-                    .when(!icon_only, |el| el.child(build.label)),
+                    Button::Quiet
+                        .component_sized("deploy-progress", ButtonSize::Sm, true, p)
+                        .when(icon_only, |el| el.w(ui_px(30.)).px_0())
+                        .text_color(p.accent)
+                        .tooltip(shortcut_hint(
+                            "Show terminal output",
+                            m.prefs
+                                .keybindings
+                                .display_for(ShortcutAction::ToggleTerminal),
+                        ))
+                        .on_click(cx.listener(|hub, _, _, cx| {
+                            hub.model.terminal.reveal();
+                            cx.notify();
+                        }))
+                        .child(icon_sized("terminal", p.accent, icon_px))
+                        .when(!icon_only, |el| el.child(build.label)),
                 )
                 .child(
-                    ButtonGroup::item_sized(
-                        Button::Quiet,
-                        "deploy-cancel",
-                        ButtonSize::Sm,
-                        true,
-                        p,
-                    )
-                    .when(icon_only, |el| el.w(ui_px(30.)).px_0())
-                    .text_color(p.danger)
-                    .tooltip(tooltip(cancel_tip))
-                    .on_click(cx.listener(move |hub, _, window, cx| {
-                        hub.dispatch(Command::CancelBuild(sim_tab), window, cx);
-                        cx.notify();
-                    }))
-                    .child(icon_sized("stop", p.red, icon_px))
-                    .when(!icon_only, |el| el.child("Cancel")),
-                )
-                .into_div();
+                    Button::Quiet
+                        .component_sized("deploy-cancel", ButtonSize::Sm, true, p)
+                        .when(icon_only, |el| el.w(ui_px(30.)).px_0())
+                        .text_color(p.danger)
+                        .tooltip(cancel_tip)
+                        .on_click(cx.listener(move |hub, _, window, cx| {
+                            hub.dispatch(Command::CancelBuild(sim_tab), window, cx);
+                            cx.notify();
+                        }))
+                        .child(icon_sized("stop", p.red, icon_px))
+                        .when(!icon_only, |el| el.child("Cancel")),
+                );
         }
 
         let build_blocked = m.build_blocked();
@@ -86,7 +76,8 @@ impl Hub {
             } else {
                 accent.unwrap_or(p.text)
             };
-            ButtonGroup::item_sized(Button::Quiet, id, ButtonSize::Sm, enabled, p)
+            Button::Quiet
+                .component_sized(id, ButtonSize::Sm, enabled, p)
                 .when_else(
                     icon_only,
                     |el| el.w(ui_px(30.)).px_0(),
@@ -103,19 +94,21 @@ impl Hub {
                 .when_else(
                     enabled,
                     |el| {
-                        el.tooltip(tooltip_with_kbd(
+                        el.tooltip(shortcut_hint(
                             tip.clone(),
                             m.prefs.keybindings.display_for(shortcut),
-                            p,
                         ))
                     },
-                    |el| el.tooltip(tooltip(tip.clone())),
+                    |el| el.tooltip(tip.clone()),
                 )
                 .child(icon_sized(glyph, glyph_color, icon_px))
                 .when(!icon_only, |el| el.child(label))
         };
 
-        ButtonGroup::new(p)
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
             .child(action_btn(
                 "top-build",
                 "Build",
@@ -161,6 +154,5 @@ impl Hub {
                 Some(p.green),
                 Command::RunFirmware,
             ))
-            .into_div()
     }
 }

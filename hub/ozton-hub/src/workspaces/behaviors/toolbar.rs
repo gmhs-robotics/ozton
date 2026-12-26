@@ -5,7 +5,7 @@ use crate::{
     app::keybindings::ShortcutAction,
     shell::commands::{BehaviorCommand, Command},
     theme::mono_font,
-    ui::{icons::icon_sized, ButtonGroup, ButtonSize},
+    ui::{icons::icon_sized, ButtonSize},
 };
 
 impl Hub {
@@ -49,20 +49,16 @@ impl Hub {
             } else {
                 Button::Secondary
             })
-            .builder("add-node", p)
-            .size(ButtonSize::Sm)
-            .joined()
-            .left_icon("plus")
-            .when(!compact, |b| b.label("Add node"))
-            .aria_label("Add node")
-            .tooltip_with_kbd(
+            .icon_component("add-node", ButtonSize::Sm, true, p, "plus")
+            .when(!compact, |b| b.child("Add node"))
+            .accessibility_label("Add node")
+            .tooltip(crate::ui::shortcut_hint(
                 "Add node",
                 self.model
                     .prefs
                     .keybindings
                     .display_for(ShortcutAction::AddNode),
-            )
-            .into_div()
+            ))
             .on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
                 h.context_menu = None;
@@ -70,14 +66,10 @@ impl Hub {
             }));
 
             let arrange_btn = Button::Quiet
-                .builder("arrange", p)
-                .size(ButtonSize::Sm)
-                .joined()
-                .left_icon("nodes")
-                .when(!compact, |b| b.label("Arrange"))
-                .aria_label("Arrange nodes")
+                .icon_component("arrange", ButtonSize::Sm, true, p, "nodes")
+                .when(!compact, |b| b.child("Arrange"))
+                .accessibility_label("Arrange nodes")
                 .tooltip("Arrange nodes")
-                .into_div()
                 .on_click(cx.listener(|h, _, w, cx| {
                     h.focus.focus(w, cx);
                     h.context_menu = None;
@@ -85,20 +77,16 @@ impl Hub {
                 }));
 
             let fit_btn = Button::Quiet
-                .builder("fit", p)
-                .size(ButtonSize::Sm)
-                .joined()
-                .left_icon("corner")
-                .when(!compact, |b| b.label("Fit"))
-                .aria_label("Fit all")
-                .tooltip_with_kbd(
+                .icon_component("fit", ButtonSize::Sm, true, p, "corner")
+                .when(!compact, |b| b.child("Fit"))
+                .accessibility_label("Fit all")
+                .tooltip(crate::ui::shortcut_hint(
                     "Fit all",
                     self.model
                         .prefs
                         .keybindings
                         .display_for(ShortcutAction::FitView),
-                )
-                .into_div()
+                ))
                 .on_click(cx.listener(|h, _, w, cx| {
                     h.focus.focus(w, cx);
                     h.context_menu = None;
@@ -106,7 +94,10 @@ impl Hub {
                 }));
 
             island = island.child(
-                ButtonGroup::new(p)
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
                     .child(add_btn)
                     .child(arrange_btn)
                     .child(fit_btn),
@@ -118,20 +109,16 @@ impl Hub {
         } else {
             Button::Quiet
         })
-        .builder("save-graphs", p)
-        .size(ButtonSize::Sm)
-        .enabled(can_save)
-        .left_icon("check")
-        .when(!compact, |b| b.label("Save"))
-        .aria_label("Save profiles")
-        .tooltip_with_kbd(
+        .icon_component("save-graphs", ButtonSize::Sm, can_save, p, "check")
+        .when(!compact, |b| b.child("Save"))
+        .accessibility_label("Save profiles")
+        .tooltip(crate::ui::shortcut_hint(
             "Save profiles",
             self.model
                 .prefs
                 .keybindings
                 .display_for(ShortcutAction::SaveChanges),
-        )
-        .into_div()
+        ))
         .when(can_save, |el| {
             el.on_click(cx.listener(|h, _, w, cx| {
                 h.focus.focus(w, cx);
@@ -145,18 +132,15 @@ impl Hub {
         } else {
             Button::Quiet
         })
-        .builder("start-position", p)
-        .size(ButtonSize::Sm)
-        .left_icon("robot")
-        .when(!compact, |b| b.label("Robot start"))
-        .aria_label("Robot start")
+        .icon_component("start-position", ButtonSize::Sm, true, p, "robot")
+        .when(!compact, |b| b.child("Robot start"))
+        .accessibility_label("Robot start")
         .aria_selected(start_mode)
         .tooltip(if start_mode {
             "Edit node properties"
         } else {
             "Place robot start"
         })
-        .into_div()
         .on_click(cx.listener(|h, _, w, cx| {
             h.focus.focus(w, cx);
             h.context_menu = None;
@@ -171,12 +155,10 @@ impl Hub {
 
         if enabled && board_width >= 400. {
             let zoom_btn = Button::Quiet
-                .builder("behavior-zoom-reset", p)
-                .size(ButtonSize::Sm)
+                .component_sized("behavior-zoom-reset", ButtonSize::Sm, true, p)
                 .label(format!("{:.0}%", zoom * 100.))
-                .aria_label("Reset zoom to 100%")
+                .accessibility_label("Reset zoom to 100%")
                 .tooltip("Reset zoom to 100%")
-                .into_div()
                 .font_family(mono_font())
                 .text_size(ui_px(11.5))
                 .text_color(p.dim)
@@ -210,15 +192,19 @@ impl Hub {
         let hidden = self.model.behaviors.hide_properties;
         let show_label = hidden && board_width >= 520.;
         let btn = Button::Secondary
-            .builder("properties", p)
-            .size(if show_label {
-                ButtonSize::Sm
-            } else {
-                ButtonSize::IconSm
-            })
-            .left_icon(if hidden { "side" } else { "right" })
-            .when(show_label, |b| b.label("Properties"))
-            .aria_label(if hidden {
+            .icon_component(
+                "properties",
+                if show_label {
+                    ButtonSize::Sm
+                } else {
+                    ButtonSize::IconSm
+                },
+                true,
+                p,
+                if hidden { "side" } else { "right" },
+            )
+            .when(show_label, |b| b.child("Properties"))
+            .accessibility_label(if hidden {
                 "Open properties"
             } else {
                 "Collapse properties"
@@ -229,7 +215,6 @@ impl Hub {
             } else {
                 "Collapse properties"
             })
-            .into_div()
             .bg(p.panel.opacity(0.94))
             .shadow_md()
             .on_click(cx.listener(|h, _, w, cx| {

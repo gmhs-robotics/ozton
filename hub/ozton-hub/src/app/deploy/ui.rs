@@ -59,7 +59,7 @@ impl Hub {
                     )
                     .child(
                         Button::Primary
-                            .render("deploy-open-project", true, p)
+                            .component("deploy-open-project", true, p)
                             .child("Open project folder…")
                             .on_click(cx.listener(|hub, _, window, cx| {
                                 hub.dispatch(Command::Action(Action::Open), window, cx);
@@ -331,7 +331,7 @@ fn profile_picker(
     cx: &Context<Hub>,
 ) -> Div {
     let seg = |id: &'static str, label: &'static str, active: bool, enabled: bool, val: bool| {
-        controls::segment(id, active, enabled, p)
+        controls::segment(id, active, enabled)
             .when(enabled, |el| {
                 el.on_click(cx.listener(move |hub, _, _, cx| {
                     hub.model.deployment.logging = val;
@@ -641,7 +641,7 @@ fn render_slots_card(
             .gap_1p5()
             .child(
                 Button::Destructive
-                    .render("slot-erase-confirm", true, p)
+                    .component("slot-erase-confirm", true, p)
                     .child(format!("Confirm erase S{target_slot}"))
                     .on_click(cx.listener(|hub, _, window, cx| {
                         hub.dispatch(Command::EraseBrainSlot, window, cx);
@@ -649,7 +649,7 @@ fn render_slots_card(
             )
             .child(
                 Button::Secondary
-                    .render("slot-erase-cancel", true, p)
+                    .component("slot-erase-cancel", true, p)
                     .child("Cancel")
                     .on_click(cx.listener(|hub, _, window, cx| {
                         hub.dispatch(Command::CancelEraseSlot, window, cx);
@@ -742,7 +742,7 @@ fn render_slots_card(
                         .gap_2()
                         .child(
                             Button::Primary
-                                .render("slot-upload-selected", can_upload, p)
+                                .component("slot-upload-selected", can_upload, p)
                                 .when(can_upload, |el| {
                                     el.on_click(cx.listener(|hub, _, window, cx| {
                                         hub.dispatch(Command::UploadStaged(None), window, cx);
@@ -969,9 +969,9 @@ fn action_btn(
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Secondary
-        .render(id, enabled, p)
+        .component(id, enabled, p)
         .when(enabled, |el| {
             el.on_click(cx.listener(move |hub, _, window, cx| {
                 on_click(hub, window, cx);
@@ -989,9 +989,9 @@ pub(super) fn small_ghost_btn(
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub) + 'static,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Quiet
-        .render(id, true, p)
+        .component(id, true, p)
         .child(icon(glyph, p.dim))
         .child(label)
         .on_click(cx.listener(move |hub, _, _, cx| {

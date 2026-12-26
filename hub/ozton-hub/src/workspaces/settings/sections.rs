@@ -34,7 +34,7 @@ impl Hub {
                     "Reopen last project on launch",
                     "Automatically load your most recent robot project when Ozton Hub starts.",
                     hi == Some("reopen-last-project"),
-                    toggle_switch("set-reopen", reopen, true, p, cx, |hub, _, _| {
+                    toggle_switch("set-reopen", reopen, true, cx, |hub, _, _| {
                         let next = !hub.model.prefs.reopen_last_project();
                         hub.model.prefs.reopen_last_project = Some(next);
                         hub.model.persist_preferences();
@@ -139,7 +139,6 @@ impl Hub {
                         "set-inspector-vis",
                         inspector_visible,
                         true,
-                        p,
                         cx,
                         |hub, window, cx| {
                             hub.dispatch(Command::ToggleInspector, window, cx);
@@ -156,7 +155,6 @@ impl Hub {
                         "set-terminal-vis",
                         terminal_visible,
                         true,
-                        p,
                         cx,
                         |hub, window, cx| {
                             hub.dispatch(Command::ToggleTerminal, window, cx);
@@ -480,7 +478,7 @@ impl Hub {
                     "Show field in Robot preview",
                     "Render the full field perimeter behind the robot on the Robot setup workspace.",
                     hi == Some("viewport-preview-field"),
-                    toggle_switch("vp-preview-field", preview_field, true, p, cx, |hub, _, _| {
+                    toggle_switch("vp-preview-field", preview_field, true, cx, |hub, _, _| {
                         let next = !hub.model.prefs.show_preview_field();
                         hub.model.prefs.show_preview_field = Some(next);
                         hub.model.apply_viewport_prefs();
@@ -502,7 +500,7 @@ impl Hub {
                     "High quality lighting",
                     "Use softer shadows and material-specific highlights. Requires more GPU time.",
                     hi == Some("viewport-quality"),
-                    toggle_switch("vp-quality", high_quality, true, p, cx, |hub, _, _| {
+                    toggle_switch("vp-quality", high_quality, true, cx, |hub, _, _| {
                         hub.model.prefs.render_high_quality = Some(!hub.model.prefs.render_high_quality());
                         hub.model.apply_viewport_prefs();
                         hub.mark_all_viewports_dirty();
@@ -515,7 +513,7 @@ impl Hub {
                     "Surface detail",
                     "Enable procedural foam tile, polycarbonate, and brushed metal textures in 3D viewports.",
                     hi == Some("viewport-detail"),
-                    toggle_switch("vp-detail", detail, true, p, cx, |hub, _, _| {
+                    toggle_switch("vp-detail", detail, true, cx, |hub, _, _| {
                         let next = !hub.model.prefs.render_detail();
                         hub.model.prefs.render_detail = Some(next);
                         hub.model.apply_viewport_prefs();
@@ -529,7 +527,7 @@ impl Hub {
                     "Reflections",
                     "Render specular environment reflections on metallic and glossy CAD surfaces.",
                     hi == Some("viewport-reflections"),
-                    toggle_switch("vp-reflections", reflections, true, p, cx, |hub, _, _| {
+                    toggle_switch("vp-reflections", reflections, true, cx, |hub, _, _| {
                         let next = !hub.model.prefs.render_reflections();
                         hub.model.prefs.render_reflections = Some(next);
                         hub.model.apply_viewport_prefs();
@@ -543,7 +541,7 @@ impl Hub {
                     "Shadows",
                     "Cast soft directional shadows from opaque robot and field geometry.",
                     hi == Some("viewport-shadows"),
-                    toggle_switch("vp-shadows", shadows, true, p, cx, |hub, _, _| {
+                    toggle_switch("vp-shadows", shadows, true, cx, |hub, _, _| {
                         let next = !hub.model.prefs.render_shadows();
                         hub.model.prefs.render_shadows = Some(next);
                         hub.model.apply_viewport_prefs();
@@ -557,7 +555,7 @@ impl Hub {
                     "Full CAD geometry",
                     "Bypass level-of-detail simplification to draw full imported robot meshes.",
                     hi == Some("viewport-full-cad"),
-                    toggle_switch("vp-full-cad", full_cad, true, p, cx, |hub, _, _| {
+                    toggle_switch("vp-full-cad", full_cad, true, cx, |hub, _, _| {
                         let next = !hub.model.prefs.render_full_cad();
                         hub.model.prefs.render_full_cad = Some(next);
                         hub.model.apply_viewport_prefs();
@@ -571,7 +569,7 @@ impl Hub {
                     "Render statistics",
                     "Overlay frame timing and draw statistics on active 3D viewports.",
                     hi == Some("viewport-stats"),
-                    toggle_switch("vp-stats", stats, true, p, cx, |hub, _, _| {
+                    toggle_switch("vp-stats", stats, true, cx, |hub, _, _| {
                         let next = !hub.model.prefs.show_render_stats();
                         hub.model.prefs.show_render_stats = Some(next);
                         hub.model.apply_viewport_prefs();

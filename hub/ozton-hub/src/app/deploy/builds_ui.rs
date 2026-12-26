@@ -55,7 +55,7 @@ impl Hub {
 
         let filter_option = |id: &'static str, label: &'static str, val: BuildFilter| {
             let active = filter == val;
-            controls::segment(id, active, true, p)
+            controls::segment(id, active, true)
                 .child(label)
                 .on_click(cx.listener(move |hub, _, _, cx| {
                     hub.model.deployment.build_filter = val;
@@ -72,7 +72,7 @@ impl Hub {
                 .gap_1p5()
                 .child(
                     Button::Destructive
-                        .render("builds-clean-confirm", true, p)
+                        .component("builds-clean-confirm", true, p)
                         .child(format!("Confirm clean ({})", dep.artifacts.len()))
                         .on_click(cx.listener(|hub, _, _, cx| {
                             hub.model.deployment.confirm_clean = false;
@@ -257,7 +257,7 @@ impl Hub {
                                 .when(selected && !busy && !upload_blocked, |el| {
                                     el.child(
                                         Button::Primary
-                                            .render(("build-upload", idx), true, p)
+                                            .component(("build-upload", idx), true, p)
                                             .child(icon("upload", p.on_action))
                                             .child(format!("S{target_slot}"))
                                             .on_click(cx.listener(move |hub, _, window, cx| {
@@ -429,12 +429,13 @@ fn row_icon_btn(
     p: Palette,
     cx: &Context<Hub>,
     on_click: impl Fn(&mut Hub) + 'static,
-) -> Stateful<Div> {
+) -> gpui_component::button::Button {
     Button::Quiet
-        .render(id, true, p)
+        .component(id, true, p)
         .w(ui_px(32.))
         .px_0()
-        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
+        .accessibility_label(tip)
+        .tooltip(tip)
         .child(icon(glyph, fg))
         .on_click(cx.listener(move |hub, _, _, cx| {
             cx.stop_propagation();

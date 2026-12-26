@@ -102,11 +102,6 @@ impl SectionBlock {
         self
     }
 
-    pub(crate) fn row(mut self, row: impl IntoElement) -> Self {
-        self.rows.push(row.into_any_element());
-        self
-    }
-
     pub(crate) fn rows(mut self, rows: impl IntoIterator<Item = impl IntoElement>) -> Self {
         self.rows
             .extend(rows.into_iter().map(IntoElement::into_any_element));

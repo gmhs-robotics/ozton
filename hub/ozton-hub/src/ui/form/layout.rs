@@ -79,22 +79,34 @@ impl Form<'_, '_> {
     pub(crate) fn segment_command(&mut self, label: impl ToString, active: bool, command: Command) {
         let label = label.to_string();
         let key = self.key(&label);
-        let node = crate::ui::segment(("seg", key), active, self.enabled, self.p)
+        let enabled = self.enabled;
+        let node = crate::ui::segment(("seg", key), active, enabled)
             .flex_1()
             .px_0p5()
-            .child(div().truncate().child(label));
-        self.command_control(node, self.enabled && !active, command);
+            .label(label)
+            .on_click(self.cx.listener(move |hub, checked: &bool, window, cx| {
+                if *checked && hub.dispatch(command.clone(), window, cx) {
+                    hub.fields.changed = true;
+                }
+            }));
+        self.push(node);
     }
 
     #[track_caller]
     pub fn seg_button(&mut self, label: impl ToString, active: bool) -> bool {
         let label = label.to_string();
         let key = self.key(&label);
-        let node = crate::ui::segment(("seg", key), active, self.enabled, self.p)
+        let enabled = self.enabled;
+        let node = crate::ui::segment(("seg", key), active, enabled)
             .flex_1()
             .px_0p5()
-            .child(div().truncate().child(label));
-        self.press(key, self.enabled, node)
+            .label(label)
+            .on_click(self.cx.listener(move |hub, _, _, cx| {
+                hub.fields.action = Some(key);
+                cx.notify();
+            }));
+        self.push(node);
+        self.consume_action(key, enabled)
     }
     fn disclosure(&mut self, id: u64, title: String, open: bool) -> (Stateful<Div>, bool) {
         let expanded = self.fields.expanded.entry(id).or_insert(open);

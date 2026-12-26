@@ -169,7 +169,7 @@ impl Render for Shell {
                         .child(status)
                         .child(
                             Button::Secondary
-                                .render("new-shell", true, p)
+                                .component("new-shell", true, p)
                                 .child("New terminal")
                                 .on_click(cx.listener(move |shell, _, w, cx| {
                                     *shell = Shell::new(shell.root.clone(), p, cx);

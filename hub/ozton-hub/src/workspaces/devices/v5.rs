@@ -6,7 +6,7 @@ use super::{detail_row, status_pill};
 use crate::{
     shell::{Hub, Page},
     theme::{mono_font, ui_px, Palette},
-    ui::{icons::icon, Button, ButtonGroup, SectionBlock},
+    ui::{icons::icon, Button, SectionBlock},
     workspaces::field::Source,
 };
 
@@ -81,9 +81,18 @@ impl Hub {
                         ),
                 )
                 .child(
-                    ButtonGroup::new(p)
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
                         .child(
-                            ButtonGroup::item(Button::Quiet, "devices-v5-refresh", !refreshing, p)
+                            Button::Quiet
+                                .component_sized(
+                                    "devices-v5-refresh",
+                                    crate::ui::ButtonSize::Sm,
+                                    !refreshing,
+                                    p,
+                                )
                                 .child(icon("refresh", p.muted))
                                 .child(if refreshing {
                                     "Refreshing…"
@@ -101,7 +110,13 @@ impl Hub {
                                 })),
                         )
                         .child(
-                            ButtonGroup::item(Button::Quiet, "devices-v5-firmware", true, p)
+                            Button::Quiet
+                                .component_sized(
+                                    "devices-v5-firmware",
+                                    crate::ui::ButtonSize::Sm,
+                                    true,
+                                    p,
+                                )
                                 .child(icon("chip", p.accent))
                                 .child("Open Firmware")
                                 .on_click(cx.listener(|hub, _, _, cx| {

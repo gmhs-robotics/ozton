@@ -170,7 +170,7 @@ impl Hub {
             )
             .child(
                 Button::Secondary
-                    .render("term-run-cmd", can_run, p)
+                    .component("term-run-cmd", can_run, p)
                     .when(can_run, |el| {
                         el.on_click(cx.listener(|hub, _, window, cx| {
                             hub.dispatch(Command::Terminal(TerminalCommand::Run), window, cx);

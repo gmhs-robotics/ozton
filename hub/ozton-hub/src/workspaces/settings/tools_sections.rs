@@ -94,9 +94,7 @@ impl Hub {
                     toggle_switch(
                         "fw-logging",
                         logging && logging_supported,
-                        logging_supported && !self.model.deployment.busy(),
-                        p,
-                        cx,
+                        logging_supported && !self.model.deployment.busy(), cx,
                         |hub, _, _| {
                             let next = !hub.model.deployment.logging;
                             hub.model.deployment.logging = next;
@@ -114,9 +112,7 @@ impl Hub {
                     toggle_switch(
                         "fw-cold",
                         cold,
-                        !self.model.deployment.busy(),
-                        p,
-                        cx,
+                        !self.model.deployment.busy(), cx,
                         |hub, _, _| {
                             let next = !hub.model.deployment.cold;
                             hub.model.deployment.cold = next;
