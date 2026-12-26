@@ -239,7 +239,7 @@ impl Hub {
             SettingsSection::Agent => self.render_agent_settings(p, cx),
             SettingsSection::Storage => self.render_storage_settings(p, cx),
             SettingsSection::Diagnostics => self.render_diagnostics_settings(p, cx),
-            SettingsSection::About => self.render_about_settings(p),
+            SettingsSection::About => self.render_about_settings(p, cx),
         };
 
         let breadcrumb = div()

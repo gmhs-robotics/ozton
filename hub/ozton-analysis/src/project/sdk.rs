@@ -82,10 +82,7 @@ fn inspect(manifest: &toml_edit::DocumentMut) -> Option<Package> {
     )
     .ok()?;
     let bundled = semver::Version::parse(VERSION).ok()?;
-    let can_update = bundled.major == version.major
-        && bundled > version
-        && bundled.pre.is_empty()
-        && installed_sdk().is_some();
+    let can_update = bundled.major == version.major && bundled > version && bundled.pre.is_empty();
     Some(Package {
         version,
         can_update,
@@ -93,12 +90,14 @@ fn inspect(manifest: &toml_edit::DocumentMut) -> Option<Package> {
 }
 
 pub fn package(root: &Path) -> Option<Package> {
-    inspect(
+    let mut package = inspect(
         &fs::read_to_string(root.join("Cargo.toml"))
             .ok()?
             .parse()
             .ok()?,
-    )
+    )?;
+    package.can_update &= installed_sdk().is_some();
+    Some(package)
 }
 
 /// Upgrade only a Hub-managed path dependency. Preserve the previous package
@@ -146,4 +145,59 @@ fn install(root: &Path, source: &Path) -> io::Result<()> {
         return Err(error.error);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upgrade_retains_user_dependencies_and_previous_sdk_and_rejects_custom_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let mut version = semver::Version::parse(VERSION).unwrap();
+        if !version.pre.is_empty() {
+            // Release candidates must never propose themselves as stable upgrades.
+            assert!(
+                !inspect(
+                    &"[dependencies]\nozton = {path = 'vendor/ozton-1.0.0-alpha/robot/ozton'}"
+                        .parse()
+                        .unwrap()
+                )
+                .unwrap()
+                .can_update
+            );
+            return;
+        }
+        version.pre = semver::Prerelease::new("rc.1").unwrap();
+        let old = managed_path(&version.to_string());
+        let previous = root.join(&old);
+        fs::create_dir_all(&previous).unwrap();
+        fs::write(previous.join("Cargo.toml"), "old").unwrap();
+        let bundle = root.join("bundle");
+        fs::create_dir_all(bundle.join("robot/ozton")).unwrap();
+        fs::write(bundle.join("robot/ozton/Cargo.toml"), "new").unwrap();
+        let path = root.join("Cargo.toml");
+        let manifest = |path: &str| {
+            format!("[dependencies]\nozton = {{ path = \"{path}\", features = [\"logging\"] }} # keep\nother = \"2\"\n")
+        };
+        fs::write(&path, manifest("../ozton")).unwrap();
+        assert!(install(root, &bundle).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), manifest("../ozton"));
+        fs::write(&path, manifest(&old)).unwrap();
+        install(root, &bundle).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            manifest(&managed_path(VERSION))
+        );
+        assert_eq!(
+            fs::read_to_string(root.join(managed_path(VERSION)).join("Cargo.toml")).unwrap(),
+            "new"
+        );
+        assert_eq!(
+            fs::read_to_string(previous.join("Cargo.toml")).unwrap(),
+            "old"
+        );
+        assert!(install(root, &bundle).is_err());
+    }
 }

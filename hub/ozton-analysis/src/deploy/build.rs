@@ -27,20 +27,24 @@ fn firmware_command(root: &Path) -> Result<(Command, String), String> {
             }
         }
     }
-    let mut cmd = if Command::new("rustup")
+    // The rustup proxy reads the project's pin and installs its requested
+    // components (including rust-src) on the first build.
+    let mut cmd = if root.join("rust-toolchain.toml").is_file() {
+        cargo_command()
+    } else if tools::rustup()
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success())
     {
-        let mut c = Command::new("rustup");
+        let mut c = tools::rustup();
         c.args(["run", &pin, "cargo"]);
         c
-    } else if Command::new("cargo")
+    } else if cargo_command()
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success())
     {
-        Command::new("cargo")
+        cargo_command()
     } else {
         return Err(format!(
             "No Rust toolchain found; firmware requires {pin}. Install rustup and the pinned Rust toolchain."
@@ -75,12 +79,17 @@ fn ensure_lockfile(
     let output = locate
         .args(["locate-project", "--workspace", "--message-format", "plain"])
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            format!("Cannot run Cargo. Install Rust from https://rustup.rs and reopen Hub. {e}")
+        })?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }
     let manifest = std::str::from_utf8(&output.stdout).map_err(|e| e.to_string())?;
-    if Path::new(manifest.trim()).with_file_name("Cargo.lock").is_file() {
+    if Path::new(manifest.trim())
+        .with_file_name("Cargo.lock")
+        .is_file()
+    {
         return Ok(());
     }
     let (mut generate, _) = firmware_command(root)?;

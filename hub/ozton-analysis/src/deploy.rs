@@ -5,9 +5,8 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
-        Arc,
         atomic::{AtomicBool, Ordering},
-        mpsc,
+        mpsc, Arc,
     },
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -17,15 +16,17 @@ use ozton_v5::{AfterUpload, ProgramIcon, UploadEvent, UploadOptions, UploadStrat
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+mod tools;
+pub use tools::cargo_command;
 mod discovery;
-pub use discovery::{Firmware, discover};
+pub use discovery::{discover, Firmware};
 mod process;
-pub use process::{cargo_progress, run as run_streaming};
 use process::run;
+pub use process::{cargo_progress, run as run_streaming};
 mod build;
 pub use build::{build, build_cancellable};
 mod artifacts;
-pub use artifacts::{Artifact, artifacts, clean_artifacts, delete_artifact, verify};
+pub use artifacts::{artifacts, clean_artifacts, delete_artifact, verify, Artifact};
 use artifacts::{directory, make_build_id};
 mod upload;
 pub use upload::{erase_slot, run_slot, stop_slot, upload, upload_with_after, upload_with_events};
