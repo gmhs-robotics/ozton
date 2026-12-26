@@ -1,0 +1,2 @@
+# Give the active desktop session access to V5 Brain and Controller serial ports.
+ACTION!="remove", SUBSYSTEM=="tty", KERNEL=="ttyACM[0-9]*", ATTRS{idVendor}=="2888", ATTRS{idProduct}=="0501|0503", TAG+="uaccess"

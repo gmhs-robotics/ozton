@@ -33,6 +33,10 @@ def stage(package, build_dir):
     for filename in DOCUMENTS:
         source = ROOT / ("docs/releases.md" if filename == "README.md" else filename)
         shutil.copy2(source, package / filename)
+    if sys.platform == "linux":
+        rules = package / "lib/udev/rules.d"
+        rules.mkdir(parents=True)
+        shutil.copy2(RESOURCES / "70-ozton-v5.rules", rules)
     data = package / "share/ozton-hub"
     shutil.copytree(ROOT / "hub/ozton-hub/themes", data / "themes")
     stage_sdk(ROOT, data / "sdk")

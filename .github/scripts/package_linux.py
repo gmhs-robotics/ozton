@@ -52,6 +52,7 @@ def debian(package, version, output, resources, icon, smoke):
         if path.is_file():
             shutil.copy2(path, docs)
     shutil.copytree(package / "bin", prefix / "bin")
+    shutil.copytree(package / "lib", prefix / "lib")
     shutil.copytree(package / "share", prefix / "share", dirs_exist_ok=True)
     for directory, source, name in [
         ("applications", resources / "ozton-hub.desktop", "ozton-hub.desktop"),
