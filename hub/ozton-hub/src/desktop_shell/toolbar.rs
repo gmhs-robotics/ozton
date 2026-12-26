@@ -10,9 +10,12 @@ impl Hub {
         p: Palette,
         cx: &Context<Self>,
     ) -> Div {
-        let route_tab = self.model.field.tabs.iter().any(|tab| {
-            tab.id == id && tab.has_route_history() && !matches!(tab.source, Source::Simulation(_))
-        });
+        let route_tab = self
+            .model
+            .field
+            .tabs
+            .iter()
+            .any(|tab| tab.id == id && tab.has_route_history());
         let Some(replay) = self.model.replay(id) else {
             return div();
         };
@@ -62,20 +65,13 @@ impl Hub {
         );
         if route_tab {
             // Keep the label when only View, projection and export are visible.
-            let label = if tool_space >= 260. {
-                "Export to Blender"
-            } else {
-                ""
-            };
+            let label = if tool_space >= 180. { "Export" } else { "" };
             tools = tools.child(
-                navigator::button(("blender", id), "export", label, p, cx, move |hub| {
-                    hub.model.export_blender(id);
+                navigator::button(("scene-export", id), "export", label, p, cx, move |hub| {
+                    hub.model.open_export(id);
                 })
                 .tooltip(|w, cx| {
-                    gpui_component::tooltip::Tooltip::new(
-                        "Export to Blender · Save this route as an animated GLB",
-                    )
-                    .build(w, cx)
+                    gpui_component::tooltip::Tooltip::new("Export recording").build(w, cx)
                 }),
             );
         }

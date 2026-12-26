@@ -278,14 +278,6 @@ impl Hub {
             }),
         ];
         if let Some(tab) = self.model.field.tabs.iter().find(|tab| tab.id == id) {
-            if matches!(tab.source, Source::Simulation(_)) && tab.has_route_history() {
-                items.push(act(
-                    "Export to Blender…",
-                    Some("export"),
-                    None,
-                    move |hub, _, _| hub.model.export_blender(id),
-                ));
-            }
             if !matches!(&tab.source, Source::Camera(_)) {
                 items.push(toggle(
                     "Follow robot",

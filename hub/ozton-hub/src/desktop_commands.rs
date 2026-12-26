@@ -112,6 +112,7 @@ impl App {
         self.creation.is_some()
             || self.transition.is_some()
             || self.command.is_some()
+            || self.export.is_some()
             || self.feedback.showing_details()
     }
 
@@ -122,6 +123,8 @@ impl App {
             if dialog.dialog(ui) {
                 self.creation = None;
             }
+        } else if self.export.is_some() {
+            self.export_dialog(ui);
         } else if let Some(mut quick) = self.command.take() {
             ui.heading("Quick actions");
             ui.search(&mut quick.query, "Find a command…");

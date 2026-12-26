@@ -58,7 +58,7 @@ impl Replay {
         }
     }
 
-    pub(super) fn field_camera_target(&self, robot: Option<Vec3>) -> Vec3 {
+    pub(crate) fn field_camera_target(&self, robot: Option<Vec3>) -> Vec3 {
         self.pan
             + if self.follow {
                 robot.unwrap_or_default()

@@ -12,7 +12,7 @@ mod ui;
 use std::sync::Arc;
 
 pub(crate) use poll::capture_name;
-pub(crate) use tab::{Data, Source, Tab};
+pub(crate) use tab::{Data, Source, Tab, Telemetry};
 
 use crate::{
     companion::{self, SessionStatus},

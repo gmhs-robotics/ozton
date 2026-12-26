@@ -57,6 +57,7 @@ impl App {
     fn reset_project_views(&mut self) {
         self.dirty = false;
         self.recordings = Runs::default();
+        self.export = None;
         self.runs.clear();
         self.field.reset_project();
         self.behaviors = Default::default();

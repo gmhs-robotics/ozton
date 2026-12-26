@@ -111,6 +111,7 @@ impl Hub {
             if self.menu.take().is_some() || m.modal_open() && m.command.is_none() {
                 m.creation = None;
                 m.transition = None;
+                m.export = None;
                 m.feedback.dismiss_details();
                 self.focus.focus(window, cx);
                 cx.stop_propagation();
