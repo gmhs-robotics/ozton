@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use ozton_log as wire;
 
+mod blocks;
 mod clock;
+mod convert;
 mod export;
 mod index;
 mod reader;
@@ -11,6 +13,8 @@ mod row;
 mod tests;
 mod writer;
 
+pub use blocks::RecordingReader;
+pub use convert::convert;
 pub use export::export;
 pub(crate) use export::json_value;
 pub use reader::{parse, read, RecordingIntegrity};

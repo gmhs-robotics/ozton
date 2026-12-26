@@ -31,6 +31,7 @@ const SIM_HISTORY_INTERVAL: Duration = Duration::from_millis(250);
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct Checkpoint {
     bytes: u64,
+    stored: u64,
     rejected: u64,
 }
 
@@ -75,11 +76,17 @@ impl Recording {
         metadata_frames: &[u8],
         simulation: bool,
     ) -> io::Result<Self> {
-        let file = RecordingFile::create(path, metadata_frames)?;
+        let file = if simulation {
+            RecordingFile::compact(path, metadata_frames)?
+        } else {
+            RecordingFile::create(path, metadata_frames)?
+        };
+        let stored = file.committed_bytes();
         let mut recording = Self {
             file,
             written: Checkpoint {
                 bytes: (wire::FILE_HEADER.len() + metadata_frames.len()) as u64,
+                stored,
                 rejected: 0,
             },
             publication: Publication::default(),
@@ -157,7 +164,8 @@ impl Recording {
         Ok(())
     }
 
-    fn notify(&self) {
+    fn notify(&mut self) {
+        self.written.stored = self.file.committed_bytes();
         let (progress, changed) = &*self.publication;
         let mut progress = progress.lock().unwrap();
         if progress.latest != self.written {

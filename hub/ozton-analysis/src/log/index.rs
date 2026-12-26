@@ -68,8 +68,9 @@ impl Session {
         });
         self.event_indices.clear();
         self.port_streams.clear();
-        let mut seen_port_streams: std::collections::BTreeSet<(u8, String)> =
-            std::collections::BTreeSet::new();
+        // Reuse the scratch key across every row. Only distinct channels own
+        // a key in the index, even for long high-frequency simulations.
+        let mut id = String::new();
         for (i, row) in self.rows.iter_mut().enumerate() {
             if crate::analysis::event(row) {
                 self.event_indices.push(i);
@@ -83,26 +84,29 @@ impl Session {
                         self.planned_paths.entry(id).or_default().push(i);
                     }
                 }
-                let id = row.identity();
+                row.write_identity(&mut id);
                 if row.kind == "ROBOT_POSE" {
-                    self.pose_tracks
-                        .entry(id.clone())
-                        .or_default()
-                        .push(PoseSample {
+                    append(
+                        &mut self.pose_tracks,
+                        &id,
+                        PoseSample {
                             time,
                             line: row.line,
                             position: row
                                 .robot_pose()
                                 .map(|pose| [pose.x_m as f32, pose.y_m as f32]),
-                        });
+                        },
+                    );
                 }
                 if let Some(port) = row.num("port").filter(|&p| (1.0..=21.0).contains(&p)) {
                     let port = port as u8;
-                    if seen_port_streams.insert((port, id.clone())) {
+                    if !self.streams.contains_key(&id) {
                         self.port_streams.entry(port).or_default().push(id.clone());
                     }
                 }
-                self.streams.entry(id.clone()).or_default().push(i);
+                append(&mut self.streams, &id, i);
+                id.push('.');
+                let prefix = id.len();
                 for (key, value) in row.fields() {
                     if [
                         "t_ms",
@@ -120,10 +124,9 @@ impl Session {
                         continue;
                     }
                     if let Some(v) = value.as_number() {
-                        self.series
-                            .entry(format!("{id}.{key}"))
-                            .or_default()
-                            .push([time, v]);
+                        id.truncate(prefix);
+                        id.push_str(key);
+                        append(&mut self.series, &id, [time, v]);
                     }
                 }
             }
@@ -132,6 +135,16 @@ impl Session {
         for indices in self.planned_paths.values_mut() {
             indices.sort_by_key(|&i| self.rows[i].unsigned("sample_index").unwrap_or(u64::MAX));
             indices.dedup_by_key(|i| self.rows[*i].unsigned("sample_index"));
+        }
+    }
+}
+
+// The entry API would allocate a String for every sample on the hot path.
+fn append<T>(map: &mut std::collections::BTreeMap<String, Vec<T>>, key: &str, value: T) {
+    match map.get_mut(key) {
+        Some(samples) => samples.push(value),
+        None => {
+            map.insert(key.to_owned(), vec![value]);
         }
     }
 }

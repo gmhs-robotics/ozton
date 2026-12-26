@@ -69,3 +69,34 @@ fn create_never_replaces_an_existing_recording() {
         [wire::FILE_HEADER, metadata.as_slice()].concat()
     );
 }
+
+#[test]
+fn match_replay_survives_archive_restore_and_interrupted_capture() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name);
+    let mut data = wire::FILE_HEADER.to_vec();
+    for time in 0..5000 {
+        data.extend(event("Driver input", time));
+    }
+    std::fs::write(path("input"), &data).unwrap();
+    let bytes = log::convert(&path("input"), &path("compact"), true).unwrap();
+    assert!(bytes < data.len() as u64);
+    log::convert(&path("compact"), &path("restored"), false).unwrap();
+    assert_eq!(std::fs::read(path("restored")).unwrap(), data);
+    assert!(log::convert(&path("compact"), &path("input"), false).is_err());
+    let mut encoded = std::fs::read(path("compact")).unwrap();
+    let truncated = log::parse(&encoded[..encoded.len() - 1]).unwrap().remove(0);
+    assert!(truncated.recording_integrity.unwrap().trailing_bytes > 0);
+    assert!(!truncated.rows.is_empty());
+    assert!(truncated.rows.len() < 5000);
+    // Damage the first block's checksum. Later independent blocks still play.
+    let offset = super::blocks::HEADER.len();
+    let len = u32::from_le_bytes(encoded[offset..offset + 4].try_into().unwrap()) as usize;
+    encoded[offset + 4 + len - 1] ^= 1;
+    std::fs::write(path("bad"), encoded).unwrap();
+    let recovered = log::read(&path("bad")).unwrap().remove(0);
+    assert!(recovered.recording_integrity.unwrap().discarded_bytes > 0);
+    assert_eq!(recovered.rows.last().unwrap().timestamp_us, Some(4_999_000));
+    assert!(log::convert(&path("bad"), &path("lossy"), false).is_err());
+    assert!(!path("lossy").exists());
+}

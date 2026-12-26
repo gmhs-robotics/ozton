@@ -9,7 +9,7 @@ pub fn capabilities() -> Value {
         "commands":COMMANDS.iter().map(|entry| entry.usage).collect::<Vec<_>>(),
         "session_index":"zero-based","time":"session-relative seconds, original values retained in fields","pagination":"offset, limit <= 10000",
         "pose_comparison":crate::pose_comparison::help(),
-        "effects":"init/import/build write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
+        "effects":"init/import/build/compact/unpack write local files. Build executes trusted project scripts. Upload requires explicit confirmation and is CLI-only; it does not start the program.",
         "cad":"Robot configuration defines CAD units and alignment, device mounts, and joint bindings for articulated replay."})
 }
 
@@ -51,6 +51,14 @@ pub fn dispatch(a: &[String]) -> Result<Value, String> {
             "directory": ozton_analysis::journal::directory(),
             "journal": crate::diagnostics::path(),
         }),
+        "compact" | "unpack" => {
+            if a.len() != 3 {
+                return Err(format!("Usage: ozton-cli {cmd} INPUT OUTPUT"));
+            }
+            let bytes = log::convert(Path::new(&a[1]), Path::new(&a[2]), cmd == "compact")
+                .map_err(|e| e.to_string())?;
+            json!({"path":a[2], "bytes":bytes})
+        }
         "inspect" => {
             json!({"path":arg(a,1)?,"sessions":sessions(arg(a,1)?)?.iter().map(analysis::summary).collect::<Vec<_>>()})
         }

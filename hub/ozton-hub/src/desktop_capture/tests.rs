@@ -27,6 +27,7 @@ fn reader_stops_at_the_flushed_checkpoint() {
     bytes.extend_from_slice(&encoded);
     let checkpoint = Checkpoint {
         bytes: bytes.len() as u64,
+        stored: bytes.len() as u64,
         rejected: 2,
     };
     frame(&mut encoded, 1);

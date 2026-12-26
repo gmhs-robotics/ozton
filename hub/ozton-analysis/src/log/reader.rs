@@ -40,17 +40,10 @@ pub fn parse(reader: impl Read) -> io::Result<Vec<Session>> {
 }
 
 pub(super) fn scan(
-    mut reader: impl Read,
+    reader: impl Read,
     mut record: impl FnMut(Packet) -> io::Result<()>,
 ) -> io::Result<RecordingIntegrity> {
-    let mut header = [0; wire::FILE_HEADER.len()];
-    reader.read_exact(&mut header)?;
-    if &header != wire::FILE_HEADER {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("Expected an Ozton schema {} recording", wire::SCHEMA),
-        ));
-    }
+    let mut reader = super::RecordingReader::new(reader)?;
     let mut decoder = wire::Decoder::default();
     let mut bytes = [0; 8192];
     loop {
@@ -72,7 +65,7 @@ pub(super) fn scan(
     }
     Ok(RecordingIntegrity {
         rejected_frame_candidates: decoder.corrupt(),
-        discarded_bytes: decoder.discarded_bytes(),
-        trailing_bytes: decoder.trailing_bytes(),
+        discarded_bytes: decoder.discarded_bytes() + reader.discarded,
+        trailing_bytes: decoder.trailing_bytes() + reader.trailing,
     })
 }

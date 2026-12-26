@@ -142,7 +142,7 @@ pub(super) fn run_single_rollout_with_profiles(
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        Some(log::RecordingFile::create(path, &metadata)?)
+        Some(log::RecordingFile::compact(path, &metadata)?)
     } else {
         None
     };
