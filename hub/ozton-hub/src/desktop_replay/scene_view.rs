@@ -11,7 +11,7 @@ pub(crate) enum SceneView {
 
 impl SceneView {
     pub(crate) fn preferred(session: &Session, streaming: bool) -> Option<Self> {
-        let simulation = session.streams.contains_key(sim_events::SIM_POSE_STREAM);
+        let simulation = session.streams.contains_key(sim_events::TRUTH_POSE_STREAM);
         let simulation_bodies = simulation && session.streams.contains_key(sim_events::BODY_POSES);
         if !simulation_bodies && !mechanism_playback::has_joints(session) {
             return None;

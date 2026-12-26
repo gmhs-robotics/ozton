@@ -16,7 +16,7 @@ pub struct Recording<'a> {
     pub path: &'a str,
     pub session_index: usize,
     pub session: &'a Session,
-    /// robot, simulation, fusion, camera, or camera:PUBLISHER[:TAG_ID].
+    /// robot, truth, fusion, camera, or camera:PUBLISHER[:TAG_ID].
     pub source: &'a str,
 }
 
@@ -231,7 +231,9 @@ fn selector_parts(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'st
     let publisher = parts.next();
     let tag = parts.next();
     match (source, publisher, tag, parts.next()) {
-        ("robot" | "camera" | "simulation" | "fusion", None, None, None) => {
+        // Keep the original CLI selector usable with existing scripts.
+        ("simulation", None, None, None) => Ok(("truth", None, None)),
+        ("robot" | "camera" | "truth" | "fusion", None, None, None) => {
             Ok((source, None, None))
         }
         ("camera", Some(id), tag, None) if !id.is_empty() => {
@@ -241,7 +243,7 @@ fn selector_parts(value: &str) -> Result<(&str, Option<&str>, Option<u64>), &'st
                 .map_err(|_| "Invalid camera tag ID")?;
             Ok((source, Some(id), tag_id))
         }
-        _ => Err("source must be robot, simulation, fusion, camera or camera:PUBLISHER[:TAG_ID]"),
+        _ => Err("source must be robot, truth, fusion, camera or camera:PUBLISHER[:TAG_ID]"),
     }
 }
 

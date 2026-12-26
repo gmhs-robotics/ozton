@@ -12,7 +12,7 @@ pub fn sources(session: &Session) -> Vec<String> {
             continue;
         };
         let (publisher, tag_id) = match source {
-            "robot" | "simulation" | "fusion" => (None, None),
+            "robot" | "truth" | "fusion" => (None, None),
             "camera" => {
                 let header = *headers
                     .entry(row.stream_id)

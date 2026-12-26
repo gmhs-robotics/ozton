@@ -14,7 +14,7 @@ pub(crate) const DESCRIPTION: &str = "Compare two canonical ROBOT_POSE streams. 
 pub(crate) fn help() -> Value {
     json!({
         "description": DESCRIPTION,
-        "sources": ["robot", "camera", "camera:PUBLISHER[:TAG_ID]", "simulation", "fusion"],
+        "sources": ["robot", "camera", "camera:PUBLISHER[:TAG_ID]", "truth", "simulation", "fusion"],
         "elapsed_origin_relation": "aligned_time_s = session_elapsed_s - origin_s",
         "shared_clock": "Requires a common recorded clock instance. A simulator recording declares this for its firmware and ground truth.",
         "matching": "Exact or interpolated right observation at each left observation time",

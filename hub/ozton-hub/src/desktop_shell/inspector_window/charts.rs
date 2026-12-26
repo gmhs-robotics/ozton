@@ -60,7 +60,7 @@ pub(super) fn truth_series(
     s: &Session,
     extract: impl Fn(&crate::log::Row) -> Option<f64>,
 ) -> Vec<[f64; 2]> {
-    let Some(indices) = s.streams.get(sim_events::SIM_POSE_STREAM) else {
+    let Some(indices) = s.streams.get(sim_events::TRUTH_POSE_STREAM) else {
         return Vec::new();
     };
     downsample(
@@ -105,7 +105,7 @@ pub(super) fn sample_at(points: &[[f64; 2]], t: f64) -> Option<f64> {
 }
 
 pub(super) fn loc_error_series(s: &Session) -> Vec<[f64; 2]> {
-    let Some(indices) = s.streams.get(sim_events::SIM_POSE_STREAM) else {
+    let Some(indices) = s.streams.get(sim_events::TRUTH_POSE_STREAM) else {
         return Vec::new();
     };
     downsample(

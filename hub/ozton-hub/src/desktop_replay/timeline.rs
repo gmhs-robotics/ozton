@@ -93,7 +93,7 @@ impl Replay {
                 "LOCALIZATION.forward_mps",
                 "PATH_TICK.cross_m",
                 "PATH_TICK.forward_mps",
-                "ROBOT_POSE [source=simulation].vy_mps",
+                "ROBOT_POSE [source=truth].vy_mps",
             ]
             .into_iter()
             .filter(|k| s.series.contains_key(*k))

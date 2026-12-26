@@ -18,7 +18,7 @@ pub use snapshot::SnapshotEncoder;
 
 pub const PHYSICS_STREAM: wire::StreamId = 1;
 
-pub const SIM_POSE_STREAM: &str = "ROBOT_POSE [source=simulation]";
+pub const TRUTH_POSE_STREAM: &str = "ROBOT_POSE [source=truth]";
 pub use wire::observation::{
     BODY_POSES, DISPLAY_FRAME, FIELD_OBJECTS, FIELD_SCORE, RECORDING_CHUNK_BYTES,
 };
