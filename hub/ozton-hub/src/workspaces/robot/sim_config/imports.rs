@@ -1,0 +1,142 @@
+//! Onshape-URL-only import controls and provenance summary.
+
+use std::{path::Path, sync::mpsc, thread};
+
+use ozton_sim_onshape::{ImportError, OnshapeConfig, OnshapeRef, PreparedImport};
+
+use super::SimConfigPanel;
+use crate::{
+    theme::{self, Palette},
+    Form,
+};
+
+impl SimConfigPanel {
+    pub(super) fn import_ui(
+        &mut self,
+        ui: &mut Form,
+        root: &Path,
+        feedback: &mut crate::app::feedback::Feedback,
+    ) {
+        let busy = self.import_rx.is_some();
+        ui.enabled(!busy, |ui| {
+            ui.row(|ui| {
+                ui.label("Onshape URL");
+                ui.text(
+                    &mut self.onshape_url,
+                    "https://cad.onshape.com/documents/…/w/…/e/…",
+                );
+                if ui.enabled_action(
+                    !busy && !self.dirty && !self.onshape_url.trim().is_empty(),
+                    "Fetch from Onshape",
+                ) {
+                    let project_root = root.to_path_buf();
+                    match OnshapeRef::parse_url(&self.onshape_url)
+                        .and_then(|reference| Ok((reference, OnshapeConfig::load()?)))
+                    {
+                        Ok((reference, config)) => {
+                            let status = "Fetching Onshape assembly…";
+                            feedback.info(status.into());
+                            self.start_import(status, move || {
+                                PreparedImport::from_onshape(&config, &reference, &project_root)
+                            });
+                        }
+                        Err(error) => {
+                            let msg = error.to_string();
+                            feedback.error(msg.clone());
+                            self.status_msg = Some((false, msg));
+                        }
+                    }
+                }
+                if ui.button(if self.dirty {
+                    "Discard model edits"
+                } else {
+                    "Reload model"
+                }) && !busy
+                {
+                    self.status_msg = None;
+                    self.reload(root);
+                    feedback.info("Reloaded robot model".into());
+                }
+            });
+        });
+        if busy {
+            ui.label("Fetching Onshape assembly, mass properties, and GLB…");
+            crate::app::feedback::progress(ui, 0., None);
+        }
+    }
+
+    pub(super) fn report_ui(&self, ui: &mut Form, p: Palette) {
+        if let Some(bundle) = &self.bundle {
+            let m = &bundle.manifest;
+            let sha_short = &m.meshes_sha256[..m.meshes_sha256.len().min(12)];
+            let mv_short = &m.onshape.microversion[..m.onshape.microversion.len().min(12)];
+            ui.label(format!(
+                "{} · doc {} · mv {} · {:.1} MiB GLB ({})",
+                m.name,
+                &m.onshape.document_id[..m.onshape.document_id.len().min(10)],
+                mv_short,
+                m.meshes_bytes as f64 / (1024.0 * 1024.0),
+                sha_short
+            ));
+        }
+
+        if let Some(rep) = &self.last_report {
+            theme::eyebrow(ui, "LAST IMPORT REPORT");
+            ui.table("onshape_import_report", |ui| {
+                ui.label("Assembly");
+                ui.strong(&rep.robot_name);
+                ui.end_row();
+                ui.label("Structure");
+                ui.monospace(format!(
+                    "{} parts · {} bodies · {} revolutes · {} gear relations",
+                    rep.total_occurrences,
+                    rep.rigid_bodies,
+                    rep.revolute_joints,
+                    rep.gear_relations
+                ));
+                ui.end_row();
+                ui.label("Hardware");
+                ui.monospace(format!(
+                    "{}/{} auto motors · {} wheels · {} sensors",
+                    rep.auto_assigned_motors,
+                    rep.recognized_motors,
+                    rep.recognized_wheels,
+                    rep.recognized_sensors
+                ));
+                ui.end_row();
+                ui.label("Brain / Battery");
+                ui.monospace(format!(
+                    "Brain: {} · Battery: {}",
+                    if rep.has_cad_brain {
+                        "CAD"
+                    } else {
+                        "Mock needed"
+                    },
+                    if rep.has_cad_battery {
+                        "CAD"
+                    } else {
+                        "Mock needed"
+                    }
+                ));
+                ui.end_row();
+            });
+            for w in &rep.warnings {
+                ui.colored_label(p.yellow, format!("⚠ {w}"));
+            }
+        }
+    }
+
+    fn start_import(
+        &mut self,
+        status: &str,
+        prepare: impl FnOnce() -> Result<PreparedImport, ImportError> + Send + 'static,
+    ) {
+        let (tx, rx) = mpsc::channel();
+        self.import_rx = Some(rx);
+        self.status_msg = Some((true, status.into()));
+        self.last_report = None;
+        thread::spawn(move || {
+            let _ = tx.send(prepare().map_err(|error| error.to_string()));
+        });
+    }
+}

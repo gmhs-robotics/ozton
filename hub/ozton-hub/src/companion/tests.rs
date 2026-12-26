@@ -40,7 +40,7 @@ fn paired_iphone_diagnostics_reach_the_hub_journal() {
     let accepted = request(&listener, "POST", path, &headers, diagnostic);
     assert!(accepted.starts_with("HTTP/1.1 204"), "{accepted}");
 
-    let journal = std::fs::read_to_string(crate::desktop_journal::path().unwrap()).unwrap();
+    let journal = std::fs::read_to_string(crate::app::journal::path().unwrap()).unwrap();
     assert!(journal
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())

@@ -45,7 +45,7 @@ impl Assembly {
         let binary = gltf.blob.as_deref().ok_or("Expected embedded GLB buffer")?;
         let assembly = ozton_scene::cad::load_with_materials(&gltf, path, component_materials)?;
         for name in assembly.unmatched {
-            crate::desktop_journal::event(
+            crate::app::journal::event(
                 "WARN",
                 "robot_model",
                 format!("Using source CAD materials for {name}"),

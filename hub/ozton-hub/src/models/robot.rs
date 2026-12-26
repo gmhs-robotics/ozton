@@ -120,7 +120,7 @@ impl RobotModel {
         if bound == 0 && !cad.body_occurrences.is_empty() {
             return Err("GLB occurrence IDs do not match this Onshape CAD bundle (cad/robot.ozcad/). Re-import the Onshape assembly URL.".into());
         }
-        crate::desktop_journal::event(
+        crate::app::journal::event(
             if bound == bindings.len() {
                 "INFO"
             } else {
@@ -135,7 +135,7 @@ impl RobotModel {
         let articulation = replay_joints.map_or_else(Articulation::default, |joints| {
             let (articulation, issues) = Articulation::bind(joints, &assembly.instances);
             for issue in issues {
-                crate::desktop_journal::event("WARN", "robot_model", issue);
+                crate::app::journal::event("WARN", "robot_model", issue);
             }
             articulation
         });
@@ -177,7 +177,7 @@ impl RobotModel {
             band_nets: Vec::new(),
             rubber_bands: Vec::new(),
         };
-        crate::desktop_journal::event(
+        crate::app::journal::event(
             "INFO",
             "robot_model",
             format!(

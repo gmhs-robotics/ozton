@@ -1,0 +1,235 @@
+use std::{path::Path, sync::Arc};
+
+use serde_json::Value;
+
+use super::camera;
+use crate::{
+    app::{
+        live::Live,
+        tasks::{Loaded, StreamingRun},
+    },
+    companion::{self},
+    geometry::Geometry,
+    log,
+    replay::{Replay, SceneView},
+    scene,
+    sim::{LiveViewport, Sim},
+};
+
+pub(crate) enum Source {
+    Usb(Live),
+    Replay {
+        run: Arc<Loaded>,
+        index: usize,
+        loader: Option<StreamingRun>,
+    },
+    Simulation(Box<Sim>),
+    Camera(camera::CameraView),
+}
+
+impl Source {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Usb(_) => "usb",
+            Self::Replay { .. } => "replay",
+            Self::Simulation(_) => "simulation",
+            Self::Camera(_) => "camera",
+        }
+    }
+}
+
+impl Tab {
+    pub(crate) fn has_route_history(&self) -> bool {
+        matches!(&self.data, Some(Data::Telemetry(data)) if data.session.is_some())
+    }
+
+    pub(crate) fn title(&self) -> String {
+        match &self.source {
+            Source::Usb(live) => live
+                .port()
+                .map_or("USB".into(), |port| format!("USB · {port}")),
+            Source::Replay { run, .. } => run
+                .path
+                .file_name()
+                .unwrap_or(run.path.as_os_str())
+                .to_string_lossy()
+                .into_owned(),
+            Source::Simulation(sim) => format!("Simulation {} ({})", self.id, sim.route),
+            Source::Camera(view) if !view.publisher.is_empty() => {
+                format!("Camera · {}", view.publisher)
+            }
+            Source::Camera(_) => "Phone camera".into(),
+        }
+    }
+}
+
+pub(crate) struct Tab {
+    pub id: u64,
+    pub source: Source,
+    pub replay: Replay,
+    pub geometry: Geometry,
+    pub data: Option<Data>,
+    pub(super) pinned: bool,
+    pub(crate) detached: bool,
+}
+
+/// Every producer supplies a snapshot for the frame. The 3D renderer, playback and
+/// inspectors consume the same telemetry cursor. Video uses the same tab lifecycle.
+pub(crate) enum Data {
+    Telemetry(Telemetry),
+    Camera(Box<companion::Camera>),
+}
+
+#[derive(Default)]
+pub(crate) struct Telemetry {
+    pub session: Option<Arc<log::Session>>,
+    live_scene: Option<Arc<log::Session>>,
+    pub viewport: Option<Arc<LiveViewport>>,
+    pub report: Option<Arc<Value>>,
+    pub streaming: bool,
+    pub simulator: bool,
+    pub fallback_pose: Option<[f32; 3]>,
+    pub layout: Option<scene::FieldLayout>,
+}
+
+impl Telemetry {
+    pub fn score(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreRecord> {
+        if !replay.scoring {
+            return None;
+        }
+        self.field_state(replay)
+    }
+
+    pub fn field_state(&self, replay: &Replay) -> Option<ozton_sim_core::ScoreRecord> {
+        if !self.simulator {
+            return None;
+        }
+        let session = self.scene_session(replay.follow_live)?;
+        let layout = replay.field_layout(self.layout);
+        crate::sim_events::competition_score_at(session, replay.t, Some(layout))
+    }
+
+    pub fn sample_viewport(
+        &self,
+        replay: &Replay,
+    ) -> Option<Arc<ozton_sim_core::protocol::LiveScene>> {
+        if self.streaming && replay.follow_live {
+            return self.viewport.as_ref()?.sample();
+        }
+        None
+    }
+
+    pub fn scene_session(&self, follow_live: bool) -> Option<&log::Session> {
+        if let Some(scene) = self.live_scene.as_deref().filter(|scene| {
+            follow_live
+                && self.streaming
+                && self
+                    .session
+                    .as_ref()
+                    .is_none_or(|history| scene.duration >= history.duration)
+        }) {
+            return Some(scene);
+        }
+        self.session.as_deref()
+    }
+}
+
+impl Tab {
+    pub fn default_view(&self) -> Option<SceneView> {
+        let Some(Data::Telemetry(data)) = &self.data else {
+            return None;
+        };
+        SceneView::preferred(data.session.as_deref()?, data.streaming)
+    }
+
+    pub(crate) fn load_progress(&self) -> Option<(u64, u64)> {
+        match &self.source {
+            Source::Replay {
+                loader: Some(stream),
+                ..
+            } => Some((stream.bytes_read, stream.total_bytes)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_loading(&self) -> bool {
+        self.load_progress().is_some()
+    }
+
+    pub fn telemetry(&self) -> Option<Telemetry> {
+        match &self.source {
+            Source::Usb(live) => {
+                let view = live.view().filter(|view| view.rows != 0);
+                Some(Telemetry {
+                    session: view.as_ref().map(|v| Arc::clone(&v.session)),
+                    report: view.map(|v| Arc::clone(&v.report)),
+                    streaming: live.active(),
+                    fallback_pose: live.pose(),
+                    ..Default::default()
+                })
+            }
+            Source::Replay { run, index, .. } => Some(Telemetry {
+                simulator: run
+                    .sessions
+                    .get(*index)
+                    .is_some_and(|s| s.streams.contains_key(crate::sim_events::TRUTH_POSE_STREAM)),
+                layout: run
+                    .sessions
+                    .get(*index)
+                    .and_then(|s| crate::sim_events::recorded_layout(s)),
+                session: run.sessions.get(*index).cloned(),
+                report: run.reports.get(*index).cloned(),
+                ..Default::default()
+            }),
+            Source::Simulation(sim) => {
+                let view = sim.view();
+                let history = view.as_ref().filter(|view| view.rows != 0);
+                Some(Telemetry {
+                    session: history.map(|v| Arc::clone(&v.session)),
+                    report: history.map(|v| Arc::clone(&v.report)),
+                    live_scene: view.and_then(|v| v.live_scene.clone()),
+                    viewport: sim.live_viewport(),
+                    streaming: sim.running(),
+                    simulator: true,
+                    layout: Some(sim.field_layout()),
+                    fallback_pose: Some(sim.start_pose().map(|v| v as f32)),
+                })
+            }
+            Source::Camera(_) => None,
+        }
+    }
+
+    pub fn select_recording_session(&mut self, index: usize) {
+        if let Source::Replay {
+            run,
+            index: current,
+            ..
+        } = &mut self.source
+        {
+            if *current != index && index < run.sessions.len() {
+                *current = index;
+                self.replay.reset();
+                self.replay.follow_live = false;
+            }
+        }
+    }
+
+    pub fn capture_active(&self, path: &Path) -> bool {
+        match &self.source {
+            Source::Usb(live) => live.active() && live.capture_path() == Some(path),
+            Source::Simulation(sim) => sim.capture_path() == Some(path),
+            _ => false,
+        }
+    }
+}
+
+impl Source {
+    pub fn streaming(&self) -> bool {
+        match self {
+            Self::Usb(live) => live.active(),
+            Self::Simulation(sim) => sim.running(),
+            Self::Camera(view) => view.capture.started(),
+            Self::Replay { .. } => false,
+        }
+    }
+}
