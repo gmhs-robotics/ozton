@@ -14,6 +14,31 @@ impl Keys {
     }
 }
 
+fn sim_field_key(
+    key: &Keystroke,
+    is_held: bool,
+) -> Option<crate::sim::field_actions::SimFieldKey> {
+    use ozton_sim_core::games::override_game::loaders::Loader;
+
+    use crate::sim::field_actions::SimFieldKey;
+    if is_held {
+        return None;
+    }
+    let m = key.modifiers;
+    if m.control || m.platform || m.alt {
+        return None;
+    }
+    match (key.key.as_str(), m.shift) {
+        ("1", false) => Some(SimFieldKey::SelectLoader(Loader::North)),
+        ("2", false) => Some(SimFieldKey::SelectLoader(Loader::South)),
+        ("r", false) => Some(SimFieldKey::ToggleLift),
+        ("t", false) => Some(SimFieldKey::AutoLift),
+        ("g", false) => Some(SimFieldKey::DropPlan),
+        ("g", true) => Some(SimFieldKey::CancelPending),
+        _ => None,
+    }
+}
+
 fn rotation_step(modifiers: Modifiers) -> f32 {
     if modifiers.shift {
         90_f32.to_radians()
@@ -108,6 +133,21 @@ impl Hub {
         let viewport_focused = self.viewport_focused(window);
         let m = &mut self.model;
         if k.key == "escape" {
+            if m.page == Page::Field {
+                if let Some(id) = m.field.active {
+                    if let Some(pane) = self.views.get_mut(&id) {
+                        if pane.sim_popover_open || pane.sim_selected.is_some() {
+                            pane.sim_selected = None;
+                            pane.sim_popover_open = false;
+                            pane.dirty = true;
+                            self.focus.focus(window, cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                            return;
+                        }
+                    }
+                }
+            }
             if self.menu.take().is_some() || m.modal_open() && m.command.is_none() {
                 m.creation = None;
                 m.transition = None;
@@ -135,7 +175,7 @@ impl Hub {
         self.keys.modifiers = k.modifiers;
         if m.page == Page::Field {
             if let Some(id) = m.field.active {
-                if self.handle_replay_key(id, e, cx) {
+                if self.handle_replay_key(id, e, cx) || self.handle_sim_field_key(id, e, cx) {
                     cx.stop_propagation();
                     return;
                 }
@@ -202,5 +242,95 @@ impl Hub {
             }
         }
         cx.notify();
+    }
+
+    fn handle_sim_field_key(
+        &mut self,
+        id: u64,
+        event: &KeyDownEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.model.modal_open() {
+            return false;
+        }
+        let Some(action) = sim_field_key(&event.keystroke, event.is_held) else {
+            return false;
+        };
+        let result = self.model.field.tab_mut(id).and_then(|tab| {
+            let Source::Simulation(sim) = &mut tab.source else {
+                return None;
+            };
+            if !sim.running() || !tab.replay.follow_live {
+                return None;
+            }
+            sim.handle_override_key(action)
+        });
+        let Some((outcome, loader_id)) = result else {
+            return false;
+        };
+        if let Some(pane) = self.views.get_mut(&id) {
+            pane.sim_selected = Some(crate::scene::FieldPickTarget::Loader(loader_id));
+            pane.dirty = true;
+        }
+        self.apply_field_action_outcome(outcome);
+        cx.notify();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{Keystroke, Modifiers};
+    use ozton_sim_core::games::override_game::loaders::Loader;
+
+    use super::sim_field_key;
+    use crate::sim::field_actions::SimFieldKey;
+
+    fn stroke(key: &str, shift: bool, control: bool, alt: bool) -> Keystroke {
+        Keystroke {
+            modifiers: Modifiers {
+                control,
+                alt,
+                shift,
+                platform: false,
+                function: false,
+            },
+            key: key.to_owned(),
+            key_char: None,
+        }
+    }
+
+    #[test]
+    fn maps_live_sim_loader_keys_without_conflicting_with_driver_controls() {
+        assert_eq!(
+            sim_field_key(&stroke("1", false, false, false), false),
+            Some(SimFieldKey::SelectLoader(Loader::North))
+        );
+        assert_eq!(
+            sim_field_key(&stroke("2", false, false, false), false),
+            Some(SimFieldKey::SelectLoader(Loader::South))
+        );
+        assert_eq!(
+            sim_field_key(&stroke("r", false, false, false), false),
+            Some(SimFieldKey::ToggleLift)
+        );
+        assert_eq!(
+            sim_field_key(&stroke("t", false, false, false), false),
+            Some(SimFieldKey::AutoLift)
+        );
+        assert_eq!(
+            sim_field_key(&stroke("g", false, false, false), false),
+            Some(SimFieldKey::DropPlan)
+        );
+        assert_eq!(
+            sim_field_key(&stroke("g", true, false, false), false),
+            Some(SimFieldKey::CancelPending)
+        );
+        // Held repeat and modified/driver keys must not trigger.
+        assert_eq!(sim_field_key(&stroke("r", false, false, false), true), None);
+        assert_eq!(sim_field_key(&stroke("r", true, true, false), false), None);
+        for driver in ["w", "a", "s", "d", "q", "e", "u", "o", "space", "up", "down"] {
+            assert_eq!(sim_field_key(&stroke(driver, false, false, false), false), None);
+        }
     }
 }

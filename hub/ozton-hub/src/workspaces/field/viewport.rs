@@ -20,6 +20,9 @@ pub(crate) struct Pane {
     pub drag: Option<gestures::CameraDrag>,
     pub placement_hover: Option<crate::scene::PlacementPart>,
     pub placement_drag: Option<gestures::PlacementDrag>,
+    pub sim_hover: Option<crate::scene::FieldPickTarget>,
+    pub sim_selected: Option<crate::scene::FieldPickTarget>,
+    pub sim_popover_open: bool,
     pub right_down: Option<Point<Pixels>>,
     pub cube_hover: Option<CubeHit>,
     pub focus: Option<FocusHandle>,
@@ -33,6 +36,8 @@ pub(crate) struct Pane {
     pending_edition: String,
     pub(crate) controls: Vec<FieldControl>,
     pending_controls: Vec<FieldControl>,
+    pub(crate) sim_score: Option<ozton_sim_core::ScoreRecord>,
+    pending_score: Option<ozton_sim_core::ScoreRecord>,
     last_size: [u32; 2],
     last_scene: Option<FieldSceneState>,
     revision: (String, bool),
@@ -284,6 +289,7 @@ impl Hub {
             pane.findings = std::mem::take(&mut pane.pending_findings);
             pane.edition = std::mem::take(&mut pane.pending_edition);
             pane.controls = std::mem::take(&mut pane.pending_controls);
+            pane.sim_score = pane.pending_score.take();
         }
         let bounds = pane.bounds.get();
         let mut size = [f32::from(bounds.size.width), f32::from(bounds.size.height)];
@@ -392,6 +398,7 @@ impl Hub {
                 || {
                     pane.pending_findings.clear();
                     pane.pending_controls.clear();
+                    pane.pending_score = None;
                     pane.pending_matrix = None;
                     if id == 0 {
                         let g = &m.preview_geometry;
@@ -458,6 +465,28 @@ impl Hub {
                                                     == Some(tab.replay.field_layout(data.layout))
                                             {
                                                 pane.pending_controls = sim.field_controls(&score);
+                                                pane.pending_score = Some(score.clone());
+                                                let details =
+                                                    crate::sim::field_actions::parse_override_details(
+                                                        &score,
+                                                    );
+                                                if let Some(hover) = pane
+                                                    .sim_hover
+                                                    .filter(|&h| Some(h) != pane.sim_selected)
+                                                {
+                                                    crate::scene::field_picking::draw_highlight(
+                                                        hover,
+                                                        details.as_ref(),
+                                                        false,
+                                                    );
+                                                }
+                                                if let Some(selected) = pane.sim_selected {
+                                                    crate::scene::field_picking::draw_highlight(
+                                                        selected,
+                                                        details.as_ref(),
+                                                        true,
+                                                    );
+                                                }
                                             }
                                         }
                                         pane.pending_edition = score.referee.manual;
@@ -492,11 +521,29 @@ impl Hub {
         if let Some(frame) = video {
             image = image.child(img(frame).absolute().inset_0().size_full().opacity(0.5));
         }
+        let current_plan = (id != 0)
+            .then(|| {
+                m.field.tabs.iter().find(|t| t.id == id).and_then(|t| {
+                    let Source::Simulation(sim) = &t.source else {
+                        return None;
+                    };
+                    (sim.running() && t.replay.follow_live).then(|| sim.current_override_plan())
+                })
+            })
+            .flatten();
+        if current_plan.is_none() {
+            pane.sim_hover = None;
+            pane.sim_selected = None;
+            pane.sim_popover_open = false;
+        }
         // Lay out live controls first so referee labels can avoid their hit targets.
         let mut occupied = Vec::new();
+        let has_field_overlay = !pane.controls.is_empty()
+            || pane.sim_hover.is_some()
+            || (pane.sim_popover_open && pane.sim_selected.is_some());
         let field_controls = pane
             .matrix
-            .filter(|_| !pane.controls.is_empty())
+            .filter(|_| has_field_overlay)
             .map(|matrix| {
                 let (layer, bounds) = super::field_controls::overlay(
                     pane,
@@ -504,6 +551,7 @@ impl Hub {
                     matrix,
                     size,
                     m.prefs.ui_scale(),
+                    current_plan,
                     p,
                     cx,
                 );

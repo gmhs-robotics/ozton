@@ -138,6 +138,8 @@ pub fn range_color(index: &str) -> Color {
 }
 mod camera;
 pub use camera::{set_camera_scale, wheel_zoom};
+pub(crate) mod field_picking;
+pub(crate) use field_picking::FieldPickTarget;
 pub(crate) mod placement;
 pub(crate) use placement::{draw_start_placement, PlacementPart, PlacementState};
 mod field;
