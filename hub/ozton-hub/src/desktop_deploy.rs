@@ -527,7 +527,7 @@ impl App {
             self.fail(reason);
             return;
         }
-        self.terminal.reveal();
+        self.terminal.reveal_build();
         self.deployment.launch(Operation::BuildAndUpload);
     }
 
@@ -536,7 +536,7 @@ impl App {
             self.fail(reason);
             return;
         }
-        self.terminal.reveal();
+        self.terminal.reveal_build();
         self.deployment.launch(Operation::BuildUploadAndRun);
     }
 
@@ -549,7 +549,7 @@ impl App {
             self.fail(reason);
             return;
         }
-        self.terminal.reveal();
+        self.terminal.reveal_build();
         self.deployment.launch_upload_selected();
     }
 
@@ -558,7 +558,7 @@ impl App {
             self.fail(reason);
             return;
         }
-        self.terminal.reveal();
+        self.terminal.reveal_build();
         self.deployment.launch(Operation::Build);
     }
 }

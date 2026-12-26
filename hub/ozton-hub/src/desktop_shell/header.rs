@@ -209,10 +209,11 @@ impl Hub {
             root = root.child(center);
         }
         self.model.sync_terminal();
+        self.terminal_view.sync_project(self.model.root(), cx);
         if self.model.terminal.open {
             root = root.child(self.terminal_panel(p, w, cx));
         } else {
-            self.terminal_view.mark_closed();
+            self.terminal_view.mark_closed(w, &self.focus, cx);
         }
         if !launch || self.model.feedback.latest().is_some() {
             root = root.child(self.status(p, cx));

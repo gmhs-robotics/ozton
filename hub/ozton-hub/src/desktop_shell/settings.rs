@@ -228,7 +228,7 @@ impl Hub {
                 (vw - 2. * pad) / self.model.prefs.ui_scale() < 792.,
                 cx,
             ),
-            SettingsSection::Workspace => self.render_workspace_settings(p, cx),
+            SettingsSection::Workspace => self.render_workspace_settings(p, w, cx),
             SettingsSection::Viewport => self.render_viewport_settings(p, cx),
             SettingsSection::Keybindings => self.render_keybindings_settings(p),
             SettingsSection::Firmware => self.render_firmware_settings(p, cx),

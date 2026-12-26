@@ -23,7 +23,7 @@ impl TerminalSize {
         const MIN_SCENE: f32 = 144.;
         const MIN_TERMINAL: f32 = 120.;
         let available = viewport - SHELL_BARS;
-        let limit = (available - FIELD_BARS - MIN_SCENE).clamp(MIN_TERMINAL, 720.);
+        let limit = (available - FIELD_BARS - MIN_SCENE).max(MIN_TERMINAL);
         let overlay = maximized || available < FIELD_BARS + MIN_TERMINAL + 96.;
         let height = if maximized {
             available.max(MIN_TERMINAL)
@@ -47,6 +47,7 @@ mod tests {
         let fit = |height| TerminalSize::fit(height, 240., false);
         assert_eq!(fit(460.).height, 120.);
         assert_eq!(fit(720.).height, 240.);
+        assert_eq!(TerminalSize::fit(1440., 900., false).height, 900.);
         for height in [420., 460., 540., 720., 960.] {
             let size = fit(height);
             assert!(!size.overlay);

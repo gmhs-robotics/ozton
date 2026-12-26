@@ -67,7 +67,12 @@ impl Preferences {
         }
     }
     pub(crate) fn terminal_height(&self) -> f32 {
-        finite_clamp(self.terminal_height, DEFAULT_TERMINAL_HEIGHT, 120.0, 720.0)
+        finite_clamp(
+            self.terminal_height,
+            DEFAULT_TERMINAL_HEIGHT,
+            120.0,
+            f32::MAX,
+        )
     }
     pub(crate) fn split_ratio(&self) -> f32 {
         finite_clamp(self.split_ratio, DEFAULT_SPLIT_RATIO, 0.2, 0.8)
