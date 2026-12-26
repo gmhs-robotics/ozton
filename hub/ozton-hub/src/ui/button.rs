@@ -99,8 +99,26 @@ impl Button {
         enabled: bool,
         p: Palette,
     ) -> KitButton {
+        self.component_sized(id, ButtonSize::Md, enabled, p)
+    }
+
+    pub(crate) fn component_sized(
+        self,
+        id: impl Into<ElementId>,
+        size: ButtonSize,
+        enabled: bool,
+        p: Palette,
+    ) -> KitButton {
+        let kit_size = match size {
+            ButtonSize::Xs | ButtonSize::Sm | ButtonSize::IconSm => Size::Small,
+            ButtonSize::Md | ButtonSize::Icon => Size::Medium,
+        };
         let button = KitButton::new(id)
-            .with_size(Size::Medium)
+            .with_size(kit_size)
+            .h(ui_px(size.height_px()))
+            .when(size.is_square(), |button| {
+                button.w(ui_px(size.height_px())).px_0()
+            })
             .rounded_md()
             .disabled(!enabled);
         let button = match self {
