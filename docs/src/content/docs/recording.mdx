@@ -84,7 +84,7 @@ The manifest can reference open capture files and saved recordings together. Eac
 <details>
 <summary>OZLOG 5 frames and lossless storage</summary>
 
-Every source uses the same file header and packet schema. Only the stream metadata declares where observations came from. Optional field objects, body poses, score and display records use the same chunk layout for every producer. Host CPU load, wall-clock pacing and solver timings stay in live diagnostics.
+Every source uses the same file header and packet schema. Only the stream metadata declares where observations came from. Optional field objects, body poses, score and display records use the same chunk layout for every producer. Host CPU load, wall-clock pacing and solver timings stay in live diagnostics. A transport can frame or escape the bytes for delivery. Removing that framing and any storage compression must recover the original OZLOG bytes. Given the same observations, stream IDs and timestamps, only the source metadata may differ.
 
 Hub stores captures as independent checksummed Zstandard frames. Decompressing them restores a complete OZLOG 5 file, including its header. The reader accepts both plain and compressed files. It flags a partial final block and can recover later blocks if a damaged payload still has a readable frame boundary.
 
@@ -106,6 +106,6 @@ Use the sun button in the 3D toolbar to try **High quality lighting** in one vie
 2. Select **Export to Blender** on the recording viewport. During a simulation, use **View → Export to Blender** once the route has recorded motion. **F1 → Export to Blender** also works for the active tab. Save to a new `.glb` filename. Hub leaves existing files untouched. A live export includes the available history at the time you click. Open the saved log for the complete run.
 3. In Blender, set your frame rate, then choose **File → Import → glTF 2.0**. Start playback at frame 0 and extend the timeline to the last key. Hide **Traveled route** to remove the gold strip from the render.
 
-The animation starts at the first usable pose and preserves sample intervals in seconds. It needs at least two distinct timestamps. Hub prefers simulation truth, including height, pitch and roll. For recordings it uses registered robot estimates or compatible fused or camera observations. Gaps longer than half a second and registration changes break the trail. Blender imports metres with X right, Y forward and Z up.
+The animation starts at the first usable pose and preserves sample intervals in seconds. It needs at least two distinct timestamps. Hub prefers ground truth, including height, pitch and roll. For recordings it uses registered robot estimates or compatible fused or camera observations. Gaps longer than half a second and registration changes break the trail. Blender imports metres with X right, Y forward and Z up.
 
 The GLB includes the full loaded CAD as a rigid assembly, or a footprint when CAD is unavailable. The field and its starting pieces are static. CAD finishes use base color, metallic and roughness. Set lighting and cameras in Blender. Mechanism motion, moving game pieces and Hub viewport effects stay in Hub.

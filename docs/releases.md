@@ -13,7 +13,7 @@ Compare the SHA-256 hash with the line for your filename. Use `Get-FileHash <fil
 
 ## Install or upgrade
 
-Quit Hub and stop any CLI processes first. Updates are manual. For a patch such as 1.0.1, repeat the installation with the new download. Keep your robot projects outside the installation directory.
+Quit Hub and stop any CLI processes first. Find downloads in **Settings → About → View releases**. Updates are manual. For a patch such as 1.0.1, repeat the installation with the new download. Keep your robot projects outside the installation directory.
 
 - **Windows** — Run the setup executable. It installs for your account and adds Ozton Hub to Start. Keep the previous installation directory on upgrade. The default CLI is `& "$env:LOCALAPPDATA\Programs\Ozton Hub\bin\ozton-cli.exe" --version` in PowerShell. Remove Hub from **Settings → Apps → Installed apps**.
 - **macOS** — Open the disk image, drag **Ozton Hub** to **Applications**, replace the previous copy when prompted, and eject the image. Launch the installed app. Run `"/Applications/Ozton Hub.app/Contents/MacOS/ozton-cli" --version` in Terminal. Remove the app from Applications to uninstall.
@@ -21,7 +21,9 @@ Quit Hub and stop any CLI processes first. Updates are manual. For a patch such 
 - **Portable** — Extract to a fresh directory and keep `bin/` and `share/` together. Launch `bin/ozton-hub` or `bin\ozton-hub.exe`. Use the adjacent `ozton-cli` executable. Linux archives require an Ubuntu 24.04-compatible runtime with graphics drivers and Wayland/X11, XKB, fontconfig, FreeType and udev libraries.
 - **Linux with Nix flakes** — Run `nix profile add github:gmhs-robotics/ozton/v1.0.0` with the desired tag, then launch `ozton-hub`.
 
-The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. New projects created by the packaged CLI copy the SDK into `vendor/ozton-<version>`. Updating Hub leaves existing project copies in place.
+The desktop packages include source dependencies. Building robot firmware or host simulations also requires the pinned Rust toolchain and native build tools. Use **Settings → About → Install Rust** for the rustup installer. On Windows include the C++ desktop build tools, on macOS install Xcode Command Line Tools, and on Ubuntu install `build-essential`. Allow the first build to download the pinned toolchain and Cargo dependencies.
+
+Choose **New** and keep the drivetrain option checked to create a project with a working simulator model. The CLI equivalent is `ozton-cli init ./robot "My Robot" drivetrain`. Both copy the SDK into `vendor/ozton-<version>`. Updating Hub leaves existing copies in place. Use **Settings → Firmware → Project SDK** to apply a compatible upgrade when ready.
 
 Each release also includes a static documentation archive and a V5 example ELF built from `first_robot.rs`. Build your own robot application for deployment. The iOS simulator build is a CI check. The companion has a separate signing and distribution process.
 
