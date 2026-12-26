@@ -25,6 +25,8 @@ pub(super) struct Judging {
     projection_height: f64,
     zones: Vec<(Arc<str>, SharedShape, rapier3d_f64::prelude::Aabb)>,
     robot: RobotScorePose,
+    previous_links: Vec<Pose>,
+    last_motion_s: f64,
     phase: Phase,
     remaining_ms: Option<u64>,
 }
@@ -124,5 +126,31 @@ impl PhysicsWorld {
             std::slice::from_ref(&robot),
             auton_phase,
         )
+    }
+}
+
+#[test]
+fn start_check_distinguishes_a_settled_drivetrain_from_a_rolling_one() {
+    use crate::SimRobotSpec;
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/drivetrain-28002a");
+    let spec = SimRobotSpec::discover(&path).unwrap();
+    for rolling in [false, true] {
+        let mut world =
+            PhysicsWorld::new(spec.clone(), "override_match", (1.2, 0., 0.), 42).unwrap();
+        world.set_competition(COMP_DISABLED, None);
+        world.step(0.3, true);
+        if rolling {
+            for &handle in world.robot_physics.links.values() {
+                world.engine.sim.bodies[handle].set_linvel(Vector::X * 0.1, true);
+            }
+        }
+        world.step(0.001, true);
+        world.set_competition(COMP_AUTONOMOUS, None);
+        let score = world.evaluate_score(true).unwrap();
+        assert_eq!(
+            score.referee.findings.iter().any(|f| f.rule == "SG1e"),
+            rolling
+        );
     }
 }
