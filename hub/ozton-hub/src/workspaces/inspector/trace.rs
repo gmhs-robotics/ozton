@@ -288,13 +288,13 @@ pub(super) fn render_trace_tab(
                 .min_w_0()
                 .relative()
                 .cursor_pointer()
-                .on_mouse_down(MouseButton::Left, move |ev, _, cx| {
+                .on_mouse_down(MouseButton::Left, move |ev, window, cx| {
                     let b = ruler_bounds_click.get();
                     let w = f32::from(b.size.width);
                     if w > 1.0 {
                         let frac = ((f32::from(ev.position.x) - f32::from(b.left())) / w)
                             .clamp(0.0, 1.0) as f64;
-                        seek_field(&owner_ruler, tab_id, frac * duration, cx);
+                        seek_field(&owner_ruler, tab_id, frac * duration, window, cx);
                     }
                 })
                 .child(
@@ -722,8 +722,8 @@ fn render_detail_drawer(
                                 .tooltip("Jump Field playhead to the start of this span")
                                 .child(icon_sized("arrow_right", p.muted, 13.))
                                 .child("Jump to timestamp")
-                                .on_click(move |_, _, cx| {
-                                    seek_field(&owner, tab_id, jump_t, cx);
+                                .on_click(move |_, window, cx| {
+                                    seek_field(&owner, tab_id, jump_t, window, cx);
                                 }),
                         )
                         .child(

@@ -420,8 +420,8 @@ pub(super) fn render_profiler_tab(
                     .border_color(with_alpha(p.border, 0.45))
                     .bg(with_alpha(col, 0.05))
                     .hover(move |s| s.bg(with_alpha(col, 0.12)))
-                    .on_click(move |_, _, cx| {
-                        seek_field(&owner_jump, tab_id, ts, cx);
+                    .on_click(move |_, window, cx| {
+                        seek_field(&owner_jump, tab_id, ts, window, cx);
                         this_jump
                             .update(cx, |win, cx| {
                                 win.tab = InspectorTab::Trace;

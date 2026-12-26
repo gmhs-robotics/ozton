@@ -237,9 +237,9 @@ pub(super) fn render_console_tab(
                                         .text_color(p.accent)
                                         .hover(|s| s.underline())
                                         .child(format_timestamp(ts))
-                                        .on_click(move |_, _, cx| {
+                                        .on_click(move |_, window, cx| {
                                             cx.stop_propagation();
-                                            seek_field(&owner_seek, tab_id, ts, cx);
+                                            seek_field(&owner_seek, tab_id, ts, window, cx);
                                         }),
                                 )
                                 .child(
@@ -359,8 +359,8 @@ pub(super) fn render_console_tab(
                                         .tooltip("Jump Field playhead to this timestamp")
                                         .child(icon_sized("arrow_right", p.muted, 13.))
                                         .child("Jump")
-                                        .on_click(move |_, _, cx| {
-                                            seek_field(&owner_seek, tab_id, ts, cx);
+                                        .on_click(move |_, window, cx| {
+                                            seek_field(&owner_seek, tab_id, ts, window, cx);
                                         }),
                                 )
                                 .child({

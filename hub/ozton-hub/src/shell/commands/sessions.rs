@@ -21,6 +21,12 @@ impl Hub {
             return false;
         };
         match (&mut tab.source, command) {
+            (
+                Source::Simulation(sim),
+                SessionCommand::Simulation(SimulationCommand::RunBehaviorBatch),
+            ) => root
+                .as_deref()
+                .is_some_and(|root| sim.run_behavior_batch(root, &self.model.behaviors)),
             (Source::Simulation(sim), SessionCommand::Simulation(command)) => {
                 sim.dispatch_simulation(command, root.as_deref(), sim_blocked)
             }

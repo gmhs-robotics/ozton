@@ -108,6 +108,12 @@ pub(crate) enum Command {
     CloseMenu,
     CloseRulebook,
     OpenRecentProject(PathBuf),
+    ChooseNewProjectFolder,
+    CancelNewProject,
+    SeekField(Option<u64>, f64),
+    ExportRecordingReport(u64),
+    ToggleRecordingComparison,
+    ExportRecordingComparison,
     Replay(u64, ReplayCommand),
     Behavior(BehaviorCommand),
     Camera(u64, CameraCommand),
@@ -329,6 +335,41 @@ impl Hub {
             Command::CloseMenu => self.menu = None,
             Command::CloseRulebook => self.rules.close(),
             Command::OpenRecentProject(path) => self.model.open_project(path),
+            Command::ChooseNewProjectFolder => {
+                let Some(project) = &mut self.model.creation else {
+                    return false;
+                };
+                project.choose_folder(cx);
+            }
+            Command::CancelNewProject => {
+                if self.model.creating_project() {
+                    return false;
+                }
+                self.model.creation = None;
+            }
+            Command::SeekField(target, time) => {
+                let Some(id) = target.or(self.model.field.active) else {
+                    return false;
+                };
+                let Some(tab) = self.model.field.tab_mut(id) else {
+                    return false;
+                };
+                if matches!(tab.source, Source::Camera(_)) {
+                    return false;
+                }
+                tab.replay.seek(time.max(0.0));
+                if let Some(view) = self.views.get_mut(&id) {
+                    view.dirty = true;
+                }
+            }
+            Command::ExportRecordingReport(id) => self.model.export_recording_report_for_tab(id),
+            Command::ToggleRecordingComparison => {
+                if self.model.recordings.comparison.is_none() {
+                    return false;
+                }
+                self.model.recordings.show_comparison ^= true;
+            }
+            Command::ExportRecordingComparison => self.model.export_recording_comparison(),
             Command::Replay(id, action) => {
                 let Some(tab) = self.model.field.tab_mut(id) else {
                     return false;

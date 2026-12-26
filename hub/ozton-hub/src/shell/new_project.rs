@@ -1,6 +1,8 @@
 //! The dialog owns the draft until the entire project has been written.
+use commands::Command;
+
 use super::*;
-use crate::project;
+use crate::{project, ui::Button};
 
 enum Creation {
     Ready,
@@ -29,11 +31,11 @@ impl NewProject {
         matches!(self.state, Creation::Writing)
     }
 
-    pub(crate) fn dialog(&mut self, ui: &mut Form) -> bool {
+    pub(crate) fn dialog(&mut self, ui: &mut Form) {
         if self.writing() {
             ui.heading("Creating project…");
             ui.weak("Preparing robot files and dependencies.");
-            return false;
+            return;
         }
         ui.heading("Create robot project");
         ui.text(&mut self.name, "Robot name");
@@ -46,21 +48,24 @@ impl NewProject {
         if let Creation::Failed(error) = &self.state {
             ui.colored_label(ui.p.red, error);
         }
-        let (cancel, choose) = ui.dialog_actions(|ui| {
-            let cancel = ui.button("Cancel");
-            let choose = if self.name.trim().is_empty() {
-                ui.enabled_action(false, "Choose folder…")
-            } else {
-                ui.primary("Choose folder…")
-            };
-            (cancel, choose)
+        ui.dialog_actions(|ui| {
+            ui.command_button(true, false, "Cancel", Command::CancelNewProject);
+            ui.command_button_kind(
+                !self.name.trim().is_empty(),
+                Button::Primary,
+                "Choose folder…",
+                Command::ChooseNewProjectFolder,
+            );
         });
-        if choose {
-            if let Some(root) = rfd::FileDialog::new().pick_folder() {
-                self.create(root, ui.cx);
-            }
+    }
+
+    pub(crate) fn choose_folder(&mut self, cx: &mut Context<Hub>) {
+        if self.writing() || self.name.trim().is_empty() {
+            return;
         }
-        cancel
+        if let Some(root) = rfd::FileDialog::new().pick_folder() {
+            self.create(root, cx);
+        }
     }
 
     fn create(&mut self, root: PathBuf, cx: &mut Context<Hub>) {

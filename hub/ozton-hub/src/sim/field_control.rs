@@ -1,7 +1,7 @@
 //! Driver-facing field control. Timed runs belong to the simulated field switch.
 use ozton_sim_core::competition::MatchStage;
 
-use super::{behaviors, ipc, Form, Path, PathBuf, Sim, SimMode, SimSpeed};
+use super::{behaviors, ipc, Form, Path, Sim, SimMode, SimSpeed};
 use crate::{
     shell::commands::{Command, SessionCommand},
     ui::Button,
@@ -10,6 +10,7 @@ use crate::{
 #[derive(Clone, Copy)]
 pub(crate) enum SimulationCommand {
     Start,
+    RunBehaviorBatch,
     CancelBuild,
     Stop { setup_again: bool },
     SwitchToPractice,
@@ -35,7 +36,7 @@ impl Sim {
         root: Option<&Path>,
         build_blocked: bool,
         editor: &mut behaviors::Editor,
-    ) -> Option<PathBuf> {
+    ) {
         self.refresh_routes(root);
         if let Some(err) = &self.last_error {
             ui.colored_label(ui.p.red, err);
@@ -55,11 +56,11 @@ impl Sim {
                     session(id, SimulationCommand::CancelBuild),
                 );
             }
-            return None;
+            return;
         }
         if self.finishing() {
             ui.weak("Saving recording…");
-            return None;
+            return;
         }
         if self.running() {
             self.run_controls(ui, id);
@@ -100,19 +101,16 @@ impl Sim {
                 ui.weak("Open a robot project to start.");
             }
         }
-        let mut review = None;
         ui.collapsing("Advanced", |ui| {
             self.settings(ui, id);
             if let Some(root) = root {
                 let capture = self.capture_path().map(Path::to_owned);
-                let field = self.effective_field_id().to_string();
                 editor.load_once(root);
                 self.behaviors
                     .panel(ui, editor, &self.route, capture.as_deref(), self.locked());
-                review = self.test_panel(ui, root, &field, editor);
+                self.test_panel(ui, id, editor);
             }
         });
-        review
     }
 
     pub(crate) fn dispatch_simulation(

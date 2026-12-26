@@ -10,7 +10,6 @@ impl App {
         let blocked = self.deployment.busy() || self.terminal.busy();
         let sim_blocked = blocked || self.sim_building();
         let occupied = self.field.occupied_ports(id);
-        let mut review = None;
         let mut sim_error = None;
         if matches!(
             self.field.tab_mut(id).map(|tab| &tab.source),
@@ -25,7 +24,7 @@ impl App {
         let has_route_history = tab.has_route_history();
         ui.scope(id, |ui| {
             if let Source::Simulation(sim) = &mut tab.source {
-                review = sim.toolbar(ui, id, root.as_deref(), sim_blocked, &mut self.behaviors);
+                sim.toolbar(ui, id, root.as_deref(), sim_blocked, &mut self.behaviors);
                 sim_error = sim.take_pending_error();
                 if self.behaviors.open_requested {
                     self.behaviors.open_requested = false;
@@ -90,9 +89,6 @@ impl App {
         });
         if let Some(err) = sim_error {
             self.fail(err);
-        }
-        if let Some(path) = review {
-            self.load_run(path);
         }
     }
 
