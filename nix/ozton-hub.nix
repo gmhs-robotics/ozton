@@ -37,6 +37,7 @@ rustPlatform.buildRustPackage {
   buildInputs = replayLibraries ++ replayDevLibraries ++ [ pkgs.aws-lc pkgs.udev ];
 
   postInstall = ''
+    install -Dm644 ${../.github/scripts/packaging/70-ozton-v5.rules} "$out/lib/udev/rules.d/70-ozton-v5.rules"
     install -d "$out/share/ozton-hub/themes"
     ln -s ${sdk} "$out/share/ozton-hub/sdk"
     cp ${source}/hub/ozton-hub/themes/*.toml "$out/share/ozton-hub/themes/"

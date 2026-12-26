@@ -45,6 +45,19 @@ ozton-cli --version
 
 If you use a portable archive, keep `bin` and `share` together. The app and CLI are both in `bin`.
 
+### V5 USB access on Linux
+
+The Ubuntu installer includes a device rule for the V5 Brain and Controller serial ports. Connect the USB cable after installation. If the device was already connected, unplug and reconnect it, then refresh the device list in Hub. These serial ports are used for firmware and telemetry. A gamepad selected for simulator input is a separate connection.
+
+With the portable Linux archive, ask the laptop administrator to install the included rule. From the extracted folder, run
+
+```sh
+sudo install -Dm644 lib/udev/rules.d/70-ozton-v5.rules /etc/udev/rules.d/70-ozton-v5.rules
+sudo udevadm control --reload
+```
+
+Reconnect the device and open Hub as your regular desktop user.
+
 ### Linux with Nix flakes
 
 The Nix package includes the pinned Rust toolchain.
@@ -61,7 +74,7 @@ cargo run --locked -p ozton-hub
 ```
 
 > [!TIP]
-> On NixOS, set `inputs.ozton.url = "github:gmhs-robotics/ozton"` in your system flake and add `inputs.ozton.packages.${pkgs.stdenv.hostPlatform.system}.default` to `environment.systemPackages`.
+> On NixOS, set `inputs.ozton.url = "github:gmhs-robotics/ozton"` in your system flake. Add `inputs.ozton.packages.${pkgs.stdenv.hostPlatform.system}.default` to both `environment.systemPackages` and `services.udev.packages` to install the app and enable V5 serial access.
 
 ## Project SDK and updates
 

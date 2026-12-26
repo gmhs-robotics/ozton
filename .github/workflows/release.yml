@@ -108,7 +108,7 @@ jobs:
             apt-get update
             apt-get install -y --no-install-recommends /dist/*.deb
             apt-get install -y --no-install-recommends \
-              rustup build-essential ca-certificates python3 \
+              rustup build-essential ca-certificates python3 udev systemd umockdev \
               xvfb xauth xdotool xkb-data jq mesa-vulkan-drivers fonts-dejavu-core dbus-x11
             useradd --create-home student
             runuser -u student -- bash /checks/check_installed_linux.sh
