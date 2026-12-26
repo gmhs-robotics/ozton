@@ -76,16 +76,8 @@ fn ensure_lockfile(
         return Ok(());
     }
     let (mut locate, _) = firmware_command(root)?;
-    let output = locate
-        .args(["locate-project", "--workspace", "--message-format", "plain"])
-        .output()
-        .map_err(|e| {
-            format!("Cannot run Cargo. Install Rust from https://rustup.rs and reopen Hub. {e}")
-        })?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
-    }
-    let manifest = std::str::from_utf8(&output.stdout).map_err(|e| e.to_string())?;
+    locate.args(["locate-project", "--workspace", "--message-format", "plain"]);
+    let manifest = query_cargo(locate, cancel, &mut *log)?;
     if Path::new(manifest.trim())
         .with_file_name("Cargo.lock")
         .is_file()
