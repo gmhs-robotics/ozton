@@ -63,30 +63,30 @@ pub(super) fn ui(
             })
         })
         .collect();
-    if !cad_tag_anchors.is_empty() {
-        if ui.button(format!(
+    if !cad_tag_anchors.is_empty()
+        && ui.button(format!(
             "Sync {} OZTON_TAG connector{} from CAD",
             cad_tag_anchors.len(),
             if cad_tag_anchors.len() == 1 { "" } else { "s" }
-        )) {
-            for (tag_id, [r, f, z]) in cad_tag_anchors {
-                if let Some(existing) = tags.iter_mut().find(|t| t.id == tag_id) {
-                    existing.right_m = (r * 1000.0).round() / 1000.0;
-                    existing.forward_m = (f * 1000.0).round() / 1000.0;
-                    existing.height_m = (z.max(0.005) * 1000.0).round() / 1000.0;
-                } else {
-                    tags.push(RobotTag {
-                        id: tag_id,
-                        size_m: 0.1016,
-                        height_m: (z.max(0.005) * 1000.0).round() / 1000.0,
-                        right_m: (r * 1000.0).round() / 1000.0,
-                        forward_m: (f * 1000.0).round() / 1000.0,
-                        top_yaw_rad: 0.0,
-                    });
-                }
+        ))
+    {
+        for (tag_id, [r, f, z]) in cad_tag_anchors {
+            if let Some(existing) = tags.iter_mut().find(|t| t.id == tag_id) {
+                existing.right_m = (r * 1000.0).round() / 1000.0;
+                existing.forward_m = (f * 1000.0).round() / 1000.0;
+                existing.height_m = (z.max(0.005) * 1000.0).round() / 1000.0;
+            } else {
+                tags.push(RobotTag {
+                    id: tag_id,
+                    size_m: 0.1016,
+                    height_m: (z.max(0.005) * 1000.0).round() / 1000.0,
+                    right_m: (r * 1000.0).round() / 1000.0,
+                    forward_m: (f * 1000.0).round() / 1000.0,
+                    top_yaw_rad: 0.0,
+                });
             }
-            changed = true;
         }
+        changed = true;
     }
 
     // Tag list + Add / Place actions

@@ -14,7 +14,7 @@ pub trait UnitChoice: Copy + Eq + 'static {
     fn index(self) -> usize;
     fn from_index(index: usize) -> Self;
     fn to_base(self, value: f64) -> f64;
-    fn from_base(self, base: f64) -> f64;
+    fn display_value(self, base: f64) -> f64;
     fn parse_suffix(suffix: &str) -> Option<Self>;
 
     fn next(self) -> Self {
@@ -78,7 +78,7 @@ impl UnitChoice for LengthUnit {
         self.to_length(value).metres()
     }
 
-    fn from_base(self, metres: f64) -> f64 {
+    fn display_value(self, metres: f64) -> f64 {
         match self {
             Self::In => metres / 0.0254,
             Self::Mm => metres / 0.001,
@@ -147,7 +147,7 @@ impl UnitChoice for AngleUnit {
         }
     }
 
-    fn from_base(self, rad: f64) -> f64 {
+    fn display_value(self, rad: f64) -> f64 {
         match self {
             Self::Deg => rad.to_degrees(),
             Self::Rad => rad,
@@ -194,7 +194,7 @@ impl UnitChoice for ForceUnit {
         }
     }
 
-    fn from_base(self, newtons: f64) -> f64 {
+    fn display_value(self, newtons: f64) -> f64 {
         match self {
             Self::N => newtons,
             Self::Lbf => newtons / 4.448_221_615_260_5,
@@ -370,10 +370,10 @@ impl Form<'_, '_> {
         if unit_clicked {
             unit = unit.next();
             self.fields.unit_choices.insert(unit_key, unit.index());
-            self.force_input_value(field_key, format_dim(unit.from_base(*base_value)));
+            self.force_input_value(field_key, format_dim(unit.display_value(*base_value)));
         }
 
-        let mut text = format_dim(unit.from_base(*base_value));
+        let mut text = format_dim(unit.display_value(*base_value));
         let (edited, editor) = self.sync_input(field_key, &mut text, "");
         let previous = *base_value;
         if edited {
@@ -388,7 +388,7 @@ impl Form<'_, '_> {
                 }
             }
         }
-        self.set_input_model(field_key, format_dim(unit.from_base(*base_value)));
+        self.set_input_model(field_key, format_dim(unit.display_value(*base_value)));
         self.push_dimension_box(label, editor, unit_badge);
         (previous - *base_value).abs() > 1e-12
     }
@@ -404,7 +404,7 @@ impl Form<'_, '_> {
         if unit_clicked {
             let metres = value.metres();
             unit = unit.next();
-            num = unit.from_base(metres);
+            num = unit.display_value(metres);
             *value = unit.to_length(num);
             self.force_input_value(field_key, format_dim(num));
             changed = true;
@@ -473,7 +473,7 @@ impl Form<'_, '_> {
         if unit_clicked {
             let rad = value.radians();
             unit = unit.next();
-            num = unit.from_base(rad);
+            num = unit.display_value(rad);
             *value = unit.to_angle(num);
             self.force_input_value(field_key, format_dim(num));
             changed = true;

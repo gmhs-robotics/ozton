@@ -466,12 +466,7 @@ pub(super) fn overview_tab(
                             p,
                             p.text,
                         ))
-                        .child(gauge_bar(
-                            (st.cpu_usage_pct / 100.0) as f32,
-                            p.accent,
-                            p.raised,
-                            4.0,
-                        ))
+                        .child(gauge_bar(st.cpu_usage_pct / 100.0, p.accent, p.raised, 4.0))
                         .into_any_element(),
                 );
                 sys_rows.push(

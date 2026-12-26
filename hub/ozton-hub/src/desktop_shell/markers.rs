@@ -63,13 +63,7 @@ impl Hub {
                     pointer.map(|pt| (*from_pt, pt, p.accent))
                 }
             });
-        let tag_polys: Vec<(
-            [emath::Pos2; 4],
-            [emath::Pos2; 4],
-            emath::Pos2,
-            emath::Pos2,
-            bool,
-        )> = tags
+        let tag_polys: Vec<_> = tags
             .iter()
             .map(|t| (t.outer, t.inner, t.center, t.top_tip, t.selected))
             .collect();
