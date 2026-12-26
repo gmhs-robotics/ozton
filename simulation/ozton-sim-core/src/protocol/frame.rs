@@ -51,6 +51,17 @@ impl FrameDecoder {
         self.consumed += end;
         Some((header[0], payload))
     }
+
+    /// Validate a drained stream at EOF, after processing all complete frames.
+    pub fn finish(self) -> std::io::Result<()> {
+        if self.consumed == self.bytes.len() {
+            return Ok(());
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            "Simulator disconnected during a telemetry frame",
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -74,6 +85,7 @@ mod tests {
                 }
             }
             assert_eq!(decoded.len(), expected.len(), "split at {split}");
+            decoder.finish().unwrap();
             for ((kind, payload), (expected_kind, expected_payload)) in decoded.iter().zip(expected)
             {
                 assert_eq!(

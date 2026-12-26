@@ -17,6 +17,7 @@ use ozton_sim_core::{
 
 pub struct IpcClient {
     stream: Option<UnixStream>,
+    failure: Option<std::io::Error>,
     stdout: Option<std::fs::File>,
     stdout_offset: u64,
     log_file: Option<std::fs::File>,
@@ -48,6 +49,7 @@ impl IpcClient {
         let stdout = stream.as_ref().and_then(|_| robot_stdout().ok());
         Self {
             stream,
+            failure: None,
             stdout,
             stdout_offset: 0,
             log_file,
@@ -102,10 +104,13 @@ impl IpcClient {
 
     pub(crate) fn finish(&mut self) -> std::io::Result<()> {
         self.flush_output();
+        if let Some(error) = self.failure.take() {
+            return Err(error);
+        }
         // The world lives in a static. Process exit skips its destructors and
         // Winsock can reset the connection before the host reads the last frame.
         if let Some(stream) = self.stream.take() {
-            stream.shutdown(std::net::Shutdown::Write)?;
+            ozton_sim_core::local_socket::finish_telemetry(stream)?;
         }
         Ok(())
     }
@@ -194,8 +199,8 @@ impl IpcClient {
             return;
         };
         encode_frame_in(&mut self.tx_buf, kind, payload);
-        if let Err(error) = write_all_best_effort(stream, &self.tx_buf) {
-            eprintln!("Writing simulator telemetry: {error}");
+        if let Err(error) = write_frame(stream, &self.tx_buf) {
+            self.failure = Some(error);
             self.stream = None;
         }
     }
@@ -203,6 +208,9 @@ impl IpcClient {
     pub fn poll_commands(&mut self) -> Vec<HubCommand> {
         let mut out = Vec::new();
         let Some(stream) = &mut self.stream else {
+            if self.failure.is_some() {
+                out.push(HubCommand::Quit);
+            }
             return out;
         };
         let mut tmp = [0u8; 256];
@@ -217,8 +225,9 @@ impl IpcClient {
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                 Err(error) => {
-                    eprintln!("Reading simulator commands: {error}");
+                    self.failure = Some(error);
                     self.stream = None;
+                    out.push(HubCommand::Quit);
                     break;
                 }
             }
@@ -232,21 +241,20 @@ impl IpcClient {
     }
 }
 
-fn write_all_best_effort(stream: &mut UnixStream, mut data: &[u8]) -> std::io::Result<()> {
-    let mut retries = 0;
+fn write_frame(stream: &mut UnixStream, mut data: &[u8]) -> std::io::Result<()> {
     while !data.is_empty() {
         match stream.write(data) {
             Ok(0) => return Err(std::io::Error::new(ErrorKind::WriteZero, "eof")),
             Ok(n) => data = &data[n..],
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                retries += 1;
-                let max_retries = if super::clock::is_sprint() { 500 } else { 50 };
-                if retries > max_retries {
-                    // Never append a new header to an incomplete frame.
-                    return Err(e);
-                }
-                super::clock::real_sleep_us(200);
+                // Let the kernel wake us when the host drains the socket. Bound
+                // stalls by the same grace period the Hub allows for stopping.
+                stream.set_write_timeout(Some(ozton_sim_core::local_socket::STOP_GRACE))?;
+                stream.set_nonblocking(false)?;
+                let written = stream.write_all(data);
+                stream.set_nonblocking(true)?;
+                return written;
             }
             Err(e) => return Err(e),
         }

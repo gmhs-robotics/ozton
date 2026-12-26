@@ -30,33 +30,19 @@ impl Capture {
             file: Recording::open_simulation(path, view, &source)?,
         })
     }
-
-    pub fn append_event(&mut self, encoded: io::Result<()>, bytes: &[u8]) -> io::Result<()> {
-        match encoded {
-            Ok(()) => self.file.append(bytes),
-            Err(error) => {
-                crate::desktop_journal::event(
-                    "ERROR",
-                    "sim",
-                    format!("encoding simulation telemetry: {error}"),
-                );
-                Ok(())
-            }
-        }
-    }
 }
 
 pub(super) fn record(
-    capture: &mut Option<Capture>,
+    capture: &mut io::Result<Capture>,
     write: impl FnOnce(&mut Capture) -> io::Result<()>,
 ) {
-    if let Some(Err(error)) = capture.as_mut().map(write) {
+    if let Ok(Err(error)) = capture.as_mut().map(write) {
         crate::desktop_journal::event(
             "ERROR",
             "sim",
             format!("writing simulation recording: {error}"),
         );
-        *capture = None;
+        *capture = Err(error);
     }
 }
 
@@ -82,7 +68,7 @@ impl Telemetry {
         kind: u8,
         body: &[u8],
         status: &Mutex<SimStatus>,
-        capture: &mut Option<Capture>,
+        capture: &mut io::Result<Capture>,
     ) {
         match kind {
             MSG_OZLOG => {
@@ -95,16 +81,15 @@ impl Telemetry {
                     }
                     record(capture, |cap| cap.file.append(packet.bytes()));
                 }
-                if let Some(cap) = capture.as_mut() {
+                if let Ok(cap) = capture.as_mut() {
                     cap.file.set_rejected(self.receiver.corrupt() as u64);
                 }
             }
             ozton_sim_core::protocol::MSG_STATS => {
                 if let Some(stats) = ozton_sim_core::protocol::decode_stats(body) {
                     record(capture, |cap| {
-                        let encoded =
-                            crate::sim_events::encode_hardware(&mut self.wire_buf, &stats);
-                        cap.append_event(encoded, &self.wire_buf)
+                        crate::sim_events::encode_hardware(&mut self.wire_buf, &stats)?;
+                        cap.file.append(&self.wire_buf)
                     });
                     if let Ok(mut st) = status.lock() {
                         st.stats = Some(std::sync::Arc::new(stats));
@@ -121,62 +106,62 @@ impl Telemetry {
                         st.received = true;
                     }
                     record(capture, |cap| {
-                        let encoded = self.snapshots.encode(&mut self.wire_buf, &snap);
-                        cap.append_event(encoded, &self.wire_buf)
+                        self.snapshots.encode(&mut self.wire_buf, &snap)?;
+                        cap.file.append(&self.wire_buf)
                     });
                 }
             }
             MSG_PIECES => {
                 record(capture, |cap| {
-                    let encoded = crate::sim_events::encode_chunked_frame(
+                    crate::sim_events::encode_chunked_frame(
                         &mut self.wire_buf,
                         crate::sim_events::FIELD_OBJECTS,
                         self.last_time_us,
                         body,
-                    );
-                    cap.append_event(encoded, &self.wire_buf)
+                    )?;
+                    cap.file.append(&self.wire_buf)
                 });
             }
             MSG_JOINTS => {
                 record(capture, |cap| {
-                    let encoded = crate::sim_events::encode_joints_frame(
+                    crate::sim_events::encode_joints_frame(
                         &mut self.wire_buf,
                         self.last_time_us,
                         &decode_joints(body),
-                    );
-                    cap.append_event(encoded, &self.wire_buf)
+                    )?;
+                    cap.file.append(&self.wire_buf)
                 });
             }
             MSG_BODIES => {
                 record(capture, |cap| {
-                    let encoded = crate::sim_events::encode_chunked_frame(
+                    crate::sim_events::encode_chunked_frame(
                         &mut self.wire_buf,
                         crate::sim_events::BODY_POSES,
                         self.last_time_us,
                         body,
-                    );
-                    cap.append_event(encoded, &self.wire_buf)
+                    )?;
+                    cap.file.append(&self.wire_buf)
                 });
             }
             MSG_DISPLAY => {
                 record(capture, |cap| {
-                    let encoded = crate::sim_events::encode_display_frames(
+                    crate::sim_events::encode_display_frames(
                         &mut self.wire_buf,
                         self.last_time_us,
                         body,
-                    );
-                    cap.append_event(encoded, &self.wire_buf)
+                    )?;
+                    cap.file.append(&self.wire_buf)
                 });
             }
             MSG_SCORE => {
                 record(capture, |cap| {
                     if let Some(decoded) = decode_score(body) {
-                        let encoded = crate::sim_events::encode_score_frame(
+                        crate::sim_events::encode_score_frame(
                             &mut self.wire_buf,
                             self.last_time_us,
                             &decoded,
-                        );
-                        cap.append_event(encoded, &self.wire_buf)?;
+                        )?;
+                        cap.file.append(&self.wire_buf)?;
                     }
                     Ok(())
                 });
