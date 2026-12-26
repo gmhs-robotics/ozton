@@ -122,7 +122,6 @@ impl Sim {
             });
         }
         if !self.locked() {
-            #[cfg(unix)]
             ui.panel(|ui| {
                 ui.weak("Simulated SD card");
                 ui.row(|ui| {

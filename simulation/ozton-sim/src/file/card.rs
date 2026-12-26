@@ -1,24 +1,21 @@
 use std::{
     collections::HashMap,
-    ffi::CStr,
+    ffi::{CStr, OsStr},
     fs::File,
     io,
     mem::MaybeUninit,
-    os::unix::ffi::OsStrExt,
     path::{Component, Path},
     sync::{Mutex, MutexGuard, OnceLock},
 };
 
-use rustix::{
-    fd::OwnedFd,
-    fs::{Dir, FileType, Mode, OFlags, fstat, open, openat},
-};
+use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
+use cap_std::fs::{Dir, OpenOptions};
 
 use crate::sim::launch::settings;
 
 #[derive(Default)]
 pub(super) struct Card {
-    root: Option<OwnedFd>,
+    root: Option<Dir>,
     files: HashMap<usize, File>,
     last_handle: usize,
 }
@@ -30,74 +27,101 @@ pub(super) fn card() -> MutexGuard<'static, Card> {
         .unwrap_or_else(|error| error.into_inner())
 }
 
-const DIRECTORY: OFlags = OFlags::RDONLY
-    .union(OFlags::DIRECTORY)
-    .union(OFlags::NOFOLLOW)
-    .union(OFlags::CLOEXEC);
+// Pin the selected directory itself, even if its mount path is later replaced.
+fn root(path: &str) -> io::Result<Dir> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
 
-fn components(path: &CStr) -> impl Iterator<Item = Component<'_>> {
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        };
+        options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    Ok(Dir::from_std_file(file))
+}
+
+fn components(path: &CStr) -> io::Result<Vec<&OsStr>> {
     let bytes = path.to_bytes();
     let bytes = bytes.strip_prefix(b"0:").unwrap_or(bytes);
-    Path::new(std::ffi::OsStr::from_bytes(bytes))
-        .components()
-        .filter(|part| !matches!(part, Component::RootDir | Component::CurDir))
+    #[cfg(unix)]
+    let path = {
+        use std::os::unix::ffi::OsStrExt;
+        Path::new(OsStr::from_bytes(bytes))
+    };
+    #[cfg(windows)]
+    let path = {
+        // A second drive prefix or an NTFS alternate data stream is not a V5 filename.
+        if bytes.contains(&b':') {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Path::new(std::str::from_utf8(bytes).map_err(|_| io::ErrorKind::InvalidInput)?)
+    };
+    let mut names = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(name) => names.push(name),
+            Component::RootDir | Component::CurDir => (),
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
+        }
+    }
+    Ok(names)
 }
 
 impl Card {
     pub(super) fn mount(&mut self) -> io::Result<()> {
-        // Keep the opened directory as the root if the drive's mount path is replaced.
         if self.root.is_none() {
             let path = settings()
                 .get("OZTON_SIM_SD_DIRECTORY")
                 .ok_or(io::ErrorKind::NotConnected)?;
-            self.root = Some(open(path, DIRECTORY, Mode::empty())?);
+            self.root = Some(root(path)?);
         }
         Ok(())
     }
 
-    fn directory<'a>(&self, parts: impl Iterator<Item = Component<'a>>) -> io::Result<OwnedFd> {
-        let root = self.root.as_ref().ok_or(io::ErrorKind::NotConnected)?;
-        let mut fd = openat(root, ".", DIRECTORY, Mode::empty())?;
-        for part in parts {
-            let Component::Normal(name) = part else {
-                return Err(io::ErrorKind::InvalidInput.into());
-            };
-            fd = openat(fd, name, DIRECTORY, Mode::empty())?;
+    fn directory(&mut self, parts: &[&OsStr]) -> io::Result<Dir> {
+        self.mount()?;
+        let mut directory = self
+            .root
+            .as_ref()
+            .ok_or(io::ErrorKind::NotConnected)?
+            .try_clone()?;
+        for name in parts {
+            directory = directory.open_dir_nofollow(name)?;
         }
-        Ok(fd)
-    }
-
-    fn entry(&self, path: &CStr, flags: OFlags) -> io::Result<OwnedFd> {
-        let mut parts = components(path).peekable();
-        let mut parents = Vec::new();
-        while let Some(part) = parts.next() {
-            if parts.peek().is_some() {
-                parents.push(part);
-            } else if let Component::Normal(name) = part {
-                let parent = self.directory(parents.into_iter())?;
-                return Ok(openat(
-                    parent,
-                    name,
-                    flags | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
-                    Mode::RUSR | Mode::WUSR | Mode::RGRP | Mode::ROTH,
-                )?);
-            }
-        }
-        Err(io::ErrorKind::InvalidInput.into())
+        Ok(directory)
     }
 
     pub(super) fn open_file(
         &mut self,
         path: &CStr,
-        flags: OFlags,
+        options: &mut OpenOptions,
         truncate: bool,
     ) -> io::Result<usize> {
-        self.mount()?;
-        let fd = self.entry(path, flags)?;
-        if FileType::from_raw_mode(fstat(&fd)?.st_mode) != FileType::RegularFile {
+        let parts = components(path)?;
+        let (name, parents) = parts.split_last().ok_or(io::ErrorKind::InvalidInput)?;
+        let parent = self.directory(parents)?;
+        options.follow(FollowSymlinks::No);
+        #[cfg(unix)]
+        {
+            use cap_fs_ext::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK).mode(0o644);
+        }
+        let file = parent.open_with(name, options)?.into_std();
+        if !file.metadata()?.is_file() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let file = File::from(fd);
         if truncate {
             file.set_len(0)?;
         }
@@ -118,27 +142,26 @@ impl Card {
     }
 
     pub(super) fn status(&mut self, path: &CStr) -> io::Result<u32> {
-        self.mount()?;
-        if components(path).next().is_none() {
+        let parts = components(path)?;
+        let Some((name, parents)) = parts.split_last() else {
+            self.mount()?;
             return Ok(3);
-        }
-        let fd = self.entry(path, OFlags::RDONLY)?;
-        Ok(match FileType::from_raw_mode(fstat(&fd)?.st_mode) {
-            FileType::RegularFile => 1,
-            FileType::Directory => 3,
-            _ => 0,
+        };
+        let metadata = self.directory(parents)?.symlink_metadata(name)?;
+        Ok(if metadata.is_file() {
+            1
+        } else if metadata.is_dir() {
+            3
+        } else {
+            0
         })
     }
 
     pub(super) fn list(&mut self, path: &CStr, output: &mut [MaybeUninit<u8>]) -> io::Result<()> {
-        self.mount()?;
         let mut remaining = output;
-        for entry in Dir::new(self.directory(components(path))?)? {
-            let entry = entry?;
-            let name = entry.file_name().to_bytes();
-            if name == b"." || name == b".." {
-                continue;
-            }
+        for entry in self.directory(&components(path)?)?.entries()? {
+            let name = entry?.file_name();
+            let name = name.as_encoded_bytes();
             if remaining.len() <= name.len() + 1 {
                 return Err(io::ErrorKind::InvalidInput.into());
             }

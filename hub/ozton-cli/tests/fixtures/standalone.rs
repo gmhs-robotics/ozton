@@ -48,7 +48,6 @@ impl Compete for Robot {
 #[vexide::main]
 async fn main(p: Peripherals) {
     assert!(!std::env::vars_os().any(|(key, _)| key.to_string_lossy().starts_with("OZTON_SIM_")));
-    #[cfg(unix)]
     test_card();
     Robot {
         left: [
@@ -67,7 +66,6 @@ async fn main(p: Peripherals) {
     .await;
 }
 
-#[cfg(unix)]
 fn test_card() {
     use vex_sdk::{
         FRESULT, vexFileClose, vexFileMountSD, vexFileOpen, vexFileOpenCreate, vexFileRead,

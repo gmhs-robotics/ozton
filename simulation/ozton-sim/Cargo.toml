@@ -13,6 +13,8 @@ name = "vex_sdk_mock"
 path = "src/lib.rs"
 
 [dependencies]
+cap-std = "4"
+cap-fs-ext = "4"
 vex-sdk = "0.29.0"
 ozton-sim-core = { path = "../ozton-sim-core" }
 serde_json = "1"
@@ -21,9 +23,16 @@ fast_image_resize = "=6.1.0"
 png = "0.18"
 time = "0.3"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_IO"] }
+
 [build-dependencies]
 cc = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 rustix = { version = "1", features = ["fs", "event"] }
+
+[dev-dependencies]
+ozton-log = { path = "../../common/ozton-log" }
+tempfile = "3"

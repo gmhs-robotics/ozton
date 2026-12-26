@@ -136,7 +136,6 @@ pub struct Sim {
     pub(crate) return_to_setup: bool,
     pub(crate) behaviors: behaviors::Session,
     practice: practice::Practice,
-    #[cfg(unix)]
     sd_directory: Option<PathBuf>,
     pub(crate) game: ProjectGame,
     load_plan: serde_json::Value,
@@ -169,7 +168,6 @@ impl Default for Sim {
             return_to_setup: false,
             behaviors: Default::default(),
             practice: Default::default(),
-            #[cfg(unix)]
             sd_directory: None,
             load_plan: Default::default(),
             field_settings: Default::default(),
@@ -685,7 +683,6 @@ impl Sim {
         settings.set("OZTON_SIM_SPEED", self.speed.env_name());
         settings.set("OZTON_SIM_SEED", self.seed.to_string());
         settings.remove("OZTON_SIM_SD_DIRECTORY");
-        #[cfg(unix)]
         if let Some(directory) = &self.sd_directory {
             let path = directory
                 .to_str()
