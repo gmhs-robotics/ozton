@@ -52,11 +52,23 @@ edition="2024"
 
 [workspace]
 
+[profile.release]
+opt-level = "s"
+
 [dependencies]
 vexide = { version = "=0.9.0-beta.1", features = ["full", "default-sdk"] }
 vex-sdk = "0.29.0"
 "#;
     fs::write(root.join("Cargo.toml"), manifest).unwrap();
+    // A firmware project's size preference must not carry over to host simulation.
+    fs::write(
+        root.join("build.rs"),
+        r#"fn main() {
+    assert_eq!(std::env::var("PROFILE").unwrap(), "release");
+    assert_eq!(std::env::var("OPT_LEVEL").unwrap(), "3");
+}"#,
+    )
+    .unwrap();
     fs::write(root.join("src/main.rs"), src).unwrap();
     let auto = run(root, card.path(), "autonomous");
     #[cfg(unix)]

@@ -58,7 +58,7 @@ OZTON_SIM_MODE=driver OZTON_SIM_CONTROLLER_SCRIPT="$robot/arcade.json" \
 
 Open the returned `log_path` in **Field → + Source → Replay recording…** to watch it back in 3D.
 
-Hub and the CLI build the simulator for the local CPU by default and reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
+Hub and the CLI build the simulated robot with `cargo build --release` for the local CPU. The host build uses optimization level 3, full link-time optimization and one codegen unit. Linking takes longer after code changes. Repeated runs reuse the executable across seeds. When moving a project to a different machine, leave the `.ozton/sim-target` build cache behind so Cargo can rebuild for that CPU. V5 firmware builds keep their own target settings.
 
 ### CLI launch options
 

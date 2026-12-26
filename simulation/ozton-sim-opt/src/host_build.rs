@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::OptError;
 
-/// Check the current sources with Cargo every run and reuse its incremental artifacts.
+/// Check the current sources with Cargo every run and reuse cached release artifacts.
 pub fn build_host_sim_binary(project_root: &Path) -> Result<PathBuf, OptError> {
     build_host_sim_binary_streaming(project_root, None, |_| {})
 }
@@ -55,24 +55,19 @@ pub fn build_host_sim_binary_streaming(
         .env("CARGO_TERM_PROGRESS_WHEN", "always")
         .env("CARGO_TERM_PROGRESS_WIDTH", "100")
         .env("CARGO_TERM_COLOR", "never")
-        .args(["build", "--target", target])
+        .args(["build", "--release", "--target", target])
         .arg("--target-dir")
         .arg(target_dir)
         .arg("--config")
         .arg(patch)
-        .args(["--config", "profile.dev.opt-level=2"])
+        // Robot projects have their own workspace and may tune release builds for V5 size.
+        .args(["--config", "profile.release.opt-level=3"])
+        .args(["--config", r#"profile.release.lto="fat""#])
+        .args(["--config", "profile.release.codegen-units=1"])
         // This executable runs locally. Let Rapier use the host's SIMD instructions.
         // Cargo gives explicit RUSTFLAGS and target-specific flags precedence.
         .args(["--config", r#"build.rustflags=["-Ctarget-cpu=native"]"#])
         .arg("--message-format=json-render-diagnostics");
-
-    // Compile the collision and solver kernels like release builds while
-    // keeping firmware assertions and incremental project builds intact.
-    for package in ["parry3d-f64", "rapier3d-f64"] {
-        let profile = format!("profile.dev.package.{package}");
-        cmd.args(["--config", &format!("{profile}.opt-level=3")])
-            .args(["--config", &format!("{profile}.debug-assertions=false")]);
-    }
 
     if let Some(name) = manifest
         .get("package")
