@@ -100,19 +100,16 @@ jobs:
       - name: Build and smoke-test portable and native packages
         shell: bash
         run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist --test-install --test-project
-      - name: Verify dependencies on a clean Ubuntu installation
+      - name: Install and open a starter project in a clean Ubuntu desktop
         if: runner.os == 'Linux'
         run: |
-          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:24.04 bash -euc '
+          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/.github/scripts:/checks:ro" ubuntu:24.04 bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
             apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /dist/*.deb
-            for binary in /usr/bin/ozton-{hub,cli}; do
-              linkage=$(ldd "$binary")
-              echo "$linkage"
-              if grep -q "not found" <<< "$linkage"; then exit 1; fi
-            done
-            ozton-cli --version
-            ozton-cli capabilities >/dev/null
+            apt-get install -y --no-install-recommends /dist/*.deb
+            apt-get install -y --no-install-recommends \
+              xvfb xauth xdotool xkb-data jq mesa-vulkan-drivers fonts-dejavu-core dbus-x11
+            bash /checks/check_installed_linux.sh
           '
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:

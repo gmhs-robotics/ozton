@@ -31,7 +31,7 @@ Each release also includes a static documentation archive and a V5 example ELF b
 
 1. In a release PR, set `[workspace.package].version` in the root `Cargo.toml`. Update the root lockfile with `cargo update --workspace` and review the diff. Hub, CLI and the Nix package share this version. Firmware and protocol versions have independent compatibility requirements.
 2. Use `X.Y.Z` for stable releases or `X.Y.Z-rc.N` with a positive candidate number. Increment the patch for compatible fixes, the minor for compatible features, and the major for breaking changes. For example, a fix after `1.0.0` can go through `1.0.1-rc.1` to `1.0.1`. Debian packages use `1.0.1~rc.1` so the final release sorts higher.
-3. Run **Actions → Release → Run workflow** on the release branch. This rehearsal has read-only repository access. It checks both locked versions and tests the CLI, theme and project SDK from each archive and native package. It installs and removes the Windows package on a disposable runner, mounts each macOS image, and checks dependencies in a clean Ubuntu container.
+3. Run **Actions → Release → Run workflow** on the release branch. This rehearsal has read-only repository access. It checks both locked versions and tests the CLI, theme and project SDK from each archive and native package. It installs and removes the Windows package on a disposable runner, mounts each macOS image, and opens an installed project in a clean Ubuntu desktop session.
 4. Download the artifacts. On each supported platform, check first launch, project creation, opening an existing project, and upgrading from the previous release. Verify icons, shortcuts, and removal. Separately exercise any affected hardware paths.
 5. Merge the PR. Tag the exact commit on `main` and push the matching annotated tag. For example, for the first patch run
 
@@ -45,6 +45,8 @@ Each release also includes a static documentation archive and a V5 example ELF b
 Rerun failed jobs for transient errors. Inspect any leftover draft and its files before retrying publication. For changes to a published release, prepare a new version and tag.
 
 ## Optional signing
+
+Build the Linux release on Ubuntu 24.04. The packaging script checks the executable loader, library search paths and glibc requirements before creating the archive. A binary produced in the Nix shell can depend on its local Nix store. Use the flake to install on NixOS.
 
 The hosted workflow runs without signing credentials. macOS apps receive an ad hoc signature for local integrity. For a separately provisioned build host, run the same `.github/scripts/package_desktop.py VERSION TARGET BUILD_DIR OUTPUT_DIR` command with Python 3.11+ on the target OS. Signing errors fail the build.
 
