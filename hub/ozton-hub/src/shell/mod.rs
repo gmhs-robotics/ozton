@@ -58,7 +58,7 @@ pub(crate) enum Menu {
 
 pub(crate) struct Hub {
     pub(crate) menu: Option<Menu>,
-    pub(crate) context_menu: Option<ContextMenu<Self, crate::app::keybindings::ShortcutAction>>,
+    pub(crate) context_menu: Option<ContextMenu>,
     pub(crate) brain: brain_overlay::BrainState,
     pub(crate) rules: rulebook::Reader,
     pub(crate) inspector_window_open: bool,
@@ -78,7 +78,7 @@ pub(crate) struct Hub {
     pub(crate) terminal_view: TerminalView,
     pub(crate) appearance: AppearanceUi,
     pub(crate) settings: SettingsUi,
-    palette: command_palette::PaletteState,
+    palette: Option<Entity<gpui_component::command::CommandState>>,
     pub(crate) deploy_search: Option<Entity<gpui_component::input::InputState>>,
     pub(crate) runs_search: Option<Entity<gpui_component::input::InputState>>,
     pub(crate) runs_sort: RunSort,
@@ -168,7 +168,7 @@ pub(crate) fn run() {
                         terminal_view: TerminalView::default(),
                         appearance: AppearanceUi::default(),
                         settings: SettingsUi::default(),
-                        palette: command_palette::PaletteState::default(),
+                        palette: None,
                         deploy_search: None,
                         runs_search: None,
                         runs_sort: RunSort::Newest,
@@ -256,7 +256,7 @@ impl Render for Hub {
         }
         self.fields.finish();
         let toasts = self.render_toasts(p, cx);
-        let ctx_menu = self.render_context_menu(p, window, cx);
+        let ctx_menu = self.render_context_menu(cx);
         let panel_drag_target = self.panel_drag.as_ref().map(|d| d.target);
         div()
             .size_full()

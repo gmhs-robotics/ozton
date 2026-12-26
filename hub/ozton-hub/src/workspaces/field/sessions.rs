@@ -75,7 +75,9 @@ impl Hub {
                     15.,
                 ))
                 .suffix(close)
-                .tooltip(tooltip(filename))
+                .when(self.context_menu.is_none(), |item| {
+                    item.tooltip(tooltip(filename))
+                })
                 .on_click(cx.listener(move |hub, _, w, cx| {
                     hub.focus.focus(w, cx);
                     hub.dispatch(Command::FocusTab(id), w, cx);

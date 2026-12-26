@@ -256,7 +256,7 @@ impl Hub {
             self.context_menu = None;
             self.appearance.dialog = None;
             m.palette_open = false;
-            self.palette.was_open = false;
+            self.palette = None;
             m.creation = None;
             m.robot_ui.clear_modes();
             self.focus.focus(window, cx);

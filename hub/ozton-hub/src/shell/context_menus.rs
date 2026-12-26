@@ -7,14 +7,16 @@ mod robot;
 #[cfg(test)]
 mod tests;
 
-use gpui::{Context, Div, Pixels, Point, SharedString, Stateful, Window};
+use gpui::{
+    px, Context, DismissEvent, Div, Focusable as _, Pixels, Point, SharedString, Stateful, Window,
+};
+use gpui_component::menu::PopupMenu;
 
 use super::{
     commands::{Command, ReplayCommand},
     Hub,
 };
 use crate::{
-    theme::Palette,
     ui::context_menu::{ContextMenu, MenuItem as UiMenuItem},
     workspaces::{
         field::{
@@ -25,19 +27,10 @@ use crate::{
     },
 };
 
-pub(crate) type MenuItem = UiMenuItem<Hub, ShortcutAction>;
+pub(crate) type MenuItem = UiMenuItem;
 
 pub(crate) fn header(title: impl Into<SharedString>) -> MenuItem {
     UiMenuItem::header(title)
-}
-
-pub(crate) fn act(
-    label: impl Into<String>,
-    glyph: Option<&'static str>,
-    shortcut: Option<ShortcutAction>,
-    f: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
-) -> MenuItem {
-    UiMenuItem::action(label, glyph, shortcut, f)
 }
 
 pub(crate) fn command(
@@ -46,23 +39,11 @@ pub(crate) fn command(
     shortcut: Option<ShortcutAction>,
     value: Command,
 ) -> MenuItem {
-    act(label, glyph, shortcut, move |hub, window, cx| {
-        hub.dispatch(value.clone(), window, cx);
-    })
+    UiMenuItem::action(label, glyph, shortcut, value)
 }
 
 pub(crate) fn toggle_command(label: impl Into<String>, selected: bool, value: Command) -> MenuItem {
-    toggle(label, selected, move |hub, window, cx| {
-        hub.dispatch(value.clone(), window, cx);
-    })
-}
-
-pub(crate) fn toggle(
-    label: impl Into<String>,
-    active: bool,
-    f: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
-) -> MenuItem {
-    UiMenuItem::toggle(label, active, f)
+    UiMenuItem::toggle(label, selected, value)
 }
 
 pub(crate) fn danger(
@@ -70,9 +51,7 @@ pub(crate) fn danger(
     glyph: Option<&'static str>,
     value: Command,
 ) -> MenuItem {
-    UiMenuItem::danger(label, glyph, move |hub: &mut Hub, window, cx| {
-        hub.dispatch(value.clone(), window, cx);
-    })
+    UiMenuItem::danger(label, glyph, value)
 }
 
 pub(super) fn build_tab_menu(id: u64, can_dup: bool, has_route_history: bool) -> Vec<MenuItem> {
@@ -272,27 +251,63 @@ impl Hub {
         &mut self,
         position: Point<Pixels>,
         items: Vec<MenuItem>,
-        _w: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.context_menu = Some(ContextMenu::new(position, items));
+        let p = self.last_palette.unwrap_or_else(|| {
+            self.model
+                .prefs
+                .resolve_palette(&mut self.model.themes, self.system_light)
+        });
+        let items = items
+            .into_iter()
+            .map(|item| {
+                item.into_popup(
+                    p,
+                    |shortcut| self.model.prefs.keybindings.display_for(shortcut),
+                    cx.weak_entity(),
+                )
+            })
+            .collect::<Vec<_>>();
+        let viewport = window.viewport_size();
+        let focus = self.focus.clone();
+        let popup = PopupMenu::build(window, cx, |menu, _, _| {
+            let menu = menu
+                .action_context(focus)
+                .scrollable(true)
+                .max_w((viewport.width - px(16.)).max(px(0.)).min(px(420.)))
+                .max_h((viewport.height - px(16.)).max(px(0.)));
+            items.into_iter().fold(menu, PopupMenu::item)
+        });
+        if popup.read(cx).is_empty() {
+            return;
+        }
+        let dismiss = cx.subscribe_in(&popup, window, |hub, popup, _: &DismissEvent, _, cx| {
+            if hub
+                .context_menu
+                .as_ref()
+                .is_some_and(|menu| &menu.popup == popup)
+            {
+                hub.context_menu = None;
+                cx.notify();
+            }
+        });
+        popup.focus_handle(cx).focus(window, cx);
+        self.context_menu = Some(ContextMenu {
+            position,
+            popup,
+            _dismiss: dismiss,
+        });
         cx.notify();
     }
 
-    pub(crate) fn render_context_menu(
-        &self,
-        p: Palette,
-        w: &Window,
-        cx: &Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        let menu = self.context_menu.as_ref()?;
-        Some(menu.render(
-            p,
-            w,
-            cx,
-            |hub| hub.context_menu = None,
-            |action| self.model.prefs.keybindings.display_for(*action),
-        ))
+    pub(crate) fn render_context_menu(&self, cx: &Context<Self>) -> Option<Stateful<Div>> {
+        Some(self.context_menu.as_ref()?.render(cx, |hub, window, cx| {
+            hub.context_menu = None;
+            hub.focus.focus(window, cx);
+            cx.stop_propagation();
+            cx.notify();
+        }))
     }
 
     pub(crate) fn brain_menu_items(&self, id: u64) -> Vec<MenuItem> {

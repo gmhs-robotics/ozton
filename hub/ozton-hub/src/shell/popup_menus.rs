@@ -9,7 +9,7 @@ mod layout;
 
 use gpui_component::{
     button::{Button, ButtonVariants},
-    menu::{DropdownMenu, PopupMenuItem},
+    menu::DropdownMenu,
 };
 
 pub(crate) fn popup_button(
@@ -31,52 +31,11 @@ pub(crate) fn popup_button(
             let items = build_items(owner.read(cx));
             let scrollable = items.len() > 10;
             for item in items {
-                let item = match item {
-                    MenuItem::Header(label) => PopupMenuItem::label(label),
-                    MenuItem::Separator => PopupMenuItem::separator(),
-                    MenuItem::Action {
-                        label,
-                        glyph,
-                        active,
-                        enabled,
-                        danger,
-                        run,
-                        ..
-                    } => {
-                        let item = match glyph {
-                            Some(glyph) => {
-                                let color = if active {
-                                    p.accent
-                                } else if enabled {
-                                    p.muted
-                                } else {
-                                    p.dim
-                                };
-                                let accessible_label = label.clone();
-                                PopupMenuItem::element(move |_, _| {
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(icon(glyph, color))
-                                        .child(label.clone())
-                                })
-                                .accessibility_label(accessible_label)
-                            }
-                            None => PopupMenuItem::new(label),
-                        };
-                        let hub = hub.clone();
-                        item.disabled(!enabled)
-                            .when(danger, PopupMenuItem::danger)
-                            .on_click(move |_, w, cx| {
-                                _ = hub.update(cx, |hub, cx| {
-                                    run(hub, w, cx);
-                                    cx.notify();
-                                });
-                            })
-                    }
-                };
-                menu = menu.item(item);
+                menu = menu.item(item.into_popup(
+                    p,
+                    |shortcut| owner.read(cx).model.prefs.keybindings.display_for(shortcut),
+                    hub.clone(),
+                ));
             }
             menu.scrollable(scrollable)
         })

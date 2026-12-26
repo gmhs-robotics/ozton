@@ -3,7 +3,11 @@ use gpui_component::button::Button;
 
 use super::*;
 use crate::{
-    shell::{context_menus::toggle, popup_menus::popup_button},
+    shell::{
+        commands::{Command, DeviceCommand},
+        context_menus::toggle_command,
+        popup_menus::popup_button,
+    },
     ui,
 };
 
@@ -60,10 +64,8 @@ impl Hub {
                     .child(div().flex_1().min_w_0().truncate().child(tab.title()))
                     .child(div().text_color(p.muted).child(mode))
                     .on_click(cx.listener(move |hub, _, window, cx| {
-                        hub.model.page = Page::Field;
-                        hub.model.field.focus(id);
                         hub.focus.focus(window, cx);
-                        cx.notify();
+                        hub.dispatch(Command::FocusTab(id), window, cx);
                     })),
             );
             if selected {
@@ -95,14 +97,15 @@ impl Hub {
                                         .choices(&model.gamepads, slot)
                                         .into_iter()
                                         .map(|(binding, name, selected)| {
-                                            toggle(name, selected, move |hub, _, _| {
-                                                if let Some(tab) = hub.model.field.tab_mut(id) {
-                                                    if let Source::Simulation(sim) = &mut tab.source
-                                                    {
-                                                        sim.pads.select(slot, binding);
-                                                    }
-                                                }
-                                            })
+                                            toggle_command(
+                                                name,
+                                                selected,
+                                                Command::Device(DeviceCommand::BindController {
+                                                    tab: id,
+                                                    slot,
+                                                    binding,
+                                                }),
+                                            )
                                         })
                                         .collect()
                                 },
