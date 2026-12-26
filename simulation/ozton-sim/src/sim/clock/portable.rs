@@ -1,4 +1,8 @@
-//! SDK time on hosts without Linux's process clock interposition.
+//! Use a host time source independent of the simulated robot's Instant.
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(windows)]
+mod windows;
 
 use std::time::Duration;
 
@@ -30,17 +34,20 @@ impl Clock {
 
 #[cfg(not(target_os = "linux"))]
 mod runtime {
-    use std::{
-        sync::{Mutex, MutexGuard, OnceLock},
-        time::Instant,
-    };
+    use std::sync::{Mutex, MutexGuard, OnceLock};
 
+    #[cfg(target_os = "macos")]
+    use super::macos::elapsed;
+    #[cfg(windows)]
+    use super::windows::elapsed;
     use super::{Clock, Duration, SimSpeed};
 
-    static ORIGIN: OnceLock<Instant> = OnceLock::new();
     static CLOCK: OnceLock<Mutex<Clock>> = OnceLock::new();
 
+    #[cfg(not(any(target_os = "macos", windows)))]
     fn elapsed() -> Duration {
+        use std::time::Instant;
+        static ORIGIN: OnceLock<Instant> = OnceLock::new();
         ORIGIN.get_or_init(Instant::now).elapsed()
     }
 

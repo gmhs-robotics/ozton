@@ -59,7 +59,7 @@ jobs:
       - run: cargo run --locked -p ozton-scene --example field_swift -- --check
       - run: cargo check --workspace --all-targets --locked
       - run: cargo test --workspace --locked
-      - run: cargo test --manifest-path simulation/ozton-sim/Cargo.toml --locked --lib
+      - run: cargo test --manifest-path simulation/ozton-sim/Cargo.toml --locked
       - run: cargo run --locked --quiet -p ozton-cli -- capabilities
       - run: |
           printf '%s\n' '{"id":1,"args":["capabilities"]}' | cargo run --locked --quiet -p ozton-cli -- serve
