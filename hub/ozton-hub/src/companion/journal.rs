@@ -99,7 +99,7 @@ pub(super) async fn ingest(
                 message,
             })
             .collect();
-        crate::desktop_journal::receive(&events).map_err(|error| {
+        crate::app::journal::receive(&events).map_err(|error| {
             eprintln!("iPhone diagnostic batch could not be saved: {error}");
             StatusCode::SERVICE_UNAVAILABLE
         })
