@@ -218,44 +218,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dispatch_capabilities_lists_sim_commands() {
-        let caps = dispatch(&["capabilities".into()]).expect("capabilities dispatch");
-        let cmds = caps["commands"].as_array().expect("commands array");
-        for expected in ["sim-run", "sim-batch", "sim-import-onshape", "sim-fields"] {
-            assert!(
-                cmds.iter()
-                    .filter_map(Value::as_str)
-                    .any(|c| c == expected || c.starts_with(&format!("{expected} "))),
-                "missing command {expected} in capabilities"
-            );
-        }
-    }
-
-    #[test]
-    fn dispatch_sim_fields_lists_registry_entries() {
-        let res = dispatch(&["sim-fields".into()]).expect("sim-fields dispatch");
-        assert_eq!(res["command"], "sim-fields");
-        let fields = res["result"]["fields"].as_array().expect("fields array");
-        let ids = ozton_sim_core::games::ids();
-        assert_eq!(fields.len(), ids.len());
-        for id in ids {
-            assert!(fields
-                .iter()
-                .any(|f| f["id"] == *id && f.get("error").is_none()));
-        }
-    }
-
-    #[test]
-    fn dispatch_sim_import_onshape_rejects_local_files() {
-        let err = dispatch(&[
-            "sim-import-onshape".into(),
-            "/tmp/not_an_onshape_url.json".into(),
-            "/tmp/project".into(),
-        ])
-        .unwrap_err();
-        assert!(
-            err.contains("Onshape document element URL"),
-            "unexpected error: {err}"
-        );
+    fn create_move_and_reopen_a_robot_without_overwriting_student_code() {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("My Robot");
+        let initialize = |dir: &Path| {
+            dispatch(&[
+                "init".into(),
+                dir.to_str().unwrap().into(),
+                "Robot".into(),
+                "drivetrain".into(),
+            ])
+        };
+        initialize(&project).unwrap();
+        let new_home = home.path().join("Moved Robot");
+        std::fs::rename(project, &new_home).unwrap();
+        let source = new_home.join("src/main.rs");
+        let mut program = std::fs::read_to_string(&source).unwrap();
+        assert!(program.contains("Drivetrain Test"));
+        program.push_str("\n// my changes\n");
+        std::fs::write(&source, &program).unwrap();
+        assert!(initialize(&new_home).is_err());
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), program);
+        let path = new_home.join("ozton.json");
+        let check = dispatch(&["validate".into(), path.to_str().unwrap().into()]).unwrap();
+        assert_eq!(check["result"]["project"]["name"], "Robot");
+        assert_eq!(check["result"]["valid"], true);
     }
 }

@@ -99,7 +99,7 @@ jobs:
         run: cargo build --release --locked --target "$TARGET" -p ozton-hub -p ozton-cli
       - name: Build and smoke-test portable and native packages
         shell: bash
-        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist --test-install
+        run: python .github/scripts/package_desktop.py "$VERSION" "$TARGET" "target/$TARGET/release" dist --test-install --test-project
       - name: Verify dependencies on a clean Ubuntu installation
         if: runner.os == 'Linux'
         run: |
