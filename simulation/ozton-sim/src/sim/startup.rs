@@ -189,10 +189,13 @@ impl SimWorld {
         });
         let verbose = settings().get("OZTON_SIM_VERBOSE").is_some();
         let auto_start = resolve_auto_start(game);
-        let ipc = IpcClient::connect();
+        let mut ipc = IpcClient::connect();
 
         let behavior = super::behavior::Session::load(&cwd, route, seed);
-        // Model construction and socket setup are outside the simulated match.
+        // Record the configured start before the first firmware poll or physics
+        // step. Scene setup and transmission are outside the simulated match.
+        let comp_status = COMP_DISABLED | COMP_CONNECTED | COMP_SYSTEM_FIELD;
+        ipc.publish_scene(&physics, 0, comp_status);
         let started_ns = clock::now_ns();
         Self {
             behavior,
@@ -208,13 +211,12 @@ impl SimWorld {
             gps_cfg: BTreeMap::new(),
             pneumatic_pwm: 100,
             pneumatic_compressor: true,
-            // Start in Disabled | Connected | FieldControl so IMU calibrates & menu selects route
-            comp_status: COMP_DISABLED | COMP_CONNECTED | COMP_SYSTEM_FIELD,
+            comp_status,
             ipc,
             auto_start,
             max_duration,
             verbose,
-            last_truth_ms: -100.0,
+            last_truth_ms: 0.0,
             last_score_ms: -250.0,
             last_stats_ms: -250.0,
             last_display_ms: -100.0,
