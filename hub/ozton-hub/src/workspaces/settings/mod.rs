@@ -11,7 +11,7 @@ mod tools_sections;
 
 use gpui::{prelude::*, *};
 use gpui_component::input::{InputEvent, InputState};
-pub(crate) use model::SettingsSection;
+pub(crate) use model::{SettingsSection, NAV_GROUPS};
 
 use crate::{
     app::keybindings::{KeyCombo, ShortcutAction},

@@ -1,30 +1,26 @@
-//! T3 Code-inspired floating command palette with `>` actions filter and keyboard navigation.
-use gpui::{prelude::*, *};
-use gpui_component::input::{Input, InputState};
+//! GPUI Kit command palette with Ozton command metadata.
+use std::collections::HashSet;
 
-use super::{commands::Command, icons::icon, Hub, Page};
-use crate::{
-    app::commands::Action,
-    theme::{mono_font, ui_px, ColorScheme, Palette},
-    workspaces::settings::SettingsSection,
+use gpui::{prelude::*, *};
+use gpui_component::{
+    command::{Command as KitCommand, CommandGroup, CommandItem, CommandState},
+    Disableable as _,
 };
 
-#[derive(Default)]
-pub(super) struct PaletteState {
-    input: Option<Entity<InputState>>,
-    selected: usize,
-    scroll: ScrollHandle,
-    reveal: bool,
-    last_query: String,
-    pub(super) was_open: bool,
-}
-
-impl PaletteState {
-    fn reset_selection(&mut self) {
-        self.selected = 0;
-        self.reveal = true;
-    }
-}
+use super::{
+    commands::{BehaviorCommand, Command, DeviceCommand, SessionCommand},
+    context_menus::MenuItem,
+    icons::icon,
+    Hub, Page,
+};
+use crate::{
+    app::{commands::Action, keybindings::ShortcutAction},
+    theme::{ui_px, ColorScheme, Palette},
+    workspaces::{
+        field::{Data, Source},
+        settings::{SettingsSection, NAV_GROUPS},
+    },
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Group {
@@ -33,6 +29,10 @@ enum Group {
     Project,
     Recordings,
     Appearance,
+    Viewport,
+    Behaviors,
+    Devices,
+    Terminal,
 }
 
 impl Group {
@@ -43,6 +43,10 @@ impl Group {
             Self::Project => "Project & workspace",
             Self::Recordings => "Recordings",
             Self::Appearance => "Appearance",
+            Self::Viewport => "Viewport",
+            Self::Behaviors => "Behaviors",
+            Self::Devices => "Devices",
+            Self::Terminal => "Terminal",
         }
     }
 }
@@ -263,332 +267,424 @@ fn build_items(hub: &Hub) -> Vec<PaletteItem> {
     ]
 }
 
-impl Hub {
-    fn ensure_palette_input(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<InputState> {
-        if let Some(input) = self.palette.input.clone() {
-            if !self.palette.was_open {
-                input.update(cx, |state, cx| {
-                    state.set_value(String::new(), window, cx);
-                });
-                input.focus_handle(cx).focus(window, cx);
-                self.palette.reset_selection();
-                self.palette.last_query.clear();
+fn catalog(hub: &Hub) -> Vec<(PaletteItem, bool, Option<ShortcutAction>)> {
+    let mut items: Vec<_> = build_items(hub)
+        .into_iter()
+        .map(|item| (item, true, None))
+        .collect();
+    let mut names: HashSet<_> = items
+        .iter()
+        .map(|(item, _, _)| item.title.to_lowercase())
+        .collect();
+    let mut add_menu = |group, menu: Vec<MenuItem>| {
+        for item in menu {
+            if let MenuItem::Action {
+                label,
+                glyph,
+                enabled,
+                shortcut,
+                command,
+                ..
+            } = item
+            {
+                if names.insert(label.to_lowercase()) {
+                    items.push((
+                        PaletteItem {
+                            group,
+                            title: label,
+                            glyph: glyph.unwrap_or("arrow_right"),
+                            subtitle: None,
+                            command,
+                        },
+                        enabled,
+                        shortcut,
+                    ));
+                }
             }
-            self.palette.was_open = true;
-            return input;
         }
-        let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search commands, or type > for actions…")
-        });
-        cx.observe(&input, |_, _, cx| cx.notify()).detach();
-        input.focus_handle(cx).focus(window, cx);
-        self.palette.input = Some(input.clone());
-        self.palette.was_open = true;
-        self.palette.reset_selection();
-        input
+    };
+    let mut navigation = Vec::new();
+    let mut firmware = Vec::new();
+    let mut in_firmware = false;
+    for item in hub.navigation_menu_items() {
+        if let MenuItem::Header(label) = &item {
+            in_firmware = label == "Firmware";
+        } else if matches!(item, MenuItem::Separator) {
+            in_firmware = false;
+        }
+        if in_firmware {
+            firmware.push(item);
+        } else {
+            navigation.push(item);
+        }
     }
+    add_menu(Group::Firmware, firmware);
+    add_menu(Group::Navigate, navigation);
+    add_menu(
+        Group::Navigate,
+        NAV_GROUPS
+            .iter()
+            .flat_map(|group| group.sections.iter())
+            .map(|section| {
+                MenuItem::action(
+                    format!("Open {} Settings", section.label()),
+                    Some(section.icon()),
+                    None,
+                    Command::OpenSettings(*section),
+                )
+            })
+            .collect(),
+    );
+    add_menu(
+        Group::Project,
+        [
+            ("Quit Ozton Hub", Command::Quit),
+            ("Close active tab or project", Command::CloseTabOrProject),
+            ("Zoom UI in", Command::ZoomIn),
+            ("Zoom UI out", Command::ZoomOut),
+        ]
+        .into_iter()
+        .map(|(label, command)| MenuItem::action(label, None, None, command))
+        .collect(),
+    );
+    add_menu(Group::Project, hub.project_menu_items());
+    add_menu(Group::Project, hub.source_menu_items());
+    add_menu(Group::Terminal, hub.terminal_menu_items());
+    add_menu(
+        Group::Viewport,
+        hub.global_menu_items()
+            .into_iter()
+            .filter(|item| {
+                !matches!(
+                    item,
+                    MenuItem::Action {
+                        command: Command::QuickActions,
+                        ..
+                    }
+                )
+            })
+            .collect(),
+    );
 
+    let model = &hub.model;
+    if model.page == Page::Robot {
+        add_menu(Group::Viewport, hub.viewport_view_dropdown_items(0));
+        add_menu(Group::Viewport, hub.robot_viewport_menu_items_at(None));
+    }
+    if let Some(tab) = model
+        .field
+        .tabs
+        .iter()
+        .find(|tab| Some(tab.id) == model.field.active)
+    {
+        add_menu(Group::Viewport, hub.layout_menu_items());
+        add_menu(Group::Viewport, hub.tab_menu_items(tab.id));
+        add_menu(Group::Viewport, hub.viewport_view_dropdown_items(tab.id));
+        add_menu(Group::Viewport, hub.viewport_menu_items(tab.id));
+        let duration = match &tab.data {
+            Some(Data::Telemetry(data)) => {
+                data.session.as_ref().map_or(0., |session| session.duration)
+            }
+            _ => 0.,
+        };
+        add_menu(
+            Group::Recordings,
+            hub.transport_menu_items(tab.id, duration),
+        );
+        match &tab.source {
+            Source::Simulation(sim) => {
+                use crate::sim::SimulationCommand as S;
+                add_menu(
+                    Group::Viewport,
+                    [
+                        (
+                            "Start active simulation",
+                            S::Start,
+                            !sim.locked() && model.project.is_some(),
+                        ),
+                        (
+                            "Stop simulation and review",
+                            S::Stop { setup_again: false },
+                            sim.running(),
+                        ),
+                        (
+                            "Cancel simulation build",
+                            S::CancelBuild,
+                            sim.building_host(),
+                        ),
+                        ("Mount simulation SD folder", S::MountSd, !sim.locked()),
+                        ("Eject simulation SD folder", S::EjectSd, !sim.locked()),
+                        ("Reset simulated robot", S::ResetRobot, sim.running()),
+                        ("Reset simulated field", S::ResetField, sim.running()),
+                        ("Recharge simulated robot", S::Recharge, sim.running()),
+                        ("Cool simulated robot", S::Cool, sim.running()),
+                    ]
+                    .into_iter()
+                    .map(|(label, command, enabled)| {
+                        MenuItem::action(
+                            label,
+                            Some("sim"),
+                            None,
+                            Command::Session(tab.id, SessionCommand::Simulation(command)),
+                        )
+                        .enabled(enabled)
+                    })
+                    .collect(),
+                );
+            }
+            Source::Replay { run, .. } => {
+                add_menu(
+                    Group::Recordings,
+                    run.sessions
+                        .iter()
+                        .enumerate()
+                        .map(|(index, _)| {
+                            MenuItem::action(
+                                format!("Open recording session {}", index + 1),
+                                Some("record"),
+                                None,
+                                Command::SelectRecordingSession(tab.id, index),
+                            )
+                        })
+                        .collect(),
+                );
+            }
+            Source::Usb(live) => {
+                use crate::app::live::UsbCaptureCommand as U;
+                add_menu(
+                    Group::Recordings,
+                    [
+                        (
+                            "Refresh USB capture ports",
+                            U::Refresh,
+                            !live.connected() && !live.stopping(),
+                        ),
+                        (
+                            "Start USB capture",
+                            U::Connect,
+                            !live.connected() && !live.stopping(),
+                        ),
+                        (
+                            "Stop USB capture",
+                            U::Stop,
+                            live.connected() && !live.stopping(),
+                        ),
+                    ]
+                    .into_iter()
+                    .map(|(label, command, enabled)| {
+                        MenuItem::action(
+                            label,
+                            Some("usb"),
+                            None,
+                            Command::Session(tab.id, SessionCommand::Usb(command)),
+                        )
+                        .enabled(enabled)
+                    })
+                    .collect(),
+                );
+            }
+            _ => {}
+        }
+    }
+    if model.page == Page::Behaviors && model.project.is_some() {
+        use BehaviorCommand as B;
+        let has_profile = !model.behaviors.name.is_empty();
+        add_menu(
+            Group::Behaviors,
+            [
+                ("New profile", B::NewProfile, true),
+                ("Reload profiles", B::ReloadProfiles, true),
+                ("Save profiles", B::Save, has_profile),
+                ("Undo behavior edit", B::Undo, has_profile),
+                ("Redo behavior edit", B::Redo, has_profile),
+                ("Add behavior node", B::Add, has_profile),
+                ("Duplicate behavior nodes", B::Duplicate, has_profile),
+                ("Delete behavior nodes", B::Delete, has_profile),
+                ("Arrange behavior graph", B::Arrange, has_profile),
+                ("Fit behavior graph", B::Fit, has_profile),
+                ("Reset behavior zoom", B::ResetZoom, has_profile),
+                ("Toggle behavior properties", B::ToggleProperties, true),
+                ("Place robot start", B::ToggleStartPlacement, has_profile),
+            ]
+            .into_iter()
+            .map(|(label, command, enabled)| {
+                MenuItem::action(label, Some("nodes"), None, Command::Behavior(command))
+                    .enabled(enabled)
+            })
+            .collect(),
+        );
+    }
+    let listening = model.field.listener().is_some();
+    add_menu(
+        Group::Devices,
+        [
+            (
+                "Refresh controllers",
+                DeviceCommand::RefreshControllers,
+                true,
+            ),
+            (
+                "Start iPhone companion listener",
+                DeviceCommand::StartListener,
+                !listening,
+            ),
+            (
+                "Stop iPhone companion listener",
+                DeviceCommand::StopListener,
+                listening,
+            ),
+            (
+                "Show iPhone pairing code",
+                DeviceCommand::ShowPairingCode,
+                listening,
+            ),
+        ]
+        .into_iter()
+        .map(|(label, command, enabled)| {
+            MenuItem::action(label, Some("controller"), None, Command::Device(command))
+                .enabled(enabled)
+        })
+        .collect(),
+    );
+    items
+}
+
+impl Hub {
     pub(super) fn command_palette(
         &mut self,
         p: Palette,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
-        let input = self.ensure_palette_input(window, cx);
-        let height = f32::from(window.viewport_size().height) / self.model.prefs.ui_scale();
-        let top = (height * 0.10).min(88.);
-        let results_height = (height - top - 112.).clamp(48., 390.);
-        let raw_query = input.read(cx).value().to_string();
-        if raw_query != self.palette.last_query {
-            self.palette.last_query.clone_from(&raw_query);
-            self.palette.reset_selection();
-        }
-
-        let trimmed = raw_query.trim_start();
+        let state = self
+            .palette
+            .get_or_insert_with(|| {
+                let state = cx.new(|cx| CommandState::new(window, cx));
+                state.update(cx, |state, cx| state.focus(window, cx));
+                state
+            })
+            .clone();
+        let query = state.read(cx).query(cx);
+        let trimmed = query.trim_start();
         let actions_only = trimmed.starts_with('>');
         let filter = trimmed
             .strip_prefix('>')
             .unwrap_or(trimmed)
             .trim()
-            .to_ascii_lowercase();
-
-        let all_items = build_items(self);
-        let filtered: Vec<(usize, PaletteItem)> = all_items
-            .into_iter()
-            .filter(|item| !actions_only || item.group != Group::Navigate)
-            .filter(|item| {
-                if filter.is_empty() {
-                    return true;
-                }
-                item.title.to_ascii_lowercase().contains(&filter)
-                    || item
-                        .subtitle
-                        .as_deref()
-                        .is_some_and(|s| s.to_ascii_lowercase().contains(&filter))
-                    || item.group.label().to_ascii_lowercase().contains(&filter)
+            .to_lowercase();
+        let items = catalog(self);
+        let owner = cx.weak_entity();
+        let confirm_owner = owner.clone();
+        let cancel_owner = owner.clone();
+        let height = f32::from(window.viewport_size().height) / self.model.prefs.ui_scale();
+        let top = (height * 0.10).min(88.);
+        let mut palette = KitCommand::new(&state)
+            .filterable(false)
+            .placeholder("Search commands, or type > for actions…")
+            .aria_label("Quick Actions")
+            .on_cancel(move |window, cx| {
+                cancel_owner
+                    .update(cx, |hub, cx| {
+                        hub.close_palette(window, cx);
+                        cx.notify();
+                    })
+                    .ok();
             })
-            .enumerate()
-            .collect();
-
-        let total = filtered.len();
-        if total > 0 && self.palette.selected >= total {
-            self.palette.reset_selection();
-        }
-        let selected_idx = self.palette.selected;
-        let active_command = filtered
-            .iter()
-            .find(|(idx, item)| *idx == selected_idx && item.command.enabled(self))
-            .map(|(_, item)| item.command.clone());
-
-        let mut list = div()
-            .id("palette-scroll")
-            .track_scroll(&self.palette.scroll)
-            .max_h(ui_px(results_height))
-            .overflow_y_scroll()
-            .p_2();
-        let reveal = std::mem::take(&mut self.palette.reveal);
-        let mut headings = 0;
-        if filtered.is_empty() {
-            list = list.child(
-                div()
-                    .py_8()
-                    .flex()
-                    .justify_center()
-                    .text_size(ui_px(13.))
-                    .text_color(p.dim)
-                    .child("No matching commands"),
-            );
-        } else {
-            let mut last_group: Option<Group> = None;
-            for (idx, item) in filtered {
-                if last_group != Some(item.group) {
-                    last_group = Some(item.group);
-                    headings += 1;
-                    list = list.child(
-                        div()
-                            .px_2p5()
-                            .pt_2()
-                            .pb_1()
-                            .text_size(ui_px(10.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(p.dim)
-                            .child(item.group.label()),
-                    );
+            .max_h(ui_px((height - top - 112.).clamp(48., 390.)))
+            .on_query(move |_, _, cx| {
+                owner.update(cx, |_, cx| cx.notify()).ok();
+            });
+        let mut commands = Vec::new();
+        for group in [
+            Group::Navigate,
+            Group::Firmware,
+            Group::Project,
+            Group::Recordings,
+            Group::Appearance,
+            Group::Viewport,
+            Group::Behaviors,
+            Group::Devices,
+            Group::Terminal,
+        ] {
+            if actions_only && group == Group::Navigate {
+                continue;
+            }
+            let mut kit_group = CommandGroup::new().label(group.label());
+            let mut group_commands = Vec::new();
+            for (item, menu_enabled, shortcut) in
+                items.iter().filter(|(item, _, _)| item.group == group)
+            {
+                if !item.title.to_lowercase().contains(&filter)
+                    && !item
+                        .subtitle
+                        .as_ref()
+                        .is_some_and(|subtitle| subtitle.to_lowercase().contains(&filter))
+                    && !group.label().to_lowercase().contains(&filter)
+                {
+                    continue;
                 }
-                let is_sel = idx == selected_idx;
-                if is_sel && reveal {
-                    self.palette
-                        .scroll
-                        .scroll_to_item(if idx == 0 { 0 } else { idx + headings });
-                }
-                let enabled = item.command.enabled(self);
-                let command = item.command.clone();
-                let fg = if !enabled {
-                    p.dim
-                } else if is_sel {
-                    p.text
-                } else {
-                    p.muted
-                };
-                list = list.child(
-                    div()
-                        .id(("cmd-item", idx))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .h(ui_px(38.))
-                        .px_2p5()
-                        .rounded_lg()
-                        .bg(if is_sel { p.raised } else { rgba(0) })
-                        .when(!enabled, |el| el.opacity(0.8))
-                        .when(enabled, |el| el.cursor_pointer())
-                        .on_mouse_move(cx.listener(move |hub, _, _, cx| {
-                            if hub.palette.selected != idx {
-                                hub.palette.selected = idx;
-                                cx.notify();
-                            }
-                        }))
-                        .on_click(cx.listener(move |hub, _, window, cx| {
-                            if enabled {
-                                hub.close_palette(window, cx);
-                                hub.dispatch(command.clone(), window, cx);
-                                cx.notify();
-                            }
-                        }))
-                        .child(
+                let title = item.title.clone();
+                let subtitle = item.subtitle.clone();
+                let glyph = item.glyph;
+                let enabled = *menu_enabled && item.command.enabled(self);
+                let shortcut =
+                    shortcut.map(|action| self.model.prefs.keybindings.display_for(action));
+                kit_group = kit_group.item(
+                    CommandItem::new()
+                        .label(title.clone())
+                        .disabled(!enabled)
+                        .child(move |_, _| {
                             div()
                                 .flex()
                                 .items_center()
-                                .gap_2p5()
+                                .gap_2()
                                 .min_w_0()
-                                .flex_1()
-                                .child(
-                                    div()
-                                        .w(ui_px(2.))
-                                        .h(ui_px(18.))
-                                        .flex_none()
-                                        .rounded_full()
-                                        .bg(if is_sel && enabled { p.accent } else { rgba(0) }),
-                                )
-                                .child(icon(
-                                    item.glyph,
-                                    if is_sel && enabled { p.accent } else { fg },
-                                ))
-                                .child(
-                                    div()
-                                        .text_size(ui_px(13.))
-                                        .font_weight(if is_sel {
-                                            FontWeight::MEDIUM
-                                        } else {
-                                            FontWeight::NORMAL
-                                        })
-                                        .text_color(fg)
-                                        .truncate()
-                                        .child(item.title),
-                                )
+                                .text_color(if enabled { p.text } else { p.dim })
+                                .child(icon(glyph, p.muted))
+                                .child(div().flex_1().min_w_0().truncate().child(title.clone()))
+                                .when_some(subtitle.clone(), |row, subtitle| {
+                                    row.child(
+                                        div()
+                                            .max_w(ui_px(235.))
+                                            .truncate()
+                                            .text_color(p.dim)
+                                            .child(subtitle),
+                                    )
+                                })
                                 .when_some(
-                                    item.subtitle.filter(|_| {
-                                        window.viewport_size().width
-                                            > ui_px(540.).to_pixels(window.rem_size())
-                                    }),
-                                    |el, sub| {
-                                        el.child(
-                                            div()
-                                                .text_size(ui_px(11.))
-                                                .text_color(p.dim)
-                                                .truncate()
-                                                .child(sub),
+                                    shortcut.clone().filter(|hint| !hint.is_empty()),
+                                    |row, hint| {
+                                        row.child(
+                                            crate::ui::KbdGroup::from_shortcut(&hint, p).compact(),
                                         )
                                     },
-                                ),
-                        ),
+                                )
+                        }),
                 );
+                group_commands.push(item.command.clone());
+            }
+            if !group_commands.is_empty() {
+                palette = palette.group(kit_group);
+                commands.push(group_commands);
             }
         }
-
-        let card = div()
-            .id("command-palette")
-            .w(ui_px(580.))
-            .max_w(relative(0.92))
-            .bg(p.panel)
-            .border_1()
-            .border_color(p.border)
-            .rounded_xl()
-            .overflow_hidden()
-            .shadow_lg()
-            .flex()
-            .flex_col()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_key_down(cx.listener(move |hub, e: &KeyDownEvent, window, cx| {
-                match e.keystroke.key.as_str() {
-                    "escape" => {
+        let palette = palette.on_confirm(move |index, window, cx| {
+            let Some(command) = commands
+                .get(index.section)
+                .and_then(|group| group.get(index.row))
+                .cloned()
+            else {
+                return;
+            };
+            confirm_owner
+                .update(cx, |hub, cx| {
+                    if hub.model.palette_open && command.enabled(hub) {
                         hub.close_palette(window, cx);
-                        cx.stop_propagation();
-                        cx.notify();
+                        hub.dispatch(command, window, cx);
                     }
-                    "down" => {
-                        if total > 0 {
-                            hub.palette.reveal = true;
-                            hub.palette.selected = (hub.palette.selected + 1) % total;
-                            cx.stop_propagation();
-                            cx.notify();
-                        }
-                    }
-                    "up" => {
-                        if total > 0 {
-                            hub.palette.reveal = true;
-                            hub.palette.selected = if hub.palette.selected == 0 {
-                                total - 1
-                            } else {
-                                hub.palette.selected - 1
-                            };
-                            cx.stop_propagation();
-                            cx.notify();
-                        }
-                    }
-                    "enter" => {
-                        if let Some(command) = &active_command {
-                            hub.close_palette(window, cx);
-                            hub.dispatch(command.clone(), window, cx);
-                            cx.stop_propagation();
-                            cx.notify();
-                        }
-                    }
-                    _ => {}
-                }
-            }))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2p5()
-                    .px_3p5()
-                    .py_2p5()
-                    .border_b_1()
-                    .border_color(p.border)
-                    .child(icon("search", p.accent))
-                    .when(actions_only, |el| {
-                        el.child(
-                            div()
-                                .px_1p5()
-                                .py(ui_px(1.))
-                                .rounded_sm()
-                                .bg(p.raised)
-                                .border_1()
-                                .border_color(p.border)
-                                .text_size(ui_px(10.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.accent)
-                                .child("Actions"),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&input).appearance(false)),
-                    )
-                    .child(
-                        div()
-                            .id("palette-esc-hint")
-                            .px_1p5()
-                            .py_0p5()
-                            .rounded_sm()
-                            .bg(p.bg)
-                            .border_1()
-                            .border_color(p.border)
-                            .font_family(mono_font())
-                            .text_size(ui_px(10.))
-                            .text_color(p.dim)
-                            .cursor_pointer()
-                            .child("ESC")
-                            .on_click(cx.listener(|hub, _, window, cx| {
-                                hub.close_palette(window, cx);
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(list)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .px_3p5()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(p.border)
-                    .bg(p.bg)
-                    .text_size(ui_px(11.))
-                    .text_color(p.dim)
-                    .child("↑↓  Navigate      ↵  Run      >  Actions only")
-                    .child("Esc Close"),
-            );
+                })
+                .ok();
+        });
 
         div()
             .absolute()
@@ -606,12 +702,24 @@ impl Hub {
                     cx.notify();
                 }),
             )
-            .child(card)
+            .child(
+                div()
+                    .w(ui_px(620.))
+                    .max_w_full()
+                    .bg(p.panel)
+                    .border_1()
+                    .border_color(p.border)
+                    .rounded_lg()
+                    .shadow_lg()
+                    .overflow_hidden()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(palette),
+            )
     }
 
-    pub(super) fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.model.palette_open = false;
-        self.palette.was_open = false;
+        self.palette = None;
         self.focus.focus(window, cx);
     }
 }

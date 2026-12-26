@@ -9,7 +9,7 @@ use crate::{
     app::keybindings::Keybindings,
     shell::commands::{BehaviorCommand, Command},
     theme::{ui_font, ui_px},
-    ui::{context_menu::clamp_menu_position, icons::icon_sized, kbd::KbdGroup},
+    ui::{icons::icon_sized, kbd::KbdGroup},
     workspaces::behaviors::cards,
 };
 
@@ -239,5 +239,48 @@ fn render_entry(
                 }))
                 .into_any_element()
         }
+    }
+}
+/// Clamp a popup origin `(x, y)` so the menu stays inside the viewport with `margin` padding.
+fn clamp_menu_position(
+    pos: (f32, f32),
+    menu_size: (f32, f32),
+    viewport: (f32, f32),
+    margin: f32,
+) -> (f32, f32) {
+    let available_w = (viewport.0 - 2.0 * margin).max(0.0);
+    let available_h = (viewport.1 - 2.0 * margin).max(0.0);
+    let clamped_w = menu_size.0.min(available_w);
+    let clamped_h = menu_size.1.min(available_h);
+    let max_x = (viewport.0 - clamped_w - margin).max(margin);
+    let max_y = (viewport.1 - clamped_h - margin).max(margin);
+    (pos.0.clamp(margin, max_x), pos.1.clamp(margin, max_y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_menu_position;
+
+    #[test]
+    fn clamps_menu_inside_viewport_edges() {
+        assert_eq!(
+            clamp_menu_position((100., 120.), (200., 150.), (1200., 800.), 8.),
+            (100., 120.)
+        );
+        // Past bottom-right edge snaps back cleanly with 8px margin.
+        assert_eq!(
+            clamp_menu_position((1150., 760.), (200., 150.), (1200., 800.), 8.),
+            (992., 642.)
+        );
+        // Negative / out-of-bounds top-left clamps to margin.
+        assert_eq!(
+            clamp_menu_position((-10., 2.), (200., 150.), (1200., 800.), 8.),
+            (8., 8.)
+        );
+        // Tiny viewport smaller than menu still pins to margin without panicking.
+        assert_eq!(
+            clamp_menu_position((50., 50.), (240., 400.), (180., 120.), 8.),
+            (8., 8.)
+        );
     }
 }
