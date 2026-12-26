@@ -149,7 +149,7 @@ impl Hub {
             ))
             .child(action_btn(
                 "top-run",
-                "Run",
+                "Upload & Run",
                 pipe_blocked.is_none(),
                 run_tip,
                 ShortcutAction::RunFirmware,

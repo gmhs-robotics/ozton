@@ -1,9 +1,49 @@
 use super::*;
+
+const LINEAR_MPS: f64 = 0.001;
+const ANGULAR_RADPS: f64 = 0.01;
+
 impl PhysicsWorld {
     pub(super) fn measure_robot(&mut self) {
         let mut pose = std::mem::take(&mut self.judging.robot);
         self.measure_into(&mut pose);
+        self.measure_motion(&mut pose);
         self.judging.robot = pose;
+    }
+
+    // Contact impulses can leave a nonzero solver velocity on a stationary link.
+    // Judge the displacement Rapier actually integrated, including joint rotation.
+    fn measure_motion(&mut self, robot: &mut RobotScorePose) {
+        let dt = self.sim_time_s - self.judging.last_motion_s;
+        let previous = &mut self.judging.previous_links;
+        if !previous.is_empty() && dt == 0.0 {
+            // A competition transition re-observes the last completed step.
+            return;
+        }
+        self.judging.last_motion_s = self.sim_time_s;
+        let max_distance_sq = (LINEAR_MPS * dt).powi(2);
+        // The vector part of the relative quaternion has length sin(angle / 2).
+        // This stays precise for short steps and treats q and -q identically.
+        let max_rotation_sq = libm::sin(0.5 * ANGULAR_RADPS * dt).powi(2);
+        if !previous.is_empty() {
+            robot.moving = false;
+        }
+        // Link order is fixed until reset_judging rebuilds the world snapshot.
+        for (i, &handle) in self.robot_physics.links.values().enumerate() {
+            let body = &self.engine.sim.bodies[handle];
+            let current = Pose::from_parts(body.center_of_mass(), *body.rotation());
+            if let Some(last) = previous.get_mut(i) {
+                robot.moving |= (current.translation - last.translation).length_squared()
+                    > max_distance_sq
+                    || (current.rotation * last.rotation.conjugate())
+                        .xyz()
+                        .length_squared()
+                        > max_rotation_sq;
+                *last = current;
+            } else {
+                previous.push(current);
+            }
+        }
     }
 
     pub(super) fn measure_into(&self, r: &mut RobotScorePose) {
@@ -11,7 +51,13 @@ impl PhysicsWorld {
         r.alliance = self.alliance;
         r.touching_perimeter = self.chassis.touching_perimeter;
         r.contacts.clear();
-        r.moving = false;
+        // Initial and stateless score queries have no integrated step to compare.
+        if self.judging.previous_links.is_empty() {
+            r.moving = self.robot_physics.links.values().any(|&handle| {
+                let body = &sim.bodies[handle];
+                body.linvel().length() > LINEAR_MPS || body.angvel().length() > ANGULAR_RADPS
+            });
+        }
         r.projections.clear();
         let level = Pose::from_parts(
             Vector::ZERO,
@@ -20,8 +66,6 @@ impl PhysicsWorld {
         let mut lo = Vector::splat(f64::INFINITY);
         let mut hi = -lo;
         for &b in self.robot_physics.links.values() {
-            let body = &sim.bodies[b];
-            r.moving |= body.linvel().length() > 0.001 || body.angvel().length() > 0.01;
             for &ch in sim.bodies[b].colliders() {
                 let c = &sim.colliders[ch];
                 if c.is_sensor() || !c.is_enabled() {

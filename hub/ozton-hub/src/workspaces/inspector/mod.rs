@@ -1,5 +1,6 @@
 //! Chrome DevTools-style Robot Debugger & Profiler window (separate OS window).
 
+mod analysis;
 mod console;
 mod console_model;
 mod profiler;
@@ -17,12 +18,9 @@ use gpui::{prelude::*, *};
 use gpui_component::Root;
 
 use self::{
-    console_model::{build_console_entries, ConsoleEntry},
-    profiler_model::{
-        detect_auton_faults, extract_profile_rows, AutonFault, FaultSeverity, ProfileStageRow,
-    },
+    analysis::AnalysisCache,
+    profiler_model::FaultSeverity,
     shared::{empty_state, format_timestamp, with_alpha},
-    trace_model::{extract_trace, TraceAnalysis},
 };
 use crate::{
     log::Session,
@@ -59,24 +57,6 @@ impl InspectorTab {
             "3" => Some(Self::Console),
             "4" => Some(Self::Profiler),
             _ => None,
-        }
-    }
-}
-
-struct SessionAnalysis {
-    trace: TraceAnalysis,
-    profile: Vec<ProfileStageRow>,
-    faults: Vec<AutonFault>,
-    console: Arc<Vec<ConsoleEntry>>,
-}
-
-impl SessionAnalysis {
-    fn compute(s: &Session) -> Self {
-        Self {
-            trace: extract_trace(s),
-            profile: extract_profile_rows(s),
-            faults: detect_auton_faults(s),
-            console: Arc::new(build_console_entries(s)),
         }
     }
 }
@@ -145,8 +125,7 @@ pub(super) struct TechInspectorWindow {
     pub(super) tab: InspectorTab,
     debug_trace: bool,
     live_trace: LiveTraceMonitor,
-    cached_key: Option<(Option<u64>, usize, u64)>,
-    cached: Option<Arc<SessionAnalysis>>,
+    analysis: AnalysisCache,
     trace_ui: trace::TraceUiState,
     state_ui: state::StateUiState,
     console_ui: console::ConsoleUiState,
@@ -154,15 +133,6 @@ pub(super) struct TechInspectorWindow {
 }
 
 impl TechInspectorWindow {
-    fn analysis_for(&mut self, tab_id: Option<u64>, session: &Session) -> Arc<SessionAnalysis> {
-        let key = (tab_id, session.rows.len(), session.duration.to_bits());
-        if self.cached_key != Some(key) || self.cached.is_none() {
-            self.cached = Some(Arc::new(SessionAnalysis::compute(session)));
-            self.cached_key = Some(key);
-        }
-        Arc::clone(self.cached.as_ref().expect("analysis populated"))
-    }
-
     fn focus_active_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let input = match self.tab {
             InspectorTab::Trace => self.trace_ui.ensure_filter(window, cx),
@@ -309,8 +279,8 @@ impl Render for TechInspectorWindow {
 
         let analysis = snap
             .session
-            .as_deref()
-            .map(|s| self.analysis_for(snap.tab_id, s));
+            .as_ref()
+            .and_then(|session| self.analysis.poll(snap.tab_id, session, cx));
 
         let live_trace_summary = if self.debug_trace && snap.is_live_sim {
             let span_count = analysis.as_ref().map_or(0, |a| a.trace.spans.len());
@@ -439,7 +409,19 @@ impl Render for TechInspectorWindow {
 
         // --- Active Tab Body ---
         let body: Div = match (&snap.session, &analysis) {
-            (Some(session), Some(analysis)) => match active_tab {
+            (Some(session), _) if active_tab == InspectorTab::State => state::render_state_tab(
+                session,
+                snap.t,
+                snap.score.as_ref(),
+                snap.sim_status.as_ref(),
+                snap.preview,
+                &mut self.state_ui,
+                this_weak,
+                p,
+                window,
+                cx,
+            ),
+            (_, Some(analysis)) => match active_tab {
                 InspectorTab::Trace => trace::render_trace_tab(
                     &analysis.trace,
                     &analysis.faults,
@@ -453,22 +435,9 @@ impl Render for TechInspectorWindow {
                     window,
                     cx,
                 ),
-                InspectorTab::State => {
-                    state::render_state_tab(
-                        session,
-                        snap.t,
-                        snap.score.as_ref(),
-                        snap.sim_status.as_ref(),
-                        snap.preview,
-                        &mut self.state_ui,
-                        this_weak,
-                        p,
-                        window,
-                        cx,
-                    )
-                }
+                InspectorTab::State => div(),
                 InspectorTab::Console => console::render_console_tab(
-                    session,
+                    &analysis.session,
                     &analysis.console,
                     snap.tab_id,
                     &mut self.console_ui,
@@ -496,7 +465,8 @@ impl Render for TechInspectorWindow {
                     )
                 }
             },
-            _ => empty_state(
+            (Some(_), None) => empty_state("Analyzing telemetry", "", p),
+            (None, None) => empty_state(
                 "No telemetry session active",
                 "Start a simulation, connect a V5 Brain, or open a recording in Field to inspect execution traces and robot state.",
                 p,
@@ -580,8 +550,7 @@ impl Hub {
                         tab: InspectorTab::Trace,
                         debug_trace: false,
                         live_trace: LiveTraceMonitor::default(),
-                        cached_key: None,
-                        cached: None,
+                        analysis: AnalysisCache::default(),
                         trace_ui: Default::default(),
                         state_ui: Default::default(),
                         console_ui: Default::default(),

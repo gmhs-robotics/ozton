@@ -11,7 +11,7 @@ use std::{
 
 use ozton_sim_core::{
     local_socket::UnixListener,
-    protocol::{encode_frame, FrameDecoder, TruthSnapshot, CMD_SAMPLE_SCENE, MSG_LIVE_SCENE},
+    protocol::{FrameDecoder, TruthSnapshot, MSG_LIVE_SCENE},
     SimHardwareStats,
 };
 use ozton_sim_opt::recording::SimulationClock;
@@ -19,7 +19,7 @@ use ozton_sim_opt::recording::SimulationClock;
 pub use crate::replay::capture::View as SimView;
 mod capture;
 mod commands;
-use commands::flush_frame;
+mod connection;
 pub use commands::SimCommand;
 mod hardware;
 mod viewport;
@@ -27,7 +27,7 @@ use capture::{record, Capture, Telemetry};
 pub(super) use hardware::HardwareReadings;
 pub(crate) use viewport::LiveViewport;
 
-const RECORDING_CHECKPOINT_INTERVAL: Duration = Duration::from_millis(25);
+const SCENE_INTERVAL: Duration = Duration::from_millis(25);
 
 /// Lightweight live status snapshot for the Simulation toolbar & driver-input gate.
 /// All telemetry (pose, velocity, joints, pieces, score) lives in the unified `Session`.
@@ -131,149 +131,73 @@ fn run_bridge(
     clock: std::io::Result<SimulationClock>,
     mut output: ozton_sim_core::launch::Output,
 ) -> Result<(), String> {
-    let wait_start = Instant::now();
-    let mut stream = loop {
-        match listener.accept() {
-            Ok((s, _)) => {
-                let _ = s.set_nonblocking(true);
-                break s;
-            }
-            Err(e) if e.kind() == ErrorKind::WouldBlock => {
-                if wait_start.elapsed() > Duration::from_secs(8)
-                    || matches!(
-                        cmd_rx.try_recv(),
-                        Ok(SimCommand::Quit) | Err(mpsc::TryRecvError::Disconnected)
-                    )
-                {
-                    return Err("Simulator ended before recording telemetry".into());
-                }
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(error) => return Err(format!("Could not open simulator telemetry: {error}")),
-        }
-    };
-
-    let mut capture = match clock.and_then(|clock| Capture::open(&capture_path, view, &clock)) {
-        Ok(capture) => Some(capture),
-        Err(error) => {
-            crate::app::journal::event(
-                "ERROR",
-                "sim",
-                format!("opening recording {}: {error}", capture_path.display()),
-            );
-            None
-        }
-    };
+    let mut connection = connection::Connection::accept(listener, cmd_rx)?;
+    let mut capture = clock.and_then(|clock| Capture::open(&capture_path, view, &clock));
+    if let Err(error) = &capture {
+        crate::app::journal::event(
+            "ERROR",
+            "sim",
+            format!("opening recording {}: {error}", capture_path.display()),
+        );
+    }
     let mut frames = FrameDecoder::with_capacity(16_384);
-    let mut tmp = [0u8; 4096];
-    let mut last_checkpoint = Instant::now();
-    let mut sample_pending = false;
+    let mut tmp = [0u8; 16_384];
+    let mut last_scene = Instant::now();
     let mut telemetry = Telemetry::new();
+    let mut write_error = None;
 
-    let mut quit = false;
-    let mut pending = Vec::new();
-    let mut write_failed = false;
-    loop {
-        // Keep draining telemetry even when the child is slow to read commands.
-        while !write_failed {
-            if let Err(error) = flush_frame(&mut stream, &mut pending) {
-                crate::app::journal::event(
-                    "ERROR",
-                    "sim",
-                    format!("writing simulator IPC: {error}"),
-                );
-                write_failed = true;
-                break;
-            }
-            if !pending.is_empty() || quit {
-                break;
-            }
-            let command = match cmd_rx.try_recv() {
-                Ok(cmd) => cmd,
-                Err(mpsc::TryRecvError::Disconnected) => SimCommand::Quit,
-                Err(mpsc::TryRecvError::Empty) => {
-                    if !sample_pending && viewport.take_request() {
-                        sample_pending = true;
-                        pending = encode_frame(CMD_SAMPLE_SCENE, &[]);
-                        continue;
-                    }
-                    break;
-                }
-            };
-            quit = matches!(command, SimCommand::Quit);
-            if let Some(frame) = command.frame() {
-                pending = frame;
-            }
+    // A normal robot exit can race a final control write. Read through EOF
+    // before deciding whether any part of the recording was lost.
+    let transfer = 'transfer: loop {
+        if write_error.is_none() {
+            write_error = connection.send_commands(&viewport).err();
         }
-
-        // 2. Read incoming framed messages
-        let mut got_data = false;
-        let mut eof = false;
-        loop {
-            match stream.read(&mut tmp) {
-                Ok(0) => {
-                    eof = true;
-                    break;
-                }
-                Ok(n) => {
-                    frames.push(&tmp[..n]);
-                    got_data = true;
-                }
-                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-                Err(error) => {
-                    crate::app::journal::event(
-                        "ERROR",
-                        "sim",
-                        format!("reading simulator IPC: {error}"),
-                    );
-                    eof = true;
-                    break;
-                }
+        let idle = match connection.stream.read(&mut tmp) {
+            Ok(0) => break frames.finish(),
+            Ok(n) => {
+                frames.push(&tmp[..n]);
+                false
             }
-        }
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                if let Some(error) = write_error {
+                    break Err(error);
+                }
+                true
+            }
+            Err(error) => break Err(error),
+        };
 
-        // 3. Parse complete IPC frames and write every event into the unified binary `.log` stream
         while let Some((kind, body)) = frames.next_frame() {
             use ozton_sim_core::protocol::{MSG_OZLOG, MSG_STDOUT};
             if kind == MSG_LIVE_SCENE {
                 viewport.receive(body);
-                sample_pending = false;
+                connection.sample_pending = false;
             } else if kind == MSG_STDOUT {
                 if let Err(error) = output.read_until(body, |bytes| {
                     telemetry.receive(MSG_OZLOG, bytes, &status, &mut capture);
                 }) {
-                    crate::app::journal::event(
-                        "ERROR",
-                        "sim",
-                        format!("reading robot stdout: {error}"),
-                    );
+                    break 'transfer Err(error);
                 }
             } else {
                 telemetry.receive(kind, body, &status, &mut capture);
             }
         }
 
-        // CMD_QUIT makes the simulator flush its output before exiting. Drain through EOF.
-        if eof || write_failed {
-            break;
-        }
-
-        // 4. Make new recording bytes available to the inspector.
-        if last_checkpoint.elapsed() >= RECORDING_CHECKPOINT_INTERVAL {
+        if last_scene.elapsed() >= SCENE_INTERVAL {
             record(&mut capture, |cap| cap.file.publish());
-            last_checkpoint = Instant::now();
+            last_scene = Instant::now();
         }
 
-        if !got_data {
+        if idle {
             thread::sleep(Duration::from_millis(4));
         }
-    }
-    drop(stream);
+    };
+    drop(connection);
     capture
-        .ok_or("Simulator recording writer failed")?
-        .file
-        .finish()
-        .map_err(|error| format!("Could not save simulator recording: {error}"))
+        .and_then(|mut capture| capture.file.finish())
+        .map_err(|error| format!("Could not save simulator recording: {error}"))?;
+    transfer.map_err(|error| format!("Recording is incomplete: {error}"))
 }
 
 #[cfg(test)]

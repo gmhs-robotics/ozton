@@ -222,6 +222,17 @@ impl Hub {
                 cx.notify();
                 return;
             }
+            let inspect = self
+                .model
+                .prefs
+                .keybindings
+                .get(ShortcutAction::InspectRobot);
+            if !e.is_held && (workspace_focused || inspect.has_modifier()) && inspect.matches(k) {
+                self.open_tech_inspector(cx);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
         }
         if self.model.creating_project() {
             cx.stop_propagation();
@@ -301,8 +312,6 @@ impl Hub {
                 self.model.request_close();
             } else if kb.matches(ShortcutAction::ToggleInspector, k) {
                 self.toggle_inspector();
-            } else if kb.matches(ShortcutAction::InspectRobot, k) {
-                self.open_tech_inspector(cx);
             } else if kb.matches(ShortcutAction::BuildFirmware, k) {
                 if self.model.build_blocked().is_none() {
                     self.model.start_build();

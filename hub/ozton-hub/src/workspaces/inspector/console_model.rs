@@ -119,7 +119,7 @@ pub(crate) fn build_console_entries(s: &Session) -> Vec<ConsoleEntry> {
             true
         } else if is_sensor {
             sensor_seen += 1;
-            if sensor_seen % sensor_stride == 0 && sensor_rows < MAX_SENSOR_CONSOLE_ROWS {
+            if sensor_seen.is_multiple_of(sensor_stride) && sensor_rows < MAX_SENSOR_CONSOLE_ROWS {
                 sensor_rows += 1;
                 true
             } else {

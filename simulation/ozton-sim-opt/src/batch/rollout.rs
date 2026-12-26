@@ -217,7 +217,10 @@ pub(super) fn run_single_rollout_with_profiles(
         }
 
         match stream.read(&mut tmp) {
-            Ok(0) => break,
+            Ok(0) => {
+                capture_result = capture_result.and(frames.finish());
+                break;
+            }
             Ok(n) => frames.push(&tmp[..n]),
             Err(e)
                 if matches!(
@@ -349,6 +352,7 @@ pub(super) fn run_single_rollout_with_profiles(
         }
     }
 
+    drop(stream);
     let _ = child.kill();
     let _ = child.wait();
     let sync_result = log_writer.map_or(Ok(()), |mut writer| writer.sync());
