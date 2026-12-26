@@ -352,8 +352,13 @@ impl Replay {
         self.lens_shift = anchor + (self.lens_shift - anchor) * (self.magnification / old);
     }
 
-    pub(crate) fn effect_controls(&mut self) -> [(&'static str, &'static str, &mut bool); 5] {
+    pub(crate) fn effect_controls(&mut self) -> [(&'static str, &'static str, &mut bool); 6] {
         [
+            (
+                "sun",
+                "High quality lighting",
+                &mut self.effects.high_quality,
+            ),
             ("detail", "Surface detail", &mut self.effects.detail),
             ("reflection", "Reflections", &mut self.effects.reflections),
             ("shadow", "Shadows", &mut self.effects.shadows),

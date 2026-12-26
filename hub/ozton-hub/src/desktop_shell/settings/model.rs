@@ -208,6 +208,12 @@ pub(crate) const SEARCH_ITEMS: &[SearchItem] = &[
         keywords: "robot preview floor perimeter walls",
     },
     SearchItem {
+        id: "viewport-quality",
+        section: SettingsSection::Viewport,
+        title: "High quality lighting",
+        keywords: "render quality soft shadows highlights studio materials gpu",
+    },
+    SearchItem {
         id: "viewport-detail",
         section: SettingsSection::Viewport,
         title: "Surface detail",
