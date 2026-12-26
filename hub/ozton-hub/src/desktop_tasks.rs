@@ -1,4 +1,6 @@
 //! Background recording jobs and their progress in the desktop workspace.
+mod blender;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -56,12 +58,14 @@ impl Loaded {
 }
 
 enum Job {
+    Blender(blender::Export, PathBuf),
     Open(PathBuf, bool),
     Compare(Vec<PathBuf>),
     Import(PathBuf, Vec<PathBuf>),
 }
 
 enum Completed {
+    Exported(String),
     Opened(Loaded, bool),
     Compared(Value),
     Imported { count: usize, errors: Vec<String> },
@@ -104,6 +108,7 @@ impl Runs {
             return;
         }
         let (label, total) = match &job {
+            Job::Blender(..) => ("Exporting to Blender", None),
             Job::Open(..) => ("Reading recording", None),
             Job::Compare(paths) => ("Comparing recordings", Some(paths.len())),
             Job::Import(_, paths) if paths.is_empty() => return,
@@ -144,6 +149,7 @@ impl Runs {
 impl Job {
     fn run(self, progress: impl Fn(usize)) -> Result<Completed, String> {
         match self {
+            Self::Blender(export, path) => export.save(&path).map(Completed::Exported),
             Self::Open(path, autoplay) => {
                 Loaded::read(path).map(|run| Completed::Opened(run, autoplay))
             }
@@ -313,6 +319,7 @@ impl App {
         }
         if let Some(result) = self.recordings.poll() {
             match result {
+                Ok(Completed::Exported(message)) => self.succeed(message),
                 Ok(Completed::Opened(run, autoplay)) => {
                     let duration = run.sessions[0].duration;
                     let id = self.field.add(Source::Replay {

@@ -22,7 +22,7 @@ pub struct Replay {
     pub(crate) show_plots: bool,
     pub(crate) show_statistics: bool,
     pub(crate) brain_screen: crate::brain_screen::BrainScreen,
-    effects: Effects,
+    pub(crate) effects: Effects,
     play: bool,
     pub(crate) speed: f64,
     pub(crate) top: bool,
@@ -107,22 +107,20 @@ impl Replay {
         self.follow_live = false;
     }
     pub fn reset(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            effects: self.effects,
+            show_statistics: self.show_statistics,
+            ..Self::default()
+        };
     }
     pub(crate) fn apply_render_prefs(
         &mut self,
         orthographic: bool,
-        detail: bool,
-        reflections: bool,
-        shadows: bool,
-        full_cad: bool,
+        effects: Effects,
         show_stats: bool,
     ) {
         self.orthographic = orthographic;
-        self.effects.detail = detail;
-        self.effects.reflections = reflections;
-        self.effects.shadows = shadows;
-        self.effects.full_cad = full_cad;
+        self.effects = effects;
         self.show_statistics = show_stats;
     }
     pub fn reset_camera(&mut self) {

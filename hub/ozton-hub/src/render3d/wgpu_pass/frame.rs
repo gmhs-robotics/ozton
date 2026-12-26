@@ -149,7 +149,8 @@ impl Frame {
                 eye.y,
                 eye.z,
                 f32::from(self.pass.effects.detail)
-                    + 2.0 * f32::from(self.pass.effects.reflections),
+                    + 2.0 * f32::from(self.pass.effects.reflections)
+                    + 4.0 * f32::from(self.pass.effects.high_quality),
             ],
             viewport: [
                 width as f32,

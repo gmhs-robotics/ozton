@@ -24,6 +24,7 @@ pub(crate) struct Preferences {
     pub(crate) split_ratio: Option<f32>,
     pub(crate) default_orthographic: Option<bool>,
     pub(crate) show_preview_field: Option<bool>,
+    pub(crate) render_high_quality: Option<bool>,
     pub(crate) render_detail: Option<bool>,
     pub(crate) render_reflections: Option<bool>,
     pub(crate) render_shadows: Option<bool>,
@@ -81,6 +82,9 @@ impl Preferences {
     pub(crate) fn show_preview_field(&self) -> bool {
         self.show_preview_field.unwrap_or(false)
     }
+    pub(crate) fn render_high_quality(&self) -> bool {
+        self.render_high_quality.unwrap_or(false)
+    }
     pub(crate) fn render_detail(&self) -> bool {
         self.render_detail.unwrap_or(true)
     }
@@ -132,6 +136,7 @@ impl Preferences {
             || !self.reopen_last_project()
             || !self.default_orthographic()
             || self.show_preview_field()
+            || self.render_high_quality()
             || !self.render_detail()
             || !self.render_reflections()
             || !self.render_shadows()

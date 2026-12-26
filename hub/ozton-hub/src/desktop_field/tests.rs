@@ -235,3 +235,22 @@ fn comparison_shows_the_inspector_and_yields_to_an_explicit_section() {
     assert_eq!(field.inspector_tab, 3);
     assert!(!field.comparing_poses());
 }
+
+#[test]
+fn studio_lighting_is_opt_in_and_survives_session_changes() {
+    let mut app = crate::App::default();
+    app.apply_viewport_prefs();
+    assert!(!app.preview.effects.high_quality);
+    assert!(!app.field.effects.high_quality);
+    app.prefs.render_high_quality = Some(true);
+    app.prefs.render_shadows = Some(false);
+    app.apply_viewport_prefs();
+    let id = app.field.add(recording("run.log", &[1., 2.]));
+    let tab = app.field.tab_mut(id).unwrap();
+    tab.select_recording_session(1);
+    assert!(tab.replay.effects.high_quality && tab.replay.effects.reflections);
+    assert!(!tab.replay.effects.shadows);
+    app.prefs.restore_device_defaults();
+    app.apply_viewport_prefs();
+    assert!(!app.field.tab_mut(id).unwrap().replay.effects.high_quality);
+}

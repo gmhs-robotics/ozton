@@ -600,12 +600,14 @@ mod tests {
                          bg: [f64; 4],
                          shadows: bool,
                          reflections: bool,
+                         high_quality: bool,
                          with_floor: bool|
          -> Vec<f32> {
             set_camera(
                 &camera,
                 Effects {
                     reflections,
+                    high_quality,
                     shadows,
                     ..Default::default()
                 },
@@ -669,7 +671,7 @@ mod tests {
             let data = slice.get_mapped_range().unwrap();
             let mut lumas = Vec::with_capacity((size[0] * size[1]) as usize);
             for row in data.chunks_exact(stride as usize) {
-                for px in row[..(size[0] * 4) as usize].chunks_exact(4) {
+                for px in row[..(size[0] * 4) as usize].as_chunks::<4>().0 {
                     // BGRA8
                     lumas.push(
                         0.2126 * px[2] as f32 + 0.7152 * px[1] as f32 + 0.0722 * px[0] as f32,
@@ -697,6 +699,7 @@ mod tests {
                 [0.15, 0.16, 0.18, 1.0],
                 false,
                 reflections,
+                false,
                 true,
             );
             let on = read_luma(
@@ -704,12 +707,24 @@ mod tests {
                 [0.15, 0.16, 0.18, 1.0],
                 true,
                 reflections,
+                false,
                 true,
             );
+            let studio = read_luma(
+                &mut renderer,
+                [0.15, 0.16, 0.18, 1.0],
+                true,
+                reflections,
+                true,
+                true,
+            );
+            let studio_contrast = sample(&studio, -0.25, 0.25) - sample(&studio, 0.20, -0.14);
             let shadow_off = sample(&off, 0.20, -0.14);
             let shadow_on = sample(&on, 0.20, -0.14);
             let lit_off = sample(&off, -0.25, 0.25);
             let lit_on = sample(&on, -0.25, 0.25);
+            eprintln!("Floor shadow contrast (reflections={reflections}): standard {}, studio {studio_contrast}", lit_on - shadow_on);
+            assert!(studio_contrast > lit_on - shadow_on + 5.0);
             assert!(
                 shadow_on + 15.0 < shadow_off,
                 "expected shadow darkening on floor (reflections={reflections}): on={shadow_on}, off={shadow_off}"
@@ -721,8 +736,22 @@ mod tests {
         }
 
         // 2. Empty robot stage grid shadow catcher.
-        let grid_off = read_luma(&mut renderer, [0.85, 0.86, 0.88, 1.0], false, false, false);
-        let grid_on = read_luma(&mut renderer, [0.85, 0.86, 0.88, 1.0], true, false, false);
+        let grid_off = read_luma(
+            &mut renderer,
+            [0.85, 0.86, 0.88, 1.0],
+            false,
+            false,
+            false,
+            false,
+        );
+        let grid_on = read_luma(
+            &mut renderer,
+            [0.85, 0.86, 0.88, 1.0],
+            true,
+            false,
+            false,
+            false,
+        );
         let g_shadow_off = sample(&grid_off, 0.20, -0.14);
         let g_shadow_on = sample(&grid_on, 0.20, -0.14);
         let g_lit_off = sample(&grid_off, -0.25, 0.25);

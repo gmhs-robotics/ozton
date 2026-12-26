@@ -266,6 +266,7 @@ thread_local! {
 
 #[derive(Clone, Copy, Default)]
 pub struct Effects {
+    pub high_quality: bool,
     pub detail: bool,
     pub reflections: bool,
     pub shadows: bool,
@@ -298,6 +299,23 @@ pub(crate) fn record_camera(camera: &dyn Camera, effects: Effects, orbit_target:
 
 pub(crate) fn take_scene_pass() -> Option<ScenePass> {
     ACTIVE_PASS.with(|cell| cell.borrow_mut().take())
+}
+
+/// Collect full resolution mesh instances before camera culling or LOD.
+pub(crate) fn capture_geometry(draw: impl FnOnce()) -> Vec<MeshDraw> {
+    let pass = ScenePass::new(Mat4::IDENTITY, Vec3::ZERO, Effects::default());
+    let previous = ACTIVE_PASS.replace(Some(pass));
+    draw();
+    let Some(mut pass) = ACTIVE_PASS.replace(previous) else {
+        return Vec::new();
+    };
+    if !pass.triangles.is_empty() {
+        let indices = (0..pass.triangles.len() as u32).collect();
+        let mesh = crate::models::gpu::GpuMesh::from_indexed(pass.triangles, indices);
+        pass.static_draws
+            .push((mesh.into_data(), Mat4::IDENTITY, None));
+    }
+    pass.static_draws
 }
 
 pub(crate) fn record_triangles(vertices: impl Iterator<Item = GpuVertex>) {
