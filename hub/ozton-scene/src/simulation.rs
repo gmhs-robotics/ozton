@@ -1,10 +1,5 @@
-//! Unified binary event codec and time-indexed queries for simulation records
-//! (`ROBOT_POSE`, `JOINT_POSITION`, `SIM_PIECES`, `SIM_SCORE`) stored in the standard
-//! `ozton-log` binary `.log` format.
-//!
-//! Because USB, Replay, and Simulation all share the same binary event stream,
-//! scrubbing live simulations or replaying saved simulation `.log` files uses
-//! one identical decoding and 3D rendering pipeline.
+//! Query field observations, reference poses and displays on the shared
+//! OZLOG timeline. Live capture and replay use the same records.
 
 use glam::{Mat4, Vec3, vec3};
 use ozton_analysis::log::{Row, Session};

@@ -394,14 +394,12 @@ impl SimConfigPanel {
                 let snapshot = bundle.clone();
                 self.recompile(&snapshot);
             }
-            if sim_running && self.spec.is_some() {
-                if ui.button("Push physics to running sims") {
-                    if let Some(spec) = &self.spec {
-                        pushed = Some((Some(spec.clone()), true));
-                        let msg = "Sent parameters to running simulations";
-                        feedback.success(msg.into());
-                        self.status_msg = Some((true, msg.into()));
-                    }
+            if let Some(spec) = self.spec.as_ref().filter(|_| sim_running) {
+                if ui.button("Apply physics to running simulations") {
+                    pushed = Some((Some(spec.clone()), true));
+                    let msg = "Sent parameters to running simulations";
+                    feedback.success(msg.into());
+                    self.status_msg = Some((true, msg.into()));
                 }
             }
         }

@@ -27,7 +27,7 @@ impl Hub {
             .deployment
             .firmware
             .as_ref()
-            .map_or(true, |f| f.logging_available);
+            .is_none_or(|f| f.logging_available);
         let cold = if self.model.project.is_some() {
             self.model.deployment.cold
         } else {

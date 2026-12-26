@@ -1,9 +1,9 @@
 //! Compact `(x, y, z)` coordinate vector input components.
-use gpui::{Div, Entity, FontWeight, Rgba, Stateful, div, prelude::*, px};
+use gpui::{div, prelude::*, px, Div, Entity, FontWeight, Rgba, Stateful};
 use gpui_component::input::{Input, InputState};
 use ozton_robot::Length;
 
-use super::{LengthUnit, UnitChoice, format_dim, parse_numeric_with_optional_unit};
+use super::{format_dim, parse_numeric_with_optional_unit, LengthUnit, UnitChoice};
 use crate::{desktop_shell::form::Form, theme::Palette};
 
 fn axis_tint(index: usize, p: Palette) -> Rgba {
@@ -30,7 +30,7 @@ impl Form<'_, '_> {
         if unit_clicked {
             unit = unit.next();
             for (i, len) in values.iter_mut().enumerate() {
-                let converted = unit.from_base(len.metres());
+                let converted = unit.display_value(len.metres());
                 *len = unit.to_length(converted);
                 self.force_input_value(ids[i], format_dim(converted));
             }
@@ -38,7 +38,7 @@ impl Form<'_, '_> {
         }
         let mut editors = Vec::with_capacity(3);
         for (i, len) in values.iter_mut().enumerate() {
-            let mut text = format_dim(unit.from_base(len.metres()));
+            let mut text = format_dim(unit.display_value(len.metres()));
             let (edited, editor) = self.sync_input(ids[i], &mut text, "0");
             if edited {
                 if let Some((val, typed_unit)) =
@@ -51,7 +51,7 @@ impl Form<'_, '_> {
                     }
                 }
             }
-            self.set_input_model(ids[i], format_dim(unit.from_base(len.metres())));
+            self.set_input_model(ids[i], format_dim(unit.display_value(len.metres())));
             editors.push(editor);
         }
 
@@ -85,14 +85,14 @@ impl Form<'_, '_> {
             unit = unit.next();
             self.fields.unit_choices.insert(unit_key, unit.index());
             for (i, &m) in values_m.iter().enumerate() {
-                self.force_input_value(ids[i], format_dim(unit.from_base(m)));
+                self.force_input_value(ids[i], format_dim(unit.display_value(m)));
             }
         }
 
         let mut changed = false;
         let mut editors = Vec::with_capacity(3);
         for (i, m) in values_m.iter_mut().enumerate() {
-            let mut text = format_dim(unit.from_base(*m));
+            let mut text = format_dim(unit.display_value(*m));
             let (edited, editor) = self.sync_input(ids[i], &mut text, "0");
             if edited {
                 if let Some((val, typed_unit)) =
@@ -109,7 +109,7 @@ impl Form<'_, '_> {
                     }
                 }
             }
-            self.set_input_model(ids[i], format_dim(unit.from_base(*m)));
+            self.set_input_model(ids[i], format_dim(unit.display_value(*m)));
             editors.push(editor);
         }
 

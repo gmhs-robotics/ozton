@@ -1,6 +1,5 @@
-//! Unix-socket IPC receiver for `ozton-sim` telemetry, converting all simulator
-//! events (`ROBOT_POSE`, `SIM_PIECES`, `JOINT_POSITION`, `SIM_SCORE`) and robot
-//! `MSG_SERIAL` diagnostics into ONE unified binary `.log` stream and `Session`.
+//! Receive live simulator IPC. Route observations and firmware telemetry
+//! through the common OZLOG recording and replay pipeline.
 
 use std::{
     io::{ErrorKind, Read},
