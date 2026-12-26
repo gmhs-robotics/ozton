@@ -108,7 +108,14 @@ vex-sdk = "0.29.0"
     let path = result["result"]["log_path"].as_str().unwrap();
     let log = ozton_analysis::log::read(Path::new(path)).unwrap();
     let streams = &log[0].streams;
-    for source in ["robot", "simulation"] {
+    assert!(log[0].rows.iter().all(|row| !row.kind.starts_with("SIM_")));
+    for id in [0, 1] {
+        assert_eq!(
+            log[0].stream_sources[&id],
+            Some(ozton_log::Source::Simulation)
+        );
+    }
+    for source in ["robot", "truth"] {
         assert!(
             streams.contains_key(&format!("ROBOT_POSE [source={source}]")),
             "{source}"
