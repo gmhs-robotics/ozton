@@ -1,11 +1,7 @@
 //! Tab 1: Chrome DevTools-style Ozton Execution & Call Waterfall.
 
 use gpui::{prelude::*, *};
-use gpui_component::{
-    button::{Button, ButtonCustomVariant, ButtonVariants},
-    input::{Input, InputState},
-    Sizable,
-};
+use gpui_component::input::{Input, InputState};
 
 use super::{
     profiler_model::{AutonFault, FaultSeverity},
@@ -16,7 +12,7 @@ use super::{
 use crate::{
     shell::Hub,
     theme::{self, ui_px, Palette},
-    ui::{icons::icon_sized, interactive},
+    ui::{icons::icon_sized, interactive, Button, ButtonSize},
 };
 
 const LABEL_COL_W: f32 = 228.0;
@@ -509,8 +505,7 @@ pub(super) fn render_trace_tab(
 
     // --- Bottom Call Detail Drawer ---
     let selected_span = selected_id.and_then(|id| trace.spans.get(id));
-    let drawer =
-        selected_span.map(|span| render_detail_drawer(span, tab_id, owner, this_weak, p, cx));
+    let drawer = selected_span.map(|span| render_detail_drawer(span, tab_id, owner, this_weak, p));
 
     div()
         .flex_1()
@@ -532,7 +527,6 @@ fn render_detail_drawer(
     owner: WeakEntity<Hub>,
     this_weak: WeakEntity<TechInspectorWindow>,
     p: Palette,
-    cx: &App,
 ) -> Div {
     let col = lane_color(span.lane, span.status, p);
     let jump_t = span.start_s;
@@ -719,17 +713,9 @@ fn render_detail_drawer(
                         .items_center()
                         .gap_1p5()
                         .child(
-                            Button::new("trace-jump-ts")
-                                .small()
+                            Button::Secondary
+                                .component_sized("trace-jump-ts", ButtonSize::Xs, true, p)
                                 .compact()
-                                .custom(
-                                    ButtonCustomVariant::new(cx)
-                                        .color(p.raised.into())
-                                        .foreground(p.text.into())
-                                        .hover_foreground(p.text.into())
-                                        .hover(p.raised.blend(p.text.opacity(0.08)).into())
-                                        .active(p.raised.blend(p.text.opacity(0.14)).into()),
-                                )
                                 .border_1()
                                 .border_color(p.border)
                                 .accessibility_label("Jump to timestamp")
@@ -741,20 +727,9 @@ fn render_detail_drawer(
                                 }),
                         )
                         .child(
-                            Button::new("trace-close-drawer")
-                                .small()
+                            Button::Quiet
+                                .component_sized("trace-close-drawer", ButtonSize::IconSm, true, p)
                                 .compact()
-                                .w(ui_px(26.))
-                                .h(ui_px(26.))
-                                .px_0()
-                                .custom(
-                                    ButtonCustomVariant::new(cx)
-                                        .color(rgba(0).into())
-                                        .foreground(p.muted.into())
-                                        .hover_foreground(p.text.into())
-                                        .hover(p.raised.into())
-                                        .active(p.raised.blend(p.text.opacity(0.08)).into()),
-                                )
                                 .accessibility_label("Close detail drawer")
                                 .tooltip("Close detail drawer")
                                 .child(icon_sized("close", p.muted, 13.))

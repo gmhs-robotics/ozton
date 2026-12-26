@@ -3,11 +3,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::Instant};
 
 use gpui::{prelude::*, *};
-use gpui_component::{
-    button::{Button, ButtonCustomVariant, ButtonVariants},
-    input::{Input, InputState},
-    Sizable,
-};
+use gpui_component::input::{Input, InputState};
 
 use super::{
     console_model::{
@@ -21,7 +17,7 @@ use crate::{
     log::Session,
     shell::Hub,
     theme::{self, ui_px, Palette},
-    ui::{icons::icon_sized, interactive},
+    ui::{icons::icon_sized, interactive, Button, ButtonSize},
 };
 
 #[derive(Default)]
@@ -178,19 +174,7 @@ pub(super) fn render_console_tab(
         uniform_list(
             ("devtools-console-list", tab_id.unwrap_or_default()),
             count,
-            move |range, _, cx| {
-                let quiet_variant = ButtonCustomVariant::new(cx)
-                    .color(rgba(0).into())
-                    .foreground(p.muted.into())
-                    .hover_foreground(p.text.into())
-                    .hover(p.raised.into())
-                    .active(p.raised.blend(p.text.opacity(0.08)).into());
-                let secondary_variant = ButtonCustomVariant::new(cx)
-                    .color(p.raised.into())
-                    .foreground(p.text.into())
-                    .hover_foreground(p.text.into())
-                    .hover(p.raised.blend(p.text.opacity(0.08)).into())
-                    .active(p.raised.blend(p.text.opacity(0.14)).into());
+            move |range, _, _| {
                 range
                     .map(|idx| match &flat_clone[idx] {
                         ConsoleFlatItem::Entry(entry_idx) => {
@@ -285,10 +269,14 @@ pub(super) fn render_console_tab(
                                 .when(is_selected || is_expanded, |el| {
                                     let label = if just_copied { "Copied" } else { "JSON" };
                                     el.child(
-                                        Button::new(("console-copy-inline", row_index))
-                                            .small()
+                                        Button::Quiet
+                                            .component_sized(
+                                                ("console-copy-inline", row_index),
+                                                ButtonSize::Xs,
+                                                true,
+                                                p,
+                                            )
                                             .compact()
-                                            .custom(quiet_variant)
                                             .accessibility_label(label)
                                             .tooltip(if just_copied {
                                                 "Row JSON copied"
@@ -357,10 +345,14 @@ pub(super) fn render_console_tab(
                                 )
                                 .child(div().flex_1())
                                 .child(
-                                    Button::new(("console-jump-btn", row_index))
-                                        .small()
+                                    Button::Secondary
+                                        .component_sized(
+                                            ("console-jump-btn", row_index),
+                                            ButtonSize::Xs,
+                                            true,
+                                            p,
+                                        )
                                         .compact()
-                                        .custom(secondary_variant)
                                         .border_1()
                                         .border_color(p.border)
                                         .accessibility_label("Jump")
@@ -377,10 +369,14 @@ pub(super) fn render_console_tab(
                                     } else {
                                         "Copy as JSON"
                                     };
-                                    Button::new(("console-json-btn", row_index))
-                                        .small()
+                                    Button::Secondary
+                                        .component_sized(
+                                            ("console-json-btn", row_index),
+                                            ButtonSize::Xs,
+                                            true,
+                                            p,
+                                        )
                                         .compact()
-                                        .custom(secondary_variant)
                                         .border_1()
                                         .border_color(p.border)
                                         .accessibility_label(label)

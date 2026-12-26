@@ -15,10 +15,7 @@ mod trace_model;
 use std::{sync::Arc, time::Instant};
 
 use gpui::{prelude::*, *};
-use gpui_component::{
-    button::{Button, ButtonCustomVariant, ButtonVariants},
-    Root, Selectable, Sizable,
-};
+use gpui_component::Root;
 
 use self::{
     analysis::AnalysisCache,
@@ -30,7 +27,7 @@ use crate::{
     shell::{is_system_light, Hub},
     sim::Sim,
     theme::{self, ui_px, Palette},
-    ui::{icons::icon_sized, interactive, TabBar, TabItem},
+    ui::{icons::icon_sized, interactive, Button, ButtonSize, TabBar, TabItem},
     workspaces::field::{Data, Source},
 };
 
@@ -369,29 +366,15 @@ impl Render for TechInspectorWindow {
         if snap.is_live_sim {
             let active = self.debug_trace;
             let this = this_weak.clone();
-            let variant = if active {
-                let selected_fill = p.panel.blend(p.accent.opacity(0.12));
-                ButtonCustomVariant::new(cx)
-                    .color(p.accent.into())
-                    .foreground(p.text.into())
-                    .hover_foreground(p.text.into())
-                    .hover(selected_fill.blend(p.text.opacity(0.08)).into())
-                    .active(selected_fill.into())
+            let kind = if active {
+                Button::Selected
             } else {
-                ButtonCustomVariant::new(cx)
-                    .color(rgba(0).into())
-                    .foreground(p.muted.into())
-                    .hover_foreground(p.text.into())
-                    .hover(p.raised.into())
-                    .active(p.raised.blend(p.text.opacity(0.08)).into())
+                Button::Quiet
             };
-            let toggle = Button::new("devtools-debug-trace")
-                .small()
+            let toggle = kind
+                .component_sized("devtools-debug-trace", ButtonSize::Sm, true, p)
                 .compact()
-                .selected(active)
                 .toggled(active)
-                .custom(variant)
-                .when(active, |btn| btn.border_1())
                 .accessibility_label("Debug Trace")
                 .tooltip("Monitor live simulation tick timing, overruns, and Ozton call traces")
                 .child(icon_sized(
