@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::{Data, Source, Workspace};
+use crate::app::tasks::StreamPoll;
 
 impl Workspace {
     pub fn occupied_ports(&self, except: u64) -> Vec<String> {
@@ -21,6 +22,7 @@ impl Workspace {
             self.companion_project = root.map(Path::to_path_buf);
         }
         let mut completed = Vec::new();
+        let mut failed_replays = Vec::new();
         let mut expired_cameras = Vec::new();
         let mut ports = self.occupied_ports(0);
         self.publishers = self
@@ -28,6 +30,15 @@ impl Workspace {
             .as_ref()
             .map(|listener| listener.cameras())
             .unwrap_or_default();
+        if let Some(result) = self.devices.poll_combined() {
+            match result {
+                Ok(path) => {
+                    self.pending_recordings.push_back(path);
+                    notices.push(Ok("Fused multi-iPhone recording saved"));
+                }
+                Err(error) => notices.push(Err(error)),
+            }
+        }
         for tab in &mut self.tabs {
             match &mut tab.source {
                 Source::Usb(live) => {
@@ -61,7 +72,8 @@ impl Workspace {
                 Source::Camera(view) => {
                     if let Some(result) = view.capture.poll() {
                         completed.push((tab.id, result));
-                    } else if matches!(view.capture, super::camera::Capture::Recording)
+                    } else if !view.is_combined()
+                        && matches!(view.capture, super::camera::Capture::Recording)
                         && !self
                             .publishers
                             .get(&view.publisher)
@@ -70,22 +82,75 @@ impl Workspace {
                         expired_cameras.push(tab.id);
                     }
                 }
-                Source::Replay { .. } => {}
-            }
-            match &tab.source {
-                Source::Camera(view)
-                    if matches!(view.capture, super::camera::Capture::Saving(_)) => {}
-                Source::Camera(view) => {
-                    tab.data = view.capture.started().then(|| {
-                        Data::Camera(Box::new(
-                            self.publishers
-                                .get(&view.publisher)
-                                .cloned()
-                                .unwrap_or_default(),
-                        ))
-                    });
+                Source::Replay { run, index, loader } => {
+                    if let Some(stream) = loader.as_mut() {
+                        match stream.poll() {
+                            StreamPoll::None => {}
+                            StreamPoll::Failed(error) => {
+                                *loader = None;
+                                failed_replays.push((tab.id, error));
+                            }
+                            StreamPoll::Updated {
+                                run: next_run,
+                                complete,
+                            } => {
+                                *run = next_run;
+                                if *index >= run.sessions.len() {
+                                    *index = 0;
+                                }
+                                let session = run.sessions.get(*index);
+                                let has_rows = session.is_some_and(|s| !s.rows.is_empty());
+                                let duration = session.map_or(0.0, |s| s.duration);
+                                if has_rows {
+                                    stream.received_data = true;
+                                    if stream.autoplay && duration > 0.0 {
+                                        tab.replay.play(duration);
+                                        stream.autoplay = false;
+                                    }
+                                }
+                                if complete {
+                                    if stream.autoplay && duration > 0.0 {
+                                        tab.replay.play(duration);
+                                    }
+                                    *loader = None;
+                                    notices.push(Ok("Recording loaded"));
+                                }
+                            }
+                        }
+                    }
                 }
-                _ => tab.data = tab.telemetry().map(Data::Telemetry),
+            }
+            if let Source::Camera(view) = &mut tab.source {
+                if !matches!(view.capture, super::camera::Capture::Saving(_)) {
+                    if view.is_combined() {
+                        view.fused_pose = crate::companion::fusion::fuse_cameras(
+                            &self.publishers,
+                            &view.publishers,
+                        );
+                        let primary = view
+                            .publishers
+                            .iter()
+                            .filter_map(|id| self.publishers.get(id))
+                            .find(|cam| cam.active())
+                            .cloned()
+                            .unwrap_or_default();
+                        tab.data = Some(Data::Camera(Box::new(primary)));
+                    } else {
+                        view.fused_pose = None;
+                        let live_preview = !view.publisher.is_empty()
+                            && self.publishers.contains_key(&view.publisher);
+                        tab.data = (view.capture.started() || live_preview).then(|| {
+                            Data::Camera(Box::new(
+                                self.publishers
+                                    .get(&view.publisher)
+                                    .cloned()
+                                    .unwrap_or_default(),
+                            ))
+                        });
+                    }
+                }
+            } else {
+                tab.data = tab.telemetry().map(Data::Telemetry);
             }
             if let Some(Data::Telemetry(data)) = &tab.data {
                 if let Some(session) = data.scene_session(tab.replay.follow_live) {
@@ -102,6 +167,10 @@ impl Workspace {
         }
         for id in expired_cameras {
             self.close(id);
+        }
+        for (id, error) in failed_replays {
+            self.remove_tab(id);
+            notices.push(Err(error));
         }
         for (id, result) in completed {
             self.remove_tab(id);
@@ -131,6 +200,7 @@ impl Workspace {
         }
         self.listener = None;
         self.publishers.clear();
+        self.devices.reset_capture();
     }
 
     pub fn publish(&self, robot_tags: Vec<ozton_analysis::project::RobotTag>) {

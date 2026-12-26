@@ -118,7 +118,7 @@ impl App {
                 continue;
             };
             let recording = match &tab.source {
-                Source::Replay { run, index } => {
+                Source::Replay { run, index, .. } => {
                     run.sessions.get(*index).map(|s| (*index, s.as_ref()))
                 }
                 _ => None,

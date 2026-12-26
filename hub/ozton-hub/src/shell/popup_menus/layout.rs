@@ -5,7 +5,7 @@ impl Hub {
     pub(crate) fn layout_menu_items(&self) -> Vec<MenuItem> {
         let field = &self.model.field;
         let multiple = field.tabs.iter().filter(|tab| !tab.detached).count() > 1;
-        let mut items = vec![MenuItem::Header("Session layout")];
+        let mut items = vec![MenuItem::header("Session layout")];
         for (mode, label) in [
             (SplitMode::Single, "Single view"),
             (SplitMode::SplitRight, "Split right"),

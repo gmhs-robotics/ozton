@@ -22,7 +22,7 @@ pub(super) struct Candidate<'a> {
 impl<'a> Candidate<'a> {
     pub(super) fn new(tab: &'a Tab) -> Option<Self> {
         let (session, path, index, sources) = match &tab.source {
-            Source::Replay { run, index } => (
+            Source::Replay { run, index, .. } => (
                 Arc::clone(run.sessions.get(*index)?),
                 run.path.as_path(),
                 *index,

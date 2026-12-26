@@ -61,11 +61,181 @@ pub(crate) struct Workspace {
     listen_address: String,
     listener_error: String,
     publishers: std::collections::BTreeMap<String, companion::Camera>,
+    pub(crate) devices: crate::workspaces::devices::DevicesState,
     pub pending_recordings: std::collections::VecDeque<std::path::PathBuf>,
     comparison: comparison::Comparison,
 }
 
 impl Workspace {
+    pub(crate) fn listener(&self) -> Option<&companion::Listener> {
+        self.listener.as_ref()
+    }
+
+    pub(crate) fn publishers(&self) -> &std::collections::BTreeMap<String, companion::Camera> {
+        &self.publishers
+    }
+
+    pub(crate) fn companion_project(&self) -> Option<&std::path::Path> {
+        self.companion_project.as_deref()
+    }
+
+    pub(crate) fn listen_address(&self) -> &str {
+        &self.listen_address
+    }
+
+    pub(crate) fn set_listen_address(&mut self, addr: String) {
+        self.listen_address = addr;
+    }
+
+    pub(crate) fn listener_error(&self) -> &str {
+        &self.listener_error
+    }
+
+    pub(crate) fn start_companion_listener(&mut self) -> Result<&'static str, String> {
+        let address = self
+            .listen_address
+            .trim()
+            .parse::<std::net::SocketAddr>()
+            .map_err(|error| error.to_string())?;
+        let listener = match &self.companion_project {
+            Some(project) => companion::Listener::start_recording(address, project),
+            None => companion::Listener::start_live(address),
+        };
+        match listener {
+            Ok(listener) => {
+                self.listener = Some(listener);
+                self.listener_error.clear();
+                Ok(if self.companion_project.is_some() {
+                    "Companion listener started"
+                } else {
+                    "Companion listener started (open a project to save recordings)"
+                })
+            }
+            Err(error) => {
+                self.listener_error = error.clone();
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) fn stop_companion_listener(&mut self) {
+        self.stop_listener();
+        self.pairing_code = None;
+        self.devices.show_qr = false;
+        self.listener_error.clear();
+    }
+
+    pub(crate) fn ensure_pairing_code(&mut self) -> Result<(), String> {
+        if self.pairing_code.is_some() {
+            return Ok(());
+        }
+        let Some(listener) = &self.listener else {
+            return Err("Start the companion listener first".into());
+        };
+        match companion::PairingCode::for_listener(listener) {
+            Ok(code) => {
+                self.pairing_code = Some(code);
+                self.listener_error.clear();
+                Ok(())
+            }
+            Err(error) => {
+                self.listener_error = error.into();
+                Err(error.into())
+            }
+        }
+    }
+
+    pub(crate) fn open_phone(&mut self, publisher: String) -> u64 {
+        if let Some(id) = self.tabs.iter().find_map(|tab| match &tab.source {
+            Source::Camera(view) if !view.is_combined() && view.publisher == publisher => {
+                Some(tab.id)
+            }
+            _ => None,
+        }) {
+            self.focus(id);
+            return id;
+        }
+        self.add(Source::Camera(camera::CameraView::new(publisher)))
+    }
+
+    pub(crate) fn open_combined_phones(&mut self, publishers: Vec<String>) -> u64 {
+        let normalized = companion::fusion::normalize_selection(&publishers);
+        if let Some(id) = self.tabs.iter().find_map(|tab| match &tab.source {
+            Source::Camera(view) if view.is_combined() && view.publishers == normalized => {
+                Some(tab.id)
+            }
+            _ => None,
+        }) {
+            self.focus(id);
+            return id;
+        }
+        self.add(Source::Camera(camera::CameraView::combined(normalized)))
+    }
+
+    pub(crate) fn start_combined_recording(&mut self) -> Result<usize, String> {
+        if self.companion_project.is_none() {
+            return Err("Open a robot project before recording and fusing iPhone sessions".into());
+        }
+        let Some(listener) = &self.listener else {
+            return Err("Start the companion listener first".into());
+        };
+        let selected = companion::fusion::normalize_selection(&self.devices.selected_cameras);
+        if selected.len() < 2 {
+            return Err("Select at least 2 iPhones for a combined recording".into());
+        }
+        let started = listener.start_cameras(&selected)?;
+        self.devices.begin_combined_recording(selected);
+        Ok(started)
+    }
+
+    pub(crate) fn stop_and_fuse_combined_recording(&mut self) -> Result<(), String> {
+        let Some(listener) = &self.listener else {
+            self.devices.reset_capture();
+            return Err("Companion listener is not running".into());
+        };
+        let Some(project) = self.companion_project.clone() else {
+            self.devices.reset_capture();
+            return Err("Open a robot project to save fused recordings".into());
+        };
+        let Some(publishers) = self.devices.take_recording_publishers() else {
+            return Err("No combined multi-iPhone recording is active".into());
+        };
+        let stop_rx = listener.stop_cameras(publishers);
+        let runs_dir = project.join("runs");
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let outcome = match stop_rx.recv() {
+                Ok(results) => {
+                    let mut paths = Vec::new();
+                    let mut errors = Vec::new();
+                    for res in results {
+                        match res {
+                            Ok(Some(path)) => paths.push(path),
+                            Ok(None) => {}
+                            Err(err) => errors.push(err),
+                        }
+                    }
+                    if paths.len() >= 2 {
+                        companion::fusion::fuse_recordings(&paths, &runs_dir)
+                    } else if paths.len() == 1 {
+                        Err(
+                            "Only 1 iPhone captured poses during the run; open its recording in Recordings or ensure 2+ cameras see the robot tag."
+                                .into(),
+                        )
+                    } else if !errors.is_empty() {
+                        Err(errors.join(" · "))
+                    } else {
+                        Err("No poses were captured by the selected iPhones".into())
+                    }
+                }
+                Err(_) => Err("Combined camera recording stopped before saving".into()),
+            };
+            let _ = tx.send(outcome);
+        });
+        self.devices.begin_fusing(rx);
+        Ok(())
+    }
+
     pub(crate) fn companion_url(&self) -> Option<String> {
         self.listener.as_ref().map(companion::Listener::url)
     }
@@ -123,9 +293,10 @@ impl Workspace {
                 .iter()
                 .find(|tab| tab.id == id)
                 .and_then(|tab| match &tab.source {
-                    Source::Replay { run, index } => Some(Source::Replay {
+                    Source::Replay { run, index, .. } => Some(Source::Replay {
                         run: Arc::clone(run),
                         index: *index,
+                        loader: None,
                     }),
                     _ => None,
                 })?;
@@ -178,7 +349,7 @@ impl Workspace {
                     }
                     return;
                 }
-                Source::Camera(view) if view.capture.started() => {
+                Source::Camera(view) if !view.is_combined() && view.capture.started() => {
                     if matches!(view.capture, camera::Capture::Recording) {
                         if let Some(listener) = listener {
                             view.capture = camera::Capture::Saving(
@@ -189,6 +360,12 @@ impl Workspace {
                         }
                     }
                     return;
+                }
+                Source::Replay {
+                    loader: Some(stream),
+                    ..
+                } => {
+                    stream.cancel();
                 }
                 _ => {}
             }
@@ -243,9 +420,16 @@ impl Workspace {
             .iter()
             .find(|tab| Some(tab.id) == self.last_replay)?;
         match &tab.source {
-            Source::Replay { run, index } => Some((run, *index)),
+            Source::Replay { run, index, .. } => Some((run, *index)),
             _ => None,
         }
+    }
+
+    pub fn recording_loading(&self) -> bool {
+        self.tabs
+            .iter()
+            .find(|tab| Some(tab.id) == self.last_replay)
+            .is_some_and(Tab::is_loading)
     }
 
     pub fn usb_active(&self) -> bool {

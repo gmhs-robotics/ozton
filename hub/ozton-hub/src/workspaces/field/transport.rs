@@ -73,6 +73,14 @@ impl Hub {
                 .bg(p.panel)
                 .border_t_1()
                 .border_color(p.border)
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |hub, e: &MouseDownEvent, w, cx| {
+                        cx.stop_propagation();
+                        let items = hub.transport_menu_items(id, duration);
+                        hub.open_context_menu(e.position, items, w, cx);
+                    }),
+                )
                 .child(timestamp(duration))
                 .when(live, |el| {
                     el.child(btn(
@@ -84,6 +92,22 @@ impl Hub {
                     ))
                 });
         }
+        let load_progress = tab.load_progress();
+        let loaded_fraction = load_progress.map(|(read, total)| {
+            if total == 0 {
+                0.0
+            } else {
+                (read as f64 / total as f64).clamp(0.0, 1.0) as f32
+            }
+        });
+        let loading_label = load_progress.map(|(read, total)| {
+            if total == 0 {
+                "Loading…".to_owned()
+            } else {
+                let pct = ((read as f64 / total as f64).clamp(0.0, 1.0) * 100.0).round() as u8;
+                format!("Loading {pct}%")
+            }
+        });
         let r = &mut tab.replay;
         let total = duration.max(f64::EPSILON);
         let fraction = (r.t / total).clamp(0., 1.) as f32;
@@ -152,7 +176,18 @@ impl Hub {
             .flex()
             .gap_2()
             .items_center()
-            .when(!compact, |el| el.child(clock(duration)))
+            .when(!compact, |el| {
+                el.child(clock(duration))
+                    .when_some(loading_label, |el, label| {
+                        el.child(
+                            div()
+                                .font_family(crate::theme::mono_font())
+                                .text_size(ui_px(11.))
+                                .text_color(p.muted)
+                                .child(label),
+                        )
+                    })
+            })
             .child(
                 Button::Secondary
                     .render(("speed", id), true, p)
@@ -191,6 +226,15 @@ impl Hub {
                     move |b, _, w, _| {
                         let y = b.center().y;
                         let width = b.size.width * fraction;
+                        if let Some(loaded) = loaded_fraction {
+                            w.paint_quad(fill(
+                                Bounds::new(
+                                    point(b.left(), y + px(4.)),
+                                    size(b.size.width * loaded, px(2.)),
+                                ),
+                                p.dim,
+                            ));
+                        }
                         let mut bar = |x: Pixels, width: Pixels, h: f32, color: Rgba| {
                             w.paint_quad(fill(
                                 Bounds::new(point(x, y - px(h * 0.5)), size(width, px(h))),

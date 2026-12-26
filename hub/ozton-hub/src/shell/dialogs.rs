@@ -11,7 +11,6 @@ impl Hub {
         if let Some(menu) = self.menu {
             let title = match menu {
                 Menu::Phone => "Phone camera",
-                Menu::Diagnostics => "Diagnostics",
             };
             ui.push(
                 div()
@@ -36,7 +35,6 @@ impl Hub {
                         m.field.pairing_window(&mut ui);
                     }
                 }
-                Menu::Diagnostics => m.feedback.status(&mut ui),
             }
         } else {
             m.dialogs(&mut ui);

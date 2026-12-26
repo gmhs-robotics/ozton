@@ -1,5 +1,6 @@
 //! Contextual right-click menu builders for the Behaviors workspace.
 
+use crate::app::keybindings::ShortcutAction;
 mod render;
 
 use std::rc::Rc;
@@ -52,13 +53,13 @@ fn select_preserving_bounds(e: &mut behaviors::Editor, name: &str) {
 pub(super) enum CanvasEntry {
     Header {
         title: String,
-        shortcut: Option<&'static str>,
+        shortcut: Option<ShortcutAction>,
     },
     Separator,
     Action {
         label: String,
         glyph: Option<&'static str>,
-        shortcut: Option<&'static str>,
+        shortcut: Option<ShortcutAction>,
         danger: bool,
         enabled: bool,
         run: Rc<dyn Fn(&mut Hub, &mut Window, &mut Context<Hub>)>,
@@ -75,7 +76,7 @@ impl CanvasEntry {
     fn action(
         label: impl Into<String>,
         glyph: Option<&'static str>,
-        shortcut: Option<&'static str>,
+        shortcut: Option<ShortcutAction>,
         f: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
     ) -> Self {
         Self::Action {
@@ -91,7 +92,7 @@ impl CanvasEntry {
     fn danger(
         label: impl Into<String>,
         glyph: Option<&'static str>,
-        shortcut: Option<&'static str>,
+        shortcut: Option<ShortcutAction>,
         f: impl Fn(&mut Hub, &mut Window, &mut Context<Hub>) + 'static,
     ) -> Self {
         Self::Action {
@@ -155,7 +156,14 @@ impl Hub {
         let e = &self.model.behaviors;
         let can_save = e.dirty() && !self.model.busy();
         let entries = build_canvas_entries(e, menu, can_save);
-        render::render_menu(entries, menu.at, e.view.size(), p, cx)
+        render::render_menu(
+            entries,
+            menu.at,
+            e.view.size(),
+            p,
+            &self.model.prefs.keybindings,
+            cx,
+        )
     }
 }
 
@@ -206,13 +214,18 @@ fn build_canvas_entries(
                 CanvasEntry::action("Disconnect socket", Some("link"), None, |h, _, _| {
                     h.model.behaviors.unlink();
                 }),
-                CanvasEntry::action("Add node…", Some("plus"), Some("Shift+A"), |h, _, _| {
-                    if let Some(m) = &mut h.model.behaviors.view.menu {
-                        m.context = false;
-                        m.socket = None;
-                        m.category = None;
-                    }
-                }),
+                CanvasEntry::action(
+                    "Add node…",
+                    Some("plus"),
+                    Some(ShortcutAction::AddNode),
+                    |h, _, _| {
+                        if let Some(m) = &mut h.model.behaviors.view.menu {
+                            m.context = false;
+                            m.socket = None;
+                            m.category = None;
+                        }
+                    },
+                ),
             ]);
             return entries;
         }
@@ -228,16 +241,26 @@ fn build_canvas_entries(
                 e.preview.start = false;
                 e.view.cancel();
             }),
-            CanvasEntry::action("Duplicate", Some("copy"), Some("Shift+D"), |h, _, _| {
-                h.model.behaviors.duplicate();
-            }),
+            CanvasEntry::action(
+                "Duplicate",
+                Some("copy"),
+                Some(ShortcutAction::DuplicateNode),
+                |h, _, _| {
+                    h.model.behaviors.duplicate();
+                },
+            ),
             CanvasEntry::action("Disconnect all", Some("link"), None, |h, _, _| {
                 h.model.behaviors.unlink();
             }),
             CanvasEntry::Separator,
-            CanvasEntry::danger("Delete node", Some("trash"), Some("Del"), |h, _, _| {
-                h.model.behaviors.remove();
-            }),
+            CanvasEntry::danger(
+                "Delete node",
+                Some("trash"),
+                Some(ShortcutAction::DeleteNode),
+                |h, _, _| {
+                    h.model.behaviors.remove();
+                },
+            ),
         ]);
         return entries;
     }
@@ -256,40 +279,55 @@ fn build_canvas_entries(
 
     entries.push(CanvasEntry::Header {
         title: "ADD NODE".into(),
-        shortcut: Some("Shift+A"),
+        shortcut: Some(ShortcutAction::AddNode),
     });
     entries.extend(CATEGORIES.into_iter().map(CanvasEntry::Submenu));
     if menu.context {
         entries.extend([
             CanvasEntry::Separator,
-            CanvasEntry::action("Undo", Some("rotate_ccw"), Some("Ctrl+Z"), |h, _, _| {
-                h.model.behaviors.undo();
-                h.model.behaviors.view.cancel();
-            }),
+            CanvasEntry::action(
+                "Undo",
+                Some("rotate_ccw"),
+                Some(ShortcutAction::Undo),
+                |h, _, _| {
+                    h.model.behaviors.undo();
+                    h.model.behaviors.view.cancel();
+                },
+            ),
             CanvasEntry::action(
                 "Redo",
                 Some("rotate_cw"),
-                Some("Ctrl+Shift+Z"),
+                Some(ShortcutAction::Redo),
                 |h, _, _| {
                     h.model.behaviors.redo();
                     h.model.behaviors.view.cancel();
                 },
             ),
-            CanvasEntry::action("Fit all", Some("corner"), Some("F"), |h, _, _| {
-                h.model.behaviors.fit();
-                h.model.behaviors.view.cancel();
-            }),
+            CanvasEntry::action(
+                "Fit all",
+                Some("corner"),
+                Some(ShortcutAction::FitView),
+                |h, _, _| {
+                    h.model.behaviors.fit();
+                    h.model.behaviors.view.cancel();
+                },
+            ),
             CanvasEntry::action("Arrange nodes", Some("nodes"), None, |h, _, _| {
                 h.model.behaviors.arrange();
                 h.model.behaviors.view.cancel();
             }),
-            CanvasEntry::action("Save profiles", Some("check"), Some("Ctrl+S"), |h, _, _| {
-                h.model.behaviors.view.cancel();
-                match h.model.behaviors.save() {
-                    Ok(()) => h.model.succeed("Behavior profiles saved"),
-                    Err(err) => h.model.fail(err),
-                }
-            })
+            CanvasEntry::action(
+                "Save profiles",
+                Some("check"),
+                Some(ShortcutAction::SaveChanges),
+                |h, _, _| {
+                    h.model.behaviors.view.cancel();
+                    match h.model.behaviors.save() {
+                        Ok(()) => h.model.succeed("Behavior profiles saved"),
+                        Err(err) => h.model.fail(err),
+                    }
+                },
+            )
             .enabled(can_save),
         ]);
     }
@@ -301,7 +339,7 @@ mod tests {
     use glam::Vec2;
     use ozton_sim_core::behavior::Op;
 
-    use super::{build_canvas_entries, CanvasEntry};
+    use super::{build_canvas_entries, CanvasEntry, ShortcutAction};
     use crate::sim::behaviors::{
         self,
         graph::{self, Socket},
@@ -322,7 +360,7 @@ mod tests {
         e
     }
 
-    fn entry_summary(entries: &[CanvasEntry]) -> Vec<(String, Option<&'static str>)> {
+    fn entry_summary(entries: &[CanvasEntry]) -> Vec<(String, Option<ShortcutAction>)> {
         entries
             .iter()
             .map(|entry| match entry {
@@ -354,10 +392,10 @@ mod tests {
             vec![
                 (format!("H:{}", e.selected), None),
                 ("Edit properties".into(), None),
-                ("Duplicate".into(), Some("Shift+D")),
+                ("Duplicate".into(), Some(ShortcutAction::DuplicateNode)),
                 ("Disconnect all".into(), None),
                 ("---".into(), None),
-                ("Delete node".into(), Some("Del")),
+                ("Delete node".into(), Some(ShortcutAction::DeleteNode)),
             ]
         );
     }
@@ -378,7 +416,7 @@ mod tests {
             vec![
                 ("H:When".into(), None),
                 ("Disconnect socket".into(), None),
-                ("Add node…".into(), Some("Shift+A")),
+                ("Add node…".into(), Some(ShortcutAction::AddNode)),
             ]
         );
     }
@@ -398,18 +436,18 @@ mod tests {
         assert_eq!(
             summary,
             vec![
-                ("H:ADD NODE".into(), Some("Shift+A")),
+                ("H:ADD NODE".into(), Some(ShortcutAction::AddNode)),
                 ("C:Conditions".into(), None),
                 ("C:Game actions".into(), None),
                 ("C:Logic".into(), None),
                 ("C:Time & counters".into(), None),
                 ("C:Controller & checks".into(), None),
                 ("---".into(), None),
-                ("Undo".into(), Some("Ctrl+Z")),
-                ("Redo".into(), Some("Ctrl+Shift+Z")),
-                ("Fit all".into(), Some("F")),
+                ("Undo".into(), Some(ShortcutAction::Undo)),
+                ("Redo".into(), Some(ShortcutAction::Redo)),
+                ("Fit all".into(), Some(ShortcutAction::FitView)),
                 ("Arrange nodes".into(), None),
-                ("Save profiles".into(), Some("Ctrl+S")),
+                ("Save profiles".into(), Some(ShortcutAction::SaveChanges)),
             ]
         );
     }

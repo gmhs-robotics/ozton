@@ -169,6 +169,14 @@ impl Hub {
             panel = panel.child(self.h_splitter("term-resize", PanelTarget::Terminal, p, cx));
         }
         panel
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|hub, e: &MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    let items = hub.terminal_menu_items();
+                    hub.open_context_menu(e.position, items, w, cx);
+                }),
+            )
             .child(header)
             .children(progress)
             .children(shell)

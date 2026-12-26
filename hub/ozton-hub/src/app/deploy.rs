@@ -494,21 +494,21 @@ impl App {
 
     pub(crate) fn build_tooltip(&self) -> String {
         format!(
-            "Build and stage release firmware (slot {})  (Ctrl+Shift+B)",
+            "Build and stage release firmware (slot {})",
             self.deployment.slot
         )
     }
 
     pub(crate) fn upload_tooltip(&self) -> String {
         format!(
-            "Build and upload firmware to Brain slot {} without starting it  (Ctrl+Shift+U)",
+            "Build and upload firmware to Brain slot {} without starting it",
             self.deployment.slot
         )
     }
 
     pub(crate) fn run_tooltip(&self) -> String {
         format!(
-            "Build, upload to Brain slot {}, and immediately start the program  (Ctrl+Shift+R)",
+            "Build, upload to Brain slot {}, and immediately start the program",
             self.deployment.slot
         )
     }

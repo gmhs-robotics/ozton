@@ -137,12 +137,9 @@ impl Hub {
                             .text_color(p.muted)
                             .child("No staged builds yet"),
                     )
-                    .child(
-                        div()
-                            .text_size(ui_px(12.))
-                            .text_color(p.dim)
-                            .child("Use Build in the top toolbar (Ctrl+Shift+B) to compile and stage release firmware."),
-                    ),
+                    .child(div().text_size(ui_px(12.)).text_color(p.dim).child(
+                        "Use Build in the top toolbar to compile and stage release firmware.",
+                    )),
             );
         } else if visible.is_empty() {
             list = list.child(

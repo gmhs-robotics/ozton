@@ -10,13 +10,22 @@ impl App {
         let Some(tab) = self.field.tab_mut(id) else {
             return;
         };
-        let Source::Replay { run, index } = &tab.source else {
+        let Source::Replay { run, index, loader } = &tab.source else {
             return;
         };
+        let loading = loader.is_some();
         let (run, selected) = (Arc::clone(run), *index);
         ui.card_section("Recording diagnostics", false, |ui| {
             if ui.button("Export run report…") {
-                self.export_recording_report(&run);
+                if loading {
+                    self.fail("Wait for the recording to finish loading");
+                } else {
+                    self.export_recording_report(&run);
+                }
+            }
+            if loading {
+                ui.weak("Loading recording…");
+                return;
             }
             const SECTIONS: [&str; 5] = [
                 "Overview",

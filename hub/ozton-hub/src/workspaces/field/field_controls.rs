@@ -9,6 +9,7 @@ use ozton_sim_core::games::override_game::{
 
 use super::{viewport, Source};
 use crate::{
+    app::keybindings::{Keybindings, ShortcutAction},
     scene::{
         self,
         field_picking::{loader_live_height, nearest_alliance_loader, FieldPickTarget},
@@ -18,12 +19,11 @@ use crate::{
         loader_id_for, parse_override_details, plan_summary, station_name, FieldActionOutcome,
     },
     theme::{mono_font, ui_px, Palette},
-    ui::{
-        icons::icon_sized, segment, segments, tooltip, tooltip_with_kbd, Button, ButtonSize,
-    },
+    ui::{icons::icon_sized, segment, segments, tooltip, tooltip_with_kbd, Button, ButtonSize},
     workspaces::robot::project_point,
 };
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn overlay(
     pane: &viewport::Pane,
     id: u64,
@@ -31,6 +31,7 @@ pub(crate) fn overlay(
     size: [f32; 2],
     scale: f32,
     current_plan: Option<DropPlan>,
+    keybindings: &Keybindings,
     p: Palette,
     cx: &Context<Hub>,
 ) -> (Div, Vec<emath::Rect>) {
@@ -204,9 +205,11 @@ pub(crate) fn overlay(
 
     // 2. Subtle hover tag when hovering any 3D field element without an open popover/pill.
     if let Some(hover) = pane.sim_hover {
-        let already_pill = matches!(hover, FieldPickTarget::Loader(lid) if loader_pill_ids.contains(&lid));
+        let already_pill =
+            matches!(hover, FieldPickTarget::Loader(lid) if loader_pill_ids.contains(&lid));
         if popover_target != Some(hover) && !already_pill {
-            if let Some((tag, tag_rect)) = hover_tag(hover, details.as_ref(), matrix, rect, scale, p)
+            if let Some((tag, tag_rect)) =
+                hover_tag(hover, details.as_ref(), matrix, rect, scale, p)
             {
                 occupied.push(tag_rect);
                 layer = layer.child(tag);
@@ -221,6 +224,7 @@ pub(crate) fn overlay(
             target,
             details.as_ref(),
             current_plan.unwrap_or_default(),
+            keybindings,
             matrix,
             rect,
             scale,
@@ -307,6 +311,7 @@ fn anchored_popover(
     target: FieldPickTarget,
     details: Option<&Details>,
     plan: DropPlan,
+    keybindings: &Keybindings,
     matrix: glam::Mat4,
     rect: emath::Rect,
     scale: f32,
@@ -341,7 +346,7 @@ fn anchored_popover(
     let pop_rect = emath::Rect::from_min_size(emath::pos2(left, top), emath::vec2(est_w, est_h));
 
     let body = match target {
-        FieldPickTarget::Loader(lid) => loader_popover(id, lid, status, plan, p, cx),
+        FieldPickTarget::Loader(lid) => loader_popover(id, lid, status, plan, keybindings, p, cx),
         FieldPickTarget::Goal(goal) => goal_card(id, goal, details, p, cx),
         FieldPickTarget::Toggle(tid) => toggle_card(id, tid, details, p, cx),
     };
@@ -391,6 +396,7 @@ fn loader_popover(
     loader_id: LoaderId,
     status: Option<&Status>,
     plan: DropPlan,
+    keybindings: &Keybindings,
     p: Palette,
     cx: &Context<Hub>,
 ) -> Div {
@@ -481,43 +487,78 @@ fn loader_popover(
     // Lift mode SegmentedControl (Up / Down / Auto) + North/South quick switch
     let lift_bar = segments(p).w_full().children(
         [
-            (Lift::Up, "Up", "Raise loader", "R"),
-            (Lift::Down, "Down", "Lower loader", "R"),
-            (Lift::Auto, "Auto", "Restore automatic lift", "T"),
+            (
+                Lift::Up,
+                "Up",
+                "Raise loader",
+                ShortcutAction::ToggleLoaderLift,
+            ),
+            (
+                Lift::Down,
+                "Down",
+                "Lower loader",
+                ShortcutAction::ToggleLoaderLift,
+            ),
+            (
+                Lift::Auto,
+                "Auto",
+                "Restore automatic lift",
+                ShortcutAction::AutoLoaderLift,
+            ),
         ]
         .into_iter()
         .enumerate()
         .map(|(i, (lift, label, tip, kbd))| {
-            segment(("field-lift", id * 8 + i as u64), active_lift == lift, true, p)
-                .flex_1()
-                .child(label)
-                .tooltip(tooltip_with_kbd(tip, kbd, p))
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    cx.stop_propagation();
-                    hub.run_sim_field_action(id, move |sim| sim.send_override_lift(end, lift), cx);
-                }))
+            segment(
+                ("field-lift", id * 8 + i as u64),
+                active_lift == lift,
+                true,
+                p,
+            )
+            .flex_1()
+            .child(label)
+            .tooltip(tooltip_with_kbd(tip, keybindings.display_for(kbd), p))
+            .on_click(cx.listener(move |hub, _, _, cx| {
+                cx.stop_propagation();
+                hub.run_sim_field_action(id, move |sim| sim.send_override_lift(end, lift), cx);
+            }))
         }),
     );
 
     let station_switch = segments(p).w_full().children(
         [
-            (Loader::North, "North", "Select North loader", "1"),
-            (Loader::South, "South", "Select South loader", "2"),
+            (
+                Loader::North,
+                "North",
+                "Select North loader",
+                ShortcutAction::SelectNorthLoader,
+            ),
+            (
+                Loader::South,
+                "South",
+                "Select South loader",
+                ShortcutAction::SelectSouthLoader,
+            ),
         ]
         .into_iter()
         .enumerate()
         .map(|(i, (station, label, tip, kbd))| {
             let target_lid = loader_id_for(station, c.west);
-            segment(("field-station", id * 4 + i as u64), end == station, true, p)
-                .flex_1()
-                .min_h(ui_px(22.))
-                .text_size(ui_px(11.5))
-                .child(label)
-                .tooltip(tooltip_with_kbd(tip, kbd, p))
-                .on_click(cx.listener(move |hub, _, _, cx| {
-                    cx.stop_propagation();
-                    hub.select_sim_field_target(id, FieldPickTarget::Loader(target_lid), true, cx);
-                }))
+            segment(
+                ("field-station", id * 4 + i as u64),
+                end == station,
+                true,
+                p,
+            )
+            .flex_1()
+            .min_h(ui_px(22.))
+            .text_size(ui_px(11.5))
+            .child(label)
+            .tooltip(tooltip_with_kbd(tip, keybindings.display_for(kbd), p))
+            .on_click(cx.listener(move |hub, _, _, cx| {
+                cx.stop_propagation();
+                hub.select_sim_field_target(id, FieldPickTarget::Loader(target_lid), true, cx);
+            }))
         }),
     );
 
@@ -535,7 +576,10 @@ fn loader_popover(
                 .builder(("field-cancel-pending", id), p)
                 .size(ButtonSize::Sm)
                 .label(format!("Cancel {pending} pending"))
-                .tooltip_with_kbd("Cancel pending drops", "Shift+G")
+                .tooltip_with_kbd(
+                    "Cancel pending drops",
+                    keybindings.display_for(ShortcutAction::CancelLoaderDrop),
+                )
                 .into_div()
                 .w_full()
                 .on_click(cx.listener(move |hub, _, _, cx| {
@@ -663,17 +707,16 @@ fn loader_popover(
             .size(ButtonSize::Sm)
             .enabled(drop_enabled)
             .label(drop_label)
-            .tooltip_with_kbd("Drop current load plan", "G")
+            .tooltip_with_kbd(
+                "Drop current load plan",
+                keybindings.display_for(ShortcutAction::DropLoaderPlan),
+            )
             .into_div()
             .w_full()
             .when(drop_enabled, |el| {
                 el.on_click(cx.listener(move |hub, _, _, cx| {
                     cx.stop_propagation();
-                    hub.run_sim_field_action(
-                        id,
-                        move |sim| sim.drop_override_plan(Some(end)),
-                        cx,
-                    );
+                    hub.run_sim_field_action(id, move |sim| sim.drop_override_plan(Some(end)), cx);
                 }))
             }),
     );
@@ -690,13 +733,7 @@ fn loader_popover(
     content
 }
 
-fn goal_card(
-    id: u64,
-    goal: Goal,
-    details: Option<&Details>,
-    p: Palette,
-    cx: &Context<Hub>,
-) -> Div {
+fn goal_card(id: u64, goal: Goal, details: Option<&Details>, p: Palette, cx: &Context<Hub>) -> Div {
     let kind_color = match goal.kind {
         GoalKind::Red => p.red,
         GoalKind::Blue => p.blue,
@@ -733,12 +770,7 @@ fn goal_card(
         .flex_col()
         .gap_1()
         .child(info_row("Type", goal_kind_label(goal.kind), None, p))
-        .child(info_row(
-            "Height",
-            format!("{height_mm:.0} mm"),
-            None,
-            p,
-        ));
+        .child(info_row("Height", format!("{height_mm:.0} mm"), None, p));
 
     if let Some(details) = details {
         if let Some(quadrant) = goal.id.quadrant() {
@@ -766,7 +798,10 @@ fn goal_card(
         }
         rows = rows.child(info_row(
             "Field placed",
-            format!("{} pins · {} cups", details.placed_pins, details.placed_cups),
+            format!(
+                "{} pins · {} cups",
+                details.placed_pins, details.placed_cups
+            ),
             None,
             p,
         ));
@@ -893,12 +928,7 @@ fn nearby_loader_button(
         }))
 }
 
-fn info_row(
-    label: &str,
-    value: impl Into<SharedString>,
-    dot: Option<Rgba>,
-    p: Palette,
-) -> Div {
+fn info_row(label: &str, value: impl Into<SharedString>, dot: Option<Rgba>, p: Palette) -> Div {
     div()
         .flex()
         .items_center()
@@ -913,7 +943,9 @@ fn info_row(
                 .gap_1()
                 .font_family(mono_font())
                 .text_color(p.text)
-                .when_some(dot, |el, c| el.child(div().size(ui_px(6.)).rounded_full().bg(c)))
+                .when_some(dot, |el, c| {
+                    el.child(div().size(ui_px(6.)).rounded_full().bg(c))
+                })
                 .child(value.into()),
         )
 }

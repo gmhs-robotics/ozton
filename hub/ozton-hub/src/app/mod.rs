@@ -4,6 +4,7 @@ pub(crate) mod commands;
 pub(crate) mod deploy;
 pub(crate) mod feedback;
 pub(crate) mod journal;
+pub(crate) mod keybindings;
 pub(crate) mod live;
 pub(crate) mod preferences;
 pub(crate) mod project;
@@ -53,7 +54,7 @@ pub(crate) struct App {
     pub(crate) transition: Option<transition::Transition>,
     pub(crate) draining: bool,
     pub(crate) exit: bool,
-    pub(crate) open_settings_requested: bool,
+    pub(crate) open_settings_requested: Option<crate::workspaces::settings::SettingsSection>,
     pub(crate) command: Option<commands::QuickActions>,
     pub(crate) recordings: tasks::Runs,
     pub(crate) export: Option<tasks::export::Dialog>,

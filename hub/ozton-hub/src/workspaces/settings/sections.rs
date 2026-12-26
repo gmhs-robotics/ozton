@@ -1,8 +1,8 @@
-//! General, Workspace, Viewport & 3D, and Keybindings settings panels.
+//! General, Workspace, and Viewport & 3D settings panels.
 use gpui::{prelude::*, *};
 
 use super::primitives::{
-    kbd_cap, outline_btn, section_block, segmented_choices, setting_row, stepper_control,
+    outline_btn, path_row, section_block, segmented_choices, setting_row, stepper_control,
     toggle_switch,
 };
 use crate::{
@@ -10,6 +10,7 @@ use crate::{
         DEFAULT_INSPECTOR_WIDTH, DEFAULT_NAV_WIDTH, DEFAULT_ROBOT_INSPECTOR_WIDTH,
         DEFAULT_SPLIT_RATIO, DEFAULT_TERMINAL_HEIGHT,
     },
+    prefs_path,
     shell::Hub,
     theme::{ColorScheme, Palette},
 };
@@ -107,17 +108,15 @@ impl Hub {
                         p,
                         cx,
                         |hub| {
-                            let next = (hub.model.prefs.ui_scale() - 0.1).clamp(0.8, 2.0);
-                            hub.model.prefs.scale = Some((next * 10.0).round() / 10.0);
+                            hub.model.prefs.zoom_out();
                             hub.model.persist_preferences();
                         },
                         |hub| {
-                            let next = (hub.model.prefs.ui_scale() + 0.1).clamp(0.8, 2.0);
-                            hub.model.prefs.scale = Some((next * 10.0).round() / 10.0);
+                            hub.model.prefs.zoom_in();
                             hub.model.persist_preferences();
                         },
                         |hub| {
-                            hub.model.prefs.scale = None;
+                            hub.model.prefs.zoom_reset();
                             hub.model.persist_preferences();
                         },
                     ),
@@ -170,6 +169,26 @@ impl Hub {
             p,
         );
 
+        let prefs_file = prefs_path();
+        let prefs_dir = prefs_file
+            .parent()
+            .unwrap_or(prefs_file.as_path())
+            .to_path_buf();
+        let config_section = section_block(
+            "Configuration",
+            Some("All desktop preferences and keybindings are stored in one settings file."),
+            vec![path_row(
+                "path-prefs",
+                "Preferences file",
+                prefs_file,
+                prefs_dir,
+                hi == Some("storage-prefs"),
+                p,
+                cx,
+            )],
+            p,
+        );
+
         div()
             .flex()
             .flex_col()
@@ -178,6 +197,7 @@ impl Hub {
             .child(startup_section)
             .child(interface_section)
             .child(panels_section)
+            .child(config_section)
     }
 
     pub(super) fn render_workspace_settings(
@@ -384,6 +404,32 @@ impl Hub {
             p,
         );
 
+        let project_row = if let Some(root) = self.model.root().map(std::path::Path::to_path_buf) {
+            path_row(
+                "path-project",
+                "Active project folder",
+                root.clone(),
+                root,
+                hi == Some("storage-project"),
+                p,
+                cx,
+            )
+        } else {
+            setting_row(
+                "Active project folder",
+                "Open a robot project to inspect its folder location.",
+                hi == Some("storage-project"),
+                div()
+                    .text_size(crate::theme::ui_px(12.))
+                    .text_color(p.dim)
+                    .child("No project open"),
+                p,
+            )
+            .into_any_element()
+        };
+
+        let project_folder = section_block("Project folder", None, vec![project_row], p);
+
         div()
             .flex()
             .flex_col()
@@ -391,6 +437,7 @@ impl Hub {
             .gap_7()
             .child(dimensions)
             .child(reset)
+            .child(project_folder)
     }
 
     pub(super) fn render_viewport_settings(&self, p: Palette, cx: &Context<Self>) -> Div {
@@ -545,172 +592,6 @@ impl Hub {
             .gap_7()
             .child(camera_section)
             .child(rendering_section)
-    }
-
-    pub(super) fn render_keybindings_settings(&self, p: Palette) -> Div {
-        let hi = self.settings.highlighted_id == Some("keybindings-list");
-        let shortcut_row = |title: &'static str, desc: &'static str, keys: &[&'static str]| {
-            let caps = div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .children(keys.iter().map(|&k| kbd_cap(k, p)));
-            setting_row(title, desc, hi, caps, p).into_any_element()
-        };
-
-        let general = section_block(
-            "Workspace",
-            None,
-            vec![
-                shortcut_row(
-                    "Open Settings",
-                    "Open or close the Settings window.",
-                    &["Ctrl", ","],
-                ),
-                shortcut_row(
-                    "Quick Actions",
-                    "Search workspace pages and commands.",
-                    &["F1"],
-                ),
-                shortcut_row(
-                    "Command Palette",
-                    "Alternate shortcut for Quick Actions.",
-                    &["Ctrl", "K"],
-                ),
-                shortcut_row(
-                    "Open recording",
-                    "Browse and open a binary telemetry log.",
-                    &["Ctrl", "O"],
-                ),
-                shortcut_row(
-                    "Save changes",
-                    "Save robot settings and behavior profiles.",
-                    &["Ctrl", "S"],
-                ),
-                shortcut_row(
-                    "Close tab or project",
-                    "Close the active field tab or the current project.",
-                    &["Ctrl", "W"],
-                ),
-                shortcut_row(
-                    "Quit",
-                    "Finish recordings and close Ozton Hub.",
-                    &["Ctrl", "Q"],
-                ),
-                shortcut_row("Undo", "Undo a behavior edit.", &["Ctrl", "Z"]),
-                shortcut_row(
-                    "Redo",
-                    "Restore an undone behavior edit.",
-                    &["Ctrl", "Shift", "Z"],
-                ),
-                shortcut_row(
-                    "Toggle terminal",
-                    "Show or hide the bottom output console.",
-                    &["Ctrl", "`"],
-                ),
-                shortcut_row(
-                    "Dismiss overlay",
-                    "Close the active dialog, menu, or settings.",
-                    &["Esc"],
-                ),
-            ],
-            p,
-        );
-
-        let deploy = section_block(
-            "Firmware & Deploy",
-            None,
-            vec![
-                shortcut_row(
-                    "Build firmware",
-                    "Compile and stage a release artifact.",
-                    &["Ctrl", "Shift", "B"],
-                ),
-                shortcut_row(
-                    "Build & upload",
-                    "Transfer firmware to the active Brain slot.",
-                    &["Ctrl", "Shift", "U"],
-                ),
-                shortcut_row(
-                    "Build, upload & run",
-                    "Deploy and immediately start on the Brain.",
-                    &["Ctrl", "Shift", "R"],
-                ),
-                shortcut_row(
-                    "Run recording",
-                    "Open the latest recording session.",
-                    &["F5"],
-                ),
-            ],
-            p,
-        );
-
-        let viewport = section_block(
-            "Viewport & Replay",
-            None,
-            vec![
-                shortcut_row(
-                    "Play / Pause replay",
-                    "Toggle playback for recordings, stopped sims, and logs.",
-                    &["Space", "K"],
-                ),
-                shortcut_row(
-                    "Seek backward / forward",
-                    "Jump 5 seconds (hold Shift for 1 second).",
-                    &["J", "L"],
-                ),
-                shortcut_row(
-                    "Step one sample",
-                    "Pause and move to the previous or next logged timestamp.",
-                    &[",", "."],
-                ),
-                shortcut_row(
-                    "Playback speed",
-                    "Step playback rate between 0.25× and 4×.",
-                    &["[", "]"],
-                ),
-                shortcut_row(
-                    "Jump to start",
-                    "Move the replay cursor to 00:00.00.",
-                    &["0"],
-                ),
-                shortcut_row(
-                    "Jump to end / live",
-                    "Skip to the end, or resume live tail when streaming.",
-                    &["End"],
-                ),
-                shortcut_row(
-                    "Fit field in view",
-                    "Reframe the camera around the entire field.",
-                    &["F"],
-                ),
-                shortcut_row(
-                    "Reset camera",
-                    "Restore default orthographic azimuth and pitch.",
-                    &["Home"],
-                ),
-                shortcut_row(
-                    "Orbit camera",
-                    "Rotate camera in 15° steps (Ctrl: 5°, Shift: 90°).",
-                    &["Arrows"],
-                ),
-                shortcut_row(
-                    "Pan camera",
-                    "Slide the viewport focus laterally.",
-                    &["Ctrl", "Shift", "Arrows"],
-                ),
-            ],
-            p,
-        );
-
-        div()
-            .flex()
-            .flex_col()
-            .w_full()
-            .gap_7()
-            .child(general)
-            .child(deploy)
-            .child(viewport)
     }
 
     pub(super) fn mark_all_viewports_dirty(&mut self) {

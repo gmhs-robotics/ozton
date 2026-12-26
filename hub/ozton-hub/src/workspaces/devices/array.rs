@@ -1,0 +1,414 @@
+//! Paired iPhone publisher cards and Combined Multi-iPhone Array fusion controls.
+use gpui::{prelude::*, *};
+
+use super::status_pill;
+use crate::{
+    companion::{self, fusion},
+    shell::{Hub, Page},
+    theme::{mono_font, ui_px, Palette},
+    ui::{icons::icon, Button, ButtonSize, Card, Checkbox},
+};
+
+impl Hub {
+    pub(super) fn iphone_publishers_row(&self, p: Palette, cx: &Context<Self>) -> Div {
+        let publishers = self.model.field.publishers();
+        let devices = &self.model.field.devices;
+        let locked_selection = devices.is_recording() || devices.is_fusing();
+
+        let container = div().flex().flex_col().gap_2p5().px_4().py_3p5().child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(ui_px(12.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(format!("Paired & Active iPhones ({})", publishers.len())),
+                )
+                .child(
+                    div()
+                        .text_size(ui_px(11.5))
+                        .text_color(p.dim)
+                        .child("Check 2+ iPhones to combine into a fused array"),
+                ),
+        );
+
+        if publishers.is_empty() {
+            let msg = if self.model.field.listener().is_some() {
+                "Waiting for iPhone companion publishers. Start streaming field poses from the Ozton iOS app."
+            } else {
+                "Start the private companion listener above to discover and pair iPhones."
+            };
+            return container.child(div().text_size(ui_px(12.5)).text_color(p.muted).child(msg));
+        }
+
+        let mut list = div().flex().flex_col().gap_2();
+        for (idx, (publisher, camera)) in publishers.iter().enumerate() {
+            let selected = devices.is_selected(publisher);
+            let active = camera.active();
+            let stale_pose = camera
+                .pose
+                .as_ref()
+                .is_none_or(|sample| sample.received.elapsed() >= companion::STALE_AFTER);
+            let recording = camera.recording_enabled();
+            let reference = camera.current_reference();
+
+            let (state_text, state_color) = if recording {
+                ("Recording", p.red)
+            } else if active && !stale_pose {
+                ("Active", p.green)
+            } else if active {
+                ("Stale", p.yellow)
+            } else {
+                ("Idle", p.dim)
+            };
+
+            let lock_text = match reference {
+                Some(r) => format!("Tag {} locked", r.tag_id),
+                None => "No AprilTag lock".to_owned(),
+            };
+            let lock_color = if reference.is_some() { p.green } else { p.dim };
+
+            let pose_text = match reference {
+                Some(r) => format!(
+                    "X {:.3} m · Y {:.3} m · {:.1}° · {:.0}% conf · {:.2} px RMSE",
+                    r.x_m,
+                    r.y_m,
+                    r.heading_rad.to_degrees(),
+                    r.confidence * 100.0,
+                    r.reprojection_rmse_px
+                ),
+                None => match &camera.pose {
+                    Some(sample) => format!(
+                        "Cam ({:.2}, {:.2}) m · {:.0}° — waiting for robot tag",
+                        sample.value.x_m,
+                        sample.value.y_m,
+                        sample.value.heading_rad.to_degrees()
+                    ),
+                    None => "Connected — waiting for pose stream".to_owned(),
+                },
+            };
+
+            let pub_for_toggle = publisher.clone();
+            let pub_for_open = publisher.clone();
+
+            list = list.child(
+                Card::new(p)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .px_3p5()
+                            .py_2p5()
+                            .bg(p.bg)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(ui_px(240.))
+                                    .flex()
+                                    .items_start()
+                                    .gap_2p5()
+                                    .child(
+                                        Checkbox::new(("devices-phone-check", idx), selected, p)
+                                            .enabled(!locked_selection)
+                                            .into_div()
+                                            .when(!locked_selection, |el| {
+                                                el.on_click(cx.listener(move |hub, _, _, cx| {
+                                                    hub.model
+                                                        .field
+                                                        .devices
+                                                        .toggle_camera(&pub_for_toggle);
+                                                    cx.notify();
+                                                }))
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_wrap()
+                                                    .items_center()
+                                                    .gap_2()
+                                                    .child(
+                                                        div()
+                                                            .text_size(ui_px(13.))
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_color(p.text)
+                                                            .child(publisher.clone()),
+                                                    )
+                                                    .child(status_pill(state_text, state_color, p))
+                                                    .child(status_pill(lock_text, lock_color, p)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .font_family(mono_font())
+                                                    .text_size(ui_px(11.5))
+                                                    .text_color(p.muted)
+                                                    .truncate()
+                                                    .child(pose_text),
+                                            ),
+                                    ),
+                            )
+                            .child(
+                                Button::Secondary
+                                    .render_sized(
+                                        ("devices-phone-open", idx),
+                                        ButtonSize::Sm,
+                                        true,
+                                        p,
+                                    )
+                                    .child(icon("field", p.accent))
+                                    .child("Open in Field")
+                                    .on_click(cx.listener(move |hub, _, w, cx| {
+                                        hub.model.field.open_phone(pub_for_open.clone());
+                                        hub.model.page = Page::Field;
+                                        hub.focus.focus(w, cx);
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .into_div(),
+            );
+        }
+
+        container.child(list)
+    }
+
+    pub(super) fn iphone_combined_array_row(&self, p: Palette, cx: &Context<Self>) -> Div {
+        let field = &self.model.field;
+        let devices = &field.devices;
+        let selected = fusion::normalize_selection(&devices.selected_cameras);
+        let is_recording = devices.is_recording();
+        let is_fusing = devices.is_fusing();
+        let has_project = field.companion_project().is_some();
+        let listener_running = field.listener().is_some();
+
+        let mut panel = div().flex().flex_col().gap_3().px_4().py_3p5().child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(icon("layers", p.accent))
+                        .child(
+                            div()
+                                .text_size(ui_px(13.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.text)
+                                .child("Combined Multi-iPhone Array"),
+                        ),
+                )
+                .child(status_pill(
+                    format!("{} selected", selected.len()),
+                    if selected.len() >= 2 { p.accent } else { p.dim },
+                    p,
+                )),
+        );
+
+        if selected.len() < 2 {
+            panel = panel.child(
+                div()
+                    .text_size(ui_px(12.5))
+                    .text_color(p.muted)
+                    .child("Select 2 or more iPhones above to view a live fused field pose, open a combined Field viewport, or record and fuse synchronized .log runs."),
+            );
+        } else {
+            let fused = fusion::fuse_cameras(field.publishers(), &selected);
+            let (lock_badge, lock_color, readout_line, contrib_line) = match &fused {
+                Some(f) => {
+                    let count = f.contributors.len();
+                    let badge = format!("{count}/{} cameras locked", f.total_selected);
+                    let color = if count >= 2 { p.green } else { p.yellow };
+                    let readout = format!(
+                        "X {:.3} m · Y {:.3} m · Heading {:.1}° · Quality {:.0}% · {:.2} px RMSE",
+                        f.x_m,
+                        f.y_m,
+                        f.heading_rad.to_degrees(),
+                        f.confidence * 100.0,
+                        f.reprojection_rmse_px
+                    );
+                    let contrib = format!("Contributing: {}", f.contributors.join(", "));
+                    (badge, color, readout, contrib)
+                }
+                None => (
+                    format!("0/{} cameras locked", selected.len()),
+                    p.dim,
+                    "Waiting for at least one selected iPhone to lock onto the robot AprilTag."
+                        .to_owned(),
+                    format!("Selected: {}", selected.join(", ")),
+                ),
+            };
+
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1p5()
+                    .p_3()
+                    .rounded_lg()
+                    .bg(p.bg)
+                    .border_1()
+                    .border_color(p.border)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(ui_px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(p.text)
+                                    .child("Live Fused Robot Pose"),
+                            )
+                            .child(status_pill(lock_badge, lock_color, p)),
+                    )
+                    .child(
+                        div()
+                            .font_family(mono_font())
+                            .text_size(ui_px(12.5))
+                            .text_color(if fused.is_some() { p.text } else { p.muted })
+                            .child(readout_line),
+                    )
+                    .child(
+                        div()
+                            .text_size(ui_px(11.5))
+                            .text_color(p.dim)
+                            .child(contrib_line),
+                    ),
+            );
+
+            let selected_for_view = selected.clone();
+            let can_record = listener_running && has_project && !is_fusing;
+
+            let record_btn = if is_fusing {
+                Button::Secondary
+                    .render("devices-combined-fusing", false, p)
+                    .child(icon("layers", p.muted))
+                    .child("Fusing recordings…")
+            } else if is_recording {
+                Button::Destructive
+                    .render("devices-combined-stop", true, p)
+                    .child(icon("stop", p.on_danger))
+                    .child("Stop & Fuse Recording")
+                    .on_click(cx.listener(|hub, _, _, cx| {
+                        match hub.model.field.stop_and_fuse_combined_recording() {
+                            Ok(()) => hub.model.notify("Stopping cameras and fusing recordings…"),
+                            Err(err) => hub.model.fail(err),
+                        }
+                        cx.notify();
+                    }))
+            } else {
+                Button::Primary
+                    .render("devices-combined-start", can_record, p)
+                    .child(icon("record", p.on_action))
+                    .child("Start Combined Recording")
+                    .on_click(cx.listener(|hub, _, _, cx| {
+                        match hub.model.field.start_combined_recording() {
+                            Ok(count) => hub.model.succeed(format!(
+                                "Started synchronized recording on {count} iPhone(s)"
+                            )),
+                            Err(err) => hub.model.fail(err),
+                        }
+                        cx.notify();
+                    }))
+            };
+
+            let open_combined_btn = Button::Secondary
+                .render("devices-open-combined-field", true, p)
+                .child(icon("field", p.accent))
+                .child("Open Combined View in Field")
+                .on_click(cx.listener(move |hub, _, w, cx| {
+                    hub.model
+                        .field
+                        .open_combined_phones(selected_for_view.clone());
+                    hub.model.page = Page::Field;
+                    hub.focus.focus(w, cx);
+                    cx.notify();
+                }));
+
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(record_btn)
+                    .child(open_combined_btn),
+            );
+        }
+
+        if let Some(err) = &devices.last_fusion_error {
+            panel = panel.child(
+                div()
+                    .text_size(ui_px(12.))
+                    .text_color(p.red)
+                    .child(format!("Fusion error: {err}")),
+            );
+        }
+
+        if let Some(path) = &devices.last_fused_recording {
+            let path_for_open = path.clone();
+            let display = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            panel = panel.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .bg(p.bg)
+                    .border_1()
+                    .border_color(p.border)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .text_size(ui_px(12.))
+                            .text_color(p.muted)
+                            .child(icon("check", p.green))
+                            .child(format!("Last fused recording: {display}")),
+                    )
+                    .child(
+                        Button::Quiet
+                            .render("devices-open-last-fused", true, p)
+                            .child(icon("record", p.accent))
+                            .child("Open in Field")
+                            .on_click(cx.listener(move |hub, _, _, cx| {
+                                hub.model.load_run(path_for_open.clone());
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+
+        panel
+    }
+}

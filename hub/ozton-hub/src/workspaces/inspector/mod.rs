@@ -103,7 +103,11 @@ impl LiveTraceMonitor {
         *self = Self::default();
     }
 
-    fn update(&mut self, sim: &Sim, span_count: usize) -> LiveTraceSummary {
+    fn update(
+        &mut self,
+        status: Option<&crate::sim::SimStatus>,
+        span_count: usize,
+    ) -> LiveTraceSummary {
         let now = Instant::now();
         if let Some(prev) = self.last_frame {
             let dt = prev.elapsed().as_secs_f32();
@@ -121,7 +125,7 @@ impl LiveTraceMonitor {
         let base = *self.base_spans.get_or_insert(span_count);
         self.summary.spans_observed = span_count.saturating_sub(base);
 
-        if let Some(stats) = sim.status().and_then(|st| st.stats) {
+        if let Some(stats) = status.and_then(|st| st.stats.as_ref()) {
             self.summary.sim_step_us = stats.sim_step_us;
             self.summary.realtime_ratio = stats.realtime_ratio;
             if stats.time_us != self.last_sim_time_us {
@@ -143,10 +147,10 @@ pub(super) struct TechInspectorWindow {
     live_trace: LiveTraceMonitor,
     cached_key: Option<(Option<u64>, usize, u64)>,
     cached: Option<Arc<SessionAnalysis>>,
-    pub(super) trace_ui: trace::TraceUiState,
-    pub(super) state_ui: state::StateUiState,
-    pub(super) console_ui: console::ConsoleUiState,
-    pub(super) profiler_ui: profiler::ProfilerUiState,
+    trace_ui: trace::TraceUiState,
+    state_ui: state::StateUiState,
+    console_ui: console::ConsoleUiState,
+    profiler_ui: profiler::ProfilerUiState,
 }
 
 impl TechInspectorWindow {
@@ -233,6 +237,8 @@ struct Snapshot {
     session: Option<Arc<Session>>,
     score: Option<ozton_sim_core::ScoreRecord>,
     is_live_sim: bool,
+    sim_status: Option<crate::sim::SimStatus>,
+    sim_view: Option<Arc<crate::sim::SimView>>,
     preview: Option<Div>,
 }
 
@@ -257,9 +263,17 @@ impl Render for TechInspectorWindow {
                 Some(Data::Telemetry(d)) => (d.session.clone(), d.score(&t.replay)),
                 _ => (None, None),
             });
-            let is_live_sim = tab.is_some_and(|t| {
-                matches!(&t.source, Source::Simulation(sim) if sim.running())
+            let sim = tab.and_then(|tab| match &tab.source {
+                Source::Simulation(sim) => Some(sim.as_ref()),
+                _ => None,
             });
+            let is_live_sim = sim.is_some_and(Sim::running);
+            let sim_status = sim.and_then(Sim::status);
+            let sim_view = if active_tab == InspectorTab::Profiler {
+                sim.and_then(Sim::view)
+            } else {
+                None
+            };
             let preview = if active_tab == InspectorTab::State {
                 tab.and_then(|tab| {
                     hub.inspector_preview
@@ -276,13 +290,15 @@ impl Render for TechInspectorWindow {
                 session,
                 score,
                 is_live_sim,
+                sim_status,
+                sim_view,
                 preview,
             }
         });
 
         let Ok(snap) = snapshot else {
             window.remove_window();
-            return div();
+            return div().into_any_element();
         };
 
         let p = snap.p;
@@ -298,19 +314,7 @@ impl Render for TechInspectorWindow {
 
         let live_trace_summary = if self.debug_trace && snap.is_live_sim {
             let span_count = analysis.as_ref().map_or(0, |a| a.trace.spans.len());
-            self.owner
-                .read_with(cx, |hub, _| {
-                    let sim = snap
-                        .tab_id
-                        .and_then(|id| hub.model.field.tabs.iter().find(|t| t.id == id))
-                        .and_then(|t| match &t.source {
-                            Source::Simulation(s) => Some(s.as_ref()),
-                            _ => None,
-                        })?;
-                    Some(self.live_trace.update(sim, span_count))
-                })
-                .ok()
-                .flatten()
+            Some(self.live_trace.update(snap.sim_status.as_ref(), span_count))
         } else {
             None
         };
@@ -320,7 +324,7 @@ impl Render for TechInspectorWindow {
         for (tab_kind, glyph, label, shortcut) in InspectorTab::ALL {
             let this = this_weak.clone();
             let item = TabItem::new(
-                ("devtools-tab", label),
+                format!("devtools-tab-{label}"),
                 label,
                 active_tab == tab_kind,
                 p,
@@ -450,21 +454,11 @@ impl Render for TechInspectorWindow {
                     cx,
                 ),
                 InspectorTab::State => {
-                    let hub_read = self.owner.upgrade();
-                    let sim_ref = hub_read.as_ref().map(|e| e.read(cx));
-                    let sim = sim_ref.as_ref().and_then(|hub| {
-                        snap.tab_id
-                            .and_then(|id| hub.model.field.tabs.iter().find(|t| t.id == id))
-                            .and_then(|t| match &t.source {
-                                Source::Simulation(s) => Some(s.as_ref()),
-                                _ => None,
-                            })
-                    });
                     state::render_state_tab(
                         session,
                         snap.t,
                         snap.score.as_ref(),
-                        sim,
+                        snap.sim_status.as_ref(),
                         snap.preview,
                         &mut self.state_ui,
                         this_weak,
@@ -485,21 +479,12 @@ impl Render for TechInspectorWindow {
                     cx,
                 ),
                 InspectorTab::Profiler => {
-                    let hub_read = self.owner.upgrade();
-                    let sim_ref = hub_read.as_ref().map(|e| e.read(cx));
-                    let sim = sim_ref.as_ref().and_then(|hub| {
-                        snap.tab_id
-                            .and_then(|id| hub.model.field.tabs.iter().find(|t| t.id == id))
-                            .and_then(|t| match &t.source {
-                                Source::Simulation(s) => Some(s.as_ref()),
-                                _ => None,
-                            })
-                    });
                     profiler::render_profiler_tab(
                         &analysis.profile,
                         &analysis.faults,
                         &analysis.trace,
-                        sim,
+                        snap.sim_status.as_ref(),
+                        snap.sim_view.as_deref(),
                         live_trace_summary.as_ref(),
                         snap.tab_id,
                         &mut self.profiler_ui,
@@ -553,6 +538,7 @@ impl Render for TechInspectorWindow {
             }))
             .child(tab_bar)
             .child(body)
+            .into_any_element()
     }
 }
 

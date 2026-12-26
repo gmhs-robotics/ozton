@@ -1,4 +1,8 @@
 use super::*;
+use crate::app::{
+    keybindings::{Keybindings, ShortcutAction},
+    preferences::Preferences,
+};
 mod replay;
 
 #[derive(Default)]
@@ -15,28 +19,33 @@ impl Keys {
 }
 
 fn sim_field_key(
+    bindings: &Keybindings,
     key: &Keystroke,
     is_held: bool,
 ) -> Option<crate::sim::field_actions::SimFieldKey> {
     use ozton_sim_core::games::override_game::loaders::Loader;
 
     use crate::sim::field_actions::SimFieldKey;
+
     if is_held {
         return None;
     }
-    let m = key.modifiers;
-    if m.control || m.platform || m.alt {
-        return None;
-    }
-    match (key.key.as_str(), m.shift) {
-        ("1", false) => Some(SimFieldKey::SelectLoader(Loader::North)),
-        ("2", false) => Some(SimFieldKey::SelectLoader(Loader::South)),
-        ("r", false) => Some(SimFieldKey::ToggleLift),
-        ("t", false) => Some(SimFieldKey::AutoLift),
-        ("g", false) => Some(SimFieldKey::DropPlan),
-        ("g", true) => Some(SimFieldKey::CancelPending),
-        _ => None,
-    }
+    [
+        (
+            ShortcutAction::SelectNorthLoader,
+            SimFieldKey::SelectLoader(Loader::North),
+        ),
+        (
+            ShortcutAction::SelectSouthLoader,
+            SimFieldKey::SelectLoader(Loader::South),
+        ),
+        (ShortcutAction::ToggleLoaderLift, SimFieldKey::ToggleLift),
+        (ShortcutAction::AutoLoaderLift, SimFieldKey::AutoLift),
+        (ShortcutAction::DropLoaderPlan, SimFieldKey::DropPlan),
+        (ShortcutAction::CancelLoaderDrop, SimFieldKey::CancelPending),
+    ]
+    .into_iter()
+    .find_map(|(binding, action)| bindings.matches(binding, key).then_some(action))
 }
 
 fn rotation_step(modifiers: Modifiers) -> f32 {
@@ -58,9 +67,83 @@ impl Hub {
         })
     }
 
+    pub(crate) fn apply_ui_zoom(
+        &mut self,
+        window: &mut Window,
+        adjust: impl FnOnce(&mut Preferences) -> f32,
+        cx: &mut Context<Self>,
+    ) {
+        let scale = adjust(&mut self.model.prefs);
+        window.set_rem_size(crate::theme::ui_rem_size(scale));
+        self.model.persist_preferences();
+        cx.notify();
+    }
+
+    pub(crate) fn try_handle_zoom_shortcut(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        allow_unmodified: bool,
+    ) -> bool {
+        if event.is_held {
+            return false;
+        }
+        let k = &event.keystroke;
+        let kb = &self.model.prefs.keybindings;
+        for (action, adjust) in [
+            (
+                ShortcutAction::UiZoomIn,
+                Preferences::zoom_in as fn(&mut Preferences) -> f32,
+            ),
+            (
+                ShortcutAction::UiZoomOut,
+                Preferences::zoom_out as fn(&mut Preferences) -> f32,
+            ),
+            (
+                ShortcutAction::UiZoomReset,
+                Preferences::zoom_reset as fn(&mut Preferences) -> f32,
+            ),
+        ] {
+            let combo = kb.get(action);
+            if (allow_unmodified || combo.has_modifier()) && combo.matches(k) {
+                self.apply_ui_zoom(window, adjust, cx);
+                return true;
+            }
+        }
+        false
+    }
+
     pub(crate) fn viewport_key(&mut self, id: u64, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let key = &event.keystroke;
-        if self.model.modal_open() || key.modifiers.alt || key.modifiers.platform {
+        if self.model.modal_open() {
+            return;
+        }
+        if self
+            .model
+            .prefs
+            .keybindings
+            .matches(ShortcutAction::FitView, key)
+        {
+            if !event.is_held {
+                self.camera(id, |r, _, _| r.fit_view());
+                cx.notify();
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if self
+            .model
+            .prefs
+            .keybindings
+            .matches(ShortcutAction::ResetCamera, key)
+        {
+            self.camera(id, |r, _, _| r.reset_camera());
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if key.modifiers.alt || key.modifiers.platform {
             return;
         }
         let direction = match key.key.as_str() {
@@ -68,20 +151,6 @@ impl Hub {
             "right" => emath::vec2(1., 0.),
             "up" => emath::vec2(0., -1.),
             "down" => emath::vec2(0., 1.),
-            "f" if !key.modifiers.modified() => {
-                if !event.is_held {
-                    self.camera(id, |r, _, _| r.fit_view());
-                    cx.notify();
-                }
-                cx.stop_propagation();
-                return;
-            }
-            "home" if !key.modifiers.modified() => {
-                self.camera(id, |r, _, _| r.reset_camera());
-                cx.stop_propagation();
-                cx.notify();
-                return;
-            }
             _ => return,
         };
         self.camera(id, |r, bounds, field| {
@@ -102,6 +171,7 @@ impl Hub {
             cx.notify();
         }
     }
+
     pub(crate) fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.handle_settings_key(e, window, cx) {
             return;
@@ -116,21 +186,47 @@ impl Hub {
             }
             return;
         }
-        if (k.modifiers.control || k.modifiers.platform) && k.key == "`" && !self.model.modal_open()
-        {
-            if !e.is_held {
-                self.model.terminal.toggle();
-                self.focus.focus(window, cx);
-                cx.notify();
+        let viewport_focused = self.viewport_focused(window);
+        let workspace_focused = self.focus.is_focused(window) || viewport_focused;
+
+        if !self.model.modal_open() && !self.model.creating_project() {
+            let term_combo = self
+                .model
+                .prefs
+                .keybindings
+                .get(ShortcutAction::ToggleTerminal);
+            if (workspace_focused || term_combo.has_modifier()) && term_combo.matches(k) {
+                if !e.is_held {
+                    self.model.terminal.toggle();
+                    self.focus.focus(window, cx);
+                    cx.notify();
+                }
+                cx.stop_propagation();
+                return;
             }
-            cx.stop_propagation();
-            return;
+            if self.try_handle_zoom_shortcut(e, window, cx, workspace_focused) {
+                cx.stop_propagation();
+                return;
+            }
+            let settings_combo = self
+                .model
+                .prefs
+                .keybindings
+                .get(ShortcutAction::OpenSettings);
+            if !e.is_held
+                && (workspace_focused || settings_combo.has_modifier())
+                && settings_combo.matches(k)
+            {
+                self.toggle_settings(window, cx);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
         }
         if self.model.creating_project() {
             cx.stop_propagation();
             return;
         }
-        let viewport_focused = self.viewport_focused(window);
         let m = &mut self.model;
         if k.key == "escape" {
             if m.page == Page::Field {
@@ -168,7 +264,7 @@ impl Hub {
             m.robot_ui.clear_modes();
             self.focus.focus(window, cx);
         }
-        if !(self.focus.is_focused(window) || viewport_focused) || m.modal_open() {
+        if !workspace_focused || m.modal_open() {
             return;
         }
         self.keys.pressed.insert(k.key.clone());
@@ -181,64 +277,90 @@ impl Hub {
                 }
             }
         }
-        let m = &mut self.model;
         if !e.is_held {
-            match (k.modifiers.control || k.modifiers.platform, k.key.as_str()) {
-                (true, ",") => {
-                    self.toggle_settings(window, cx);
-                    cx.notify();
-                    return;
+            let kb = self.model.prefs.keybindings.clone();
+            if kb.matches(ShortcutAction::QuickActions, k)
+                || kb.matches(ShortcutAction::CommandPalette, k)
+            {
+                self.model.open_quick_actions();
+            } else if kb.matches(ShortcutAction::OpenRecording, k) {
+                if !self.model.recordings.busy() {
+                    self.model.open_recording();
                 }
-                (false, "f1") | (true, "p" | "k") => m.open_quick_actions(),
-                (true, "o") if !m.recordings.busy() => m.open_recording(),
-                (true, "q") => m.request_close(),
-                (true, "w") => match (m.page, m.field.active) {
-                    (Page::Field, Some(id)) => m.field.close(id),
-                    _ if m.project.is_some() => m.close_project(),
+            } else if kb.matches(ShortcutAction::SaveChanges, k) {
+                if self.model.has_changes() {
+                    self.model.save_changes();
+                }
+            } else if kb.matches(ShortcutAction::CloseTabOrProject, k) {
+                match (self.model.page, self.model.field.active) {
+                    (Page::Field, Some(id)) => self.model.field.close(id),
+                    _ if self.model.project.is_some() => self.model.close_project(),
                     _ => {}
-                },
-                (false, "f5") if m.project.is_some() => m.run_recording(),
-                (true, "b") if k.modifiers.shift && m.build_blocked().is_none() => m.start_build(),
-                (true, "u") if k.modifiers.shift && m.pipeline_blocked().is_none() => {
-                    m.start_upload()
                 }
-                (true, "r") if k.modifiers.shift && m.pipeline_blocked().is_none() => m.start_run(),
-                (true, "s") if m.has_changes() => {
-                    m.save_changes();
+            } else if kb.matches(ShortcutAction::Quit, k) {
+                self.model.request_close();
+            } else if kb.matches(ShortcutAction::ToggleInspector, k) {
+                self.toggle_inspector();
+            } else if kb.matches(ShortcutAction::InspectRobot, k) {
+                self.open_tech_inspector(cx);
+            } else if kb.matches(ShortcutAction::BuildFirmware, k) {
+                if self.model.build_blocked().is_none() {
+                    self.model.start_build();
                 }
-                (true, "z") if m.page == Page::Behaviors && !k.modifiers.shift => {
-                    m.behaviors.undo()
+            } else if kb.matches(ShortcutAction::UploadFirmware, k) {
+                if self.model.pipeline_blocked().is_none() {
+                    self.model.start_upload();
                 }
-                (true, "y" | "z") if m.page == Page::Behaviors => m.behaviors.redo(),
-                (false, "delete" | "backspace") if m.page == Page::Behaviors => {
-                    m.behaviors.remove()
+            } else if kb.matches(ShortcutAction::RunFirmware, k) {
+                if self.model.pipeline_blocked().is_none() {
+                    self.model.start_run();
                 }
-                (false, "d") if k.modifiers.shift && m.page == Page::Behaviors => {
-                    m.behaviors.duplicate()
+            } else if kb.matches(ShortcutAction::RunRecording, k) {
+                if self.model.project.is_some() {
+                    self.model.run_recording();
                 }
-                (false, "home" | "f") if m.page == Page::Behaviors => m.behaviors.fit(),
-                (false, "a")
-                    if k.modifiers.shift
-                        && m.page == Page::Behaviors
-                        && !m.behaviors.name.is_empty() =>
+            } else if self.model.page == Page::Behaviors {
+                if kb.matches(ShortcutAction::Undo, k) {
+                    self.model.behaviors.undo();
+                } else if kb.matches(ShortcutAction::Redo, k) {
+                    self.model.behaviors.redo();
+                } else if kb.matches(ShortcutAction::AddNode, k)
+                    && !self.model.behaviors.name.is_empty()
                 {
-                    let view = &mut m.behaviors.view;
-                    view.open_menu(view.local(window.mouse_position()))
+                    let view = &mut self.model.behaviors.view;
+                    view.open_menu(view.local(window.mouse_position()));
+                } else if kb.matches(ShortcutAction::DuplicateNode, k) {
+                    self.model.behaviors.duplicate();
+                } else if kb.matches(ShortcutAction::DeleteNode, k)
+                    || (kb.is_default(ShortcutAction::DeleteNode)
+                        && !k.modifiers.modified()
+                        && k.key == "backspace")
+                {
+                    self.model.behaviors.remove();
+                } else if kb.matches(ShortcutAction::FitView, k)
+                    || kb.matches(ShortcutAction::ResetCamera, k)
+                {
+                    self.model.behaviors.fit();
                 }
-                (false, "home") => {
-                    let id = if m.page == Page::Robot {
-                        0
-                    } else {
-                        m.field.active.unwrap_or(0)
-                    };
-                    if let Some(r) = m.replay(id) {
-                        r.reset_camera();
-                    }
-                    if let Some(v) = self.views.get_mut(&id) {
-                        v.dirty = true;
-                    }
+            } else if kb.matches(ShortcutAction::FitView, k) {
+                let id = if self.model.page == Page::Robot {
+                    0
+                } else {
+                    self.model.field.active.unwrap_or(0)
+                };
+                self.camera(id, |r, _, _| r.fit_view());
+            } else if kb.matches(ShortcutAction::ResetCamera, k) {
+                let id = if self.model.page == Page::Robot {
+                    0
+                } else {
+                    self.model.field.active.unwrap_or(0)
+                };
+                if let Some(r) = self.model.replay(id) {
+                    r.reset_camera();
                 }
-                _ => {}
+                if let Some(v) = self.views.get_mut(&id) {
+                    v.dirty = true;
+                }
             }
         }
         cx.notify();
@@ -253,7 +375,11 @@ impl Hub {
         if self.model.modal_open() {
             return false;
         }
-        let Some(action) = sim_field_key(&event.keystroke, event.is_held) else {
+        let Some(action) = sim_field_key(
+            &self.model.prefs.keybindings,
+            &event.keystroke,
+            event.is_held,
+        ) else {
             return false;
         };
         let result = self.model.field.tab_mut(id).and_then(|tab| {
@@ -283,7 +409,7 @@ mod tests {
     use gpui::{Keystroke, Modifiers};
     use ozton_sim_core::games::override_game::loaders::Loader;
 
-    use super::sim_field_key;
+    use super::{sim_field_key, Keybindings};
     use crate::sim::field_actions::SimFieldKey;
 
     fn stroke(key: &str, shift: bool, control: bool, alt: bool) -> Keystroke {
@@ -302,35 +428,47 @@ mod tests {
 
     #[test]
     fn maps_live_sim_loader_keys_without_conflicting_with_driver_controls() {
+        let bindings = Keybindings::default();
         assert_eq!(
-            sim_field_key(&stroke("1", false, false, false), false),
+            sim_field_key(&bindings, &stroke("1", false, false, false), false),
             Some(SimFieldKey::SelectLoader(Loader::North))
         );
         assert_eq!(
-            sim_field_key(&stroke("2", false, false, false), false),
+            sim_field_key(&bindings, &stroke("2", false, false, false), false),
             Some(SimFieldKey::SelectLoader(Loader::South))
         );
         assert_eq!(
-            sim_field_key(&stroke("r", false, false, false), false),
+            sim_field_key(&bindings, &stroke("r", false, false, false), false),
             Some(SimFieldKey::ToggleLift)
         );
         assert_eq!(
-            sim_field_key(&stroke("t", false, false, false), false),
+            sim_field_key(&bindings, &stroke("t", false, false, false), false),
             Some(SimFieldKey::AutoLift)
         );
         assert_eq!(
-            sim_field_key(&stroke("g", false, false, false), false),
+            sim_field_key(&bindings, &stroke("g", false, false, false), false),
             Some(SimFieldKey::DropPlan)
         );
         assert_eq!(
-            sim_field_key(&stroke("g", true, false, false), false),
+            sim_field_key(&bindings, &stroke("g", true, false, false), false),
             Some(SimFieldKey::CancelPending)
         );
         // Held repeat and modified/driver keys must not trigger.
-        assert_eq!(sim_field_key(&stroke("r", false, false, false), true), None);
-        assert_eq!(sim_field_key(&stroke("r", true, true, false), false), None);
-        for driver in ["w", "a", "s", "d", "q", "e", "u", "o", "space", "up", "down"] {
-            assert_eq!(sim_field_key(&stroke(driver, false, false, false), false), None);
+        assert_eq!(
+            sim_field_key(&bindings, &stroke("r", false, false, false), true),
+            None
+        );
+        assert_eq!(
+            sim_field_key(&bindings, &stroke("r", true, true, false), false),
+            None
+        );
+        for driver in [
+            "w", "a", "s", "d", "q", "e", "u", "o", "space", "up", "down",
+        ] {
+            assert_eq!(
+                sim_field_key(&bindings, &stroke(driver, false, false, false), false),
+                None
+            );
         }
     }
 }

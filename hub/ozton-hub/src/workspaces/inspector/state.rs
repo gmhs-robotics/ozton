@@ -14,19 +14,13 @@ use super::{
 use crate::{
     log::{FieldValue, Session},
     scene,
-    sim::Sim,
+    sim::SimStatus,
     sim_events,
     theme::{self, ui_px, Palette},
     ui::{icons::icon_sized, interactive},
 };
 
-const ALL_SECTIONS: [&str; 5] = [
-    "pose",
-    "motion",
-    "ports",
-    "mechanisms",
-    "battery",
-];
+const ALL_SECTIONS: [&str; 5] = ["pose", "motion", "ports", "mechanisms", "battery"];
 
 #[derive(Default)]
 pub(super) struct StateUiState {
@@ -69,7 +63,12 @@ fn matches_filter(query: &str, haystacks: &[&str]) -> bool {
         .any(|h| h.to_ascii_lowercase().contains(query))
 }
 
-fn scope_row(label: impl Into<String>, value: impl Into<String>, value_color: Rgba, p: Palette) -> Div {
+fn scope_row(
+    label: impl Into<String>,
+    value: impl Into<String>,
+    value_color: Rgba,
+    p: Palette,
+) -> Div {
     div()
         .flex()
         .items_center()
@@ -111,7 +110,7 @@ fn scope_section(
         .border_b_1()
         .border_color(p.border)
         .child(
-            interactive(div().id(("state-sec", key)), p)
+            interactive(div().id(format!("state-sec-{key}")), p)
                 .flex()
                 .items_center()
                 .justify_between()
@@ -157,7 +156,9 @@ fn scope_section(
                         .child(summary),
                 ),
         )
-        .when(!collapsed, |el| el.child(div().flex().flex_col().children(body)))
+        .when(!collapsed, |el| {
+            el.child(div().flex().flex_col().children(body))
+        })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -165,7 +166,7 @@ pub(super) fn render_state_tab(
     s: &Session,
     t: f64,
     score: Option<&ozton_sim_core::ScoreRecord>,
-    sim: Option<&Sim>,
+    sim: Option<&SimStatus>,
     preview: Option<Div>,
     state: &mut StateUiState,
     this_weak: WeakEntity<TechInspectorWindow>,
@@ -485,7 +486,9 @@ fn build_pose_section(
             continue;
         };
         let status = r.text("status");
-        let dist = r.num("distance_m").map_or("—".into(), |v| format!("{v:.3}"));
+        let dist = r
+            .num("distance_m")
+            .map_or("—".into(), |v| format!("{v:.3}"));
         let pred = r
             .num("predicted_m")
             .map_or("—".into(), |v| format!("{v:.3}"));
@@ -513,10 +516,30 @@ fn build_pose_section(
                 .font_family(theme::mono_font())
                 .text_size(ui_px(10.5))
                 .child(div().w(ui_px(64.)).text_color(p.text).child(label))
-                .child(div().w(ui_px(76.)).text_color(st_col).child(status.to_owned()))
-                .child(div().w(ui_px(68.)).text_color(p.text).child(format!("{dist} m")))
-                .child(div().w(ui_px(68.)).text_color(p.dim).child(format!("{pred} m")))
-                .child(div().w(ui_px(72.)).text_color(p.muted).child(format!("{resid} mm")))
+                .child(
+                    div()
+                        .w(ui_px(76.))
+                        .text_color(st_col)
+                        .child(status.to_owned()),
+                )
+                .child(
+                    div()
+                        .w(ui_px(68.))
+                        .text_color(p.text)
+                        .child(format!("{dist} m")),
+                )
+                .child(
+                    div()
+                        .w(ui_px(68.))
+                        .text_color(p.dim)
+                        .child(format!("{pred} m")),
+                )
+                .child(
+                    div()
+                        .w(ui_px(72.))
+                        .text_color(p.muted)
+                        .child(format!("{resid} mm")),
+                )
                 .child(
                     div()
                         .flex_1()
@@ -611,7 +634,11 @@ fn build_motion_section(s: &Session, t: f64, query: &str, p: Palette) -> (String
     }
     if let Some(tk) = tick {
         if let Some(cross_mm) = tk.num("cross_m").map(|v| v * 1000.0) {
-            let col = if cross_mm.abs() > 50.0 { p.yellow } else { p.text };
+            let col = if cross_mm.abs() > 50.0 {
+                p.yellow
+            } else {
+                p.text
+            };
             add("Cross-Track Error", format!("{cross_mm:+.1} mm"), col);
         }
         if let Some(err_mm) = tk.num("error_m").map(|v| v * 1000.0) {
@@ -657,12 +684,12 @@ fn build_motion_section(s: &Session, t: f64, query: &str, p: Palette) -> (String
 fn build_ports_section(
     s: &Session,
     t: f64,
-    sim: Option<&Sim>,
+    sim: Option<&SimStatus>,
     query: &str,
     show_empty: bool,
     p: Palette,
 ) -> (String, Vec<AnyElement>) {
-    let live_motors = sim.and_then(|sim| sim.status()).map(|st| st.hardware.motors);
+    let live_motors = sim.map(|st| &st.hardware.motors);
     let mut active_count = 0usize;
     let mut fault_count = 0usize;
     let mut table_rows: Vec<AnyElement> = Vec::new();
@@ -712,8 +739,7 @@ fn build_ports_section(
 
         let stale = row.is_some_and(|r| t - r.time.unwrap_or(t) > 1.0);
         let read_err = row.is_some_and(|r| {
-            r.value("read_ok") == Some(FieldValue::Bool(false))
-                || r.num("read_ok") == Some(0.0)
+            r.value("read_ok") == Some(FieldValue::Bool(false)) || r.num("read_ok") == Some(0.0)
         });
         let temp_c = live_m
             .and_then(|m| m.temperature_c)
@@ -836,7 +862,8 @@ fn port_table_row(
     temp: String,
     p: Palette,
 ) -> AnyElement {
-    let faulted = status == "ERR" || status == "HOT" || status == "LIMIT" || status == "STALE";
+    let hot = status == "HOT";
+    let faulted = matches!(status.as_str(), "ERR" | "HOT" | "LIMIT" | "STALE");
     div()
         .flex()
         .items_center()
@@ -877,7 +904,7 @@ fn port_table_row(
         .child(
             div()
                 .w(ui_px(52.))
-                .text_color(if status == "HOT" { p.red } else { p.muted })
+                .text_color(if hot { p.red } else { p.muted })
                 .child(temp),
         )
         .into_any_element()
@@ -919,7 +946,7 @@ fn build_mechanisms_section(
                         .min_w_0()
                         .text_color(p.text)
                         .truncate()
-                        .child(sample.name),
+                        .child(sample.name.to_owned()),
                 )
                 .child(div().w(ui_px(92.)).text_color(p.text).child(pos))
                 .child(div().w(ui_px(100.)).text_color(p.muted).child(vel))
@@ -971,7 +998,13 @@ fn build_battery_competition_section(
     let mut summary = String::new();
     if let Some(bat) = s.latest("BATTERY", t) {
         if let Some(v) = bat.num("volts") {
-            let col = if v < 11.5 { p.red } else if v < 12.2 { p.yellow } else { p.text };
+            let col = if v < 11.5 {
+                p.red
+            } else if v < 12.2 {
+                p.yellow
+            } else {
+                p.text
+            };
             add("Battery Voltage", format!("{v:.2} V"), col);
             summary = format!("{v:.2} V");
         }
