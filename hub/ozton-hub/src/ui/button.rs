@@ -1,6 +1,10 @@
 //! Button variants, sizing, contrast guarantees, and zero-cost fluent builder.
 
 use gpui::{prelude::*, *};
+use gpui_component::{
+    button::{Button as KitButton, ButtonVariants},
+    Disableable as _, Sizable as _, Size,
+};
 
 use super::{
     icons::icon_sized,
@@ -87,6 +91,33 @@ impl Button {
             label,
             border,
         }
+    }
+
+    pub(crate) fn component(
+        self,
+        id: impl Into<ElementId>,
+        enabled: bool,
+        p: Palette,
+    ) -> KitButton {
+        let button = KitButton::new(id)
+            .with_size(Size::Medium)
+            .rounded_md()
+            .disabled(!enabled);
+        let button = match self {
+            Self::Primary => button.primary(),
+            Self::Secondary => button.secondary(),
+            Self::Quiet => button.ghost(),
+            Self::Selected => button.secondary().toggled(true).border_color(p.accent),
+            Self::Destructive => button.danger(),
+        };
+        button.when(!enabled, |button| {
+            let colors = self.colors(p, false);
+            button
+                .bg(colors.fill)
+                .text_color(colors.label)
+                .border_color(colors.border)
+                .when(self != Self::Quiet, |button| button.border_dashed())
+        })
     }
 
     /// Start a fluent builder for this button variant.
